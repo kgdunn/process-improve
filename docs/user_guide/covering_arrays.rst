@@ -201,8 +201,8 @@ array of the ten options holds half of their pairs twice, and the ten-run array 
 
 With ``higher_strength``, the combinations of a set of factors are counted at its strength beside
 those of any ``strength`` factors, so an array of variable strength is checked in one call. Of the
-eight three-level factors above, the 14 runs that hold every pair miss some of the combinations of
-``x1``, ``x2`` and ``x3``, and the 27 runs built for them hold all:
+eight three-level factors above, the 14 runs that hold every pair hold 12 of the 27 combinations
+of ``x1``, ``x2`` and ``x3``, and the 27 runs built for them hold all:
 
 .. code-block:: python
 
@@ -238,7 +238,8 @@ fails:
 The cause is first in the list, because it is in both failing runs. The other three are each in
 one failing run and in no passing run, so these runs alone cannot rule them out. A covering array
 shows that a failing combination exists; it does not always say which one. Run each candidate
-again, with the other factors changed, to confirm it.
+again, with the other factors changed, to confirm it. With ``higher_strength``, the combinations of
+up to a set's strength of its factors are candidates too, for runs built with that set.
 
 How the array is built
 ----------------------

@@ -80,6 +80,8 @@ from process_improve.experiments._finite_fields import _field_tables, prime_powe
 
 #: The most combinations of ``strength`` levels an array is asked to cover.
 _MAX_COMBINATIONS = 2_000_000
+#: The most places of runs in sets that a count works out at once, to bound its memory.
+_BLOCK = 2**20
 #: The most runs an orthogonal array is built with.
 _MAX_ORTHOGONAL_RUNS = 20_000
 #: The most runs that ``covering_array`` asks each combination to be in.
@@ -320,12 +322,18 @@ def combination_coverage(
     return float((held & coverage.required).sum() / coverage.required.sum())
 
 
-def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength: int = 2) -> pd.DataFrame:
+def failing_combinations(
+    design: pd.DataFrame,
+    passed: Sequence[bool],
+    strength: int = 2,
+    higher_strength: Sequence[tuple[Sequence[Hashable], int]] | None = None,
+) -> pd.DataFrame:
     """List the combinations of levels that are found only in the runs that failed.
 
     A failure caused by one combination of levels shows in every run that holds it, and in no
-    run that passed. The combinations of up to ``strength`` factors that are in a failing run
-    and in no passing run are the candidates for the cause.
+    run that passed. The combinations of up to ``strength`` factors, and of up to a set's
+    strength of the factors of a set in ``higher_strength``, that are in a failing run and in no
+    passing run are the candidates for the cause.
 
     Parameters
     ----------
@@ -335,6 +343,9 @@ def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength:
         Whether each run passed, in the order of the runs.
     strength : int, default 2
         The most factors in a combination.
+    higher_strength : sequence of tuple, optional
+        Pairs ``(names, strength)``, each a set of factors whose combinations of up to that many
+        of its factors are candidates too, as in :func:`covering_array`.
 
     Returns
     -------
@@ -348,6 +359,8 @@ def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength:
     ------
     ValueError
         When an argument is not one of those above.
+    TypeError
+        When ``higher_strength`` is not a list.
 
     See Also
     --------
@@ -379,18 +392,27 @@ def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength:
         raise ValueError(
             f"strength must be a whole number from 1 to the number of factors, {design.shape[1]}. Got {strength!r}."
         )
+    sets = [(list(range(design.shape[1])), strength)]
+    sets += _stronger(higher_strength, [str(name) for name in design.columns], strength)
+    # Smallest first, so that a combination that holds a smaller candidate is found after it and left out.
+    checked = dict.fromkeys(
+        tuple(design.columns[list(factors)])
+        for size in range(1, max(most for _, most in sets) + 1)
+        for each, most in sets
+        if size <= most
+        for factors in itertools.combinations(each, size)
+    )
     candidates: list[dict[str, Any]] = []
     n_failing: list[int] = []
-    for size in range(1, strength + 1):
-        for columns in itertools.combinations(design.columns, size):
-            held = list(zip(*(design[column] for column in columns), strict=True))
-            in_passing = {combination for combination, ok in zip(held, outcome, strict=True) if ok}
-            failing = Counter(combination for combination, ok in zip(held, outcome, strict=True) if not ok)
-            for combination, count in failing.items():
-                candidate = dict(zip(columns, combination, strict=True))
-                if combination not in in_passing and not any(c.items() <= candidate.items() for c in candidates):
-                    candidates.append(candidate)
-                    n_failing.append(count)
+    for columns in checked:
+        held = list(zip(*(design[column] for column in columns), strict=True))
+        in_passing = {combination for combination, ok in zip(held, outcome, strict=True) if ok}
+        failing = Counter(combination for combination, ok in zip(held, outcome, strict=True) if not ok)
+        for combination, count in failing.items():
+            candidate = dict(zip(columns, combination, strict=True))
+            if combination not in in_passing and not any(c.items() <= candidate.items() for c in candidates):
+                candidates.append(candidate)
+                n_failing.append(count)
     found = pd.DataFrame(
         {"combination": candidates, "n_factors": [len(c) for c in candidates], "n_failing_runs": n_failing},
         columns=["combination", "n_factors", "n_failing_runs"],
@@ -487,7 +509,12 @@ class _Coverage:
 
     def counts(self, runs: np.ndarray) -> np.ndarray:
         """Return the number of runs that hold each combination."""
-        return np.bincount(self.indices(runs).ravel(), minlength=len(self.required))
+        # A block of runs at a time: the places of every run in every set at once can take gigabytes.
+        step = max(1, _BLOCK // self.columns.size)
+        total = np.zeros(len(self.required), dtype=np.int64)
+        for start in range(0, len(runs), step):
+            total += np.bincount(self.indices(runs[start : start + step]).ravel(), minlength=len(self.required))
+        return total
 
     def combination(self, index: int) -> dict[int, int]:
         """Return the factors and the levels of the combination at a place."""

@@ -48,19 +48,30 @@ class HigherStrength(BaseModel):
 
 def stronger_sets(
     entries: list[HigherStrength] | None, strength: int, sizes: dict[str, int]
-) -> tuple[list[tuple[list[str], int]], int]:
+) -> tuple[list[tuple[list[str], int]], int] | str:
     """Return the ``higher_strength`` pairs of a tool's input, and the number of combinations they add.
 
-    Raises
-    ------
-    ValueError
-        When a set's strength is not above ``strength``, or is above 4 or its number of factors.
+    Parameters
+    ----------
+    entries : list of HigherStrength or None
+        The sets of factors of the tool's input.
+    strength : int
+        The strength of the tool's input, which each set's strength must be above.
+    sizes : dict of str to int
+        The number of levels of each factor, by its name.
+
+    Returns
+    -------
+    tuple of (list of tuple, int), or str
+        The pairs ``(factors, strength)`` and the number of combinations of levels they add, or
+        the error to return when a set's strength is not above ``strength``, or is above 4 or its
+        number of factors.
     """
     pairs = [(entry.factors, entry.strength) for entry in entries or []]
     n_combinations = 0
     for factors, higher in pairs:
         if not strength < higher <= min(MAX_TOOL_HIGHER_STRENGTH, len(factors)):
-            raise ValueError(
+            return (
                 f"The strength of {factors} must be above {strength} and at most "
                 f"{min(MAX_TOOL_HIGHER_STRENGTH, len(factors))}. Got {higher}."
             )
@@ -159,7 +170,10 @@ def covering_array_tool(spec: CoveringArrayInput) -> dict[str, Any]:
         from process_improve.experiments.covering_arrays import _coded, covering_array  # noqa: PLC0415
 
         sizes = {name: len(column) for name, column in spec.levels.items()}
-        higher_strength, n_higher = stronger_sets(spec.higher_strength, spec.strength, sizes)
+        stronger = stronger_sets(spec.higher_strength, spec.strength, sizes)
+        if isinstance(stronger, str):
+            return {"error": stronger}
+        higher_strength, n_higher = stronger
         n_combinations = combination_count(list(sizes.values()), spec.strength) + n_higher
         if n_combinations > MAX_TOOL_COMBINATIONS:
             return {
