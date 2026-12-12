@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import link as factorial_link
 from . import reproduce
-from .schema import CHECKS, NO_EXPERIMENT, Computed, Review, Stated, check_review, load_trace, rating
+from .schema import CHECKS, NO_EXPERIMENT, RATINGS, Computed, Review, Stated, check_review, load_trace, rating
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -74,6 +74,17 @@ TONE = {
     "not_supported": "bad",
     "changes_conclusion": "bad",
     "crashed": "bad",
+}
+#: The headline's colour, set by the most serious finding: ochre where the document has something to change.
+HEADLINE_TONE = {
+    headline: tone
+    for severity, tone in [
+        ("changes_conclusion", "bad"),
+        ("limits_conclusion", "warn"),
+        ("presentation", "warn"),
+        (None, "good"),
+    ]
+    for headline in RATINGS[severity]
 }
 KEY = """<aside class="key"><h2>How to read this report</h2><ul>
 <li><q class="stated">In quotes</q> <span class="page">p. 8</span> is what your document says, with its page.</li>
@@ -174,7 +185,7 @@ def verdict(r: Review) -> str:
     reviewed = "a document" if headline == NO_EXPERIMENT else "a designed experiment"
     return (
         f'<section class="verdict"><p class="eyebrow">Review of {reviewed}</p><h1>{e(r.title)}</h1>'
-        f'<p class="rating">{e(headline)}</p><p class="lede">{e(r.summary)}</p>'
+        f'<p class="rating {HEADLINE_TONE.get(headline, "quiet")}">{e(headline)}</p><p class="lede">{e(r.summary)}</p>'
         f'<dl class="counts">{cells}</dl></section>'
     )
 

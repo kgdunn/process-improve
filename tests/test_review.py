@@ -199,7 +199,22 @@ def test_a_document_with_no_experiment_is_told_so_and_not_that_its_plan_holds(re
     trace.write_text("", encoding="utf-8")
     html = render.page(json.dumps(nothing), trace, ROOT)
     assert '<p class="eyebrow">Review of a document</p>' in html
-    assert '<p class="rating">No designed experiment to review</p>' in html
+    assert '<p class="rating quiet">No designed experiment to review</p>' in html
+
+
+@pytest.mark.parametrize(
+    ("severity", "tone"),
+    [("changes_conclusion", "bad"), ("limits_conclusion", "warn"), ("presentation", "warn"), (None, "good")],
+)
+def test_the_headline_takes_the_colour_of_the_finding_that_sets_it(
+    review: dict, severity: str | None, tone: str
+) -> None:
+    """Red where the conclusions do not hold, ochre where the document has something to change, green where none."""
+    review["findings"] = [f | {"severity": severity} for f in review["findings"]] if severity else []
+    parsed = schema.Review.model_validate(review)  # the verdict alone: no conclusion's findings are left to cite
+    assert f'<p class="rating {tone}">{schema.rating(parsed)}</p>' in render.verdict(parsed)
+    style = (ROOT / "src" / "process_improve" / "review" / "report.css").read_text(encoding="utf-8")
+    assert f".rating.{tone} {{ color: var(--{tone}); }}" in style, "the report's style sheet draws the colour"
 
 
 @pytest.mark.parametrize("still", ["a number", "a check"])
