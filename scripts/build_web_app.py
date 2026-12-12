@@ -1164,6 +1164,7 @@ NOT_SHOWN = (
     "scale",
     "categorical",
     "sigma",  # a standard error on a known sigma: the page's fit takes the runs' own residual
+    "error_estimate",  # on an error estimated outside the fit, likewise
 )
 
 
