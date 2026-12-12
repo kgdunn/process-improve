@@ -1575,6 +1575,7 @@ takes for it and what the app takes:
 | `doehlert` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=doehlert). |
 | `regular_simplex` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=regular_simplex). |
 | `koshal` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=koshal). |
+| `three_level_screening` | 1 to 13 factors | Not in the app yet. [Request it](https://factori.al/?request=three_level_screening). |
 | `ccd` | 2 factors or more | 2 to 7 factors |
 | `dsd` | 3 factors or more | 3 to 40 factors |
 | `omars` | 3 factors or more | 3 to 5 factors |
