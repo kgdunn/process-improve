@@ -40,7 +40,8 @@ class AnalyzeExperimentInput(BaseModel):
         None,
         description=(
             "Model type ('main_effects', 'interactions' default, or 'quadratic') "
-            "or an explicit Wilkinson formula string (e.g. 'y ~ A*B'). "
+            "or an explicit Wilkinson formula string (e.g. 'y ~ A*B', or 'y ~ np.log(A) + B' with an element-wise "
+            "numpy transform such as np.log, np.log10, np.sqrt or np.reciprocal). "
             "Formulas are validated by validate_formula_is_safe at the dispatch site."
         ),
     )
@@ -69,7 +70,7 @@ class AnalyzeExperimentInput(BaseModel):
         "auto",
         description=(
             "Scale of the coefficients and confidence_intervals. 'auto' (default; null means the same): 'coded', "
-            "but 'actual' for a mixture model and for an I() term such as I(x ** 0.5) that has no coded scale. "
+            "but 'actual' for a mixture model and for a term such as I(x ** 0.5) or np.log(x) that has no coded scale. "
             "'actual': the factors as given. 'coded': refitted with each factor "
             "from -1 at its lowest value to +1 at its highest. Or ranges, e.g. {'T': {'low': 150, 'high': 200}}, "
             "that map to -1 and +1, such as a central composite design's cube levels rather than its axial runs. "
