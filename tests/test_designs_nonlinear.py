@@ -372,6 +372,35 @@ def test_the_design_for_a_prior_against_the_best_design_measure() -> None:
     assert result["d_efficiency_lower_bound"] > 0.99
 
 
+@pytest.mark.slow
+def test_the_bound_is_close_to_the_efficiency_when_the_best_design_needs_more_settings_than_runs() -> None:
+    """Five runs of a logistic model with a wide prior, whose best design measure has more than five settings.
+
+    The limits from the runs' own settings alone gave a bound of 0.23 here, against an efficiency of 0.98: the
+    largest ``d`` over the region is far above its mean over five settings. Spread over a sample of the region,
+    the fractions come close to the best measure, and the bound comes within a percent of the efficiency.
+    """
+    prior = {
+        "intercept": {"distribution": "uniform", "low": -4.0, "high": 4.0},
+        "slope": {"distribution": "uniform", "low": 0.3, "high": 3.0},
+    }
+    _, values = nonlinear._parameter_values(prior)
+
+    def rows(dose: np.ndarray) -> np.ndarray:
+        probability = 1 / (1 + np.exp(-(values[None, :, 0] + values[None, :, 1] * dose[:, None])))
+        weight = np.sqrt(probability * (1 - probability))
+        return np.stack([weight, weight * dose[:, None]], axis=2)
+
+    result = nonlinear_design(LOGISTIC, DOSE, prior, n_runs=5, response="binomial", random_state=0)
+    weights, best, shortfall = _best_measure(rows(np.linspace(-10, 10, 401)))
+    efficiency = math.exp((result["expected_log_determinant"] - (best + 2 * math.log(5))) / 2)
+
+    assert shortfall < 2e-3
+    assert (weights > 1e-3).sum() > 5
+    assert result["d_efficiency_lower_bound"] <= efficiency
+    assert result["d_efficiency_lower_bound"] > efficiency - 0.01
+
+
 def test_the_bound_is_below_the_efficiency_of_a_poor_design() -> None:
     """For exponential decay the efficiency of runs at ``time`` is ``(rate * time)**2 * exp(2 - 2 * rate * time)``."""
     names, low, high = nonlinear._region([Factor(name="time", low=0, high=40)])

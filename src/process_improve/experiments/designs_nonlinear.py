@@ -31,9 +31,10 @@ point, so the general equivalence theorem bounds how far any design is from the 
 derivative divided by :math:`\sqrt{v}` and :math:`M` the information of all the runs, no
 :math:`n` runs have an expected log-determinant more than :math:`n (\max_x d(x) - \bar d)` above
 that of the chosen runs, with :math:`\bar d` the mean of :math:`d` over them. The same holds
-from any other division of the runs over their settings, and the function takes the smaller of
-two such limits: from the runs as they are, and from fractions re-weighted towards the best ones
-on the same settings. It reports the result as a D-efficiency.
+from any other division of the runs over any settings, and the function takes the smallest of
+three such limits: from the runs as they are, from fractions re-weighted towards the best ones on
+the same settings, and from fractions spread over those settings and a sample of the region, which
+a wide prior needs. It reports the result as a D-efficiency.
 
 References
 ----------
@@ -104,6 +105,10 @@ _BOUND_SAMPLE = 2048
 _N_PEAKS = 4
 #: The number of multiplicative steps that move the runs' fractions towards the best ones on the same settings.
 _REWEIGHTS = 200
+#: Fractions spread over the runs' settings and this many of the random settings are moved this many steps towards
+#: the best ones: a wide prior can need more settings than the runs have, and the limit from them is then far tighter.
+_SPREAD_SETTINGS = 256
+_SPREAD_STEPS = 300
 #: What a singular design scores in the joint search, in place of minus infinity.
 _SINGULAR = 1e8
 #: The steps of the two derivatives, as fractions of a parameter's largest value in the prior: the cube root of
@@ -1038,8 +1043,10 @@ def _efficiency_bound(
     The criterion is concave in the fraction of the runs placed at each setting. So for any such fractions
     ``w``, with ``d(x)`` the mean over the prior of ``g' M^-1 g``, no ``n`` runs can have a criterion above
     that of ``w`` plus ``n * (max d - sum of w * d over its settings)``. The limit is computed for the chosen
-    runs' own fractions and for fractions re-weighted towards the best ones on the same settings, which is the
-    tighter of the two when the runs cannot be divided evenly.
+    runs' own fractions, for fractions re-weighted towards the best ones on the same settings, which is the
+    tighter of the two when the runs cannot be divided evenly, and for fractions spread over the same settings
+    and a sample of the region, which is the tightest when the best design needs more settings than the runs
+    have: with a wide prior, the first two can overstate how far the runs are from the best many times over.
     """
     support, counts = np.unique(coded, axis=0, return_counts=True)
     rows = problem.gradients(support)
@@ -1047,28 +1054,48 @@ def _efficiency_bound(
     sample_rows = problem.gradients(sample)
     n_runs, n_values = len(coded), len(problem.values)
 
-    def variances(weights: np.ndarray) -> tuple[float, np.ndarray, Callable[[np.ndarray], np.ndarray]]:
+    def variances(rows: np.ndarray, weights: np.ndarray) -> tuple[float, Callable[[np.ndarray], np.ndarray]]:
         information = fixed_information + n_runs * _information(rows, weights)
         inverse = np.linalg.inv(information)
 
         def variance(of: np.ndarray) -> np.ndarray:
             return np.einsum("nqi,qij,nqj->n", of, inverse, of) / n_values
 
-        return float(_expected_log_determinant(information)), variance(rows), variance
+        return float(_expected_log_determinant(information)), variance
 
-    def limit(weights: np.ndarray) -> float:
-        value, at_support, variance = variances(weights)
+    def limit(rows: np.ndarray, weights: np.ndarray) -> float:
+        value, variance = variances(rows, weights)
         # The largest d(x): climb from the best of a dense sample, which finds a peak between the runs or at an edge.
         starts = sample[np.argsort(variance(sample_rows))[-_N_PEAKS:]]
         peaks = [
             _climbed(lambda at: float(variance(problem.gradients(np.atleast_2d(at)))[0]), x, problem)[0] for x in starts
         ]
-        return value + n_runs * (max(*peaks, float(at_support.max())) - float(weights @ at_support))
+        at_rows = variance(rows)
+        return value + n_runs * (max(*peaks, float(at_rows.max())) - float(weights @ at_rows))
 
     own = counts / n_runs
     weights = own.copy()
     for _ in range(_REWEIGHTS):
-        at_support = variances(weights)[1]
+        at_support = variances(rows, weights)[1](rows)
         weights = weights * at_support / (weights @ at_support)
-    gap = min(limit(own), limit(weights)) - variances(own)[0]
+    spread_rows = np.concatenate([rows, sample_rows[:_SPREAD_SETTINGS]])
+    spread = _spread_fractions(spread_rows, fixed_information, n_runs)
+    gap = min(limit(rows, own), limit(rows, weights), limit(spread_rows, spread)) - variances(rows, own)[0]
     return float(math.exp(-max(gap, 0.0) / len(problem.parameters)))
+
+
+def _spread_fractions(rows: np.ndarray, fixed_information: np.ndarray, n_runs: int) -> np.ndarray:
+    """Return fractions over the settings of ``rows`` that raise the criterion, from equal ones.
+
+    Each step multiplies a setting's fraction by its ``d`` over the fractions' mean ``d``: the multiplicative
+    algorithm, which raises the criterion and keeps every fraction above 0. Each setting's information for every
+    parameter value is formed once, so that a step is two products of a matrix and a vector.
+    """
+    n_values, n_parameters = rows.shape[1:]
+    outer = np.einsum("nqi,nqj->nqij", rows, rows).reshape(len(rows), -1)
+    weights = np.full(len(rows), 1.0 / len(rows))
+    for _ in range(_SPREAD_STEPS):
+        information = fixed_information + n_runs * (weights @ outer).reshape(n_values, n_parameters, n_parameters)
+        at_settings = outer @ np.linalg.inv(information).ravel()
+        weights = weights * at_settings / (weights @ at_settings)
+    return weights
