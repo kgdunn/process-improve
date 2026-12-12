@@ -9113,20 +9113,23 @@ function renderNext() {
 
 /**
  * Show the code of the limit the runs that failed suggest, after the design's and the results': step 2 lists the run
- * sheet less its confirmation runs and its runs on the path, so each run named is found by its place among those. No
- * code without a limit proposed, or when a run it names is not among them.
+ * sheet less its confirmation runs and its runs on the path, so each failed run named is found by its row's place among
+ * those, not by its run order, which two rows can hold. No code without a limit proposed, or when a run it names is not
+ * among them.
  */
 function showLimitCode(proposed) {
   const design = state.design;
   const kept = fittedRuns(design);
   const places = new Map();
-  let place = 0;
   design.rows.forEach((_, i) => {
-    if (kept[i]) places.set(Number(runOrderOf(i)), place++);
+    if (kept[i]) places.set(i, places.size);
   });
-  const failed = proposed?.expression ? proposed.runs.map((order) => places.get(order)) : [];
-  if (!failed.length || failed.includes(undefined) || !stepCode.run) return hidePython("limit");
-  const aside = asideRuns().map((at) => places.get(Number(runOrderOf(at)))).filter((at) => at !== undefined);
+  const named = new Set(proposed?.expression ? proposed.runs : []);
+  const rows = failedRows(design).filter((i) => named.has(Number(runOrderOf(i))));
+  const failed = rows.map((i) => places.get(i));
+  const found = new Set(rows.map((i) => Number(runOrderOf(i))));
+  if (!failed.length || found.size < named.size || failed.includes(undefined) || !stepCode.run) return hidePython("limit");
+  const aside = asideRuns().map((i) => places.get(i)).filter((at) => at !== undefined);
   showPython("limit", failedLimitCode(design.spec, failed, aside, proposed));
 }
 
