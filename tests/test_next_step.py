@@ -394,6 +394,20 @@ class TestNoPolynomialFits:
         assert made.abs().to_numpy().max() <= 1
         assert [a["action"] for a in step["alternatives"]] == ["confirm"]
 
+    @pytest.mark.parametrize(
+        ("history", "action"), [(["confirm"], "confirm"), (["confirm", "confirm"], "add_runs_by_expected_improvement")]
+    )
+    def test_a_second_miss_goes_to_the_gaussian_process(self, history: list[str], action: str) -> None:
+        """A miss moves the quadratic's optimum; after a repeat, a new optimum would only be missed again."""
+        factors, runs = _factors("AB"), self._face_centred()
+        runs = runs.assign(y=_not_quadratic(runs, 0))
+        optimum = recommend_next_step(factors, runs, "y", ranges_can_move=False)["evidence"]["optimum"]
+        made = pd.DataFrame([optimum["settings"]] * 3)
+        made["y"] = optimum["interval_for_mean"][1] + 1.0  # just past the interval
+        step = recommend_next_step(factors, runs, "y", ranges_can_move=False, confirmation_runs=made, history=history)
+        assert step["action"] == action
+        assert step["reasons"][0].startswith("The confirmation runs' mean")
+
     def test_little_more_to_gain_stops_at_the_best_run(self) -> None:
         """The cubic of the face-centred design is best at a corner already run: nothing much is left to find."""
         runs = self._face_centred()
