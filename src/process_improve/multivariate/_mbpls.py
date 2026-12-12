@@ -1411,7 +1411,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         # A column with nothing observed is left out of every fold model, so it adds no component (#1114).
         total_width = sum(int(block.notna().any().sum()) for block in X.values())
 
-        if isinstance(cv, int):
+        if isinstance(cv, int | np.integer):
             # One repeat of a RepeatedKFold is the shuffled KFold the docstring names: the same
             # random_state draws the same folds.
             check_at_least_one("n_repeats", n_repeats)

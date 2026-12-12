@@ -2058,7 +2058,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         )
         # The number of folds of "ekf", of column groups of "ckf", and of row and column
         # groups of "ek". A splitter object is not read: the default is used.
-        n_folds = cv if isinstance(cv, int) else 5
+        n_folds = int(cv) if isinstance(cv, int | np.integer) else 5
 
         # ``press`` under ekf is the TOTAL PRESS per repeat (n_folds times the
         # mean per-fold PRESS); the per-fold SE computed further below must be

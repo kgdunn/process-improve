@@ -2051,7 +2051,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         N, K = X.shape
         M = Y.shape[1]
 
-        if isinstance(cv, int):
+        if isinstance(cv, int | np.integer):  # NumPy's too: check_cv would read it as unshuffled folds
             if cv < 2:
                 raise ValueError(f"cv must be >= 2 when given as an int; got {cv}.")
             repeats = 10 if n_repeats is None else int(n_repeats)
@@ -2598,7 +2598,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         *,
         max_components: int | None = None,
         outer_cv: int | BaseCrossValidator = 5,
-        inner_cv: int = 5,
+        inner_cv: int | BaseCrossValidator = 5,
         n_inner_repeats: int = 10,
         selection_rule: SelectionRule = "1se",
         scale_inside_folds: bool = True,
@@ -2628,8 +2628,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             Forwarded to the inner :meth:`select_n_components`.
         outer_cv : int or sklearn splitter, default 5
             Number of outer folds (or a custom splitter).
-        inner_cv : int, default 5
-            Number of inner folds passed to :meth:`select_n_components`.
+        inner_cv : int or sklearn splitter, default 5
+            Number of inner folds (or a custom splitter) passed to :meth:`select_n_components`.
         n_inner_repeats : int, default 10
             Number of inner-CV repeats per outer fold; the inner
             ``random_state`` is offset by the outer-fold index so each
@@ -2688,7 +2688,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         random_state = sklearn_random_state(random_state)  # offset per outer fold below, so an int (#1128)
         N, M = X.shape[0], Y.shape[1]
 
-        if isinstance(outer_cv, int):
+        if isinstance(outer_cv, int | np.integer):
             if outer_cv < 2:
                 raise ValueError(f"outer_cv must be >= 2 when given as an int; got {outer_cv}.")
             outer_splits = _shuffled_folds(outer_cv, X, Y, random_state=random_state)
