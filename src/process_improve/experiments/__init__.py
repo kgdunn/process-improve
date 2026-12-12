@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.designs_nonlinear import fit_nonlinear, nonlinear_design
     from process_improve.experiments.designs_omars import is_omars, omars_properties
     from process_improve.experiments.designs_omars_ilp import generate_omars
+    from process_improve.experiments.designs_saturated import koshal_design, regular_simplex
     from process_improve.experiments.designs_screening import defining_relation
     from process_improve.experiments.designs_split_plot import (
         SplitSplitPlotLayout,
@@ -188,6 +189,7 @@ _WHERE = {
     "evaluate": ("evaluate_all", "evaluate_design"),
     "expected_improvement": ("suggest_next_runs", "SuggestedRuns"),
     "designs_doehlert": ("add_doehlert_factor", "move_doehlert"),
+    "designs_saturated": ("koshal_design", "regular_simplex"),
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
     "functional": ("analyze_functional_experiment", "FunctionalFit"),
     "gaussian_process": ("fit_gaussian_process", "GaussianProcessFit"),
@@ -379,6 +381,7 @@ __all__ = [
     "interaction_components",
     "intraclass_correlation_interval",
     "is_omars",
+    "koshal_design",
     "lack_of_fit_detectability",
     "least_squares_means",
     "lenth",
@@ -410,6 +413,7 @@ __all__ = [
     "recommend_next_step",
     "recommend_strategy",
     "region_moments",
+    "regular_simplex",
     "rename_factors",
     "restriction_basis",
     "reverse_yates",
