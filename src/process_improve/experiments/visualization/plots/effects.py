@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.experiments.visualization.plots.design_quality import _BLOCK_CONTRAST
@@ -636,8 +637,7 @@ def _refuse_unprofiled(responses: list[dict[str, Any]]) -> None:
 def _response_label(response: dict[str, Any], fallback: str | None) -> str:
     """Return a response's name, as the scale its model is fitted on: ``log(y)`` for a fit of the logarithm."""
     name = str(response.get("name") or fallback or "Response")
-    transform = (response.get("model_summary") or {}).get("transform")
-    return f"{transform}({name})" if transform and transform != "none" else name
+    return transform_label(response.get("model_summary") or {}, name)
 
 
 def _desirability_profile(

@@ -106,6 +106,7 @@ if TYPE_CHECKING:
         variance_components,
     )
     from process_improve.experiments.region import DesignRegion
+    from process_improve.experiments.robust import robust_fit
     from process_improve.experiments.run_order import (
         cost_aware_run_order,
         run_order_trends,
@@ -227,6 +228,7 @@ _WHERE = {
         "variance_components",
     ),
     "region": ("DesignRegion",),
+    "robust": ("robust_fit",),
     "run_order": ("cost_aware_run_order", "run_order_trends", "time_trends", "trend_robust_run_order"),
     "run_sheet": ("read_run_sheet", "run_sheet"),
     "separating": ("constraint_through_cuts", "NotSeparableError", "separating_constraint"),
@@ -417,6 +419,7 @@ __all__ = [
     "rename_factors",
     "restriction_basis",
     "reverse_yates",
+    "robust_fit",
     "run_order_trends",
     "run_sheet",
     "sampling_scheme_variance",
