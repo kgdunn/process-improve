@@ -106,7 +106,11 @@ The rules, in order
    has its optimum elsewhere, that optimum is confirmed; else a miss that may be chance is
    confirmed again and judged on the new runs alone, since pooling them with the runs that
    missed would carry the first miss into the second test. A gross miss (more than three
-   half-widths of the interval), or a second one, is ``investigate``.
+   half-widths of the interval), or a second one, is ``investigate``. After a second miss,
+   when the full quadratic model misses the runs as well, the runs of rule 8 are offered as
+   the alternative: if the process has not changed, no polynomial describes the response.
+   They are not chosen, as the repeats of the missed runs give the pure error that the lack
+   of fit is judged against, and a shift of the process would make the quadratic miss too.
 2. A model with fewer than two **degrees of freedom for error** cannot be judged: center runs
    for a two-level design, else the runs made again.
 3. **Nothing stands out** from the noise. With fewer than four degrees of freedom for error, a
