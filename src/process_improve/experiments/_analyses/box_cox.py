@@ -252,7 +252,7 @@ def box_cox_shifted_profile(
     basis = u[:, singular > singular.max(initial=0.0) * max(exog.shape) * np.finfo(float).eps]
     lambdas = np.round(np.arange(_LAMBDA_RANGE[0], _LAMBDA_RANGE[1] + _SURFACE_STEP / 2, _SURFACE_STEP), 6)
     values = np.array([_surface(y, basis, lambdas, float(shift)) for shift in grid])
-    row, column = np.unravel_index(int(np.argmin(values)), values.shape)
+    row, column = (int(i) for i in np.unravel_index(int(np.argmin(values)), values.shape))
 
     def sse(pair: np.ndarray) -> float:
         return float(_surface(y, basis, pair[:1], float(pair[1]))[0])
