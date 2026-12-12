@@ -240,7 +240,6 @@ _MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 _TEXT = {f"{_WORD}t", f"{_MATH}t"}
 _BREAKS = {f"{_WORD}tab": "\t", f"{_WORD}br": "\n", f"{_WORD}cr": "\n"}
 _SPACES = re.compile(r" {3,}")
-_LINE_BREAKS = re.compile(r"[ \t]*\n\s*")
 _HEADING = re.compile(r"heading ([1-6])")
 #: What a line of a report is, in one character. A reader of a file gives it with each line, and the page draws
 #: the report by it (``shaped`` in ``web/second-opinion/own.js``); the text that is reviewed holds no sign of it. A
@@ -286,7 +285,7 @@ def _blocks(node: ET.Element, levels: dict[str, str]) -> Lines:
         elif part.tag == f"{_WORD}tr":
             # A row is one line, so a line break inside a cell is a space: it would end the row in the text sent.
             cells = (" ".join(text for _, text in _blocks(cell, levels)) for cell in part.findall(f"{_WORD}tc"))
-            yield ROW, " | ".join(_LINE_BREAKS.sub(" ", cell.strip()) for cell in cells)
+            yield ROW, " | ".join(" ".join(filter(None, (bit.strip() for bit in cell.splitlines()))) for cell in cells)
         else:
             yield from _blocks(part, levels)
 

@@ -198,6 +198,8 @@ WORD_XML = """<?xml version="1.0" encoding="UTF-8"?>
    <w:tr><w:tc><w:p><w:r><w:t>150</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>21.4</w:t></w:r></w:p></w:tc></w:tr>
    <w:tr><w:tc><w:p><w:r><w:t>160</w:t><w:br/><w:t>(high)</w:t></w:r></w:p></w:tc>
     <w:tc><w:p><w:r><w:t xml:space="preserve">23.1 </w:t><w:cr/><w:t>(N)</w:t></w:r></w:p></w:tc></w:tr>
+   <w:tr><w:tc><w:p><w:r><w:t>170</w:t><w:br/><w:br/><w:t>(a&#13;b)</w:t></w:r></w:p></w:tc>
+    <w:tc><w:p><w:r><w:br/><w:cr/></w:r></w:p></w:tc></w:tr>
   </w:tbl>
   <w:p><m:oMath><m:r><m:t>y = 21.4 + 3.2x</m:t></m:r></m:oMath><w:r><w:delText>struck out</w:delText></w:r></w:p>
  </w:body>
@@ -263,10 +265,10 @@ def test_a_word_document_is_read_as_its_paragraphs_and_the_rows_of_its_tables(gl
     assert lines[1].startswith(WORDS)
     assert lines[2] == "A second line.", "a line break in a paragraph"
     assert lines[3] == "Run\tStrength", "a tab, and a paragraph inside a content control"
-    rows = ["Temperature | Strength", "150 | 21.4", "160 (high) | 23.1 (N)"]
-    assert lines[4:7] == rows, "a table's row is one line, with a line break in a cell as a space"
-    assert lines[7] == "y = 21.4 + 3.2x", "an equation's text, and nothing that was struck out"
-    assert report["shape"] == "pppprrrp", "one character for each line: a paragraph, or a row of the table"
+    rows = ["Temperature | Strength", "150 | 21.4", "160 (high) | 23.1 (N)", "170 (a b) |"]
+    assert lines[4:8] == rows, "a table's row is one line: each run of line breaks in a cell is one space"
+    assert lines[8] == "y = 21.4 + 3.2x", "an equation's text, and nothing that was struck out"
+    assert report["shape"] == "pppprrrrp", "one character for each line: a paragraph, or a row of the table"
 
 
 def styled_word_document(styles: bool = True, padding: int = 0) -> bytes:
