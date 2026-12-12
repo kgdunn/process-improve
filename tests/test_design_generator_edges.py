@@ -85,7 +85,7 @@ def test_the_block_exchange_stops_at_its_pass_budget_with_balanced_blocks(monkey
     assert result.metadata["blocking"]["method"] == "exchange"
     blocks = result.design["Block"].to_numpy()
     assert sorted(np.bincount(blocks)[1:].tolist()) == [13, 14]
-    x = result.design[list("ABCD")].to_numpy(dtype=float)
+    x = result.design[list("ABCD")].to_numpy(dtype=float, copy=True)  # changed in place below
     for block in (1, 2):
         x[blocks == block] -= x[blocks == block].mean(axis=0)
     assert np.linalg.matrix_rank(x) == 4  # the main effects survive a separate mean in each block

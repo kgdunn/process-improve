@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 from collections import defaultdict
 from collections.abc import Iterable
-from typing import ClassVar, cast
+from typing import Any, ClassVar, cast
 
 import numpy as np
 import pandas as pd
@@ -484,10 +484,6 @@ def gather(*args: Column, title: str | None = None, **kwargs: Column | list) -> 
     (Earlier versions accepted positional arguments and silently discarded
     them.)
     """
-    out = Expt(data=None, index=None, columns=None, dtype=None)
-    out.pi_source = defaultdict(str)
-    out.pi_units = defaultdict(str)
-
     # Fold positional args into the keyword dict via their own names, so a
     # natural gather(A, B, y=y) call keeps every input.
     merged: dict[str, Column | list] = {}
@@ -511,21 +507,29 @@ def gather(*args: Column, title: str | None = None, **kwargs: Column | list) -> 
         msg = f"All inputs to gather() must have the same length; got lengths {sorted(lengths)}."
         raise ValueError(msg)
 
+    # The columns are collected first and made into one frame: inserted one at a time, a design of a hundred
+    # factors or more left pandas a fragmented frame, and a PerformanceWarning, at every later insert.
+    columns: dict[str, Any] = {}
+    sources: dict[str, Any] = {}
+    units: dict[str, Any] = {}
     for key, value in kwargs.items():
         if isinstance(value, list | tuple | np.ndarray):
-            out[key] = list(value)
+            columns[key] = list(value)
         elif isinstance(value, pd.DataFrame):
             # A block of two or more columns: gather each column separately.
             # A single-column frame keeps the original key as its name.
             for col_name in value.columns:
                 sub_key = str(key) if value.shape[1] == 1 else f"{key}_{col_name}"
-                out[sub_key] = value[col_name].to_numpy()
-                out.pi_source[sub_key] = col_name
-                out.pi_units[sub_key] = getattr(value, "pi_units", "")
+                columns[sub_key] = value[col_name].to_numpy()
+                sources[sub_key] = col_name
+                units[sub_key] = getattr(value, "pi_units", "")
         elif isinstance(value, pd.Series):
-            out[key] = value.values
-            out.pi_source[key] = value.name
-            out.pi_units[key] = value.pi_units if hasattr(value, "pi_units") else ""
+            columns[key] = value.values
+            sources[key] = value.name
+            units[key] = value.pi_units if hasattr(value, "pi_units") else ""
+    out = Expt(columns) if columns else Expt(data=None, index=None, columns=None, dtype=None)
+    out.pi_source = defaultdict(str, sources)
+    out.pi_units = defaultdict(str, units)
 
     # Drop any missing values:
     out = out.dropna(axis=0, how="any")
