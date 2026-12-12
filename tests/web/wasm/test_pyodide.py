@@ -345,7 +345,7 @@ def test_a_run_sheet_renamed_under_pyodide_is_native_python_s(pyodide, api, desi
 def test_refusals_and_warnings_come_back_as_they_do_natively(pyodide, api):
     bad = {"design_type": "box_behnken", "factors": [*FACTORS[:2], {**FACTORS[2], "name": "a b"}]}
     assert pyodide.error("api_make_design", bad) == api.error("api_make_design", bad)
-    warned = {"design_type": "dsd", "factors": factors_named(*"ABCD"), "n_center_points": 1}
+    warned = {"design_type": "dsd", "factors": factors_named(*"ABCDEF"), "n_center_points": 1}
     assert pyodide.reply("api_make_design", warned)["warnings"] == api.reply("api_make_design", warned)["warnings"]
 
 

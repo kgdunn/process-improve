@@ -792,12 +792,13 @@ def test_the_balance_offers_bootstrap_s_shapes_and_importances(bootstrap, node):
     shapes, importances, importance, shape = javascript(
         node, source("best.js"), [("GOOD_END", []), ("IMPORTANCES", []), ("IMPORTANCE", []), ("SHAPE", [])]
     )
-    assert list(shapes) == list(bootstrap.SHAPES)
+    offered = [*bootstrap.SHAPES, bootstrap.SMOOTH]  # the ramps, by how strongly the good end counts, then the curve
+    assert list(shapes) == offered
     assert importances == list(bootstrap.IMPORTANCES)
     assert importance == bootstrap.IMPORTANCE
     assert shape == bootstrap.SHAPE
     (kept,) = javascript(node, source("campaign.js"), [("GOAL_SHAPES", [])])
-    assert kept == list(bootstrap.SHAPES), "a study keeps the shapes the balance takes"
+    assert kept == offered, "a study keeps the shapes the balance takes"
 
 
 @pytest.mark.parametrize(
@@ -841,6 +842,7 @@ def test_one_factor_s_runs_and_study_format_are_held_as_bootstrap_and_the_build_
         "TRADE_FORMAT",
         "POSSIBLE_FORMAT",
         "PROCEDURE_FORMAT",
+        "SMOOTH_FORMAT",
     ]
     names = ["CAMPAIGN_VERSION", *each, "FEW_FACTORS"]
     formats = javascript(node, source("campaign.js"), [(name, []) for name in names])

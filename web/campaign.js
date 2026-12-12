@@ -30,8 +30,10 @@ import { SIGNIFICANCE_LEVELS } from "./numbers.js";
  * Format 15 holds a factor's possible range (``possible`` in the design), past which no run can be made: an earlier
  * page would drop it and offer such runs.
  * Format 16 holds how each run is made, in the reader's own words (``procedure``): dropped too.
+ * Format 17 holds a goal whose desirability is the smooth curve (``shape`` "smooth" in ``goals``), a shape an earlier
+ * page does not know: it would refuse the study as one it cannot read, and not say that a later page can.
  */
-export const CAMPAIGN_VERSION = 16;
+export const CAMPAIGN_VERSION = 17;
 
 /** The format of a study of one factor; a study of more factors keeps format 1. */
 export const ONE_FACTOR_FORMAT = 2;
@@ -82,6 +84,9 @@ export const POSSIBLE_FORMAT = 15;
 export const PROCEDURE_FORMAT = 16;
 export const PROCEDURE_HELD = 2000;
 
+/** The format of a study with a goal whose desirability is the smooth curve (``shape`` "smooth" in ``goals``). */
+export const SMOOTH_FORMAT = 17;
+
 /** What a study's trade-off chart colors its points by when it is the overall desirability, as app.js names it. */
 export const OVERALL_D = "(D)";
 
@@ -97,10 +102,11 @@ export const CURVE_POINTS_HELD = 1000;
 /**
  * The lowest format that holds a study of this specification, which the study is saved in. ``study`` holds what it
  * keeps besides its runs and results, under the study's own keys: ``what_if``, ``set_aside``, ``targets``, ``windows``,
- * ``builds_on``, ``planned``, ``settings``, ``trade`` and ``procedure``.
+ * ``builds_on``, ``planned``, ``settings``, ``trade``, ``procedure`` and ``goals``.
  */
 export function studyFormat(spec, study = {}) {
   const { what_if: kept = [], set_aside: setAside = {}, targets = {}, windows = {}, builds_on: builtOn = [], planned = {} } = study;
+  if (Object.values(study.goals ?? {}).some((goal) => goal.shape === "smooth")) return SMOOTH_FORMAT;
   if (study.procedure) return PROCEDURE_FORMAT;
   if (Object.keys(spec.possible ?? {}).length) return POSSIBLE_FORMAT;
   if (Object.keys(study.trade ?? {}).length) return TRADE_FORMAT;
@@ -694,8 +700,10 @@ export function checkCampaign(data) {
   const trade = tradeKept(data.trade, names, s.factors);
   // How each run is made, in the reader's words: any text, of several lines, or none.
   const procedure = data.procedure === undefined || data.procedure === null ? "" : text(data.procedure, "its procedure", PROCEDURE_HELD);
+  const later = names.length > 1 ? laterResults(data, names.slice(1), n, factorNames, names[0]) : {};
+  const { goals } = later;
   const out = {
-    v: studyFormat(s, { what_if: kept, set_aside: aside, targets, windows, builds_on: built, planned, settings, trade, procedure }),
+    v: studyFormat(s, { what_if: kept, set_aside: aside, targets, windows, builds_on: built, planned, settings, trade, procedure, goals }),
     title: data.title === undefined ? "" : text(data.title, "its title", 200),
     design: {
       spec: s,
@@ -714,7 +722,7 @@ export function checkCampaign(data) {
     simulate: simulateSettings(data.simulate),
     model: checkModel(data.model ?? "", factorNames),
   };
-  if (names.length > 1) Object.assign(out, laterResults(data, names.slice(1), n, factorNames, names[0]));
+  Object.assign(out, later);
   if (data.source !== undefined && data.source !== null) out.source = studySource(data.source);
   if (kept.length) out.what_if = kept;
   if (Object.keys(aside).length) out.set_aside = aside;
@@ -895,8 +903,8 @@ function laterResults(data, names, n, factorNames, first) {
   return out;
 }
 
-/** The shapes a response's desirability can have in the balance; mirrors bootstrap.SHAPES, as best.js does. */
-export const GOAL_SHAPES = ["less", "even", "more", "much_more"];
+/** The shapes a response's desirability can have in the balance; mirrors bootstrap.SHAPES and SMOOTH, as best.js does. */
+export const GOAL_SHAPES = ["less", "even", "more", "much_more", "smooth"];
 
 /**
  * What the reader set of each response's goal in the balance, by its column: its acceptable range (``low``,

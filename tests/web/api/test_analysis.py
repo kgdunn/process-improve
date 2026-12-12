@@ -651,8 +651,9 @@ def test_a_zero_effect_reads_zero_in_lenth_s_table(api):
 
 
 def test_a_model_the_design_cannot_fit_is_refused_plainly(api):
-    """A 9-run DSD in 3 factors cannot fit the 10-term quadratic model, whatever the data."""
-    reply = analyse(api, {"design_type": "dsd", "factors": FACTORS, "n_center_points": 1}, model="quadratic")
+    """A 13-run DSD in 6 factors cannot fit the 28-term quadratic model, whatever the data."""
+    design = {"design_type": "dsd", "factors": [*FACTORS, *factors_named(*"ABC")], "n_center_points": 1}
+    reply = analyse(api, design, model="quadratic")
     assert not reply["ok"]
     assert "cannot fit the quadratic model" in reply["error"]
 

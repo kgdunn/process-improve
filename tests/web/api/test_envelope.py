@@ -112,7 +112,7 @@ def test_results_are_made_of_values_json_parse_can_read(bootstrap, value, expect
 # --------------------------------------------------------------------------- warnings
 def test_library_warnings_reach_the_page(api):
     """An even-k DSD with only its own center run leaves the staged analysis no error df, and says so."""
-    spec = {"design_type": "dsd", "factors": factors_named("A", "B", "C", "D"), "n_center_points": 1}
+    spec = {"design_type": "dsd", "factors": factors_named("A", "B", "C", "D", "E", "F"), "n_center_points": 1}
     assert any("degrees of freedom" in w for w in api.reply("api_make_design", spec)["warnings"])
     spec["n_center_points"] = 3
     assert api.reply("api_make_design", spec)["warnings"] == []

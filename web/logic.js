@@ -42,7 +42,7 @@ export const defaultBudget = (designType, factors, model) => {
   return designType === "omars" ? screeningRuns(k) + OMARS_EXTRA_RUNS : nCoefficients(factors, model) + SPARE_RUNS;
 };
 
-/** The runs of a definitive screening design in k factors: a foldover of a conference matrix and a center run. */
+/** The runs of the smallest definitive screening design in k factors: a conference matrix's foldover and a center run. */
 export const screeningRuns = (k) => (k % 2 === 0 ? 2 * k + 1 : 2 * k + 3);
 
 /** The runs an OMARS design opens with above a definitive screening design's; mirrors bootstrap.OMARS_EXTRA_RUNS. */
@@ -50,8 +50,8 @@ export const OMARS_EXTRA_RUNS = 4;
 
 /** What the Runs box says of an OMARS design: it has an odd number of runs, and the fewest it takes. */
 export const omarsHint = (k) =>
-  `A definitive screening design has ${screeningRuns(k)} runs here. An OMARS design has an odd number: the largest ` +
-  `within the number you give is made, from ${screeningRuns(k) + 2}.`;
+  `The smallest definitive screening design has ${screeningRuns(k)} runs here. An OMARS design has an odd number: ` +
+  `the largest within the number you give is made, from ${screeningRuns(k) + 2}.`;
 
 /** The resolution a fraction in k factors opens on: IV, or III when three factors allow no more. */
 export const defaultResolution = (k) => Math.max(3, Math.min(4, k));

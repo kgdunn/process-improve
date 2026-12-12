@@ -579,8 +579,11 @@ export function confirmedAt(design, at) {
 }
 
 // ---------------------------------------------------------------- the settings that balance the responses
-/** How strongly the good end of a response's acceptable range counts, as the balance's table words it; mirrors bootstrap.SHAPES. */
-export const GOOD_END = { less: "Less", even: "Evenly", more: "More", much_more: "Much more" };
+/**
+ * How strongly the good end of a response's acceptable range counts, as the balance's table words it; mirrors
+ * bootstrap.SHAPES, and bootstrap.SMOOTH after them: the curve that never reaches 0 past the ends of the range.
+ */
+export const GOOD_END = { less: "Less", even: "Evenly", more: "More", much_more: "Much more", smooth: "Smoothly" };
 
 /** The shape a response's desirability has unless the reader chooses another; mirrors bootstrap.SHAPE. */
 export const SHAPE = "even";

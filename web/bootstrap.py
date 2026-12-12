@@ -218,7 +218,10 @@ DESIGNS: dict[str, dict[str, Any]] = {
     },
     "dsd": {
         "label": "Definitive screening (DSD)",
-        "hint": "Three levels in 2k+1 runs (2k+3 for odd k); main effects clear of interactions and quadratics.",
+        "hint": (
+            "Three levels in 2k+1 runs (2k+3 for odd k, 13 for 3 or 4 factors); main effects clear of "
+            "interactions and quadratics."
+        ),
         "model": "main_effects",
         "options": ["n_center_points", "n_replicates", "n_blocks"],
         "min_factors": 3,
@@ -10361,6 +10364,11 @@ IMPORTANCES = (1, 2, 3, 4, 5)
 #: end; below 1, most of the range counts nearly as well as the good end. The page offers these, by its words.
 SHAPES = {"less": 0.5, "even": 1.0, "more": 2.0, "much_more": 4.0}
 
+#: The shape with no exponent: Harrington's smooth curve in place of a ramp. A result at the end of the acceptable
+#: range to stay clear of scores 0.37, one beyond it less, and none 0, so a response outside its range lowers the
+#: overall desirability and does not rule the settings out.
+SMOOTH = "smooth"
+
 #: The shape a response's desirability has unless the reader chooses another.
 SHAPE = "even"
 
@@ -10381,7 +10389,8 @@ def balance(request: dict) -> dict:
     (``models``, by its column; the design's without one) to the runs that have its result. Its goal
     becomes a Derringer-Suich desirability d, from 0 (not acceptable) to 1 (as good as it gets), over
     an acceptable range (``low`` to ``high``), with an ``importance`` from 1 to 5 and a ``shape``, how
-    strongly the good end counts (see :data:`SHAPES`). ``goals`` holds the reader's, by its column; a
+    strongly the good end counts (see :data:`SHAPES`), or Harrington's smooth curve, which is never 0
+    (see :data:`SMOOTH`). ``goals`` holds the reader's, by its column; a
     part left out takes its default (see :func:`_balance_goal`). The overall desirability D is the
     geometric mean of the d's, each weighted by its importance.
 
@@ -11764,7 +11773,7 @@ def _balance_goal(response: dict, results: pd.Series, raw: object) -> dict[str, 
     if isinstance(importance, bool) or importance not in IMPORTANCES:
         raise ValueError(f"The importance of {words} must be a whole number from 1 to 5.")
     shape = raw.get("shape", SHAPE)
-    if shape not in SHAPES:
+    if shape != SMOOTH and shape not in SHAPES:
         raise ValueError(f"The shape of {words}'s desirability must be one the page offers.")
     return {
         "response": response["name"],
@@ -11772,7 +11781,7 @@ def _balance_goal(response: dict, results: pd.Series, raw: object) -> dict[str, 
         **({"target": float(response["target"])} if goal == "target" else {}),
         "low": float(low),
         "high": float(high),
-        "weight": SHAPES[shape],
+        **({} if shape == SMOOTH else {"weight": SHAPES[shape]}),  # a smooth curve has no exponent
         "importance": int(importance),
         "shape": shape,
         "default_low": least,
@@ -11781,8 +11790,12 @@ def _balance_goal(response: dict, results: pd.Series, raw: object) -> dict[str, 
 
 
 def _desirability_of(goal: dict) -> dict[str, Any]:
-    """Return a goal as the library's desirability takes it, without the page's own keys."""
-    return {key: goal[key] for key in DESIRABILITY_KEYS if key in goal}
+    """Return a goal as the library's desirability takes it, without the page's own keys.
+
+    The page's ``shape`` is the ramp's ``weight`` already, but for the smooth one, which the library takes by that name.
+    """
+    taken = {key: goal[key] for key in DESIRABILITY_KEYS if key in goal}
+    return {**taken, "shape": SMOOTH} if goal.get("shape") == SMOOTH else taken
 
 
 def _balance_search(
