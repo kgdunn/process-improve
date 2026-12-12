@@ -479,8 +479,13 @@ class TestEOptimal:
         assert result.metadata["min_eigenvalue"] > 0
 
 
-def test_k_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Of the swaps that tie for the best, the first is made, whatever basis the eigensolver returns (#1129).
+@pytest.mark.parametrize(("criterion", "phase"), [(Criterion.k(), 0), (Criterion.e(), 0), (Criterion.e(), 1)])
+def test_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(
+    monkeypatch: pytest.MonkeyPatch, criterion: Criterion, phase: int
+) -> None:
+    """Of the swaps that tie for the best, the first is made, whatever basis the eigensolver returns (#1129, #1169).
+
+    K and E rank the swaps through the eigenvectors of ``X'X``, and both phases of E pick from that ranking.
 
     The 2^3 factorial with one corner run twice more has, for the interactions model, the smallest
     eigenvalue of X'X, 8, six times over: its eigenvector is any vector of that eigenspace, and the
@@ -505,9 +510,9 @@ def test_k_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(mo
         vectors[:, repeated] = vectors[:, repeated] @ rotation
         return values, vectors
 
-    first = Criterion.k().best_swap(info, f_design, f_cand)
+    first = criterion.best_swap(info, f_design, f_cand, phase)
     monkeypatch.setattr(np.linalg, "eigh", any_basis)
-    assert [Criterion.k().best_swap(info, f_design, f_cand) for _ in range(5)] == [first] * 5
+    assert [criterion.best_swap(info, f_design, f_cand, phase) for _ in range(5)] == [first] * 5
     assert first[2] > 0
 
 

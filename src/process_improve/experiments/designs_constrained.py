@@ -1497,6 +1497,9 @@ def _best_e_swap(
     eigen-direction by ``(lambda_min / lambda_k)^(p+1)``: the directions at or near the
     minimum count fully, the rest hardly at all.
 
+    Of the swaps that tie for the best, to within ``_TIE``, the first by design row, then
+    candidate, is made (:func:`_first_of_best`), as for K-optimality.
+
     Returns
     -------
     tuple[int, int, float]
@@ -1519,16 +1522,16 @@ def _best_e_swap(
 
     phi_tol = 1e-9 * max(1.0, abs(current_phi))
     if not polish:
-        best = int(np.argmax(phi))
+        best = _first_of_best(order, phi)
         gain = float(phi[best] - current_phi)
         return (int(pairs[0][best]), int(pairs[1][best]), gain) if gain > phi_tol else (0, 0, 0.0)
     tol = 1e-9 * max(1.0, abs(current))
     if (lam_min > current + tol).any():
-        best = int(np.argmax(np.where(lam_min > current + tol, lam_min + 1e-12 * phi, -np.inf)))
+        best = _first_of_best(order, np.where(lam_min > current + tol, lam_min, -np.inf), phi)
         return int(pairs[0][best]), int(pairs[1][best]), float(lam_min[best] - current)
     holds = lam_min >= current - tol
     if holds.any():
-        best = int(np.argmax(np.where(holds, phi, -np.inf)))
+        best = _first_of_best(order, np.where(holds, phi, -np.inf))
         gain = float(phi[best] - current_phi)
         if gain > phi_tol:
             return int(pairs[0][best]), int(pairs[1][best]), gain
@@ -1572,7 +1575,7 @@ _TIE = 1e-9
 
 
 def _first_best(scores: np.ndarray) -> np.ndarray:
-    """Each row's first column whose score ties for the row's best, to within ``_TIE``.
+    """Return each row's first column whose score ties for the row's best, to within ``_TIE``.
 
     On a grid many candidates are equally good swaps for a run, and their scores differ in the last bits by
     the BLAS kernel, so ``argmax`` took a different one on different processors (#1169). A row whose best
@@ -1582,6 +1585,25 @@ def _first_best(scores: np.ndarray) -> np.ndarray:
     with np.errstate(invalid="ignore"):  # inf - inf where the best is infinite: that row keeps argmax's answer
         first = np.argmax(scores >= top - _TIE * np.maximum(1.0, np.abs(top)), axis=1)
     return np.where(np.isfinite(top[:, 0]), first, np.argmax(scores, axis=1))
+
+
+def _first_of_best(order: np.ndarray, *scores: np.ndarray) -> int:
+    """Return the best swap by ``scores`` in turn, each tie to within ``_TIE`` broken by the next score, then by place.
+
+    ``order`` holds each swap's (design row, candidate) as a flat index, and of the swaps still tied the one with the
+    first design row, then the first candidate, is made. The swaps scored are ranked through an eigenvector of
+    ``X'X``, and when an extreme eigenvalue is repeated that vector is any of its eigenspace, chosen by the BLAS
+    kernel's rounding: taking the first best in that ranking took a different swap on different processors (#1129,
+    #1169). A NaN or infinite best keeps ``argmax``'s answer.
+    """
+    keep = np.arange(len(order))
+    for score in scores:
+        values = score[keep]
+        top = float(np.max(values))
+        if np.isnan(top) or top == np.inf:
+            return int(keep[np.argmax(values)])
+        keep = keep[values >= top - _TIE * max(1.0, abs(top))]  # every swap when all are ruled out (-inf)
+    return int(keep[np.argmin(order[keep])])
 
 
 def _improves(value: float, best: float) -> bool:
@@ -1625,9 +1647,7 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
     eig = _swap_eigenvalues(info, f_design, f_cand, pairs)
     with np.errstate(divide="ignore", invalid="ignore"):
         score = np.where(eig[:, 0] > 1e-12 * eig[:, -1], -np.log(eig[:, -1] / eig[:, 0]), -np.inf)
-    top = float(np.max(score))
-    tied = np.flatnonzero(score >= top - _TIE * max(1.0, abs(top)))  # every swap when all are singular
-    best = int(tied[np.argmin(order[tied])])  # order holds each swap's (design row, candidate) as a flat index
+    best = _first_of_best(order, score)
     gain = float(score[best] - current)
     return (int(pairs[0][best]), int(pairs[1][best]), gain) if gain > 1e-12 else (0, 0, 0.0)
 
