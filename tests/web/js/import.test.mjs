@@ -11,8 +11,9 @@ const catalyst = { heading: "Catalyst", name: "Catalyst", units: "", kind: "text
 const yieldOf = { heading: "Yield (%)", name: "Yield", units: "%", kind: "number", settings: 16, low: 51, high: 68, role: "response" };
 
 describe("a table of the reader's own", () => {
-  test("a column is a factor, a response, the block, the whole plot, or left out", () => {
-    assert.deepEqual(ROLES.map(([value]) => value), ["factor", "response", "block", "whole_plot", "ignore"]);
+  test("a column is a factor, a response, the block, one of the runs' plots, or left out", () => {
+    const roles = ["factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "ignore"];
+    assert.deepEqual(ROLES.map(([value]) => value), roles, "as bootstrap.TABLE_ROLES");
   });
 
   test("what a column holds is said in a few words", () => {
@@ -78,6 +79,21 @@ describe("a table of the reader's own", () => {
       "Choose one column at most as the block.",
       "Choose one column at most as the whole plot.",
     ]);
+    const row = { heading: "Lot", name: "", kind: "number", settings: 16, role: "plot_row" };
+    const rows = [row, { ...row, heading: "Batch" }, { ...row, heading: "Oven", role: "plot_column" }];
+    assert.deepEqual(importProblems([temp, ...rows, yieldOf]), ["Choose one column at most as the plot row."]);
+  });
+
+  test("the plots are whole plots, sub-plots in them, or plot rows crossed with plot columns", () => {
+    const plot = (role, heading) => ({ heading, name: "", kind: "number", settings: 16, role });
+    const mixed = "Choose the whole plot alone, the whole plot and the sub-plot, or the plot row and the plot column.";
+    const whole = plot("whole_plot", "Batch");
+    for (const fine of [[whole], [whole, plot("sub_plot", "Tray")], [plot("plot_row", "Lot"), plot("plot_column", "Oven")]]) {
+      assert.deepEqual(importProblems([temp, ...fine, yieldOf]), []);
+    }
+    for (const wrong of [[plot("plot_row", "Lot")], [plot("sub_plot", "Tray")], [whole, plot("plot_column", "Oven")]]) {
+      assert.deepEqual(importProblems([temp, ...wrong, yieldOf]), [mixed]);
+    }
   });
 
   test("a study measures a few responses at most", () => {

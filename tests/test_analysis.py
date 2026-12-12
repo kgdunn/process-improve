@@ -25,7 +25,7 @@ from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
 from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank
 from process_improve.experiments._analyses.prediction import _in_response_units
-from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale
+from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
     analyze_experiment,
     build_formula,
@@ -2588,6 +2588,205 @@ class TestTransformedResponse:
             analyze_experiment(df, response_column="y", model="main_effects", transform=transform)
 
 
+class TestTransformsWithAChosenParameter:
+    """A power, Box-Cox at a lambda given and its shifted family, and the angular transform (#801 F7)."""
+
+    @staticmethod
+    def _coefficients(result: dict[str, Any]) -> dict[str, float]:
+        return {row["term"]: row["coefficient"] for row in result["coefficients"]}
+
+    def test_a_chosen_power_fits_the_response_to_that_power(self) -> None:
+        """Box and Draper Table 8.1 fits Y^(-1/2): the coefficients are those of a fit of y**-0.5."""
+        df = TestTransformedResponse._lognormal()
+        result = analyze_experiment(
+            df,
+            response_column="y",
+            model="main_effects",
+            transform=("power", -0.5),
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"A": [1.0], "B": [1.0], "C": [0.0]}),
+        )
+        expected = smf.ols("z ~ A + B + C", data=df.assign(z=df["y"] ** -0.5)).fit().params
+        assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
+        summary = result["model_summary"]
+        assert (summary["transform"], summary["power_exponent"]) == ("power", -0.5)
+        assert result["prediction_scale"] == "power(p=-0.5) of the response"
+
+    def test_box_cox_at_a_chosen_lambda_is_that_power_rescaled(self) -> None:
+        """Box-Cox at a lambda given is linear in y**lambda, so its tests are the power's.
+
+        At the lambda Box-Cox chooses, it is the fit Box-Cox makes.
+        """
+        df = TestTransformedResponse._lognormal()
+
+        def fit(transform: Any) -> dict[str, Any]:  # noqa: ANN401 - a name or a tuple
+            return analyze_experiment(
+                df,
+                response_column="y",
+                model="main_effects",
+                transform=transform,
+                analysis_type=["anova", "coefficients"],
+            )
+
+        tests = [
+            [row["p_value"] for row in fit(t)["anova_table"] if row["source"] in ("A", "B", "C")]
+            for t in (("power", 0.37), ("box_cox", 0.37))
+        ]
+        assert len(tests[0]) == 3
+        assert tests[0] == pytest.approx(tests[1])
+        chosen = fit("box_cox")
+        lmbda = chosen["model_summary"]["box_cox_lambda"]
+        assert self._coefficients(fit(("box_cox", lmbda))) == pytest.approx(self._coefficients(chosen))
+
+    def test_the_shifted_family_transforms_the_response_plus_its_shift(self) -> None:
+        """Box and Draper Eq. (8.4.7): (Y + lambda2) to the power lambda1, here as Box-Cox.
+
+        The shift lets it fit a response with values below 0.
+        """
+        df = TestTransformedResponse._lognormal().assign(y=lambda d: d["y"] - 25.0)
+        assert df["y"].min() < 0
+        result = analyze_experiment(
+            df,
+            response_column="y",
+            model="main_effects",
+            transform=("box_cox", 0.5, 25.0),
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"A": [1.0], "B": [1.0], "C": [0.0]}),
+        )
+        expected = smf.ols("z ~ A + B + C", data=df.assign(z=box_cox_transform(df["y"] + 25.0, 0.5))).fit().params
+        assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
+        assert result["model_summary"]["box_cox_shift"] == 25.0
+        assert result["prediction_scale"] == "box_cox(lambda=0.5, shift=25) of the response"
+        record = result["predictions"][0]
+        assert record["response_units"]["median"] == pytest.approx((0.5 * record["predicted"] + 1.0) ** 2 - 25.0)
+
+    def test_the_angular_transform_takes_bartlett_s_values_at_the_ends(self) -> None:
+        """Box and Draper Table 18.3: arcsin (m/n)^(1/2) in degrees, with 8.30 at m = 0 and 81.70 at m = n = 12."""
+        info = {"transform": "angular", "angular_trials": 12}
+        assert to_model_scale(np.array([0.0, 3.0, 6.0, 12.0]), info) == pytest.approx(
+            [8.30, 30.0, 45.0, 81.70], abs=0.005
+        )
+        df = pd.DataFrame({"A": [-1, 1, -1, 1, 0, 0], "B": [-1, -1, 1, 1, 0, 0], "m": [0, 7, 3, 12, 6, 5]})
+        result = analyze_experiment(
+            df,
+            response_column="m",
+            model="main_effects",
+            transform=("angular", 12),
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"A": [0.0], "B": [0.0]}),
+        )
+        expected = smf.ols("z ~ A + B", data=df.assign(z=to_model_scale(df["m"].to_numpy(float), info))).fit().params
+        assert self._coefficients(result)["B"] == pytest.approx(expected["B"])
+        assert result["model_summary"]["angular_trials"] == 12
+        assert result["prediction_scale"] == "angular(n=12) of the response, in degrees"
+
+    @pytest.mark.parametrize(
+        "info",
+        [
+            {"transform": "power", "power_exponent": -0.5},
+            {"transform": "power", "power_exponent": 3.0},
+            {"transform": "box_cox", "box_cox_lambda": 0.5, "box_cox_shift": 1.5},
+            {"transform": "box_cox", "box_cox_lambda": 0.0, "box_cox_shift": 1.5},
+        ],
+    )
+    def test_putting_back_undoes_the_transform(self, info: dict[str, Any]) -> None:
+        y = np.array([0.2, 1.0, 3.5, 40.0])
+        assert to_original_scale(to_model_scale(y, info), info) == pytest.approx(y)
+
+    def test_an_angle_put_back_is_a_count_and_one_past_the_ends_is_the_end(self) -> None:
+        info = {"transform": "angular", "angular_trials": 12}
+        counts = np.array([1.0, 3.0, 6.0, 11.0])
+        assert to_original_scale(to_model_scale(counts, info), info) == pytest.approx(counts)
+        assert to_original_scale([-5.0, 95.0], info) == pytest.approx([0.0, 12.0])
+        ends = to_original_scale(to_model_scale(np.array([0.0, 12.0]), info), info)
+        assert ends == pytest.approx([0.25, 11.75]), "the ends come back as Bartlett's values"
+
+    @pytest.mark.parametrize(
+        ("info", "label"),
+        [
+            ({"transform": "power", "power_exponent": 0.5}, "power(y, p=0.5)"),
+            (
+                {"transform": "box_cox", "box_cox_lambda": 0.25, "box_cox_shift": 1.0},
+                "box_cox(y, lambda=0.25, shift=1)",
+            ),
+            ({"transform": "angular", "angular_trials": 12}, "angular(y, n=12)"),
+            ({"transform": "log"}, "log(y)"),
+            ({"transform": None}, "y"),
+        ],
+    )
+    def test_a_plot_names_the_response_with_the_transform_s_parameters(self, info: dict[str, Any], label: str) -> None:
+        assert transform_label(info, "y") == label
+
+    def test_an_end_past_a_negative_power_s_range_is_unbounded(self) -> None:
+        """y**-1 through 0, as 1/y: the response is unbounded on the far side of the prediction."""
+        record = {"predicted": 0.5, "ci_low": 0.25, "ci_high": 1.0, "pi_low": -0.5, "pi_high": 2.0}
+        found = _in_response_units(record, {"transform": "power", "power_exponent": -1.0})
+        assert (found["median"], found["ci_low"], found["ci_high"]) == (2.0, 1.0, 4.0)
+        assert (found["pi_low"], found["pi_high"]) == (0.5, None)
+
+    def test_a_chosen_lambda_is_not_chosen_from_the_runs_so_weights_may_go_with_it(self) -> None:
+        df = TestTransformedResponse._lognormal().assign(w=lambda d: np.where(d["A"] > 0, 2.0, 1.0))
+        result = analyze_experiment(
+            df,
+            response_column="y",
+            model="main_effects",
+            transform=("box_cox", 0.0),
+            weights="w",
+            analysis_type="coefficients",
+        )
+        expected = smf.wls("z ~ A + B + C", data=df.assign(z=np.log(df["y"])), weights=df["w"]).fit().params
+        assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
+
+    @pytest.mark.parametrize(
+        "transform",
+        [
+            ("power", 0),
+            ("power",),
+            ("power", float("nan")),
+            ("power", True),
+            ("power", "2"),
+            ("power", 10**400),
+            ("box_cox",),
+            ("box_cox", 1.0, 2.0, 3.0),
+            ("angular", 2.5),
+            ("angular", 0),
+            ("cube", 3),
+            (),
+            3,
+        ],
+    )
+    def test_a_transform_not_written_as_one_of_the_forms_is_refused(self, transform: Any) -> None:  # noqa: ANN401
+        df = TestTransformedResponse._lognormal()
+        with pytest.raises(ValueError, match=r"^Unknown transform"):
+            analyze_experiment(df, response_column="y", model="main_effects", transform=transform)
+
+    @pytest.mark.parametrize(
+        ("transform", "values", "match"),
+        [
+            (
+                ("power", -1),
+                [28.0, 36, 0, 31, 29, 27],
+                r"^transform=\('power', -1\) needs every response to be positive",
+            ),
+            (("power", 0.5), [28.0, 36, -1, 31, 29, 27], "non-negative"),
+            (("box_cox", 1.0, 2.0), [28.0, 36, -2, 31, 29, 27], r"plus the shift to be positive; it has values <= -2"),
+            (("box_cox", 0.5), [28.0, 36, 0, 31, 29, 27], "positive"),
+            (("angular", 30), [28.0, 36, 18, 31, 29, 27], "^transform=\\('angular', 30\\) is for counts out of 30"),
+            (("angular", 40), [28.0, 36, -1, 31, 29, 27], "from 0 to 40"),
+            (("angular", 12), [0.1, 0.5, 0.9, 0.2, 0.3, 0.4], "must be a whole number"),
+            (("power", 2), [1e80, 2e80, 3e80, 1e80, 2e80, 3e80], "past what double precision holds"),
+            (("power", 1e-320), [28.0, 36, 18, 31, 29, 27], "the runs come out all the same"),
+            (("box_cox", -400), [28.0, 36, 20, 31, 29, 27], "the runs come out all the same"),
+        ],
+    )
+    def test_a_response_outside_the_transform_s_domain_is_refused(
+        self, transform: tuple[Any, ...], values: list[float], match: str
+    ) -> None:
+        df = pd.DataFrame({"A": [-1, 1, -1, 1, 0, 0], "B": [-1, -1, 1, 1, 0, 0], "y": values})
+        with pytest.raises(ValueError, match=match):
+            analyze_experiment(df, response_column="y", model="main_effects", transform=transform)
+
+
 class TestCurvaturePureError:
     """Montgomery, DAE section 6.8: F = SS_curvature / MS_pure_error on (1, nC - 1) df."""
 
@@ -3460,14 +3659,22 @@ class TestDefaultCoding:
 
 
 class TestNoCodedScale:
-    """An ``I()`` term such as ``I(xi ** 0.5)`` has no value where the coded factor is negative (#963)."""
+    """A term such as ``I(xi ** 0.5)`` or ``np.log(xi)`` has no value where the coded factor is negative (#963)."""
 
     #: Box and Draper (2007) Table 8.4, the polymer catalyst data fitted as Y = b0 + b1 xi^(1/2) in Eq. (8.5.26).
     DATA = pd.DataFrame({"xi": [0.5, 1.5, 2.5, 3.5, 4.5], "Y": [28.45, 47.78, 64.35, 74.67, 83.65]})
 
     @pytest.mark.parametrize(
         ("model", "column"),
-        [("I(xi ** 0.5)", np.sqrt), ("I(1 / xi)", np.reciprocal), ("I(xi ** -1)", np.reciprocal)],
+        [
+            ("I(xi ** 0.5)", np.sqrt),
+            ("I(1 / xi)", np.reciprocal),
+            ("I(xi ** -1)", np.reciprocal),
+            ("np.sqrt(xi)", np.sqrt),
+            ("np.reciprocal(xi)", np.reciprocal),
+            ("np.log(xi)", np.log),
+            ("np.log10(xi)", np.log10),
+        ],
     )
     @pytest.mark.parametrize("coding", ["actual", "auto"])
     def test_it_fits_as_given(self, model: str, column, coding: str) -> None:
@@ -3494,7 +3701,7 @@ class TestNoCodedScale:
         assert result["coding"] == "coded"
 
     @pytest.mark.parametrize("analysis", ["effects", "lenth_method"])
-    @pytest.mark.parametrize("model", ["I(xi ** 0.5)", "I(1 / xi)"])
+    @pytest.mark.parametrize("model", ["I(xi ** 0.5)", "I(1 / xi)", "np.log(xi)"])
     def test_effects_are_refused(self, model: str, analysis: str) -> None:
         """Coded, xi runs from -1 to +1: the square root was NaN, so two runs were dropped, and 1 / 0 failed."""
         with pytest.raises(ValueError, match="has no coded scale"):
@@ -3505,6 +3712,111 @@ class TestNoCodedScale:
         data = pd.DataFrame({"z1": [1.0, 1, 1], "z2": [0.8, 0.2, -0.4], "y": [4.0, 1, 1]})
         with pytest.raises(ValueError, match="has no coded scale"):
             analyze_experiment(data, response_column="y", model="z1 + I(z2 - 0.2 * z1) - 1", analysis_type="effects")
+
+    @pytest.mark.parametrize("model", ["np.log(xi)", "I(1 / xi)"])
+    def test_an_infinite_term_is_refused(self, model: str) -> None:
+        """At xi = 0, where the fit failed in the SVD."""
+        data = self.DATA.assign(xi=self.DATA["xi"] - 1.5)
+        with pytest.raises(ValueError, match=r"is infinite at the run\(s\) labelled \[1\]"):
+            analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
+
+    @pytest.mark.parametrize("model", ["np.sqrt(xi)", "I(xi ** 0.5)"])
+    def test_a_run_where_a_term_is_nan_is_left_out(self, model: str) -> None:
+        """At xi = -1 the root is NaN, and that run is left out of the fit, as patsy leaves out a missing setting."""
+        data = self.DATA.assign(xi=self.DATA["xi"] - 1.5)
+        with np.errstate(invalid="ignore"):
+            found = analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
+        assert found["model_summary"]["n_obs"] == 4
+
+    def test_a_numpy_term_sees_integer_factors_as_floats(self) -> None:
+        """np.reciprocal of an integer divides in integers, where 1 / 2 is 0, in the fit and at the new points."""
+        data = pd.DataFrame({"x": [1, 2, 4, 5, 8], "y": [10.0, 6.1, 3.0, 2.7, 1.4]})
+        found = analyze_experiment(
+            data,
+            response_column="y",
+            model="np.reciprocal(x)",
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"x": [2]}),
+        )
+        expected = smf.ols("y ~ I(1 / x)", data).fit()
+        assert found["coefficients"][1]["coefficient"] == pytest.approx(expected.params.iloc[1])
+        assert found["predictions"][0]["predicted"] == pytest.approx(expected.predict(pd.DataFrame({"x": [2.0]}))[0])
+
+    @pytest.mark.parametrize("analysis", ["prediction", "glm", "split_plot"])
+    def test_a_new_point_where_a_term_is_nan_is_refused(self, analysis: str) -> None:
+        """Patsy left the point out, so each prediction after it went to the point before."""
+        data = pd.DataFrame(
+            {
+                "x": [1.0, 2, 4, 5, 8, 3, 6, 7],
+                "w": [0, 0, 1, 1, 0, 0, 1, 1],
+                "y": [1.0, 1.4, 2, 2.3, 2.8, 1.7, 2.4, 2.6],
+            }
+        )
+        asked = {"glm": {"family": "gaussian"}, "split_plot": {"whole_plot": "w"}}.get(analysis, {})
+        with (
+            pytest.raises(ValueError, match=r"no value at 1 of the new points, labelled \[1\]"),
+            np.errstate(invalid="ignore"),
+        ):
+            analyze_experiment(
+                data,
+                response_column="y",
+                model="np.sqrt(x)",
+                analysis_type=analysis,
+                new_points=pd.DataFrame({"x": [4.0, -1.0, 9.0], "w": [0, 0, 1]}),
+                **asked,
+            )
+
+    def test_a_transformed_response_is_pointed_to_transform(self) -> None:
+        with pytest.raises(ValueError, match="transform the response with transform="):
+            analyze_experiment(self.DATA, response_column="Y", model="np.log(Y) ~ xi", analysis_type="coefficients")
+
+    def test_a_numpy_term_in_a_split_plot_is_the_column_it_computes(self) -> None:
+        """Four whole plots of the hard factor w, each with the easy factor x at 1, 2 and 4."""
+        rng = np.random.default_rng(7)
+        runs = pd.DataFrame({"WholePlot": np.repeat([1, 2, 3, 4], 3), "w": np.repeat([-1.0, 1, -1, 1], 3)})
+        runs["x"] = np.tile([1.0, 2.0, 4.0], 4)
+        runs["Y"] = 3 * np.log(runs["x"]) + runs["w"] + rng.normal(0, 0.3, 4).repeat(3) + rng.normal(0, 0.1, 12)
+        fits = [
+            analyze_experiment(
+                data, response_column="Y", model=model, analysis_type="split_plot", whole_plot="WholePlot"
+            )["split_plot"]["coefficients"]
+            for data, model in [(runs, "np.log(x) + w"), (runs.assign(x=np.log(runs["x"])), "x + w")]
+        ]
+        assert [row["term"] for row in fits[0]] == ["Intercept", "np.log(x)", "w"]
+        assert [row["coefficient"] for row in fits[0]] == pytest.approx([row["coefficient"] for row in fits[1]])
+
+    def test_the_power_law_of_the_worsted_yarn(self) -> None:
+        """Box and Draper (2007) Eq. (8.3.15): ln Y on the logs of length, amplitude and load.
+
+        Least squares gives 4.95 +- 0.26, -5.65 +- 0.39 and -3.50 +- 0.39, as the catalogue entry records
+        beside the book's 4.96 +- 0.20, -5.27 +- 0.30 and -3.15 +- 0.30.
+        """
+        (case,) = [
+            e for e in reference_experiments("box-draper-2007") if e["name"] == "box-draper-8-textile-transformation"
+        ]
+        coded = pd.DataFrame(case["runs"]["rows"], columns=case["runs"]["columns"])
+        runs = pd.DataFrame(
+            {
+                "length": 300 + 50 * coded["x1"],
+                "amplitude": 9 + coded["x2"],
+                "load": 45 + 5 * coded["x3"],
+                "Y": coded["Y"],
+            }
+        )
+        result = analyze_experiment(
+            runs,
+            response_column="Y",
+            model="np.log(length) + np.log(amplitude) + np.log(load)",
+            analysis_type="coefficients",
+            transform="log",
+        )
+        slopes = {row["term"]: (row["coefficient"], row["std_error"]) for row in result["coefficients"][1:]}
+        assert result["coding"] == "actual"
+        assert {term: (round(b, 2), round(se, 2)) for term, (b, se) in slopes.items()} == {
+            "np.log(length)": (4.95, 0.26),
+            "np.log(amplitude)": (-5.65, 0.39),
+            "np.log(load)": (-3.50, 0.39),
+        }
 
     def test_a_polynomial_keeps_its_effects(self) -> None:
         """Twice the coefficient on the coded xi; the square's column runs from 0 to 1, so its coefficient."""

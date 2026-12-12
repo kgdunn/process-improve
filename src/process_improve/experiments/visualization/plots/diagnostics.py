@@ -23,7 +23,7 @@ from scipy import stats
 
 from process_improve.experiments._analyses._shared import _LEVERAGE_OF_ONE
 from process_improve.experiments._analyses.diagnostics import run_order_positions
-from process_improve.experiments._analyses.transforms import to_model_scale
+from process_improve.experiments._analyses.transforms import to_model_scale, transform_label
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DIAGNOSTIC_COLORS, DOE_PALETTE
 from process_improve.visualization.spec import (
@@ -253,8 +253,7 @@ class ActualVsPredictedPlot(BasePlot):
         actual = predicted + np.asarray(residuals, dtype=float)
         summary = self.analysis_results.get("model_summary") or {}
         name = self.response_column or self.analysis_results.get("response_name") or "response"
-        if summary.get("transform"):
-            name = f"{summary['transform']}({name})"
+        name = transform_label(summary, name)
         points = [
             {"predicted": float(p), "actual": float(a), "hover": f"row {i}: actual {a:.4g}, predicted {p:.4g}"}
             for i, (p, a) in enumerate(zip(predicted, actual, strict=True), start=1)
