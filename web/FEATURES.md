@@ -124,7 +124,10 @@ four mixture designs under a heading of their own.
 - **Simplex centroid (mixture).** For 3 or 4 factors. For a recipe: every blend of equal parts.
 - **Extreme vertices (mixture with bounds).** For 3 to 6 factors. For a recipe in which each
   part has a least and a most.
-  - *Details:* A lower and an upper proportion for each component.
+  - *Details:* A lower and an upper proportion for each component. The blends are the ones the
+    model needs, or the reader names them: the vertices alone, or with the centroids of the faces
+    up to a dimension, from the edges' midpoints to the overall centroid. Blends and replicates that
+    make more than 2000 runs, the most a study holds, are refused.
 - **Mixture with process variables (optimal).** For 3 to 8 factors. For a recipe made at
   settings of a process, such as a coating at a thickness: which parts matter, and whether the
   process changes how they act.

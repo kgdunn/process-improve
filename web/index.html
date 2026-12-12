@@ -507,7 +507,7 @@
                     data-hint="The pure components and, at degree 2, every 50:50 blend of two, with the overall centroid to check the fit.">Simplex lattice (mixture)</option>
                   <option value="simplex_centroid" data-options="n_replicates" data-min-factors="3" data-max-factors="4"
                     data-hint="Every blend of equal parts: the pure components, the 50:50 blends, the blends in thirds, and so on to the overall centroid.">Simplex centroid (mixture)</option>
-                  <option value="extreme_vertices" data-options="mixture_model n_replicates" data-min-factors="3" data-max-factors="6"
+                  <option value="extreme_vertices" data-options="mixture_model face_dimension n_replicates" data-min-factors="3" data-max-factors="6"
                     data-hint="The corners of the blends your lower and upper proportions allow, the midpoints of the edges between them for the quadratic model, and their centroid.">Extreme vertices (mixture with bounds)</option>
                   <option value="mixture_process" data-options="mixture_model process_model budget" data-min-factors="3" data-max-factors="8"
                     data-hint="Blends of the components, each made at a setting of every process variable, such as a temperature: the runs that best estimate the blending model and how each process variable changes it.">Mixture with process variables (optimal)</option>
@@ -583,6 +583,20 @@
               <select id="mixture_model">
                 <option value="scheffe_quadratic" selected>Quadratic blending</option>
                 <option value="scheffe_linear">Linear blending</option>
+              </select>
+            </label>
+            <!-- The blends extreme vertices take, up to the faces of a dimension (bootstrap.FACE_DIMENSIONS): blank
+                 leaves the choice to the model, and the dimensions past the region's own, one less than the
+                 components, are disabled. The region's own adds the overall centroid. -->
+            <label data-option="face_dimension">Blends
+              <select id="face_dimension">
+                <option value="" selected>As the model needs</option>
+                <option value="0">0: the vertices alone</option>
+                <option value="1">1: and the edges' midpoints</option>
+                <option value="2">2: and the centroids of 2-dimensional faces</option>
+                <option value="3">3: and the centroids of 3-dimensional faces</option>
+                <option value="4">4: and the centroids of 4-dimensional faces</option>
+                <option value="5">5: and the centroids of 5-dimensional faces</option>
               </select>
             </label>
             <!-- How the process variables of a mixture enter its model (bootstrap.PROCESS_MODELS). -->

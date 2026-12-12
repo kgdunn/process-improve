@@ -379,6 +379,7 @@ MIXTURES = [
     {"design_type": "simplex_centroid"},
     {"design_type": "extreme_vertices", "mixture_model": "scheffe_linear"},
     {"design_type": "extreme_vertices", "mixture_model": "scheffe_quadratic"},
+    {"design_type": "extreme_vertices", "mixture_model": "scheffe_quadratic", "face_dimension": "2"},
 ]
 
 
@@ -397,7 +398,9 @@ def test_the_design_code_reproduces_each_mixture_the_page_makes(api, node, reque
     factors = components(request_["design_type"])
     design = api.ok("api_make_design", {**request_, "factors": factors})
     code = page_code(node, "designCode", design["spec"])
-    assert 'design_type="mixture"' in code
+    # a face dimension names the blends, in the library's extreme vertices design (#973)
+    made_as = "extreme_vertices" if "face_dimension" in request_ else "mixture"
+    assert f'design_type="{made_as}"' in code
     names = [f["name"] for f in factors]
     namespace = run(code)
     assert [f.type for f in namespace["factors"]] == ["mixture"] * 3
