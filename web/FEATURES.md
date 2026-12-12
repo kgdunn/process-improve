@@ -230,7 +230,7 @@ Also:
   pressure at a high temperature, and the app plans around them. It says what each limit
   rules out and how much of the ranges is left, and draws the settings that can be run.
   - *Details:* Up to 8 inequalities in the factors' own units, such as `T + 25*P <= 250`, in
-    a study of any number of factors. A limit can also be proposed from the corners you mark
+    a study of up to 40 factors. A limit can also be proposed from the corners you mark
     as not runnable, in up to 8 numeric factors. The picture is
     drawn for each pair of factors. A limit on numeric factors holds at every level of a
     categorical factor beside them. Two factors typed as adding up to a total, `A + B = 100`,

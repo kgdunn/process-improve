@@ -33,6 +33,10 @@ TOL = 1e-9
 MAX_VERTICES = 2**16
 #: Pairs of vertices tested for adjacency at once (bounds the memory of the test).
 _PAIR_CHUNK = 512
+#: Singular values of the shared boundaries' normals above this are clearly not zero, and below the next clearly
+#: zero; between the two, the rank is left to the combinatorial test.
+_CLEAR_SINGULAR = 1e-3
+_NO_SINGULAR = 1e-10
 #: Entries of the (kept x removed) count of shared boundaries computed at once: 32 MB of float64.
 _PRODUCT_CELLS = 2**22
 #: The square ``[-1, 1]^2``, counter-clockwise from its lower-left corner.
@@ -91,11 +95,12 @@ def box_vertices(a: np.ndarray, b: np.ndarray, max_vertices: int | None = None) 
 
     The box's ``2**k`` corners are cut by one row at a time. A cut keeps the vertices on
     its side and adds the point where it crosses each edge joining a kept vertex to a
-    removed one. Two vertices are joined by an edge when no third vertex lies on every
-    boundary the two share (the combinatorial test of Fukuda and Prodon 1996), which also
-    holds at degenerate vertices, where more than ``k`` boundaries meet, and when a cut
-    leaves a region of lower dimension. The work grows with the number of vertices, not
-    with the number of ways to choose ``k`` boundaries.
+    removed one. Two vertices are joined by an edge when the boundaries the two share have
+    rank ``k - 1`` (the algebraic test of Fukuda and Prodon 1996), or, where rounding
+    leaves that rank unclear, when no third vertex lies on all of them (their combinatorial
+    test). Both hold at degenerate vertices, where more than ``k`` boundaries meet, and
+    when a cut leaves a region of lower dimension. The work grows with the number of
+    vertices, not with the number of ways to choose ``k`` boundaries.
 
     Parameters
     ----------
@@ -133,28 +138,30 @@ def box_vertices(a: np.ndarray, b: np.ndarray, max_vertices: int | None = None) 
     # Which boundary each vertex lies on: the k upper faces, the k lower faces, then the m rows.
     active = np.hstack([vertices == 1.0, vertices == -1.0, np.zeros((len(vertices), m), dtype=bool)])
     for row in range(m):
-        vertices, active = _cut(vertices, active, a[row], float(b[row]), 2 * k + row)
+        vertices, active = _cut(vertices, active, a, float(b[row]), row, max_vertices)
         if not len(vertices):
             break
-        if len(vertices) > max_vertices:
-            raise ValueError(f"The region has more than {max_vertices} vertices; they are not listed.")
     vertices = np.where(np.abs(np.abs(vertices) - 1.0) <= 1e-12, np.sign(vertices), vertices)
     vertices = np.where(np.abs(vertices) <= 1e-12, 0.0, vertices)
     return np.unique(vertices.round(12), axis=0)
 
 
 def _cut(
-    vertices: np.ndarray, active: np.ndarray, a_row: np.ndarray, b_val: float, column: int
+    vertices: np.ndarray, active: np.ndarray, a: np.ndarray, b_val: float, row: int, max_vertices: int
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Cut the polytope with vertices ``vertices`` by ``a_row @ x <= b_val`` (one step of :func:`box_vertices`)."""
-    slack = vertices @ a_row - b_val
+    """Cut the polytope by ``a[row] @ x <= b_val`` (one step of :func:`box_vertices`).
+
+    Raises ``ValueError`` as soon as the cut must leave more than ``max_vertices`` vertices.
+    """
+    k = vertices.shape[1]
+    column = 2 * k + row
+    slack = vertices @ a[row] - b_val
     outside, inside = slack > TOL, slack < -TOL
     active[~outside & ~inside, column] = True
     if not outside.any():
         return vertices, active
     keep = ~outside
     inner, outer = np.flatnonzero(inside), np.flatnonzero(outside)
-    k = vertices.shape[1]
     weights = active.astype(float)
     boundaries = active.sum(axis=1)
     if k < 2 or active.shape[1] > 64 or len(inner) * len(outer) <= _PRODUCT_CELLS:
@@ -173,14 +180,19 @@ def _cut(
         u, w = np.concatenate([pair[0] for pair in found]), np.concatenate([pair[1] for pair in found])
     common = active[u] & active[w]
     # A vertex on exactly k boundaries (a simple vertex) shares k - 1 independent ones with any vertex it is
-    # joined to, and those k - 1 cut out a line holding just the two: the third-vertex test is needed only
-    # when both ends of the pair are degenerate.
+    # joined to, and those k - 1 cut out a line holding just the two: the test is needed only when both ends of
+    # the pair are degenerate.
     on_more = boundaries > k
     check = np.flatnonzero(on_more[u] & on_more[w])
     joined = np.ones(len(u), dtype=bool)
-    for start in range(0, len(check), _PAIR_CHUNK):
+    # The vertices the cut leaves, counting a pair still to test as not joined: past the limit, the rest is moot.
+    leaves = int(keep.sum()) + len(u) - len(check)
+    for start in range(0, len(check) + 1, _PAIR_CHUNK):
+        if leaves > max_vertices:
+            raise ValueError(f"The region has more than {max_vertices} vertices; they are not listed.")
         rows = check[start : start + _PAIR_CHUNK]
-        joined[rows] = _no_third_vertex(weights, common[rows])
+        joined[rows] = _joined(weights, a, common[rows])
+        leaves += int(joined[rows].sum())
     u, w, common = u[joined], w[joined], common[joined]
     t = slack[u] / (slack[u] - slack[w])
     crossings = vertices[u] + t[:, None] * (vertices[w] - vertices[u])
@@ -228,9 +240,40 @@ def _simple_pairs(active: np.ndarray, inner: np.ndarray, outer: np.ndarray, k: i
     kept, kept_at = kept[order], kept_at[order]
     first, last = np.searchsorted(kept, removed, "left"), np.searchsorted(kept, removed, "right")
     # A set of k - 1 boundaries of a simple vertex is a line, which holds two vertices of the polytope: the
-    # removed vertex, and one kept vertex at most.
-    hit = np.flatnonzero(last > first)
-    return kept_at[first[hit]], removed_at[hit]
+    # removed vertex, and one kept vertex. Every match is taken all the same: rows a few 1e-7 radians apart can
+    # leave two kept vertices on what rounding takes for the same k - 1 boundaries.
+    count = last - first
+    hit = np.flatnonzero(count)
+    starts = np.repeat(first[hit] - np.cumsum(count[hit]) + count[hit], count[hit])
+    return kept_at[starts + np.arange(len(starts))], np.repeat(removed_at[hit], count[hit])
+
+
+def _joined(weights: np.ndarray, a: np.ndarray, common: np.ndarray) -> np.ndarray:
+    """Return, for each pair of degenerate vertices, whether the two are joined by an edge.
+
+    They are when their shared boundaries have normals of rank ``k - 1``: those boundaries cut out a line, and the
+    face of the polytope on it is a segment, whose only vertices are its ends (the algebraic test of Fukuda and
+    Prodon 1996). Its work does not grow with the number of vertices, which a cut through many corners makes
+    large. A shared face of the box fixes one factor, so the rank is the number of shared faces plus that of the
+    shared rows of ``a`` over the other factors. Where that rank is not clear from the singular values, as for
+    rows a few 1e-7 radians apart, the combinatorial test decides: no third vertex lies on every boundary the
+    two share.
+    """
+    k = a.shape[1]
+    faces = common[:, :k] | common[:, k : 2 * k]
+    rows = common[:, 2 * k :, None] * a[None] * ~faces[:, None, :]
+    values = np.linalg.svd(rows, compute_uv=False)
+    # The rank the rows must add, and the singular values either side of it: past the last, zero.
+    need = k - 1 - faces.sum(axis=1)
+    padded = np.hstack([np.full((len(rows), 1), np.inf), values, np.zeros((len(rows), k + 1))])
+    at = np.clip(need, 0, None)[:, None] + [0, 1]
+    above, below = np.take_along_axis(padded, at, axis=1).T
+    line = (need >= 0) & (above > _CLEAR_SINGULAR) & (below < _NO_SINGULAR)
+    unclear = ~line & ((need < 0) | (above >= _NO_SINGULAR))
+    joined = line.copy()
+    if unclear.any():
+        joined[unclear] = _no_third_vertex(weights, common[unclear])
+    return joined
 
 
 def _no_third_vertex(weights: np.ndarray, common: np.ndarray) -> np.ndarray:
