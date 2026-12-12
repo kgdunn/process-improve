@@ -708,11 +708,12 @@ class TestCCD:
         with pytest.raises(ValueError, match="inscribed"):
             generate_design(factors, design_type="ccd", cube="fractional", alpha="inscribed")
 
-    def test_fractional_cube_requires_three_factors(self) -> None:
-        """A fractional-cube CCD needs at least 3 factors."""
+    def test_fractional_cube_of_two_factors_is_hartleys(self) -> None:
+        """Two factors take Hartley's half fraction I = AB: two cube runs, four axial runs and the center runs."""
         factors = _continuous_factors(2, "AB")
-        with pytest.raises(ValueError, match="at least 3 factors"):
-            generate_design(factors, design_type="ccd", cube="fractional")
+        result = generate_design(factors, design_type="ccd", cube="fractional", alpha="face_centered")
+        assert result.n_runs == 2 + 4 + 3
+        assert result.metadata["defining_relation"] == ["I=AB"]
 
     def test_fractional_cube_by_resolution(self) -> None:
         """A fractional cube can be requested by resolution instead of explicit generators."""

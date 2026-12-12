@@ -64,9 +64,11 @@ def stronger_sets(
     -------
     tuple of (list of tuple, int), or str
         The pairs ``(factors, strength)`` and the number of combinations of levels they add, or
-        the error to return when a set's strength is not above ``strength``, or is above 4 or its
-        number of factors.
+        the error to return when ``strength`` is above the number of factors, or a set's strength
+        is not above ``strength``, or is above 4 or its number of factors.
     """
+    if not 1 <= strength <= len(sizes):  # the library's own message, before any set's (#1553)
+        return f"strength must be a whole number from 1 to the number of factors, {len(sizes)}. Got {strength!r}."
     pairs = [(entry.factors, entry.strength) for entry in entries or []]
     n_combinations = 0
     for factors, higher in pairs:
