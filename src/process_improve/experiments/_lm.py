@@ -8,7 +8,6 @@ there.
 
 from __future__ import annotations
 
-import ast
 import warnings
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
@@ -20,10 +19,11 @@ from patsy import ModelDesc
 from statsmodels.regression.linear_model import OLS
 
 from process_improve.experiments._formula import (
-    _CATEGORICAL_FUNCS,
     UnsafeFormulaError,
     check_term_count,
+    floats_for_numpy,
     forg,
+    numpy_arguments,
     real_names,
     stand_ins_for,
     suggest_identifier,
@@ -216,36 +216,11 @@ class Model(OLS):
 
 def predict(model: Model, **kwargs: Any) -> Any:  # noqa: ANN401
     """Make predictions from the model."""
-    floats = _numpy_arguments(model._model_spec)
+    floats = numpy_arguments(with_stand_ins(model._model_spec, model._stand_ins))
+    given = {model._stand_ins.get(name, name): value for name, value in kwargs.items()}
     return model._OLS.predict(
-        exog={
-            model._stand_ins.get(name, name): _as_float(value) if name in floats else value
-            for name, value in kwargs.items()
-        }
+        exog={name: _as_float(value) if name in floats else value for name, value in given.items()}
     )
-
-
-def _numpy_arguments(formula: str) -> set[str]:
-    """Return the names a formula passes to a numpy function: ``x`` of ``np.reciprocal(x)`` or ``np.log(Q("x"))``.
-
-    numpy keeps an integer's type, so ``np.reciprocal(2)`` is 0: these columns are fitted and predicted as floats.
-    A column that a categorical term such as ``C(x)`` names too is left out, so that its levels keep their names.
-    The formula has been checked, so each side parses as it does in :func:`validate_formula_is_safe`.
-    """
-    named: dict[bool, set[str]] = {True: set(), False: set()}  # by whether a categorical term names them
-    for side in formula.split("~"):
-        tree = ast.parse(side.replace(":", "*").strip() or "0", mode="eval")
-        for node in (call for call in ast.walk(tree) if isinstance(call, ast.Call)):
-            func = node.func
-            numpy = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "np"
-            categorical = isinstance(func, ast.Name) and func.id in _CATEGORICAL_FUNCS
-            if numpy or categorical:
-                named[categorical] |= {
-                    arg.id if isinstance(arg, ast.Name) else str(arg.value)
-                    for arg in (inner for given in node.args for inner in ast.walk(given))
-                    if isinstance(arg, ast.Name) or (isinstance(arg, ast.Constant) and isinstance(arg.value, str))
-                }
-    return named[False] - named[True]
 
 
 def _as_float(value: Any) -> Any:  # noqa: ANN401
@@ -347,9 +322,7 @@ def lm(
     validate_formula_is_safe(fit_spec, fit_data.columns, allow_transforms=True, allow_numpy=True)
     validate_contrast_levels(model_spec, data)
     check_term_count(fit_spec)  # before patsy lists the terms, which takes it seconds for 2**20 of them
-    integers = [c for c in _numpy_arguments(fit_spec) if c in fit_data.columns and fit_data[c].dtype.kind in "iu"]
-    if integers:
-        fit_data = fit_data.astype(dict.fromkeys(integers, float))
+    fit_data = floats_for_numpy(fit_data, fit_spec)
 
     pre_model = smf.ols(fit_spec, data=fit_data)
     # SEC-19 (#268): a formula like ``y ~ (A+B+C+D+E)**5`` expands to
