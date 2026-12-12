@@ -541,6 +541,37 @@ def _drop_incomplete_runs(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     return df
 
 
+def _response_column(df: pd.DataFrame, response_col: str) -> tuple[pd.DataFrame, str]:
+    """Check the response column's name; return the data and the name to fit it under.
+
+    User-supplied names are interpolated into the patsy formula, so anything that is not a plain
+    identifier is refused before it can become an injection vector (SEC-14). "yield" is the
+    commonest response in chemistry, and a Python keyword, which a formula cannot name; a column
+    named C, I or Q hides patsy's function of that name, so I(x1 ** 2) fails. Such a response is
+    fitted under a stand-in name, and the caller reports the real one.
+    """
+    validate_identifier_is_safe(response_col)
+    if response_col not in df.columns:
+        raise ValueError(f"Response column '{response_col}' not found in data.")
+    if keyword.iskeyword(response_col) or response_col in {"C", "I", "Q"}:
+        stand_in = _stand_in(response_col, df.columns)
+        return df.rename(columns={response_col: stand_in}), stand_in
+    return df, response_col
+
+
+def _factor_columns(df: pd.DataFrame, non_factors: Collection[str | None]) -> list[str]:
+    """Return the columns of ``df`` not in ``non_factors``: the factors, each a name a formula can hold."""
+    factor_cols = [c for c in df.columns if c not in non_factors]
+    validate_identifiers_are_safe(factor_cols)
+    for col in factor_cols:
+        if keyword.iskeyword(col):
+            raise ValueError(
+                f"Factor column {col!r} is a Python keyword, which a model formula cannot use; "
+                f"rename it, for example to {suggest_identifier(col)!r}."
+            )
+    return factor_cols
+
+
 def _stand_in(name: str, taken: pd.Index) -> str:
     """Return a name a formula can hold for the response: ``name_``, else ``name_1``, ``name_2``, ...
 
@@ -1766,20 +1797,8 @@ def analyze_experiment(  # noqa: PLR0913
     """
     df, response_col = _assemble_data(design_matrix, responses, response_column)
 
-    # User-supplied names (response_column / design_matrix dict keys) are
-    # interpolated into the patsy formula, so reject anything that is not a
-    # plain identifier before it can become an injection vector (SEC-14).
-    validate_identifier_is_safe(response_col)
-
-    if response_col not in df.columns:
-        raise ValueError(f"Response column '{response_col}' not found in data.")
     reported_response = response_col
-    if keyword.iskeyword(response_col) or response_col in {"C", "I", "Q"}:
-        # "yield" is the commonest response in chemistry, and a Python keyword, which a
-        # formula cannot name; a column named C, I or Q hides patsy's function of that
-        # name, so I(x1 ** 2) fails. Fit under a stand-in name and report the real one.
-        response_col = _stand_in(response_col, df.columns)
-        df = df.rename(columns={reported_response: response_col})
+    df, response_col = _response_column(df, response_col)
 
     # Factor columns = everything except the response and the design-bookkeeping
     # columns. A DesignResult carries "RunOrder" (and optionally "Block"); if a
@@ -1804,14 +1823,7 @@ def analyze_experiment(  # noqa: PLR0913
         trials_col,
         weights_col,
     }
-    factor_cols = [c for c in df.columns if c not in _NON_FACTOR_COLS]
-    validate_identifiers_are_safe(factor_cols)
-    for col in factor_cols:
-        if keyword.iskeyword(col):
-            raise ValueError(
-                f"Factor column {col!r} is a Python keyword, which a model formula cannot use; "
-                f"rename it, for example to {suggest_identifier(col)!r}."
-            )
+    factor_cols = _factor_columns(df, _NON_FACTOR_COLS)
 
     requested_model = model
     model, factor_cols = _resolve_model(df, model, response_col, reported_response, factor_cols)
