@@ -716,6 +716,15 @@ class TestResidualDiagnostics:
         assert "repeats a row label" in diag["note"]
         json.dumps(diag, allow_nan=False)
 
+    def test_numpy_numbers_in_an_index_of_objects_are_numbers(self) -> None:
+        df = _two_factor_replicated()
+        df.index = pd.Index([np.int64(at) for at in range(len(df) - 1)] + ["last"], dtype=object)
+        diag = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")[
+            "residual_diagnostics"
+        ]
+        assert diag["run_labels"] == [*range(len(df) - 1), "last"]
+        assert all(type(at) is int for at in diag["run_labels"][:-1]), "a number JSON writes, not a numpy scalar"
+
     def test_the_tool_labels_the_runs_by_their_row(self) -> None:
         """Through the tool, a run's label is its row in the list of runs, from 0."""
         from process_improve.tool_spec import execute_tool_call

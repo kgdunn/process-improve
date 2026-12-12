@@ -401,6 +401,24 @@ class TestStudentizedResiduals:
         drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=rows).to_spec()
         assert [p["run_order"] for p in _layer(drawn, "Residuals").data] == list(range(1, 26)), "the rows' order"
 
+    def test_labels_that_name_a_row_twice_are_not_used(self, delivery: dict[str, Any]) -> None:
+        found = json.loads(json.dumps(delivery))
+        found["residual_diagnostics"]["run_labels"] = [0, 0, *range(2, 25)]
+        rows = [{"RunOrder": at} for at in range(26, 0, -1)]
+        drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=rows).to_spec()
+        assert [p["run_order"] for p in _layer(drawn, "Residuals").data] == list(range(1, 26)), "the rows' order"
+
+    def test_a_response_outside_the_transforms_range_is_not_a_fitted_runs(self) -> None:
+        # Logs of the delivery times are fitted; the row at a label holds -1, whose log is not a fitted value.
+        rows = [{**run, "RunOrder": 26 - at} for at, run in enumerate(_DELIVERY.to_dict(orient="records"))]
+        discover_tools()
+        asked = {"design_matrix": rows, "response_column": "time", "transform": "log"}
+        found = execute_tool_call("analyze_experiment", {**asked, "analysis_type": ["residual_diagnostics"]})
+        given = [*rows, {"RunOrder": 1}]
+        given[3] = {**given[3], "time": -1.0}
+        drawn = create_plot("residuals_vs_order", analysis_results=found, design_data=given).to_spec()
+        assert [p["run_order"] for p in _layer(drawn, "Residuals").data] == list(range(1, 26)), "the rows' order"
+
     def test_the_titles_and_the_axis_say_what_is_drawn(self, delivery: dict[str, Any]) -> None:
         in_order = create_plot("residuals_vs_order", analysis_results=delivery, studentized=True).to_spec()
         by_fitted = create_plot("residuals_vs_fitted", analysis_results=delivery, studentized=True).to_spec()
