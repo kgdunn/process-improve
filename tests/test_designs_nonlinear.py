@@ -765,6 +765,22 @@ def test_the_prior_information_adds_to_that_of_the_runs() -> None:
     assert found["d_efficiency_lower_bound"] == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize(
+    ("prior", "variance"),
+    [
+        ({"distribution": "lognormal", "median": 1.5, "sd_log": 1.5}, 1.5**2 * math.exp(1.5**2) * math.expm1(1.5**2)),
+        ({"distribution": "uniform", "low": 0.0, "high": 6.0}, 3.0),
+        ({"distribution": "normal", "mean": 1.0, "sd": 0.5}, 0.25),
+    ],
+)
+def test_a_distribution_s_information_is_the_inverse_of_its_own_variance(prior: dict, variance: float) -> None:
+    """Not of its 256 quadrature values: those hold about 0.57 of this lognormal prior's variance."""
+    found = nonlinear_design(
+        "b * x", [Factor(name="x", low=0, high=1)], {"b": prior}, n_runs=3, prior_information=True, sigma=10
+    )
+    assert found["expected_log_determinant"] == pytest.approx(math.log(3 + 100 / variance))
+
+
 def test_with_the_prior_information_fewer_runs_than_parameters_can_be_asked_for() -> None:
     """One run for two parameters: the prior makes the information matrix regular."""
     with pytest.raises(ValueError, match="cannot estimate 2 parameters"):
@@ -804,12 +820,18 @@ def test_prior_information_that_is_refused(prior: object, kwargs: dict, message:
         nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, prior, n_runs=2, **kwargs)
 
 
+def test_prior_information_is_true_or_false() -> None:
+    with pytest.raises(TypeError, match="prior_information is True or False"):
+        nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, _VARYING, n_runs=2, prior_information="no", sigma=0.5)
+
+
 def test_sigma_is_refused_for_a_binomial_response() -> None:
     prior = {
         "intercept": {"distribution": "normal", "mean": 0, "sd": 1},
         "slope": {"distribution": "normal", "mean": 1, "sd": 0.3},
     }
-    with pytest.raises(ValueError, match="sigma is for a normal response"):
-        nonlinear_design(LOGISTIC, DOSE, prior, n_runs=4, response="binomial", prior_information=True, sigma=1)
+    for wanted in (True, False):  # said first: giving prior_information would not help
+        with pytest.raises(ValueError, match="sigma is for a normal response"):
+            nonlinear_design(LOGISTIC, DOSE, prior, n_runs=4, response="binomial", prior_information=wanted, sigma=1)
     found = nonlinear_design(LOGISTIC, DOSE, prior, n_runs=4, response="binomial", prior_information=True)
     assert math.isfinite(found["expected_log_determinant"])

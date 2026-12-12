@@ -122,7 +122,7 @@ class NonlinearDesignInput(BaseModel):
     prior_information: bool = Field(
         False,
         description=(
-            "Add the prior's own information (the inverse of the covariance of the parameter values) to the runs'. "
+            "Add the prior's own information (the inverse of each prior's variance) to the runs'. "
             "It matters when the prior tells about as much as the runs; then fewer runs than parameters may be "
             "asked for. Every parameter's prior must vary. Leave it false when the prior is fit_nonlinear's "
             "parameter_values for fixed_runs: the fit holds those runs' information already."
@@ -131,7 +131,10 @@ class NonlinearDesignInput(BaseModel):
     sigma: FiniteFloat | None = Field(
         None,
         gt=0,
-        description="The standard deviation of a normal response: needed with prior_information for it, else not read.",
+        description=(
+            "The standard deviation of a normal response, which weighs the prior's information against the runs': "
+            "needed with prior_information for a normal response, and refused otherwise."
+        ),
     )
 
     @model_validator(mode="after")
