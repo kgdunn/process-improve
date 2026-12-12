@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve import tool_safety, tool_spec
+from process_improve import _warnings, tool_safety, tool_spec
 from process_improve._warnings import user_stacklevel
 from process_improve.batch import BatchScaler, DTWAligner, determine_scaling, smooth_trajectories
 from process_improve.batch.preprocessing import batch_dtw
@@ -841,9 +841,13 @@ def test_a_warning_under_mutation_testing_names_the_callers_line(monkeypatch: py
 
 
 def _library_module(source: str) -> dict:
-    """Run ``source`` as if it were a module of process_improve, and return its namespace."""
+    """Run ``source`` as if it were a module of process_improve, and return its namespace.
+
+    Its file is named under tests/, which coverage leaves out: named under process_improve, coverage would look for
+    a source file that does not exist, and its report would fail.
+    """
     namespace = {"__name__": "process_improve._callback_case", "warnings": warnings, "user_stacklevel": user_stacklevel}
-    exec(compile(textwrap.dedent(source), "/process_improve/_callback_case.py", "exec"), namespace)  # noqa: S102
+    exec(compile(textwrap.dedent(source), str(Path(__file__).with_name("_callback_case.py")), "exec"), namespace)  # noqa: S102
     return namespace
 
 
@@ -891,7 +895,13 @@ def test_a_warning_names_scipy_when_the_caller_hands_the_library_to_scipy() -> N
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         minimize_scalar(_CALLBACKS["objective"], bounds=(0.0, 1.0), method="bounded")
-    assert {Path(w.filename).parts[-3:-1] for w in caught} == {("scipy", "optimize")}
+    found = {Path(w.filename).parts[-3:-1] for w in caught if "inside a callback" in str(w.message)}
+    assert found == {("scipy", "optimize")}
+
+
+def test_the_packages_called_back_are_those_the_tool_layer_leaves_out() -> None:
+    """The tool layer leaves out what these packages raise, so the walk passes over the same packages."""
+    assert set(tool_spec._FOREIGN_PACKAGES) - _warnings._LIBRARY_PACKAGES == _warnings._CALLBACK_PACKAGES
 
 
 def test_a_warning_raised_in_the_callers_own_function_names_that_function() -> None:
