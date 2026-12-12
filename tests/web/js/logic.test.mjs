@@ -1405,6 +1405,10 @@ describe("limits on the settings", () => {
     assert.equal(limitEffect({ removed: 0.05, removes: [7], redundant: "others" }, probes), "Rules out nothing the other limits do not.");
     assert.equal(limitEffect({ expression: "T +", problem: "The limit 'T +' cannot be read." }, probes), "");
   });
+  test("a mixture's limit is told over the blends its bounds allow", () => {
+    assert.equal(limitEffect({ removed: 0.64, removes: null, redundant: null }, null, true), "Rules out 64% of the blends your bounds allow.");
+    assert.equal(limitEffect({ removed: 0, removes: null, redundant: "alone" }, null, true), "Rules out no blend your bounds allow.");
+  });
 
   test("a limit that rules out corners never rules out none, however thin a part the sample sees", () => {
     // T * F <= 3990 cuts about 0.003% off the corners where T and F are high: too little for the fixed sample.
@@ -1439,6 +1443,11 @@ describe("limits on the settings", () => {
       }),
       factors,
     ).map((s) => s.text);
+    const blends = limitsSummary(reply({ mixture: true, bounds: [{ name: "T", low: null, high: 0.4 }] }), [{ name: "T" }]);
+    assert.deepEqual(
+      blends.map((s) => s.text),
+      ["The limits leave 32% of the blends your bounds allow to make.", "So T never goes above 0.4."],
+    );
     assert.deepEqual(said, [
       "The limits leave 32% of your ranges to run.",
       "The center of the ranges cannot be run.",
@@ -1703,6 +1712,7 @@ describe("a mixture's components", () => {
     assert.equal(mixtureProblem(bounded, "extreme_vertices", "Extreme vertices"), "");
     assert.match(mixtureProblem(bounded, "simplex_lattice", "Simplex lattice (mixture)"), /A and C have bounds: choose extreme vertices/);
     assert.match(mixtureProblem(blank, "extreme_vertices", "Extreme vertices"), /^Extreme vertices are for a mixture with bounds/);
+    assert.equal(mixtureProblem(blank, "extreme_vertices", "Extreme vertices", 6, true), "", "a limit stands in for a bound");
     const heavy = blank.map((f) => ({ ...f, low: 0.4 }));
     assert.match(mixtureProblem(heavy, "extreme_vertices", ""), /^The lower proportions sum to 1.2, and must sum to less than 1/);
     const light = blank.map((f) => ({ ...f, high: 1 / 3 }));

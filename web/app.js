@@ -1699,7 +1699,8 @@ function showFactorProblems() {
   // A mixture's components, each ready, must still sum as a blend can, with bounds the design type takes.
   if (mixture && !unready && rows.length && !rows.some((tr) => typeOf(tr) === CATEGORICAL)) {
     const option = $("#design-type").selectedOptions[0];
-    const together = mixtureProblem(readFactors(), option.value, option.textContent.trim(), Number(option.dataset.maxFactors));
+    const most = Number(option.dataset.maxFactors);
+    const together = mixtureProblem(readFactors(), option.value, option.textContent.trim(), most, hasLimits());
     problems.push(together);
     unready = Boolean(together);
   }
@@ -2179,7 +2180,9 @@ function refreshDesign() {
   const numericOnly = (option) => labelled.length > 0 && !CATEGORICAL_DESIGNS.includes(option.value) && option.value !== GIVEN;
   const twoLevels = (option) => several.length > 0 && !SEVERAL_LEVEL_DESIGNS.includes(option.value) && option.value !== GIVEN;
   const limited = hasLimits();
-  const outsideLimits = (option) => limited && !REGION_DESIGNS.includes(option.value) && option.value !== GIVEN;
+  // Of the mixtures, extreme vertices alone keep their blends inside limits on the components.
+  const keepsLimits = (option) => REGION_DESIGNS.includes(option.value) || option.value === GIVEN || (option.value === "extreme_vertices" && mixturePlanned());
+  const outsideLimits = (option) => limited && !keepsLimits(option);
   for (const option of designs.options) {
     option.disabled =
       k < Number(option.dataset.minFactors) ||
@@ -2256,10 +2259,10 @@ function refreshDesign() {
     hint.textContent =
       `A mixture's factors are its components, each a proportion, and ${listNames(labelled)} ${one ? "is" : "are"} ` +
       `categorical: remove ${one ? "it" : "them"}, or choose a design for factors with ranges.`;
+  } else if (option.disabled && mixture && limited && withProcess(option.value)) {
+    hint.textContent = "Limits on a mixture with process variables are not yet offered on this page: remove the limits.";
   } else if (option.disabled && mixture && limited) {
-    hint.textContent =
-      "A mixture takes no limits on the settings on this page: give each component its lower and upper proportions " +
-      "instead, or remove the limits.";
+    hint.textContent = `${option.textContent} covers every blend, and cannot keep its blends inside your limits: choose extreme vertices, or remove the limits.`;
   } else if (option.disabled && mixture) {
     hint.textContent = `${option.textContent} takes ${option.dataset.minFactors} to ${option.dataset.maxFactors} components on this page; you have ${k}.`;
   } else if (option.disabled && outsideLimits(option)) {
@@ -11549,6 +11552,7 @@ $("#field").addEventListener("change", () => {
 $("#design-type").onchange = () => {
   designChosen = true;
   refreshDesign();
+  factorsChangedForLimits(); // a mixture's limits are told over its blends, a box's over its ranges
   // A mixture reads the factor table as components, which the designs compared for factors with ranges are not for.
   scheduleCandidates();
   renderStudyBar();
@@ -11575,6 +11579,7 @@ function factorsAre(what) {
     designChosen = settingsHad?.chosen ?? false;
   }
   refreshDesign();
+  factorsChangedForLimits();
   listDesigns();
   scheduleCandidates();
   renderStudyBar();
@@ -11947,7 +11952,7 @@ document.addEventListener("visibilitychange", () => {
   flushDraft();
   if (currentLocker() && lockerTimer !== null) lookAtLocker(); // a result typed just before goes to the locker
 });
-installLimits({ call, factors: readFactors, changed: limitsChanged, runs: picturedRuns });
+installLimits({ call, factors: readFactors, mixture: mixturePlanned, changed: limitsChanged, runs: picturedRuns });
 // A report of a problem: the study goes only when the reader ticks it, with its results, packed as a link carries it.
 const feedback = installFeedback({
   context: feedbackContext,

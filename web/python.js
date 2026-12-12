@@ -162,11 +162,12 @@ function libraryOptions(options, designType) {
 
 /**
  * The limits on the settings as Python takes them, one to a line: each limit's text, in the
- * factors' own units. A limit's note is the reader's, and stays on the page.
+ * factors' own units, or a mixture's in the components' proportions. A limit's note is the reader's,
+ * and stays on the page.
  */
-function constraintLines(limits) {
+function constraintLines(limits, said = "the settings that can be run, in the factors' own units") {
   if (!limits?.length) return [];
-  return ["constraints = [  # the settings that can be run, in the factors' own units", ...limits.map((l) => `    ${repr(l.expression)},`), "]"];
+  return [`constraints = [  # ${said}`, ...limits.map((l) => `    ${repr(l.expression)},`), "]"];
 }
 
 /** The space-filling designs, whose settings the page rounds as the reader can set them; mirrors bootstrap.SPACE_FILLING. */
@@ -219,7 +220,8 @@ export function designCode(spec) {
       "",
       "# The components of the blend, each a proportion between its lower and upper bounds.",
       factorList(spec.factors, false, "factors", true),
-      `result = generate_design(factors, design_type="${made}", ${kwargs(options)})`,
+      ...constraintLines(limits, "the blends that can be made, in the components' proportions"),
+      `result = generate_design(factors, design_type="${made}", ${limits.length ? "constraints=constraints, " : ""}${kwargs(options)})`,
       "print(result.design_actual)  # the blends, in randomized order: each run's proportions sum to 1",
     ].join("\n");
   }
@@ -235,6 +237,9 @@ export function designCode(spec) {
     "print(result.design_actual)  # the runs, in randomized order, in the factors' own units",
   ].join("\n");
 }
+
+/** A mixture's blends as the library holds them, inside the study's limits when it has some (bootstrap._blend_region). */
+const blendRegion = (spec) => (spec.constraints?.length ? "DesignRegion(factors, constraints)" : "DesignRegion(factors)");
 
 /** A number as Python reads it back to the same value: JavaScript and Python both write the shortest such text. */
 const num = (x) => String(x);
@@ -1422,7 +1427,7 @@ function targetBlendCode(found, spec) {
     "",
     `# ${drawn} blends drawn evenly from the region of blends: each component between its bounds, the proportions summing to 1.`,
     `names = ${repr(names)}`,
-    `tried = pd.DataFrame(DesignRegion(factors).sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
+    `tried = pd.DataFrame(${blendRegion(spec)}.sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
     "miss = missed(tried)",
     "giving = miss.abs().max(axis=1) <= 1  # the blends that give every target",
     "print(giving.mean())  # the fraction of the blends tried that do",
@@ -1536,7 +1541,7 @@ function windowBlendCode(found, spec) {
     "",
     `# ${drawn} blends drawn evenly from the region of blends: each component between its bounds, the proportions summing to 1.`,
     `names = ${repr(names)}`,
-    `tried = pd.DataFrame(DesignRegion(factors).sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
+    `tried = pd.DataFrame(${blendRegion(spec)}.sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
     ...(correlated
       ? [
           "# The responses' errors on one run are taken as correlated as the residuals of their fits are, over the runs",
@@ -2067,7 +2072,7 @@ function blendCode(best, spec, model, complete) {
     "    goals=[goal],",
     process
       ? "    region=DesignRegion(factors),  # the blends, and each process variable over its range"
-      : "    region=DesignRegion(factors),  # the blends: each component between its bounds, the proportions summing to 1",
+      : `    region=${blendRegion(spec)},  # the blends: each component between its bounds${spec.constraints?.length ? ", inside the limits" : ""}, the proportions summing to 1`,
     ...argLine(levelArg(), 4),
     ')["desirability"]',
     process
@@ -2254,7 +2259,7 @@ export function balanceCode(balance, spec) {
     ...scale.lines,
   ];
   const searched = mixture
-    ? ["    region=DesignRegion(factors),  # the blends: each component between its bounds, the proportions summing to 1"]
+    ? [`    region=${blendRegion(spec)},  # the blends: each component between its bounds${limits.length ? ", inside the limits" : ""}, the proportions summing to 1`]
     : [
         `    factor_ranges={${ranges}},`,
         ...(limits.length ? ["    region=DesignRegion(factors, constraints),  # inside the limits on the settings"] : []),

@@ -49,6 +49,7 @@ from scipy.stats import t as t_distribution
 
 from process_improve import experiments as doe
 from process_improve.experiments import (
+    Constraint,
     DesignRegion,
     Factor,
     NotSeparableError,
@@ -69,6 +70,7 @@ from process_improve.experiments._orthogonal_arrays import orthogonal_array
 from process_improve.experiments.compare import MODELS as COMPARISON_MODELS
 from process_improve.experiments.design_measures import estimable_models, model_matrix
 from process_improve.experiments.designs_constrained import MAX_EXPRESSION_LENGTH, factor_lookup, parse_constraint
+from process_improve.experiments.designs_mixture_constrained import extreme_vertices, mixture_inequalities
 from process_improve.experiments.designs_mixture_process import mixture_process_model
 from process_improve.experiments.run_sheet import _without_the_clock
 from process_improve.univariate import (
@@ -1371,7 +1373,7 @@ def _components(spec: dict) -> list[Factor]:
             "components reaches 1, and at 1 only one does. Raise some of them."
         )
     if not _with_process(spec):  # an optimal design takes components with bounds and without
-        _check_bounds(design_type, components)
+        _check_bounds(design_type, components, limited=bool(spec.get("constraints")))
     return components
 
 
@@ -1428,17 +1430,17 @@ def _proportion(value: object, blank: float) -> float | None:
     return _number(value)
 
 
-def _check_bounds(design_type: str, components: list[Factor]) -> None:
-    """Refuse bounds the design type cannot take: extreme vertices need one, the simplex designs none."""
+def _check_bounds(design_type: str, components: list[Factor], *, limited: bool = False) -> None:
+    """Refuse bounds the design type cannot take: extreme vertices need one, or a limit, the simplex designs none."""
     bounded = [
         c.name
         for c in components
         if c.low > PROPORTION_TOLERANCE or c.high < 1 - PROPORTION_TOLERANCE  # type: ignore[operator]
     ]
-    if design_type == "extreme_vertices" and not bounded:
+    if design_type == "extreme_vertices" and not bounded and not limited:
         raise ValueError(
-            "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or "
-            "choose the simplex lattice or simplex centroid."
+            "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or a "
+            "limit, or choose the simplex lattice or simplex centroid."
         )
     if design_type != "extreme_vertices" and bounded:
         verb = "has" if len(bounded) == 1 else "have"
@@ -1805,7 +1807,12 @@ def _checked_constraints(raw: object, factors: list[Factor]) -> list[dict[str, A
     page had them.
     """
     limits = [(_read_limit(text, factors)[0], note) for text, note in _limit_items(raw)]
-    curved = _curved_limits(factors, [text for text, _ in limits])
+    if any(f.type == "mixture" for f in factors):
+        if limits:  # the library refuses a limit not straight in the proportions, saying why
+            DesignRegion(factors, [text for text, _ in limits])
+        curved: set[int] = set()
+    else:
+        curved = _curved_limits(factors, [text for text, _ in limits])
     return [
         {"expression": text, "type": "nonlinear" if i in curved else "linear", **({"note": note} if note else {})}
         for i, (text, note) in enumerate(limits)
@@ -2236,21 +2243,18 @@ def _mixture_design(spec: dict) -> dict:
 
     The run sheet lists each component's proportion as it is to be weighed out. The design's
     model is the Scheffé model it supports: linear for a lattice of degree 1, else quadratic, and
-    for extreme vertices the model they were built for. A mixture takes no limits on the settings:
-    its bounds are each component's lower and upper proportions.
+    for extreme vertices the model they were built for. Extreme vertices keep to the limits on the
+    components (see :func:`_blend_limits`), and the study stores them.
     """
     design_type = spec["design_type"]
-    if spec.get("constraints"):
-        raise ValueError(
-            "A mixture takes no limits on the settings on this page: give each component its lower and upper "
-            "proportions instead, or remove the limits."
-        )
     if _with_process(spec):
+        _blend_limits(spec, [])
         return _blend_process_design(spec)
     components = _components(spec)
+    limits = _blend_limits(spec, components)
     responses = _checked_responses(spec, components, blank="y")
     kwargs = _mixture_options(spec, design_type)
-    result = _mixture_runs(components, kwargs)
+    result = _mixture_runs(components, kwargs, [limit["expression"] for limit in limits])
     names = [c.name for c in components]
     blends = np.array([[_proportion_shown(v) for v in row] for row in result.design_actual[names].to_numpy(float)])
     runs = pd.DataFrame(blends, columns=names)
@@ -2268,6 +2272,7 @@ def _mixture_design(spec: dict) -> dict:
         "options": kwargs,
         **_stored_responses(responses),
         **_aimed(spec),
+        **({"constraints": limits} if limits else {}),
     }
     facts = {
         "resolution": None,
@@ -2288,15 +2293,16 @@ def _mixture_design(spec: dict) -> dict:
     }
 
 
-def _mixture_runs(components: list[Factor], kwargs: dict[str, Any]) -> DesignResult:
+def _mixture_runs(components: list[Factor], kwargs: dict[str, Any], limits: list[str]) -> DesignResult:
     """Make a mixture design's runs: the library's mixture design chooses its blends for the model, and a face
-    dimension names them, in the library's extreme vertices design.
+    dimension names them, in the library's extreme vertices design. Both keep to the limits on the components.
     """
+    kept = {"constraints": limits} if limits else {}
     if "face_dimension" not in kwargs:
-        result = generate_design(components, design_type=MIXTURE, **kwargs)
+        result = generate_design(components, design_type=MIXTURE, **kwargs, **kept)
     else:
         try:
-            result = generate_design(components, design_type="extreme_vertices", **kwargs)
+            result = generate_design(components, design_type="extreme_vertices", **kwargs, **kept)
         except ValueError as error:
             if "cannot estimate them all" not in str(error):  # the library's words for blends too few for the model
                 raise
@@ -2395,6 +2401,51 @@ def _blend_process_design(spec: dict) -> dict:
         "facts": facts,
         "spec": stored,
     }
+
+
+def _blend_limits(spec: dict, components: list[Factor]) -> list[dict[str, Any]]:
+    """Check the limits on a mixture's components, and return them as a study stores them (see
+    :func:`_checked_constraints`).
+
+    A limit is straight in the proportions, such as ``A + B <= 0.6`` or ``A <= 2 * B``. Only extreme
+    vertices keep their blends inside limits: the simplex designs cover every blend, and a mixture with
+    process variables takes none yet. The limits and the bounds must leave more than one blend.
+    """
+    if not spec.get("constraints"):
+        return []
+    if _with_process(spec):
+        raise ValueError(
+            "Limits on a mixture with process variables are not yet offered on this page: remove the limits."
+        )
+    limits = _checked_constraints(spec["constraints"], components)
+    if limits and spec["design_type"] != "extreme_vertices":
+        raise ValueError(
+            f"The {MIXTURES[spec['design_type']]['label']} design covers every blend, and cannot keep its blends "
+            "inside your limits: choose extreme vertices, or remove the limits."
+        )
+    _blend_vertices(components, [limit["expression"] for limit in limits], refuse=True)
+    return limits
+
+
+def _blend_vertices(components: list[Factor], limits: list[str], *, refuse: bool = False) -> np.ndarray:
+    """Return the corners of the blends the components' bounds and the limits allow, one row each.
+
+    With ``refuse``, no corner, or one, is refused: the limits leave no blend to make, or one only.
+    """
+    vertices = extreme_vertices(*mixture_inequalities(components, [Constraint(expression=text) for text in limits]))
+    if refuse and len(vertices) == 0:
+        raise ValueError("No blend in your bounds meets every limit: loosen a limit, or widen a bound.")
+    if refuse and len(vertices) == 1:
+        raise ValueError("Your bounds and limits leave one blend only: loosen a limit, or widen a bound.")
+    return vertices
+
+
+def _blend_region(spec: dict) -> DesignRegion:
+    """Return the blends a stored mixture allows: each component between its bounds, inside the study's limits, and
+    each process variable of a mixture with them between its low and high.
+    """
+    factors = [*_components(spec), *_process_factors(spec)]
+    return DesignRegion(factors, [limit["expression"] for limit in spec.get("constraints") or []])
 
 
 def _proportion_shown(value: float) -> float:
@@ -5470,11 +5521,7 @@ def _checked_spec(spec: dict) -> dict[str, Any]:
     responses = _checked_responses(spec, factors)
     if _mixture(spec):
         model = _mixture_model(spec.get("model") or _default_mixture_model(spec), spec)
-        if spec.get("constraints"):
-            raise ValueError(
-                "A mixture takes no limits on the settings on this page: give each component its lower and upper "
-                "proportions instead, or remove the limits."
-            )
+        _blend_limits(spec, [] if _with_process(spec) else factors)
     else:
         model = spec.get("model") or DESIGNS.get(spec["design_type"], {}).get("model", MODELS[0])
         if model not in (*MODELS, MAIN_QUADRATIC):  # the second, a model a design is made for: see _checked_model
@@ -8681,7 +8728,12 @@ def limits(request: dict) -> dict:
     :func:`_proposals`); ``cuts`` asks for a proposal rebuilt through a cut on each factor, which
     comes back as ``adjusted`` (see :func:`_adjusted`); and ``slice`` asks to look inside the
     region at given values of the other factors (see :func:`_sliced`).
+
+    With ``mixture`` true the factors are a mixture's components, and the limits are told over the
+    blends (see :func:`_blend_limits_told`).
     """
+    if request.get("mixture") is True:
+        return _blend_limits_told(request)
     factors = _factors(request)
     numeric = [f for f in factors if f.type != "categorical"]
     entries = _limit_entries(request, factors)
@@ -8730,6 +8782,101 @@ def limits(request: dict) -> dict:
     if "slice" in request:
         reply["slice"] = _sliced(request["slice"], factors, region, entries, alone)
     return reply
+
+
+def _blend_limits_told(request: dict) -> dict:
+    """Describe the limits on a mixture's components over the blends their bounds allow, as :func:`limits` does
+    over a box of ranges.
+
+    The reply has the same keys. Each limit is straight in the proportions, and ``removed`` is the
+    fraction of the blends it rules out on its own; ``redundant`` is decided by the corners of the
+    blends, which decide a straight limit exactly. ``bounds`` lists each component whose range of
+    proportions the limits narrow, from the range the bounds alone leave it. A blend has no table of
+    corners to mark, no levels and no picture here, and the centroid is not asked for: ``probes``,
+    ``levels`` and ``picture`` are null, and ``center_allowed`` is true. ``refusal`` is the sentence
+    extreme vertices, the design that keeps to limits, would refuse them with.
+    """
+    raw = request.get("factors") or []
+    process = [f for f in raw if isinstance(f, dict) and f.get("process") is True]
+    if process:  # refused once a limit is typed: the page takes none on a mixture with process variables yet
+        _blend_limits({"design_type": BLEND_PROCESS, "constraints": request.get("constraints")}, [])
+        raw = [f for f in raw if f not in process]
+    # The components as extreme vertices, the design that keeps to limits, takes them: with limits, no bound is needed.
+    components = _components(
+        {"design_type": "extreme_vertices", "factors": raw, "constraints": request.get("constraints")}
+    )
+    entries = _limit_entries(request, components)
+    names = [c.name for c in components]
+    for entry in entries:
+        if "problem" not in entry:
+            try:
+                own = DesignRegion(components, [entry["expression"]])
+            except ValueError as exc:  # not straight in the proportions, or divides by one that can be 0
+                entry["problem"] = str(exc)
+                continue
+            entry.update(
+                type="linear",
+                holds=entry["expression"],
+                removed=1.0 - own.volume_fraction(),
+                removes=None,
+                linear=_linear_entry(own.linear_forms()[0], names),
+            )
+    read = [entry for entry in entries if "problem" not in entry]
+    texts = [entry["expression"] for entry in read]
+    first = _blend_vertices(components, [])
+    for j, entry in enumerate(read):
+        alone = DesignRegion(components, [entry["expression"]])
+        others = _blend_vertices(components, texts[:j] + texts[j + 1 :])
+        entry["redundant"] = (
+            "alone"
+            if alone.feasible(first).all()
+            else "others"
+            if len(others) and alone.feasible(others).all()
+            else None
+        )
+    left = _blend_vertices(components, texts)
+    return {
+        "constraints": entries,
+        "probes": None,
+        "kept": DesignRegion(components, texts).volume_fraction(),
+        "empty": len(left) == 0,
+        "center_allowed": True,
+        "bounds": _blend_narrowed(first, left, names),
+        "refusal": _blend_refusal(entries, components, texts),
+        "levels": None,
+        "proposals": [],
+        "picture": None,
+        "mixture": True,
+    }
+
+
+def _blend_narrowed(first: np.ndarray, left: np.ndarray, names: list[str]) -> list[dict[str, Any]] | None:
+    """List the components whose range of proportions the limits narrow, as :func:`_narrowed` lists factors: from
+    the range the bounds alone leave each, ``first`` and ``left`` being the corners of the blends before and after.
+    """
+    if not len(left):
+        return None
+    narrowed = []
+    for j, name in enumerate(names):
+        low, high, span = left[:, j].min(), left[:, j].max(), np.ptp(first[:, j])
+        ends = (
+            float(low) if low - first[:, j].min() > NARROWED * span else None,
+            float(high) if first[:, j].max() - high > NARROWED * span else None,
+        )
+        if ends != (None, None):
+            narrowed.append({"name": name, "low": ends[0], "high": ends[1]})
+    return narrowed
+
+
+def _blend_refusal(entries: list[dict], components: list[Factor], texts: list[str]) -> str | None:
+    """Return the sentence extreme vertices would refuse a mixture's limits with: a limit's problem, or the blends'."""
+    if problem := next((entry["problem"] for entry in entries if "problem" in entry), None):
+        return problem
+    try:
+        _blend_vertices(components, texts, refuse=True)
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 def _chosen_levels(raw: object, region: DesignRegion) -> dict[str, str]:
@@ -10187,7 +10334,7 @@ def _best_blend(request: dict, whole: dict, spec: dict, goal: str, target: float
         found = optimize_responses(
             [{"response_name": spec["response"], "coefficients": coefficients, "factor_names": names}],
             goals=[sought],
-            region=DesignRegion([*_components(whole), *_process_factors(whole)]),
+            region=_blend_region(whole),
             significance_level=significance(),
         )["desirability"]
     _relay(heard)
@@ -10665,7 +10812,7 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
     at = _blend_sent(request.get("at"), spec)
     if at is None:
         raise ValueError("The page sent balanced settings this page did not write.")
-    region = DesignRegion(_components(spec))
+    region = _blend_region(spec)
     tried = region.sample(TRADE_OFF_DRAWN, np.random.default_rng(TRADE_OFF_SEED))
     models = {
         name: [{"term": c["term"], "coefficient": c["coefficient"]} for c in fit.out["coefficients"]]
@@ -10902,7 +11049,8 @@ def _target_blend(request: dict, whole: dict) -> dict:
     names = [f["name"] for f in whole["factors"]]
     targets = _targets_sent(request.get("targets"), whole, transforms)
     fits, near = _target_fits(request, whole, design, list(targets))
-    drawn = DesignRegion(_components(whole)).sample(TARGET_DRAWN, np.random.default_rng(TARGET_SEED))
+    region = _blend_region(whole)
+    drawn = region.sample(TARGET_DRAWN, np.random.default_rng(TARGET_SEED))
     centre = drawn.mean(axis=0)
     models = _blend_models(fits)
 
@@ -10919,13 +11067,14 @@ def _target_blend(request: dict, whole: dict) -> dict:
         start,
         method="SLSQP",
         bounds=list(zip(low, high, strict=True)),
-        constraints={"type": "eq", "fun": lambda x: float(x.sum() - 1.0)},
+        constraints=[{"type": "eq", "fun": lambda x: float(x.sum() - 1.0)}, *_limits_kept(region, names)],
         options={"ftol": 1e-14},
     ).x
     moved = _on_bounds(dict(zip(names, polished.tolist(), strict=True)), names, low, high)
     after = missed(moved[None, :])[0]
     closer = float((after**2).sum()) <= best["miss"] + 1e-12 and (not best["given"] or np.abs(after).max() <= 1.0)
-    x = moved if closer and abs(float(moved.sum()) - 1.0) <= PROPORTION_TOLERANCE else start
+    kept = abs(float(moved.sum()) - 1.0) <= PROPORTION_TOLERANCE and region.feasible(moved[None, :])[0]
+    x = moved if closer and kept else start
     point = dict(zip(names, x.tolist(), strict=True))
     responses = _targets_at(whole, targets, near, fits, point)
     leaning = max(responses, key=lambda r: r["leverage"] / r["max_leverage"] if r["max_leverage"] else 0.0)
@@ -10958,6 +11107,23 @@ def _target_blend(request: dict, whole: dict) -> dict:
         },
     }
     return _targets_put_back(reply, transforms)
+
+
+def _limits_kept(region: DesignRegion, names: list[str]) -> list[dict]:
+    """Return the region's straight limits as inequalities SLSQP keeps to, each ``fun(x) >= 0`` at a blend ``x``.
+
+    A ratio, ``A / B <= 2``, comes as its straight form, ``A - 2 * B <= 0``. The caller still checks the
+    blend found against the region, which keeps any limit this leaves out.
+    """
+    kept = []
+    for form in region.linear_forms():
+        if form is None:
+            continue
+        weights, low, high = form
+        w = np.array([weights.get(name, 0.0) for name in names])
+        kept += [{"type": "ineq", "fun": lambda x, w=w, low=low: float(x @ w - low)}] if low is not None else []
+        kept += [{"type": "ineq", "fun": lambda x, w=w, high=high: float(high - x @ w)}] if high is not None else []
+    return kept
 
 
 def _blend_models(fits: dict[str, _FittedModel]) -> dict[str, list[dict]]:
@@ -11446,7 +11612,7 @@ def _blend_specification(request: dict, whole: dict) -> dict:
     names = [f["name"] for f in whole["factors"]]
     windows = _windows_sent(request.get("windows"), whole, transforms)
     fits, _ = _target_fits(request, whole, design, list(windows), asked="its window is judged")
-    drawn = DesignRegion(_components(whole)).sample(SPECIFICATION_DRAWN, np.random.default_rng(SPECIFICATION_SEED))
+    drawn = _blend_region(whole).sample(SPECIFICATION_DRAWN, np.random.default_rng(SPECIFICATION_SEED))
     models = _region_models(fits)
     correlation = _residual_correlation(fits)
     judge = lambda blends: feasible_region(  # noqa: E731
@@ -12116,7 +12282,7 @@ def _balanced_blend(
         found = optimize_responses(
             [{"response_name": name, "coefficients": model, "factor_names": names} for name, model in models.items()],
             goals=[_desirability_of(g) for g in goals],
-            region=DesignRegion(_components(whole)),
+            region=_blend_region(whole),
             significance_level=significance(),
         )["desirability"]
     _relay(heard)
