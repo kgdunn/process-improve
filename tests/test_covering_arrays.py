@@ -1044,6 +1044,20 @@ def test_the_coverage_tool_takes_a_higher_strength_and_counts_its_combinations()
     assert too_high["error"] == "The strength of ['x0', 'x1'] must be above 2 and at most 2. Got 3."
 
 
+@pytest.mark.parametrize("tool", ["covering_array", "combination_coverage"])
+def test_a_strength_above_the_factors_is_named_before_any_set(tool: str) -> None:
+    """The base strength is the error to fix first: a set's strength must be above it (#1553)."""
+    from process_improve.tool_spec import execute_tool_call
+
+    arguments = {"strength": 4, "higher_strength": [{"factors": ["x0", "x1", "x2"], "strength": 3}]}
+    if tool == "covering_array":
+        arguments["levels"] = numbered(3, 2)
+    else:
+        arguments["runs"] = [{"x0": 0, "x1": 0, "x2": 0}]
+    found = execute_tool_call(tool, arguments)
+    assert found["error"] == "strength must be a whole number from 1 to the number of factors, 3. Got 4."
+
+
 def test_the_tool_counts_a_rule_as_the_combinations_it_holds_for() -> None:
     from process_improve.tool_spec import execute_tool_call
 
