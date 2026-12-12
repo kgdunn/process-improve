@@ -25,7 +25,7 @@ from typing import Any, TypeVar, cast
 
 import numpy as np
 import pandas as pd
-from patsy import ModelDesc, NAAction, dmatrix
+from patsy import ModelDesc, dmatrix
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve._warnings import user_stacklevel
@@ -718,6 +718,20 @@ def _whole_plot_column(df: pd.DataFrame, whole_plot: str | None, types: list[str
     return column
 
 
+def _safe_formula_data(formula: str, df: pd.DataFrame, factor_cols: list[str]) -> pd.DataFrame:
+    """Refuse an unsafe formula, and give a numpy term the factors as floats.
+
+    Patsy evaluates formula terms as Python, so a custom ``model`` string is a code-execution vector: only a
+    safe Wilkinson formula is permitted, with I()/Q() (the ``quadratic`` shorthand needs it) and a curated list
+    of numpy functions over the data columns. ``np.reciprocal`` of an integer column divides in integers, so
+    1 / 2 would be 0.
+    """
+    validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True)
+    if "np." not in formula:
+        return df
+    return df.astype({c: float for c in factor_cols if _is_numeric(df[c]) and pd.api.types.is_integer_dtype(df[c])})
+
+
 def _check_formula(
     formula: str, df: pd.DataFrame, weights_col: str | None = None, roles: set[str | None] | None = None
 ) -> None:
@@ -725,27 +739,21 @@ def _check_formula(
 
     ``lm`` refuses both as well. A weights column that is also a term of the formula, or one of the
     other ``roles`` (the response, the blocks, the whole plots, the trials), is refused too, and so
-    is a term with no finite value at a run, as ``np.log(x)`` where ``x`` is 0, which patsy would
-    leave out of the fit, or the fit would fail on.
+    is a term that is infinite at a run, as ``np.log(x)`` where ``x`` is 0, which the fit would fail on.
+    A run where a term is NaN, as a Becker term ``I(x1*x2/(x1 + x2))`` at a vertex, is left out of the
+    fit by patsy, as a run with a missing setting is.
     """
     validate_contrast_levels(formula, df)
     check_term_count(formula)
     with np.errstate(all="ignore"):  # the ValueError below says where, in place of numpy's warning
-        columns = dmatrix(
-            formula.split("~", 1)[1],
-            df,
-            eval_env=sum_coding_env(),
-            NA_action=NAAction(NA_types=[]),
-            return_type="dataframe",
-        )
-    finite = np.isfinite(columns.to_numpy(dtype=float))
-    if not finite.all():
-        term = columns.columns[~finite.all(axis=0)][0]
-        runs = list(columns.index[~finite.all(axis=1)])
+        columns = dmatrix(formula.split("~", 1)[1], df, eval_env=sum_coding_env(), return_type="dataframe")
+    infinite = np.isinf(columns.to_numpy(dtype=float))
+    if infinite.any():
+        term = columns.columns[infinite.any(axis=0)][0]
+        runs = list(columns.index[infinite.any(axis=1)])
         raise ValueError(
-            f"The term {term} has no finite value at the run(s) labelled {runs[:5]}"
-            f"{' and more' if len(runs) > 5 else ''}: its factor is outside the function's domain there, as for "
-            "np.log(x) where x is 0 or below. Leave those runs out, or shift the factor, as in np.log(x + 1)."
+            f"The term {term} is infinite at the run(s) labelled {runs[:5]}{' and more' if len(runs) > 5 else ''}, "
+            "as np.log(x) is where x is 0. Leave those runs out, or shift the factor, as in np.log(x + 1)."
         )
     if weights_col is not None and (
         weights_col in (roles or set()) or weights_col in re.findall(r"[A-Za-z_]\w*", formula.split("~", 1)[1])
@@ -1214,6 +1222,8 @@ def _handlers(
 ) -> dict[str, Callable[[], dict[str, Any]]]:
     """Every analysis, keyed by analysis type, each run only when requested."""
     points = None if new_points is None else _in_blocks(new_points, fit)
+    if points is not None:  # as the runs are, for np.reciprocal (see analyze_experiment)
+        points = points.astype({c: float for c in fit.factor_cols if pd.api.types.is_integer_dtype(points.get(c))})
     weighted = points is not None and fit.weights in points.columns
 
     def prediction() -> dict[str, Any]:
@@ -1369,8 +1379,9 @@ def analyze_experiment(  # noqa: PLR0913
         definitive screening design); ``"model_selection"`` still searches the
         interactions. The model may expand to at most ``settings.max_formula_terms`` terms.
         A formula may transform a factor with ``I()`` or with an element-wise numpy function,
-        such as ``np.log(x)``, ``np.log10(x)``, ``np.sqrt(x)`` or ``np.reciprocal(x)``; a term
-        with no finite value at a run, as ``np.log(x)`` where ``x`` is 0, raises ``ValueError``.
+        such as ``np.log(x)``, ``np.log10(x)``, ``np.sqrt(x)`` or ``np.reciprocal(x)``. A term
+        that is infinite at a run, as ``np.log(x)`` where ``x`` is 0, raises ``ValueError``; a run
+        where a term is NaN, as ``np.log(x)`` where ``x`` is below 0, is left out of the fit.
     analysis_type : str or list[str]
         One or more of: ``"anova"``, ``"effects"``, ``"coefficients"``,
         ``"significance"``, ``"residual_diagnostics"``, ``"lack_of_fit"``,
@@ -1867,10 +1878,7 @@ def analyze_experiment(  # noqa: PLR0913
         lambda m: build_formula(response_col, factor_cols, m, categorical).split("~", 1)[1],
     )
     formula = _without_terms(build_formula(response_col, factor_cols, model, categorical), left_out)
-    # Patsy evaluates formula terms as Python, so a custom ``model`` string is a
-    # code-execution vector. Permit only a safe Wilkinson formula, optionally
-    # with I()/Q() over data columns (the ``quadratic`` shorthand needs it).
-    validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True)
+    df = _safe_formula_data(formula, df, factor_cols)
     df, formula, blocks = _add_block_term(df, formula, model)
     _check_formula(formula, df, weights_col, {response_col, BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col})
 

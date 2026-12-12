@@ -3514,12 +3514,58 @@ class TestNoCodedScale:
         with pytest.raises(ValueError, match="has no coded scale"):
             analyze_experiment(data, response_column="y", model="z1 + I(z2 - 0.2 * z1) - 1", analysis_type="effects")
 
-    @pytest.mark.parametrize("model", ["np.log(xi)", "I(1 / xi)", "np.sqrt(xi)", "I(xi ** 0.5)"])
-    def test_a_term_with_no_finite_value_is_refused(self, model: str) -> None:
-        """At xi = -1 and 0: patsy left a NaN run out of the fit, and an infinite one failed in the SVD."""
+    @pytest.mark.parametrize("model", ["np.log(xi)", "I(1 / xi)"])
+    def test_an_infinite_term_is_refused(self, model: str) -> None:
+        """At xi = 0, where the fit failed in the SVD."""
         data = self.DATA.assign(xi=self.DATA["xi"] - 1.5)
-        with pytest.raises(ValueError, match="has no finite value at the run"):
+        with pytest.raises(ValueError, match=r"is infinite at the run\(s\) labelled \[1\]"):
             analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
+
+    @pytest.mark.parametrize("model", ["np.sqrt(xi)", "I(xi ** 0.5)"])
+    def test_a_run_where_a_term_is_nan_is_left_out(self, model: str) -> None:
+        """At xi = -1 the root is NaN, and that run is left out of the fit, as patsy leaves out a missing setting."""
+        data = self.DATA.assign(xi=self.DATA["xi"] - 1.5)
+        with np.errstate(invalid="ignore"):
+            found = analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
+        assert found["model_summary"]["n_obs"] == 4
+
+    def test_a_numpy_term_sees_integer_factors_as_floats(self) -> None:
+        """np.reciprocal of an integer divides in integers, where 1 / 2 is 0, in the fit and at the new points."""
+        data = pd.DataFrame({"x": [1, 2, 4, 5, 8], "y": [10.0, 6.1, 3.0, 2.7, 1.4]})
+        found = analyze_experiment(
+            data,
+            response_column="y",
+            model="np.reciprocal(x)",
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"x": [2]}),
+        )
+        expected = smf.ols("y ~ I(1 / x)", data).fit()
+        assert found["coefficients"][1]["coefficient"] == pytest.approx(expected.params.iloc[1])
+        assert found["predictions"][0]["predicted"] == pytest.approx(expected.predict(pd.DataFrame({"x": [2.0]}))[0])
+
+    @pytest.mark.parametrize("analysis", ["prediction", "glm", "split_plot"])
+    def test_a_new_point_where_a_term_is_nan_is_refused(self, analysis: str) -> None:
+        """Patsy left the point out, so each prediction after it went to the point before."""
+        data = pd.DataFrame(
+            {
+                "x": [1.0, 2, 4, 5, 8, 3, 6, 7],
+                "w": [0, 0, 1, 1, 0, 0, 1, 1],
+                "y": [1.0, 1.4, 2, 2.3, 2.8, 1.7, 2.4, 2.6],
+            }
+        )
+        asked = {"glm": {"family": "gaussian"}, "split_plot": {"whole_plot": "w"}}.get(analysis, {})
+        with (
+            pytest.raises(ValueError, match=r"no value at 1 of the new points, labelled \[1\]"),
+            np.errstate(invalid="ignore"),
+        ):
+            analyze_experiment(
+                data,
+                response_column="y",
+                model="np.sqrt(x)",
+                analysis_type=analysis,
+                new_points=pd.DataFrame({"x": [4.0, -1.0, 9.0], "w": [0, 0, 1]}),
+                **asked,
+            )
 
     def test_a_transformed_response_is_pointed_to_transform(self) -> None:
         with pytest.raises(ValueError, match="transform the response with transform="):

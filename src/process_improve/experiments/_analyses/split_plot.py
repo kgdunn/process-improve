@@ -62,6 +62,7 @@ from scipy import optimize, stats
 from process_improve.regression._variance_components import fit_variance_components
 
 from ._shared import is_block_term
+from .prediction import refuse_lost_points
 
 #: The degrees-of-freedom methods :func:`run_split_plot` offers.
 DF_METHODS = ("satterthwaite", "kenward_roger")
@@ -796,7 +797,9 @@ def _add_predictions(
 ) -> dict[str, Any]:
     """Add the predictions at ``new_points``, in the units of the runs, to a split-plot result."""
     if new_points is not None:
-        rows = np.asarray(build_design_matrices([X.design_info], new_points)[0], dtype=float)
+        frame = build_design_matrices([X.design_info], new_points, return_type="dataframe")[0]
+        refuse_lost_points(frame.index, new_points)
+        rows = frame.to_numpy(dtype=float)
         kenward_roger = spec.df_method == "kenward_roger"
         result["split_plot"]["predictions"] = _predictions(fit, rows, spec.alpha, kenward_roger=kenward_roger)
     return result
