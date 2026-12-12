@@ -43,6 +43,8 @@ class GenerateDesignInput(BaseModel):
             "plackett_burman",
             "box_behnken",
             "doehlert",
+            "regular_simplex",
+            "koshal",
             "ccd",
             "dsd",
             "omars",
