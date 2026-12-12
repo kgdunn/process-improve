@@ -230,8 +230,9 @@ Also:
 - **Settings that cannot be run.** Say which combinations are out of bounds, such as a high
   pressure at a high temperature, and the app plans around them. It says what each limit
   rules out and how much of the ranges is left, and draws the settings that can be run.
-  - *Details:* Up to 8 inequalities in the factors' own units, such as `T + 25*P <= 250`. A
-    limit can also be proposed from the corners you mark as not runnable. The picture is
+  - *Details:* Up to 8 inequalities in the factors' own units, such as `T + 25*P <= 250`, in
+    a study of up to 40 factors. A limit can also be proposed from the corners you mark
+    as not runnable, in up to 8 numeric factors. The picture is
     drawn for each pair of factors. A limit on numeric factors holds at every level of a
     categorical factor beside them. Two factors typed as adding up to a total, `A + B = 100`,
     are one factor: the app says which to leave out. A mixture's limits are straight in the
@@ -1540,7 +1541,6 @@ What a careful reader, or an organization, asks before using a tool.
 | Responses in a study | 5 |
 | Levels of a categorical factor | 8 |
 | Limits on the settings | 8 |
-| Factors in a study with limits on the settings | 14 |
 | Blocks in a design the app makes | 8 |
 | Blocks in runs as given | 32 |
 | Replicates of each run | 10 |
