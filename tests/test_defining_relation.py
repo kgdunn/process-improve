@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import math
 import warnings
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -201,7 +203,6 @@ def test_the_relation_is_listed_up_to_the_limit_and_refused_past_it(monkeypatch)
         defining_relation(fraction("ABCDEFG", budget=8))
 
 
-@pytest.mark.slow
 def test_a_blocked_fraction_of_more_than_twenty_generators_is_built():
     design = fraction([f"X{i}" for i in range(45)], budget=64, n_blocks=16)
     assert design.design.groupby("Block").size().tolist() == [4] * 16
@@ -224,3 +225,71 @@ def test_the_resolution_is_the_shortest_word_the_listing_finds():
         assert _resolution(n_base + p, generators) == listed
         counted += p > n_base
     assert counted > 200
+
+
+def _resolution_up_to_four(masks: list[int]) -> int | None:
+    """Return the shortest word of one to four letters, or None: counted from the columns, not from the words.
+
+    A column is the set of base factors whose product it is, as a mask; a word is a set of columns whose masks
+    cancel. Four columns cancel when two pairs of them have the same product, and each such set holds three such
+    splits; splits whose pairs share a column are two equal columns and a third.
+    """
+    k = len(masks)
+    equal = sum(math.comb(n, 2) for n in Counter(masks).values())
+    triples = sum(
+        sum(1 for m in masks[j + 1 :] if m == masks[i] ^ masks[j]) for i, j in itertools.combinations(range(k), 2)
+    )
+    pairs = Counter(masks[i] ^ masks[j] for i, j in itertools.combinations(range(k), 2))
+    quadruples = (sum(math.comb(n, 2) for n in pairs.values()) - equal * (k - 2)) // 3
+    counts = [masks.count(0), equal, triples, quadruples]
+    return next((length for length, count in enumerate(counts, start=1) if count), None)
+
+
+def test_the_resolution_past_128_runs_and_66_factors_is_the_shortest_word_counted_directly():
+    """Past 128 runs and up to 120 factors the counting path still finds the shortest word (#1593).
+
+    The words of up to four letters are counted from the columns directly, whatever their number. Seventy factors
+    in 256 runs whose derived columns each have an odd number of base factors have no word of three letters:
+    resolution IV.
+    """
+    rng = np.random.default_rng(1)
+    found = Counter()
+    for case in range(30):
+        n_base = int(rng.integers(7, 10))
+        # distinct columns of two base factors or more; every third case odd ones only, which leave no 3-letter word
+        columns = [m for m in range(1, 2**n_base) if m.bit_count() > 1 and (case % 3 or m.bit_count() % 2)]
+        k = int(rng.integers(2 * n_base + 1, min(n_base + len(columns), 121)))
+        masks = [1 << i for i in range(n_base)] + rng.choice(columns, size=k - n_base, replace=False).tolist()
+        if case % 5 == 0:
+            masks[-1] = masks[-2]  # two equal columns: a 2-letter word
+        generators = [(n_base + i, [j for j in range(n_base) if m >> j & 1]) for i, m in enumerate(masks[n_base:])]
+        direct = _resolution_up_to_four(masks)
+        assert _resolution(k, generators) == direct if direct is not None else _resolution(k, generators) >= 5
+        found[direct, k > 66] += 1
+    assert {(2, True), (3, True), (4, True)} <= set(found)
+
+    odd = [list(word) for size in (3, 5, 7) for word in itertools.combinations(range(8), size)][:62]
+    generators = [(8 + i, word) for i, word in enumerate(odd)]
+    masks = [1 << i for i in range(8)] + [sum(1 << i for i in word) for word in odd]
+    assert _resolution_up_to_four(masks) == 4
+    assert _resolution(70, generators) == 4
+
+
+def test_fifty_factors_in_thirty_two_blocks_are_built_in_seconds(monkeypatch):
+    """The block exchange scored each swap afresh, at least the 8128 pairs of 128 runs, in 27 s (#1593).
+
+    Screened from one inverse, it scores afresh only the swaps that may gain: about 1600.
+    """
+    from process_improve.experiments import _blocking
+
+    scored = []
+    information = _blocking._within_block_information
+
+    def counted(x, labels, n_blocks):
+        scored.append(1)
+        return information(x, labels, n_blocks)
+
+    monkeypatch.setattr(_blocking, "_within_block_information", counted)
+    design = fraction([f"X{i}" for i in range(50)], budget=128, n_blocks=32)
+    assert design.design.groupby("Block").size().tolist() == [4] * 32
+    assert len(scored) < 4000, "fewer than half the 8128 pairs are scored afresh"

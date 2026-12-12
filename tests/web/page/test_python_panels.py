@@ -985,6 +985,22 @@ def test_the_balance_code_finds_the_page_s_balance(api, node):
 
 
 @pytest.mark.slow
+def test_the_balance_code_finds_the_page_s_balance_on_the_smooth_curve(api, node):
+    held, simulation = three_responses(api)
+    sent = sent_of(by_name(simulation))
+    goals = {"Yield": {"shape": "smooth"}, "Purity": {"shape": "smooth", "importance": 4}}
+    balance = api.ok("api_balance", {**held, **sent, "goals": goals})
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, by_name(simulation), simulation]),
+        ("balanceCode", [balance, held["spec"]]),
+    )
+    assert code.count('"shape": "smooth"') == 2
+    assert_same_balance(run(code), balance, ["T", "P", "F"])
+
+
+@pytest.mark.slow
 def test_the_balance_code_holds_a_categorical_factor_and_keeps_to_the_limits(api, node):
     factors = [*FACTORS[:2], {"name": "S", "low": "A", "high": "B", "units": ""}]
     spec = {"design_type": "full_factorial", "factors": factors, "responses": THREE[:2], "n_center_points": 3}

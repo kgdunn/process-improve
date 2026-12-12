@@ -120,6 +120,7 @@ APP_SOURCES = (
     "python-boot.js",
     "bootstrap.py",
     "runtime.json",
+    "start.txt",
     "favicon.svg",
     "apple-touch-icon.png",
     "icon-192.png",

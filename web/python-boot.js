@@ -170,9 +170,10 @@ export function provider(pyodide, glue, table, say, installed = () => {}) {
  * from it: `packages` at the start, and `fitting` when a model is first fitted, or at the start too for a page
  * that fits from its first step (`fitting: true`). The wasm tests and CI read the same file. The build writes
  * wheels/manifest.json, which names the wheel built from its commit; without one (web/ served as it is) the wheel
- * is PyPI's release.
+ * is PyPI's release. `mark(step)`, if given, is told the step the start has reached: "installing", once Python and
+ * its packages are loaded and before process-improve is installed.
  */
-export async function startPython(root, say, { fitting = false } = {}) {
+export async function startPython(root, say, { fitting = false, mark = () => {} } = {}) {
   const runtime = await read(new URL("runtime.json", root));
   const manifest = await read(new URL("wheels/manifest.json", root)).catch(() => ({}));
   say("Loading Python and its packages...");
@@ -185,6 +186,7 @@ export async function startPython(root, say, { fitting = false } = {}) {
   const pyodide = await loadPyodide({ indexURL, packages });
   await loadWhole(pyodide, packages, say); // a download the CDN refused is asked for again, not left for an import to find
   say("Installing process-improve...");
+  mark("installing");
   // deps: false, since every package the page runs is loaded above, from the Pyodide release, or installed when a
   // call first needs it, pinned: micropip must not fetch an unpinned dependency of its own, and the release need
   // not meet the wheel's version floors. What the experiments module needs is checked by

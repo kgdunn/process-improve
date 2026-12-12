@@ -1266,8 +1266,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_analyze_runs",
         lambda ex: {**ex["dsd"], "responses": [float(i) for i in range(len(ex["dsd"]["rows"]))], "model": "quadratic"},
         (
-            "This design cannot fit the quadratic model: only 8 of its 10 coefficients can be estimated from these "
-            "9 runs. Choose a smaller model."
+            "This design cannot fit the quadratic model: only 13 of its 28 coefficients can be estimated from these "
+            "13 runs. Choose a smaller model."
         ),
     ),
     # Workbooks.
@@ -2048,7 +2048,9 @@ def example(worked_example: dict[str, Any], api) -> Example:
     nested = {key: batches[key] for key in ("spec", "columns", "rows")}
     nested |= {"responses": [40.0 + (7 * run) % 5 for run in range(batches["n_runs"])]}
     nested |= {"model": {"terms": [["Supplier"], ["Supplier", "Batch"]]}}
-    dsd = api.ok("api_make_design", {"design_type": "dsd", "factors": FACTORS, "n_center_points": 1})
+    # 13 runs in 6 factors: fewer than the 28 coefficients of a quadratic.
+    six = factors_named(*"ABCDEF")
+    dsd = api.ok("api_make_design", {"design_type": "dsd", "factors": six, "n_center_points": 1})
     lattice = api.ok("api_make_design", {"design_type": "simplex_lattice", "factors": COMPONENTS})
     mixture = {key: lattice[key] for key in ("spec", "columns", "rows")}
     responses = api.ok("api_simulate", mixture)["responses"]

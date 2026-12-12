@@ -152,6 +152,21 @@ def test_a_response_counted_as_more_important_moves_the_balance_towards_it(pract
     assert "goals" not in saved[0]
 
 
+def test_a_response_counted_smoothly_is_scored_on_the_curve_with_no_cut_off(practised):
+    page = practised
+    choice = '#balance-goals [aria-label="Cost: how strongly the good end counts"]'
+    offered = page.evaluate(f"() => [...document.querySelector('{choice}').options].map((o) => o.textContent)")
+    assert offered == ["Less", "Evenly", "More", "Much more", "Smoothly"]
+    after = rebalanced(page, lambda: page.select_option(choice, "smooth"))
+    assert calls(page, "api_balance")[-1]["payload"]["goals"] == {"Cost": {"shape": "smooth"}}
+    cost = next(r for r in after["responses"] if r["name"] == "Cost")
+    assert cost["shape"] == "smooth"
+    assert "weight" not in cost
+    assert page.input_value(choice) == "smooth", "the table shows the shape the balance used"
+    saved = saved_studies(page, lambda s: bool(s) and "goals" in s[0])
+    assert saved[0]["goals"] == {"Cost": {"shape": "smooth"}}, "the study keeps it"
+
+
 def test_a_narrower_range_typed_in_moves_the_balance_and_one_upside_down_is_said(practised):
     page = practised
     before = balanced(page)

@@ -116,6 +116,15 @@ studied: what stops the optimizer there is the range of the design, not a limit 
 So the sweet spot is where the composite desirability is above zero, for goals of the default,
 linear shape. A goal of :ref:`smooth shape <smooth-desirability>` is above zero everywhere.
 
+**A limit left out** of a goal to maximize, to minimize or to reach a target is taken from the
+responses the model was fitted to, which the result of ``analyze_experiment`` holds in
+``model_summary`` as ``response_min`` and ``response_max``: the least and the greatest of them, so the
+worst result is at one limit and the best at the other. With a ``target``, a limit left out is as far from the
+target as the result farthest from it, so with both left out the range is centered on the target. A ``target``
+left out is the midpoint of the limits. Such limits are on the scale the model was fitted on: a transformed
+response's are its transformed values. The ``responses`` of the result list the limits used. Such limits compare a setting with the runs made;
+they do not say what is acceptable, so give ``low`` and ``high`` when you know them.
+
 The desirability contour plot: how good, and how fast it falls
 --------------------------------------------------------------
 
@@ -208,8 +217,9 @@ limits, a composite desirability below 0.37 says that at least one limit is miss
 
 Two things to know about a smooth goal:
 
-- Its best setting is searched for from starting points, so ``proven_optimal`` is False unless the
-  composite desirability reaches 1.
+- Its best setting is proven where a linear goal's is: when every model and every constraint is a
+  straight line in the factors, ``proven_optimal`` is True. The exception is a ``"target"`` with an
+  ``exponent`` below 1, whose setting is searched for from starting points.
 - The overlay plot still shades where every response is within ``low`` and ``high``. The
   desirability contour plot is above 0 outside that shading.
 

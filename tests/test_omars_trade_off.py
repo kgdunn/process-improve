@@ -483,14 +483,15 @@ class TestAnchorEntry:
 
 
 class TestDefinitiveScreeningRunsAgreeWithTheGenerator:
-    """The anchor run count is the run count ``generate_design`` builds."""
+    """The anchor is the minimal design: ``generate_design``'s default, or for 3 or 4 factors its ``budget=9`` one."""
 
     @pytest.mark.parametrize("k", range(3, 13))
     def test_matches_generate_design(self, k):
         from process_improve.experiments import Factor, generate_design
 
         factors = [Factor(name=f"x{i}", low=0, high=1) for i in range(k)]
-        assert definitive_screening_runs(k) == generate_design(factors, "dsd").n_runs
+        budget = 9 if k <= 4 else None
+        assert definitive_screening_runs(k) == generate_design(factors, "dsd", budget=budget).n_runs
 
     @pytest.mark.parametrize("k", [21, 22])
     def test_no_conference_matrix_of_order_22(self, k):
