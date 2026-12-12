@@ -300,7 +300,9 @@ def dispatch_fractional_factorial(
         generators that reach a lower resolution raise ``ValueError``.
     generators : list[str] or None
         Explicit generator strings, e.g. ``["D=ABC", "E=AC"]``.  When given,
-        these are translated into ``fracfact`` generator notation.
+        these are translated into ``fracfact`` generator notation. A right-hand side may
+        name a factor that another generator derives: ``"F=CDE"`` with ``"E=ABCD"`` is
+        ``F=AB``, as ``"generators_used"`` then writes it.
     n_runs : int or None
         Runs of the fraction, a power of two: the minimum-aberration fraction of that size
         (#956). With *resolution*, the fraction must reach it. Ignored with *generators*.
@@ -733,7 +735,10 @@ def _written_generator(lhs: int, rhs: list[int], negated: bool, factor_names: li
 
 
 def _parse_generators(factor_names: list[str], generators: list[str]) -> tuple[list[int], list[tuple[list[int], bool]]]:
-    """Parse and validate generator strings into (derived indices, rhs terms)."""
+    """Parse and validate generator strings into (derived indices, rhs terms), each term in the base factors.
+
+    A right-hand side may name a factor that another generator derives: see :func:`_in_base_factors`.
+    """
     derived_idx: list[int] = []
     rhs_indices: list[tuple[list[int], bool]] = []
     for g in generators:
@@ -754,14 +759,64 @@ def _parse_generators(factor_names: list[str], generators: list[str]) -> tuple[l
             raise ValueError(f"Generator {g!r}: factor {factor_names[lhs[0]]!r} is derived more than once.")
         derived_idx.append(lhs[0])
         rhs_indices.append((rhs, negated))
+    return derived_idx, _in_base_factors(derived_idx, rhs_indices, generators, factor_names)
 
-    base_idx = [i for i in range(len(factor_names)) if i not in derived_idx]
-    for (rhs, _neg), g in zip(rhs_indices, generators, strict=True):
-        not_base = [i for i in rhs if i not in base_idx]
-        if not_base:
-            names = [factor_names[i] for i in not_base]
-            raise ValueError(f"Generator {g!r}: right-hand factors {names} are themselves derived factors.")
-    return derived_idx, rhs_indices
+
+def _in_base_factors(
+    derived: list[int], terms: list[tuple[list[int], bool]], generators: list[str], factor_names: list[str]
+) -> list[tuple[list[int], bool]]:
+    """Write in the base factors each right-hand side that names a factor another generator derives.
+
+    ``"F=CDE"`` with ``"E=ABCD"`` is F = CD x ABCD = AB: a factor named twice cancels, since each column squared
+    is a column of ones, and the signs multiply. The factors left keep the order they are first named in, and a
+    right-hand side of base factors alone is left as written. Each pass replaces the derived factors once, so a
+    factor still named after as many passes as there are generators is derived, through the others, from itself.
+    Such a set is refused even where it has one solution, as ``"D=CEF"``, ``"C=-AD"`` and ``"F=BC"`` do: write
+    it in the base factors.
+
+    Raises
+    ------
+    ValueError
+        If the generators derive factors from one another in a cycle, or if a right-hand side, written in the base
+        factors, cancels out, is one factor, or is another generator's: its factor would then stay at one level, or
+        be aliased with another factor.
+    """
+    rewritten = [j for j, (rhs, _negated) in enumerate(terms) if set(rhs) & set(derived)]
+    for _ in derived:
+        rules = dict(zip(derived, terms, strict=True))
+        terms = [_substituted(term, rules) if j in rewritten else term for j, term in enumerate(terms)]
+    if cycle := [generators[j] for j in rewritten if set(terms[j][0]) & set(derived)]:
+        msg = f"Generators {cycle} cannot be written in the base factors: they derive factors from one another "
+        raise ValueError(msg + "in a cycle, or from a factor derived in one.")
+    columns = [{i for i, n in Counter(rhs).items() if n % 2} for rhs, _negated in terms]
+    for j in rewritten:
+        lhs, (rhs, negated), name = derived[j], terms[j], generators[j]
+        written = f"Generator {name!r} is {_written_generator(lhs, rhs, negated, factor_names)!r} in the base factors"
+        same = [i for i, column in enumerate(columns) if i != j and column == columns[j]]
+        if not rhs:
+            msg = f"Generator {name!r}: in the base factors its right-hand side cancels out, so "
+            raise ValueError(msg + f"{factor_names[lhs]!r} would stay at one level.")
+        if len(rhs) == 1:
+            raise ValueError(f"{written}, so {factor_names[lhs]!r} would be aliased with {factor_names[rhs[0]]!r}.")
+        if same:
+            msg = f"{written}, the right-hand side of {generators[same[0]]!r}, so {factor_names[lhs]!r} would be "
+            raise ValueError(msg + f"aliased with {factor_names[derived[same[0]]]!r}.")
+    return terms
+
+
+def _substituted(term: tuple[list[int], bool], rules: dict[int, tuple[list[int], bool]]) -> tuple[list[int], bool]:
+    """Put each derived factor's own term in its place in ``term``; a factor named twice cancels."""
+    rhs, negated = term
+    word: dict[int, None] = {}  # a dict, for the order the factors are first named in
+    for i in rhs:
+        part, part_negated = rules.get(i, ([i], False))
+        negated ^= part_negated
+        for factor in part:
+            if factor in word:
+                del word[factor]
+            else:
+                word[factor] = None
+    return list(word), negated
 
 
 def _fracfact_from_indices(k: int, derived_idx: list[int], rhs_indices: list[tuple[list[int], bool]]) -> np.ndarray:
