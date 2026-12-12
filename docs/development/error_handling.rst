@@ -229,11 +229,15 @@ the warning names the caller's line. A fixed ``stacklevel=2`` does
 that only when the caller called the function that warns. A warning
 raised in a private helper, in an inner fit, or under scikit-learn's
 ``_fit_context`` wrapper of ``fit`` is more frames away, and a fixed
-count then names a line in the library. Every warning in the package
-passes ``stacklevel=user_stacklevel()``, and each has a test that its
-file is the test's own, most of them as a case of
-``tests/test_warnings_name_the_callers_line.py``, where a new warning
-adds its case.
+count then names a line in the library. Frames of numpy, scipy,
+pandas, statsmodels or patsy that lie between two of the library's (a
+minimiser calling the library's objective back) are counted too, so a
+warning raised in such a callback names the caller's line, and the
+agent tools, which leave out what those packages raise, keep it.
+Every warning in the package passes ``stacklevel=user_stacklevel()``,
+and each has a test that its file is the test's own, most of them as
+a case of ``tests/test_warnings_name_the_callers_line.py``, where a new
+warning adds its case.
 
 Category guide:
 
