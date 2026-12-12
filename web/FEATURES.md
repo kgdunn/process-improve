@@ -123,8 +123,9 @@ four mixture designs under a heading of their own.
   - *Details:* Degree 1 or 2.
 - **Simplex centroid (mixture).** For 3 or 4 factors. For a recipe: every blend of equal parts.
 - **Extreme vertices (mixture with bounds).** For 3 to 6 factors. For a recipe in which each
-  part has a least and a most.
-  - *Details:* A lower and an upper proportion for each component. The blends are the ones the
+  part has a least and a most, or the parts have limits together.
+  - *Details:* A lower and an upper proportion for each component, or limits on the blends such
+    as `A + B <= 0.6` or `A <= 2 * B`, which the run sheet keeps to. The blends are the ones the
     model needs, or the reader names them: the vertices alone, or with the centroids of the faces
     up to a dimension, from the edges' midpoints to the overall centroid. Blends and replicates that
     make more than 2000 runs, the most a study holds, are refused.
@@ -233,7 +234,11 @@ Also:
     limit can also be proposed from the corners you mark as not runnable. The picture is
     drawn for each pair of factors. A limit on numeric factors holds at every level of a
     categorical factor beside them. Two factors typed as adding up to a total, `A + B = 100`,
-    are one factor: the app says which to leave out.
+    are one factor: the app says which to leave out. A mixture's limits are straight in the
+    components' proportions, such as `A + B <= 0.6`: the panel says what each rules out of the
+    blends the bounds allow, and how far each component's range of proportions is narrowed.
+    Extreme vertices keep to them; the simplex designs and a mixture with process variables take
+    none.
 - **A limit for one level.** A raw material that can only be dosed up to 1.5 %, or a catalyst
   that cannot run above a temperature: a limit that holds at one level of a categorical
   factor and not at the others. It is built from five choices, not typed. Ranges that do not
@@ -568,13 +573,15 @@ Also:
   against each other, and what each part does as its fraction grows.
   - *Details:* Scheffé models: linear, quadratic or special cubic blending, with the
     mixture's analysis of variance and each component's effect along its Cox direction.
-- **The best blend.** It is searched for over the blends the bounds allow.
+- **The best blend.** It is searched for over the blends the bounds and the limits allow.
   - *Details:* With process variables, the blend and the setting of each process variable are
     found together. Learn says to blend the components and to run the blend at those settings,
     each in its own units, and whether a higher (or lower) response may lie past an end of a
     process variable's range. Each component is moved along its Cox direction and each process
     variable alone, to say how tightly to hold it. The confirmation runs are at the blend as it
-    is weighed out and at the process settings.
+    is weighed out and at the process settings. With limits, the blend as weighed out keeps to
+    them, a step across one is not offered as runnable, and Learn names the limits the best blend
+    is on.
 
 #### From the results to a decision
 

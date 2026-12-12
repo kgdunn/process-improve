@@ -380,6 +380,11 @@ MIXTURES = [
     {"design_type": "extreme_vertices", "mixture_model": "scheffe_linear"},
     {"design_type": "extreme_vertices", "mixture_model": "scheffe_quadratic"},
     {"design_type": "extreme_vertices", "mixture_model": "scheffe_quadratic", "face_dimension": "2"},
+    {
+        "design_type": "extreme_vertices",
+        "mixture_model": "scheffe_quadratic",
+        "constraints": [{"expression": "A + B <= 0.8"}, {"expression": "A <= 2 * B"}],
+    },
 ]
 
 
@@ -392,7 +397,9 @@ def components(design_type: str) -> list[dict]:
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("request_", MIXTURES, ids=lambda r: "-".join(str(v) for v in r.values()))
+@pytest.mark.parametrize(
+    "request_", MIXTURES, ids=lambda r: "-".join("limits" if k == "constraints" else str(v) for k, v in r.items())
+)
 def test_the_design_code_reproduces_each_mixture_the_page_makes(api, node, request_):
     """A mixture's code makes its components, each a proportion, and the library's mixture design for its model."""
     factors = components(request_["design_type"])
@@ -812,8 +819,13 @@ def test_the_best_settings_code_leaves_the_confirmation_runs_out_of_the_fit(api,
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("request_", "goal", "target"),
-    [(MIXTURES[1], "maximize", None), (MIXTURES[2], "target", 50.0), (MIXTURES[4], "minimize", None)],
-    ids=["lattice", "centroid-target", "vertices"],
+    [
+        (MIXTURES[1], "maximize", None),
+        (MIXTURES[2], "target", 50.0),
+        (MIXTURES[4], "minimize", None),
+        (MIXTURES[6], "maximize", None),
+    ],
+    ids=["lattice", "centroid-target", "vertices", "vertices-limits"],
 )
 def test_the_best_blend_code_finds_the_page_s_best_blend(api, node, request_, goal, target):
     """A mixture's code searches the region of blends: each component within its bounds, the proportions sum to 1."""
@@ -825,7 +837,7 @@ def test_the_best_blend_code_finds_the_page_s_best_blend(api, node, request_, go
     best = api.ok("api_best_settings", request)
     assert {s["kind"] for s in best["settings"]} == {"component"}
     code = best_panel(node, held, simulation["responses"], (analysis, best), simulation)
-    assert "region=DesignRegion(factors)" in code
+    assert f"region=DesignRegion(factors{', constraints' if 'constraints' in request_ else ''})," in code
     namespace = run(code)
     assert_same_fit(namespace, analysis)
     assert_same_best(namespace, best, held["spec"])
@@ -2441,14 +2453,19 @@ def test_the_target_settings_code_finds_the_page_s_settings(api, node, targets, 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    "targets",
-    [{"Hardness": None}, {"Hardness": None, "Cost": None}, {"Hardness": 1e6}],
-    ids=["one target", "two targets", "out of reach"],
+    ("request_", "targets"),
+    [
+        (MIXTURES[1], {"Hardness": None}),
+        (MIXTURES[1], {"Hardness": None, "Cost": None}),
+        (MIXTURES[1], {"Hardness": 1e6}),
+        (MIXTURES[6], {"Hardness": 1e6}),
+    ],
+    ids=["one target", "two targets", "out of reach", "out of reach inside limits"],
 )
-def test_the_target_code_finds_the_page_s_blend(api, node, targets):
+def test_the_target_code_finds_the_page_s_blend(api, node, request_, targets):
     """A mixture's code draws the page's blends from the region of blends, and steps to the targets inside it."""
     responses = [{"name": "Hardness", "goal": "maximize"}, {"name": "Cost", "goal": "minimize"}]
-    request = {**MIXTURES[1], "factors": components("simplex_lattice"), "responses": responses}
+    request = {**request_, "factors": components(request_["design_type"]), "responses": responses}
     held = held_of(api.ok("api_make_design", request))
     simulation = api.ok("api_simulate", {**held, "seed": 5})
     results = {"Hardness": simulation["responses"], "Cost": simulation["more"]["Cost"]["responses"]}
@@ -2463,7 +2480,7 @@ def test_the_target_code_finds_the_page_s_blend(api, node, targets):
         ("resultsCode", [held, results, simulation]),
         ("targetCode", [found, held["spec"]]),
     )
-    assert "DesignRegion(factors).sample(" in code
+    assert f"region = DesignRegion(factors{', constraints' if 'constraints' in request_ else ''})" in code
     namespace = run(code)
     assert sum(namespace["settings"].values()) == pytest.approx(1.0)
     for name, share in found["coded"].items():
