@@ -35,6 +35,7 @@ from process_improve.experiments.designs_constrained import (
     _polytope_vertices,
     _quadratic_forms,
     _Region,
+    _top,
     build_candidates,
     constrained_optimal_design,
     fedorov_exchange,
@@ -480,13 +481,16 @@ class TestEOptimal:
         assert result.metadata["min_eigenvalue"] > 0
 
 
+@pytest.mark.parametrize("copies", [1, 9], ids=["every swap scored", "the swaps scored are a pool"])
 @pytest.mark.parametrize(("criterion", "phase"), [(Criterion.k(), 0), (Criterion.e(), 0), (Criterion.e(), 1)])
 def test_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(
-    monkeypatch: pytest.MonkeyPatch, criterion: Criterion, phase: int
+    monkeypatch: pytest.MonkeyPatch, criterion: Criterion, phase: int, copies: int
 ) -> None:
     """Of the swaps that tie for the best, the first is made, whatever basis the eigensolver returns (#1129, #1169).
 
     K and E rank the swaps through the eigenvectors of ``X'X``, and both phases of E pick from that ranking.
+    With each candidate listed nine times, 2,430 swaps outnumber the 2,000 scored exactly, so the ranking
+    also chooses which swaps are scored: that choice, too, must not depend on the basis.
 
     The 2^3 factorial with one corner run twice more has, for the interactions model, the smallest
     eigenvalue of X'X, 8, six times over: its eigenvector is any vector of that eigenspace, and the
@@ -498,8 +502,9 @@ def test_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(
         a, b, c = points.T
         return np.column_stack([np.ones(len(points)), a, b, c, a * b, a * c, b * c])
 
-    f_cand = interactions(np.array(list(itertools.product([-1.0, 0.0, 1.0], repeat=3))))
+    f_cand = interactions(np.tile(list(itertools.product([-1.0, 0.0, 1.0], repeat=3)), (copies, 1)))
     f_design = interactions(np.vstack([list(itertools.product([-1.0, 1.0], repeat=3)), -np.ones((2, 3))]))
+    monkeypatch.setattr("process_improve.experiments.designs_constrained._E_EXACT_WORK", 0)  # 2,000 scored
     info = f_design.T @ f_design
     eigh, rng = np.linalg.eigh, np.random.default_rng(0)
 
@@ -511,10 +516,35 @@ def test_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(
         vectors[:, repeated] = vectors[:, repeated] @ rotation
         return values, vectors
 
+    pools: list[list[int]] = []
+
+    def scored(values: np.ndarray, count: int) -> np.ndarray:
+        pools.append(_top(values, count).tolist())
+        return np.array(pools[-1])
+
+    monkeypatch.setattr("process_improve.experiments.designs_constrained._top", scored)
     first = criterion.best_swap(info, f_design, f_cand, phase)
     monkeypatch.setattr(np.linalg, "eigh", any_basis)
     assert [criterion.best_swap(info, f_design, f_cand, phase) for _ in range(5)] == [first] * 5
     assert first[2] > 0
+    assert len(pools[0]) == min(2000, f_design.shape[0] * f_cand.shape[0])
+    assert pools == [pools[0]] * 6, "the same swaps are scored exactly in any basis"
+
+
+def test_a_pool_of_the_largest_values_keeps_the_first_of_those_that_tie_with_its_last() -> None:
+    """The swaps scored exactly are the largest estimates, and of those tied at the cut the first (#1169).
+
+    The estimates differ in the last bits by BLAS kernel, and ``argsort`` left tied values in the order its sort
+    did, so the pool, and the design made from it, differed from one processor to another.
+    """
+    values = np.array([[0.5, 2.0, 1.0], [1.0 + 1e-15, 3.0, 1.0 - 1e-15]])
+    assert _top(values, 3).tolist() == [1, 2, 4]  # 3.0, 2.0, then the first of the three that tie at 1.0
+    assert _top(values, 4).tolist() == [1, 2, 3, 4]
+    assert _top(values[:, ::-1], 3).tolist() == [0, 1, 4], "the first by place, whichever is largest in the last bits"
+    assert _top(np.array([1.0, 1.0 + 1e-6, 1.0]), 1).tolist() == [1], "a real difference is no tie"
+    assert _top(np.array([np.nan, 1.0, 0.0, 2.0]), 3).tolist() == [1, 2, 3], "a NaN ranks last"
+    assert _top(np.array([1e-12, 2e-12, 2e-12 + 1e-27]), 1).tolist() == [1], "a tie is relative to the values"
+    assert _top(np.array([3.0, 1.0]), 5).tolist() == [0, 1]
 
 
 def test_starts_whose_criteria_tie_in_the_last_bits_keep_the_first(monkeypatch: pytest.MonkeyPatch) -> None:

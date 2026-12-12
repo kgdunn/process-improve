@@ -1516,8 +1516,7 @@ def _best_e_swap(
     removed = (f_design @ eigenvectors) ** 2 @ weights
     estimate = added[None, :] - removed[:, None]
 
-    n_exact = max(2000, _E_EXACT_WORK // info.shape[0] ** 2)
-    order = np.argsort(estimate, axis=None)[::-1][:n_exact]
+    order = _top(estimate, max(2000, _E_EXACT_WORK // info.shape[0] ** 2))
     rows_out, rows_in = np.unravel_index(order, estimate.shape)
     pairs = (rows_out, rows_in)
     lam_min, phi = _exact_e_scores(info, f_design, f_cand, pairs)
@@ -1628,6 +1627,25 @@ def _first_of_best(order: np.ndarray, *scores: np.ndarray, floor: float = 1.0) -
     return int(keep[np.argmin(order[keep])])
 
 
+def _top(values: np.ndarray, count: int) -> np.ndarray:
+    """Return the flat indices of the ``count`` largest ``values``, in ascending order.
+
+    Of the values that tie with the last one kept, to within ``_TIE`` of the largest size among them, the first
+    are kept. The swaps scored exactly, and the candidates of the G polish, are such a pool: ``argsort`` left
+    tied values in whatever order its sort did, and the values differ in the last bits by BLAS kernel, so the
+    pool, and the design, differed from one processor to another (#1169). A NaN ranks as minus infinity.
+    """
+    flat = np.where(np.isnan(values), -np.inf, values).ravel()
+    if count >= flat.size:
+        return np.arange(flat.size)
+    cut = np.partition(flat, flat.size - count)[flat.size - count]  # the count-th largest
+    finite = np.abs(flat[np.isfinite(flat)])
+    tie = _TIE * float(finite.max()) if finite.size else 0.0
+    above = np.flatnonzero(flat > cut + tie)
+    tied = np.flatnonzero((flat >= cut - tie) & (flat <= cut + tie))
+    return np.sort(np.concatenate([above, tied[: count - above.size]]))
+
+
 def _improves(value: float, best: float, *, floor: float = 1.0) -> bool:
     """Whether a start's criterion ``value`` beats ``best`` by more than rounding.
 
@@ -1646,7 +1664,10 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
 
     Every swap is ranked by the first-order change in ``log(lambda_min) - log(lambda_max)``,
     ``((v' b)^2 - (v' a)^2) / lambda`` along the extreme eigenvectors ``v``, and the most
-    promising ones are scored exactly with batched eigenvalue solves, as for E-optimality.
+    promising ones are scored exactly with batched eigenvalue solves, as for E-optimality. A
+    repeated extreme eigenvalue's ``(v' b)^2`` is summed over its eigenspace, which is the same in
+    any basis of it: the ranking, and with it the swaps scored when they are not all scored, then
+    does not depend on the vector the BLAS kernel's rounding picks (#1169).
 
     Of the swaps that tie for the best score, to within ``_TIE``, the one with the first design
     row, then the first candidate, is made. On a grid many swaps tie exactly, and an extreme
@@ -1659,12 +1680,15 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
     lam_min, lam_max = max(float(eigenvalues[0]), 1e-12), float(eigenvalues[-1])
     current = -np.log(lam_max / lam_min)
 
+    tie = _TIE * lam_max  # relative alone: a narrow mixture's eigenvalues are all far below 1
+    low = eigenvectors[:, eigenvalues <= eigenvalues[0] + tie]
+    high = eigenvectors[:, eigenvalues >= eigenvalues[-1] - tie]
+
     def pull(rows: np.ndarray) -> np.ndarray:
-        return (rows @ eigenvectors[:, 0]) ** 2 / lam_min - (rows @ eigenvectors[:, -1]) ** 2 / lam_max
+        return np.sum((rows @ low) ** 2, axis=1) / lam_min - np.sum((rows @ high) ** 2, axis=1) / lam_max
 
     estimate = pull(f_cand)[None, :] - pull(f_design)[:, None]
-    n_exact = max(2000, _E_EXACT_WORK // info.shape[0] ** 2)
-    order = np.argsort(estimate, axis=None)[::-1][:n_exact]
+    order = _top(estimate, max(2000, _E_EXACT_WORK // info.shape[0] ** 2))
     pairs = np.unravel_index(order, estimate.shape)
     eig = _swap_eigenvalues(info, f_design, f_cand, pairs)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -1693,7 +1717,7 @@ def _g_polish(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, region:
         current = float(_prediction_variance(region, m_inv).max())
         pool = np.arange(len(f_cand))
         if len(pool) > _G_POLISH_CANDIDATES:  # the runs that help most sit where the variance is largest
-            pool = np.argsort(_prediction_variance(f_cand, m_inv))[::-1][:_G_POLISH_CANDIDATES]
+            pool = _top(_prediction_variance(f_cand, m_inv), _G_POLISH_CANDIDATES)
         best = (current - 1e-9 * current, -1, -1)
         for i, row in enumerate(rows):
             a = f_cand[row]
