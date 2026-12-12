@@ -1,0 +1,1 @@
+- factori.al: the Python code shown beside the Cox lines of a mixture with process variables, drawn through the centroid of the design's blends, holds the centroid itself, as the page's lines do. It left it out, so its lines had one point fewer than the page's when the centroid fell between two of the 41 points.

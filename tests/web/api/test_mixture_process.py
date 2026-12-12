@@ -357,7 +357,9 @@ def test_four_components_have_the_cox_directions_and_a_triangle_of_three(api):
     )
     runs = run_sheet(design)
     coded = (runs["Thickness"] - 60) / 20
-    y = (10 * runs["A"] + 20 * runs["B"] + 35 * runs["C"] + 40 * runs["D"] + 8 * runs["D"] * coded).tolist()
+    # B lies near the blends' mean, so its line moves the response least whichever of the designs that tie as
+    # D-optimal is made: its runs at each vertex need not be 3, 3, 3 and 3 (#1169).
+    y = (10 * runs["A"] + 27 * runs["B"] + 35 * runs["C"] + 40 * runs["D"] + 8 * runs["D"] * coded).tolist()
     spec = {**design["spec"], "response_info": {"goal": "maximize"}}
     held = {**held_of(design), "spec": spec, "responses": y}
     plots = api.ok("api_plots", held)

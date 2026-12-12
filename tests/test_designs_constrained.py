@@ -25,7 +25,9 @@ from process_improve.experiments.designs_constrained import (
     PolishLattice,
     _candidate_cap,
     _ExchangeState,
+    _first_best,
     _greedy_start,
+    _improves,
     _n_starts,
     _orthogonal_runs,
     _phi_p,
@@ -477,8 +479,13 @@ class TestEOptimal:
         assert result.metadata["min_eigenvalue"] > 0
 
 
-def test_k_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Of the swaps that tie for the best, the first is made, whatever basis the eigensolver returns (#1129).
+@pytest.mark.parametrize(("criterion", "phase"), [(Criterion.k(), 0), (Criterion.e(), 0), (Criterion.e(), 1)])
+def test_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(
+    monkeypatch: pytest.MonkeyPatch, criterion: Criterion, phase: int
+) -> None:
+    """Of the swaps that tie for the best, the first is made, whatever basis the eigensolver returns (#1129, #1169).
+
+    K and E rank the swaps through the eigenvectors of ``X'X``, and both phases of E pick from that ranking.
 
     The 2^3 factorial with one corner run twice more has, for the interactions model, the smallest
     eigenvalue of X'X, 8, six times over: its eigenvector is any vector of that eigenspace, and the
@@ -503,10 +510,93 @@ def test_k_swap_is_the_same_whichever_eigenvectors_span_a_repeated_eigenvalue(mo
         vectors[:, repeated] = vectors[:, repeated] @ rotation
         return values, vectors
 
-    first = Criterion.k().best_swap(info, f_design, f_cand)
+    first = criterion.best_swap(info, f_design, f_cand, phase)
     monkeypatch.setattr(np.linalg, "eigh", any_basis)
-    assert [Criterion.k().best_swap(info, f_design, f_cand) for _ in range(5)] == [first] * 5
+    assert [criterion.best_swap(info, f_design, f_cand, phase) for _ in range(5)] == [first] * 5
     assert first[2] > 0
+
+
+def test_starts_whose_criteria_tie_in_the_last_bits_keep_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Of starts whose criteria tie to within rounding, the first is kept, so every BLAS kernel returns it (#1169).
+
+    Equally good K-optimal designs gave ``-log 2`` as ``-0.6931471805599468`` under one kernel and
+    ``-0.6931471805599455`` under another, and the larger, which the kernel picked, was kept.
+    """
+    starts = [np.array([0, 1, 2]), np.array([3, 4, 5]), np.array([6, 7, 8])]
+    values = iter([-0.6931471805599468, -0.6931471805599455, -0.5])
+    monkeypatch.setattr("process_improve.experiments.designs_constrained._climbed_starts", lambda *_: iter(starts))
+    monkeypatch.setattr(Criterion, "value", lambda _self, _info: next(values))
+    f = np.eye(9)
+    rows, value = fedorov_exchange(f, 3, np.empty((0, 9)), np.random.default_rng(0), Criterion.k())
+    assert rows.tolist() == [6, 7, 8]  # a start better by more than rounding still wins
+    assert value == -0.5
+
+    values = iter([-0.6931471805599468, -0.6931471805599455])
+    monkeypatch.setattr("process_improve.experiments.designs_constrained._climbed_starts", lambda *_: iter(starts[:2]))
+    rows, _ = fedorov_exchange(f, 3, np.empty((0, 9)), np.random.default_rng(0), Criterion.k())
+    assert rows.tolist() == [0, 1, 2]
+
+
+def test_a_run_s_best_candidate_is_the_first_of_those_that_tie() -> None:
+    """Without a generator, each run takes the first of the candidates whose swap scores tie to within rounding.
+
+    On a grid many candidates are equally good swaps for a run, and which scores highest in the last bits
+    depends on the BLAS kernel; ``argmax`` then took a different candidate on different processors (#1169).
+    """
+    scores = np.array(
+        [
+            [1.0, 1.0 + 1e-15, 0.5],  # a tie in the last bits: the first
+            [0.1, 0.3, 0.3 - 1e-14],
+            [2.0, 2.0 + 1e-6, 1.0],  # a real difference: the larger
+            [-np.inf, -np.inf, -np.inf],  # every candidate in another block
+            [np.nan, 2.0, 3.0],  # NaN, which the exchange refuses
+            [1.0, np.inf, np.inf],
+        ]
+    )
+    assert _first_best(scores).tolist() == [0, 1, 1, 0, 0, 1]
+
+
+def test_a_tie_between_candidates_is_broken_by_the_search_s_generator_not_always_by_the_first() -> None:
+    """Always the first would pile replicates on the first candidate; the generator's draw is the same for one seed."""
+    scores = np.array([[1.0, 1.0 + 1e-15, 1.0 - 1e-15, 1.0, 0.5]] * 3 + [[0.2, 0.9, 0.9 - 1e-6, 0.9, 0.1]])
+    drawn = _first_best(scores, np.random.default_rng(3))
+    assert drawn.tolist() == _first_best(scores, np.random.default_rng(3)).tolist()
+    assert set(drawn[:3]) <= {0, 1, 2, 3}
+    assert drawn[3] in (1, 3), "a candidate 1e-6 below the best does not tie"
+    taken = {int(_first_best(scores[:1], np.random.default_rng(seed))[0]) for seed in range(20)}
+    assert taken == {0, 1, 2, 3}
+
+
+@pytest.mark.parametrize(
+    ("value", "best", "floor", "expected"),
+    [
+        (-0.6931471805599455, -0.6931471805599468, 1.0, False),  # the last bits: a tie
+        (1e12 + 1.0, 1e12, 1.0, False),  # relative to the size of the criterion
+        (1e-9 + 1e-12, 1e-9, 1.0, False),  # absolute near zero
+        (1e-9 + 1e-12, 1e-9, 0.0, True),  # E's smallest eigenvalue: relative alone
+        (7.6e-12, -4.6e-21, 0.0, True),  # a design that is not singular beats one that is
+        (-0.69, -0.6931471805599468, 1.0, True),
+        (-50.0, -np.inf, 1.0, True),  # any start beats one with no design yet
+        (-np.inf, -np.inf, 1.0, False),
+        (np.nan, -1.0, 1.0, False),
+    ],
+)
+def test_improves_is_a_gain_beyond_rounding(value: float, best: float, floor: float, *, expected: bool) -> None:
+    assert _improves(value, best, floor=floor) is expected
+
+
+def test_e_optimal_design_of_a_narrow_mixture_keeps_a_start_that_is_not_singular() -> None:
+    """E's value is as small as the model rows make it: a tie in it is relative alone, or a singular start wins."""
+    mixture = [
+        Factor(name="A", low=0.80, high=0.95, type="mixture"),
+        Factor(name="B", low=0.02, high=0.15, type="mixture"),
+        Factor(name="C", low=0.01, high=0.05, type="mixture"),
+        Factor(name="D", low=0.01, high=0.05, type="mixture"),
+    ]
+    result = generate_design(
+        mixture, design_type="e_optimal", budget=16, model_type="scheffe_special_cubic", random_state=0
+    )
+    assert result.metadata["min_eigenvalue"] == pytest.approx(7.564e-12, rel=1e-3)
 
 
 # ---------------------------------------------------------------------------
