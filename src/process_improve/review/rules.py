@@ -165,7 +165,7 @@ def read(table: dict[str, Any]) -> Runs:
     set_up = [c["at"] for c in factors + blocks]
     kept = [(number, row) for number, row in enumerate(rows, 1) if all(row[at] not in (None, "") for at in set_up)]
     if orders:
-        kept = _in_order(kept, orders[0]["at"])
+        kept = _in_order(kept, orders[0]["at"], blocks[0]["at"] if blocks else None)
     runs = [
         {c["name"]: row[c["at"]] for c in factors}
         | {c["name"]: row[c["at"]] if isinstance(row[c["at"]], int | float) else None for c in responses}
@@ -180,16 +180,31 @@ def read(table: dict[str, Any]) -> Runs:
     return Runs(title, factors, responses, bool(blocks), runs, numbers, ordered, len(rows) - len(kept))
 
 
-def _in_order(kept: list[tuple[int, list[Any]]], at: int) -> list[tuple[int, list[Any]]]:
-    """Sort the runs by the column that holds each one's place in the order they were made; refuse any other."""
-    places = [row[at] for _, row in kept]
-    for (number, _), place in zip(kept, places, strict=True):
-        if isinstance(place, bool) or not isinstance(place, int | float) or not math.isfinite(place):
+def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> list[tuple[int, list[Any]]]:
+    """Sort the runs by each one's place in the order they were made; refuse a run with no place, or two with one.
+
+    A run order that starts again in each block sorts the blocks in the order the table first gives them.
+    """
+    for number, row in kept:
+        place = row[at]
+        if isinstance(place, bool) or not isinstance(place, int | float) or not math.isfinite(float(place)):
             raise ValueError(f"Row {number} of the table has no number in its run order: each run has its place.")
-    if len(set(places)) < len(places):
-        twice = next(place for place, count in Counter(places).items() if count > 1)
-        raise ValueError(f"The run order of the table gives {twice:g} to two runs: each run has a place of its own.")
-    return sorted(kept, key=lambda run: run[1][at])
+    rank: dict[Any, int] = {}
+    for _, row in kept:
+        rank.setdefault(row[block] if block is not None else None, len(rank))
+    again = block is not None and len({row[at] for _, row in kept}) < len(kept)  # the places start again in each block
+
+    def key(run: tuple[int, list[Any]]) -> tuple[int, float]:
+        return (rank[run[1][block]] if again and block is not None else 0, run[1][at])
+
+    first: dict[tuple[int, float], int] = {}
+    for number, row in kept:
+        if (twice := first.setdefault(key((number, row)), number)) != number:
+            raise ValueError(
+                f"Rows {twice} and {number} of the table have the same place in the run order, {row[at]:g}: "
+                "each run has a place of its own."
+            )
+    return sorted(kept, key=key)
 
 
 def model_for(runs: Runs) -> str:
@@ -937,7 +952,8 @@ def _reading(runs: Runs, table: dict[str, Any], design: dict[str, Any], state: s
     """Describe what the rules took the table to be: its factors, its responses, its design, and the table itself."""
 
     def factor(each: dict[str, Any]) -> dict[str, Any]:
-        values = [row[each["name"]] for row in runs.rows]
+        # in the table's own order, whatever order the runs were made in: a categorical factor's first and last value
+        values = [row[each["name"]] for _, row in sorted(zip(runs.numbers, runs.rows, strict=True), key=lambda r: r[0])]
         numeric = runs.numeric(each["name"])
         low, high = (min(values), max(values)) if numeric else (values[0], values[-1])
         said = {"name": each["heading"], "column": each["heading"], "kind": "numeric" if numeric else "categorical"}

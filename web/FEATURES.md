@@ -1427,7 +1427,8 @@ What a careful reader, or an organization, asks before using a tool.
     into a study, and guesses what each column is: a factor, a result, the block, the run
     order, or not used. You correct the guesses, and say whether the rows are in the order the
     runs were made. A column named as the run order says it for each run, and the runs are
-    taken in that order: a table sorted by its factors is then checked for a drift too.
+    taken in that order, a block at a time when the order starts again in each block: a table
+    sorted by its factors is then checked for a drift too.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,
     degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
