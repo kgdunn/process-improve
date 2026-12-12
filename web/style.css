@@ -485,6 +485,8 @@ button[aria-busy="true"]::after {
 .factors th:nth-child(2) { width: 21%; }
 .factors th:nth-child(3), .factors th:nth-child(4) { width: 17%; }
 .factors th:nth-child(6) { width: 2rem; }
+/* A recipe's parts are each a component, never a category (app.js showComponents): no column for the type. */
+.factors.recipe :is(th, td):nth-child(2) { display: none; }
 .factors input { width: 100%; min-width: 0; }
 /* The type: a switch, Numeric or Categorical, flipped with one tap; the word beside it says which. In a mixture
    with process variables the cell holds another in its place (.kind): Component or Process. */
@@ -534,6 +536,8 @@ button[aria-busy="true"]::after {
     grid-template-areas: "title title title title title remove" "name name name type type type" "low low high high units units";
   }
   .factors tr::before { content: "Factor " counter(factor); grid-area: title; align-self: center; font-weight: 700; }
+  .factors.recipe tr::before { content: "Component " counter(factor); }
+  .factors.recipe td:nth-child(1) { grid-column: 1 / -1; }
   .factors td { display: block; padding: 0; min-width: 0; }
   .factors td:nth-child(1) { grid-area: name; }
   .factors td:nth-child(2) { grid-area: type; }

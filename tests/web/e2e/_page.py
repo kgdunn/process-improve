@@ -207,7 +207,7 @@ def set_factors(page: Any, factors: list[dict]) -> None:  # noqa: ANN401
     reveal(page, "#factors")
     rows = page.locator("#factors tbody tr")
     while rows.count() > len(factors):
-        rows.last.get_by_role("button", name="Remove factor").click()
+        rows.last.locator("button.remove").click()  # "Remove factor", or "Remove component" in a recipe
     while rows.count() < len(factors):
         page.click("#add-factor")
     for row, factor in zip(rows.all(), factors, strict=True):

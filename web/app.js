@@ -1376,7 +1376,7 @@ function addFactor(f = { name: "", low: "", high: "", units: "" }) {
         autocomplete="off" spellcheck="false" maxlength="${LABEL_MOST}"></div></td>
     <td data-label="High"><input name="high" aria-label="High"></td>
     <td data-label="Units"><input name="units" aria-label="Units" size="6"></td>
-    <td><button type="button" class="link" aria-label="Remove factor">✕</button></td>`;
+    <td><button type="button" class="link remove" aria-label="Remove factor">✕</button></td>`;
   for (const key of ["name", "units"]) box(tr, key).value = f[key] ?? "";
   box(tr, "process").checked = f.process === true; // of a mixture with process variables
   box(tr, "process").addEventListener("input", () => showType(tr, typeOf(tr)));
@@ -1408,7 +1408,7 @@ function addFactor(f = { name: "", low: "", high: "", units: "" }) {
       showFactorProblems();
     });
   }
-  tr.querySelector('button[aria-label="Remove factor"]').onclick = () => {
+  tr.querySelector("button.remove").onclick = () => {
     tr.remove();
     factorsChanged();
   };
@@ -1605,12 +1605,19 @@ function showType(tr, type) {
   const process = processPlanned();
   const [ofKind, ofType] = [tr.querySelector(".kind"), tr.querySelector(".switch")];
   ofKind.hidden = !process;
-  ofType.hidden = process;
+  // A recipe's part is a component, never a category: a row made categorical before keeps its switch, to undo it.
+  ofType.hidden = process || (mixturePlanned() && !categorical);
   const wordsOfKind = isProcess(tr) ? "Process" : "Component"; // the column is as wide as "Categorical"
   if (ofKind.querySelector(".kind__text").textContent !== wordsOfKind) ofKind.querySelector(".kind__text").textContent = wordsOfKind;
   tr.classList.toggle("process", isProcess(tr));
   // A mixture's component has a lower and an upper proportion, 0 and 1 when its boxes are left blank.
   const component = !categorical && mixturePlanned() && !isProcess(tr);
+  const named = component ? "Component name" : "Factor name";
+  if (box(tr, "name").getAttribute("aria-label") !== named) {
+    box(tr, "name").setAttribute("aria-label", named); // written when it changes, as the switch's words are
+    box(tr, "name").parentElement.dataset.label = named;
+    tr.querySelector("button.remove").setAttribute("aria-label", component ? "Remove component" : "Remove factor");
+  }
   const [lower, upper] = component ? ["Lower", "Upper"] : ["Low", "High"];
   for (const [name, label, blank] of [["low", lower, "0"], ["high", upper, "1"]]) {
     box(tr, name).setAttribute("aria-label", component ? `${label} proportion` : label);
@@ -1628,6 +1635,7 @@ function showComponents() {
   const mixture = mixturePlanned();
   const process = processPlanned();
   // A column that holds both kinds of row is headed for both.
+  $("#h-name").textContent = process ? "Name" : mixture ? "Component name" : "Factor name";
   $("#h-low").textContent = process ? "Lower or low" : mixture ? "Lower" : "Low";
   $("#h-high").textContent = process ? "Upper or high" : mixture ? "Upper" : "High";
   // On the way into the design, a factor whose range is no proportion is taken as a process variable: the reader
@@ -1641,6 +1649,11 @@ function showComponents() {
   }
   processShown = process;
   for (const tr of factorRows()) showType(tr, typeOf(tr));
+  // A recipe is its components: no column for a type, unless a row made categorical before needs its switch back.
+  $("#factors").classList.toggle("recipe", mixture && !process && !factorRows().some((tr) => typeOf(tr) === CATEGORICAL));
+  $("#add-a-factor").hidden = mixture && !process;
+  $("#add-a-component").hidden = !(mixture && !process);
+  $("#add-categorical").hidden = mixture; // a mixture takes no categorical factor, a component nor a process variable
   $("#limits-mixture").hidden = !mixture;
   $("#possible").hidden = mixture; // a component's bounds are its lower and upper proportions
 }
@@ -2018,10 +2031,9 @@ function showAim() {
   // A mixture's model is a Scheffé model of its blends, which its design sets: the aims are for factors with ranges.
   const mixture = mixturePlanned();
   for (const radio of document.querySelectorAll('input[name="aim"]')) radio.disabled = mixture || (many && radio.value !== "main_effects");
+  $("#aim-card .aims").hidden = mixture;
   if (mixture) {
-    box.append(
-      "A mixture is analyzed with a Scheffé model of its blends, which its design sets: these aims are for factors with ranges.",
-    );
+    box.append("A mixture is analyzed with a Scheffé model of its blends, which its design sets.");
     return;
   }
   if (!factors.length) return;
