@@ -412,15 +412,14 @@ def extreme_vertices(a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
 def _unique_rows(points: np.ndarray) -> np.ndarray:
     """Drop each row within ``_TOL`` of an earlier row kept, in every component, keeping first-seen order.
 
-    ``_TOL`` also decides which constraints are active at a vertex, so two vertices kept apart always
-    differ by more than it: closer, they would share their active constraints and leave an edge of
-    length zero (#973).
+    Two vertices closer than ``_TOL``, the tolerance within which a constraint counts as active at a
+    vertex, are one blend (#973).
     """
     if len(points) == 0:
         return points
-    # exact repeats first: a group's column of a crossed design repeats each blend many times, and the pairs
-    # of a row repeated n times number n (n - 1) / 2
-    _, first_seen = np.unique(points, axis=0, return_index=True)
+    # repeats first, exact or but for rounding: a group's column of a crossed design repeats each blend many
+    # times, and the pairs of a row repeated n times number n (n - 1) / 2
+    _, first_seen = np.unique(points.round(12), axis=0, return_index=True)
     points = points[np.sort(first_seen)]
     keep = np.ones(len(points), dtype=bool)
     pairs = cKDTree(points).query_pairs(_TOL, p=np.inf, output_type="ndarray")
@@ -930,6 +929,15 @@ def _budget_for_a_large_region(
     return None, n_runs
 
 
+def _refuse_one_blend(vertices: np.ndarray) -> None:
+    """Refuse a region of one blend: every run would be that blend, and no model could be estimated from them."""
+    if len(vertices) == 1:
+        raise ValueError(
+            f"The bounds and constraints leave one blend only, {vertices[0].round(6).tolist()}, so there is no room "
+            "to vary it: a mixture design needs a region of more than one blend."
+        )
+
+
 def constrained_mixture_design(
     factors: list[Factor],
     budget: int | None,
@@ -995,6 +1003,7 @@ def constrained_mixture_design(
     a_mat, b_vec = mixture_inequalities(factors, without_count_rules(constraints))
     sets = mixture_sets(factors, constraints)
     candidates = mixture_candidates(a_mat, b_vec)
+    _refuse_one_blend(candidates["vertex"])
     blends = _blends(factors, candidates, opts, (a_mat, b_vec), sets)
     pool, columns = blends.pool, blends.columns
     left_out = sets is not None or any(f.min_when_used is not None for f in factors)
