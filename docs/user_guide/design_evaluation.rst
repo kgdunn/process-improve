@@ -572,7 +572,7 @@ after three rows that say whether a design can fit the model at all:
        {
            "Box-Behnken": generate_design(factors, "box_behnken", n_center_points=3),
            "CCD": generate_design(factors, "ccd", alpha="face_centered", n_center_points=3),
-           "DSD": generate_design(factors, "dsd", n_center_points=3),
+           "DSD": generate_design(factors, "dsd", n_center_points=3, budget=11),
        },
        model="main_quadratic",
    )
@@ -642,7 +642,7 @@ chart's metadata names it under ``constant_terms``.
 
    from process_improve.experiments.visualization.plots import create_plot
 
-   dsd = generate_design(factors, "dsd", n_center_points=3)
+   dsd = generate_design(factors, "dsd", n_center_points=3, budget=11)
    rows = dsd.design[["A", "B", "C", "D"]].to_dict("records")
    chart = create_plot("correlation_map", design_data=rows)
    figure = chart.to_plotly()

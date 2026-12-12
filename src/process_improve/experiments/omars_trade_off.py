@@ -243,7 +243,10 @@ def omars_minimum_runs(n_factors: int, capability: str = "full") -> int:
 
 
 def definitive_screening_runs(n_factors: int) -> int:
-    """Return the run count of the definitive screening design for *n_factors*.
+    """Return the run count of the minimal definitive screening design for *n_factors*.
+
+    The published design, the table's anchor. ``generate_design`` builds it by default for 5 or
+    more factors; for 3 or 4 it builds 13 runs unless ``budget=9`` is given.
 
     Parameters
     ----------

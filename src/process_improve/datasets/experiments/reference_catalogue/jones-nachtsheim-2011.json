@@ -354,7 +354,10 @@
       "kind": "same_runs",
       "design": {
        "design_type": "dsd",
-       "k": 4
+       "k": 4,
+       "options": {
+        "budget": 9
+       }
       },
       "relabel": "columns and signs"
      }

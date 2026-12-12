@@ -89,6 +89,8 @@ four mixture designs under a heading of their own.
     columns that alias them least: four two-level factors in the L8 are a resolution IV fraction.
 - **Definitive screening (DSD).** For 3 to 40 factors. Screens many factors at three levels, so
   an effect that curves shows too.
+  - *Details:* 3 or 4 factors take 13 runs, not the smallest design's 9, so that a model with
+    curves and interactions fits any 3 of the factors.
 - **OMARS (three levels, runs you choose).** For 3 to 5 factors. As a definitive screening
   design, in the number of runs you choose: more runs sharpen the curves and the interactions.
   - *Details:* Up to 41 runs.
