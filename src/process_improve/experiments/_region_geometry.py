@@ -33,6 +33,9 @@ TOL = 1e-9
 MAX_VERTICES = 2**16
 #: Pairs of vertices tested for adjacency at once (bounds the memory of the test).
 _PAIR_CHUNK = 512
+#: Above this many (vertices x pairs) in a cut, degenerate vertices are joined by the rank of the boundaries they
+#: share, not by a search for a third vertex on them (about 1.5 s here at this size).
+_THIRD_VERTEX_CELLS = 2**28
 #: Singular values of the shared boundaries' normals above this are clearly not zero, and below the next clearly
 #: zero; between the two, the rank is left to the combinatorial test.
 _CLEAR_SINGULAR = 1e-3
@@ -95,12 +98,12 @@ def box_vertices(a: np.ndarray, b: np.ndarray, max_vertices: int | None = None) 
 
     The box's ``2**k`` corners are cut by one row at a time. A cut keeps the vertices on
     its side and adds the point where it crosses each edge joining a kept vertex to a
-    removed one. Two vertices are joined by an edge when the boundaries the two share have
-    rank ``k - 1`` (the algebraic test of Fukuda and Prodon 1996), or, where rounding
-    leaves that rank unclear, when no third vertex lies on all of them (their combinatorial
-    test). Both hold at degenerate vertices, where more than ``k`` boundaries meet, and
-    when a cut leaves a region of lower dimension. The work grows with the number of
-    vertices, not with the number of ways to choose ``k`` boundaries.
+    removed one. Two vertices are joined by an edge when no third vertex lies on every
+    boundary the two share (the combinatorial test of Fukuda and Prodon 1996), or, where
+    that search would take long, when the boundaries the two share have rank ``k - 1``
+    (their algebraic test). Both hold at degenerate vertices, where more than ``k``
+    boundaries meet, and when a cut leaves a region of lower dimension. The work grows with
+    the number of vertices, not with the number of ways to choose ``k`` boundaries.
 
     Parameters
     ----------
@@ -141,6 +144,8 @@ def box_vertices(a: np.ndarray, b: np.ndarray, max_vertices: int | None = None) 
         vertices, active = _cut(vertices, active, a, float(b[row]), row, max_vertices)
         if not len(vertices):
             break
+        if len(vertices) > max_vertices:
+            raise ValueError(f"The region has more than {max_vertices} vertices; they are not listed.")
     vertices = np.where(np.abs(np.abs(vertices) - 1.0) <= 1e-12, np.sign(vertices), vertices)
     vertices = np.where(np.abs(vertices) <= 1e-12, 0.0, vertices)
     return np.unique(vertices.round(12), axis=0)
@@ -151,7 +156,8 @@ def _cut(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Cut the polytope by ``a[row] @ x <= b_val`` (one step of :func:`box_vertices`).
 
-    Raises ``ValueError`` as soon as the cut must leave more than ``max_vertices`` vertices.
+    Raises ``ValueError`` as soon as the pairs tested so far show that the cut leaves more than ``max_vertices``
+    vertices; :func:`box_vertices` checks the count the whole cut leaves.
     """
     k = vertices.shape[1]
     column = 2 * k + row
@@ -185,13 +191,18 @@ def _cut(
     on_more = boundaries > k
     check = np.flatnonzero(on_more[u] & on_more[w])
     joined = np.ones(len(u), dtype=bool)
+    # shortcut: where rows are nearly parallel or nearly concurrent, a pair the rank joins can pass over a vertex a
+    # few 1e-5 away, so the cut adds a point on the region's boundary that is not a vertex. The test for a third
+    # vertex has no such slip, but its work is (vertices x pairs), so it decides only where that is small; upgrade
+    # to exact arithmetic for the rank if such a point matters in a region of many vertices.
+    by_rank = len(vertices) * len(check) > _THIRD_VERTEX_CELLS
     # The vertices the cut leaves, counting a pair still to test as not joined: past the limit, the rest is moot.
     leaves = int(keep.sum()) + len(u) - len(check)
     for start in range(0, len(check) + 1, _PAIR_CHUNK):
         if leaves > max_vertices:
             raise ValueError(f"The region has more than {max_vertices} vertices; they are not listed.")
         rows = check[start : start + _PAIR_CHUNK]
-        joined[rows] = _joined(weights, a, common[rows])
+        joined[rows] = _joined(weights, a, common[rows]) if by_rank else _no_third_vertex(weights, common[rows])
         leaves += int(joined[rows].sum())
     u, w, common = u[joined], w[joined], common[joined]
     t = slack[u] / (slack[u] - slack[w])

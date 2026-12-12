@@ -4,6 +4,6 @@
 - `DesignRegion` lists the vertices of a region cut by straight limits in many factors over ten times faster (15
   factors with two limits: 5.1 s to 0.4 s; with three limits through corners of the box: 37 s to 1.9 s). The edges
   between vertices on exactly as many boundaries as there are factors are matched by sorting their sets of
-  boundaries, not tested pair by pair; two vertices on more boundaries are joined when the boundaries they share
-  have rank one less than the number of factors, and the search for a third vertex on them decides only where
-  rounding leaves that rank unclear. A cut that must leave more vertices than are listed stops at once.
+  boundaries, not tested pair by pair. Where the search for a third vertex on the boundaries two vertices share
+  would take long, the two are joined when those boundaries have rank one less than the number of factors. A cut
+  that must leave more vertices than are listed stops at once.

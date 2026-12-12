@@ -1849,8 +1849,8 @@ class TestGeometry:
     def test_box_vertices_by_rank_are_those_of_the_third_vertex_test(self, monkeypatch, seed):
         """Two degenerate vertices are joined when their shared boundaries have rank ``k - 1`` (#1284).
 
-        That test is quick where a cut through many corners leaves many vertices; with every rank taken as
-        unclear, the test that no third vertex lies on the shared boundaries decides instead.
+        That test is used where a cut through many corners leaves many vertices, as here when every cut is taken
+        as large; the test that no third vertex lies on the shared boundaries decides in a small region.
         """
         rng = np.random.default_rng(seed)
         for _ in range(40):
@@ -1859,13 +1859,26 @@ class TestGeometry:
             a[~a.any(axis=1), 0] = 1.0
             norm = np.linalg.norm(a, axis=1)
             a, b = a / norm[:, None], b / norm
-            by_rank = geometry.box_vertices(a, b)
-            monkeypatch.setattr(geometry, "_CLEAR_SINGULAR", np.inf)
-            np.testing.assert_array_equal(geometry.box_vertices(a, b), by_rank)
+            third_vertex = geometry.box_vertices(a, b)
+            monkeypatch.setattr(geometry, "_THIRD_VERTEX_CELLS", -1)
+            np.testing.assert_array_equal(geometry.box_vertices(a, b), third_vertex)
             monkeypatch.undo()
 
-    def test_box_vertices_where_the_rank_is_unclear(self):
+    def test_box_vertices_count_the_pairs_tested_last(self):
+        """A cut that the last pairs tested take past ``max_vertices`` is refused, as one that starts past it is.
+
+        The limit ``x2 <= 1`` lies on the box's top face, so the two top corners are on three boundaries and the pair
+        is tested: joined, it takes the cut of ``-x1 + x2 <= 1`` from four vertices to five.
+        """
+        a, b = np.array([[0.0, 1.0], [-1.0, 1.0]]), np.array([1.0, 1.0])
+        a, b = a / np.linalg.norm(a, axis=1)[:, None], b / np.linalg.norm(a, axis=1)
+        with pytest.raises(ValueError, match="more than 4 vertices"):
+            geometry.box_vertices(a, b, 4)
+        assert len(geometry.box_vertices(a, b, 5)) == 5
+
+    def test_box_vertices_where_the_rank_is_unclear(self, monkeypatch):
         """Rows 1e-8 apart leave the rank of the shared boundaries unclear, so the third-vertex test decides."""
+        monkeypatch.setattr(geometry, "_THIRD_VERTEX_CELLS", -1)
         a = np.array(
             [
                 [-0.02709460207824617, 0.9996328738783161],
