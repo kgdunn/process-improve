@@ -24,7 +24,7 @@ def inside(settings: dict) -> bool:
 def test_the_runs_suggested_are_inside_the_ranges_each_with_why(api, held, simulated):
     found = suggested(api, held, simulated, n_runs=4)
     assert held["spec"]["response_info"]["goal"] == "maximize"
-    assert len(found["runs"]) == 4
+    assert len(found["runs"]) + found["repeated"] == 4, "runs that round to a run above are counted, not shown"
     for run in found["runs"]:
         assert inside(run["settings"])
         assert run["expected_improvement"] >= 0
@@ -199,3 +199,21 @@ def test_a_run_without_a_result_for_a_held_response_is_left_out(api, two):
 def test_a_window_that_runs_backwards_is_refused(api, two):
     request = {**two, "windows": {"Cost": [25, 20]}}
     assert "must run from a lower value to a higher one" in api.error("api_suggest_runs", request)
+
+
+def test_runs_that_round_to_one_run_are_suggested_once_and_added_once(api, two):
+    """On a smooth yield the batch gathers near the best, closer together than a plant sets two runs apart (#1374).
+
+    Rounded as a plant sets them, two such runs are one run on the run sheet: the first is kept, the others are left
+    out and counted, and the runs added are the runs shown.
+    """
+    found = api.ok("api_suggest_runs", {**two, "n_runs": 8})
+    settings = [tuple(run["settings"].values()) for run in found["runs"]]
+    assert found["repeated"] > 0, "the case this guards: the batch of 8 has runs that round to one run"
+    assert len(set(settings)) == len(settings) == 8 - found["repeated"], "each run once, and the rest counted"
+    assert found["runs"][0] == api.ok("api_suggest_runs", {**two, "n_runs": 1})["runs"][0], "the first run is kept"
+    grown = api.ok("api_add_runs", {**two, "kind": "suggested", "n_runs": 8})
+    assert grown["added"] == len(settings)
+    assert api.ok("api_suggest_runs", {**two, "n_runs": 2})["repeated"] == 0, (
+        "nothing left out of a batch that holds no repeat"
+    )

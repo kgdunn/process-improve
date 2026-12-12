@@ -37,6 +37,21 @@ def test_the_runs_suggested_are_listed_with_why_and_added_to_the_run_sheet(page)
     assert calls(page, "api_add_runs")[-1]["payload"]["kind"] == "suggested"
 
 
+def test_runs_that_round_to_one_run_are_shown_once_and_the_page_says_so(page):
+    """The worked example's batch gathers at a corner of the region: 8 runs asked for are 2 on the run sheet (#1374)."""
+    reveal(page, "#next")
+    page.select_option("#suggested-count", "8")
+    page.click("#suggest-runs")
+    page.wait_for_selector(f"{PART} tbody tr")
+    shown = page.locator(f"{PART} tbody tr").count()
+    repeated = last_reply(page, "api_suggest_runs")["result"]["repeated"]
+    assert repeated > 0
+    assert shown + repeated == 8
+    said = page.text_content(PART)
+    assert "of the 8 asked for would be the same run as one above once rounded as a plant sets it" in said
+    assert page.text_content("#add-suggested") == f"Add these {shown} runs"
+
+
 def set_goal(page, goal: str, target: object = None) -> None:
     """Choose the response's goal in the brief, and wait for the analysis it asks for to be on the page."""
     before = page.evaluate("window.__pi.count('api_best_settings')")

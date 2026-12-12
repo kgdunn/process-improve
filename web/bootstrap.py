@@ -13211,8 +13211,10 @@ def suggest_runs(request: dict) -> dict:
     range as a plant sets them (unrounded where rounding would break a limit), what the model ``predicted`` there,
     its ``std_error``, the ``expected_improvement``, ``within_windows``, the chance just named (None with no window
     held), and ``why``, in words; the ``best`` so far, None while by the models no run is inside the windows; the
-    ``improvement_ratio`` (None then too); ``held``, the responses held inside their windows; and ``stop``, a
-    sentence when the model expects little more to gain, else None.
+    ``improvement_ratio`` (None then too); ``held``, the responses held inside their windows; ``stop``, a
+    sentence when the model expects little more to gain, else None; and ``repeated``, how many of the runs asked for
+    are left out because, rounded, each is a run above it. The model can put two runs closer together than a plant
+    sets them apart, and two such runs are one run on the run sheet.
     """
     whole = _checked_spec(request.get("spec") or {})
     spec = _for_response(whole, request.get("response"))
@@ -13256,11 +13258,14 @@ def suggest_runs(request: dict) -> dict:
         """How far a result is from the goal: the less, the better."""
         return {"maximize": -value, "minimize": value}.get(goal, abs(value - (target or 0.0)))
 
-    suggested = []
+    suggested, kept = [], set()
     for _, run in found.runs.iterrows():
         settings = {f["name"]: _plant_setting(f, float(run[f["name"]])) for f in spec["factors"]}
         if not _runnable(spec, _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float)):
             settings = {name: float(run[name]) for name in names}  # rounded, it would break a limit
+        if (same := tuple(settings.values())) in kept:
+            continue  # the batch gathers its runs near the best, closer together than a plant sets them apart
+        kept.add(same)
         predicted = float(run["predicted"])
         nearer = loss(predicted) < loss(found.best)
         gain = float(run["expected_improvement"])
@@ -13285,6 +13290,7 @@ def suggest_runs(request: dict) -> dict:
         "improvement_ratio": None if none_inside else found.improvement_ratio,
         "held": list(held),
         "stop": stop,
+        "repeated": asked - len(suggested),
     }
 
 
