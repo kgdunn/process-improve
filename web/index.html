@@ -1138,7 +1138,9 @@
             at the target and 0 at either end. <button type="button" class="term" data-term="importance">Importance</button>
             says how much each counts in the <button type="button" class="term" data-term="overall-desirability">overall
             desirability</button>, D, and the <button type="button" class="term" data-term="desirability-shape">good
-            end</button> how fast d rises towards it.</p>
+            end</button> how fast d rises towards it. Counted smoothly, d is on a curve that never reaches 0: it is
+            0.37 at the end of its range to stay clear of (at both ends for a target) and less beyond it, so a response
+            outside its range lowers D and does not rule the settings out.</p>
           <div class="scroll"><table id="balance-goals" class="data balance-goals" aria-label="Each response's goal in the balance"></table></div>
           <p id="balance-problems" class="hint todo" role="status" hidden></p>
           <p class="actions"><button type="button" id="balance-reset" class="link" hidden>Back to the ranges the results give</button></p>

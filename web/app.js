@@ -10048,6 +10048,7 @@ function currentCampaign() {
       settings: state.settings,
       trade: keptTrade(),
       procedure: state.campaign?.procedure,
+      goals: more.length ? sentGoals() : {},
     }),
     title: state.campaign?.title ?? titleOf(spec),
     design: { spec, columns, rows, model, n_runs: rows.length, facts: facts ?? null, outside_range: outside ?? [] },
