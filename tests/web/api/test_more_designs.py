@@ -59,8 +59,12 @@ def test_an_omars_design_has_three_levels_and_the_runs_chosen(api):
 
 
 def test_an_omars_design_opens_four_runs_above_a_definitive_screening_design(api):
-    screening = made(api, design_type="dsd", n_center_points=0)
-    assert made(api, design_type="omars")["n_runs"] == screening["n_runs"] + 4
+    """The smallest OMARS design has four runs more than the smallest definitive screening design.
+
+    In 3 factors that is 9 runs; the page builds the 13-run DSD, which fits a quadratic.
+    """
+    assert made(api, design_type="dsd", n_center_points=0)["n_runs"] == 13
+    assert made(api, design_type="omars")["n_runs"] == 9 + 4
 
 
 def test_the_comparison_of_designs_makes_none_of_the_designs_chosen_by_name(api, bootstrap):

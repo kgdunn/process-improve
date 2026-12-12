@@ -252,7 +252,7 @@ class DesignComparison:
     significance_level : float
         The level of the tests behind the power.
     designs : tuple[str, ...]
-        The designs' labels, each with its size (``"DSD [n=9]"``), in the order given.
+        The designs' labels, each with its size (``"DSD [n=13]"``), in the order given.
     values : Mapping[str, Mapping[str, Any]]
         For each design label, each measure's value by its :attr:`Measure.key`. A
         measure the design cannot provide is ``None``: every measure after the
@@ -371,7 +371,7 @@ class DesignComparison:
         Parameters
         ----------
         design, reference : str
-            The designs' labels, as :attr:`designs` lists them (``"DSD [n=9]"``) or as
+            The designs' labels, as :attr:`designs` lists them (``"DSD [n=13]"``) or as
             they were given (``"DSD"``).
         n_points : int, default 100000
             Points drawn uniformly from the cube, or from the region, at which the two
@@ -1346,7 +1346,7 @@ def compare_designs(
     ...     "DSD": generate_design(factors, "dsd"),
     ... })
     >>> comparison.designs
-    ('Box-Behnken [n=15]', 'DSD [n=9]')
+    ('Box-Behnken [n=15]', 'DSD [n=13]')
     >>> round(comparison.values["Box-Behnken [n=15]"]["power_quadratic"], 3)
     0.395
     """

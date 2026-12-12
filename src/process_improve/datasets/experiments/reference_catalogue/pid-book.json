@@ -35534,7 +35534,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "fds",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35561,7 +35563,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "fds",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35588,7 +35592,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "g_efficiency",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35617,7 +35623,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "correlation",
       "model": "quadratic",
@@ -35640,7 +35648,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "correlation",
       "model": "quadratic",
@@ -35663,7 +35673,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "vif",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35701,7 +35713,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "correlation",
       "model": "quadratic",
@@ -35724,7 +35738,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "alias_matrix",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35749,7 +35765,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "information_matrix",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35787,7 +35805,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "d_efficiency",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)"
@@ -35809,7 +35829,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "a_optimality",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)"
@@ -35831,7 +35853,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "fds",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35858,7 +35882,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "g_efficiency",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35887,7 +35913,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "correlation",
       "model": "quadratic",
@@ -35910,7 +35938,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "correlation",
       "model": "quadratic",
@@ -35933,7 +35963,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "vif",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35956,7 +35988,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "vif",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -35979,7 +36013,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "information_matrix",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -36032,7 +36068,9 @@
       "design": {
        "design_type": "dsd",
        "k": 4,
-       "options": {}
+       "options": {
+        "budget": 9
+       }
       },
       "metric": "estimable_interactions",
       "model": "A + B + C + D + I(A**2) + I(B**2) + I(C**2) + I(D**2)",
@@ -42189,7 +42227,9 @@
        "design": {
         "design_type": "dsd",
         "k": 3,
-        "options": {}
+        "options": {
+         "budget": 9
+        }
        },
        "property": "n_runs",
        "printed": "9"
@@ -42227,7 +42267,9 @@
        "design": {
         "design_type": "dsd",
         "k": 4,
-        "options": {}
+        "options": {
+         "budget": 9
+        }
        },
        "property": "n_runs",
        "printed": "9"

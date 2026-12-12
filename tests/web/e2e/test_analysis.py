@@ -277,7 +277,8 @@ def test_box_cox_s_hint_fits_the_transform_it_points_to(page):
 
 
 def test_a_model_the_design_cannot_fit_is_refused_in_a_sentence(page):
-    generate(page, design_type="dsd", n_center_points=1)  # nine runs, simulated again
+    set_factors(page, factors_named(*"ABCDEF"))
+    generate(page, design_type="dsd", n_center_points=1)  # 13 runs for 28 terms, simulated again
     choose(page, model="quadratic")
     settled(page)
     assert status(page) == ("The results could not be analyzed.", "error")

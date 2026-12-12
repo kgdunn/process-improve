@@ -141,8 +141,8 @@ def test_a_two_level_design_cannot_fit_the_squares():
 
 
 def test_a_saturated_design_has_no_power():
-    """A three-factor DSD has nine runs; its main-effects-and-quadratics model has seven terms."""
-    dsd = generate_design(factors(), "dsd")
+    """The minimal three-factor DSD has nine runs; its main-effects-and-quadratics model has seven terms."""
+    dsd = generate_design(factors(), "dsd", budget=9)
     values = compare_designs({"DSD": dsd}, "quadratic").values["DSD [n=9]"]
     assert not values["fits"]
     seven = compare_designs({"DSD": dsd}, "main_quadratic")
@@ -206,7 +206,7 @@ def test_designs_are_labelled_with_their_size_in_the_order_given():
 
 
 def test_the_table_and_long_form_hold_every_measure():
-    comparison = compare_designs({"BBD": with_centre_runs(3), "DSD": generate_design(factors(), "dsd")})
+    comparison = compare_designs({"BBD": with_centre_runs(3), "DSD": generate_design(factors(), "dsd", budget=9)})
     table = comparison.table
     assert list(table.index) == [m.label for m in MEASURES]
     assert list(table.columns) == ["Better", "BBD [n=15]", "DSD [n=9]"]

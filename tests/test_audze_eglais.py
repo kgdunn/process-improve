@@ -12,11 +12,14 @@ import itertools
 import numpy as np
 import pytest
 from scipy.optimize import minimize, minimize_scalar
+from scipy.spatial.distance import cdist
 
-from process_improve.experiments import generate_design
+from process_improve.experiments import designs_space_filling, generate_design
 from process_improve.experiments._tools.generate_design import GenerateDesignInput, generate_design_tool
 from process_improve.experiments.designs_space_filling import (
+    _energy_against,
     _potential_and_gradient,
+    _repulsion,
     potential_energy,
     space_filling_design,
 )
@@ -79,6 +82,30 @@ def test_the_gradient_agrees_with_central_differences():
 # ---------------------------------------------------------------------------
 # Designs known from symmetry, each with its energy worked by hand
 # ---------------------------------------------------------------------------
+
+
+def energy_from_cdist(pool: np.ndarray, runs: np.ndarray) -> np.ndarray:
+    """Each sample point's energy against each run, as the search made it before it was sped up."""
+    return 1.0 / np.maximum(cdist(pool, runs, "sqeuclidean"), designs_space_filling._POTENTIAL_FLOOR)
+
+
+@pytest.mark.parametrize("k", [1, 2, 5, 9])
+def test_the_energy_against_one_point_is_cdists(k):
+    pool = np.random.default_rng(k).uniform(-1, 1, (300, k))
+    pool[7] = pool[3]  # a point against itself takes the floor
+    for row in (3, 150):
+        # The same sums in cdist's order: equal to the last bit on x86_64, but a build of SciPy that fuses the
+        # multiply and the add (arm64) rounds once less.
+        np.testing.assert_allclose(
+            _repulsion(np.ascontiguousarray(pool.T), pool[row]), energy_from_cdist(pool, pool[[row]])[:, 0], rtol=1e-14
+        )
+
+
+def test_the_energy_against_the_runs_is_the_same_a_block_at_a_time(monkeypatch):
+    pool = np.random.default_rng(0).uniform(-1, 1, (50, 3))
+    expected = energy_from_cdist(pool, pool[:12]).sum(axis=1)
+    monkeypatch.setattr(designs_space_filling, "_DISTANCE_BLOCK", 7)  # 50 points: seven blocks, the last of one
+    assert np.array_equal(_energy_against(pool, pool[:12]), expected)
 
 
 @pytest.mark.parametrize("k", [1, 2, 3])

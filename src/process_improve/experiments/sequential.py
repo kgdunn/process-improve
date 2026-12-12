@@ -459,7 +459,8 @@ def steepest_ascent_cone(
         A fit of :func:`~process_improve.experiments.analysis.analyze_experiment` with
         ``analysis_type`` holding ``"coefficients"``: its ``coefficients``, ``factor_names``,
         ``unscaled_covariance`` and ``model_summary`` (``mse_residual`` and ``df_residual``, or
-        ``prior_sigma`` for an error known beforehand). The slopes are its first-order
+        ``prior_sigma`` for an error known beforehand, or ``error_variance`` and ``error_df`` for one
+        estimated from other runs). The slopes are its first-order
         coefficients, the gradient at the center of the design, in the coefficients' units
         (coded, by default). Written out by hand, ``unscaled_covariance`` is in the order of
         ``coefficients``. A split-plot design has two errors, which a least-squares fit merges into
@@ -646,15 +647,22 @@ def _check_slopes_at_the_center(terms: Iterable[str], names: list[str], coding: 
 
 
 def _error_variance(scatter: Mapping[str, Any]) -> tuple[float, float]:
-    """Return the error's variance and its degrees of freedom: ``prior_sigma`` squared on ``inf``, else the fit's."""
+    """Return the error's variance and its degrees of freedom.
+
+    They are ``prior_sigma`` squared on ``inf``, an ``error_variance`` on its ``error_df`` (analyze_experiment's
+    ``error``), else the fit's residual mean square on its degrees of freedom.
+    """
     if "prior_sigma" in scatter:
         variance, df = float(scatter["prior_sigma"]) ** 2, math.inf
+    elif "error_variance" in scatter and float(scatter.get("error_df", 0)) > 0:
+        variance, df = float(scatter["error_variance"]), float(scatter["error_df"])
     elif "mse_residual" in scatter and float(scatter.get("df_residual", 0)) > 0:
         variance, df = float(scatter["mse_residual"]), float(scatter["df_residual"])
     else:
         raise ValueError(
-            "The model has no estimate of the error: it needs mse_residual with df_residual above 0, or a "
-            "prior_sigma (analyze_experiment's sigma) for a saturated fit."
+            "The model has no estimate of the error: it needs mse_residual with df_residual above 0, an "
+            "error_variance with error_df above 0 (analyze_experiment's error), or a prior_sigma "
+            "(analyze_experiment's sigma)."
         )
     if not (math.isfinite(variance) and variance > 0):
         raise ValueError(f"The model's error variance is {variance}; the cone needs a finite one above 0.")

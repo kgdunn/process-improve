@@ -227,11 +227,11 @@ export const GLOSSARY = {
     "rising across the range you accept. Derringer and Suich's measure.",
   "overall-desirability":
     "D, the geometric mean of every response's desirability, each counted by its importance. It is 0 where any " +
-    "response is not acceptable, so a balance never trades one response away entirely.",
+    "response's d is 0 (a smooth d never is), so a balance never trades one response away entirely.",
   importance: "How much a response counts in the overall desirability, from 1 to 5, beside the others.",
   "desirability-shape":
-    "How fast d rises towards the good end of its range. Evenly, in a straight line; more, a result counts well " +
-    "only near the good end; less, most of the range counts nearly as well as the good end.",
+    "How d rises towards the good end. Evenly, in a straight line; more, it counts well only near the good end; " +
+    "less, most of the range counts well. Smoothly, on a curve: 0.37 at the end to avoid, never 0.",
   overlay:
     "Each response's acceptable boundary drawn over the same two factors, the others held at the balanced " +
     "settings. Where the regions they leave overlap, every response is acceptable.",

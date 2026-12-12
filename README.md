@@ -82,7 +82,7 @@ factors = [
     Factor(name="Catalyst", low=0.5, high=2.0, units="g"),
 ]
 design = generate_design(factors, design_type="dsd")  # a definitive screening design
-print(design.n_runs)  # 9
+print(design.n_runs)  # 13
 run_sheet = design.design_actual  # in your units, ready to run
 ```
 
@@ -111,7 +111,7 @@ strategy = recommend_strategy(
     responses=[Response(name="Yield", goal="maximize", units="%")],
     budget=30,
 )
-print([(stage["design_type"], stage["estimated_runs"]) for stage in strategy["stages"]])  # [('full_factorial', 8), ('ccd', 17), ('replicates_at_optimum', 3)]
+print([(stage["design_type"], stage["estimated_runs"]) for stage in strategy["stages"]])  # [('full_factorial', 11), ('ccd', 16), ('replicates_at_optimum', 3)]
 ```
 
 ## Quick start: real data, real answers
