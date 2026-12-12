@@ -41,7 +41,7 @@ class TestHartleyTwoFactors:
     """Hartley's (1959) six points: the half fraction I = AB and the four axial runs."""
 
     def test_six_runs_and_the_half_fraction(self) -> None:
-        with pytest.warns(UserWarning, match="only with a center run"):
+        with pytest.warns(UserWarning, match="need a center run"):
             result = generate_design(_factors(2), design_type="ccd", cube="fractional", n_center_points=0)
         runs = _coded(result, 2)
         assert result.n_runs == 6
@@ -51,7 +51,7 @@ class TestHartleyTwoFactors:
 
     def test_without_a_center_run_the_quadratic_does_not_fit(self) -> None:
         """Two cube runs and four axial runs give the even terms only three different settings."""
-        with pytest.warns(UserWarning, match="only with a center run"):
+        with pytest.warns(UserWarning, match="need a center run"):
             result = generate_design(_factors(2), design_type="ccd", cube="fractional", n_center_points=0)
         assert np.linalg.matrix_rank(_quadratic(_coded(result, 2))) == _n_terms(2) - 1
 
@@ -62,6 +62,30 @@ class TestHartleyTwoFactors:
         assert np.linalg.matrix_rank(_quadratic(_coded(result, 2))) == _n_terms(2)
         assert result.metadata["full_quadratic_estimable"] is True
         assert result.metadata["resolution"] == 2
+
+    def test_without_a_center_run_the_metadata_says_it_does_not_fit(self) -> None:
+        with pytest.warns(UserWarning, match="need a center run"):
+            result = generate_design(_factors(2), design_type="ccd", cube="fractional", n_center_points=0)
+        assert result.metadata["full_quadratic_estimable"] is False
+
+    def test_in_two_blocks_the_cube_block_needs_a_center_run(self) -> None:
+        """Without one, the cube block's mean is X1:X2 on every run."""
+        with pytest.warns(UserWarning, match="cube block's mean is the interaction"):
+            lost = generate_design(
+                _factors(2), design_type="ccd", cube="fractional", n_center_points=1, n_blocks=2, alpha=1.5
+            )
+        kept = generate_design(
+            _factors(2), design_type="ccd", cube="fractional", n_center_points=[1, 1], n_blocks=2, alpha=1.5
+        )
+        assert lost.metadata["full_quadratic_estimable"] is False
+        assert kept.metadata["full_quadratic_estimable"] is True
+        blocks = kept.design["Block"].to_numpy()
+        terms = np.column_stack([_quadratic(_coded(kept, 2)), blocks == blocks[0]])
+        assert np.linalg.matrix_rank(terms) == _n_terms(2) + 1
+
+    def test_more_than_two_blocks_are_refused(self) -> None:
+        with pytest.raises(ValueError, match="two-run cube"):
+            generate_design(_factors(2), design_type="ccd", cube="fractional", n_blocks=3)
 
     def test_generators_are_refused(self) -> None:
         with pytest.raises(ValueError, match="Hartley's half fraction"):
@@ -110,7 +134,7 @@ class TestPlackettBurmanCube:
 
     @pytest.mark.parametrize(("k", "hartley"), [(5, 26), (7, 46), (9, 82)])
     def test_fewer_runs_than_hartleys_composite_design(self, k: int, hartley: int) -> None:
-        """Table 15.12's Hartley numbers of points, which ``cube="fractional"`` builds."""
+        """Hartley's numbers of points in Box and Draper's Table 15.12, without center runs."""
         result = generate_design(_factors(k), design_type="ccd", cube="plackett_burman", n_center_points=0)
         assert result.n_runs < hartley
 
@@ -118,6 +142,19 @@ class TestPlackettBurmanCube:
         """Eight factors with three center runs: the 28-run design fits no set of columns tried."""
         result = generate_design(_factors(8), design_type="ccd", cube="plackett_burman")
         assert result.metadata["plackett_burman_runs"] > 28
+
+    def test_many_center_runs_count_as_one_setting(self) -> None:
+        """Fourteen center runs add one to the rank, not fourteen: seven factors still need 24 cube runs."""
+        result = generate_design(_factors(7), design_type="ccd", cube="plackett_burman", n_center_points=14)
+        assert result.metadata["plackett_burman_runs"] == 24
+        assert np.linalg.matrix_rank(_quadratic(_coded(result, 7))) == _n_terms(7)
+
+    @pytest.mark.parametrize("rule", ["orthogonal", "uniform_precision"])
+    def test_center_runs_by_rule_count_the_plackett_burman_cube(self, rule: str) -> None:
+        result = generate_design(_factors(5), design_type="ccd", cube="plackett_burman", n_center_points=rule)
+        expected = rs.ccd_center_points(rule, 12, 5)
+        assert result.n_runs == 12 + 10 + expected
+        assert np.max(np.abs(_coded(result, 5))) == pytest.approx(12**0.25)
 
     def test_no_design_tried_fits(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(rs, "_DESIGNS_TRIED", 1)
@@ -148,12 +185,24 @@ class TestPlackettBurmanCube:
         result = generate_design(_factors(5), design_type="ccd", cube="plackett_burman", n_replicates=2)
         assert result.n_runs == 2 * 22 + 3
 
-    def test_blocked_with_the_axial_runs_in_a_block_of_their_own(self) -> None:
-        result = generate_design(_factors(5), design_type="ccd", cube="plackett_burman", n_blocks=2)
-        runs = _coded(result, 5)
+    @pytest.mark.parametrize(("k", "n_center_points"), [(4, 1), (5, 3), (6, 1), (10, 1)])
+    def test_in_two_blocks_the_quadratic_fits_beside_the_block_mean(self, k: int, n_center_points: int) -> None:
+        result = generate_design(
+            _factors(k), design_type="ccd", cube="plackett_burman", n_blocks=2, n_center_points=n_center_points
+        )
+        runs = _coded(result, k)
         axial = np.sum(runs != 0, axis=1) == 1
-        blocks = result.design["Block"].to_numpy() if "Block" in result.design else None
+        blocks = result.design["Block"].to_numpy()
         assert result.metadata["alpha_rule"] == "orthogonal_blocks"
-        assert blocks is not None
         assert len(set(blocks[axial])) == 1
         assert set(blocks[axial]).isdisjoint(blocks[np.all(np.abs(runs) == 1, axis=1)])
+        terms = np.column_stack([_quadratic(runs), blocks == blocks[0]])
+        assert np.linalg.matrix_rank(terms) == _n_terms(k) + 1
+
+    def test_more_than_two_blocks_are_refused(self) -> None:
+        with pytest.raises(ValueError, match="Plackett-Burman cube is blocked as its cube and its axial runs"):
+            generate_design(_factors(5), design_type="ccd", cube="plackett_burman", n_blocks=3)
+
+    def test_generators_name_the_cube_asked_for(self) -> None:
+        with pytest.raises(ValueError, match="cube='plackett_burman' does not use them"):
+            generate_design(_factors(5), design_type="ccd", cube="plackett_burman", resolution=5)

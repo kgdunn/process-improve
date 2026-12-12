@@ -96,9 +96,9 @@ with one ``generate_design`` call.
      - ``TestCentralComposite``
    * - Small composite (CCD, ``cube="fractional"`` or ``"plackett_burman"``)
      - ``"ccd"``
-     - The full quadratic model fits; Hartley's six points for two factors, and the
-       22 runs on five columns of the 12-run Plackett-Burman design (Box and Draper,
-       Tables 15.12 and 15.13)
+     - The full quadratic model fits, with a center run; Hartley's six points for two
+       factors, and the 22 runs on five columns of the 12-run Plackett-Burman design
+       (Box and Draper, Tables 15.12 and 15.13)
      - ``tests/test_designs_small_composite.py``
    * - OMARS
      - ``"omars"``
