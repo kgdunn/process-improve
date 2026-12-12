@@ -380,6 +380,46 @@ def test_a_blend_is_proposed_as_proportions_that_sum_to_one():
     assert proposed[0] == pytest.approx(best, abs=0.02)
 
 
+_BATCH = [
+    Factor(name="A", type="categorical", levels=["a1", "a2"]),
+    Factor(name="B", type="categorical", levels=["b1", "b2", "b3"]),
+]
+_SETTINGS = [("a1", "b1"), ("a1", "b2"), ("a1", "b3"), ("a2", "b1"), ("a2", "b2"), ("a2", "b3")]
+
+
+def _made(n: int) -> pd.DataFrame:
+    """Return the first ``n`` of the six settings of A and B, with an output for each."""
+    return pd.DataFrame(_SETTINGS[:n], columns=["A", "B"]).assign(y=[3.0, 5.0, 4.0, 6.0, 2.0, 7.5][:n])
+
+
+def test_without_noise_a_batch_stops_before_it_repeats_a_run():
+    """Two of the six settings are left: a third run would repeat one whose output is known (#1374)."""
+    found = suggest_next_runs(_BATCH, _made(4), "y", n_runs=3, noise=False)
+    proposed = list(found.runs[["A", "B"]].itertuples(index=False, name=None))
+    assert sorted(proposed) == [("a2", "b2"), ("a2", "b3")]
+    assert (found.runs["expected_improvement"] > 0.01).all()
+
+
+def test_without_noise_no_run_is_proposed_once_every_setting_is_run():
+    with pytest.raises(ValueError, match="no run is left to propose"):
+        suggest_next_runs(_BATCH, _made(6), "y", noise=False)
+    found = execute_tool_call(
+        "suggest_next_runs",
+        {
+            "factors": [f.model_dump() for f in _BATCH],
+            "runs": _made(6).to_dict("records"),
+            "response_column": "y",
+            "noise": False,
+        },
+    )
+    assert "no run is left to propose" in found["error"]
+
+
+def test_with_noise_a_batch_may_repeat_a_run():
+    """With a noise term a repeat is a replicate, which narrows the mean there."""
+    assert len(suggest_next_runs(_BATCH, _made(4), "y", n_runs=3).runs) == 3
+
+
 def test_the_tool_takes_a_categorical_factor():
     runs = _catalyst_runs().round(4)
     factors = [

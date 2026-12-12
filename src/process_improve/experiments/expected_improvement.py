@@ -78,7 +78,9 @@ class SuggestedRuns:
     Attributes
     ----------
     runs : pandas.DataFrame
-        One row per run, in the order to make them: each factor in its own units, the
+        One row per run, in the order to make them, fewer than ``n_runs`` when a model without a
+        noise term would next repeat a run (as once every combination of categorical levels is
+        made or proposed): each factor in its own units, the
         ``predicted`` output there, its ``std_error`` and the ``expected_improvement``. With
         ``response_limits``, also each limited response's prediction, under its own name, and
         ``within_limits``, the probability that the mean of every one falls inside its limits,
@@ -140,7 +142,8 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         How many runs to propose, 1 to :data:`MAX_RUNS`, to be made before any result is read.
     noise : bool
         Fit the model with a noise term, as a physical experiment's runs need; False for a
-        computer experiment, which gives the same output at the same inputs.
+        computer experiment, which gives the same output at the same inputs, so a setting already
+        run or proposed is not proposed again: the batch then stops short of ``n_runs``.
     response_limits : mapping or None
         Other responses to hold inside limits while ``response`` improves, each a column of
         ``runs`` mapped to its ``(low, high)``; None for no limit on that side. For example
@@ -162,7 +165,8 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         or the response is not a column of ``runs``, ``n_runs`` is out of range, ``response_limits`` is not
         a mapping, names the response, a factor, an output column or no column of ``runs``, names a
         column with a missing value or one value throughout, or gives a limit that is not a pair of
-        numbers with the low below the high, or a model cannot be fitted (see
+        numbers with the low below the high, or ``noise=False`` and the best setting is one already
+        run, so there is nothing to learn from a run anywhere, or a model cannot be fitted (see
         :func:`fit_gaussian_process`), or the region cannot be sampled (a blend whose components can be left
         out).
 
@@ -202,10 +206,13 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         best = float(at_runs[meets][int(np.argmin(aim.loss(at_runs[meets])))])
         least = float(aim.loss(np.array([best]))[0])
         scale = (least if goal == "target" else abs(best)) or float(np.ptp(runs[response].to_numpy(dtype=float)))
-    chosen, model = [], fit
+    chosen, model, taken = [], fit, made
     for _ in range(n_runs):
         score = _Score(model, limits, least, aim)
         setting, best_score = _best_setting(score, factors, region, rng)
+        if not noise and _repeats(setting, taken, factors):
+            break  # its output is known, so no run is left to learn from
+        taken = pd.concat([taken, setting], ignore_index=True)
         predicted = model.predict(setting)
         log_inside, outputs = limits.log_probability(setting)
         chosen.append(
@@ -221,10 +228,27 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
             loss = float(aim.loss(predicted["predicted"].to_numpy(dtype=float))[0])
             least = loss if least is None else min(least, loss)
         model, limits = model.with_runs(setting, predicted["predicted"].to_numpy()), limits.with_runs(setting)
+    if not chosen:
+        raise ValueError(
+            "With noise=False the best setting found is one already run, whose output is known: no run is left to "
+            "propose, as when every combination of the categorical factors' levels has been run."
+        )
     proposed = pd.concat(chosen, ignore_index=True)
     # NaN while no run meets the limits: there is no best to scale by, nor an improvement on it.
     ratio = float(proposed["expected_improvement"].iloc[0] / scale) if scale else 0.0
     return SuggestedRuns(proposed, best, ratio, fit)
+
+
+def _repeats(setting: pd.DataFrame, taken: pd.DataFrame, factors: list[Factor]) -> bool:
+    """Whether the one row of ``setting`` repeats a row of ``taken``: each level the same and each number equal."""
+    same = np.ones(len(taken), dtype=bool)
+    for f in factors:
+        new, old = setting[f.name].iloc[0], taken[f.name]
+        if f.type == FactorType.categorical:
+            same &= (old.astype(object) == new).to_numpy()
+        else:  # equal but for rounding from coded units
+            same &= np.isclose(old.to_numpy(dtype=float), float(new), rtol=1e-9, atol=1e-12)
+    return bool(same.any())
 
 
 def _labelled(column: pd.Series, factor: Factor) -> pd.Categorical:
