@@ -122,13 +122,17 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     form = " ".join(source("web/second-opinion/index.html").split())
     assert 'id="review-it">Review my report</button>' in form
     assert 'on "Review my report" the text goes through the site\'s server to Anthropic' in said
-    assert "We keep a copy only if the box below is ticked." in form
-    assert '<input type="checkbox" id="keep" name="keep" checked' in form, "ticked until the user unticks it"
-    box = re.search(r'name="keep" checked[^>]*> (.+?)</label>', form)[1]
-    assert box == "You may keep my upload to improve this tool"
-    assert f'box "{box}" is ticked, as it is until the user unticks it' in said
-    assert f'""{box}"" is ticked' in source("docs/_static/security-questionnaire.csv")
+    assert "We keep no copy." in form
+    assert '<input type="checkbox" id="updates" name="updates" aria-describedby' in form, "not ticked until ticked"
+    box = re.search(r'name="updates" [^>]*> (.+?)</label>', form)[1]
+    assert box == "Keep me up to date"
+    assert f'box "{box}", which is not ticked until they tick it' in said
+    assert f'""{box}"", which is not ticked until they tick it' in source("docs/_static/security-questionnaire.csv")
     relay = source("deploy/factorial/review_relay.py")
+    assert "if updates:  # the code proved the address\n            self.subscribe(to)" in relay, "the one address kept"
+    assert "The server keeps no copy of the text." in said
+    assert "write_text" not in relay.partition("def start(")[2].partition("def advance(")[0], "no report is written"
+
     assert "import anthropic" in relay, "the provider the page names"
     assert re.search(r"^PER_MAILBOX = 1$", relay, re.MULTILINE)
     assert "to count one review a day" in answer("Which personal data")
