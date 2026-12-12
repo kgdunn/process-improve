@@ -20,6 +20,7 @@ import re
 import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, TypeVar, cast
 
 import numpy as np
@@ -46,14 +47,14 @@ from process_improve.experiments._analyses._shared import (
     least_squares,
     precision_note,
     with_block_contrasts,
-    with_prior_sigma,
+    with_error,
 )
 from process_improve.experiments._analyses.aliasing import alias_chains_of, chain_reduced_fit
 from process_improve.experiments._analyses.box_cox import _run_box_cox, check_alpha
 from process_improve.experiments._analyses.curvature import _run_curvature_test
 from process_improve.experiments._analyses.diagnostics import _run_residual_diagnostics
 from process_improve.experiments._analyses.glm import INFORMATIONS, GlmSpec, check_glm_options, run_glm
-from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
+from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit, pure_error
 from process_improve.experiments._analyses.lenth import _run_lenth_method
 from process_improve.experiments._analyses.mixture import (
     BLEND_SUM_TOLERANCE,
@@ -863,10 +864,40 @@ class _Fit:
     #: The error standard deviation known before the runs, which the standard errors use instead of the
     #: residual's (#789 B6); None for the residual's.
     sigma: float | None = None
+    #: The ``error`` asked for: ``"pure_error"``, an error variance estimated elsewhere with its degrees of freedom,
+    #: or None for the residual's (#789 B11). :attr:`error` works it out.
+    error_given: str | tuple[float, int] | None = None
     weights: str | None = None
     #: Whether the fit is analyzed as a mixture model: a Scheffe model, or a formula that holds the constant
     #: over mixture components alone (see :func:`_as_mixture`).
     mixture: bool = False
+
+    @cached_property
+    def error(self) -> tuple[float, int] | None:
+        """The error the standard errors and t tests use instead of the residual's, as ``(variance, df)``.
+
+        ``"pure_error"`` is the mean square of the replicated runs, grouped as the lack-of-fit test groups them.
+        None for the residual's own.
+        """
+        given = self.error_given
+        if not isinstance(given, str):
+            return None if given is None else (float(given[0]), int(given[1]))
+        if self.weights:
+            raise ValueError(
+                "error='pure_error' is the mean square of the replicated runs, unweighted; with weights, give "
+                "error=(variance, df), the variance of a run of weight 1."
+            )
+        sum_of_squares, df = pure_error(self.df, self.response_col, self.group_cols)
+        if df == 0:
+            raise ValueError(
+                f"error='pure_error' needs replicated runs, and no two runs share their settings of {self.group_cols}."
+            )
+        if sum_of_squares <= 0:
+            raise ValueError(
+                "The replicated runs give the same response, so their pure error is 0, and no test can be read "
+                "against it: give error=(variance, df) from other runs."
+            )
+        return sum_of_squares / df, df
 
     @property
     def group_cols(self) -> list[str]:
@@ -991,7 +1022,7 @@ def _effects(fit: _Fit, *, lenth: bool) -> dict[str, Any]:
     if lenth:  # Lenth's method estimates the error from the effects themselves
         result = _run_lenth_method(coded, fit.alpha, blocks=fit.blocks)
     else:
-        result = _run_effects(with_prior_sigma(coded, fit.sigma), blocks=fit.blocks, alpha=fit.alpha)
+        result = _run_effects(with_error(coded, fit.sigma, fit.error), blocks=fit.blocks, alpha=fit.alpha)
     if coding:
         result["effects_coding"] = coding
     return result
@@ -1033,7 +1064,7 @@ def _warn_if_not_reparametrised(fit: RegressionResultsWrapper, coded: Regression
 def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
     """Return the coefficients, or their confidence intervals, on the scale ``coding`` asks for."""
     ols = fit.coefficient_fit()
-    shown = with_prior_sigma(ols, fit.sigma)
+    shown = with_error(ols, fit.sigma, fit.error)
     extract = _run_coefficients if analysis == "coefficients" else _run_confidence_intervals
     result = extract(shown, fit.alpha)
     for row in result[analysis]:
@@ -1048,7 +1079,7 @@ def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
         result["unscaled_covariance"] = np.asarray(ols.normalized_cov_params, dtype=float).tolist()
         if ols is not fit.ols:
             # The equation in the factors' own units, for whoever needs to evaluate it there.
-            actual = with_prior_sigma(fit.ols, fit.sigma)
+            actual = with_error(fit.ols, fit.sigma, fit.error)
             result["coefficients_actual"] = _run_coefficients(actual, fit.alpha)["coefficients"]
     return result
 
@@ -1088,7 +1119,7 @@ def _mixture_handlers(fit: _Fit) -> dict[str, Callable[[], dict[str, Any]]]:
         "anova": lambda: _noted(run_mixture_anova(fit.ols, fit.factor_cols), _no_intercept_note(fit.ols)),
         "significance": lambda: run_mixture_significance(fit.ols, fit.factor_cols, fit.alpha),
         "effects": lambda: run_mixture_effects(
-            with_prior_sigma(fit.ols, fit.sigma), fit.factor_cols, fit.effect_direction
+            with_error(fit.ols, fit.sigma, fit.error), fit.factor_cols, fit.effect_direction
         ),
         "lenth_method": run_mixture_lenth,
     }
@@ -1162,14 +1193,14 @@ def _handlers(
     def prediction() -> dict[str, Any]:
         if points is None:
             return {"prediction": {"error": "new_points is required for prediction."}}
-        known = with_prior_sigma(fit.ols, fit.sigma)
+        known = with_error(fit.ols, fit.sigma, fit.error)
         weights = _run_weights(points, fit.weights) if weighted else None
         return _run_prediction(known, points, fit.alpha, fit.transform_info, weights)
 
     def confirmation() -> dict[str, Any]:
         if points is None or observed_at_new is None:
             return {"confirmation_test": {"error": "new_points and observed_at_new are required."}}
-        known = with_prior_sigma(fit.ols, fit.sigma)
+        known = with_error(fit.ols, fit.sigma, fit.error)
         weights = _run_weights(points, fit.weights) if weighted else None
         return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info, weights)
 
@@ -1193,7 +1224,7 @@ def _handlers(
         "effects": lambda: _effects(fit, lenth=False),
         "coefficients": lambda: _coefficients(fit, "coefficients"),
         "significance": lambda: _run_significance(
-            with_prior_sigma(fit.reduced()[0], fit.sigma), fit.alpha, labels=fit.reduced()[1], blocks=fit.blocks
+            with_error(fit.reduced()[0], fit.sigma, fit.error), fit.alpha, labels=fit.reduced()[1], blocks=fit.blocks
         ),
         "residual_diagnostics": lambda: _run_residual_diagnostics(fit.ols, fit.df.get("RunOrder")),
         "lack_of_fit": lambda: _run_lack_of_fit(fit.ols, fit.df, fit.response_col, fit.group_cols, fit.alpha),
@@ -1259,6 +1290,7 @@ def analyze_experiment(  # noqa: PLR0913
     information: str = "expected",
     df_method: str = "satterthwaite",
     sigma: float | None = None,
+    error: str | tuple[float, int] | None = None,
     criterion: str = "aicc",
     direction: str | None = None,
     p_enter: float | None = None,
@@ -1343,7 +1375,7 @@ def analyze_experiment(  # noqa: PLR0913
         ``effects_coding``. An effect is the change in response from the lowest to the
         highest value of its model column: twice the coefficient for a main effect or
         interaction, the coefficient itself for a square such as ``I(A**2)``. With residual
-        degrees of freedom or a ``sigma``, the effects have ``effect_std_errors``, and
+        degrees of freedom, a ``sigma`` or an ``error``, the effects have ``effect_std_errors``, and
         ``effect_limits``: the individual and Bonferroni limits at ``significance_level`` for a chart
         of effects, and the degrees of freedom they use. A model with
         an ``I()`` term that is not a product of whole powers of the factors has no coded
@@ -1390,10 +1422,11 @@ def analyze_experiment(  # noqa: PLR0913
         coefficients together at ``1 - significance_level``, :math:`S_R (1 + p F / (n - p))`
         with :math:`S_R` the ``residual_sum_of_squares`` (Box, Hunter and Hunter, eq. 14.45);
         with a ``sigma``, :math:`S_R` plus sigma squared times the upper chi-square point on
-        :math:`p` degrees of freedom. It gives ``unscaled_covariance`` too, :math:`(X'X)^{-1}` itself
-        as rows of numbers in the order of the coefficients: with ``model_summary`` it is what
-        :func:`~process_improve.experiments.feasible_region` works the scatter of a new run from,
-        so that function takes the result as it is.
+        :math:`p` degrees of freedom; with an ``error``, :math:`S_R + p s^2 F`, its variance
+        :math:`s^2` with ``F`` on its degrees of freedom. It gives ``unscaled_covariance`` too,
+        :math:`(X'X)^{-1}` itself as rows of numbers in the order of the coefficients: with
+        ``model_summary`` it is what :func:`~process_improve.experiments.feasible_region` works the
+        scatter of a new run from, so that function takes the result as it is.
 
         ``"residual_diagnostics"`` tests the residuals for normality (Shapiro-Wilk),
         independence (Durbin-Watson) and constant variance (Breusch-Pagan), and gives each
@@ -1569,8 +1602,20 @@ def analyze_experiment(  # noqa: PLR0913
         intervals read the normal distribution, not the t, since sigma is not estimated from
         the runs: each ``t_value`` is a z value. A saturated design gets standard errors this
         way too. The ANOVA, the lack-of-fit test, Lenth's method and a mixture model's
-        ``"significance"`` and ``"effects"`` keep the residual. Give sigma in the units of the
+        ``"significance"`` keep the residual. Give sigma in the units of the
         response as it is fitted, after ``transform``. None (the default) uses the residual.
+    error : "pure_error", tuple of (float, int), or None
+        An error variance estimated from runs other than the residual's, with its degrees of
+        freedom: ``(variance, df)`` from earlier runs or another fit (the residual mean square of
+        a larger model, say), or ``"pure_error"``, the mean square of the replicated runs, within
+        each block when the model has the blocks. Runs are replicates when they share the settings
+        of the model's factors, as in the lack-of-fit test: runs that differ only in a factor left
+        out of the model count as replicates, and the factor's effect then inflates the error. The
+        analyses that ``sigma`` changes then use it instead of the residual, and their tests and
+        intervals read the t distribution on its degrees of freedom; a saturated design gets
+        standard errors this way too. Give the variance in the units of the response as it is
+        fitted, after ``transform``. Not with ``sigma``, and ``"pure_error"`` not with ``weights``.
+        None (the default) uses the residual.
     criterion : {"aicc", "aic", "bic", "p_value"}
         For ``"model_selection"``: what the search goes by. An information criterion
         (``"aicc"``, the default) keeps the model that scores lowest. ``"p_value"`` enters and
@@ -1665,6 +1710,9 @@ def analyze_experiment(  # noqa: PLR0913
         - ``prior_sigma`` - the ``sigma`` given, when one is: the standard errors,
           ``adequate_precision`` and ``average_fitted_variance`` use it, not the square root of
           ``mse_residual``.
+        - ``error_variance`` and ``error_df`` - the ``error`` given, when one is, with
+          ``"pure_error"`` worked out: the standard errors, ``adequate_precision`` and
+          ``average_fitted_variance`` use it, not ``mse_residual``.
         - ``f_statistic`` and ``f_p_value`` - the overall F test of the model against the
           intercept alone (against zero, on uncorrected sums of squares, with no intercept).
         - ``log_likelihood``, ``aic`` and ``bic`` - the Gaussian log-likelihood and the criteria
@@ -1742,7 +1790,7 @@ def analyze_experiment(  # noqa: PLR0913
         available = sorted(_ANALYSIS_REGISTRY.keys())
         raise ValueError(f"Unknown analysis_type(s): {unknown}. Available: {available}")
     glm = {"family": family, "link": link, "trials": trials, "dispersion": dispersion, "information": information}
-    _check_options(df_method, sigma, significance_level, effect_direction)
+    _check_options(df_method, sigma, error, significance_level, effect_direction)
     whole_plot_cols, trials_col, weights_col = _side_columns(df, whole_plot, types, transform, glm, weights)
 
     _NON_FACTOR_COLS = {
@@ -1812,20 +1860,6 @@ def analyze_experiment(  # noqa: PLR0913
     coding = _resolve_coding(coding, df, factor_cols, mixture, rhs)
     logger.debug("analyze_experiment: fitted %r on %d observations; analyses=%s", formula, len(df), types)
 
-    results: dict[str, Any] = {
-        # So the result can be passed to optimize_responses as a fitted model as it is.
-        "response_name": reported_response,
-        "factor_names": list(factor_cols),
-        "model_summary": _with_model_note(
-            _model_summary(ols_result, formula, reported_response, model, transform_info)
-            | _without_blocks(ols_result, blocks)
-            | _estimability(ols_result, _design_rank(df, rhs, factor_cols, model))
-            | _fitted_noise(ols_result, sigma)
-            | ({"weights": weights} if weights_col else {}),
-            model_note,
-        ),
-    }
-
     fit = _Fit(
         ols=ols_result,
         df=df,
@@ -1845,9 +1879,24 @@ def analyze_experiment(  # noqa: PLR0913
         selection=selection_rule(criterion, direction, p_enter, p_leave, significance_level),
         response_name=reported_response,
         sigma=sigma,
+        error_given=error,
         mixture=mixture,
         weights=weights_col,
     )
+    results: dict[str, Any] = {
+        # So the result can be passed to optimize_responses as a fitted model as it is.
+        "response_name": reported_response,
+        "factor_names": list(factor_cols),
+        "model_summary": _with_model_note(
+            _model_summary(ols_result, formula, reported_response, model, transform_info)
+            | _without_blocks(ols_result, blocks)
+            | _estimability(ols_result, _design_rank(df, rhs, factor_cols, model))
+            | _fitted_noise(ols_result, sigma, fit.error)
+            | ({"weights": weights} if weights_col else {}),
+            model_note,
+        ),
+    }
+
     handlers = _handlers(fit, new_points, observed_at_new)
     for t in types:
         results.update(handlers[t]())
@@ -1882,17 +1931,21 @@ def _side_columns(
     )
 
 
-def _fitted_noise(ols_result: RegressionResultsWrapper, sigma: float | None) -> dict[str, Any]:
-    """Return the fitted values' average variance, and with a prior ``sigma`` adequate precision read against it.
+def _fitted_noise(
+    ols_result: RegressionResultsWrapper, sigma: float | None, error: tuple[float, int] | None
+) -> dict[str, Any]:
+    """Return the fitted values' average variance, and with a prior ``sigma`` or an ``error`` adequate precision.
 
-    Both are worked from the residual mean square unless ``sigma`` is given (#797 R1);
-    ``adequate_precision`` then replaces the one ``_model_summary`` worked from the residual.
+    Both are worked from the residual mean square unless ``sigma`` (#797 R1) or ``error`` (#789 B11) is
+    given; ``adequate_precision`` then replaces the one ``_model_summary`` worked from the residual.
     """
-    if sigma is None:
+    if sigma is not None:
+        variance, given = float(sigma) ** 2, {"prior_sigma": float(sigma)}
+    elif error is not None:
+        variance, given = error[0], {"error_variance": error[0], "error_df": error[1]}
+    else:
         return {"average_fitted_variance": average_fitted_variance(ols_result)}
-    variance = float(sigma) ** 2
-    return {
-        "prior_sigma": float(sigma),
+    return given | {
         "adequate_precision": _compute_adequate_precision(ols_result, variance),
         "average_fitted_variance": average_fitted_variance(ols_result, variance),
     }
@@ -1908,8 +1961,10 @@ def _with_model_note(summary: dict[str, Any], model_note: str | None) -> dict[st
     return summary | ({"model_note": " ".join(notes)} if notes else {})
 
 
-def _check_options(df_method: str, sigma: float | None, significance_level: float, effect_direction: str) -> None:
-    """Raise ``ValueError`` for a df method or an effect direction not offered, a bad sigma or a bad level."""
+def _check_options(
+    df_method: str, sigma: float | None, error: object, significance_level: float, effect_direction: str
+) -> None:
+    """Raise ``ValueError`` for a df method or an effect direction not offered, a bad sigma or error, or a bad level."""
     check_alpha(significance_level)
     if effect_direction not in EFFECT_DIRECTIONS:
         raise ValueError(
@@ -1923,6 +1978,26 @@ def _check_options(df_method: str, sigma: float | None, significance_level: floa
         raise ValueError(
             f"sigma must be a positive number, the error standard deviation known before these runs; got {sigma!r}."
         )
+    if error is not None and sigma is not None:
+        raise ValueError(
+            "Give sigma, an error known before the runs, or error, one estimated from other runs; not both."
+        )
+    if error is not None and not (error == "pure_error" if isinstance(error, str) else _variance_and_df(error)):
+        raise ValueError(
+            "error must be 'pure_error' or (variance, df): a positive variance, and its degrees of freedom, a whole "
+            f"number above 0; got {error!r}."
+        )
+
+
+def _variance_and_df(error: object) -> bool:
+    """Whether ``error`` is a pair of a positive, finite variance and a whole number of degrees of freedom above 0."""
+    if isinstance(error, str) or not isinstance(error, Sequence) or len(error) != 2:
+        return False
+    real = [
+        isinstance(x, numbers.Real) and not isinstance(x, bool) and np.isfinite(float(x)) and float(x) > 0
+        for x in error
+    ]
+    return all(real) and float(error[1]).is_integer()
 
 
 def _trials_column(df: pd.DataFrame, glm: dict[str, Any], types: list[str], transform: str | None) -> str | None:
@@ -2155,10 +2230,11 @@ def _unlike_t_tests(results: dict[str, Any], fit: _Fit) -> str | None:
 
     The two are one test when the term is orthogonal to the others. Otherwise, or with the coefficients in the
     factors' own units, they adjust the term for different terms, and a reader shown two p-values for one term
-    needs to know which question each answers (#1679). With a known ``sigma`` the coefficients are z-tests, and a
-    mixture's ANOVA tests blending terms, so neither is compared.
+    needs to know which question each answers (#1679). With a known ``sigma`` the coefficients are z-tests, with
+    an ``error`` they read another error than the ANOVA's, and a mixture's ANOVA tests blending terms, so none is
+    compared.
     """
-    if fit.sigma is not None or fit.mixture or "coefficients" not in results:
+    if fit.sigma is not None or fit.error is not None or fit.mixture or "coefficients" not in results:
         return None
     t_tests = {row["term"]: row["p_value"] for row in results["coefficients"]}
     unlike = []

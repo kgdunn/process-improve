@@ -220,25 +220,33 @@ def precision_note(adequate_precision: float) -> str | None:
     )
 
 
-def with_prior_sigma(ols_result: RegressionResultsWrapper, sigma: float | None) -> RegressionResultsWrapper:
-    """Return ``ols_result`` with its standard errors from a prior ``sigma`` instead of the residual (#789 B6).
+def with_error(
+    ols_result: RegressionResultsWrapper, sigma: float | None, error: tuple[float, int] | None = None
+) -> RegressionResultsWrapper:
+    """Return ``ols_result`` with its standard errors from an error other than its residual (#789 B6, B11).
 
-    The coefficients do not change. Their covariance becomes sigma² (X'X)⁻¹, and the tests
-    and intervals read the normal distribution rather than the t, since sigma is not
-    estimated from these runs. A saturated fit, which has no residual, gets standard errors
-    too. ``ols_result`` itself is returned when ``sigma`` is None.
+    The coefficients do not change. Their covariance becomes the error variance times (X'X)⁻¹. With a
+    prior ``sigma`` the tests and intervals read the normal distribution, since sigma is not estimated
+    from these runs. With an ``error`` of ``(variance, df)``, estimated from other runs or another fit,
+    they read the t distribution on its ``df``. A saturated fit, which has no residual, gets standard
+    errors either way. ``ols_result`` itself is returned when both are None.
     """
-    if sigma is None:
-        return ols_result
     params, unscaled = np.asarray(ols_result.params), np.asarray(ols_result.normalized_cov_params)
-    known = OLSResults(ols_result.model, params, unscaled, use_t=False)
-    known.scale = float(sigma) ** 2  # set after construction, which clears the cache the scale is kept in
-    known.prior_sigma = float(sigma)
-    return RegressionResultsWrapper(known)
+    if sigma is not None:
+        other = OLSResults(ols_result.model, params, unscaled, use_t=False)
+        other.scale = float(sigma) ** 2  # set after construction, which clears the cache the scale is kept in
+        other.prior_sigma = float(sigma)
+    elif error is not None:
+        other = OLSResults(ols_result.model, params, unscaled, use_t=True)
+        # The t tests, intervals and predictions read the scale and df_resid; the residual's own sums do not.
+        other.scale, other.df_resid = float(error[0]), int(error[1])
+    else:
+        return ols_result
+    return RegressionResultsWrapper(other)
 
 
 def has_error_variance(ols_result: RegressionResultsWrapper) -> bool:
-    """Return whether the fit has an error variance to test its terms against: a prior sigma, or a residual."""
+    """Return whether the fit has an error variance to test its terms against: a prior sigma, or degrees of freedom."""
     return getattr(ols_result, "prior_sigma", None) is not None or int(ols_result.df_resid) > 0
 
 
