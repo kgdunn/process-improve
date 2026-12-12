@@ -592,11 +592,37 @@ def potential_energy(points: np.ndarray) -> float:
 def _potential_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, np.ndarray]:
     """Return the potential energy of ``n`` runs in ``k`` factors and its gradient, for a continuous search."""
     x = flat.reshape(n, k)
-    difference = x[:, None, :] - x[None, :, :]
-    squared = np.maximum((difference**2).sum(axis=2), _POTENTIAL_FLOOR)
+    squared = np.maximum(cdist(x, x, "sqeuclidean"), _POTENTIAL_FLOOR)
     np.fill_diagonal(squared, np.inf)
-    gradient = (-2.0 * difference / squared[:, :, None] ** 2).sum(axis=1)
+    fourth = squared**2
+    # A factor at a time, not an n-by-n-by-k array of differences: five times faster at 500 runs, where the search
+    # took two thirds of a design's time. Row j of each table is run j's term for every run, summed over j in order.
+    gradient = np.column_stack([(-2.0 * (x[None, :, c] - x[:, None, c]) / fourth).sum(axis=0) for c in range(k)])
     return float((1.0 / squared).sum() / 2.0), gradient.ravel()
+
+
+def _repulsion(columns: np.ndarray, point: np.ndarray) -> np.ndarray:
+    """Return the energy of each sample point, held a factor to a row in ``columns``, against ``point``.
+
+    The squared distance is summed a factor at a time, in cdist's order: three times faster than cdist for one
+    point, and made twice at each exchange.
+    """
+    squared = (columns[0] - point[0]) ** 2
+    for column, setting in zip(columns[1:], point[1:], strict=True):
+        squared += (column - setting) ** 2
+    return 1.0 / np.maximum(squared, _POTENTIAL_FLOOR)
+
+
+def _energy_against(pool: np.ndarray, runs: np.ndarray) -> np.ndarray:
+    """Return each sample point's energy against all the ``runs``, a block of the sample at a time.
+
+    Each point's sum is that of its whole row, so the blocks change no bit; the sample-by-runs table at once
+    was 200 MB at 500 runs, and three times that at its peak.
+    """
+    blocks = [pool[start : start + _DISTANCE_BLOCK] for start in range(0, len(pool), _DISTANCE_BLOCK)]
+    return np.concatenate(
+        [(1.0 / np.maximum(cdist(block, runs, "sqeuclidean"), _POTENTIAL_FLOOR)).sum(axis=1) for block in blocks]
+    )
 
 
 def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.ndarray:
@@ -614,22 +640,23 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
         pool = np.vstack([pool, region.support_points()])
+    columns = np.ascontiguousarray(pool.T)  # a factor to a row, so that each factor's settings are read in one run
 
-    def repulsion(rows: np.ndarray | list[int]) -> np.ndarray:
-        """Return each sample point's energy against each of the sample points ``rows``."""
-        return 1.0 / np.maximum(cdist(pool, pool[rows], "sqeuclidean"), _POTENTIAL_FLOOR)
+    def repulsion(row: int) -> np.ndarray:
+        """Return each sample point's energy against the sample point ``row``."""
+        return _repulsion(columns, pool[row])
 
     def exchanged(rows: np.ndarray) -> np.ndarray:
         """Return the runs reached from the sample points ``rows`` by exchanges, then a continuous search."""
-        energy = repulsion(rows).sum(axis=1)  # of each sample point against all the runs
+        energy = _energy_against(pool, pool[rows])
         for _ in range(_EXCHANGE_PASSES):
             improved = False
             for i in range(n):
-                without = energy - repulsion([rows[i]]).ravel()
+                without = energy - repulsion(rows[i])
                 candidate = int(np.argmin(without))
                 if without[candidate] < without[rows[i]] - 1e-12:
                     rows[i], improved = candidate, True
-                    energy = without + repulsion([candidate]).ravel()
+                    energy = without + repulsion(candidate)
             if not improved:
                 break
         return pool[rows]
@@ -639,10 +666,10 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
         return refined if potential_energy(refined) < potential_energy(new) else new
 
     greedy = [int(rng.integers(len(pool)))]
-    energy = repulsion(greedy).ravel()
+    energy = repulsion(greedy[0])
     while len(greedy) < n:
         greedy.append(int(np.argmin(energy)))
-        energy = energy + repulsion([greedy[-1]]).ravel()
+        energy = energy + repulsion(greedy[-1])
     starts = [np.array(greedy), *rng.integers(len(pool), size=(_POTENTIAL_RANDOM_STARTS, n))]
     if _searched_once(region):
         return searched(min((exchanged(rows) for rows in starts), key=potential_energy))
