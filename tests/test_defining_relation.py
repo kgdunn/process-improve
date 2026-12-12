@@ -8,6 +8,7 @@ it to the definition: a word is in the relation when its product column is the s
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 import warnings
@@ -16,7 +17,14 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from process_improve.experiments import Factor, defining_relation, designs_screening, evaluate_design, generate_design
+from process_improve.experiments import (
+    Factor,
+    defining_relation,
+    designs_screening,
+    evaluate,
+    evaluate_design,
+    generate_design,
+)
 from process_improve.experiments.designs_screening import _defining_word_masks, _resolution
 
 FIFTEEN = "ABCDEFGHJKLMNOP"
@@ -99,10 +107,92 @@ def test_a_fraction_of_more_than_24_generators_is_built_without_listing_its_word
     assert "too many to list" in design.metadata["defining_relation_note"]
     with pytest.raises(ValueError, match=r"549,755,813,887 words, more than the 16,777,215 .+ 3 letters"):
         defining_relation(design)
-    for metric in ("defining_relation", "alias_structure"):
-        with pytest.raises(ValueError, match=r"39 generators has 549,755,813,887 words, more than the 16,777,215"):
-            evaluate_design(design, metric=[metric])
+    with pytest.raises(ValueError, match=r"39 generators has 549,755,813,887 words, more than the 16,777,215"):
+        evaluate_design(design, metric=["defining_relation"])
     assert evaluate_design(design, metric=["resolution"])["resolution"] == 3
+
+
+@pytest.mark.parametrize("max_alias_order", [1, 2, 3])
+def test_the_coset_chains_and_counted_words_are_those_the_listed_relation_gives(monkeypatch, max_alias_order):
+    """The chains come from each effect's coset and the word lengths are counted, not listed (#1593).
+
+    Forcing the listed path on the same designs gives the same answers: signs, factor names of more
+    than one letter, and a blocked fraction included.
+    """
+    metrics = ["alias_structure", "clear_effects", "minimum_aberration", "resolution"]
+    designs = [
+        fraction("ABCDEFGHJ", budget=16),
+        fraction("ABCDEFG", resolution=3),
+        fraction("ABCDEFGH", budget=16),
+        fraction("ABCDE", generators=["D=-AB", "E=-AC"]),
+        fraction([f"X{i}" for i in range(1, 8)], budget=8),
+        fraction("ABCDEF", generators=["E=ABC", "F=-BCD"], n_blocks=4),
+    ]
+    designs = [dataclasses.replace(design, resolution=None) for design in designs]  # worked out, not read
+
+    def found():
+        return [evaluate_design(design, metric=metrics, max_alias_order=max_alias_order) for design in designs]
+
+    coset = found()
+    monkeypatch.setattr(evaluate, "_MOST_COSET_EFFECTS", 0)
+    monkeypatch.setattr(evaluate, "_counted", lambda *_: False)
+    assert found() == coset
+
+
+def test_a_signed_chain_reads_each_alias_with_the_sign_of_its_word():
+    """D = -AB and E = -AC: I = -ABD = -ACE = BCDE, so D = -AB + BCE up to three factors."""
+    chains = evaluate_design(fraction("ABCDE", generators=["D=-AB", "E=-AC"]), metric=["alias_structure"])
+    assert chains["alias_structure"][:6] == [
+        "A = -BD - CE",
+        "B = -AD + CDE",
+        "C = -AE + BDE",
+        "D = -AB + BCE",
+        "E = -AC + BCD",
+        "BC = DE - ABE - ACD",
+    ]
+
+
+def test_a_letter_repeated_in_a_generator_cancels():
+    """E = AABC is E = BC, as A times A is the identity: the one word is BCE, so the resolution is 3."""
+    design = dataclasses.replace(fraction("ABCDE", generators=["E=AABC"]), resolution=None)
+    found = evaluate_design(design, metric=["defining_relation", "resolution", "minimum_aberration", "alias_structure"])
+    assert found["defining_relation"] == ["I=BCE"]
+    assert found["resolution"] == 3
+    assert found["minimum_aberration"]["wordlength_pattern"] == [1]
+    assert found["alias_structure"][:3] == ["B = CE", "C = BE", "E = BC"]
+
+
+def test_a_fraction_of_more_than_24_generators_has_its_alias_chains_and_word_counts():
+    """45 factors in 64 runs: the alias chains, the clear effects and the word-length pattern, in under a second."""
+    names = [f"X{i}" for i in range(45)]
+    design = fraction(names, budget=64)
+    found = evaluate_design(design, metric=["alias_structure", "clear_effects", "minimum_aberration"])
+    chains = found["alias_structure"]
+    assert len(chains) == 63, "64 runs hold the mean and 63 chains"
+    assert {effect for chain in chains for effect in chain.split(" = ") if ":" not in effect} == set(names)
+    pattern = found["minimum_aberration"]["wordlength_pattern"]
+    assert sum(pattern) == 2**39 - 1, "every one of the 2**39 - 1 words has a length"
+    assert pattern[0] == len(words_of_length_three(design))
+    assert found["clear_effects"] == {"main_effects": [], "two_factor_interactions": []}, "resolution III: none clear"
+
+
+def words_of_length_three(design) -> set[frozenset[int]]:
+    """Return the three-letter words, found as the triples of columns whose product is constant."""
+    columns = design.design[[f"X{i}" for i in range(45)]].to_numpy(dtype=int)
+    return {
+        frozenset(triple)
+        for triple in itertools.combinations(range(45), 3)
+        if len(set(columns[:, list(triple)].prod(axis=1))) == 1
+    }
+
+
+def test_alias_chains_of_too_many_effects_past_24_generators_are_refused(monkeypatch):
+    """45 factors in 64 runs to four factors are 164,220 effects, grouped at once; past the limit the error names it."""
+    design = fraction([f"X{i}" for i in range(45)], budget=64)
+    assert len(evaluate_design(design, metric=["alias_structure"], max_alias_order=4)["alias_structure"]) == 63
+    monkeypatch.setattr(evaluate, "_MOST_COSET_EFFECTS", 1000)
+    with pytest.raises(ValueError, match=r"1,035 effects of up to max_alias_order=2 .+ Lower max_alias_order"):
+        evaluate_design(design, metric=["alias_structure"], max_alias_order=2)
 
 
 def test_the_relation_is_listed_up_to_the_limit_and_refused_past_it(monkeypatch):

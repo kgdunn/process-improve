@@ -7,11 +7,13 @@ settings beyond the runs): a check to look at is open, so its caution is read wi
 
 from __future__ import annotations
 
+import math
 from itertools import pairwise
 
 import pytest
 
-from tests.web.e2e._page import open_question, settled
+from tests.web._support import FACTORS
+from tests.web.e2e._page import generate, last_reply, open_question, settled, type_results
 
 CHECKS = "#checks .learn-check"
 
@@ -35,6 +37,36 @@ def test_the_worked_example_has_four_checks_and_the_one_to_look_at_is_open(page)
     assert caution in page.text_content("#best-out"), "the panel's own words"
     box, answer, analysis = (page.locator(part).bounding_box() for part in ("#checks", "#answer", "#analysis"))
     assert answer["y"] + answer["height"] <= box["y"] < analysis["y"], "under the answer, before the tables"
+
+
+def test_predictions_that_hardly_change_over_the_runs_are_a_check_to_look_at(blank_page):
+    """One weak effect among noise the model cannot fit: T stands out, yet the surface is not known well (#797).
+
+    The noise is the three-factor interaction at the corners and a spread of 2 over the center runs, so it is the
+    same whichever order the runs are in.
+    """
+    page = blank_page
+    generate(page, design_type="full_factorial")
+    design = last_reply(page, "api_make_design")["result"]
+    at_center = iter([1.0, -1.0, 0.0])
+    results = {}
+    for index, row in enumerate(design["rows"]):
+        settings = [row[design["columns"].index(factor["name"])] for factor in FACTORS]
+        signs = [
+            (value > factor["low"]) - (value < factor["high"]) for value, factor in zip(settings, FACTORS, strict=True)
+        ]
+        results[index] = 60 + 2 * signs[0] + (math.prod(signs) if all(signs) else next(at_center))
+    type_results(page, results)
+    assert checks(page)["fit"] == {
+        "state": "look",
+        "heading": "To look at: The predictions hardly change",
+        "open": True,
+    }
+    said = page.locator(f"{CHECKS}[data-check=fit] p").all_text_contents()
+    assert said[0].startswith("The model's predictions of y change over these runs by only 3.1 times their uncertainty")
+    assert said[0] in page.locator("#findings").text_content(), "the sentence Learn's findings give"
+    assert said[1].endswith("adequate precision = 3.171")
+    assert "T matters most" in page.locator("#findings").text_content(), "an effect that stands out is not enough"
 
 
 def test_a_check_opens_by_keyboard_to_its_sentence_and_its_statistic(page):

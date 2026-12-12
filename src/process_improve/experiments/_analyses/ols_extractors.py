@@ -343,7 +343,9 @@ def _joint_inference(
     residual sum of squares is at most :math:`S_R (1 + p F / (n - p))`, with :math:`F` the upper
     :math:`\alpha` point on :math:`p` and :math:`n - p` degrees of freedom (Box, Hunter and Hunter,
     eq. 14.45); with a prior sigma it is :math:`S_R + \sigma^2 \chi^2`, on :math:`p` degrees of
-    freedom. ``rename`` turns a model column's name into the name the coefficient table shows.
+    freedom, and with an error variance :math:`s^2` estimated on :math:`\nu` degrees of freedom elsewhere,
+    :math:`S_R + p s^2 F`, with :math:`F` on :math:`p` and :math:`\nu`. The residual's own case is the last
+    with :math:`s^2 = S_R / (n - p)`. ``rename`` turns a model column's name into the name the coefficient table shows.
     """
     unscaled = np.asarray(ols_result.normalized_cov_params, dtype=float)
     spread = np.sqrt(np.diag(unscaled))
@@ -351,13 +353,13 @@ def _joint_inference(
         correlation = unscaled / np.outer(spread, spread)
     correlation[np.diag_indices_from(correlation)] = np.where(spread > 0, 1.0, np.nan)
     names = [rename(str(name)) for name in ols_result.model.exog_names]
-    p, n, ssr = int(ols_result.model.rank), int(ols_result.nobs), float(ols_result.ssr)
+    p, df, ssr = int(ols_result.model.rank), int(ols_result.df_resid), float(ols_result.ssr)
     prior = getattr(ols_result, "prior_sigma", None)
     if prior is not None:
         bound = ssr + prior**2 * float(stats.chi2.ppf(1 - alpha, p))
-    elif n > p:
-        bound = ssr * (1 + p / (n - p) * float(stats.f.ppf(1 - alpha, p, n - p)))
-    else:  # no residual to scale the region by
+    elif df > 0:
+        bound = ssr + p * float(ols_result.scale) * float(stats.f.ppf(1 - alpha, p, df))
+    else:  # no error to scale the region by
         bound = float("nan")
     return {
         "estimate_correlations": {
