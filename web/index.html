@@ -332,8 +332,10 @@
         </table>
         <p id="factor-problems" class="hint todo" role="status" hidden></p>
         <p class="add-factors">
-          <button type="button" id="add-factor" class="link">+ Add another <span id="add-a-factor" class="term"
-            data-term="factor">factor</span><span id="add-a-component" hidden>component</span></button>
+          <button type="button" id="add-factor" class="link">+ Add another <span class="term"
+            data-term="factor">factor</span></button>
+          <!-- A recipe's own button: the one above carries the definition of a factor (terms.js describe). -->
+          <button type="button" id="add-component" class="link" hidden>+ Add another component</button>
           <button type="button" id="add-categorical" class="link">+ Add a <span class="term"
             data-term="categorical">categorical factor</span></button>
           <span id="factors-full" class="hint" hidden>A study has at most 40 factors.</span>

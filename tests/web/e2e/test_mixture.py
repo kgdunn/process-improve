@@ -125,7 +125,7 @@ RECIPE_WORDS = """() => {
     row.querySelector('button.remove').getAttribute('aria-label'),
     shown(row.querySelector('td:nth-child(2)')),
     shown(row.querySelector('.switch')),
-    document.querySelector('#add-factor').innerText,
+    [...document.querySelectorAll('#add-factor, #add-component')].filter(shown).map((b) => b.innerText).join(),
     shown(document.querySelector('#add-categorical')),
     shown(document.querySelector('#aim-card .aims')),
   ];
@@ -288,6 +288,8 @@ def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_pa
     page.check("#factors-are input[value=recipe]")
     assert page.is_visible("#factors tbody tr:nth-child(4) .switch")
     assert page.is_hidden("#factors tbody tr:nth-child(1) .switch")
+    titled = "[...document.querySelectorAll('#factors tbody tr')].map((tr) => tr.classList.contains('component'))"
+    assert page.evaluate(titled) == [True, True, True, False], "a phone titles each row Component, or Factor"
     disabled = "[...document.querySelectorAll('#design-type option')].filter((o) => o.disabled).map((o) => o.value)"
     assert {"simplex_lattice", "simplex_centroid", "extreme_vertices"} <= set(page.evaluate(disabled))
     assert page.text_content("#design-hint") == (
@@ -295,7 +297,11 @@ def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_pa
         "choose a design for factors with ranges."
     )
     assert page.is_disabled("#generate")
-    page.locator("#factors tbody tr").nth(3).locator(".switch").click()  # numeric again: a component
+    page.locator("#factors tbody tr").nth(3).locator("[name=categorical]").focus()
+    page.keyboard.press("Space")  # numeric again: a component, whose switch goes, and the keyboard to its lower box
+    lower = "#factors tbody tr:nth-child(4) [name=low]"
+    page.wait_for_function(f"() => document.activeElement === document.querySelector('{lower}')")
+    assert page.evaluate(titled) == [True, True, True, True]
     set_factors(page, BLEND)
     assert page.is_enabled("#generate")
     type_limit(page, "Water + Oil <= 0.8")

@@ -1610,6 +1610,7 @@ function showType(tr, type) {
   const wordsOfKind = isProcess(tr) ? "Process" : "Component"; // the column is as wide as "Categorical"
   if (ofKind.querySelector(".kind__text").textContent !== wordsOfKind) ofKind.querySelector(".kind__text").textContent = wordsOfKind;
   tr.classList.toggle("process", isProcess(tr));
+  tr.classList.toggle("component", mixturePlanned() && !process && !categorical); // a recipe's part, titled so
   // A mixture's component has a lower and an upper proportion, 0 and 1 when its boxes are left blank.
   const component = !categorical && mixturePlanned() && !isProcess(tr);
   const named = component ? "Component name" : "Factor name";
@@ -1651,8 +1652,8 @@ function showComponents() {
   for (const tr of factorRows()) showType(tr, typeOf(tr));
   // A recipe is its components: no column for a type, unless a row made categorical before needs its switch back.
   $("#factors").classList.toggle("recipe", mixture && !process && !factorRows().some((tr) => typeOf(tr) === CATEGORICAL));
-  $("#add-a-factor").hidden = mixture && !process;
-  $("#add-a-component").hidden = !(mixture && !process);
+  $("#add-factor").hidden = mixture && !process;
+  $("#add-component").hidden = !(mixture && !process);
   $("#add-categorical").hidden = mixture; // a mixture takes no categorical factor, a component nor a process variable
   $("#limits-mixture").hidden = !mixture;
   $("#possible").hidden = mixture; // a component's bounds are its lower and upper proportions
@@ -1676,6 +1677,9 @@ function switchType(tr, type) {
   // After the press is over: Safari gives the keyboard to the switch as the press ends, and would take it back from
   // the box for the next level.
   if (type === CATEGORICAL) setTimeout(() => box(tr, "level").focus());
+  // A recipe's row made numeric again loses its switch (showType), and the keyboard with it: it goes to the row's
+  // lower proportion.
+  else if (tr.querySelector(".switch").hidden) setTimeout(() => box(tr, "low").focus());
 }
 
 /** Whether a factor still needs something before Python can take it, said or not yet said. */
@@ -2186,7 +2190,7 @@ function refreshDesign() {
   const k = factorCount();
   const factors = readFactors();
   const full = factorRows().length >= MAX_FACTORS; // the add buttons stop at the most factors a study has, and say so
-  for (const id of ["#add-factor", "#add-categorical"]) $(id).disabled = full;
+  for (const id of ["#add-factor", "#add-component", "#add-categorical"]) $(id).disabled = full;
   $("#factors-full").hidden = !full;
   const select = $("#design-type");
   const labelled = readFactors().filter(isCategorical).map((f) => f.name);
@@ -11606,7 +11610,7 @@ $("#factors").addEventListener("input", (e) => {
 $("#factors").addEventListener("change", (e) => {
   if (labelBox(e.target)) factorRenamed(e.target.closest("tr"));
 });
-$("#add-factor").onclick = () => {
+$("#add-factor").onclick = $("#add-component").onclick = () => {
   box(addFactor(), "name").focus();
   factorsChanged();
 };
