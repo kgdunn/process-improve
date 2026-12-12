@@ -485,6 +485,18 @@ class TestSteepestPathAlongLimits:
         assert leg["limits"][0]["normal"] == pytest.approx({"A": 10.0, "B": 20.0})
         assert leg["direction"]["coded"] == pytest.approx({"A": 1.2, "B": -0.6})
 
+    def test_a_limit_whose_two_ends_are_equal_is_an_equality(self) -> None:
+        """60 <= A + B <= 60 holds the path on the plane A + B = 60, as A + B == 60 does, by one normal."""
+        model = _model({"A": 2.0, "B": 1.0}, {"A": (10, 30), "B": (20, 60)})
+        paths = [
+            steepest_path(model, {"A": 5}, 3, base={"A": 20, "B": 40}, constraints=[limit])
+            for limit in ["A + B == 60", "60 <= A + B <= 60"]
+        ]
+        equality, both_ends = (np.array([list(row["actual"].values()) for row in path["steps"]]) for path in paths)
+        assert both_ends == pytest.approx(equality)
+        (leg,) = paths[1]["legs"]
+        assert [limit["normal"] for limit in leg["limits"]] == [pytest.approx({"A": 10.0, "B": 20.0})]
+
     def test_two_equalities_hold_the_path_on_both_planes(self) -> None:
         """Each equality as two opposite inequalities gave nnls a problem it solved wrongly, and the path left them."""
         model = _model({"a": 2.0, "b": 1.0, "c": 2.0})
