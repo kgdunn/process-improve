@@ -163,6 +163,9 @@ import {
   AXIAL_DISTANCE,
   BLOCK,
   WHOLE_PLOT,
+  SUB_PLOT,
+  PLOT_ROW,
+  PLOT_COLUMN,
   CAPTIONS,
   CHARTS,
   MORE_CHARTS,
@@ -3600,6 +3603,9 @@ function renderRuns() {
     "Run order": "run-order",
     Block: "blocks",
     [WHOLE_PLOT]: "whole-plot",
+    [SUB_PLOT]: "whole-plot",
+    [PLOT_ROW]: "whole-plot",
+    [PLOT_COLUMN]: "whole-plot",
     [CONFIRMATION]: "confirmation-run",
   };
   t._filled = markGoals; // and again each time a heading sorts the rows
@@ -5069,12 +5075,14 @@ function renderAnalysis(reply) {
       el("h3", "", "Each term, tested against the spread it meets"),
       table(
         ["Source", "df", "Error df", "F", "p-value", "Tested against"],
-        tests.map((t) => [t.source, t.df, errorDf(t.df_error), fmt(t.F), pval(t.p_value), t.against === "whole plots" ? "Whole plots" : "Runs"]),
+        tests.map((t) => [t.source, t.df, errorDf(t.df_error), fmt(t.F), pval(t.p_value), t.against[0].toUpperCase() + t.against.slice(1)]),
         { df: "df", F: "f-value", "p-value": "p-value", "Tested against": "whole-plot" },
       ),
       said(
         "hint",
-        "A term set once for each whole plot is tested against the spread from whole plot to whole plot, and the others against the spread from run to run.",
+        r.split_plot.plots
+          ? "A term set once for each plot of one kind is tested against the spread from plot to plot of that kind, and the others against the spread from run to run."
+          : "A term set once for each whole plot is tested against the spread from whole plot to whole plot, and the others against the spread from run to run.",
       ),
     );
   }

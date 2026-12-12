@@ -13,6 +13,9 @@ export const ROLES = [
   ["response", "A response"],
   ["block", "The block"],
   ["whole_plot", "The whole plot"],
+  ["sub_plot", "The sub-plot"],
+  ["plot_row", "The plot row"],
+  ["plot_column", "The plot column"],
   ["ignore", "Leave it out"],
 ];
 
@@ -47,7 +50,7 @@ export function importProblems(columns) {
   if (!factors.length) problems.push("Choose at least one column as a factor.");
   if (!responses.length) problems.push("Choose at least one column as a response.");
   if (responses.length > MAX_RESPONSES) problems.push(`A study measures at most ${MAX_RESPONSES} responses; ${responses.length} are chosen.`);
-  for (const [role, words] of [["block", "the block"], ["whole_plot", "the whole plot"]]) {
+  for (const [role, words] of ROLES.filter(([r]) => !["factor", "response", "ignore"].includes(r)).map(([r, w]) => [r, w.toLowerCase()])) {
     if (columns.filter((c) => c.role === role).length > 1) problems.push(`Choose one column at most as ${words}.`);
   }
   const used = [...factors, ...responses];

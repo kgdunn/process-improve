@@ -703,8 +703,18 @@ Also:
     so. The study is saved in study format 11, as a design the app makes with whole plots.
     Eleven split-plot designs of the catalog open the same way, each with its whole plots and
     blocks as the source prints them: Montgomery's tensile strength of paper gives Table 14.19.
-    A split-split-plot design, and a strip-plot design, whose runs share two kinds of plot, do
-    not open.
+- **Runs made in two kinds of plot.** Mark a split-split-plot experiment's whole plot and
+  sub-plot, or a strip-plot experiment's plot row and plot column: batches made at one stage,
+  each split across the runs of a later stage that treats several batches at once. Learn fits
+  the spread between the plots of each kind and from run to run, and tests each term against
+  the spread it meets.
+  - *Details:* The factors that keep one setting inside every whole plot or plot row are taken
+    as very hard to change, and those that keep one inside every sub-plot or plot column as
+    hard to change. A sub-plot is numbered apart in each whole plot. Plot rows and plot columns
+    must cross: one that lies inside the other is refused. Columns headed Sub-plot, Plot row or
+    Plot column are guessed so. The study is saved in study format 18. Goos and Jones's 48
+    battery cells, in 16 lots and six curing cycles, give the book's three variances (12.88,
+    12.62 and 16.72). Design makes no such design yet.
 - **Compare with the published answer.** A study opened from the catalog lists each number
   its source prints beside the app's own, and whether they agree.
 

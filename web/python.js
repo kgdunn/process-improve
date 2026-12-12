@@ -143,6 +143,15 @@ function factorList(factors, threeLevels = false, name = "factors", mixture = fa
 /** The factors a design sets once for a group of runs, a whole plot; null for a design with none. */
 const wholePlots = (spec) => (spec?.options?.hard_to_change?.length ? spec.options.hard_to_change : null);
 
+/** The run sheet's columns of plots and the library's names for them (bootstrap.PLOT_FRAME): one kind, or two. */
+function plotColumns(spec) {
+  if (!wholePlots(spec)) return [];
+  if (!spec.options.very_hard_to_change?.length) return [["Whole plot", "WholePlot"]];
+  return spec.options.crossed
+    ? [["Plot row", "PlotRow"], ["Plot column", "PlotColumn"]]
+    : [["Whole plot", "WholePlot"], ["Sub-plot", "SubPlot"]];
+}
+
 /** The coefficients the page shows and judges: with whole plots, the split-plot fit's (splitPlotLines), as the page's. */
 const shownCoefficients = (spec) => (wholePlots(spec) ? 'split_plot["coefficients"]' : 'analysis["coefficients"]');
 
@@ -358,8 +367,8 @@ export function resultsCode(design, results, simulation = null) {
   const runs = [
     ...spec.factors.flatMap((f) => columnLines(f.name, settings(f))),
     ...(blocked ? columnLines("Block", rows.map((row) => row[at("Block")])) : []),
-    // A design with a factor that is hard to change: each run's whole plot, which its analysis needs.
-    ...(wholePlots(spec) && at("Whole plot") >= 0 ? columnLines("WholePlot", rows.map((row) => row[at("Whole plot")])) : []),
+    // A design with a factor that is hard to change: each run's plots, which its analysis needs.
+    ...plotColumns(spec).flatMap(([heading, frame]) => (at(heading) >= 0 ? columnLines(frame, rows.map((row) => row[at(heading)])) : [])),
     ...(simulation ? [] : names.flatMap((name) => columnLines(name, values[name]))),
   ];
   const waiting = names.some((name) => values[name].includes(null));
@@ -465,13 +474,23 @@ function splitPlotLines(spec, model, fitted) {
   const hard = wholePlots(spec);
   if (!hard) return [];
   const [X, y] = fitted.split(/, (.*)/s);
+  const frames = plotColumns(spec).map(([, frame]) => frame);
+  const said =
+    frames.length === 1
+      ? [
+          `# ${hard.join(" and ")} ${hard.length === 1 ? "was" : "were"} set once for each whole plot: each coefficient is judged against the spread it`,
+          "# meets, from whole plot to whole plot or from run to run inside one (the page's standard errors and p-values).",
+        ]
+      : [
+          `# ${spec.options.very_hard_to_change.join(" and ")} and ${hard.join(" and ")} were set once for each plot of a kind: each coefficient is`,
+          `# judged against the spread it meets, between the ${spec.options.crossed ? "plot rows, the plot columns" : "whole plots, the sub-plots"} or the runs (the page's errors).`,
+        ];
   return [
     "",
-    `# ${hard.join(" and ")} ${hard.length === 1 ? "was" : "were"} set once for each whole plot: each coefficient is judged against the spread it`,
-    "# meets, from whole plot to whole plot or from run to run inside one (the page's standard errors and p-values).",
+    ...said,
     "split_plot = analyze_experiment(",
-    `    ${X}.assign(WholePlot=runs["WholePlot"]), ${y}, model=${repr(model)},`,
-    '    analysis_type="split_plot", coding="actual", whole_plot="WholePlot",',
+    `    ${X}.assign(${frames.map((frame) => `${frame}=runs["${frame}"]`).join(", ")}), ${y}, model=${repr(model)},`,
+    `    analysis_type="split_plot", coding="actual", whole_plot=${frames.length === 1 ? '"WholePlot"' : repr(frames)},`,
     ...argLine(levelArg(), 4),
     ')["split_plot"]',
     'print(split_plot["coefficients"])',

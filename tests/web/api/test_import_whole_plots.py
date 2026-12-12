@@ -93,7 +93,7 @@ def test_whole_plots_that_are_not_whole_plots_are_refused_in_a_sentence(api, cha
 
 def test_two_columns_as_the_whole_plot_are_refused(api):
     error = api.error("api_import_study", {**_two_plot_columns(api)})
-    assert "Choose one column at most as the block, and one at most as the whole plot." in error
+    assert "Choose one column at most as the block, and one at most as each kind of plot" in error
 
 
 def _two_plot_columns(api) -> dict:

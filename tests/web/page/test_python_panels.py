@@ -36,6 +36,7 @@ from tests.web._support import (
 from tests.web.api.test_book_examples import catalogue
 from tests.web.api.test_charts import _limited
 from tests.web.api.test_contract import curved
+from tests.web.api.test_import_two_plots import battery_table, capsule_table, opened
 from tests.web.api.test_level_limits import UP_TO
 from tests.web.api.test_level_limits import made as level_limited
 from tests.web.api.test_level_limits import results as level_results
@@ -266,6 +267,29 @@ def test_the_python_shown_reproduces_a_design_with_a_factor_that_is_hard_to_chan
         "the page's runs, in its order"
     )
     assert made["WholePlot"].tolist() == run_sheet(held)["Whole plot"].tolist()
+
+
+@pytest.mark.parametrize("table", [battery_table, capsule_table], ids=["plot rows and columns", "sub-plots"])
+def test_the_python_shown_judges_runs_in_two_kinds_of_plot_as_the_page_does(api, node, table):
+    """Goos and Jones's battery cells and Montgomery's capsules: the code's split-plot fit is the page's."""
+    campaign = opened(api, table())
+    held = held_of(campaign["design"])
+    analysis = api.ok("api_analyze_runs", {**held, "model": campaign["model"], "responses": campaign["responses"]})
+    assert "plots" in analysis["split_plot"], "two kinds of plot"
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, campaign["responses"]]),
+        ("analyseCode", [analysis["formula"], True, held["spec"]]),
+    )
+    found = run(code)["split_plot"]
+    shown = {c["term"]: c for c in found["coefficients"]}
+    for c in analysis["coefficients"]:
+        assert shown[c["term"]]["std_error"] == pytest.approx(c["std_error"], rel=1e-6), c["term"]
+    components = found["variance_" + "components"]
+    assert [components[k] for k in components if k != "residual"] == pytest.approx(
+        [p["sd"] ** 2 for p in analysis["split_plot"]["plots"]], rel=1e-6
+    )
 
 
 @pytest.mark.slow

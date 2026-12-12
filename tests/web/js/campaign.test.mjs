@@ -639,7 +639,7 @@ describe("a campaign of several responses", () => {
     const smooth = { ...three(), goals: { Cost: { shape: "smooth" } } };
     assert.deepEqual(checkCampaign(smooth).goals, smooth.goals, "the smooth curve is a shape a study keeps");
     assert.equal(checkCampaign(smooth).v, SMOOTH_FORMAT, "in a format of its own: an earlier page does not know the shape");
-    assert.equal(CAMPAIGN_VERSION, SMOOTH_FORMAT, "the page reads it");
+    assert.ok(CAMPAIGN_VERSION >= SMOOTH_FORMAT, "the page reads it");
     assert.equal(studyFormat(three().design.spec, { goals: smooth.goals }), SMOOTH_FORMAT);
     assert.equal(studyFormat(three().design.spec, { goals: c.goals }), 1, "a goal of another shape keeps the study's format");
     assert.ok(back.v < SMOOTH_FORMAT, "and so does the study read back");
@@ -958,6 +958,19 @@ describe("a design that sets a factor once for a group of runs", () => {
     };
     assert.throws(bad("T"), /the factors that are hard to change/);
     assert.throws(bad([1]), /a factor that is hard to change/);
+  });
+
+  test("a design with two kinds of plot keeps the factors that are very hard to change, in a format of its own", async () => {
+    const { TWO_PLOTS_FORMAT } = await import("../../../web/campaign.js");
+    const made = split();
+    const [first, second] = made.design.spec.factors.map((f) => f.name);
+    made.design.spec.options = { ...made.design.spec.options, very_hard_to_change: [first], hard_to_change: [second], crossed: true };
+    const read = checkCampaign({ ...made, v: TWO_PLOTS_FORMAT });
+    assert.deepEqual(read.design.spec.options, made.design.spec.options);
+    assert.equal(read.v, TWO_PLOTS_FORMAT, "an earlier page would not read the second column of plots");
+    assert.ok(CAMPAIGN_VERSION >= TWO_PLOTS_FORMAT, "the page reads it");
+    made.design.spec.options.very_hard_to_change = [2];
+    assert.throws(() => checkCampaign({ ...made, v: CAMPAIGN_VERSION }), /a factor that is very hard to change/);
   });
 });
 

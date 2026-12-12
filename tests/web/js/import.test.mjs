@@ -11,8 +11,9 @@ const catalyst = { heading: "Catalyst", name: "Catalyst", units: "", kind: "text
 const yieldOf = { heading: "Yield (%)", name: "Yield", units: "%", kind: "number", settings: 16, low: 51, high: 68, role: "response" };
 
 describe("a table of the reader's own", () => {
-  test("a column is a factor, a response, the block, the whole plot, or left out", () => {
-    assert.deepEqual(ROLES.map(([value]) => value), ["factor", "response", "block", "whole_plot", "ignore"]);
+  test("a column is a factor, a response, the block, one of the runs' plots, or left out", () => {
+    const roles = ["factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "ignore"];
+    assert.deepEqual(ROLES.map(([value]) => value), roles, "as bootstrap.TABLE_ROLES");
   });
 
   test("what a column holds is said in a few words", () => {
@@ -78,6 +79,8 @@ describe("a table of the reader's own", () => {
       "Choose one column at most as the block.",
       "Choose one column at most as the whole plot.",
     ]);
+    const row = { heading: "Lot", name: "", kind: "number", settings: 16, role: "plot_row" };
+    assert.deepEqual(importProblems([temp, row, { ...row, heading: "Batch" }, yieldOf]), ["Choose one column at most as the plot row."]);
   });
 
   test("a study measures a few responses at most", () => {

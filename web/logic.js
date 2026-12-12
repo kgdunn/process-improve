@@ -596,6 +596,10 @@ export const DEFAULT_RESPONSE = "y";
 export const BLOCK = "Block";
 /** The run sheet's column of each run's whole plot, in a design with a factor that is hard to change; mirrors bootstrap.WHOLE_PLOT. */
 export const WHOLE_PLOT = "Whole plot";
+/** The run sheet's second column of plots, in a design with two kinds; mirrors bootstrap.SUB_PLOT, PLOT_ROW, PLOT_COLUMN. */
+export const SUB_PLOT = "Sub-plot";
+export const PLOT_ROW = "Plot row";
+export const PLOT_COLUMN = "Plot column";
 
 /**
  * The run sheet's column for a response the reader names in words: "Yield" stays Yield, and "Tensile

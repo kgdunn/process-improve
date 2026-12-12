@@ -583,6 +583,17 @@ BLOCK = "Block"
 #: The run sheet's column of each run's whole plot: the runs made one after another at one setting of the
 #: factors that are hard to change. Mirrored by logic.js.
 WHOLE_PLOT = "Whole plot"
+#: The run sheet's second column of plots, in a design with two kinds: the sub-plot inside each whole plot (a
+#: split-split-plot design), or the plot row and plot column that cross (a strip-plot design), whose plot rows
+#: take the place of the whole plots. Their marks keep them apart from every factor. Mirrored by logic.js.
+SUB_PLOT = "Sub-plot"
+PLOT_ROW, PLOT_COLUMN = "Plot row", "Plot column"
+#: The specification's key for each column of plots of runs as given, by the run sheet's heading for it.
+PLOT_KEYS = {WHOLE_PLOT: "whole_plots", SUB_PLOT: "sub_plots", PLOT_ROW: "plot_rows", PLOT_COLUMN: "plot_columns"}
+#: The library's name for each column of plots, as the fit takes it, and the plots a term set once in each is judged
+#: against.
+PLOT_FRAME = {WHOLE_PLOT: "WholePlot", SUB_PLOT: "SubPlot", PLOT_ROW: "PlotRow", PLOT_COLUMN: "PlotColumn"}
+PLOT_SPREADS = {WHOLE_PLOT: "whole plots", SUB_PLOT: "sub-plots", PLOT_ROW: "plot rows", PLOT_COLUMN: "plot columns"}
 
 #: Fractional factorial resolutions offered on the page, and the default.
 RESOLUTIONS = (3, 4, 5)
@@ -2070,7 +2081,7 @@ def _given_design(spec: dict) -> dict:
     limits = _checked_constraints(spec.get("constraints"), factors)
     possible = _checked_possible(spec.get("possible"), factors)
     blocks = _given_blocks(spec.get("blocks"), len(rows))
-    plots, hard = _given_whole_plots(spec.get("whole_plots"), runs, blocks)
+    plots, plot_kinds = _given_plots(spec, runs, blocks)
     stored: dict[str, Any] = {
         "version": SPEC_VERSION,
         "design_type": GIVEN,
@@ -2079,7 +2090,7 @@ def _given_design(spec: dict) -> dict:
         "options": {
             **({"n_blocks": len(set(blocks))} if blocks else {}),
             **({"random_state": int(spec["random_state"])} if "random_state" in spec else {}),
-            **({"hard_to_change": hard} if hard else {}),
+            **plot_kinds,
         },
         **_stored_responses(responses),
         **_aimed(spec),
@@ -2089,8 +2100,8 @@ def _given_design(spec: dict) -> dict:
     coded = _coded(runs, stored["factors"]).to_numpy(dtype=float)
     kinds = ["categorical" if f.type == "categorical" else "numeric" for f in factors]
     stored["model"] = _largest_model(coded, kinds, blocks)
-    if plots:
-        runs.insert(0, WHOLE_PLOT, plots)
+    for heading, labels in reversed(plots.items()):
+        runs.insert(0, heading, labels)
     if blocks:
         runs.insert(0, BLOCK, blocks)
     runs.insert(0, "Run order", range(1, len(runs) + 1))
@@ -2109,7 +2120,11 @@ def _given_design(spec: dict) -> dict:
         *([_relation_sentence(relation, words)] if relation else []),
         said,
         *([_blocks_sentence(coded, blocks, stored)] if blocks else []),
-        *([_whole_plots_sentence(hard, len(set(plots)))] if plots else []),
+        *(
+            [_plots_sentence(plot_kinds, {heading: len(set(labels)) for heading, labels in plots.items()})]
+            if plots
+            else []
+        ),
     ]
     if limits:
         notes.append(_given_limits_sentence(factors, limits, coded))
@@ -2209,6 +2224,61 @@ def _given_blocks(raw: object, n_runs: int) -> list[int]:
     return blocks if len(set(blocks)) > 1 else []
 
 
+def _given_plots(spec: dict, runs: pd.DataFrame, blocks: list[int]) -> tuple[dict[str, list[int]], dict[str, Any]]:
+    """Read the runs' plots as given: each column of plots the run sheet gains, by its heading, and the options.
+
+    Whole plots alone make a split-plot design, whose factors set once for each whole plot are ``hard_to_change``.
+    Sub-plots inside the whole plots make a split-split-plot design, and plot rows crossed by plot columns a
+    strip-plot design: the factors set once for each whole plot or plot row are then ``very_hard_to_change``, those
+    set once for each sub-plot or plot column ``hard_to_change``, and ``crossed`` says which of the two it is, as
+    ``generate_design`` takes them. A sub-plot is numbered inside its whole plot: sub-plot 1 of two whole plots is
+    two sub-plots, and the run sheet numbers them apart.
+    """
+    given = [heading for heading, key in PLOT_KEYS.items() if spec.get(key) is not None]
+    if given in ([], [WHOLE_PLOT]):
+        plots, hard = _given_whole_plots(spec.get("whole_plots"), runs, blocks)
+        return ({WHOLE_PLOT: plots} if plots else {}), ({"hard_to_change": hard} if hard else {})
+    if given not in ([WHOLE_PLOT, SUB_PLOT], [PLOT_ROW, PLOT_COLUMN]):
+        raise ValueError(
+            "Give the runs' whole plots alone, their whole plots and their sub-plots, or their plot rows and their "
+            "plot columns."
+        )
+    outer, inner = (_plot_numbers(spec[PLOT_KEYS[heading]], len(runs), heading.lower()) for heading in given)
+    crossed = given[0] == PLOT_ROW
+    if not crossed:
+        inner = _numbered(list(zip(outer, inner, strict=True)))
+    for heading, plots in zip(given, (outer, inner), strict=True):
+        _check_plots(plots, blocks, heading.lower())
+    if not crossed and len(set(inner)) == len(set(outer)):
+        raise ValueError(
+            "Each whole plot holds one sub-plot, so the sub-plots split nothing: give the whole plots alone."
+        )
+    if crossed and (_inside(inner, outer) or _inside(outer, inner)):
+        raise ValueError(
+            "The plot rows and plot columns do not cross: each lies inside one of the other. Give the larger as the "
+            "whole plots and the smaller as the sub-plots."
+        )
+    very = _set_once(runs, outer)
+    hard = [name for name in _set_once(runs, inner) if name not in very]
+    outer_word, inner_word = (heading.lower() for heading in given)
+    if not very:
+        raise ValueError(
+            f"No factor keeps one setting inside every {outer_word}, so these groups are not {outer_word}s: a factor "
+            "that is very hard to change is set once for each of them."
+        )
+    if not hard:
+        inside = "" if crossed else " and changes between the sub-plots of a whole plot"
+        raise ValueError(
+            f"No factor keeps one setting inside every {inner_word}{inside}, so these groups are not {inner_word}s: "
+            "a factor that is hard to change is set once for each of them."
+        )
+    return dict(zip(given, (outer, inner), strict=True)), {
+        "very_hard_to_change": very,
+        "hard_to_change": hard,
+        "crossed": crossed,
+    }
+
+
 def _given_whole_plots(raw: object, runs: pd.DataFrame, blocks: list[int]) -> tuple[list[int], list[str]]:
     """Read the whole plot of each run as given, and find the factors that are hard to change; none without.
 
@@ -2219,24 +2289,44 @@ def _given_whole_plots(raw: object, runs: pd.DataFrame, blocks: list[int]) -> tu
     """
     if raw is None:
         return [], []
-    if not isinstance(raw, list) or len(raw) != len(runs):
-        raise ValueError("The runs as given need one whole plot for each run, or none at all.")
-    plots = [_number(p) for p in raw]
-    if not all(p is not None and p >= 1 and p == int(p) for p in plots):
-        raise ValueError("Each run's whole plot must be a whole number from 1.")
-    plots = [int(p) for p in plots]  # type: ignore[arg-type]
-    if not 1 < len(set(plots)) < len(plots):
-        raise ValueError("The whole plots must group the runs: two or more of them, and fewer than one for each run.")
-    if blocks and any(len({b for b, p in zip(blocks, plots, strict=True) if p == plot}) > 1 for plot in set(plots)):
-        raise ValueError("A whole plot lies in two blocks: each whole plot is a group of runs inside one block.")
-    settled = runs.astype(str).groupby(plots).nunique().max() == 1
-    hard = [name for name in runs.columns if settled[name]]
+    plots = _plot_numbers(raw, len(runs), "whole plot")
+    _check_plots(plots, blocks, "whole plot")
+    hard = _set_once(runs, plots)
     if not hard:
         raise ValueError(
             "No factor keeps one setting inside every whole plot, so these groups are not whole plots: a factor "
             "that is hard to change is set once for each of them."
         )
     return plots, hard
+
+
+def _plot_numbers(raw: object, n_runs: int, word: str) -> list[int]:
+    """Read each run's plot of one kind as given: a whole number from 1 for every run."""
+    if not isinstance(raw, list) or len(raw) != n_runs:
+        raise ValueError(f"The runs as given need one {word} for each run, or none at all.")
+    plots = [_number(p) for p in raw]
+    if not all(p is not None and p >= 1 and p == int(p) for p in plots):
+        raise ValueError(f"Each run's {word} must be a whole number from 1.")
+    return [int(p) for p in plots]  # type: ignore[arg-type]
+
+
+def _check_plots(plots: list[int], blocks: list[int], word: str) -> None:
+    """Refuse plots that do not group the runs, neither one run apiece nor all in one, or that cross a block."""
+    if not 1 < len(set(plots)) < len(plots):
+        raise ValueError(f"The {word}s must group the runs: two or more of them, and fewer than one for each run.")
+    if blocks and any(len({b for b, p in zip(blocks, plots, strict=True) if p == plot}) > 1 for plot in set(plots)):
+        raise ValueError(f"A {word} lies in two blocks: each {word} is a group of runs inside one block.")
+
+
+def _inside(inner: list[int], outer: list[int]) -> bool:
+    """Say whether every group of ``inner`` lies inside one group of ``outer``."""
+    return bool(pd.Series(outer).groupby(inner).nunique().max() == 1)
+
+
+def _set_once(runs: pd.DataFrame, plots: list[int]) -> list[str]:
+    """Return the factors that keep one setting inside every plot, in the factors' order."""
+    settled = runs.astype(str).groupby(plots).nunique().max() == 1
+    return [name for name in runs.columns if settled[name]]
 
 
 def _mixture_design(spec: dict) -> dict:
@@ -3002,6 +3092,42 @@ def _hard_to_change(spec: dict, allowed: list[str]) -> dict[str, list[str]]:
     return {"hard_to_change": hard} if hard else {}
 
 
+#: The options that say which factors are set once for each of a group of runs, and how the groups lie.
+PLOT_OPTIONS = ("very_hard_to_change", "hard_to_change", "crossed")
+
+
+def _plot_kinds(spec: dict) -> dict[str, Any]:
+    """Read the options of a design whose runs come in plots: the factors set once for each, and how the plots lie.
+
+    ``hard_to_change`` alone makes whole plots. With ``very_hard_to_change`` as well, the runs come in two kinds
+    of plot, and ``crossed`` says which: plot rows that cross plot columns, or sub-plots inside whole plots.
+    """
+    kinds = _hard_to_change(spec, ["hard_to_change"])
+    raw = spec.get("very_hard_to_change")
+    if not raw:
+        return kinds
+    names = _factor_names(spec.get("factors") or [])
+    if not isinstance(raw, list) or not all(isinstance(name, str) and name in names for name in raw):
+        raise ValueError("Each factor that is very hard to change must be one of the study's factors.")
+    if not kinds or set(raw) & set(kinds["hard_to_change"]):
+        raise ValueError(
+            "A design with factors that are very hard to change has others that are hard to change, and no factor "
+            "is both."
+        )
+    very = [name for name in names if name in raw]
+    return {"very_hard_to_change": very, **kinds, "crossed": spec.get("crossed") is True}
+
+
+def _plot_columns(spec: dict) -> list[str]:
+    """Return the run sheet's columns of plots of a checked specification: none, the whole plots, or two kinds."""
+    options = spec.get("options") or {}
+    if not options.get("hard_to_change"):
+        return []
+    if not options.get("very_hard_to_change"):
+        return [WHOLE_PLOT]
+    return [PLOT_ROW, PLOT_COLUMN] if options.get("crossed") else [WHOLE_PLOT, SUB_PLOT]
+
+
 def _check_hard_to_change(kwargs: dict[str, Any]) -> None:
     """Refuse what a design with a factor that is hard to change cannot have: the library's search takes no blocks."""
     hard = _listed(kwargs["hard_to_change"])
@@ -3269,6 +3395,36 @@ def _whole_plots_sentence(hard: list[str], n_plots: int) -> str:
         f"{_listed(hard)} {verb} hard to change, so the runs are made in {n_plots} groups, called whole plots: set "
         f"{_listed(hard)} once for each whole plot, as the {WHOLE_PLOT} column says, and keep the runs in the order "
         "given. Before each new whole plot, set them again, even to the same values."
+    )
+
+
+#: What :func:`_plots_sentence` says of a design with two kinds of plot, the plots of each counted.
+TWO_PLOTS_SAID = re.compile(r" hard to change, so the runs are made in (\d+) (?:whole plots|plot rows) and (\d+) ")
+
+
+def _plots_sentence(kinds: dict[str, Any], counts: dict[str, int]) -> str:
+    """Say how the runs of a design with factors set once for each of a group of runs are made, by ``kinds``.
+
+    ``kinds`` holds the design's options (``hard_to_change``, and with two kinds of plot ``very_hard_to_change``
+    and ``crossed``), and ``counts`` the number of plots of each kind, by the run sheet's heading for them.
+    """
+    hard, very = kinds["hard_to_change"], kinds.get("very_hard_to_change")
+    if not very:
+        return _whole_plots_sentence(hard, counts[WHOLE_PLOT])
+    if kinds.get("crossed"):
+        return (
+            f"{_listed([*very, *hard])} are hard to change, so the runs are made in {counts[PLOT_ROW]} plot rows and "
+            f"{counts[PLOT_COLUMN]} plot columns, which cross: set {_listed(very)} once for each plot row and "
+            f"{_listed(hard)} once for each plot column, as the {PLOT_ROW} and {PLOT_COLUMN} columns say. Each run "
+            "is where a plot row meets a plot column. Before each new plot row or plot column, set them again, even "
+            "to the same values."
+        )
+    return (
+        f"{_listed(very)} {'is' if len(very) == 1 else 'are'} very hard to change and {_listed(hard)} "
+        f"{'is' if len(hard) == 1 else 'are'} hard to change, so the runs are made in {counts[WHOLE_PLOT]} whole plots "
+        f"and {counts[SUB_PLOT]} sub-plots: set {_listed(very)} once for each whole plot and {_listed(hard)} once for "
+        f"each sub-plot inside it, as the {WHOLE_PLOT} and {SUB_PLOT} columns say, and keep the runs in the order "
+        "given. Before each new plot, set them again, even to the same values."
     )
 
 
@@ -3792,20 +3948,18 @@ def _yates(settings: pd.DataFrame, y: pd.Series, spec: dict, transform: str | No
 
 
 def _grouping_columns(spec: dict) -> list[str]:
-    """Return the run sheet's columns that group a checked specification's runs: its blocks, its whole plots."""
-    hard = spec.get("options", {}).get("hard_to_change")
-    return [*([BLOCK] if _blocked(spec) else []), *([WHOLE_PLOT] if hard else [])]
+    """Return the run sheet's columns that group a checked specification's runs: its blocks, its plots."""
+    return [*([BLOCK] if _blocked(spec) else []), *_plot_columns(spec)]
 
 
 def _judged(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) -> tuple[dict, dict, dict]:
-    """Return a fit's output, the fit and what the reply adds, each as its whole plots change it, if it has them.
+    """Return a fit's output, the fit and what the reply adds, each as its plots change it, if it has them.
 
     ``data`` holds the coded runs with a result and those results, and ``runs`` the same runs of the run sheet.
     """
-    hard = spec.get("options", {}).get("hard_to_change")
-    if not hard:
+    if not _plot_columns(spec):
         return fit["out"], fit, {}
-    split = _split_plot(data, fit, runs[WHOLE_PLOT], hard, spec)
+    split = _split_plot(data, fit, _plot_groups(runs, spec), spec)
     notes = [*fit["notes"], split["note"]]
     if split["told"] is None:
         return fit["out"], {**fit, "notes": notes}, {}
@@ -3813,11 +3967,32 @@ def _judged(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) -> tu
     return {**fit["out"], **split["out"]}, {**fit, "notes": notes, "lenth": None}, {"split_plot": told}
 
 
+#: The run sheet's column of plots each stratum of the library's split-plot fit is named for; the others are the runs.
+PLOT_STRATA = {"whole_plot": WHOLE_PLOT, **{frame: column for column, frame in PLOT_FRAME.items()}}
+
+
+def _plot_groups(runs: pd.DataFrame, spec: dict) -> dict[str, np.ndarray]:
+    """Return each run's plot of each kind the specification has, by the library's name for the kind.
+
+    A sub-plot is numbered apart in each whole plot, so sub-plot 1 of two whole plots is two sub-plots.
+    """
+    groups = {}
+    for column in _plot_columns(spec):
+        plots = pd.to_numeric(runs[column], errors="coerce")
+        if plots.isna().any():
+            raise ValueError(f"Each run needs a whole number in the {column} column.")
+        groups[PLOT_FRAME[column]] = plots.astype(int).to_numpy()
+    whole, sub = PLOT_FRAME[WHOLE_PLOT], PLOT_FRAME[SUB_PLOT]
+    if sub in groups:
+        groups[sub] = np.array(_numbered(list(zip(groups[whole], groups[sub], strict=True))))
+    return groups
+
+
 def _split_tests(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) -> list[dict[str, Any]] | None:
     """Test each source of a split-plot fit, a factor of several levels as one, against the spread it meets.
 
-    A source set once for each whole plot is tested against the spread from whole plot to whole plot, on the
-    whole plots' degrees of freedom, and the others against the spread from run to run (Satterthwaite's degrees
+    A source set once for each plot of a kind is tested against the spread from plot to plot of that kind, on
+    those plots' degrees of freedom, and the others against the spread from run to run (Satterthwaite's degrees
     of freedom, as the library gives them). The fit names a factor of several levels by its contrasts, one
     column each, so the library is asked again with that factor's labels in their place, which it tests as one
     term. ``data`` holds the coded runs with a result and those results, ``runs`` the same runs of the run sheet.
@@ -3834,13 +4009,14 @@ def _split_tests(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) 
             frame = frame.drop(columns=_contrast_names(f)).assign(**{f["name"]: runs[f["name"]].astype(str).to_numpy()})
     names = [f["name"] for f in spec["factors"]]
     sources = dict.fromkeys(_source_of(t, spec) for t in terms if t != BLOCK and not _block_contrast(t, names))
+    groups = _plot_groups(runs, spec)
     with _listening():
         found = doe.analyze_experiment(
-            frame.assign(WholePlot=pd.to_numeric(runs[WHOLE_PLOT]).astype(int).to_numpy()),
+            frame.assign(**groups),
             model=" + ".join([*([BLOCK] if BLOCK in terms else []), *sources]),
             analysis_type="split_plot",
             coding="actual",
-            whole_plot="WholePlot",
+            whole_plot=list(groups) if len(groups) > 1 else PLOT_FRAME[WHOLE_PLOT],
             response_column=str(data.columns[-1]),
             significance_level=significance(),
         )["split_plot"]
@@ -3851,54 +4027,45 @@ def _split_tests(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) 
             "df_error": float(t["df_denominator"]),
             "F": float(t["F"]),
             "p_value": float(t["p_value"]),
-            "against": "whole plots" if t["stratum"] == "whole_plot" else "runs",
+            "against": PLOT_SPREADS.get(PLOT_STRATA.get(t["stratum"], ""), "runs"),
         }
         for t in found["tests"]
     ]
 
 
-def _split_plot(data: pd.DataFrame, fit: dict, plots: pd.Series, hard: list[str], spec: dict) -> dict[str, Any]:
+def _split_plot(data: pd.DataFrame, fit: dict, groups: dict[str, np.ndarray], spec: dict) -> dict[str, Any]:
     """Judge each coefficient of a design with factors that are hard to change against the spread it meets.
 
-    Such a factor is set once for a whole plot, a group of runs, so its coefficient moves with the spread from
-    whole plot to whole plot, which is larger than the spread from run to run. The library fits both spreads
-    (REML) and gives each coefficient its own standard error and degrees of freedom. ``data`` holds the coded
-    runs and their results, and ``fit`` the ordinary fit of them. The reply's ``out`` holds the coefficients so
-    judged, in place of the ordinary fit's, and no ANOVA table or lack-of-fit test, which have one error only;
-    ``told`` is what the page shows of the two spreads, and ``note`` says it in a sentence. While the results
-    are too few for two spreads, the ordinary fit stands, ``told`` is None and the note says what that means.
+    Such a factor is set once for a plot, a group of runs, so its coefficient moves with the spread from plot
+    to plot, which is larger than the spread from run to run. The library fits the spreads (REML) and gives
+    each coefficient its own standard error and degrees of freedom. ``data`` holds the coded runs and their
+    results, ``fit`` the ordinary fit of them, and ``groups`` each run's plot of each kind (:func:`_plot_groups`).
+    The reply's ``out`` holds the coefficients so judged, in place of the ordinary fit's, and no ANOVA table or
+    lack-of-fit test, which have one error only; ``told`` is what the page shows of the spreads, and ``note``
+    says it in a sentence. While the results are too few for the spreads, the ordinary fit stands, ``told`` is
+    None and the note says what that means.
 
     shortcut: the residuals, the predictions and the settings Learn finds still come from the ordinary fit;
     use the split-plot fit there when its estimates differ from the ordinary ones by more than their errors.
     """
-    groups = pd.to_numeric(plots, errors="coerce")
-    if groups.isna().any():
-        raise ValueError(f"Each run needs a whole number in the {WHOLE_PLOT} column.")
-    verb = "was" if len(hard) == 1 else "were"
+    options, columns = spec["options"], _plot_columns(spec)
     found = None
-    if 1 < groups.nunique() < len(groups):
-        frame = data.assign(WholePlot=groups.astype(int).to_numpy())
+    if all(1 < len(set(plots)) < len(plots) for plots in groups.values()):
         try:
             with _listening():
                 found = doe.analyze_experiment(
-                    frame,
+                    data.assign(**groups),
                     model=fit["formula"],
                     analysis_type="split_plot",
                     coding="actual",
-                    whole_plot="WholePlot",
+                    whole_plot=list(groups) if len(groups) > 1 else PLOT_FRAME[WHOLE_PLOT],
                     response_column=str(data.columns[-1]),
                     significance_level=significance(),
                 )["split_plot"]
         except (ValueError, np.linalg.LinAlgError):
             found = None
     if found is None:
-        note = (
-            f"{_listed(hard)} {verb} set once for each whole plot, and the results so far are too few to judge "
-            f"{'it' if len(hard) == 1 else 'them'} against the spread from whole plot to whole plot. Every term is "
-            "judged against one spread for now, which makes a factor that is hard to change look more certain "
-            "than it is."
-        )
-        return {"out": {}, "note": note, "told": None}
+        return {"out": {}, "note": _too_few_plots(options, columns), "told": None}
     by_term = {c["term"]: c for c in found["coefficients"]}
     keys = ("coefficient", "std_error", "t_value", "p_value", "ci_low", "ci_high")
     coefficients = [
@@ -3910,34 +4077,83 @@ def _split_plot(data: pd.DataFrame, fit: dict, plots: pd.Series, hard: list[str]
     # The key is written in two parts: the library's analysis of the same name, of the sources of variation, is one
     # the app does not offer, and the feature list is checked against this file for it.
     components = found["variance_" + "components"]
-    between, within = math.sqrt(max(components["whole_plot"], 0.0)), math.sqrt(components["residual"])
     names = [f["name"] for f in spec["factors"]]
-    whole = list(  # by source, one name for a factor of several levels, and no block (the note says the blocks apart)
-        dict.fromkeys(
+    plots = []
+    for column in columns:
+        stratum = PLOT_FRAME[column] if len(columns) > 1 else "whole_plot"
+        terms = dict.fromkeys(  # by source, one name for a factor of several levels, and no block
             _pretty(_source_of(c["term"], spec))
             for c in coefficients
-            if c.get("stratum") == "whole_plot" and c["term"] != "Intercept" and not _block_contrast(c["term"], names)
+            if c.get("stratum") == stratum and c["term"] != "Intercept" and not _block_contrast(c["term"], names)
         )
-    )
-    note = (
-        f"{_listed(hard)} {verb} set once for each of the {found['n_whole_plots']} whole plots. The results differ "
-        f"from whole plot to whole plot by a standard deviation of {between:.3g}, and from run to run inside one by "
-        f"{within:.3g}. "
-        + (
-            f"{_listed(whole)} {'is' if len(whole) == 1 else 'are'} judged against the first, and "
-            "every other term against the second."
-            if whole
-            else "Every term is judged against the second."
+        n = found["n_whole_plots"]
+        plots.append(
+            {
+                "column": column,
+                "n": int(n[stratum] if isinstance(n, dict) else n),
+                "sd": math.sqrt(max(components[stratum], 0.0)),
+                "terms": list(terms),
+            }
         )
+    within = math.sqrt(components["residual"])
+    out = {"coefficients": coefficients, "anova_table": [], "lack_of_fit": None}
+    note = _plots_judged(options, plots, within)
+    if len(plots) == 1:  # the blocks are said apart, in the note on them
+        told = {
+            "hard_to_change": options["hard_to_change"],
+            "n_whole_plots": plots[0]["n"],
+            "sd_whole_plot": plots[0]["sd"],
+            "sd_run": within,
+            "whole_plot_terms": plots[0]["terms"],
+        }
+    else:
+        told = {**{key: options[key] for key in PLOT_OPTIONS}, "plots": plots, "sd_run": within}
+    return {"out": out, "note": note, "told": told}
+
+
+def _too_few_plots(options: dict, columns: list[str]) -> str:
+    """Say that the results so far are too few to judge the factors set once for each plot against their spreads."""
+    hard = [*options.get("very_hard_to_change", []), *options["hard_to_change"]]
+    if len(columns) == 1:
+        set_once = f"{_listed(hard)} {'was' if len(hard) == 1 else 'were'} set once for each whole plot"
+        spread = "the spread from whole plot to whole plot"
+    else:
+        set_once = f"{_listed(hard)} were set once for each {columns[0].lower()} or {columns[1].lower()}"
+        spread = f"the spreads between the {PLOT_SPREADS[columns[0]]} and between the {PLOT_SPREADS[columns[1]]}"
+    return (
+        f"{set_once}, and the results so far are too few to judge {'it' if len(hard) == 1 else 'them'} against "
+        f"{spread}. Every term is judged against one spread for now, which makes a factor that is hard to change "
+        "look more certain than it is."
     )
-    told = {
-        "hard_to_change": hard,
-        "n_whole_plots": int(found["n_whole_plots"]),
-        "sd_whole_plot": between,
-        "sd_run": within,
-        "whole_plot_terms": whole,
-    }
-    return {"out": {"coefficients": coefficients, "anova_table": [], "lack_of_fit": None}, "note": note, "told": told}
+
+
+def _plots_judged(options: dict, plots: list[dict[str, Any]], within: float) -> str:
+    """Say how much the results differ between the plots of each kind and from run to run, and what is judged how."""
+    if len(plots) == 1:
+        hard, (plot,) = options["hard_to_change"], plots
+        head = (
+            f"{_listed(hard)} {'was' if len(hard) == 1 else 'were'} set once for each of the {plot['n']} whole plots. "
+            f"The results differ from whole plot to whole plot by a standard deviation of {plot['sd']:.3g}, and from "
+            f"run to run inside one by {within:.3g}. "
+        )
+    else:
+        very, hard = options["very_hard_to_change"], options["hard_to_change"]
+        outer, inner = plots
+        each = [f"{p['column'].lower()} to {p['column'].lower()}" for p in plots]
+        head = (
+            f"{_listed(very)} {'was' if len(very) == 1 else 'were'} set once for each of the {outer['n']} "
+            f"{PLOT_SPREADS[outer['column']]}, and {_listed(hard)} once for each of the {inner['n']} "
+            f"{PLOT_SPREADS[inner['column']]}. The results differ from {each[0]} by a standard deviation of "
+            f"{outer['sd']:.3g}, from {each[1]} by {inner['sd']:.3g}, and from run to run by {within:.3g}. "
+        )
+    said = [(p["terms"], order) for p, order in zip(plots, ("first", "second"), strict=False) if p["terms"]]
+    last = "second" if len(plots) == 1 else "third"
+    if not said:
+        return f"{head}Every term is judged against the {last}."
+    (terms, order), *more = said
+    others = "".join(f"{_listed(t)} against the {o}, " for t, o in more)
+    verb = "is" if len(terms) == 1 else "are"
+    return f"{head}{_listed(terms)} {verb} judged against the {order}, {others}and every other term against the {last}."
 
 
 #: A factor whose variance inflation factor is past this moved with the others too closely to be judged alone.
@@ -5579,9 +5795,9 @@ def _checked_spec(spec: dict) -> dict[str, Any]:
         "response": responses[0]["name"],
         "model": model,
         "options": {
-            **{key: value for key, value in options.items() if key != "hard_to_change"},
+            **{key: value for key, value in options.items() if key not in PLOT_OPTIONS},
             **({"n_blocks": blocks} if (blocks := _blocks(options, most)) > 1 else {}),
-            **_hard_to_change({**options, "factors": spec.get("factors")}, ["hard_to_change"]),
+            **_plot_kinds({**options, "factors": spec.get("factors")}),
         },
         **_stored_responses(responses),
         **_aimed(spec),
@@ -6102,13 +6318,25 @@ FEW_SETTINGS = 5
 #: Cells a spreadsheet or a logger writes for "no value".
 _BLANK_CELLS = {"", "na", "n/a", "nan", "null", "none", "-", "--", "?"}
 
-#: What a column of a table can be in a study: a factor, a response, the runs' block or their whole plot, or neither.
-TABLE_ROLES = ("factor", "response", "block", "whole_plot", "ignore")
+#: What a column of a table can be in a study: a factor, a response, the runs' block or one of their plots, or neither.
+TABLE_ROLES = ("factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "ignore")
+
+#: The specification's key for the runs as given of each column that groups them, by its role.
+GROUPING_KEYS = {
+    "block": "blocks",
+    "whole_plot": "whole_plots",
+    "sub_plot": "sub_plots",
+    "plot_row": "plot_rows",
+    "plot_column": "plot_columns",
+}
 
 #: Headings of columns that group the runs, in blocks or in whole plots (a split-plot design), by the role each guesses.
 _GROUPING = {
     "block": re.compile(r"(?i)^blocks?$"),
     "whole_plot": re.compile(r"(?i)^(whole[ _-]?plots?|wholeplots?)$"),
+    "sub_plot": re.compile(r"(?i)^(sub[ _-]?plots?)$"),
+    "plot_row": re.compile(r"(?i)^(plot[ _-]?rows?)$"),
+    "plot_column": re.compile(r"(?i)^(plot[ _-]?columns?)$"),
 }
 
 #: Headings of columns that number or date the runs: no factor and no response.
@@ -6480,10 +6708,13 @@ def import_study(request: dict) -> dict:
     measured = [c for c in columns if c["role"] == "response"]
     if not chosen or not measured:
         raise ValueError("A study needs at least one factor and one response: choose which columns they are.")
-    grouping = {role: [c for c in columns if c["role"] == role] for role in ("block", "whole_plot")}
+    grouping = {role: [c for c in columns if c["role"] == role] for role in GROUPING_KEYS}
     if any(len(found) > 1 for found in grouping.values()):
-        raise ValueError("Choose one column at most as the block, and one at most as the whole plot.")
-    needed = [*chosen, *grouping["block"], *grouping["whole_plot"]]
+        raise ValueError(
+            "Choose one column at most as the block, and one at most as each kind of plot: the whole plot, the "
+            "sub-plot, the plot row and the plot column."
+        )
+    needed = [*chosen, *(c for found in grouping.values() for c in found)]
     kept = [i for i, row in enumerate(rows) if all(row[at[id(c)]] is not None for c in needed)]
     if len(kept) < 2:
         raise ValueError("Fewer than two runs have a setting for every factor: leave out a factor with blanks.")
@@ -6510,7 +6741,7 @@ def import_study(request: dict) -> dict:
             for i in kept
         ],
         **{
-            ("blocks" if role == "block" else "whole_plots"): _numbered([rows[i][at[id(c)]] for i in kept])
+            GROUPING_KEYS[role]: _numbered([rows[i][at[id(c)]] for i in kept])
             for role, found in grouping.items()
             for c in found
         },
@@ -8102,8 +8333,9 @@ def _relabelled_spec(spec: dict, after: list[dict], names: dict[str, str]) -> di
         return {"terms": [[names.get(n, n) for n in term] for term in chosen["terms"]]}
 
     spec = {**spec, "factors": after}
-    if hard := (spec.get("options") or {}).get("hard_to_change"):
-        spec["options"] = {**spec["options"], "hard_to_change": [names.get(n, n) for n in hard]}
+    for key in ("very_hard_to_change", "hard_to_change"):
+        if hard := (spec.get("options") or {}).get(key):
+            spec["options"] = {**spec["options"], key: [names.get(n, n) for n in hard]}
     if possible := spec.get("possible"):
         spec["possible"] = {names.get(n, n): bounds for n, bounds in possible.items()}
     if limits := spec.get("constraints"):
@@ -8170,6 +8402,9 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
             notes.append(_relabelled_blocking(note, names))
         elif (plots := re.search(r" hard to change, so the runs are made in (\d+) groups", note)) is not None:
             notes.append(_whole_plots_sentence(spec["options"]["hard_to_change"], int(plots[1])))
+        elif (plots := TWO_PLOTS_SAID.search(note)) is not None:
+            counts = dict(zip(_plot_columns(spec), map(int, plots.groups()), strict=True))
+            notes.append(_plots_sentence(spec["options"], counts))
         elif " past what it can be, " in note:
             notes.extend(_impossible_notes(spec, _actual_runs(spec, coded)))
         elif note.startswith(("The runs compare ", "The runs set ")) and len(spec["factors"]) == 1:
