@@ -303,10 +303,78 @@ def test_a_gap_without_a_smallest_radius_has_no_path_start(values: tuple[float, 
 
 
 def test_a_path_start_about_a_focus_is_measured_from_it() -> None:
+    """About a focus f the linear part is b + 2 B f: the start is stationary for it, and nearest f in its gap."""
+    focus = np.array([0.3, -0.4])
     ridge = optimize_responses([model("y", HOERL)], method="ridge_analysis", focus={"A": 0.3, "B": -0.4})
     [start] = ridge["ridge_analysis"]["path_starts"]
-    offset = np.array([start["coded"]["A"] - 0.3, start["coded"]["B"] + 0.4])
+    offset = np.array([start["coded"]["A"], start["coded"]["B"]]) - focus
     assert np.linalg.norm(offset) == pytest.approx(start["radius"])
+    _, b, big_b = _extract_b_and_B(coefficients(HOERL), ["A", "B"])
+    shifted = b + 2 * big_b @ focus
+    np.testing.assert_allclose((big_b - start["mu"] * np.eye(2)) @ offset, -shifted / 2, atol=1e-10)
+    low, high = start["between"]
+    grid = np.linspace(low, high, 20_002)[1:-1]
+    radii = [np.linalg.norm(np.linalg.solve(big_b - mu * np.eye(2), -shifted / 2)) for mu in grid]
+    assert start["radius"] <= min(radii) + 1e-12
+
+
+def test_each_kind_about_a_focus_is_what_the_response_does_around_its_circle() -> None:
+    """The kinds are read on circles about the focus, not about the design centre."""
+    focus = np.array([0.3, -0.4])
+    b0, b, big_b = _extract_b_and_B(coefficients(HOERL), ["A", "B"])
+    angle = np.linspace(0.0, 2 * np.pi, 200_000, endpoint=False)
+    ridge = optimize_responses(
+        [model("y", HOERL)], method="ridge_analysis", focus={"A": 0.3, "B": -0.4}, multipliers=[0.8, 0.5, -0.5]
+    )["ridge_analysis"]
+    for entry in ridge["path"]:
+        x = focus + entry["radius"] * np.column_stack([np.cos(angle), np.sin(angle)])
+        y = b0 + x @ b + np.einsum("ij,jk,ik->i", x, big_b, x)
+        at = np.array([entry["coded"]["A"], entry["coded"]["B"]])
+        nearest = int(np.argmin(np.linalg.norm(x - at, axis=1)))
+        before, after = y[nearest - 1], y[(nearest + 1) % len(y)]
+        top = y[nearest] >= max(before, after)
+        extreme = np.isclose(y[nearest], y.max() if top else y.min(), atol=1e-9)
+        assert entry["kind"] == ("" if extreme else "local ") + ("maximum" if top else "minimum"), entry
+
+
+def test_the_start_of_a_pair_of_paths_is_reported_as_the_path_is() -> None:
+    """In actual units, and flagged when it falls outside the search box."""
+    ranges = {"A": {"low": 100.0, "high": 200.0}, "B": {"low": 1.0, "high": 3.0}}
+    ridge = optimize_responses(
+        [model("y", HOERL)], method="ridge_analysis", factor_ranges=ranges, search_bounds=(-0.1, 0.1)
+    )["ridge_analysis"]
+    [start] = ridge["path_starts"]
+    assert start["actual"] == pytest.approx({"A": 150 + 50 * start["coded"]["A"], "B": 2 + start["coded"]["B"]})
+    assert start["inside_search_bounds"] is False, "A at -0.196 is outside (-0.1, 0.1)"
+
+
+def test_eigenvalues_a_few_spacings_apart_still_give_their_start_without_a_warning() -> None:
+    """B = diag(1, 1 + 1e-8): the gap is narrower than the usual margin, which once rounded onto the poles."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ridge = optimize_responses([model("y", (0.0, 1.0, 1.0, 1.0, 1.0 + 1e-8, 0.0))], method="ridge_analysis")
+    [start] = ridge["ridge_analysis"]["path_starts"]
+    low, high = start["between"]
+    assert low < start["mu"] < high
+
+
+def test_a_point_at_the_centre_between_the_eigenvalues_is_degenerate() -> None:
+    """With b = 0 every multiplier between the eigenvalues gives the centre, which has no directions on a sphere."""
+    ridge = optimize_responses(
+        [model("y", (5.0, 0.0, 0.0, -1.0, 2.0, 0.0))], method="ridge_analysis", multipliers=[0.5]
+    )
+    [entry] = ridge["ridge_analysis"]["path"]
+    assert (entry["radius"], entry["kind"]) == (0.0, "degenerate")
+
+
+def test_with_every_eigenvalue_equal_the_ridge_s_direction_names_the_point() -> None:
+    """B = I and b = 0: every point of a sphere ties, and a ridge of minima calls its points minima."""
+    sphere = (5.0, 0.0, 0.0, 1.0, 1.0, 0.0)
+    for direction, kind in (("maximize", "maximum"), ("minimize", "minimum")):
+        ridge = optimize_responses(
+            [model("y", sphere)], method="ridge_analysis", ridge_direction=direction, radii=[0.5]
+        )
+        assert ridge["ridge_analysis"]["path"][0]["kind"] == kind
 
 
 def test_an_infinite_multiplier_is_the_centre() -> None:

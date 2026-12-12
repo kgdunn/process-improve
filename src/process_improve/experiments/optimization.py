@@ -2355,7 +2355,7 @@ def _ridge_analysis(
         entry: dict[str, Any] = {
             "radius": radius,
             "mu": mu,
-            "kind": _ridge_kind(w, mu, B, eigenvalues),
+            "kind": _ridge_kind(w, mu, B, eigenvalues, maximise=direction == "maximize"),
             "coded": dict(zip(factor_names, map(float, frame.place(w)), strict=True)),
             "predicted_response": float(b0 + b @ w + w @ B @ w),
         }
@@ -2599,19 +2599,24 @@ def _ridge_points(
     ]
 
 
-def _ridge_kind(w: np.ndarray, mu: float, B: np.ndarray, eigenvalues: np.ndarray) -> str:
+def _ridge_kind(w: np.ndarray, mu: float, B: np.ndarray, eigenvalues: np.ndarray, *, maximise: bool) -> str:
     """Return what a stationary point of the surface on its sphere is: a maximum, a minimum, or neither.
 
     A multiplier above the largest eigenvalue of *B* gives the largest response on the sphere, one below
-    the smallest the smallest (Draper 1963). Between them, the point at ``w`` is a local maximum on the
+    the smallest the smallest (Draper 1963). With every eigenvalue equal, one multiplier is both, and the
+    ridge's direction (*maximise*) names it. Between them, the point at ``w`` is a local maximum on the
     sphere where ``B - mu I`` curves down in every direction along the sphere (each at right angles to
     ``w``), a local minimum where it curves up in every one, a saddle where it does both, and degenerate
-    where it is flat in one: two paths meet there, as at the start of a pair (:func:`_path_starts`).
+    where it is flat in one: two paths meet there, as at the start of a pair (:func:`_path_starts`). A
+    point at the centre, ``w = 0``, has no directions along its sphere, so one between the eigenvalues is
+    degenerate too.
     """
-    if mu >= eigenvalues[-1]:
-        return "maximum"
-    if mu <= eigenvalues[0]:
-        return "minimum"
+    ends = [(mu >= eigenvalues[-1], "maximum"), (mu <= eigenvalues[0], "minimum")]
+    for reached, kind in ends if maximise else ends[::-1]:
+        if reached:
+            return kind
+    if not w.any():
+        return "degenerate"
     along = np.linalg.svd(w[None, :])[2][1:].T  # the directions at right angles to w
     curvature = np.linalg.eigvalsh(along.T @ (B - mu * np.eye(len(w))) @ along)
     flat = 1e-9 * max(1.0, float(np.abs(eigenvalues).max()))
@@ -2629,9 +2634,10 @@ def _path_starts(b: np.ndarray, eigen: tuple[np.ndarray, np.ndarray]) -> list[tu
     ``sum g_k^2 / (4 (l_k - mu)^2)`` with ``g = V'b``, is convex in ``mu``, so it has one smallest value, where
     two of the stationary paths begin and run out to either side (Box and Draper 2007, Section 12.3: Hoerl's
     paths 2 and 3 begin at R = 0.19685). It is the root of ``sum g_k^2 / (l_k - mu)^3``, which rises from minus
-    to plus infinity across the gap when ``g`` has a part along the eigenvectors at both ends. A gap without
-    that (equal eigenvalues, or ``b`` at right angles to one end's eigenvectors) has no smallest radius inside
-    it, and is left out.
+    to plus infinity across the gap when ``g`` has a part along the eigenvectors at both ends. Where ``b`` is
+    at right angles to one end's eigenvectors, that eigenvalue is no pole: the radius is convex across the two
+    gaps beside it, and its smallest value lies in one of them, or in neither. A gap is reported where the
+    slope changes sign inside it; one without that, or of equal eigenvalues, is left out.
     """
     eigenvalues, eigenvectors = eigen
     g = eigenvectors.T @ b
@@ -2641,10 +2647,9 @@ def _path_starts(b: np.ndarray, eigen: tuple[np.ndarray, np.ndarray]) -> list[tu
 
     starts = []
     for low, high in itertools.pairwise(eigenvalues.tolist()):
-        inner = 1e-9 * (high - low)
-        if high - low > 1e-12 * max(1.0, float(np.abs(eigenvalues).max())) and slope(low + inner) < 0 < slope(
-            high - inner
-        ):
+        # a few spacings at least, so that a gap of a few spacings does not round its ends onto the poles
+        inner = max(1e-9 * (high - low), 4 * float(np.spacing(max(abs(low), abs(high)))))
+        if high - low > 2 * inner and slope(low + inner) < 0 < slope(high - inner):
             mu = float(optimize.brentq(slope, low + inner, high - inner, xtol=1e-15, rtol=8.9e-16))
             starts.append((mu, eigenvectors @ (-0.5 * g / (eigenvalues - mu)), [low, high]))
     return starts
@@ -2664,8 +2669,8 @@ def _ridge_within_bounds(
 
     The ridge lives on spheres around the focus, the design center by default, so it can follow a box
     only as far as its largest ``|bound|``. Bounds that differ between factors, or
-    that are not symmetric about 0, are therefore not followed: each path entry
-    carries ``inside_search_bounds`` instead, and a warning says so. Under restrictions the spheres
+    that are not symmetric about 0, are therefore not followed: each path entry, and each start of a pair of
+    paths, carries ``inside_search_bounds`` instead, and a warning says so. Under restrictions the spheres
     go out to the farthest point of the box that keeps them, so no warning is needed.
     """
     box = _resolve_search_bounds(search_bounds, factor_names)
@@ -2680,7 +2685,7 @@ def _ridge_within_bounds(
     ridge = _ridge_analysis(
         coefficients, factor_names, direction=direction, n_radii=n_radii, max_radius=max_radius, at=at
     )
-    for entry in ridge.get("path", []):
+    for entry in [*ridge.get("path", []), *ridge.get("path_starts", [])]:
         entry["inside_search_bounds"] = all(
             low - 1e-9 <= entry["coded"][name] <= high + 1e-9
             for name, (low, high) in zip(factor_names, box, strict=True)
@@ -3561,9 +3566,9 @@ def optimize_responses(  # noqa: PLR0913
         The coded region to search, and the region against which a stationary
         point is judged inside or outside. Defaults to the factorial cube,
         ``(-1, 1)`` on every factor. ``"ridge_analysis"`` traces spheres out to
-        the largest ``|bound|`` and flags each path point with
-        ``inside_search_bounds``, since a sphere cannot follow bounds that
-        differ between factors or are asymmetric.
+        the largest ``|bound|`` and flags each path point, and each start of a
+        pair of paths, with ``inside_search_bounds``, since a sphere cannot
+        follow bounds that differ between factors or are asymmetric.
 
         That default suits a two-level design but understates a central
         composite design, whose axial runs sit at plus or minus alpha: leaving
@@ -3816,21 +3821,27 @@ def optimize_responses(  # noqa: PLR0913
 
     elif method == "ridge_analysis":
         result["ridge_analysis"] = _add_actual_units(
-            _ridge_within_bounds(
-                coefficients,
-                factor_names,
-                _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
-                ridge_direction,
-                n_steps,
-                _RidgeAt(
-                    radii,
-                    multipliers,
-                    _coded_point(focus, factor_names, "focus"),
-                    restriction_rows,
+            _add_actual_units(
+                _ridge_within_bounds(
+                    coefficients,
+                    factor_names,
+                    _blend_bounds(coefficients, factor_names, restriction_rows)
+                    if search_bounds is None
+                    else search_bounds,
+                    ridge_direction,
+                    n_steps,
+                    _RidgeAt(
+                        radii,
+                        multipliers,
+                        _coded_point(focus, factor_names, "focus"),
+                        restriction_rows,
+                    ),
                 ),
+                factor_ranges,
+                "path",
             ),
             factor_ranges,
-            "path",
+            "path_starts",
         )
 
     else:  # "pareto_front", the last of _METHODS, which every call was checked against
