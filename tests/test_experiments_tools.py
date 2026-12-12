@@ -509,6 +509,32 @@ class TestAnalyzeExperiment:
         assert "estimate_correlations" in result
         assert "unscaled_covariance" not in result
 
+    @pytest.mark.parametrize(
+        ("transform", "key", "value"),
+        [
+            (["power", 0.5], "power_exponent", 0.5),
+            (["box_cox", 0, 3], "box_cox_shift", 3.0),
+            (["angular", 60], "angular_trials", 60),
+        ],
+    )
+    def test_a_transform_with_its_parameters_is_a_list(self, transform: list, key: str, value: float) -> None:
+        # Whole numbers, as counts out of 60 trials must be.
+        rows = [{"A": a, "B": b, "y": round(30 + 4 * a - 6 * b + 5 * noise)} for a, b, noise in _FOUR_CORNERS_TWICE]
+        request = {"design_matrix": rows, "response_column": "y", "model": "y ~ A + B", "transform": transform}
+        assert execute_tool_call("analyze_experiment", request)["model_summary"][key] == value
+
+    def test_shifts_are_searched_with_the_power_and_their_grid_is_left_out(self) -> None:
+        rows = [{"A": a, "B": b, "y": 2.0 + 4 * a - 6 * b + noise} for a, b, noise in _FOUR_CORNERS_TWICE]
+        request = {"design_matrix": rows, "response_column": "y", "model": "y ~ A + B", "analysis_type": "box_cox"}
+        shifted = execute_tool_call("analyze_experiment", {**request, "box_cox_shifts": [9.0, 12.0, 20.0]})
+        found = shifted["box_cox"]["shifted"]
+        assert set(found) == {"lambda", "shift", "sse", "residual_df", "confidence_level", "regions"}
+        assert "error" in shifted["box_cox"], "a response below 0 has no power alone, but a shift"
+        with pytest.raises(ToolInputInvalidError, match="box_cox_shifts"):
+            execute_tool_call("analyze_experiment", {**request, "box_cox_shifts": [9.0]})
+        with pytest.raises(ToolInputInvalidError, match="transform"):
+            execute_tool_call("analyze_experiment", {**request, "transform": ["box_cox", 0, 1, 2]})
+
     def test_anova_on_factorial(self) -> None:
         """ANOVA on a replicated 2^2 design should succeed."""
         result = execute_tool_call(

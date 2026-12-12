@@ -247,10 +247,13 @@ def test_shifts_that_cannot_be_searched_are_refused(shifts, message):
 
 def test_the_box_cox_analysis_adds_the_shifted_family_when_given_shifts():
     runs = pd.DataFrame({"x": [-1.0, -1.0, 0.0, 0.0, 1.0, 1.0], "y": [-1.0, -0.5, 2.0, 2.5, 7.0, 8.0]})
-    exog = np.column_stack([np.ones(6), runs["x"]])
-    found = _run_box_cox(runs, "y", exog=exog, shifts=[1.5, 3.0, 6.0])["box_cox"]
+    found = analyze_experiment(
+        runs, response_column="y", model="main_effects", analysis_type="box_cox", box_cox_shifts=[1.5, 3.0, 6.0]
+    )["box_cox"]
     assert found["error"] == "Box-Cox requires all positive response values."
     assert found["shifted"]["shifts"] == [1.5, 3.0, 6.0]
+    exog = np.column_stack([np.ones(6), runs["x"]])
+    assert found["shifted"]["sse"] == pytest.approx(box_cox_shifted_profile(runs["y"], exog, [1.5, 3.0, 6.0])["sse"])
     positive = _run_box_cox(runs.assign(y=runs["y"] + 2), "y", exog=exog, shifts=[0.0, 2.0])["box_cox"]
     assert positive["shifted"]["regions"]["likelihood"]["unshifted_inside"] is not None
     assert "shifted" not in _run_box_cox(runs.assign(y=runs["y"] + 2), "y", exog=exog)["box_cox"]
