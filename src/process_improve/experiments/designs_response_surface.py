@@ -795,7 +795,8 @@ def _fractional_cube(
 
 
 #: The sets of columns of one Plackett-Burman design tried for a small composite cube before a larger design.
-_COLUMN_SETS_TRIED = 500
+#: For 3 to 25 factors, 50 sets choose the same designs as 500, and in a tenth of the time.
+_COLUMN_SETS_TRIED = 50
 
 #: The Plackett-Burman designs tried for a small composite cube, the smallest first.
 _DESIGNS_TRIED = 4
