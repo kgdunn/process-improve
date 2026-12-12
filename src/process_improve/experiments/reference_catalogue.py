@@ -95,6 +95,7 @@ from process_improve.experiments.designs_response_surface import (
     ccd_center_points,
     optimum_spread,
 )
+from process_improve.experiments.designs_saturated import regular_simplex
 from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.factor import Factor, FactorType
@@ -2460,6 +2461,19 @@ def _walk(found: Any, key: str | list[str] | None) -> Any:  # noqa: ANN401 - a l
     return found
 
 
+def _simplex_geometry(k: int, scale: float = 1.0) -> dict[str, float]:
+    """Return the ``radius``, ``edge`` and ``cosine`` of two runs of the library's regular simplex in ``k`` factors.
+
+    Every run is as far from the center, and from every other run, as the first two are.
+    """
+    first, second = regular_simplex(k, scale)[:2]
+    return {
+        "radius": float(np.linalg.norm(first)),
+        "edge": float(np.linalg.norm(first - second)),
+        "cosine": float(first @ second / (first @ first)),
+    }
+
+
 def _blend_of_ratios(ratios: dict[str, float], definition: dict[str, Any], components: list[str]) -> list[float]:
     """Return the proportions, in the order of ``components``, of the blend that one set of ratios gives.
 
@@ -2538,6 +2552,7 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "process_terms": process_terms,
     "ratios_of_blend": _ratios_of_blend,
     "region_moments": region_moments,
+    "regular_simplex_geometry": _simplex_geometry,
     "restriction_basis": lambda rows: restriction_basis(rows).tolist(),  # rows, read by index
     "t_value": t_value,
     "u_simplex_check": u_simplex_check,
