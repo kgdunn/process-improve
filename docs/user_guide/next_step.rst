@@ -102,13 +102,15 @@ The rules, in order
 1. **Confirmation runs** are judged by their mean against the prediction interval for a mean of
    that many runs. Inside it, the study stops, unless the goal still improves past an edge of a
    range that may move. A miss first gets the runs that show what the design could not (axial
-   runs, a fold-over); else, after a second miss, when the full quadratic model lacks fit as
-   well, the runs of rule 8, since no polynomial describes the response and a new optimum of
-   the quadratic would be missed again; else, when the model chosen again with the missed runs
-   among its data has its optimum elsewhere, that optimum is confirmed; else a miss that may be
-   chance is confirmed again and judged on the new runs alone, since pooling them with the runs
-   that missed would carry the first miss into the second test. A gross miss (more than three
-   half-widths of the interval), or a second one, is ``investigate``.
+   runs, a fold-over); else, when the model chosen again with the missed runs among its data
+   has its optimum elsewhere, that optimum is confirmed; else a miss that may be chance is
+   confirmed again and judged on the new runs alone, since pooling them with the runs that
+   missed would carry the first miss into the second test. A gross miss (more than three
+   half-widths of the interval), or a second one, is ``investigate``. After a second miss,
+   when the full quadratic model misses the runs as well, the runs of rule 8 are offered as
+   the alternative: if the process has not changed, no polynomial describes the response.
+   They are not chosen, as the repeats of the missed runs give the pure error that the lack
+   of fit is judged against, and a shift of the process would make the quadratic miss too.
 2. A model with fewer than two **degrees of freedom for error** cannot be judged: center runs
    for a two-level design, else the runs made again.
 3. **Nothing stands out** from the noise. With fewer than four degrees of freedom for error, a

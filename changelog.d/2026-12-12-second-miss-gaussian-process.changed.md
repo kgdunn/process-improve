@@ -1,5 +1,6 @@
-- `recommend_next_step`: a second confirmation miss, when the full quadratic model lacks fit as
-  well, now goes to `add_runs_by_expected_improvement` (runs where a Gaussian process of every
-  run expects the most improvement), not to a new optimum of the quadratic or to `investigate`.
-  A study whose response no polynomial describes no longer confirms one quadratic optimum after
-  another. ([#1374](https://github.com/kgdunn/process-improve/issues/1374))
+- `recommend_next_step`: after a second confirmation miss, when the full quadratic model misses
+  the runs as well, the step (`investigate`, or the confirmation of a moved optimum) now offers
+  `add_runs_by_expected_improvement` among its `alternatives`, with a reason: if the process has
+  not changed, no polynomial describes the response, and a Gaussian process of every run proposes
+  the runs. The step itself is unchanged.
+  ([#1374](https://github.com/kgdunn/process-improve/issues/1374))
