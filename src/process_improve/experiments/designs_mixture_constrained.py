@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, TypeGuard, cast
 import numpy as np
 import pandas as pd
 from scipy.optimize import linprog
+from scipy.spatial import cKDTree
 from scipy.stats import qmc
 
 from process_improve._random import check_random_state
@@ -409,11 +410,25 @@ def extreme_vertices(a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
 
 
 def _unique_rows(points: np.ndarray) -> np.ndarray:
-    """Drop rows equal to an earlier row after rounding, keeping first-seen order."""
+    """Drop each row within ``_TOL`` of an earlier row kept, in every component, keeping first-seen order.
+
+    ``_TOL`` also decides which constraints are active at a vertex, so two vertices kept apart always
+    differ by more than it: closer, they would share their active constraints and leave an edge of
+    length zero (#973).
+    """
     if len(points) == 0:
         return points
-    _, first = np.unique(points.round(10), axis=0, return_index=True)
-    return points[np.sort(first)]
+    # exact repeats first: a group's column of a crossed design repeats each blend many times, and the pairs
+    # of a row repeated n times number n (n - 1) / 2
+    _, first_seen = np.unique(points, axis=0, return_index=True)
+    points = points[np.sort(first_seen)]
+    keep = np.ones(len(points), dtype=bool)
+    pairs = cKDTree(points).query_pairs(_TOL, p=np.inf, output_type="ndarray")
+    # in order of the earlier row of each pair, so whether that row is kept is already settled
+    for first, later in pairs[np.lexsort((pairs[:, 1], pairs[:, 0]))]:
+        if keep[first]:
+            keep[later] = False
+    return points[keep]
 
 
 def _face_rank(a_mat: np.ndarray, shared: np.ndarray) -> int:

@@ -175,6 +175,20 @@ class TestExtremeVertices:
         vertices = extreme_vertices(*mixture_inequalities(factors, cuts))
         np.testing.assert_allclose(sorted(vertices.tolist()), [[0, 0.25, 0.75], [0, 1, 0], [0.75, 0.25, 0]], atol=1e-8)
 
+    def test_vertices_closer_than_the_tolerance_are_one_blend(self) -> None:
+        """#973: ``A + B <= 3e-10`` leaves three vertices equal to 9 decimals: one blend to within 1e-9.
+
+        Kept apart, every constraint was active at all three, so the region had no edges and a linear
+        design of four blends equal to 9 decimals was returned. It is one blend now, and refused as one.
+        """
+        cut = [Constraint(expression="A + B <= 3e-10")]
+        vertices = extreme_vertices(*mixture_inequalities(FULL, cut))
+        np.testing.assert_allclose(vertices, [[0, 0, 1]], rtol=0, atol=1e-9)
+        with pytest.raises(ValueError, match="one blend only"):
+            generate_design(FULL, design_type="extreme_vertices", constraints=cut, model_type="linear")
+        wider = extreme_vertices(*mixture_inequalities(FULL, [Constraint(expression="A + B <= 2e-9")]))
+        assert len(wider) == 3  # more than 1e-9 apart: three vertices still
+
     def test_edge_midpoints_lie_on_the_boundary(self) -> None:
         a_mat, b_vec = mixture_inequalities(BOUNDED, [CAP])
         candidates = mixture_candidates(a_mat, b_vec)
