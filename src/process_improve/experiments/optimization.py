@@ -1737,6 +1737,7 @@ def _within_region(region: DesignRegion | None, factor_names: list[str], x: np.n
     inside = all(float(g(point)[0]) <= 1e-6 + rounding * w for g, w in zip(region.inequalities, weights, strict=True))
     if region._sets is not None:  # the number of factors in use is one the count rules allow
         inside = inside and bool(region._sets.allows(point)[0])
+    inside = inside and not any(trace[0] for _name, trace in region._traces(point, 1e-6))  # nothing in a gap
     if not components:
         return inside
     return inside and abs(float(point[0, components].sum()) - 1.0) <= 1e-6 + len(components) * rounding
