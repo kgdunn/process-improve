@@ -266,9 +266,34 @@ def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_pa
     set_factors(page, BLEND)
     assert page.is_enabled("#generate")
     type_limit(page, "Water + Oil <= 0.8")
-    assert page.text_content("#design-hint").startswith("A mixture takes no limits on the settings on this page")
-    assert page.is_visible("#limits-mixture"), "the limits panel says so too"
+    assert page.text_content("#design-hint") == (
+        "Simplex lattice (mixture) covers every blend, and cannot keep its blends inside your limits: choose extreme "
+        "vertices, or remove the limits."
+    )
+    assert page.is_visible("#limits-mixture"), "the limits panel says how a mixture's limits are typed"
     assert page.is_disabled("#generate")
+
+
+def test_extreme_vertices_keep_to_a_limit_on_the_components(fresh_page):
+    """A limit on the blends, with no bound: the panel tells it over the blends, and extreme vertices keep to it."""
+    page = fresh_page
+    set_factors(page, BLEND)
+    choose(page, design_type="extreme_vertices")
+    type_limit(page, "Water + Oil <= 0.8")
+    assert page.text_content("#limit-list .limit-effect") == "Rules out 36% of the blends your bounds allow."
+    assert page.text_content("#limits-summary").startswith(
+        "The limits leave 64% of the blends your bounds allow to make."
+    )
+    assert page.is_enabled("#generate"), "a limit stands in for a bound"
+    generate(page)
+    columns = headers(page)
+    for row in run_sheet(page):
+        blend = {name: float(row[columns.index(name)]) for name in ("Water", "Oil", "Wax")}
+        assert blend["Water"] + blend["Oil"] <= 0.8 + 1e-9
+        assert sum(blend.values()) == pytest.approx(1.0, abs=5e-6), "to the six digits the sheet shows"
+    code = page.text_content("#py-design code")
+    assert '    "Water + Oil <= 0.8",' in code
+    assert 'generate_design(factors, design_type="mixture", constraints=constraints, ' in code
 
 
 def test_a_mixture_comes_back_from_a_saved_study_as_a_mixture(fresh_page, context, site):
@@ -458,7 +483,8 @@ def test_a_mixture_has_the_blend_for_a_target_and_the_blends_that_meet_a_specifi
     assert page.locator("#target-chart .trade-view").is_hidden(), "the triangle has no two factors to pick"
     assert page.text_content("#target-confirm") == "Add 3 confirmation runs at this blend"
     assert_the_blend_found_goes_under_what_if(page)
-    assert "DesignRegion(factors).sample(" in page.text_content("#py-target code"), "the blends, as the page draws them"
+    code = page.text_content("#py-target code")
+    assert all(part in code for part in ("region = DesignRegion(factors)", "region.sample(")), "as the page draws them"
 
     reveal(page, "#window")
     page.fill(f'#window-limits tr[data-response="{response}"] [name="low"]', f"{middle:.4g}")
