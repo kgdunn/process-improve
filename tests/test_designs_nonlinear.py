@@ -829,3 +829,98 @@ def test_a_constraint_is_still_named_a_constraint() -> None:
 
     with pytest.raises(ValueError, match="Unsupported syntax in constraint"):
         parse_constraint("(A if B else 1) <= 3", {"A", "B"})
+
+
+# ---------------------------------------------------------------------------
+# The prior's own information
+# ---------------------------------------------------------------------------
+
+
+#: A prior that varies for both parameters.
+_VARYING = {
+    "v_max": {"distribution": "normal", "mean": 2.0, "sd": 0.2},
+    "k_m": {"distribution": "normal", "mean": 1.5, "sd": 0.3},
+}
+
+
+def test_the_prior_information_adds_to_that_of_the_runs() -> None:
+    """``b * x``, b at 1 or 3 (a variance of 1), sigma 2: three runs at x = 1 give log(3 + 2 ** 2 / 1)."""
+    prior = pd.DataFrame({"b": [1.0, 3.0]})
+    found = nonlinear_design(
+        "b * x", [Factor(name="x", low=0, high=1)], prior, n_runs=3, prior_information=True, sigma=2
+    )
+    assert _support(found) == pytest.approx(np.array([[1.0]]))
+    assert found["expected_log_determinant"] == pytest.approx(math.log(7))
+    assert found["d_efficiency_lower_bound"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    ("prior", "variance"),
+    [
+        ({"distribution": "lognormal", "median": 1.5, "sd_log": 1.5}, 1.5**2 * math.exp(1.5**2) * math.expm1(1.5**2)),
+        ({"distribution": "uniform", "low": 0.0, "high": 6.0}, 3.0),
+        ({"distribution": "normal", "mean": 1.0, "sd": 0.5}, 0.25),
+    ],
+)
+def test_a_distribution_s_information_is_the_inverse_of_its_own_variance(prior: dict, variance: float) -> None:
+    """Not of its 256 quadrature values: those hold about 0.57 of this lognormal prior's variance."""
+    found = nonlinear_design(
+        "b * x", [Factor(name="x", low=0, high=1)], {"b": prior}, n_runs=3, prior_information=True, sigma=10
+    )
+    assert found["expected_log_determinant"] == pytest.approx(math.log(3 + 100 / variance))
+
+
+def test_with_the_prior_information_fewer_runs_than_parameters_can_be_asked_for() -> None:
+    """One run for two parameters: the prior makes the information matrix regular."""
+    with pytest.raises(ValueError, match="cannot estimate 2 parameters"):
+        nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, _VARYING, n_runs=1)
+    found = nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, _VARYING, n_runs=1, prior_information=True, sigma=0.5)
+    assert len(found["design"]) == 1
+    assert math.isfinite(found["expected_log_determinant"])
+
+
+def test_a_prior_that_tells_more_moves_the_runs_to_the_parameter_it_tells_least_about() -> None:
+    """v_max known to within 0.2: as the response's spread grows, the runs leave the highest concentration."""
+    prior = {
+        "v_max": {"distribution": "normal", "mean": 2.0, "sd": 0.2},
+        "k_m": {"distribution": "lognormal", "median": 1.5, "sd_log": 0.5},
+    }
+    without = nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, prior, n_runs=4)
+    close = nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, prior, n_runs=4, prior_information=True, sigma=0.01)
+    wide = nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, prior, n_runs=4, prior_information=True, sigma=0.5)
+    assert _support(close) == pytest.approx(_support(without), abs=0.02)  # the runs tell far more than the prior
+    assert 10.0 in _support(without)
+    assert _support(wide).max() < 5
+
+
+@pytest.mark.parametrize(
+    ("prior", "kwargs", "message"),
+    [
+        ({"v_max": 2.0, "k_m": 1.5}, {"prior_information": True, "sigma": 0.5}, "'v_max' is taken as one value"),
+        (_VARYING, {"prior_information": True}, "needs sigma"),
+        (_VARYING, {"prior_information": True, "sigma": 0.0}, "sigma must be a finite number above 0"),
+        (_VARYING, {"prior_information": True, "sigma": True}, "sigma must be a finite number above 0"),
+        (_VARYING, {"sigma": 0.5}, "give it with prior_information=True"),
+        (pd.DataFrame({"v_max": [1.0, 2, 3], "k_m": [2.0, 4, 6]}), {"prior_information": True, "sigma": 1}, "one line"),
+    ],
+)
+def test_prior_information_that_is_refused(prior: object, kwargs: dict, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, prior, n_runs=2, **kwargs)
+
+
+def test_prior_information_is_true_or_false() -> None:
+    with pytest.raises(TypeError, match="prior_information is True or False"):
+        nonlinear_design(MICHAELIS_MENTEN, SUBSTRATE, _VARYING, n_runs=2, prior_information="no", sigma=0.5)
+
+
+def test_sigma_is_refused_for_a_binomial_response() -> None:
+    prior = {
+        "intercept": {"distribution": "normal", "mean": 0, "sd": 1},
+        "slope": {"distribution": "normal", "mean": 1, "sd": 0.3},
+    }
+    for wanted in (True, False):  # said first: giving prior_information would not help
+        with pytest.raises(ValueError, match="sigma is for a normal response"):
+            nonlinear_design(LOGISTIC, DOSE, prior, n_runs=4, response="binomial", prior_information=wanted, sigma=1)
+    found = nonlinear_design(LOGISTIC, DOSE, prior, n_runs=4, response="binomial", prior_information=True)
+    assert math.isfinite(found["expected_log_determinant"])

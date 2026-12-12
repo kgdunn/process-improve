@@ -76,6 +76,36 @@ them are informative whichever value is the true one.
    # 0.3 {'substrate': [1.149, 10.0], 'n_runs': [3, 3]}
    # 1.5 {'substrate': [0.371, 1.807, 10.0], 'n_runs': [1, 2, 3]}
 
+A prior that tells about as much as the runs
+--------------------------------------------
+
+By default the criterion is the information of the runs alone: the prior says where the runs are
+informative, but its own information is not counted. With ``prior_information=True`` the inverse of
+each prior's variance (of the covariance, for a table of parameter values) is added to the runs'
+information, as a normal prior of that covariance would add. The runs then go where they tell what the prior does not. For a normal response
+``sigma``, the response's standard deviation, weighs the two. Here ``v_max`` is known to within 0.2
+and each rate is measured to within 0.5, so four runs at the highest concentration would tell less
+about ``v_max`` than is known already, and every run goes to the rising part of the curve, which
+tells about ``k_m``.
+
+.. code-block:: python
+
+   prior = {
+       "v_max": {"distribution": "normal", "mean": 2.0, "sd": 0.2},
+       "k_m": {"distribution": "lognormal", "median": 1.5, "sd_log": 0.5},
+   }
+   for extra in ({}, {"prior_information": True, "sigma": 0.5}):
+       found = nonlinear_design(model, substrate, prior, n_runs=4, random_state=0, **extra)
+       print(found["support_points"].round(3).to_dict("list"))
+   # {'substrate': [1.14, 10.0], 'n_runs': [2, 2]}
+   # {'substrate': [1.382], 'n_runs': [4]}
+
+With the prior's information, fewer runs than parameters can be asked for, and every parameter's
+prior must vary. The lower bound on the D-efficiency then compares with designs that can split a
+run between two settings, so it can be near 0 for the best design. Leave the prior's information
+off when the prior is a fit of ``fixed_runs`` (see :ref:`below <nonlinear-adding-runs>`): the fit's
+covariance holds those runs' information already.
+
 A pass/fail response or a count
 -------------------------------
 
@@ -155,6 +185,8 @@ also taken from fractions spread over the runs' settings, the corners of the reg
 sample of it. That brings it closer to the efficiency, but it can still be below it, most where the
 best settings are neither corners nor near the sample.
 
+.. _nonlinear-adding-runs:
+
 Adding runs to a design
 -----------------------
 
@@ -197,6 +229,6 @@ Limits
 - There is one response.
 - A distribution is integrated over 256 parameter values. Pass a table of parameter values to use
   more, or to use an integration rule of your own.
-- The criterion is the expected log-determinant of the information matrix. It does not add the
-  information of the prior itself, so a prior narrows where the runs go but does not stand in for
-  runs.
+- The criterion is the expected log-determinant of the information matrix. With
+  ``prior_information`` the prior's own information is that of a normal prior with the same
+  covariance, whatever the prior's distribution.
