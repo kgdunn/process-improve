@@ -520,6 +520,20 @@ def _fitted_rows(rows: list[dict[str, Any]], analysis: dict[str, Any]) -> list[d
     return [rows[at] for at in labels]
 
 
+def _run_order(diag: dict[str, Any], analysis: dict[str, Any], rows: list[dict[str, Any]]) -> np.ndarray | None:
+    """Return each residual's position in run order, or None when it is not known.
+
+    The analysis's own, ``run_order["positions"]``, when it had a run order: it is in the residuals' order
+    whatever ``rows`` holds (#1679). Otherwise the ``RunOrder`` of the rows the residuals belong to.
+    A ``run_order`` that is not the analysis's entry (a list written by hand) is not read.
+    """
+    run_order = diag.get("run_order")
+    positions = run_order.get("positions") if isinstance(run_order, dict) else None
+    if positions is not None:
+        return run_order_positions(positions, len(diag["residuals"]))
+    return run_order_positions([row.get("RunOrder") for row in _fitted_rows(rows, analysis)], len(diag["residuals"]))
+
+
 @register_plot("residuals_vs_order")
 class ResidualsVsOrderPlot(BasePlot):
     """Residuals vs run order plot.
@@ -530,13 +544,16 @@ class ResidualsVsOrderPlot(BasePlot):
     Data sources
     ------------
     Requires ``analysis_results`` with ``"residual_diagnostics"`` key
-    containing ``residuals``. The residuals are drawn in the order of the
-    design's ``RunOrder`` column, from ``design_data`` in the residuals'
-    order, when it gives each residual a distinct number; otherwise in the
-    rows' order, which hides a drift when the rows are in standard order.
-    ``design_data`` may also hold every run, a run left out of the fit for a
-    missing value among them, when the analysis's ``run_labels`` are the
-    fitted runs' positions in it, as through the tools (see :func:`_fitted_rows`).
+    containing ``residuals``. The residuals are drawn in run order: the one the
+    analysis used, its ``run_order["positions"]``, when its data had a ``RunOrder``
+    column with a distinct number for each run, whatever the order of the rows of
+    ``design_data``. Without it, the
+    ``RunOrder`` column of ``design_data`` in the residuals' order, when it gives
+    each residual a distinct number; otherwise the rows' order, which hides a drift
+    when the rows are in standard order. ``design_data`` may then also hold every
+    run, a run left out of the fit for a missing value among them, when the
+    analysis's ``run_labels`` are the fitted runs' positions in it, as through the
+    tools (see :func:`_fitted_rows`).
 
     With ``studentized=True`` each run's externally studentized residual is drawn in place of
     its residual, with the individual and the simultaneous limit (see :func:`_studentized`); it
@@ -556,10 +573,7 @@ class ResidualsVsOrderPlot(BasePlot):
         if not residuals:
             return ChartSpec(title="Residuals vs Order - no data")
 
-        order = run_order_positions(
-            [row.get("RunOrder") for row in _fitted_rows(self.design_data, self.analysis_results)],
-            len(residuals),
-        )
+        order = _run_order(diag, self.analysis_results, self.design_data)
         positions = range(1, len(residuals) + 1) if order is None else order.tolist()
         if self.studentized:
             return _studentized_chart(
