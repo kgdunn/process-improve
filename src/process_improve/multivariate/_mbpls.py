@@ -1411,14 +1411,14 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         # A column with nothing observed is left out of every fold model, so it adds no component (#1114).
         total_width = sum(int(block.notna().any().sum()) for block in X.values())
 
-        if isinstance(cv, int):
+        if isinstance(cv, int | np.integer):
             # One repeat of a RepeatedKFold is the shuffled KFold the docstring names: the same
             # random_state draws the same folds.
             check_at_least_one("n_repeats", n_repeats)
             repeats = 10 if n_repeats is None else int(n_repeats)
             seed = sklearn_random_state(random_state)  # RepeatedKFold refuses a Generator (#1128)
             splitter: BaseCrossValidator = RepeatedKFold(n_splits=cv, n_repeats=repeats, random_state=seed)
-            n_splits = cv
+            n_splits = int(cv)
         else:
             splitter, n_splits = cv, cv.get_n_splits(y)
 
