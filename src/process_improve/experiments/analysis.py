@@ -548,6 +548,37 @@ def _drop_incomplete_runs(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     return df
 
 
+def _response_column(df: pd.DataFrame, response_col: str) -> tuple[pd.DataFrame, str]:
+    """Check the response column's name; return the data and the name to fit it under.
+
+    User-supplied names are interpolated into the patsy formula, so anything that is not a plain
+    identifier is refused before it can become an injection vector (SEC-14). "yield" is the
+    commonest response in chemistry, and a Python keyword, which a formula cannot name; a column
+    named C, I or Q hides patsy's function of that name, so I(x1 ** 2) fails. Such a response is
+    fitted under a stand-in name, and the caller reports the real one.
+    """
+    validate_identifier_is_safe(response_col)
+    if response_col not in df.columns:
+        raise ValueError(f"Response column '{response_col}' not found in data.")
+    if keyword.iskeyword(response_col) or response_col in {"C", "I", "Q"}:
+        stand_in = _stand_in(response_col, df.columns)
+        return df.rename(columns={response_col: stand_in}), stand_in
+    return df, response_col
+
+
+def _factor_columns(df: pd.DataFrame, non_factors: Collection[str | None]) -> list[str]:
+    """Return the columns of ``df`` not in ``non_factors``: the factors, each a name a formula can hold."""
+    factor_cols = [c for c in df.columns if c not in non_factors]
+    validate_identifiers_are_safe(factor_cols)
+    for col in factor_cols:
+        if keyword.iskeyword(col):
+            raise ValueError(
+                f"Factor column {col!r} is a Python keyword, which a model formula cannot use; "
+                f"rename it, for example to {suggest_identifier(col)!r}."
+            )
+    return factor_cols
+
+
 def _stand_in(name: str, taken: pd.Index) -> str:
     """Return a name a formula can hold for the response: ``name_``, else ``name_1``, ``name_2``, ...
 
@@ -1314,7 +1345,7 @@ def analyze_experiment(  # noqa: PLR0913
     model: str | None = None,
     analysis_type: str | list[str] = "anova",
     significance_level: float = 0.05,
-    transform: str | None = None,
+    transform: str | tuple[Any, ...] | None = None,
     coding: str | Mapping[str, Mapping[str, float]] | None = "auto",
     new_points: pd.DataFrame | None = None,
     observed_at_new: list[float] | None = None,
@@ -1545,15 +1576,25 @@ def analyze_experiment(  # noqa: PLR0913
         backward). See :mod:`~process_improve.experiments._analyses.model_selection`.
     significance_level : float
         Default 0.05. Used by every test's ``significant`` flag and every interval.
-    transform : str or None
-        ``"log"`` (natural), ``"log10"``, ``"sqrt"``, ``"inverse"``, ``"box_cox"``, or ``None``.
+    transform : str, tuple or None
+        ``"log"`` (natural), ``"log10"``, ``"sqrt"``, ``"inverse"``, ``"box_cox"``, or ``None``;
+        or a transform with a chosen parameter, as a tuple:
+
+        - ``("power", p)``: ``y**p``, for a power ``p`` other than 0 (for 0, use ``"log"``), of a
+          response that is 0 or more (above 0 for a negative ``p``), whatever ``p``.
+        - ``("box_cox", lambda)``: Box-Cox at the ``lambda`` given, not chosen from the runs.
+        - ``("box_cox", lambda, shift)``: Box-Cox of ``y + shift``, the shifted family.
+        - ``("angular", n)``: for counts ``y`` out of ``n`` trials, the angle whose squared sine is
+          ``y / n``, in degrees, with Bartlett's end values: a count of 0 is taken as 1/4 and one of
+          ``n`` as ``n - 1/4``.
+
         The two logs give the same F tests and p-values; the sums of squares, coefficients and
         predictions are on the scale chosen. The model is
         fitted on the transformed response, so predictions and intervals are on that
         scale (reported as ``prediction_scale`` / ``scale``), and confirmation runs are
-        transformed the same way before they are compared. Box-Cox chooses ``lambda``
+        transformed the same way before they are compared. ``"box_cox"`` alone chooses ``lambda``
         by the profile likelihood of the model. A response outside the transform's
-        domain raises ``ValueError``.
+        domain raises ``ValueError``, and so does a parameter that takes it past double precision.
     coding : {"auto", "actual", "coded"}, dict or None, default "auto"
         The scale of the ``"coefficients"`` and the ``"confidence_intervals"``; the other
         analyses do not use it.
@@ -1713,8 +1754,9 @@ def analyze_experiment(  # noqa: PLR0913
 
         - ``formula`` - the resolved patsy formula that was fitted.
         - ``model`` - the model fitted: a model name, or ``"formula"``.
-        - ``transform`` - the response transform, or ``None``; with
-          ``box_cox_lambda`` for Box-Cox.
+        - ``transform`` - the response transform's name, or ``None``; with its parameters:
+          ``box_cox_lambda`` for Box-Cox and ``box_cox_shift`` when one is given, ``power_exponent`` for
+          ``"power"`` and ``angular_trials`` for ``"angular"``.
         - ``r_squared`` - R^2 of the fit.
         - ``r_squared_adj`` - adjusted R^2.
         - ``r_squared_pred`` - prediction R^2 (leave-one-out style).
@@ -1807,20 +1849,8 @@ def analyze_experiment(  # noqa: PLR0913
     """
     df, response_col = _assemble_data(design_matrix, responses, response_column)
 
-    # User-supplied names (response_column / design_matrix dict keys) are
-    # interpolated into the patsy formula, so reject anything that is not a
-    # plain identifier before it can become an injection vector (SEC-14).
-    validate_identifier_is_safe(response_col)
-
-    if response_col not in df.columns:
-        raise ValueError(f"Response column '{response_col}' not found in data.")
     reported_response = response_col
-    if keyword.iskeyword(response_col) or response_col in {"C", "I", "Q"}:
-        # "yield" is the commonest response in chemistry, and a Python keyword, which a
-        # formula cannot name; a column named C, I or Q hides patsy's function of that
-        # name, so I(x1 ** 2) fails. Fit under a stand-in name and report the real one.
-        response_col = _stand_in(response_col, df.columns)
-        df = df.rename(columns={reported_response: response_col})
+    df, response_col = _response_column(df, response_col)
 
     # Factor columns = everything except the response and the design-bookkeeping
     # columns. A DesignResult carries "RunOrder" (and optionally "Block"); if a
@@ -1845,14 +1875,7 @@ def analyze_experiment(  # noqa: PLR0913
         trials_col,
         weights_col,
     }
-    factor_cols = [c for c in df.columns if c not in _NON_FACTOR_COLS]
-    validate_identifiers_are_safe(factor_cols)
-    for col in factor_cols:
-        if keyword.iskeyword(col):
-            raise ValueError(
-                f"Factor column {col!r} is a Python keyword, which a model formula cannot use; "
-                f"rename it, for example to {suggest_identifier(col)!r}."
-            )
+    factor_cols = _factor_columns(df, _NON_FACTOR_COLS)
 
     requested_model = model
     model, factor_cols = _resolve_model(df, model, response_col, reported_response, factor_cols)
@@ -1951,7 +1974,7 @@ def _side_columns(
     df: pd.DataFrame,
     whole_plot: str | Sequence[str] | None,
     types: list[str],
-    transform: str | None,
+    transform: str | tuple[Any, ...] | None,
     glm: dict[str, Any],
     weights: str | None,
 ) -> tuple[tuple[str, ...], str | None, str | None]:
@@ -2040,7 +2063,9 @@ def _variance_and_df(error: object) -> bool:
     return all(real) and float(error[1]).is_integer()
 
 
-def _trials_column(df: pd.DataFrame, glm: dict[str, Any], types: list[str], transform: str | None) -> str | None:
+def _trials_column(
+    df: pd.DataFrame, glm: dict[str, Any], types: list[str], transform: str | tuple[Any, ...] | None
+) -> str | None:
     """Check a generalized linear model's options; return the column holding the trials, if one does."""
     if "glm" not in types:
         return None
@@ -2074,7 +2099,9 @@ _UNWEIGHTED_ANALYSES = (
 )
 
 
-def _weights_column(df: pd.DataFrame, weights: str | None, types: list[str], transform: str | None) -> str | None:
+def _weights_column(
+    df: pd.DataFrame, weights: str | None, types: list[str], transform: str | tuple[Any, ...] | None
+) -> str | None:
     """Check the ``weights`` column and the analyses asked for with it; return the column, if one is named."""
     if weights is None:
         return None
