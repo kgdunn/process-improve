@@ -119,6 +119,20 @@ class NonlinearDesignInput(BaseModel):
             "of the factors' ranges all the same."
         ),
     )
+    prior_information: bool = Field(
+        False,
+        description=(
+            "Add the prior's own information (the inverse of the covariance of the parameter values) to the runs'. "
+            "It matters when the prior tells about as much as the runs; then fewer runs than parameters may be "
+            "asked for. Every parameter's prior must vary. Leave it false when the prior is fit_nonlinear's "
+            "parameter_values for fixed_runs: the fit holds those runs' information already."
+        ),
+    )
+    sigma: FiniteFloat | None = Field(
+        None,
+        gt=0,
+        description="The standard deviation of a normal response: needed with prior_information for it, else not read.",
+    )
 
     @model_validator(mode="after")
     def _one_prior(self) -> NonlinearDesignInput:
@@ -186,6 +200,8 @@ def nonlinear_design_tool(spec: NonlinearDesignInput) -> dict[str, Any]:
             fixed_runs=None if spec.fixed_runs is None else pd.DataFrame(spec.fixed_runs, dtype=object),
             random_state=spec.random_state,
             constraints=spec.constraints,
+            prior_information=spec.prior_information,
+            sigma=spec.sigma,
         )
         return clean(
             found

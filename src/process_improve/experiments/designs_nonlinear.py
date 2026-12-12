@@ -261,6 +261,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     fixed_runs: pd.DataFrame | None = None,
     random_state: int | np.random.Generator | None = None,
     constraints: Sequence[Constraint | dict | str] | None = None,
+    prior_information: bool = False,
+    sigma: float | None = None,
 ) -> dict[str, Any]:
     r"""Choose the runs that tell the most about the parameters of a nonlinear model.
 
@@ -314,6 +316,16 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
         largest size the constraint takes over the factors' ranges; ``fixed_runs`` need not. Where a
         constraint is not defined (a square root of a negative number), it counts as broken. The
         model must still be defined over the whole of the factors' ranges.
+    prior_information : bool
+        Whether the criterion adds the prior's own information to that of the runs: the inverse of
+        the covariance of the parameter values, as a normal prior of that covariance would give.
+        It matters when the prior tells about as much as the runs, and then fewer runs than
+        parameters can be asked for. Every parameter's prior must vary. Leave it off when the prior
+        is a fit of ``fixed_runs`` (:func:`fit_nonlinear`'s ``parameter_values``): the fit's
+        covariance holds those runs' information already, which would then count twice.
+    sigma : float, optional
+        The standard deviation of a normal response, which weighs the prior's information against
+        the runs'. Needed with ``prior_information`` for a normal response, and read only then.
 
     Returns
     -------
@@ -324,8 +336,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
             The distinct settings of ``design``, with the number of runs at each in ``n_runs``.
         ``expected_log_determinant``
             The criterion: the mean, over the prior, of the log-determinant of the information
-            matrix of ``fixed_runs`` and ``design`` together. For a normal response it is in units
-            of the response's variance.
+            matrix of ``fixed_runs`` and ``design`` together, and of the prior with
+            ``prior_information``. For a normal response it is in units of the response's variance.
         ``d_efficiency_lower_bound``
             A lower bound on the D-efficiency of ``design`` against the best choice of the
             ``n_runs``: ``exp(-gap / p)``, with ``p`` the number of parameters and ``gap`` the
@@ -344,7 +356,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
         continuous, a prior that is not one of the forms above, a mean that is not finite (or not
         a valid probability or count) somewhere in the region, constraints that leave too little
         of the factors' ranges to place runs in, too few runs, or parameters that the runs cannot
-        tell apart.
+        tell apart. With ``prior_information``: a parameter whose prior is one value, or no
+        ``sigma`` for a normal response; ``sigma`` without it.
 
     Notes
     -----
@@ -381,7 +394,11 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     limits = [g for c in as_constraints(constraints) or [] for g in parse_constraint(c.expression, set(names))]
     problem = problem.limited(limits) if limits else problem
     fixed = _fixed_settings(fixed_runs, names)
-    n_runs = _check_n_runs(n_runs, len(fixed), len(parameters))
+    prior = _prior_information(parameters, values, response, sigma) if prior_information else None
+    if sigma is not None and prior is None:
+        raise ValueError("sigma weighs the prior's information against the runs': give it with prior_information=True.")
+    # With the prior's information the matrix is never singular, so any number of runs estimates the parameters.
+    n_runs = _check_n_runs(n_runs, len(fixed), 0 if prior is not None else len(parameters))
     rng = check_random_state(random_state)
 
     ranges = high - low
@@ -391,6 +408,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
         if len(fixed)
         else np.zeros((len(values), len(parameters), len(parameters)))
     )
+    if prior is not None:  # constant over the region, so it enters the search as the fixed runs' information does
+        fixed_information = fixed_information + prior
     coded = _search(problem, n_runs, fixed_information, rng)
     gradients = problem.gradients(coded)
     information = fixed_information + _information(gradients)
@@ -864,6 +883,34 @@ def _runs_off(
         values, deviance, damping = taken
     after = _margin(problem.response, problem.mean(settings, values[None, :])[:, 0]).min()
     return bool(nearest < _EDGE or after < nearest / 10.0)
+
+
+def _prior_information(parameters: list[str], values: np.ndarray, response: str, sigma: float | None) -> np.ndarray:
+    """Return the prior's own information: the inverse of the covariance of its parameter values.
+
+    The runs' information of a normal response is that of a variance of 1, so the prior's is scaled to match by
+    ``sigma ** 2``: the criterion then differs from that of the information in the response's own units by a
+    constant, which leaves the best runs as they are.
+    """
+    if sigma is None and response == "normal":
+        raise ValueError(
+            "prior_information needs sigma, the standard deviation of the normal response, to weigh the prior's "
+            "information against the runs'."
+        )
+    if sigma is not None and response != "normal":
+        raise ValueError(f"sigma is for a normal response: a {response} response's variance follows its mean.")
+    if sigma is not None and not (_is_number(sigma) and sigma > 0):
+        raise ValueError(f"sigma must be a finite number above 0; got {sigma!r}.")
+    covariance = np.atleast_2d(np.cov(values, rowvar=False, bias=True))
+    exact = [name for name, variance in zip(parameters, np.diag(covariance), strict=True) if not variance > 0]
+    if exact:
+        raise ValueError(
+            f"prior_information needs a prior that varies for every parameter; {exact[0]!r} is taken as one value."
+        )
+    sign, _ = np.linalg.slogdet(covariance)
+    if sign <= 0:
+        raise ValueError("prior_information needs parameter values that are not all on one line or plane.")
+    return float(sigma or 1.0) ** 2 * np.linalg.inv(covariance)
 
 
 def _check_n_runs(n_runs: int, n_fixed: int, n_parameters: int) -> int:
