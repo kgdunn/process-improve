@@ -774,13 +774,13 @@ def _cyclic_blocks(base: tuple[int, ...], k: int) -> tuple[tuple[int, ...], ...]
 #: factors it names, with every other factor at its center. Factors are numbered from 0 here,
 #: from 1 in the paper. Six, nine, ten, twelve and sixteen factors use partially balanced
 #: designs (two pairs of factors can meet in a different number of blocks); seven and eleven
-#: use balanced ones. Seven factors are written cyclically on the Fano plane, the published
-#: table up to a relabeling of the factors; the others are as printed. Pairing every two
+#: use balanced ones. All are as printed; seven factors are the Fano plane's lines in the order of
+#: Box and Draper's Table 15.9, so its 62 runs match without relabeling a factor. Pairing every two
 #: factors, as ``bbdesign`` does for any k, gives the published design for three to five
 #: factors but more runs from six on: 60, 84 and 144 instead of 48, 56 and 120 at 6, 7 and 9.
 _BOX_BEHNKEN_BLOCKS: dict[int, tuple[tuple[int, ...], ...]] = {
     6: ((0, 1, 3), (1, 2, 4), (2, 3, 5), (0, 3, 4), (1, 4, 5), (0, 2, 5)),
-    7: ((0, 1, 3), (1, 2, 4), (2, 3, 5), (3, 4, 6), (0, 4, 5), (1, 5, 6), (0, 2, 6)),
+    7: ((3, 4, 5), (0, 5, 6), (1, 4, 6), (0, 1, 3), (2, 3, 6), (0, 2, 4), (1, 2, 5)),
     # Five sets of three blocks; the fifth repeats the first, so the pairs within a block of
     # the first set (the paper's first associates) meet twice.
     9: (
