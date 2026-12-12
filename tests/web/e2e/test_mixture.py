@@ -483,7 +483,8 @@ def test_a_mixture_has_the_blend_for_a_target_and_the_blends_that_meet_a_specifi
     assert page.locator("#target-chart .trade-view").is_hidden(), "the triangle has no two factors to pick"
     assert page.text_content("#target-confirm") == "Add 3 confirmation runs at this blend"
     assert_the_blend_found_goes_under_what_if(page)
-    assert "DesignRegion(factors).sample(" in page.text_content("#py-target code"), "the blends, as the page draws them"
+    code = page.text_content("#py-target code")
+    assert all(part in code for part in ("region = DesignRegion(factors)", "region.sample(")), "as the page draws them"
 
     reveal(page, "#window")
     page.fill(f'#window-limits tr[data-response="{response}"] [name="low"]', f"{middle:.4g}")
