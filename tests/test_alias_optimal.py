@@ -764,6 +764,17 @@ def test_the_points_of_an_orthogonal_design_are_held_beside_the_sample():
     assert np.allclose(x.T @ x, 8 * np.eye(8))
 
 
+def test_no_orthogonal_columns_past_the_runs_or_the_largest_design():
+    """As many columns as runs, or more runs than the largest orthogonal design built, give no columns."""
+    from process_improve.experiments.designs_constrained import _MOST_ORTHOGONAL_RUNS
+
+    assert designs_alias._orthogonal_columns(8, 8) == []
+    assert designs_alias._orthogonal_columns(3, 2 * _MOST_ORTHOGONAL_RUNS) == []
+    columns = designs_alias._orthogonal_columns(7, 8)
+    assert columns
+    assert all(np.allclose(c.T @ c, 8 * np.eye(7)) for c in columns)
+
+
 def test_a_grid_too_large_to_list_is_searched_beyond_its_sample(monkeypatch):
     """A sampled grid's runs move along one factor at a time to points the sample did not hold (#1653).
 
