@@ -75,17 +75,13 @@ TONE = {
     "changes_conclusion": "bad",
     "crashed": "bad",
 }
-#: The headline's colour, set by the most serious finding: ochre where the document has something to change.
+#: The headline's colour: that of the pill of the finding that sets it, green with no finding, and the text's own
+#: colour for a document with no experiment in it.
 HEADLINE_TONE = {
-    headline: tone
-    for severity, tone in [
-        ("changes_conclusion", "bad"),
-        ("limits_conclusion", "warn"),
-        ("presentation", "warn"),
-        (None, "good"),
-    ]
-    for headline in RATINGS[severity]
-}
+    headline: TONE.get(severity, "quiet") if severity else "good"
+    for severity, headlines in RATINGS.items()
+    for headline in headlines
+} | {NO_EXPERIMENT: "quiet"}
 KEY = """<aside class="key"><h2>How to read this report</h2><ul>
 <li><q class="stated">In quotes</q> <span class="page">p. 8</span> is what your document says, with its page.</li>
 <li><span class="computed">24.06<span class="chip">T3 · D2</span></span> is a number a tool computed.
@@ -185,7 +181,7 @@ def verdict(r: Review) -> str:
     reviewed = "a document" if headline == NO_EXPERIMENT else "a designed experiment"
     return (
         f'<section class="verdict"><p class="eyebrow">Review of {reviewed}</p><h1>{e(r.title)}</h1>'
-        f'<p class="rating {HEADLINE_TONE.get(headline, "quiet")}">{e(headline)}</p><p class="lede">{e(r.summary)}</p>'
+        f'<p class="rating {HEADLINE_TONE[headline]}">{e(headline)}</p><p class="lede">{e(r.summary)}</p>'
         f'<dl class="counts">{cells}</dl></section>'
     )
 
