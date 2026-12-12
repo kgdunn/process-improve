@@ -25,6 +25,7 @@ from process_improve.experiments.designs_constrained import (
     PolishLattice,
     _candidate_cap,
     _ExchangeState,
+    _first_best,
     _greedy_start,
     _improves,
     _n_starts,
@@ -529,6 +530,25 @@ def test_starts_whose_criteria_tie_in_the_last_bits_keep_the_first(monkeypatch: 
     monkeypatch.setattr("process_improve.experiments.designs_constrained._climbed_starts", lambda *_: iter(starts[:2]))
     rows, _ = fedorov_exchange(f, 3, np.empty((0, 9)), np.random.default_rng(0), Criterion.k())
     assert rows.tolist() == [0, 1, 2]
+
+
+def test_a_run_s_best_candidate_is_the_first_of_those_that_tie() -> None:
+    """Each run takes the first of the candidates whose swap scores tie to within rounding (#1169).
+
+    On a grid many candidates are equally good swaps for a run, and which scores highest in the last bits
+    depends on the BLAS kernel; ``argmax`` then took a different candidate on different processors.
+    """
+    scores = np.array(
+        [
+            [1.0, 1.0 + 1e-15, 0.5],  # a tie in the last bits: the first
+            [0.1, 0.3, 0.3 - 1e-14],
+            [2.0, 2.0 + 1e-6, 1.0],  # a real difference: the larger
+            [-np.inf, -np.inf, -np.inf],  # every candidate in another block
+            [np.nan, 2.0, 3.0],  # NaN, which the exchange refuses
+            [1.0, np.inf, np.inf],
+        ]
+    )
+    assert _first_best(scores).tolist() == [0, 1, 1, 0, 0, 1]
 
 
 @pytest.mark.parametrize(

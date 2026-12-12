@@ -1319,14 +1319,14 @@ class _ExchangeState:
             score = np.square(terms.d_ij[rows])
             score += np.multiply.outer(1.0 - d_i, self.variance)
             self._keep_in_block(score, design_rows)
-            best = np.argmax(score, axis=1)
+            best = _first_best(score)
             return best, score[index, best] - d_i
         gains = _trace_gain(
             (d_i[:, None], self.variance[None, :], terms.d_ij[rows]),
             (terms.b_i[rows, None], self.b_variance[None, :], terms.b_ij[rows]),  # type: ignore[index]
         )
         self._keep_in_block(gains, design_rows)
-        best = np.argmax(gains, axis=1)
+        best = _first_best(gains)
         return best, gains[index, best]
 
     def _keep_in_block(self, scores: np.ndarray, design_rows: np.ndarray) -> None:
@@ -1569,6 +1569,19 @@ def _swap_eigenvalues(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray
 #: Swaps whose K-criterion is within this fraction of the best swap's tie with it (:func:`_best_k_swap`).
 #: Relative tolerance under which two criterion values tie: the K swaps, and the starts of every search.
 _TIE = 1e-9
+
+
+def _first_best(scores: np.ndarray) -> np.ndarray:
+    """Each row's first column whose score ties for the row's best, to within ``_TIE``.
+
+    On a grid many candidates are equally good swaps for a run, and their scores differ in the last bits by
+    the BLAS kernel, so ``argmax`` took a different one on different processors (#1169). A row whose best
+    is not finite keeps ``argmax``'s answer: a NaN, which the exchange refuses, or the first infinite score.
+    """
+    top = scores.max(axis=1, keepdims=True)
+    with np.errstate(invalid="ignore"):  # inf - inf where the best is infinite: that row keeps argmax's answer
+        first = np.argmax(scores >= top - _TIE * np.maximum(1.0, np.abs(top)), axis=1)
+    return np.where(np.isfinite(top[:, 0]), first, np.argmax(scores, axis=1))
 
 
 def _improves(value: float, best: float) -> bool:
