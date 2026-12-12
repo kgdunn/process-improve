@@ -15,8 +15,9 @@
 // and sealed with a fresh nonce. The locker keeps the 12-byte nonce, the sealed study and AES-GCM's 16-byte tag.
 //
 // Each browser keeps the whole study as it always has (store.js): the locker is a mailbox. Results travel both ways,
-// merged three ways against the locker's study as this browser last saw it (mergeLocker), so a result corrected in one
-// browser reaches the others. Nothing here touches the document, so tests/web/js runs it under Node.
+// and so does the procedure, merged three ways against the locker's study as this browser last saw it (mergeLocker),
+// so a result corrected, or a procedure written, in one browser reaches the others. Nothing here touches the document,
+// so tests/web/js runs it under Node.
 
 import { deflateCampaign, fromBase64Url, inflateCampaign, toBase64Url } from "./campaign.js";
 
@@ -175,7 +176,10 @@ export async function removeLocker(locker, ask = fetch) {
 }
 
 // ---------------------------------------------------------------- results, merged three ways
-/** The parts of a study a locker keeps in step: each response's results and their sources, and each run's curve. */
+/**
+ * The parts of a study a locker keeps in step: each response's results and their sources, each run's curve, and how
+ * each run is made (its ``procedure``).
+ */
 export function resultsOf(c) {
   const out = { responses: [...c.responses], sources: [...c.sources] };
   if (c.more_responses) {
@@ -183,6 +187,7 @@ export function resultsOf(c) {
     out.more_sources = structuredClone(c.more_sources ?? {});
   }
   if (c.curves) out.curves = structuredClone(c.curves);
+  if (c.procedure) out.procedure = c.procedure;
   return out;
 }
 
@@ -194,9 +199,13 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
  * both sides takes the locker's, which reached it first, unless the locker's is blank: a value is never lost to a blank.
  * Every browser applies the same rule, so all come to hold the same results.
  *
- * ``first`` names the first response's results in what is returned. Returns ``{ results, took, replaced, ahead }``:
- * the merged results; the results taken from the locker, ``{ name, run }``; those here the locker's replaced,
- * ``{ name, run, mine, theirs }``; and whether the merged results hold something the locker does not yet.
+ * The procedure is merged as one result is: a procedure is never lost to none.
+ *
+ * ``first`` names the first response's results in what is returned. Returns
+ * ``{ results, took, replaced, ahead, procedure }``: the merged results; the results taken from the locker,
+ * ``{ name, run }``; those here the locker's replaced, ``{ name, run, mine, theirs }``; whether the merged results hold
+ * something the locker does not yet; and ``{ came, mine }``, whether the procedure came from the locker and the one
+ * here it replaced, or null.
  */
 export function mergeLocker(here, base, there, first = "") {
   const took = [];
@@ -241,5 +250,11 @@ export function mergeLocker(here, base, there, first = "") {
     const curves = here.curves ?? here.responses.map(() => null);
     [out.curves] = one("curve", curves, null, base?.curves, there.curves, null);
   }
-  return { results: out, took, replaced, ahead };
+  // Said apart from the results, which a response named "procedure" has too.
+  const [tookSoFar, replacedSoFar] = [took.length, replaced.length];
+  const [[procedure]] = one("procedure", [here.procedure ?? null], null, [base?.procedure ?? null], [there.procedure ?? null], null);
+  if (procedure !== null) out.procedure = procedure;
+  const lost = replaced.splice(replacedSoFar);
+  const came = took.splice(tookSoFar).length + lost.length > 0;
+  return { results: out, took, replaced, ahead, procedure: { came, mine: lost[0]?.mine ?? null } };
 }

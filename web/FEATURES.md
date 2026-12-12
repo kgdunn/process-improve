@@ -286,8 +286,10 @@ Also:
   procedure for a run. It is kept with the study, goes with its file and its link, and is
   printed over the run sheet in the report.
   - *Details:* Up to 2,000 characters. A study that has one opens with the box open, for
-    whoever makes the runs. The workbook has it on a sheet of its own and reads it back. A
-    locker has the procedure it was shared with.
+    whoever makes the runs. The workbook has it on a sheet of its own and reads it back. In a
+    locker, a procedure written, changed or cleared in one browser reaches the others, as a
+    result does; one changed in two browsers keeps the one that reached the locker first, and
+    the page shows the words it replaced, to copy back.
 - **Each result against its goal.** A result that misses its goal has a dagger, in red. The best
   run so far is in bold, with "best so far".
   - *Details:* The best run so far is the one What if's headline names. The dagger is said to a
@@ -921,8 +923,8 @@ Also:
     SHA-256 of the token. The server holds the name and the encrypted study, padded to 4, 16 or
     64 KiB so that its size does not say how many runs it has. A page that uses a locker looks at it when
     it opens, when you come back to it, every 15 seconds while it is in view, and a moment after a
-    result changes. A result changed in two browsers keeps the one that reached the locker first,
-    and the page says which it replaced. The locker keeps the runs it was shared with: a study whose
+    result or the procedure changes. A result changed in two browsers keeps the one that reached
+    the locker first, and the page says which it replaced. The locker keeps the runs it was shared with: a study whose
     runs change afterwards stops keeping in step, and can be shared in a new locker. A locker nobody
     changes for 30 days is removed, and "Remove the locker for everyone" removes it at once; each
     browser keeps its own copy of the study. The study file leaves a locker out.

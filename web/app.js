@@ -3504,6 +3504,7 @@ $("#procedure").oninput = (e) => {
   if (e.target.value.trim()) state.campaign.procedure = e.target.value;
   else delete state.campaign.procedure; // an empty box is no procedure: the study is saved as it was before it had one
   scheduleSave();
+  lockerSoon(); // a procedure reaches the others in a locker as a result does
 };
 
 /** A circle struck through: a result left out of the fit. */
@@ -10903,15 +10904,47 @@ async function stepWithLocker() {
 }
 
 /**
- * Merge the locker's results into the page's (locker.js mergeLocker), and show those that came: in their boxes, and in a
- * word on what came and what was replaced. The analysis follows, as for a result typed.
+ * Merge the locker's results, and its procedure, into the page's (locker.js mergeLocker), and show those that came: in
+ * their boxes, and in a word on what came and what was replaced. The analysis follows, as for a result typed.
  */
 function takeFromLocker(locker, there) {
   const names = resultNames();
   const merged = mergeLocker(resultsOf(currentCampaign()), locker.base, there, names[0]);
   locker.base = there;
   const { results: r, took, replaced } = merged;
-  if (!took.length && !replaced.length) return;
+  const procedure = merged.procedure.came;
+  if (procedure) {
+    // In its box at once, the box being typed in too, as a result is: every key typed is in the study already.
+    if (r.procedure) state.campaign.procedure = r.procedure;
+    else delete state.campaign.procedure;
+    renderProcedure();
+    if (r.procedure) $("#procedure-box").open = true; // for whoever makes the runs, as when a study that has one opens
+    scheduleSave();
+  }
+  if (took.length || replaced.length) showResultsTaken(r, took, replaced);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const came = [took.length + replaced.length ? plural(took.length + replaced.length, "result") : "", procedure ? "the procedure" : ""];
+  const said = came.filter(Boolean).join(" and ");
+  if (said) toast(`${said[0].toUpperCase()}${said.slice(1)} came from the locker.`);
+  const lost = [];
+  if (replaced.length) {
+    const value = (v) => (v === null ? "blank" : String(v));
+    const each = replaced.map(({ name, run, mine, theirs }) =>
+      name === "curve"
+        ? `the curve of run ${runOrderOf(run)}`
+        : `${wordsOf(name).label}, run ${runOrderOf(run)}: ${value(mine)} here, ${value(theirs)} in the locker`,
+    );
+    lost.push(`Someone with the locker's link changed ${plural(replaced.length, "result")} you changed here too, and theirs reached the locker first, so it is kept: ${each.join("; ")}. Type yours again to change it back.`);
+  }
+  const { mine } = merged.procedure;
+  // The words typed here are not kept anywhere else, so the banner holds them, to be copied back.
+  if (mine) lost.push(`Someone with the locker's link changed the procedure you changed here too, and theirs reached the locker first, so it is kept. Yours was: "${mine}"`);
+  if (lost.length) showBanner(lost.join(" "));
+}
+
+/** Results merged from the locker (takeFromLocker), in their boxes; the analysis follows, as for a result typed. */
+function showResultsTaken(r, took, replaced) {
+  const names = resultNames();
   state.results = joinResults(names, [...r.responses], structuredClone(r.more_responses ?? {}));
   state.marks = joinResults(names, [...r.sources], structuredClone(r.more_sources ?? {}));
   if (r.curves) state.curves = structuredClone(r.curves);
@@ -10926,18 +10959,6 @@ function takeFromLocker(locker, there) {
   }
   if ([...took, ...replaced].some(({ name }) => name === "curve")) renderCurves();
   resultsChanged();
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  const count = took.length + replaced.length;
-  toast(`${plural(count, "result")} came from the locker.`);
-  if (replaced.length) {
-    const value = (v) => (v === null ? "blank" : String(v));
-    const each = replaced.map(({ name, run, mine, theirs }) =>
-      name === "curve"
-        ? `the curve of run ${runOrderOf(run)}`
-        : `${wordsOf(name).label}, run ${runOrderOf(run)}: ${value(mine)} here, ${value(theirs)} in the locker`,
-    );
-    showBanner(`Someone with the locker's link changed ${plural(replaced.length, "result")} you changed here too, and theirs reached the locker first, so it is kept: ${each.join("; ")}. Type yours again to change it back.`);
-  }
 }
 
 /** The locker is gone from the server: this browser keeps the study, out of the locker. */
