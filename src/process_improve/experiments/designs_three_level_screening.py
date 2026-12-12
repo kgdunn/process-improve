@@ -13,11 +13,12 @@ Box, G. E. P. and Draper, N. R. (2007). *Response Surfaces, Mixtures, and Ridge 
 edition, Wiley. Section 15.5, Table 15.10.
 
 Xu, H., Cheng, S.-W. and Wu, C. F. J. (2004). Optimal projective three-level designs for factor
-screening and interaction detection. *Technometrics*, 46(4), 280-292.
+screening and interaction detection. *Technometrics*, 46, 280-292.
 """
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -59,6 +60,39 @@ _XU_CHENG_WU_27 = (
 _QUADRATIC_PROJECTION = 5
 
 
+def quadratic_projection(runs: np.ndarray, block_labels: np.ndarray | None = None) -> int:
+    """Return the most factors, up to 5, in which every choice fits the full quadratic model, with a mean per block.
+
+    A subset of a model of full rank has full rank too, so the sizes are tried from the largest down.
+
+    Parameters
+    ----------
+    runs : np.ndarray
+        The coded runs, one column per factor.
+    block_labels : np.ndarray or None
+        Each run's block; ``None`` for one block.
+
+    Returns
+    -------
+    int
+        The number of factors, 0 when not even every single factor fits its line and square.
+    """
+    n_runs, k = runs.shape
+    labels = np.zeros(n_runs) if block_labels is None else np.asarray(block_labels)
+    means = (labels[:, None] == np.unique(labels)[None, :]).astype(float)
+    for size in range(min(k, _QUADRATIC_PROJECTION), 0, -1):
+        if all(_fits_the_quadratic(runs[:, list(chosen)], means) for chosen in itertools.combinations(range(k), size)):
+            return size
+    return 0
+
+
+def _fits_the_quadratic(runs: np.ndarray, means: np.ndarray) -> bool:
+    """Say whether the full quadratic model in the columns of ``runs``, with the given means, has full rank."""
+    pairs = itertools.combinations(range(runs.shape[1]), 2)
+    model = np.column_stack([means, runs, runs**2, *(runs[:, i] * runs[:, j] for i, j in pairs)])
+    return model.shape[0] >= model.shape[1] and np.linalg.matrix_rank(model) == model.shape[1]
+
+
 def dispatch_three_level_screening(factors: list[Factor]) -> tuple[np.ndarray, dict]:
     """Generate Xu, Cheng and Wu's 27-run three-level screening design for ``generate_design``.
 
@@ -75,6 +109,7 @@ def dispatch_three_level_screening(factors: list[Factor]) -> tuple[np.ndarray, d
     tuple[np.ndarray, dict]
         The coded design, 27 runs at -1, 0 and +1, and metadata: ``construction``, ``source`` and
         ``quadratic_projection``, the number of factors in which every choice fits the full quadratic model.
+        Blocked, the design gets it again from :func:`quadratic_projection`, with a mean for each block.
 
     Raises
     ------

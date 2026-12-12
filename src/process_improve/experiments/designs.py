@@ -253,13 +253,6 @@ def _dispatch_three_level_screening(
         dispatch_three_level_screening,
     )
 
-    n_blocks = kwargs.get("blocks") or 1
-    if n_blocks > 1:  # blocks chosen for the main effects break the projections it is chosen for
-        raise ValueError(
-            f"A three-level screening design is chosen so that any five factors fit the full quadratic model; "
-            f"blocks chosen for its main effects, each with its own mean, can break that (n_blocks={n_blocks}). "
-            "Build it in one block."
-        )
     return dispatch_three_level_screening(factors)
 
 
@@ -1367,7 +1360,7 @@ def generate_design(  # noqa: PLR0913
         runs that fits and that a Hadamard matrix is built for, at most the half fraction
         and 256 runs, with a ``UserWarning`` when that is fewer runs than the budget leaves.
         A family whose size the design structure fixes (full factorials, a fraction from
-        *generators*, Box-Behnken, CCD, Doehlert, Taguchi, regular simplex, Koshal) raises
+        *generators*, Box-Behnken, CCD, Doehlert, Taguchi, regular simplex, Koshal, three-level screening) raises
         ``ValueError`` when it needs more runs than *budget*. A DSD with a budget
         above its minimal size gains fake factors (error degrees of freedom); for an
         odd number of factors (5, 7, 9 or 11, all continuous), a budget of ``2k + 1``
@@ -1436,7 +1429,10 @@ def generate_design(  # noqa: PLR0913
         quadratic, interactions and main-effects models they leave estimable
         (``metadata["blocking"]["model"]``). A Box-Behnken or Doehlert design whose runs
         cannot hold the quadratic model and a mean for each block is blocked for a smaller
-        model, with a ``UserWarning``.
+        model, with a ``UserWarning``; so is a three-level screening design whose blocks leave fewer
+        factors than before in which every choice fits the quadratic model
+        (``metadata["quadratic_projection"]``). An unreplicated Koshal design, which has no run to
+        spare, refuses blocks.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.
