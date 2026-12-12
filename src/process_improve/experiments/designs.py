@@ -245,6 +245,24 @@ def _dispatch_koshal(
     return dispatch_koshal(factors, model_type)
 
 
+def _dispatch_three_level_screening(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_three_level_screening import (  # noqa: PLC0415
+        dispatch_three_level_screening,
+    )
+
+    n_blocks = kwargs.get("blocks") or 1
+    if n_blocks > 1:  # blocks chosen for the main effects break the projections it is chosen for
+        raise ValueError(
+            f"A three-level screening design is chosen so that any five factors fit the full quadratic model; "
+            f"blocks chosen for its main effects, each with its own mean, can break that (n_blocks={n_blocks}). "
+            "Build it in one block."
+        )
+    return dispatch_three_level_screening(factors)
+
+
 def _dispatch_ccd(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -630,6 +648,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "doehlert": _dispatch_doehlert,
     "regular_simplex": _dispatch_regular_simplex,
     "koshal": _dispatch_koshal,
+    "three_level_screening": _dispatch_three_level_screening,
     "ccd": _dispatch_ccd,
     "dsd": _dispatch_dsd,
     "omars": _dispatch_omars,
@@ -842,6 +861,7 @@ _FIXED_SIZE = frozenset(
         "doehlert",
         "regular_simplex",
         "koshal",
+        "three_level_screening",
         "ccd",
         "taguchi",
         "simplex_centroid",
@@ -1300,7 +1320,9 @@ def generate_design(  # noqa: PLR0913
         another factor: see :mod:`~process_improve.experiments.designs_doehlert`),
         ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs) and
         ``"koshal"`` (one factor at a time, a run per coefficient of ``model_type``): see
-        :mod:`~process_improve.experiments.designs_saturated`, ``"ccd"``, ``"dsd"``,
+        :mod:`~process_improve.experiments.designs_saturated`, ``"three_level_screening"`` (27 runs in
+        up to 13 factors, any five of which fit the full quadratic model: see
+        :mod:`~process_improve.experiments.designs_three_level_screening`), ``"ccd"``, ``"dsd"``,
         ``"omars"``, ``"omars_ilp"``, ``"d_optimal"``, ``"i_optimal"``,
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
