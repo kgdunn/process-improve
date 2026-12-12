@@ -1436,7 +1436,8 @@ def analyze_experiment(  # noqa: PLR0913
         is given as its text, and a ``note`` says when the index repeats a label. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),
-        and the Durbin-Watson statistic in run order; a ``note`` says when the autocorrelation
+        and the Durbin-Watson statistic in run order, and ``positions``, each residual's place in
+        the run order, which the residuals-vs-order plot draws; a ``note`` says when the autocorrelation
         is more than twice its standard error, a sign that successive runs are serially
         dependent, which is why Box, Hunter and Hunter randomize the run order. Without one,
         ``run_order["known"]`` is ``False``.

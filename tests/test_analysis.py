@@ -779,6 +779,7 @@ class TestResidualsInRunOrder:
         assert found["lag1_autocorrelation"] == pytest.approx((centred[:-1] @ centred[1:]) / (centred @ centred))
         assert found["std_error"] == pytest.approx(0.25)  # 1/sqrt(16)
         assert found["durbin_watson"] == pytest.approx(np.sum(np.diff(e) ** 2) / (e @ e))
+        assert found["positions"] == df["RunOrder"].tolist(), "each residual's place, for the run-order plot"
         # The existing statistic keeps its meaning: the rows' order.
         rows = np.asarray(diag["residuals"])
         assert diag["durbin_watson"] == pytest.approx(np.sum(np.diff(rows) ** 2) / (rows @ rows))
@@ -810,6 +811,7 @@ class TestResidualsInRunOrder:
             "std_error": None,
             "durbin_watson": None,
             "serially_dependent": None,
+            "positions": None,
         }
         assert "note" not in diag
 
@@ -818,6 +820,12 @@ class TestResidualsInRunOrder:
         diag = _residual_diagnostics(_standard_order_runs("drift").assign(RunOrder=[1, 2, 3, 4] * 4))
         assert diag["run_order"]["known"] is False
         assert "repeated values" in diag["note"]
+
+    def test_a_run_order_with_an_infinite_value_is_not_used(self) -> None:
+        """JSON cannot write an infinite position, so the plot could not draw it: the run order is not known."""
+        diag = _residual_diagnostics(_standard_order_runs("drift").assign(RunOrder=[*range(1, 16), np.inf]))
+        assert (diag["run_order"]["known"], diag["run_order"]["positions"]) == (False, None)
+        assert "infinite" in diag["note"]
 
     def test_residuals_without_spread_have_no_autocorrelation(self) -> None:
         """Residuals that are all the same leave r1 as 0/0: reported as None, with no note."""
