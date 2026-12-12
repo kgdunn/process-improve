@@ -201,6 +201,8 @@ columns of any design, and the bound for any set of level counts.
   factors in 256. Two-level factors in one run fewer than a multiple of 4 take a Hadamard
   design less one run, which reaches the bound.
 
+.. _mixture-screening-effects:
+
 Screening the components of a mixture
 -------------------------------------
 
@@ -214,8 +216,7 @@ freedom to spare.
 
 A component's effect is read along its Cox direction, the line through the centroid on
 which the other components keep equal proportions. It is the change in the fitted
-response from the blend that leaves the component out to the pure component (under lower
-bounds, over the part of that line inside the region, which ``effect_range`` gives), and
+response from the blend that leaves the component out to the pure component, and
 ``analysis_type="effects"`` gives it with its standard error:
 
 .. code-block:: python
@@ -239,12 +240,90 @@ bounds, over the part of that line inside the region, which ``effect_range`` giv
    # {'resin': 5.0, 'filler': 0.3, 'pigment': -0.6, 'solvent': 0.5, 'binder': -5.3, 'additive': 0.0}
    print(round(found["effect_std_errors"]["resin"], 2))  # 0.45
 
-The resin and the binder stand out; their true effects are 4.8 and -4.8. With lower
-bounds on the components the region is a smaller simplex, and the design is built in
-L-pseudocomponents. An upper bound that cuts that simplex, a ``min_when_used`` or
-constraints are refused, with the reason: ``design_type="mixture"`` builds a design
-inside such a region. From four components on, the screening design cannot estimate
-every blending term of a pair.
+The resin and the binder stand out; their true effects are 4.8 and -4.8.
+
+With lower bounds on the components the region is a smaller simplex, and the design is
+built in L-pseudocomponents. Cox's line, on which the others keep their proportions,
+then leaves the region before the component reaches the end of its range. Along
+**Piepel's direction** (Piepel 1982) the others keep the proportions of what each holds
+above its lower bound: it is Cox's direction in the pseudocomponents. The line runs from
+the design's blend that leaves the component out to its vertex, the component's whole
+range, and ``effect_direction="piepel"`` reads the effect along it:
+
+.. code-block:: python
+
+   lowest = {"resin": 0.1, "filler": 0.3, "pigment": 0.0}
+   bounded = [Factor(name=name, type="mixture", low=low) for name, low in lowest.items()]
+   screen = generate_design(bounded, design_type="mixture_screening", random_state=1)
+   runs = screen.design_actual[list(lowest)]
+   strength = pd.Series(runs.to_numpy() @ [10, 6, 4], name="strength")
+   for direction in ("cox", "piepel"):
+       found = analyze_experiment(
+           runs, strength, model="scheffe_linear", analysis_type="effects", effect_direction=direction
+       )
+       span = [round(end, 2) for end in found["effect_range"]["resin"]]
+       print(direction, span, round(found["effects"]["resin"], 2))
+   # cox [0.1, 0.58] 2.19
+   # piepel [0.1, 0.7] 3.0
+
+The resin can be from 0.1 to 0.7 of the blend. Cox's line stops at 0.58, where the
+filler reaches its lower bound of 0.3. Piepel's line covers the range, and its effect is
+Snee and Marquardt's: the range times the resin's coefficient less the mean of the
+others, 0.6 x (10 - 5). With no lower bounds the two directions are the same line. The
+lower bounds are the least of each component in the runs, and ``effect_range`` gives the
+span each effect is over.
+
+An upper bound that cuts the simplex, or a constraint, leaves another region. With more
+vertices than components it is not a simplex, and the screening design is then Snee and
+Marquardt's for such a region: vertices
+of the region, chosen for the linear Scheffé model (the largest ``|X'X|``, no vertex
+twice), and the centroid of the chosen vertices. It has ``q + 10`` runs, their rule of
+thumb, or ``budget`` runs, at least ``q + 2``. A region with fewer vertices gives all of
+them and their centroid.
+
+.. code-block:: python
+
+   limits = {
+       "resin": (0.10, 0.45),
+       "filler": (0.05, 0.50),
+       "pigment": (0.00, 0.10),
+       "solvent": (0.10, 0.40),
+       "binder": (0.05, 0.25),
+   }
+   cut = [Factor(name=name, type="mixture", low=low, high=high) for name, (low, high) in limits.items()]
+   screen = generate_design(cut, design_type="mixture_screening", random_state=1)
+   print(screen.n_runs, screen.metadata["n_vertices"])  # 15 26
+   print(round(screen.metadata["max_prediction_variance"], 2), round(screen.metadata["g_efficiency"]))  # 0.39 85
+
+   runs = screen.design_actual[list(limits)]
+   viscosity = pd.Series(runs.to_numpy() @ [30, 10, 12, 2, 11], name="viscosity")
+   found = analyze_experiment(
+       runs, viscosity, model="scheffe_linear", analysis_type="effects", effect_direction="piepel"
+   )
+   print({name: round(effect, 1) for name, effect in found["effects"].items()})
+   # {'resin': 7.6, 'filler': -2.5, 'pigment': -0.2, 'solvent': -4.4, 'binder': -0.6}
+
+The region has 26 vertices, and the design is 14 of them and their centroid.
+``max_prediction_variance`` is the largest variance of a predicted response over every
+vertex of the region, in units of the error variance, and ``g_efficiency`` is
+``100 q / (n d)`` for ``n`` runs and that variance ``d``. Snee and Marquardt look for a
+variance of at most 1 and a G-efficiency of at least 50%. The effects are read through
+the centroid of the design's blends, which is the design's centroid run.
+
+A cut region can be a simplex itself: no component above a half of a three-component
+blend leaves the triangle between the three 50:50 blends. Such a region takes the
+``3q + 1`` blends of the simplex design, in its own coordinates. With ``n_replicates``,
+``budget`` counts every replicate, and ``max_prediction_variance`` is that of the
+finished design. A region too large to list every vertex of takes a sample of its
+vertices, and ``vertices_sampled`` in the metadata says so. A ``min_when_used`` or a constraint that
+leaves the region in pieces is refused, with the reason: ``design_type="mixture"``
+builds a design inside such a region. From four components on, a screening design
+cannot estimate every blending term of a pair.
+
+- Piepel, G. F. (1982). Measuring component effects in constrained mixture experiments.
+  *Technometrics* 24(1), 29-39.
+- Snee, R. D. and Marquardt, D. W. (1976). Screening concepts and designs for experiments
+  with mixtures. *Technometrics* 18(1), 19-29.
 
 Space-filling designs: no model assumed
 ---------------------------------------

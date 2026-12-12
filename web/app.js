@@ -607,7 +607,8 @@ let pythonSaid = 0;
  * nothing moves as it comes and goes. A success fades after five seconds; an error comes back at
  * once, and a busy spell once it has lasted long enough to be worth showing, so a quick analysis
  * does not flash a line. Only while Python starts does the line have a fact under it (showFact), the two then
- * part of the page: the first line after the start, and any line that stays, takes the fact's place.
+ * part of the page. The fact stays under each line that follows, the analysis a reopened study begins included, and
+ * goes with the last of them (hideStatus): a line that stays, as an error, takes its place at once.
  */
 function setStatus(text, state = "ok") {
   statusTicket += 1;
@@ -615,7 +616,7 @@ function setStatus(text, state = "ok") {
   say(box.querySelector(".status__text"), text);
   box.dataset.state = state;
   const stays = state === "error" || state === "todo"; // until something else is said
-  if (pythonReady || stays) endFact();
+  if (stays) endFact();
   clearTimeout(statusTimer);
   const show = () => {
     box.hidden = false;
@@ -654,8 +655,8 @@ function hideStatus() {
     setStatus(startNote, "busy");
     return;
   }
+  if (pythonReady) endFact(); // first: the fact's room is the line's too, and goes as the line is hidden
   $("#status").hidden = true;
-  if (pythonReady) endFact();
 }
 
 /** How many visits showed a fact in this browser: the next visit shows the one after (logic.js factFor). */
@@ -681,20 +682,30 @@ function showFact() {
   say($("#fact-text"), factFor(seen));
 }
 
-/** The fact goes, and its room goes back to the page, which moves up. */
+/**
+ * The fact goes, and its room goes back to the page. At the top of the page, the page moves up into it. A reader
+ * scrolled down, to the charts of the analysis the fact stayed through, say, keeps what they read where it is in
+ * the window: the page is scrolled by the room that went, which a browser that keeps the place itself (overflow-anchor)
+ * is told not to do as well.
+ */
 function endFact() {
   const fact = $("#fact");
+  if (fact.hidden) return;
   // A stage's link pressed in the fact has the keyboard: the bar's button of the stage now shown takes it.
   if (fact.contains(document.activeElement)) $('#studybar [role="tab"][aria-selected="true"]').focus();
+  const under = $("#workspace");
+  const was = under.getBoundingClientRect().top;
+  document.documentElement.style.overflowAnchor = "none";
   fact.hidden = true;
+  if (scrollY > 0) scrollBy(0, under.getBoundingClientRect().top - was);
+  requestAnimationFrame(() => (document.documentElement.style.overflowAnchor = ""));
 }
 
 /**
- * Python has started. The fact stays while the status line says so, five seconds, so that a start which ends as
- * its reader gets to the fact does not take it away mid-sentence; it then goes with the line (hideStatus), or as
- * the next line comes (setStatus): an analysis that begins at once has its charts where they will stay. It goes
- * at once where no line shows, and after a start the worker said nothing of: that one was over as it began, and
- * left nothing to wait for.
+ * Python has started. The fact stays while the status line says so, and under each line after it, so that a start
+ * which ends as its reader gets to the fact does not take it away mid-sentence; it then goes with the line
+ * (hideStatus). It goes at once where no line shows, and after a start the worker said nothing of: that one was
+ * over as it began, and left nothing to wait for.
  */
 function startedFact() {
   if (!startTold || $("#status").hidden) endFact();
@@ -7856,20 +7867,36 @@ const MAP_KEY = "factorial-map";
 /** The smallest the floating map is, in pixels, and how far one press of an arrow key moves or resizes it. */
 const MAP_LEAST = { width: 260, height: 260 };
 const MAP_STEP = 24;
-let mapPlace = null; // the box the map last floated in: {left, top, width, height}, in the window's pixels
+let mapPlace = null; // the box the reader last floated the map in: {left, top, width, height}, in the window's pixels
 let mapFloats = false;
 /** The map's place on the page: beside the run sheet, in Run. While it floats it stands after the workspace, outside every stage, so no stage hides it. */
 const mapHome = $("#what-if-map").parentElement;
 
+/**
+ * The room the fact of a start takes in the bar, with the status line over it. The two are in the bar for a while
+ * only, and scroll away with the page meanwhile: they are no part of the height the bar keeps in view.
+ */
+const factRoom = () => ($("#fact").getClientRects().length ? $(".studybar__under").getBoundingClientRect().height : 0);
+
 /** The room the floating map has: the window, under the study's bar, which it never covers. */
 function mapRoom() {
-  // The fact a start has under the status line is in the bar for a while only: the room is the one the map keeps.
-  const fact = $("#fact").getClientRects().length ? $(".studybar__under").offsetHeight : 0;
-  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - fact));
+  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - factRoom()));
   return { left: 0, top, width: document.documentElement.clientWidth, height: window.innerHeight - top };
 }
 
-/** Float the map in ``box``, held inside the window (logic.js boxWithin); with no box, put it back in its place. */
+/**
+ * The box the floating map is shown in: where the reader put it, held inside the room it has now (logic.js
+ * boxWithin). The room changes with the window and with the bar's height, and the map goes back as the room does.
+ */
+const mapBox = () => boxWithin(mapPlace, mapRoom(), MAP_LEAST);
+
+/** Show the floating map in its box; one that does not float has its place on the page. */
+function placeMap() {
+  const box = mapFloats ? mapBox() : null;
+  for (const side of ["left", "top", "width", "height"]) $("#what-if-map").style[side] = box ? `${box[side]}px` : "";
+}
+
+/** Float the map in ``box``, held inside the window; with no box, put it back in its place. */
 function floatMap(box) {
   const map = $("#what-if-map");
   const turned = mapFloats !== Boolean(box);
@@ -7883,7 +7910,7 @@ function floatMap(box) {
     pressed?.focus();
   }
   map.classList.toggle("floating", mapFloats);
-  for (const side of ["left", "top", "width", "height"]) map.style[side] = mapFloats ? `${mapPlace[side]}px` : "";
+  placeMap();
   $("#what-if-map-move").hidden = !mapFloats;
   $("#what-if-map-grip").hidden = !mapFloats;
   const detach = $("#what-if-map-detach");
@@ -7927,7 +7954,7 @@ function mapHandle(part, changed) {
   let from = null;
   part.addEventListener("pointerdown", (event) => {
     if (!mapFloats || (event.target.closest("button") ?? part) !== part) return;
-    from = { x: event.clientX, y: event.clientY, box: mapPlace };
+    from = { x: event.clientX, y: event.clientY, box: mapBox() };
     part.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
@@ -7945,7 +7972,7 @@ function mapHandle(part, changed) {
     const by = part.matches("button") && mapFloats ? KEYS[event.key] : null;
     if (!by) return;
     event.preventDefault(); // the arrows move the map here, not the page
-    floatMap(changed(mapPlace, ...by));
+    floatMap(changed(mapBox(), ...by));
     keepMap();
   });
 }
@@ -11734,7 +11761,14 @@ $("#what-if-map-detach").onclick = detachMap;
 mapHandle($("#what-if-map-head"), mapMoved);
 mapHandle($("#what-if-map-move"), mapMoved);
 mapHandle($("#what-if-map-grip"), mapSized);
-window.addEventListener("resize", () => mapFloats && floatMap(mapPlace)); // held inside the window it has now
+window.addEventListener("resize", placeMap); // held inside the window it has now
+// The bar is taller with an error in it, and in a narrower window. What stays under it follows its height: the map
+// beside the run sheet and a section scrolled to, by --bar-height (style.css), and the floating map, held under it.
+new ResizeObserver(() => {
+  const height = $("#studybar").getBoundingClientRect().height - factRoom(); // to the part of a pixel: a gap is kept under it
+  document.documentElement.style.setProperty("--bar-height", `${height}px`);
+  placeMap();
+}).observe($("#studybar"));
 {
   // The map floats where the reader left it floating; put back since, it keeps that box for the next press of Detach.
   let kept = null;

@@ -11,6 +11,7 @@ back at a press. The browser keeps where it floated.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -105,6 +106,43 @@ def test_on_a_wide_screen_the_map_is_beside_the_run_sheet_in_view_with_the_what_
     bar = page.locator("#studybar").bounding_box()
     assert bar["y"] + bar["height"] <= later["map"]["top"] <= 100, "the map is held under the bar"
     assert later["map"]["bottom"] <= high
+
+
+#: An error that takes rows of the bar, as the worker would report it: the bar is taller while it shows.
+ERROR = "Python could not do this, as a test has it: " + "the reason goes on, " * 12
+
+#: How far the top of the map is under the foot of the study's bar.
+UNDER = """() => document.querySelector('#what-if-map').getBoundingClientRect().top
+  - document.querySelector('#studybar').getBoundingClientRect().bottom"""
+
+
+#: Where the foot of the study's bar is, in the window.
+BAR = "document.querySelector('#studybar').getBoundingClientRect().bottom"
+
+
+def bar_height(page: Any) -> float:  # noqa: ANN401
+    return page.evaluate("document.querySelector('#studybar').offsetHeight")
+
+
+def fail(page: Any) -> None:  # noqa: ANN401
+    """Have Python report an error, which stays in the bar until something else is said."""
+    page.evaluate(f"window.__pi.note({json.dumps(ERROR)}, 'error')")
+    page.wait_for_function("document.querySelector('#status').dataset.state === 'error'")
+
+
+@pytest.mark.parametrize("context_options", [{"viewport": {"width": 1440, "height": 900}}])
+def test_the_map_beside_the_run_sheet_stays_under_a_bar_made_taller_by_an_error(mapped):
+    """The bar is measured: the map is held 12 px under it at any height, and not under an error in it."""
+    page = mapped
+    page.locator("#design-table tr[data-run]").nth(10).evaluate("(row) => row.scrollIntoView({ block: 'center' })")
+    usual = bar_height(page)
+    held = f"Math.abs(({UNDER})() - 12) < 0.01"
+    assert page.evaluate(held)
+    fail(page)
+    assert bar_height(page) > usual + 40, "the error has rows of its own in the bar"
+    page.wait_for_function(held)
+    page.evaluate("window.__pi.note('Done, as a test has it.', 'ok')")
+    page.wait_for_function(f"document.querySelector('#studybar').offsetHeight === {usual} && {held}")
 
 
 @pytest.mark.parametrize("context_options", [{"viewport": {"width": 1000, "height": 800}}])
@@ -341,6 +379,35 @@ def test_a_detached_map_stays_inside_the_window_and_under_the_bar(detached):
     inside = floats(page)["box"]
     foot = (inside["left"] + inside["width"], inside["top"] + inside["height"])
     assert foot == (1000, 700), "a smaller window keeps it"
+
+
+@LAPTOP
+def test_a_detached_map_stays_under_a_bar_made_taller_by_an_error(detached):
+    page = detached
+    drag(page, "#what-if-map-title", 0, -3000)
+    held = floats(page)
+    assert held["box"]["top"] == round(held["bar"]), "as high as it goes: under the bar"
+    fail(page)
+    page.wait_for_function(f"Math.abs(({UNDER})()) < 1")
+    moved = floats(page)
+    assert moved["bar"] > held["bar"] + 40, "the bar is taller"
+    assert moved["box"]["top"] == round(moved["bar"]), "and the map has moved from under the error"
+    assert moved["kept"] == held["kept"], "where the reader put it is kept, not where the error pushed it"
+    page.evaluate("window.__pi.note('Analyzing...')")  # something else is said: the error goes
+    page.wait_for_function(f"Math.abs(({UNDER})()) < 1 && {BAR} < {moved['bar'] - 40}")
+    assert floats(page)["box"] == held["box"], "and the map is back where the reader put it"
+
+
+@LAPTOP
+def test_a_map_moved_while_an_error_shows_goes_from_where_it_is(detached):
+    page = detached
+    drag(page, "#what-if-map-title", 0, -3000)
+    fail(page)
+    page.wait_for_function(f"Math.abs(({UNDER})()) < 1")
+    pushed = floats(page)["box"]
+    page.focus(MOVE)
+    page.keyboard.press("ArrowDown")
+    assert floats(page)["box"] == {**pushed, "top": pushed["top"] + STEP}, "a step from where it is shown"
 
 
 @LAPTOP

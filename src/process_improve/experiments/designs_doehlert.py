@@ -35,11 +35,12 @@ from collections import Counter
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pandas as pd
 
 from process_improve.experiments.factor import Factor
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from process_improve.experiments.factor import DesignResult
 
@@ -143,7 +144,48 @@ def _already_made(new: DesignResult, earlier: np.ndarray, factors: list[Factor])
     return made
 
 
-def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_points: int = 3) -> DesignResult:
+def _settings_of(runs_made: pd.DataFrame | Sequence[Mapping[str, float]], names: list[str]) -> np.ndarray:
+    """Return the settings of runs given as a frame or as records, one column per factor named.
+
+    Raises
+    ------
+    ValueError
+        If a factor has no column, or a run has no setting of a factor.
+    """
+    table = pd.DataFrame(runs_made) if len(runs_made) else pd.DataFrame(columns=names)  # [] has no columns
+    missing = [name for name in names if name not in table.columns]
+    if missing:
+        raise ValueError(f"runs_made must give a setting of each factor {names} in every run; it has no {missing}.")
+    settings = table[names].to_numpy(dtype=float)
+    unset = np.flatnonzero(~np.isfinite(settings).all(axis=1)).tolist()
+    if unset:  # a missing key or a NaN would be carried into every later runs_made
+        raise ValueError(f"runs_made must give a setting of each factor {names} in every run; runs {unset} do not.")
+    return settings
+
+
+def _snapped(earlier: np.ndarray, runs: np.ndarray, halves: np.ndarray) -> np.ndarray:
+    """Return ``earlier`` with each row within a thousandth of each half-range of a run of ``runs`` made that run.
+
+    A run sheet prints settings rounded, and a rounded setting would not match the run it records.
+    """
+    distance = (np.abs(earlier[:, None, :] - runs[None, :, :]) / halves).max(axis=2)
+    nearest = distance.argmin(axis=1)
+    close = distance[np.arange(len(earlier)), nearest] <= _SNAP
+    return np.where(close[:, None], runs[nearest], earlier)
+
+
+def _runs_made(result: DesignResult, earlier: np.ndarray, names: list[str]) -> pd.DataFrame:
+    """Return the runs made once ``result`` is run: ``earlier``, then its runs that are not already made."""
+    new = result.design_actual[names].to_numpy(dtype=float)[~np.array(result.metadata["already_made"])]
+    return pd.DataFrame(np.vstack([earlier, new]), columns=names)
+
+
+def move_doehlert(
+    factors: list[Factor],
+    onto: Mapping[str, float],
+    n_center_points: int = 3,
+    runs_made: pd.DataFrame | Sequence[Mapping[str, float]] | None = None,
+) -> DesignResult:
     """Return the Doehlert design of ``factors`` moved onto one of its runs, and which runs are already made.
 
     The new design is centered on ``onto`` and keeps the width of each factor's range, and every
@@ -151,7 +193,10 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     moved: the old center, the new center, and ``2 (k - 1)`` runs next to both; with one center run
     a move costs ``k^2 - k + 1`` new runs. A center anywhere else would share no run, so ``onto``
     must be a run of the design's shell, to within a thousandth of each factor's half-range (it is
-    then taken as that run).
+    then taken as that run). After several moves, ``runs_made`` compares the new design with every
+    earlier one, so a move back onto an earlier design finds all the runs it made. A run made is
+    taken as a run of the new design within the same thousandth, so settings rounded on a run sheet
+    still match.
 
     Parameters
     ----------
@@ -162,19 +207,28 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
         design (a ``pandas.Series``) will do.
     n_center_points : int
         The number of center runs of the new design.
+    runs_made : pandas.DataFrame, sequence of mappings, or None
+        Every run made so far, in the factors' own units, one column (or key) per factor: the
+        ``metadata["runs_made"]`` of the design moved, when it came from this function or from
+        :func:`add_doehlert_factor`. None takes the runs of the design of ``factors`` with as many
+        center runs as the new design (at least one); if it made another number, give its
+        ``design_actual`` here.
 
     Returns
     -------
     DesignResult
         The new design. ``metadata["already_made"]`` holds one flag per run of ``design_actual``: true
-        for a run of the design moved, each of its runs counted once. ``metadata["factors"]`` holds
-        the factors with their moved ranges, to give to a later move or added factor.
+        for a run of the design moved, or of ``runs_made``, each run made counted once.
+        ``metadata["factors"]`` holds the factors with their moved ranges, to give to a later move or
+        added factor, and ``metadata["runs_made"]`` the runs made once this design is run (a
+        ``pandas.DataFrame``: those made before it, then its runs not already made), to give to a later move.
 
     Raises
     ------
     ValueError
         If ``onto`` does not give a setting of every factor, names one that is not a factor, or is not a
-        run of the design's shell; or if a factor with ``hard_limits`` would move.
+        run of the design's shell; if a factor with ``hard_limits`` would move; or if ``runs_made`` has
+        no column for a factor, or a run without a setting of one.
 
     Examples
     --------
@@ -186,6 +240,9 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     >>> again = move_doehlert(moved.metadata["factors"], onto={"T": 160, "P": 2}, n_center_points=1)
     >>> again.design_actual["T"].max()
     np.float64(180.0)
+    >>> back = move_doehlert(moved.metadata["factors"], {"T": 120, "P": 2}, 1, moved.metadata["runs_made"])
+    >>> back.n_runs, sum(back.metadata["already_made"])
+    (7, 7)
     """
     from process_improve.experiments.designs import generate_design  # noqa: PLC0415
 
@@ -209,7 +266,6 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
     fixed = [f.name for f, shift in zip(factors, offset, strict=True) if f.hard_limits and shift != 0]
     if fixed:
         raise ValueError(f"{fixed} have hard_limits, so their range cannot move; this move would shift it.")
-    earlier = np.vstack([centers + shell * halves, centers])
     # Validated again, as a later move or added factor takes these: a range that cannot start where it now does
     # (a factor used only from some amount up starts at 0) is refused here, not passed on.
     moved = [
@@ -217,20 +273,32 @@ def move_doehlert(factors: list[Factor], onto: Mapping[str, float], n_center_poi
         for f, (low, high), shift in zip(factors, ranges, offset, strict=True)
     ]
     result = generate_design(moved, design_type="doehlert", n_center_points=n_center_points)
+    if runs_made is None:
+        made = max(result.n_runs - len(shell), 1)  # the center runs of the new design, or one
+        earlier = np.vstack([centers + shell * halves, np.tile(centers, (made, 1))])
+    else:
+        earlier = _settings_of(runs_made, names)
+    earlier = _snapped(earlier, result.design_actual[names].to_numpy(dtype=float), halves)
     result.metadata["already_made"] = _already_made(result, earlier, factors)
     result.metadata["factors"] = moved
+    result.metadata["runs_made"] = _runs_made(result, earlier, names)
     return result
 
 
 def add_doehlert_factor(
-    factors: list[Factor], new_factor: Factor, n_center_points: int = 3, earlier_center_points: int | None = None
+    factors: list[Factor],
+    new_factor: Factor,
+    n_center_points: int = 3,
+    earlier_center_points: int | None = None,
+    runs_made: pd.DataFrame | Sequence[Mapping[str, float]] | None = None,
 ) -> DesignResult:
     """Return the Doehlert design of ``factors`` and ``new_factor``, and which runs the design of ``factors`` made.
 
     Every run of the design in ``k`` factors, with the new factor at the middle of its range, is a run
     of the design in ``k + 1`` factors, which adds ``2 (k + 1)`` runs. The earlier runs count only if
     the new factor was held at that middle while they were made. The new factor is the last, with
-    3 levels.
+    3 levels. After moves, ``runs_made`` compares the new design with the runs of every earlier
+    design, as :func:`move_doehlert` does.
 
     Parameters
     ----------
@@ -243,18 +311,30 @@ def add_doehlert_factor(
     earlier_center_points : int or None
         The number of center runs the earlier design made; None takes ``n_center_points``. Center
         runs of the new design beyond these are new runs.
+    runs_made : pandas.DataFrame, sequence of mappings, or None
+        Every run made so far in ``factors``, in their own units, one column (or key) per factor:
+        the ``metadata["runs_made"]`` of the design the factor is added to, when it came from
+        :func:`move_doehlert` or from this function. Each was made with the new factor at the middle
+        of its range. None
+        takes the runs of the design of ``factors`` with ``earlier_center_points`` center runs.
 
     Returns
     -------
     DesignResult
         The design in ``k + 1`` factors. ``metadata["already_made"]`` holds one flag per run of
-        ``design_actual``: true for a run of the earlier design, each counted once.
-        ``metadata["factors"]`` holds ``factors`` and ``new_factor``, to give to a later move.
+        ``design_actual``: true for a run of the earlier design, or of ``runs_made``, each run made
+        counted once.
+        ``metadata["factors"]`` holds ``factors`` and ``new_factor``, and ``metadata["runs_made"]`` the
+        runs made once this design is run (``runs_made``, or the earlier design's with its
+        ``earlier_center_points`` center runs, with the new factor at its middle, then the new runs), to
+        give to a later move.
 
     Raises
     ------
     ValueError
-        If a factor has no ``low`` and ``high``, or ``earlier_center_points`` is not a whole number of 1 or more.
+        If a factor has no ``low`` and ``high``, ``earlier_center_points`` is not a whole number of 1 or more,
+        ``runs_made`` has no column for a factor or a run without a setting of one, or both ``runs_made`` and
+        ``earlier_center_points`` are given.
 
     Examples
     --------
@@ -275,14 +355,27 @@ def add_doehlert_factor(
             f"earlier_center_points must be a whole number, 1 or more: a Doehlert design without a center run "
             f"cannot fit the quadratic model; got {earlier_center_points!r}."
         )
+    if runs_made is not None and earlier_center_points is not None:
+        raise ValueError(
+            "Give runs_made or earlier_center_points, not both: runs_made lists every run made, its center runs "
+            "included."
+        )
+    names = [f.name for f in factors]
     middle = float(_ranges([new_factor]).mean())
     result = generate_design([*factors, new_factor], design_type="doehlert", n_center_points=n_center_points)
-    centers = result.n_runs - (len(factors) + 1) * (len(factors) + 2)  # less the (k + 1)^2 + (k + 1) shell runs
-    # Earlier center runs past the new design's cannot match one, so the earlier design is built with no more.
-    made = centers if earlier_center_points is None else min(int(earlier_center_points), centers)
-    earlier = generate_design(factors, design_type="doehlert", n_center_points=made)
-    settings = earlier.design_actual[[f.name for f in factors]].to_numpy(dtype=float)
-    runs = np.column_stack([settings, np.full(earlier.n_runs, middle)])
-    result.metadata["already_made"] = _already_made(result, runs, [*factors, new_factor])
-    result.metadata["factors"] = [f.model_copy() for f in [*factors, new_factor]]
+    if runs_made is None:
+        centers = result.n_runs - (len(factors) + 1) * (len(factors) + 2)  # less the (k + 1)^2 + (k + 1) shell runs
+        # Every center run made is kept for runs_made; already_made still counts no more than the new design's.
+        made = centers if earlier_center_points is None else int(earlier_center_points)
+        earlier = generate_design(factors, design_type="doehlert", n_center_points=made)
+        settings = earlier.design_actual[names].to_numpy(dtype=float)
+    else:
+        settings = _settings_of(runs_made, names)
+    runs = np.column_stack([settings, np.full(len(settings), middle)])
+    every = [*factors, new_factor]
+    halves = np.diff(_ranges(every), axis=1)[:, 0] / 2
+    runs = _snapped(runs, result.design_actual[[f.name for f in every]].to_numpy(dtype=float), halves)
+    result.metadata["already_made"] = _already_made(result, runs, every)
+    result.metadata["factors"] = [f.model_copy() for f in every]
+    result.metadata["runs_made"] = _runs_made(result, runs, [f.name for f in every])
     return result

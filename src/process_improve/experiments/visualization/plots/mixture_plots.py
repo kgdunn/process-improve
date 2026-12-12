@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, _cox_span, cox_reference
+from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, cox_reference, effect_span
 from process_improve.experiments.designs_mixture_constrained import CUBIC_DIFFERENCE
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import (
@@ -142,16 +142,18 @@ def _cox_inputs(
         have no proportions to keep to each other.
     """
     results = plot.analysis_results
-    if "effect_reference" in results and "effect_range" in results:
+    # Effects taken along another direction are over other spans: the Cox spans are then found from the runs.
+    along_cox = results.get("effect_direction", "cox") == "cox"
+    if along_cox and "effect_reference" in results and "effect_range" in results:
         reference = np.array([results["effect_reference"][name] for name in names], dtype=float)
         spans = {name: [float(end) for end in results["effect_range"][name]] for name in names}
     elif blends is not None:
         reference, low, high = cox_reference(blends)
-        spans = {name: list(_cox_span(reference, low, high, i)) for i, name in enumerate(names)}
+        spans = {name: list(effect_span(reference, low, high, i)) for i, name in enumerate(names)}
     else:
         msg = (
             "The Cox directions go through a reference blend. Give the runs as design_data, or analysis_results "
-            "that hold the effects (analysis_type='effects')."
+            "that hold the effects along the Cox direction (analysis_type='effects')."
         )
         raise ValueError(msg)
     if np.any(reference >= 1.0 - 1e-12):

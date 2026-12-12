@@ -644,6 +644,7 @@ def test_a_search_stopped_early_reports_a_lower_bound(monkeypatch: pytest.Monkey
     """With one round of additions the plan is not the best, and the bound still holds."""
     best = accelerated_life_test_plan(TEMPERATURE, PLANNING, 1000, 5000, criterion="d_optimal")
     monkeypatch.setattr(life, "_MAX_ADDITIONS", 1)
+    monkeypatch.setattr(life, "_MAX_REFINEMENTS", 0)
     monkeypatch.setattr(life, "_polished", _unpolished)
     monkeypatch.setattr(
         life,
@@ -916,19 +917,39 @@ def equal_linear_stresses(n_stresses: int, coefficient: float, location: float) 
 
 @pytest.mark.parametrize("nudge", [2, 3, 26])
 def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> None:
-    """With life_at_use changed in its last digits the plan's own direction gave limits of 0.39 to 0.92."""
+    """With life_at_use changed in its last digits the plan's own direction gave limits of 0.39 to 0.92.
+
+    The limit is held to the plan's efficiency against the best plan known here, standard error 1.38414795: the
+    limit can be no higher than that, and it should be close to it. Which plan the search reaches changes with the
+    rounding of the linear algebra library (standard errors of 1.38415 to 1.38893 over its builds on Linux, and on
+    macOS a limit of 0.976), so the plan's own efficiency is not what this test checks.
+    """
     planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
     result = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
-    assert 0.98 < result["efficiency_lower_bound"] <= 1.0
+    at_most = (1.38414795 / result["quantile_standard_error"]) ** 2 * (1 + 1e-6)
+    assert at_most - 0.01 < result["efficiency_lower_bound"] <= at_most
+
+
+@pytest.mark.parametrize("nudge", [2, 6])
+def test_a_large_test_gets_the_best_plan_whatever_the_last_digits(nudge: int) -> None:
+    """The polish stopped at a plan of efficiency 0.83, and the rounding moves at most 20 of 100,000 units (#1554).
+
+    With life_at_use changed in its last digits, the plan for 100,000 units had an efficiency of 0.970.
+    """
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
+    result = accelerated_life_test_plan(FOUR, planning, 100_000, 111.837, distribution="lognormal", quantile=0.9)
+    assert result["efficiency_lower_bound"] > 0.999
 
 
 @pytest.mark.parametrize("n_sets", [1, 8])
-def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int) -> None:
+def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """Over equal stresses the climbs from the lattice missed the top of the gain: the limit said 0.99995 (#1554).
 
     A plan over six other settings has a variance only 0.9972 times the chosen plan's, so no limit may pass that.
     With a prior of sets a millionth apart, the climbs missed it again until they started from the edges too.
+    The search without its last step chooses that plan: the step now finds one as good as the six settings.
     """
+    monkeypatch.setattr(life, "_MAX_REFINEMENTS", 0)
     stresses, planning = equal_linear_stresses(4, 3.0, 1.2)
     if n_sets > 1:
         rng = np.random.default_rng(0)

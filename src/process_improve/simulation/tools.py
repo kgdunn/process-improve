@@ -53,6 +53,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema
 
+from process_improve.experiments._tools import MAX_DESIGN_FACTORS, MAX_TOOL_RESPONSES
 from process_improve.simulation.context import (
     get_injected_simulator_state,
     get_reveal_confirmed,
@@ -117,6 +118,7 @@ class CreateSimulatorInput(BaseModel):
     factors: list[dict[str, Any]] = Field(
         ...,
         min_length=1,
+        max_length=MAX_DESIGN_FACTORS,
         description=(
             "Input variables the user can set. Choose plausible low/high "
             "bounds from your domain expertise; do not ask the user for "
@@ -126,6 +128,7 @@ class CreateSimulatorInput(BaseModel):
     outputs: list[dict[str, Any]] = Field(
         ...,
         min_length=1,
+        max_length=MAX_TOOL_RESPONSES,
         description=("Response variables the user wants measured. Confirm with the user before calling the tool."),
     )
     structural_hints: list[str] | None = Field(
