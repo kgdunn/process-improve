@@ -13,10 +13,37 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from patsy import build_design_matrices
 from scipy import stats
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from .transforms import to_model_scale, to_original_scale
+
+
+def refuse_lost_points(kept: pd.Index, points: pd.DataFrame) -> None:
+    """Refuse the new points the model has no value at: patsy leaves such a row out, and the rest would shift up.
+
+    A setting may be missing there, or a term NaN, as ``np.log(x)`` is where ``x`` is below 0.
+    """
+    if len(kept) < len(points):
+        lost = points.index.difference(kept).tolist()
+        raise ValueError(
+            f"The model has no value at {len(points) - len(kept)} of the new points, labelled {lost[:5]}: a setting "
+            "is missing there, or a term is NaN, as np.log(x) is where x is below 0."
+        )
+
+
+def _kept_labels(ols_result: RegressionResultsWrapper, summary: pd.DataFrame, points: pd.DataFrame) -> pd.Index:
+    """Find the labels of the new points the model has a value at.
+
+    statsmodels before 0.15 numbers the summary's rows 0, 1, ..., so with a point left out they are not its labels:
+    patsy's own design matrix keeps them. Only a formula drops a point, so only a formula model gets that far.
+    """
+    if len(summary) == len(points):
+        return points.index
+    data = ols_result.model.data
+    design = data.model_spec if hasattr(data, "model_spec") else data.design_info  # design_info before 0.15
+    return build_design_matrices([design], points, return_type="dataframe")[0].index
 
 
 def _scale_label(transform_info: dict[str, Any] | None) -> str:
@@ -49,6 +76,7 @@ def _run_prediction(
     weighted fit a new point's prediction interval is for a run of its ``weights``, 1 without them.
     """
     summary = ols_result.get_prediction(new_points, weights=weights).summary_frame(alpha=alpha)
+    refuse_lost_points(_kept_labels(ols_result, summary, new_points), new_points)
 
     records: list[dict[str, Any]] = [
         {
@@ -159,6 +187,7 @@ def _run_confirmation_test(
         )
     observed_model = to_model_scale(observed_raw, transform_info or {}, what="observed_at_new")
     summary = ols_result.get_prediction(new_points, weights=weights).summary_frame(alpha=alpha)
+    refuse_lost_points(_kept_labels(ols_result, summary, new_points), new_points)
     transformed = (transform_info or {}).get("transform") is not None
 
     results = []

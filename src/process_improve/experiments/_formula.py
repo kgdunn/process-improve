@@ -514,6 +514,11 @@ def _check_formula_call(node: ast.Call, allowed: set[str], *, allow_numpy: bool)
             raise UnsafeFormulaError(
                 f"numpy function 'np.{func.attr}' is not in the allowed set {sorted(_NUMPY_ALLOWED_FUNCS)}."
             )
+        # A second argument of a ufunc is where it writes its result, as np.sqrt(x, x) writes over x.
+        if len(node.args) != (2 if func.attr == "power" else 1):
+            raise UnsafeFormulaError(
+                f"np.{func.attr} takes {'two arguments' if func.attr == 'power' else 'one argument'} in a formula."
+            )
     else:
         raise UnsafeFormulaError(
             "only I()/Q(), categorical contrasts C()/Treatment()/Sum()/Diff()/Helmert()/Poly() "
