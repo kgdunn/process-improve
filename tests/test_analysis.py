@@ -2599,12 +2599,18 @@ class TestTransformsWithAChosenParameter:
         """Box and Draper Table 8.1 fits Y^(-1/2): the coefficients are those of a fit of y**-0.5."""
         df = TestTransformedResponse._lognormal()
         result = analyze_experiment(
-            df, response_column="y", model="main_effects", transform=("power", -0.5), analysis_type="coefficients"
+            df,
+            response_column="y",
+            model="main_effects",
+            transform=("power", -0.5),
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"A": [1.0], "B": [1.0], "C": [0.0]}),
         )
         expected = smf.ols("z ~ A + B + C", data=df.assign(z=df["y"] ** -0.5)).fit().params
         assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
         summary = result["model_summary"]
         assert (summary["transform"], summary["power_exponent"]) == ("power", -0.5)
+        assert result["prediction_scale"] == "power(p=-0.5) of the response"
 
     def test_box_cox_at_a_chosen_lambda_is_that_power_rescaled(self) -> None:
         """Box-Cox at a lambda given is linear in y**lambda, so its tests are the power's.
@@ -2662,11 +2668,17 @@ class TestTransformsWithAChosenParameter:
         )
         df = pd.DataFrame({"A": [-1, 1, -1, 1, 0, 0], "B": [-1, -1, 1, 1, 0, 0], "m": [0, 7, 3, 12, 6, 5]})
         result = analyze_experiment(
-            df, response_column="m", model="main_effects", transform=("angular", 12), analysis_type="coefficients"
+            df,
+            response_column="m",
+            model="main_effects",
+            transform=("angular", 12),
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"A": [0.0], "B": [0.0]}),
         )
         expected = smf.ols("z ~ A + B", data=df.assign(z=to_model_scale(df["m"].to_numpy(float), info))).fit().params
         assert self._coefficients(result)["B"] == pytest.approx(expected["B"])
         assert result["model_summary"]["angular_trials"] == 12
+        assert result["prediction_scale"] == "angular(n=12) of the response, in degrees"
 
     @pytest.mark.parametrize(
         "info",
