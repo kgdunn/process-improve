@@ -134,9 +134,12 @@ class GenerateDesignInput(BaseModel):
         None,
         description="Axial distance for CCD designs: a name or a positive number.",
     )
-    cube: Literal["full", "fractional"] = Field(
+    cube: Literal["full", "fractional", "plackett_burman"] = Field(
         "full",
-        description="CCD cube portion: the full 2^k factorial or a resolution V fraction.",
+        description=(
+            "CCD cube portion: the full 2^k factorial, a fractional factorial (resolution V, or Hartley's small "
+            "composite design), or k columns of a Plackett-Burman design (a smaller small composite design)."
+        ),
     )
     categorical_method: Literal["dsd", "orth"] = Field(
         "dsd",

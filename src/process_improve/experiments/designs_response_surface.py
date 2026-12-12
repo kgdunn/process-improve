@@ -23,6 +23,8 @@ from process_improve.experiments._finite_fields import MAX_ORDER, conference_mat
 from process_improve.experiments._words import joined
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from process_improve.experiments.factor import Factor
 
 logger = logging.getLogger(__name__)
@@ -61,10 +63,19 @@ def dispatch_ccd(  # noqa: PLR0913
         the complete 2^k factorial; ``"fractional"`` uses a fractional factorial,
         keeping the run count practical for k >= 5. By default it must leave the full
         quadratic model estimable: of resolution V, or a small composite design whose
-        cube aliases interactions only with main effects (Hartley, 1959). A cube given
-        by *generators* or *resolution* that aliases interactions in pairs is built
-        with a warning; ``full_quadratic_estimable`` and ``aliased_interactions`` in
-        the metadata say what it can estimate.
+        cube aliases interactions only with main effects (Hartley, 1959); for two
+        factors it is Hartley's half fraction ``I = AB``, six runs with the axial runs.
+        A cube given by *generators* or *resolution* that aliases interactions in
+        pairs is built with a warning; ``full_quadratic_estimable`` and
+        ``aliased_interactions`` in the metadata say what it can estimate.
+        ``"plackett_burman"`` (3 or more factors) takes the cube from ``k`` columns of
+        a Plackett-Burman design, which for five or more factors is smaller still
+        (Draper, 1985; Draper and Lin, 1990): the smallest such design with enough runs
+        for the full quadratic model, and the first ``k`` of its columns, in
+        lexicographic order, with which the composite design fits that model at its
+        axial distance and center runs. ``plackett_burman_runs`` and ``columns``
+        (counted from 1) in the metadata name them, and ``repeated_cube_runs`` counts
+        the cube's runs that repeat another, which can be left out.
     generators : list[str] or None
         Explicit cube generators (e.g. ``["E=ABCD"]``), used only when
         ``cube="fractional"``.  When omitted, a minimum-aberration
@@ -110,30 +121,46 @@ def dispatch_ccd(  # noqa: PLR0913
     """
     if len(factors) < 2:
         raise ValueError(f"A central composite design needs at least 2 factors, got {len(factors)}.")
-    if cube not in ("full", "fractional"):
-        raise ValueError(f"cube must be 'full' or 'fractional', got {cube!r}.")
+    if cube not in ("full", "fractional", "plackett_burman"):
+        raise ValueError(f"cube must be 'full', 'fractional' or 'plackett_burman', got {cube!r}.")
     k = len(factors)
-    if cube == "fractional":
-        cube_runs, cube_meta = _fractional_cube(factors, generators, resolution)
-    else:
-        cube_runs, cube_meta = np.array(list(itertools.product((-1.0, 1.0), repeat=k)))[:, ::-1], {}
-
     # The center runs with the cube runs and with the axial runs: as given block by block, or half and half.
     n_center_cube = n_center_points // 2 if center_runs_per_block is None else sum(center_runs_per_block[:-1])
     centers = (n_center_cube, n_center_points - n_center_cube)
-    if n_blocks is not None and n_blocks > 1 and alpha is None:
-        # Blocked, with no axial distance asked for: the one that blocks orthogonally.
-        distance = blocking_alpha(n_replicates * len(cube_runs), centers[0], k, centers[1], n_replicates)
-        coded_matrix = _stack_ccd(cube_runs, distance, centers)
-        meta = {"alpha_value": distance, "face": _geometry(distance), "alpha_rule": "orthogonal_blocks"}
-    elif cube == "fractional":
-        distance, rule = _resolve_fractional_axial_distance(alpha, len(cube_runs), k, n_center_points, n_replicates)
+    blocked = n_blocks is not None and n_blocks > 1 and alpha is None
+
+    def axial_distance(n_cube_runs: int) -> tuple[float, str]:
+        """Return the axial distance for a cube of *n_cube_runs* runs, and the rule that chose it."""
+        if blocked:  # with no axial distance asked for, the one that blocks the design orthogonally
+            distance = blocking_alpha(n_replicates * n_cube_runs, centers[0], k, centers[1], n_replicates)
+            return distance, "orthogonal_blocks"
+        return _resolve_fractional_axial_distance(alpha, n_cube_runs, k, n_center_points, n_replicates)
+
+    cube_meta: dict = {}
+    if cube == "full" and not blocked:
+        coded_matrix, meta = _full_ccd(k, centers, alpha, n_replicates)
+        n_cube_runs = 2**k
+    else:
+        if cube == "fractional":
+            cube_runs, cube_meta = _fractional_cube(factors, generators, resolution)
+        elif cube == "plackett_burman":
+            cube_runs, cube_meta = _plackett_burman_cube(k, centers, lambda n: axial_distance(n)[0])
+        else:
+            cube_runs = np.array(list(itertools.product((-1.0, 1.0), repeat=k)))[:, ::-1]
+        distance, rule = axial_distance(len(cube_runs))
+        if k == 2 and cube == "fractional" and n_center_points == 0:
+            warnings.warn(
+                "Hartley's two-factor composite design fits the full quadratic model only with a center run: its two "
+                "cube runs and four axial runs give the intercept, the two squares and the interaction three "
+                "different settings, not four.",
+                UserWarning,
+                stacklevel=user_stacklevel(),
+            )
         coded_matrix = _stack_ccd(cube_runs, distance, centers)
         meta = {"alpha_value": distance, "face": _geometry(distance), "alpha_rule": rule}
-    else:
-        coded_matrix, meta = _full_ccd(k, centers, alpha, n_replicates)
+        n_cube_runs = len(cube_runs)
     # Rows run cube, cube center runs, axial runs, axial center runs; mark the axial portion.
-    axial = np.arange(len(coded_matrix)) >= len(cube_runs) + centers[0]
+    axial = np.arange(len(coded_matrix)) >= n_cube_runs + centers[0]
     return coded_matrix, {**meta, **cube_meta, "axial_portion": axial.tolist()}
 
 
@@ -669,7 +696,7 @@ def _resolve_fractional_axial_distance(
         return float(np.sqrt(k)), "spherical"
     if kind == "inscribed":
         raise ValueError(
-            "alpha='inscribed' is not supported with cube='fractional'; "
+            "alpha='inscribed' is not supported with cube='fractional' or 'plackett_burman'; "
             "use 'face_centered', 'rotatable', 'spherical', 'orthogonal', or a numeric alpha."
         )
 
@@ -703,6 +730,8 @@ def _fractional_cube(
     factors, where a main effect is aliased with an interaction that the axial runs then
     separate. A cube asked for by *generators* or *resolution* that aliases interactions in
     pairs is built, with a warning, for a model that holds one interaction of each pair.
+    Two factors take Hartley's half fraction ``I = AB``, two runs whose main effects only
+    the axial runs tell apart.
 
     Returns
     -------
@@ -714,15 +743,29 @@ def _fractional_cube(
     Raises
     ------
     ValueError
-        For fewer than 3 factors, a cube that aliases main effects with each other, or a
-        default half fraction that aliases interactions in pairs.
+        For generators or a resolution with two factors, a cube that aliases main effects
+        with each other in three or more factors, or a default half fraction that aliases
+        interactions in pairs.
     """
     from process_improve.experiments.designs_screening import dispatch_fractional_factorial  # noqa: PLC0415
 
-    if len(factors) < 3:
-        raise ValueError("A fractional-cube CCD requires at least 3 factors; use cube='full' for fewer.")
     factor_names = [f.name for f in factors]
     asked = generators is not None or resolution is not None
+    if len(factors) == 2:
+        if asked:
+            raise ValueError(
+                "A fractional cube of two factors is Hartley's half fraction I = AB; it takes no generators."
+            )
+        # Hartley's (1959) six points: the main effects aliased in the cube, and told apart by the axial runs.
+        first, second = factor_names
+        return np.array([[-1.0, -1.0], [1.0, 1.0]]), {
+            "cube": "fractional",
+            "generators_used": [f"{second}={first}"],
+            "defining_relation": [f"I={joined(factor_names, factor_names)}"],
+            "resolution": 2,
+            "full_quadratic_estimable": True,
+            "aliased_interactions": [],
+        }
     if not asked:
         generators = [f"{factor_names[-1]}={joined(factor_names[:-1], factor_names)}"]
     cube, frac_meta = dispatch_fractional_factorial(factors, resolution=resolution, generators=generators)
@@ -750,6 +793,71 @@ def _fractional_cube(
         "full_quadratic_estimable": not aliased,
         "aliased_interactions": aliased,
     }
+
+
+#: The sets of columns of one Plackett-Burman design tried for a small composite cube before a larger design.
+_COLUMN_SETS_TRIED = 500
+
+#: The Plackett-Burman designs tried for a small composite cube, the smallest first.
+_DESIGNS_TRIED = 4
+
+
+def _plackett_burman_cube(
+    k: int, centers: tuple[int, int], axial_distance: Callable[[int], float]
+) -> tuple[np.ndarray, dict]:
+    """Return the cube of a small composite design: ``k`` columns of a Plackett-Burman design.
+
+    The design is the smallest Plackett-Burman design with at least as many runs, with the
+    ``2k`` axial runs and the *centers*, as the full quadratic model has terms. Its columns are
+    the first ``k``, in lexicographic order, with which the composite design fits that model;
+    *axial_distance* gives the axial distance for a cube of that many runs. A larger design is
+    tried when the first ``_COLUMN_SETS_TRIED`` sets of columns do not fit it: the saturated
+    28-run design for eight factors is one.
+
+    Raises
+    ------
+    ValueError
+        For fewer than 3 factors, for a design with every run on one sphere, or when no
+        design tried fits the model.
+    """
+    from process_improve.experiments.design_measures import model_matrix  # noqa: PLC0415
+    from process_improve.experiments.designs_screening import (  # noqa: PLC0415
+        _plackett_burman_matrix,
+        plackett_burman_runs,
+    )
+
+    if k < 3:
+        raise ValueError(
+            "A Plackett-Burman cube needs at least 3 factors; for 2, cube='fractional' gives Hartley's design."
+        )
+    n_terms, kinds = (k + 1) * (k + 2) // 2, ["numeric"] * k
+    n_runs = plackett_burman_runs(max(k, n_terms - 2 * k - sum(centers) - 1))
+    for _ in range(_DESIGNS_TRIED):
+        design, _construction = _plackett_burman_matrix(n_runs)
+        distance = axial_distance(n_runs)
+        if not sum(centers) and np.isclose(distance**2, k):
+            raise ValueError(
+                f"With no center run and the axial runs at {k} ** 0.5, every run of a composite design on a "
+                f"Plackett-Burman cube lies on one sphere: the squares add up to {k} times the intercept, so the "
+                "full quadratic model does not fit. Add a center run or choose another alpha."
+            )
+        axial_and_centers = _stack_ccd(np.empty((0, k)), distance, centers)
+        for columns in itertools.islice(itertools.combinations(range(design.shape[1]), k), _COLUMN_SETS_TRIED):
+            cube = design[:, columns]
+            terms = model_matrix(np.vstack([cube, axial_and_centers]), kinds, "quadratic")
+            if terms is not None and np.linalg.matrix_rank(terms) == n_terms:  # None only for a mixture or a gap
+                return cube, {
+                    "cube": "plackett_burman",
+                    "plackett_burman_runs": n_runs,
+                    "columns": [c + 1 for c in columns],
+                    "repeated_cube_runs": n_runs - len(np.unique(cube, axis=0)),
+                    "full_quadratic_estimable": True,
+                }
+        largest, n_runs = n_runs, plackett_burman_runs(n_runs)
+    raise ValueError(
+        f"No Plackett-Burman cube of up to {largest} runs tried here gives a composite design of {k} factors that "
+        "fits the full quadratic model at this axial distance and these center runs; use cube='fractional'."
+    )
 
 
 def _stack_ccd(cube: np.ndarray, axial_distance: float, centers: tuple[int, int]) -> np.ndarray:

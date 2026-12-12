@@ -1445,9 +1445,12 @@ def generate_design(  # noqa: PLR0913
         When ``"fractional"`` and *generators* or *resolution* is given, they
         define the cube; otherwise it is the minimum-aberration half-fraction,
         which must leave the full quadratic model estimable (resolution V, or for
-        three factors Hartley's small composite design). A cube given that aliases
+        two and three factors Hartley's small composite design). A cube given that aliases
         two-factor interactions in pairs is built with a warning, for a model with
         one interaction of each pair; ``metadata["aliased_interactions"]`` lists the pairs.
+        ``"plackett_burman"`` (3 or more factors) takes ``k`` columns of a Plackett-Burman
+        design, a small composite design that for five or more factors has fewer runs
+        (Draper and Lin, 1990); ``metadata["columns"]`` names the columns.
     categorical_method : {"dsd", "orth"}
         For a DSD with two-level categorical factors, how they are added (Jones and
         Nachtsheim 2013): ``"dsd"`` (default), the DSD-augment method, two center runs
