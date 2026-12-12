@@ -1901,6 +1901,25 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
             "whole number from 0, the vertices alone, to 2, not 3."
         ),
     ),
+    "mixture: the vertices alone, too few for the quadratic model": (
+        "api_make_design",
+        _blend({"name": "A", "high": 0.6}, design_type="extreme_vertices", face_dimension=0),
+        (
+            "The blends up to dimension 0 cannot estimate the quadratic blending model in your bounds: choose more "
+            "blends, or linear blending."
+        ),
+    ),
+    "mixture: more runs than a study holds": (
+        "api_make_design",
+        _blend(
+            *({"name": n, "low": 0.1, "high": 0.3, "units": ""} for n in "ABCDEF"),
+            design_type="extreme_vertices",
+            mixture_model="scheffe_linear",
+            face_dimension=5,
+            n_replicates=10,
+        ),
+        "These blends make 2130 runs, and a study holds 2000 at most: choose fewer blends or replicates.",
+    ),
     "mixture: limits on the settings": (
         "api_make_design",
         _blend(constraints=[{"expression": "A + B <= 0.8"}]),

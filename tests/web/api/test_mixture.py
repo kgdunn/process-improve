@@ -124,8 +124,10 @@ def test_extreme_vertices_place_runs_at_the_corners_of_the_bounded_region(api):
             4,
             3,
             33,
-            "The 9 extreme vertices of the blends your bounds allow, with the midpoints of their 15 edges, the "
-            "centroids of their 8 2-dimensional faces and the overall centroid.",
+            (
+                "The 9 extreme vertices of the blends your bounds allow, with the midpoints of their 15 edges, the "
+                "centroids of their 8 two-dimensional faces and the overall centroid."
+            ),
         ),
     ],
 )

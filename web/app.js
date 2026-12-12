@@ -2201,9 +2201,18 @@ function refreshDesign() {
   if (!resolutionEdited || resolution.selectedOptions[0].disabled) resolution.value = String(defaultResolution(k));
 
   // Extreme vertices' faces go up to the region's own dimension, one less than the components (bootstrap._face_dimension).
+  // The face of k - 1 dimensions is the whole region, whose centroid is the overall centroid.
   const faces = $("#face_dimension");
-  for (const choice of faces.options) choice.disabled = choice.value !== "" && Number(choice.value) > k - 1;
-  if (faces.selectedOptions[0].disabled) faces.value = "";
+  for (const choice of faces.options) {
+    const dimension = Number(choice.value);
+    choice.disabled = choice.value !== "" && dimension > k - 1;
+    if (dimension >= 2) {
+      const centroids = dimension === k - 1 ? "the overall centroid" : `the centroids of ${dimension}-dimensional faces`;
+      choice.textContent = `${dimension}: and ${centroids}`;
+    }
+  }
+  // a value edited into a workbook or a link may match no choice
+  if (!faces.selectedOptions[0] || faces.selectedOptions[0].disabled) faces.value = "";
 
   // A design in one factor runs each level as often as its replicates say: more of them than a design of more factors.
   $("#n_replicates").max = String(k === 1 ? MAX_LEVEL_RUNS : MAX_REPLICATES);

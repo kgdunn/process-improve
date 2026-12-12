@@ -90,6 +90,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator
     from types import ModuleType
 
+    from process_improve.experiments.factor import DesignResult
+
 SPEC_SHEET = "_pi_design"
 RUN_SHEET = "Runs"
 SPEC_VERSION = 1
@@ -357,7 +359,8 @@ GIVEN_NOTE = "These runs are taken as they were given, in that order: the page m
 
 #: Mixture designs: the factors are the components of a blend, each a proportion between its lower and upper
 #: bounds, and the proportions of every run sum to 1. Each is ``generate_design(design_type="mixture")``, built
-#: for the Scheffé model its options name. They are not in :data:`DESIGNS`, as the runs as given are not: a
+#: for the Scheffé model its options name, but extreme vertices up to a chosen face dimension, which are the
+#: library's ``design_type="extreme_vertices"``. They are not in :data:`DESIGNS`, as the runs as given are not: a
 #: mixture has no ranges to code, no center runs and no blocks, so the comparison of designs never tries one.
 #: The simplex centroid stops at four components, since from five the library's design for the special cubic
 #: model blends at most three of them, which is not the whole simplex centroid.
@@ -404,7 +407,7 @@ MIXTURES: dict[str, dict[str, Any]] = {
     },
 }
 
-#: The library's design type for every mixture design.
+#: The library's design type for a mixture design sized to its model.
 MIXTURE = "mixture"
 
 #: The mixture design whose factors are components and process variables: a factor the page holds is a process
@@ -438,6 +441,8 @@ VERTICES_MODELS = ("scheffe_quadratic", "scheffe_linear")
 #: vertices, then the centroids of the edges, the 2-dimensional faces and so on. With ``q`` components the region
 #: has ``q - 1`` dimensions, and that one adds the overall centroid.
 FACE_DIMENSIONS = range(MIXTURES["extreme_vertices"]["max_factors"])
+#: A face's dimension in a note, in words: below the region's own, which is the overall centroid.
+DIMENSION_WORDS = {2: "two", 3: "three", 4: "four"}
 
 #: How far a proportion may sit past 0 or 1, or a sum of bounds from 1, and still be read as it.
 PROPORTION_TOLERANCE = 1e-9
@@ -2245,10 +2250,7 @@ def _mixture_design(spec: dict) -> dict:
     components = _components(spec)
     responses = _checked_responses(spec, components, blank="y")
     kwargs = _mixture_options(spec, design_type)
-    # the library's mixture design chooses its blends for the model; a face dimension names them, in its own design
-    result = generate_design(
-        components, design_type="extreme_vertices" if "face_dimension" in kwargs else MIXTURE, **kwargs
-    )
+    result = _mixture_runs(components, kwargs)
     names = [c.name for c in components]
     blends = np.array([[_proportion_shown(v) for v in row] for row in result.design_actual[names].to_numpy(float)])
     runs = pd.DataFrame(blends, columns=names)
@@ -2284,6 +2286,30 @@ def _mixture_design(spec: dict) -> dict:
         "facts": facts,
         "spec": stored,
     }
+
+
+def _mixture_runs(components: list[Factor], kwargs: dict[str, Any]) -> DesignResult:
+    """Make a mixture design's runs: the library's mixture design chooses its blends for the model, and a face
+    dimension names them, in the library's extreme vertices design.
+    """
+    if "face_dimension" not in kwargs:
+        result = generate_design(components, design_type=MIXTURE, **kwargs)
+    else:
+        try:
+            result = generate_design(components, design_type="extreme_vertices", **kwargs)
+        except ValueError as error:
+            if "cannot estimate them all" not in str(error):  # the library's words for blends too few for the model
+                raise
+            raise ValueError(
+                f"The blends up to dimension {kwargs['face_dimension']} cannot estimate the "
+                f"{MIXTURE_WORDS[kwargs['model_type']]} model in your bounds: choose more blends, or linear blending."
+            ) from None
+    if len(result.design) > MAX_GIVEN_RUNS:  # a study holds no more: it could not be saved, nor opened again
+        raise ValueError(
+            f"These blends make {len(result.design)} runs, and a study holds {MAX_GIVEN_RUNS} at most: choose fewer "
+            "blends or replicates."
+        )
+    return result
 
 
 def _blend_process_model(spec: dict) -> str:
@@ -2377,7 +2403,8 @@ def _proportion_shown(value: float) -> float:
 
 
 def _mixture_options(spec: dict, design_type: str) -> dict[str, Any]:
-    """Pick the ``generate_design`` keyword arguments of a mixture design: its seed, its model and its replicates.
+    """Pick the ``generate_design`` keyword arguments of a mixture design: its seed, its model, its replicates, and
+    for extreme vertices the face dimension its blends go up to, when the reader chose one.
 
     The simplex centroid is the library's design for the special cubic model, which in three or
     four components is every blend of equal parts.
@@ -2405,7 +2432,8 @@ def _mixture_options(spec: dict, design_type: str) -> dict[str, Any]:
 def _face_dimension(spec: dict) -> int:
     """Read the largest dimension of the faces whose centroids an extreme vertices design takes: 0 to ``q - 1``."""
     most = len(spec.get("factors") or []) - 1
-    dimension = _number(spec.get("face_dimension"))
+    chosen = spec.get("face_dimension")
+    dimension = None if isinstance(chosen, bool) else _number(chosen)
     if dimension is None or not dimension.is_integer() or not 0 <= dimension <= most:
         raise ValueError(
             f"With {most + 1} components the faces go up to dimension {most}, whose centroid is the overall centroid: "
@@ -2425,7 +2453,7 @@ def _face_centroids_note(vertices: int, faces: list[int], q: int) -> str:
         if dimension == 1
         else "the overall centroid"
         if dimension == q - 1
-        else f"the centroids of their {count} {dimension}-dimensional face{'s' if count != 1 else ''}"
+        else f"the centroids of their {count} {DIMENSION_WORDS[dimension]}-dimensional faces"
         for dimension, count in enumerate(faces, start=1)
     ]
     return (
