@@ -61,7 +61,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments.designs_mixture_constrained import scheffe_matrix
+from process_improve.experiments.designs_mixture_constrained import _ROUNDING, _rounded, scheffe_matrix
 from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
 
 if TYPE_CHECKING:
@@ -96,7 +96,9 @@ def _proportions(values: Sequence[float], q: int, what: str) -> np.ndarray:
     found = np.asarray(values, dtype=float)
     if found.shape != (q,) or not np.isfinite(found).all() or (found < -_TOL).any():
         raise ValueError(f"{what} must be {q} finite numbers, none below 0; got {values!r}.")
-    if abs(found.sum() - 1.0) > _SUM_TOL:
+    off = abs(found.sum() - 1.0)
+    # proportions written with five decimals or fewer sum to 1 to their rounding, as 0.33333 three times does (#1742)
+    if off > _SUM_TOL and not (_rounded(found[None, :])[0] and off <= q * _ROUNDING):
         raise ValueError(f"{what} must add to 1, as the proportions of one blend do; they add to {found.sum():.9g}.")
     found = np.clip(found, 0.0, None)  # a value rounded just below 0, as 1 - 0.8 - 0.2 is
     return found / found.sum()

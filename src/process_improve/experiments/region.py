@@ -381,13 +381,20 @@ class DesignRegion:
         ValueError
             If the region has rules and ``labels`` is missing or lacks one of their factors.
         """
+        from process_improve.experiments.designs_mixture_constrained import _ROUNDING, _rounded  # noqa: PLC0415
+
         x = np.atleast_2d(np.asarray(x, dtype=float))
         low, high = np.array(self.bounds, dtype=float).reshape(-1, 2).T
-        ok = np.all((x >= low - tol) & (x <= high + tol), axis=1)
+        # a blend written with five decimals or fewer meets a limit, and sums to 1, to its rounding (#1742)
+        mixture = self._mixture_columns
+        rounded = _rounded(x[:, mixture]) if mixture else np.zeros(len(x), dtype=bool)
+        margin = np.full(x.shape, tol)
+        margin[np.ix_(rounded, mixture)] = max(tol, _ROUNDING)
+        ok = np.all((x >= low - margin) & (x <= high + margin), axis=1)
         if self.kind != "box":
-            ok &= np.abs(x[:, self._mixture_columns].sum(axis=1) - 1.0) <= 1e-6
-        for g, widen in zip(self._inequalities, self._widen(), strict=True):
-            ok &= g(x) <= tol * widen
+            ok &= np.abs(x[:, mixture].sum(axis=1) - 1.0) <= np.where(rounded, len(mixture) * _ROUNDING, 1e-6)
+        for g, widen, moved in zip(self._inequalities, self._widen(), self._rounding_slack(), strict=True):
+            ok &= g(x) <= np.where(rounded, max(tol * widen, moved), tol * widen)
         for _name, trace in self._traces(x, tol):
             ok &= ~trace
         if self._sets is not None:
@@ -741,6 +748,16 @@ class DesignRegion:
                 widen = [1.0] * len(self._inequalities)
             self._cache["widen"] = np.asarray(widen, dtype=float).reshape(len(self._inequalities))
         return self._cache["widen"]
+
+    def _rounding_slack(self) -> np.ndarray:
+        """Return, per inequality, the most a blend's rounding to five decimals moves its value: 0 off the blend."""
+        if self.kind == "mixture":
+            from process_improve.experiments.designs_mixture_constrained import _ROUNDING  # noqa: PLC0415
+
+            return _ROUNDING * np.abs(self._a).sum(axis=1)
+        if self.kind == "mixture_process":
+            return np.concatenate([part._rounding_slack() for part in self._parts])
+        return np.zeros(len(self._inequalities))
 
     def sample(self, n: int, rng: np.random.Generator) -> np.ndarray:
         """Draw ``n`` points uniformly from the region, in design units: an ``(n, 0)`` array without continuous factors.
