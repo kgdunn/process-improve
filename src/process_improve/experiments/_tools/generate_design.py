@@ -43,6 +43,8 @@ class GenerateDesignInput(BaseModel):
             "plackett_burman",
             "box_behnken",
             "doehlert",
+            "regular_simplex",
+            "koshal",
             "ccd",
             "dsd",
             "omars",
@@ -92,7 +94,7 @@ class GenerateDesignInput(BaseModel):
         description=(
             "Number of center runs in the whole design; they are not replicated with n_replicates, "
             "but for an ORTH-augment DSD's own, which balance its categorical columns. "
-            "Default: 3 for factorial, Plackett-Burman, CCD, Box-Behnken and Doehlert designs, "
+            "Default: 3 for factorial, Plackett-Burman, regular simplex, CCD, Box-Behnken and Doehlert designs, "
             "and the design's own for the others. For a DSD or OMARS design, the total number of center runs. "
             "Other design types take no center points."
         ),
@@ -147,7 +149,7 @@ class GenerateDesignInput(BaseModel):
     model_type: str = Field(
         "interactions",
         description=(
-            "Model the optimal and mixture designs are built for: 'main_effects', 'interactions' or "
+            "Model the optimal, mixture and Koshal designs are built for: 'main_effects', 'interactions' or "
             "'quadratic' (mixtures also accept 'linear', 'special_cubic', 'cubic' and the 'scheffe_*' names). "
             "With mixture components beside process factors these name the polynomial of that order in all of "
             "them ('quadratic' is the Kowalski-Cornell-Vining model); 'scheffe_quadratic + main_effects' adds a "

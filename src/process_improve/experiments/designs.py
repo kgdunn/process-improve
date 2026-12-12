@@ -220,6 +220,31 @@ def _dispatch_doehlert(
     return dispatch_doehlert(factors, n_center_points=kwargs.get("n_center_points", 3))
 
 
+def _dispatch_regular_simplex(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_saturated import dispatch_regular_simplex  # noqa: PLC0415
+
+    return dispatch_regular_simplex(factors)
+
+
+def _dispatch_koshal(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_saturated import dispatch_koshal  # noqa: PLC0415
+
+    model_type, n_blocks = kwargs.get("model_type", "interactions"), kwargs.get("blocks") or 1
+    if n_blocks > 1 and kwargs.get("n_replicates", 1) == 1:  # blocked by exchange, it would drop terms unsaid
+        raise ValueError(
+            f"A Koshal design has one run for each term of the {model_type!r} model and none to spare, so it "
+            f"cannot also estimate a mean for each of n_blocks={n_blocks} blocks. Build it in one block, replicate "
+            "it (n_replicates), or choose a design with runs to spare."
+        )
+    return dispatch_koshal(factors, model_type)
+
+
 def _dispatch_ccd(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -603,6 +628,8 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "plackett_burman": _dispatch_plackett_burman,
     "box_behnken": _dispatch_box_behnken,
     "doehlert": _dispatch_doehlert,
+    "regular_simplex": _dispatch_regular_simplex,
+    "koshal": _dispatch_koshal,
     "ccd": _dispatch_ccd,
     "dsd": _dispatch_dsd,
     "omars": _dispatch_omars,
@@ -798,7 +825,7 @@ def _model_that_fits(factors: list[Factor], model_type: str, budget: int) -> str
 # ---------------------------------------------------------------------------
 
 #: Design types that append ``n_center_points`` center runs after building the design.
-_ADDS_CENTER_POINTS = frozenset({"full_factorial", "fractional_factorial", "plackett_burman"})
+_ADDS_CENTER_POINTS = frozenset({"full_factorial", "fractional_factorial", "plackett_burman", "regular_simplex"})
 #: Design types that place ``n_center_points`` center runs inside their own structure.
 _BUILDS_CENTER_POINTS = frozenset({"ccd", "box_behnken", "doehlert"})
 #: Design types with center runs of their own; ``n_center_points`` is then the total, at least theirs.
@@ -813,6 +840,8 @@ _FIXED_SIZE = frozenset(
         "plackett_burman",
         "box_behnken",
         "doehlert",
+        "regular_simplex",
+        "koshal",
         "ccd",
         "taguchi",
         "simplex_centroid",
@@ -1268,7 +1297,10 @@ def generate_design(  # noqa: PLR0913
         One of ``"full_factorial"``, ``"fractional_factorial"``,
         ``"plackett_burman"``, ``"box_behnken"``, ``"doehlert"`` (a quadratic design of
         ``k^2 + k`` runs on a shell, plus center runs, that can be moved onto one of its runs or given
-        another factor: see :mod:`~process_improve.experiments.designs_doehlert`), ``"ccd"``, ``"dsd"``,
+        another factor: see :mod:`~process_improve.experiments.designs_doehlert`),
+        ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs) and
+        ``"koshal"`` (one factor at a time, a run per coefficient of ``model_type``): see
+        :mod:`~process_improve.experiments.designs_saturated`, ``"ccd"``, ``"dsd"``,
         ``"omars"``, ``"omars_ilp"``, ``"d_optimal"``, ``"i_optimal"``,
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
@@ -1313,8 +1345,8 @@ def generate_design(  # noqa: PLR0913
         runs that fits and that a Hadamard matrix is built for, at most the half fraction
         and 256 runs, with a ``UserWarning`` when that is fewer runs than the budget leaves.
         A family whose size the design structure fixes (full factorials, a fraction from
-        *generators*, Box-Behnken, CCD, Doehlert, Taguchi) raises ``ValueError`` when it needs more
-        runs than *budget*. A DSD with a budget
+        *generators*, Box-Behnken, CCD, Doehlert, Taguchi, regular simplex, Koshal) raises
+        ``ValueError`` when it needs more runs than *budget*. A DSD with a budget
         above its minimal size gains fake factors (error degrees of freedom); for an
         odd number of factors (5, 7, 9 or 11, all continuous), a budget of ``2k + 1``
         or ``2k + 2`` runs gives Jones and Nachtsheim's (2011) design of ``2k + 1``
@@ -1323,7 +1355,7 @@ def generate_design(  # noqa: PLR0913
         Number of center runs in the whole design: they are not replicated with
         *n_replicates*, but for an ORTH-augment DSD's own, which balance its categorical
         columns and so are made once a replicate. ``None`` (the default) means 3 for the
-        full and fractional factorials, Plackett-Burman, CCD and Box-Behnken designs, and
+        full and fractional factorials, Plackett-Burman, regular simplex, CCD and Box-Behnken designs, and
         the design's own center runs for the others; a Doehlert design takes 3 too, and
         needs at least one. A design whose factors are all
         categorical has no center, so ``None`` gives it none: a 3 x 3 factorial has
@@ -1449,7 +1481,8 @@ def generate_design(  # noqa: PLR0913
         ``"quadratic"`` builds a partial response-surface model (quadratics on
         the continuous factors only; the categorical enters as a main effect
         plus its interactions), since a categorical factor has no square.
-        Ignored by the classical (non-optimal) design families. For mixture components it
+        Ignored by the classical (non-optimal) design families, but for ``"koshal"``, which has one run
+        for each of its terms. For mixture components it
         names a Scheffé model, and for components in groups (``Factor(group=...)``) one Scheffé
         model per group joined by ``*`` (see
         :func:`~process_improve.experiments.designs_mixture.dispatch_mixture`).

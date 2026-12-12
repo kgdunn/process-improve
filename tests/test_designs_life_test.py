@@ -953,11 +953,13 @@ def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> No
 def test_a_large_test_gets_the_best_plan_whatever_the_last_digits(nudge: int) -> None:
     """The polish stopped at a plan of efficiency 0.83, and the rounding moves at most 20 of 100,000 units (#1554).
 
-    With life_at_use changed in its last digits, the plan for 100,000 units had an efficiency of 0.970.
+    With life_at_use changed in its last digits, the plan for 100,000 units had an efficiency of 0.970. The search
+    now reaches above 0.999 on Linux and 0.9955 on macOS, whose linear algebra library rounds differently; the
+    bound sits between that and the 0.970 it guards against.
     """
     planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
     result = accelerated_life_test_plan(FOUR, planning, 100_000, 111.837, distribution="lognormal", quantile=0.9)
-    assert result["efficiency_lower_bound"] > 0.999
+    assert result["efficiency_lower_bound"] > 0.99
 
 
 @pytest.mark.parametrize("n_sets", [1, 8])
