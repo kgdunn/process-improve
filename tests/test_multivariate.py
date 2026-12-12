@@ -10264,7 +10264,7 @@ def test_pca_refuses_fewer_than_two_folds(cv: int, cv_scheme: str) -> None:
 def test_pca_reads_no_cv_for_a_scheme_that_holds_nothing_out() -> None:
     """``sacv`` and ``gcv`` hold nothing out, so a ``cv`` that no fold scheme could use is not refused there."""
     X = np.random.default_rng(1).standard_normal((8, 3))
-    assert PCA.select_n_components(X, cv=1, cv_scheme="gcv").cv_scheme == "gcv"
+    assert PCA.select_n_components(X, cv=1, cv_scheme="gcv", random_state=0).cv_scheme == "gcv"
 
 
 def test_ckf_reports_the_spread_of_the_groups_that_evaluate_a_count_and_no_more() -> None:
