@@ -213,9 +213,9 @@ function factor(f, i) {
 }
 
 /**
- * The settings the design was made with: numbers, short text, or the true and false Python reads back; and the
- * factors that are hard to change and very hard to change, lists of names, which Python checks against the study's
- * factors.
+ * The settings the design was made with: numbers, short text, or the true and false Python reads back (``crossed``
+ * only these); and the factors that are hard to change and very hard to change, lists of names, which Python checks
+ * against the study's factors.
  */
 function options(value) {
   if (value === undefined || value === null) return {};
@@ -228,6 +228,8 @@ function options(value) {
       out[key] = list(v, `the factors that are ${words}`, FACTORS_HELD).map((name) => text(name, `a factor that is ${words}`, 64));
       continue;
     }
+    // Whether the plots cross is read as true or false alone: the text "false" would read as true in JavaScript.
+    if (key === "crossed" && typeof v !== "boolean") refuse("the design's setting crossed is not true or false");
     if (!(isFiniteNumber(v) || isText(v, 64) || typeof v === "boolean")) refuse(`the design's setting ${key} is not a value`);
     out[key] = v;
   }

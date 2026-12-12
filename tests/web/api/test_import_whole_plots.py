@@ -81,14 +81,23 @@ def test_each_term_is_tested_against_the_spread_it_meets_as_the_book_prints_it(a
             "No factor keeps one setting",
         ),
         (lambda rows: [[*row[:1], f"P{i}", *row[2:]] for i, row in enumerate(rows)], "must group the runs"),
-        (lambda rows: [[*row[:1], row[2], *row[2:]] for row in rows], "A whole plot lies in two blocks"),
     ],
-    ids=["no-factor-set-once", "a-plot-for-each-run", "plots-across-blocks"],
+    ids=["no-factor-set-once", "a-plot-for-each-run"],
 )
 def test_whole_plots_that_are_not_whole_plots_are_refused_in_a_sentence(api, change, refusal):
     table = api.ok("api_read_table", {"text": paper_table()})
     rows = change(table["rows"])
     assert refusal in api.error("api_import_study", {"columns": table["columns"], "rows": rows})
+
+
+def test_whole_plots_numbered_afresh_in_each_block_are_numbered_apart(api):
+    """Batches numbered 1 to 3 in each replicate are nine batches, which give the book's tests as before."""
+    table = api.ok("api_read_table", {"text": paper_table()})
+    rows = [[row[0], row[2][1:], *row[2:]] for row in table["rows"]]
+    campaign = api.ok("api_import_study", {"columns": table["columns"], "rows": rows})["campaign"]
+    assert sorted({row[3] for row in campaign["design"]["rows"]}) == list(range(1, 10))
+    tests = {t["source"]: t for t in analysed(api, campaign)["split_plot"]["tests"]}
+    assert (round(tests["Method"]["df_error"]), tests["Method"]["F"]) == (4, pytest.approx(7.0781, abs=5e-5))
 
 
 def test_two_columns_as_the_whole_plot_are_refused(api):

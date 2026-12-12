@@ -152,6 +152,22 @@ function plotColumns(spec) {
     : [["Whole plot", "WholePlot"], ["Sub-plot", "SubPlot"]];
 }
 
+/** Each item, with commas and a last "and", as a sentence lists them. */
+const listed = (items) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items.join(""));
+
+/**
+ * Each run's plot under one heading of the run sheet. Sub-plots numbered afresh in each whole plot are numbered apart,
+ * as Python reads them (bootstrap._plot_groups): else the library would take sub-plot 1 of two whole plots as one.
+ */
+function plotValues(rows, at, heading) {
+  const plots = rows.map((row) => row[at(heading)]);
+  if (heading !== "Sub-plot") return plots;
+  const pairs = rows.map((row) => JSON.stringify([row[at("Whole plot")], row[at(heading)]]));
+  const number = new Map();
+  for (const pair of pairs) if (!number.has(pair)) number.set(pair, number.size + 1);
+  return number.size === new Set(plots.map(String)).size ? plots : pairs.map((pair) => number.get(pair));
+}
+
 /** The coefficients the page shows and judges: with whole plots, the split-plot fit's (splitPlotLines), as the page's. */
 const shownCoefficients = (spec) => (wholePlots(spec) ? 'split_plot["coefficients"]' : 'analysis["coefficients"]');
 
@@ -368,7 +384,7 @@ export function resultsCode(design, results, simulation = null) {
     ...spec.factors.flatMap((f) => columnLines(f.name, settings(f))),
     ...(blocked ? columnLines("Block", rows.map((row) => row[at("Block")])) : []),
     // A design with a factor that is hard to change: each run's plots, which its analysis needs.
-    ...plotColumns(spec).flatMap(([heading, frame]) => (at(heading) >= 0 ? columnLines(frame, rows.map((row) => row[at(heading)])) : [])),
+    ...plotColumns(spec).flatMap(([heading, frame]) => (at(heading) >= 0 ? columnLines(frame, plotValues(rows, at, heading)) : [])),
     ...(simulation ? [] : names.flatMap((name) => columnLines(name, values[name]))),
   ];
   const waiting = names.some((name) => values[name].includes(null));
@@ -478,11 +494,11 @@ function splitPlotLines(spec, model, fitted) {
   const said =
     frames.length === 1
       ? [
-          `# ${hard.join(" and ")} ${hard.length === 1 ? "was" : "were"} set once for each whole plot: each coefficient is judged against the spread it`,
+          `# ${listed(hard)} ${hard.length === 1 ? "was" : "were"} set once for each whole plot: each coefficient is judged against the spread it`,
           "# meets, from whole plot to whole plot or from run to run inside one (the page's standard errors and p-values).",
         ]
       : [
-          `# ${spec.options.very_hard_to_change.join(" and ")} and ${hard.join(" and ")} were set once for each plot of a kind: each coefficient is`,
+          `# ${listed([...spec.options.very_hard_to_change, ...hard])} were set once for each plot of a kind: each coefficient is`,
           `# judged against the spread it meets, between the ${spec.options.crossed ? "plot rows, the plot columns" : "whole plots, the sub-plots"} or the runs (the page's errors).`,
         ];
   return [

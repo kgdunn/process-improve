@@ -53,6 +53,11 @@ export function importProblems(columns) {
   for (const [role, words] of ROLES.filter(([r]) => !["factor", "response", "ignore"].includes(r)).map(([r, w]) => [r, w.toLowerCase()])) {
     if (columns.filter((c) => c.role === role).length > 1) problems.push(`Choose one column at most as ${words}.`);
   }
+  // The kinds of plot Python takes (bootstrap._given_plots): none, whole plots, sub-plots in them, or crossed rows and columns.
+  const plots = ["whole_plot", "sub_plot", "plot_row", "plot_column"].filter((role) => columns.some((c) => c.role === role)).join();
+  if (!["", "whole_plot", "whole_plot,sub_plot", "plot_row,plot_column"].includes(plots)) {
+    problems.push("Choose the whole plot alone, the whole plot and the sub-plot, or the plot row and the plot column.");
+  }
   const used = [...factors, ...responses];
   used.forEach((column, at) => {
     const others = used.filter((_, other) => other !== at).map((c) => String(c.name ?? "").trim());

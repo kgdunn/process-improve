@@ -1669,16 +1669,6 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _make(design_type="given", runs=[[150, 1, 10], [200, 3, 20], [150, 3, 10]], whole_plots=[1, 2, 3]),
         "The whole plots must group the runs: two or more of them, and fewer than one for each run.",
     ),
-    "given: a whole plot across two blocks": (
-        "api_make_design",
-        _make(
-            design_type="given",
-            runs=[[150, 1, 10], [150, 3, 20], [200, 1, 10], [200, 3, 20]],
-            blocks=[1, 2, 1, 2],
-            whole_plots=[1, 1, 2, 2],
-        ),
-        "A whole plot lies in two blocks: each whole plot is a group of runs inside one block.",
-    ),
     "given: whole plots with no factor set once for each": (
         "api_make_design",
         _make(
@@ -1702,7 +1692,15 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
     "given: one sub-plot in each whole plot": (
         "api_make_design",
         _make(design_type="given", runs=EIGHT_RUNS, whole_plots=[1, 1, 1, 1, 2, 2, 2, 2], sub_plots=[1] * 8),
-        "Each whole plot holds one sub-plot, so the sub-plots split nothing: give the whole plots alone.",
+        (
+            "Each whole plot holds one sub-plot, so the sub-plots split nothing: give the whole plots alone, or, if "
+            "each sub-plot holds several whole plots, give the two columns the other way round."
+        ),
+    ),
+    "given: plot rows that are the plot columns": (
+        "api_make_design",
+        _make(design_type="given", runs=EIGHT_RUNS, plot_rows=[1, 1, 1, 1, 2, 2, 2, 2], plot_columns=[1] * 4 + [2] * 4),
+        "The plot rows and the plot columns are the same groups: give them as the whole plots alone.",
     ),
     "given: plot columns inside the plot rows": (
         "api_make_design",
@@ -1732,6 +1730,15 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
             "spec": {**SPLIT_PLOT["spec"], "options": {"hard_to_change": ["A"], "very_hard_to_change": ["Z"]}},
         },
         "Each factor that is very hard to change must be one of the study's factors.",
+    ),
+    "a factor of runs in plots named as the fit names the plots": (
+        "api_analyze_runs",
+        lambda _: {
+            **SPLIT_PLOT,
+            "spec": {**SPLIT_PLOT["spec"], "factors": factors_named("A", "SubPlot")},
+            "columns": ["Std order", "Run order", "Whole plot", "A", "SubPlot", "y"],
+        },
+        "A factor of runs made in plots cannot be named SubPlot: the fit names the plots so.",
     ),
     "a factor both very hard and hard to change": (
         "api_analyze_runs",

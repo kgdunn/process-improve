@@ -699,8 +699,9 @@ Also:
   samples, as the whole plot, and any column of replicates or days as the block. Learn then
   tests each term against the spread it meets, as commercial software and the textbooks do.
   - *Details:* The factors that keep one setting inside every whole plot are taken as hard to
-    change. A whole plot lies inside one block. Columns headed Block or Whole plot are guessed
-    so. The study is saved in study format 11, as a design the app makes with whole plots.
+    change. A whole plot lies inside one block: whole plots numbered afresh in each block are
+    numbered apart. Columns headed Block or Whole plot are guessed so. The study is saved in
+    study format 11, as a design the app makes with whole plots.
     Eleven split-plot designs of the catalog open the same way, each with its whole plots and
     blocks as the source prints them: Montgomery's tensile strength of paper gives Table 14.19.
 - **Runs made in two kinds of plot.** Mark a split-split-plot experiment's whole plot and
@@ -710,10 +711,12 @@ Also:
   the spread it meets.
   - *Details:* The factors that keep one setting inside every whole plot or plot row are taken
     as very hard to change, and those that keep one inside every sub-plot or plot column as
-    hard to change. A sub-plot is numbered apart in each whole plot. Plot rows and plot columns
-    must cross: one that lies inside the other is refused. Columns headed Sub-plot, Plot row or
-    Plot column are guessed so. The study is saved in study format 18. Goos and Jones's 48
-    battery cells, in 16 lots and six curing cycles, give the book's three variances (12.88,
+    hard to change. A sub-plot is numbered apart in each whole plot, and each kind of plot apart
+    in each block. Plot rows and plot columns must cross: one that lies inside the other is
+    refused. The import names a wrong mix of plot columns before it is pressed: a whole plot
+    alone, with its sub-plot, or a plot row with its plot column. Columns headed Sub-plot, Plot
+    row or Plot column are guessed so. The study is saved in study format 18. Goos and Jones's
+    48 battery cells, in 16 lots and six curing cycles, give the book's three variances (12.88,
     12.62 and 16.72). Design makes no such design yet.
 - **Compare with the published answer.** A study opened from the catalog lists each number
   its source prints beside the app's own, and whether they agree.
@@ -1118,12 +1121,12 @@ Also:
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
   opens its definition, in the book's words.
-  - *Details:* The glossary holds 81 terms. A definition opens on a hover, a press or the
+  - *Details:* The glossary holds 85 terms. A definition opens on a hover, a press or the
     keyboard. A touch screen is told once that a press and hold opens it: when the reader
     first scrolls, so the tip lies over no part of the first screen.
 - **A definition leads to its idea.** Under most definitions, "See it in context" opens the
   concept map at that idea, with the ideas around it and the way into the book.
-  - *Details:* 64 of the 81 terms have the link, and so do a design's name in the list of
+  - *Details:* 68 of the 85 terms have the link, and so do a design's name in the list of
     designs, the words over that list, Spare runs and Power, and each measure of "Compare them
     in detail" the map has a term for, all but the runs and whether a design fits the model. It opens in a tab of its own,
     so the study stays as it is. A finger, a mouse and the keyboard each reach it. Without a

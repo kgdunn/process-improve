@@ -72,6 +72,18 @@ export const GLOSSARY = {
   "whole-plot":
     "A group of runs made one after another at one setting of the factors that are hard to change. Set those " +
     "factors once for each whole plot, and again before the next, even to the same values.",
+  "sub-plot":
+    "A group of runs inside a whole plot, made at one setting of the factors that are hard to change, while " +
+    "those that are very hard to change keep the whole plot's setting.",
+  "plot-row":
+    "A group of runs made at one setting of the factors that are very hard to change. In a strip-plot design, " +
+    "each plot row crosses every plot column.",
+  "plot-column":
+    "A group of runs made at one setting of the factors that are hard to change, across the plot rows: a later " +
+    "stage that treats runs of several plot rows at once.",
+  "tested-against":
+    "The spread a term's F test is judged against: the spread between plots, for a factor set once for each " +
+    "plot, or between the runs inside a plot, for the others.",
   "hard-to-change":
     "A factor you cannot set afresh for every run, such as an oven's temperature. Ticked, the design sets it " +
     "once for a group of runs, called a whole plot, and its effect is then known less well than the others'.",
@@ -352,6 +364,10 @@ export const CONTEXT = {
   "run-order": "randomization",
   "whole-plot": "split_plot_design",
   "hard-to-change": "split_plot_design",
+  "sub-plot": "split_plot_design",
+  "plot-row": "split_plot_design",
+  "plot-column": "split_plot_design",
+  "tested-against": "split_plot_design",
   coded: "coding",
   "std-error": "standard_error",
   interval: "confidence_interval",

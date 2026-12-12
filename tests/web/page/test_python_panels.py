@@ -269,11 +269,25 @@ def test_the_python_shown_reproduces_a_design_with_a_factor_that_is_hard_to_chan
     assert made["WholePlot"].tolist() == run_sheet(held)["Whole plot"].tolist()
 
 
-@pytest.mark.parametrize("table", [battery_table, capsule_table], ids=["plot rows and columns", "sub-plots"])
-def test_the_python_shown_judges_runs_in_two_kinds_of_plot_as_the_page_does(api, node, table):
-    """Goos and Jones's battery cells and Montgomery's capsules: the code's split-plot fit is the page's."""
+@pytest.mark.parametrize(
+    ("table", "afresh"),
+    [(battery_table, False), (capsule_table, False), (capsule_table, True)],
+    ids=["plot rows and columns", "sub-plots", "sub-plots numbered afresh in each whole plot"],
+)
+def test_the_python_shown_judges_runs_in_two_kinds_of_plot_as_the_page_does(api, node, table, afresh):
+    """Goos and Jones's battery cells and Montgomery's capsules: the code's split-plot fit is the page's.
+
+    A run sheet edited to number its sub-plots afresh in each whole plot is read with them numbered apart.
+    """
     campaign = opened(api, table())
     held = held_of(campaign["design"])
+    if afresh:
+        whole, sub = held["columns"].index("Whole plot"), held["columns"].index("Sub-plot")
+        first = {}
+        for row in held["rows"]:
+            first.setdefault(row[whole], row[sub])
+        held["rows"] = [[*row[:sub], row[sub] - first[row[whole]] + 1, *row[sub + 1 :]] for row in held["rows"]]
+        assert max(row[sub] for row in held["rows"]) < len({row[sub] for row in campaign["design"]["rows"]})
     analysis = api.ok("api_analyze_runs", {**held, "model": campaign["model"], "responses": campaign["responses"]})
     assert "plots" in analysis["split_plot"], "two kinds of plot"
     code = panel(

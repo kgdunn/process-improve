@@ -971,6 +971,8 @@ describe("a design that sets a factor once for a group of runs", () => {
     assert.ok(CAMPAIGN_VERSION >= TWO_PLOTS_FORMAT, "the page reads it");
     made.design.spec.options.very_hard_to_change = [2];
     assert.throws(() => checkCampaign({ ...made, v: CAMPAIGN_VERSION }), /a factor that is very hard to change/);
+    made.design.spec.options = { ...made.design.spec.options, very_hard_to_change: [first], crossed: "false" };
+    assert.throws(() => checkCampaign({ ...made, v: CAMPAIGN_VERSION }), /setting crossed is not true or false/);
   });
 });
 

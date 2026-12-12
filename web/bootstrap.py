@@ -2232,7 +2232,7 @@ def _given_plots(spec: dict, runs: pd.DataFrame, blocks: list[int]) -> tuple[dic
     strip-plot design: the factors set once for each whole plot or plot row are then ``very_hard_to_change``, those
     set once for each sub-plot or plot column ``hard_to_change``, and ``crossed`` says which of the two it is, as
     ``generate_design`` takes them. A sub-plot is numbered inside its whole plot: sub-plot 1 of two whole plots is
-    two sub-plots, and the run sheet numbers them apart.
+    two sub-plots, and the run sheet numbers them apart. Plots numbered afresh in each block are numbered apart too.
     """
     given = [heading for heading, key in PLOT_KEYS.items() if spec.get(key) is not None]
     if given in ([], [WHOLE_PLOT]):
@@ -2243,16 +2243,22 @@ def _given_plots(spec: dict, runs: pd.DataFrame, blocks: list[int]) -> tuple[dic
             "Give the runs' whole plots alone, their whole plots and their sub-plots, or their plot rows and their "
             "plot columns."
         )
-    outer, inner = (_plot_numbers(spec[PLOT_KEYS[heading]], len(runs), heading.lower()) for heading in given)
+    outer, inner = (
+        _apart_in_blocks(_plot_numbers(spec[PLOT_KEYS[heading]], len(runs), heading.lower()), blocks)
+        for heading in given
+    )
     crossed = given[0] == PLOT_ROW
     if not crossed:
         inner = _numbered(list(zip(outer, inner, strict=True)))
     for heading, plots in zip(given, (outer, inner), strict=True):
-        _check_plots(plots, blocks, heading.lower())
+        _check_plots(plots, heading.lower())
     if not crossed and len(set(inner)) == len(set(outer)):
         raise ValueError(
-            "Each whole plot holds one sub-plot, so the sub-plots split nothing: give the whole plots alone."
+            "Each whole plot holds one sub-plot, so the sub-plots split nothing: give the whole plots alone, or, if "
+            "each sub-plot holds several whole plots, give the two columns the other way round."
         )
+    if crossed and _inside(inner, outer) and _inside(outer, inner):
+        raise ValueError("The plot rows and the plot columns are the same groups: give them as the whole plots alone.")
     if crossed and (_inside(inner, outer) or _inside(outer, inner)):
         raise ValueError(
             "The plot rows and plot columns do not cross: each lies inside one of the other. Give the larger as the "
@@ -2285,12 +2291,12 @@ def _given_whole_plots(raw: object, runs: pd.DataFrame, blocks: list[int]) -> tu
     A whole plot is a group of runs made at one setting of the factors that are hard to change, a batch of pulp
     split into samples for the temperatures: those factors are the ones that keep one setting inside every
     whole plot. A whole plot lies inside one block, and the plots must group the runs, neither one run apiece
-    nor all in one.
+    nor all in one: whole plots numbered afresh in each block are numbered apart.
     """
     if raw is None:
         return [], []
-    plots = _plot_numbers(raw, len(runs), "whole plot")
-    _check_plots(plots, blocks, "whole plot")
+    plots = _apart_in_blocks(_plot_numbers(raw, len(runs), "whole plot"), blocks)
+    _check_plots(plots, "whole plot")
     hard = _set_once(runs, plots)
     if not hard:
         raise ValueError(
@@ -2310,12 +2316,21 @@ def _plot_numbers(raw: object, n_runs: int, word: str) -> list[int]:
     return [int(p) for p in plots]  # type: ignore[arg-type]
 
 
-def _check_plots(plots: list[int], blocks: list[int], word: str) -> None:
-    """Refuse plots that do not group the runs, neither one run apiece nor all in one, or that cross a block."""
+def _apart_in_blocks(plots: list[int], blocks: list[int]) -> list[int]:
+    """Give each block its own plot numbers when a plot's number comes again in another block, else keep them.
+
+    A plot is a group of runs inside one block, so a number found in two blocks is two plots: books number the
+    whole plots afresh in each block (replicate), as they number the sub-plots afresh in each whole plot.
+    """
+    if not blocks or _inside(plots, blocks):
+        return plots
+    return _numbered(list(zip(blocks, plots, strict=True)))
+
+
+def _check_plots(plots: list[int], word: str) -> None:
+    """Refuse plots that do not group the runs: neither one run apiece nor all in one."""
     if not 1 < len(set(plots)) < len(plots):
         raise ValueError(f"The {word}s must group the runs: two or more of them, and fewer than one for each run.")
-    if blocks and any(len({b for b, p in zip(blocks, plots, strict=True) if p == plot}) > 1 for plot in set(plots)):
-        raise ValueError(f"A {word} lies in two blocks: each {word} is a group of runs inside one block.")
 
 
 def _inside(inner: list[int], outer: list[int]) -> bool:
@@ -3103,6 +3118,10 @@ def _plot_kinds(spec: dict) -> dict[str, Any]:
     of plot, and ``crossed`` says which: plot rows that cross plot columns, or sub-plots inside whole plots.
     """
     kinds = _hard_to_change(spec, ["hard_to_change"])
+    # The fit holds each run's plots in columns of these names beside the factors (see :func:`_split_plot`).
+    frames = PLOT_FRAME.values()
+    if kinds and (taken := [name for name in _factor_names(spec.get("factors") or []) if name in frames]):
+        raise ValueError(f"A factor of runs made in plots cannot be named {taken[0]}: the fit names the plots so.")
     raw = spec.get("very_hard_to_change")
     if not raw:
         return kinds
