@@ -1508,7 +1508,8 @@ def analyze_experiment(  # noqa: PLR0913
         ``"log"`` (natural), ``"log10"``, ``"sqrt"``, ``"inverse"``, ``"box_cox"``, or ``None``;
         or a transform with a chosen parameter, as a tuple:
 
-        - ``("power", p)``: ``y**p``, for a power ``p`` other than 0 (for 0, use ``"log"``).
+        - ``("power", p)``: ``y**p``, for a power ``p`` other than 0 (for 0, use ``"log"``), of a
+          response that is 0 or more (above 0 for a negative ``p``), whatever ``p``.
         - ``("box_cox", lambda)``: Box-Cox at the ``lambda`` given, not chosen from the runs.
         - ``("box_cox", lambda, shift)``: Box-Cox of ``y + shift``, the shifted family.
         - ``("angular", n)``: for counts ``y`` out of ``n`` trials, the angle whose squared sine is
@@ -1521,7 +1522,7 @@ def analyze_experiment(  # noqa: PLR0913
         scale (reported as ``prediction_scale`` / ``scale``), and confirmation runs are
         transformed the same way before they are compared. ``"box_cox"`` alone chooses ``lambda``
         by the profile likelihood of the model. A response outside the transform's
-        domain raises ``ValueError``.
+        domain raises ``ValueError``, and so does a parameter that takes it past double precision.
     coding : {"auto", "actual", "coded"}, dict or None, default "auto"
         The scale of the ``"coefficients"`` and the ``"confidence_intervals"``; the other
         analyses do not use it.
@@ -1682,7 +1683,7 @@ def analyze_experiment(  # noqa: PLR0913
         - ``formula`` - the resolved patsy formula that was fitted.
         - ``model`` - the model fitted: a model name, or ``"formula"``.
         - ``transform`` - the response transform's name, or ``None``; with its parameters:
-          ``box_cox_lambda`` for Box-Cox and ``box_cox_shift`` when one is given, ``power`` for
+          ``box_cox_lambda`` for Box-Cox and ``box_cox_shift`` when one is given, ``power_exponent`` for
           ``"power"`` and ``angular_trials`` for ``"angular"``.
         - ``r_squared`` - R^2 of the fit.
         - ``r_squared_adj`` - adjusted R^2.

@@ -25,7 +25,7 @@ from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
 from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank
 from process_improve.experiments._analyses.prediction import _in_response_units
-from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale
+from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
     analyze_experiment,
     build_formula,
@@ -2604,7 +2604,7 @@ class TestTransformsWithAChosenParameter:
         expected = smf.ols("z ~ A + B + C", data=df.assign(z=df["y"] ** -0.5)).fit().params
         assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
         summary = result["model_summary"]
-        assert (summary["transform"], summary["power"]) == ("power", -0.5)
+        assert (summary["transform"], summary["power_exponent"]) == ("power", -0.5)
 
     def test_box_cox_at_a_chosen_lambda_is_that_power_rescaled(self) -> None:
         """Box-Cox at a lambda given is linear in y**lambda, so its tests are the power's.
@@ -2671,8 +2671,8 @@ class TestTransformsWithAChosenParameter:
     @pytest.mark.parametrize(
         "info",
         [
-            {"transform": "power", "power": -0.5},
-            {"transform": "power", "power": 3.0},
+            {"transform": "power", "power_exponent": -0.5},
+            {"transform": "power", "power_exponent": 3.0},
             {"transform": "box_cox", "box_cox_lambda": 0.5, "box_cox_shift": 1.5},
             {"transform": "box_cox", "box_cox_lambda": 0.0, "box_cox_shift": 1.5},
         ],
@@ -2686,11 +2686,29 @@ class TestTransformsWithAChosenParameter:
         counts = np.array([1.0, 3.0, 6.0, 11.0])
         assert to_original_scale(to_model_scale(counts, info), info) == pytest.approx(counts)
         assert to_original_scale([-5.0, 95.0], info) == pytest.approx([0.0, 12.0])
+        ends = to_original_scale(to_model_scale(np.array([0.0, 12.0]), info), info)
+        assert ends == pytest.approx([0.25, 11.75]), "the ends come back as Bartlett's values"
+
+    @pytest.mark.parametrize(
+        ("info", "label"),
+        [
+            ({"transform": "power", "power_exponent": 0.5}, "power(y, p=0.5)"),
+            (
+                {"transform": "box_cox", "box_cox_lambda": 0.25, "box_cox_shift": 1.0},
+                "box_cox(y, lambda=0.25, shift=1)",
+            ),
+            ({"transform": "angular", "angular_trials": 12}, "angular(y, n=12)"),
+            ({"transform": "log"}, "log(y)"),
+            ({"transform": None}, "y"),
+        ],
+    )
+    def test_a_plot_names_the_response_with_the_transform_s_parameters(self, info: dict[str, Any], label: str) -> None:
+        assert transform_label(info, "y") == label
 
     def test_an_end_past_a_negative_power_s_range_is_unbounded(self) -> None:
         """y**-1 through 0, as 1/y: the response is unbounded on the far side of the prediction."""
         record = {"predicted": 0.5, "ci_low": 0.25, "ci_high": 1.0, "pi_low": -0.5, "pi_high": 2.0}
-        found = _in_response_units(record, {"transform": "power", "power": -1.0})
+        found = _in_response_units(record, {"transform": "power", "power_exponent": -1.0})
         assert (found["median"], found["ci_low"], found["ci_high"]) == (2.0, 1.0, 4.0)
         assert (found["pi_low"], found["pi_high"]) == (0.5, None)
 
@@ -2715,6 +2733,7 @@ class TestTransformsWithAChosenParameter:
             ("power", float("nan")),
             ("power", True),
             ("power", "2"),
+            ("power", 10**400),
             ("box_cox",),
             ("box_cox", 1.0, 2.0, 3.0),
             ("angular", 2.5),
@@ -2742,6 +2761,10 @@ class TestTransformsWithAChosenParameter:
             (("box_cox", 0.5), [28.0, 36, 0, 31, 29, 27], "positive"),
             (("angular", 30), [28.0, 36, 18, 31, 29, 27], "^transform=\\('angular', 30\\) is for counts out of 30"),
             (("angular", 40), [28.0, 36, -1, 31, 29, 27], "from 0 to 40"),
+            (("angular", 12), [0.1, 0.5, 0.9, 0.2, 0.3, 0.4], "must be a whole number"),
+            (("power", 2), [1e80, 2e80, 3e80, 1e80, 2e80, 3e80], "past what double precision holds"),
+            (("power", 1e-320), [28.0, 36, 18, 31, 29, 27], "the runs come out all the same"),
+            (("box_cox", -400), [28.0, 36, 20, 31, 29, 27], "the runs come out all the same"),
         ],
     )
     def test_a_response_outside_the_transform_s_domain_is_refused(

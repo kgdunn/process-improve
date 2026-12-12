@@ -43,10 +43,10 @@ def validate_transform(transform: str | Sequence[Any] | None) -> dict[str, Any] 
         return {"transform": transform}
     form = tuple(transform) if isinstance(transform, (tuple, list)) else ()
     name, values = (form[0], form[1:]) if form else (None, ())
-    if not all(isinstance(v, numbers.Real) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+    if not all(_is_finite_number(v) for v in values):
         name = None  # a parameter that is not a finite number
     if name == "power" and len(values) == 1 and values[0] != 0:
-        return {"transform": "power", "power": float(values[0])}
+        return {"transform": "power", "power_exponent": float(values[0])}
     if name == "box_cox" and len(values) in (1, 2):
         return {"transform": "box_cox", "box_cox_lambda": float(values[0])} | (
             {"box_cox_shift": float(values[1])} if len(values) == 2 else {}
@@ -60,6 +60,14 @@ def validate_transform(transform: str | Sequence[Any] | None) -> dict[str, Any] 
     )
 
 
+def _is_finite_number(value: object) -> bool:
+    """Return whether ``value`` is a real number, not a bool, that a float holds and that is finite."""
+    try:
+        return isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:  # an int past a float's range, as JSON can give
+        return False
+
+
 def _check_domain(values: np.ndarray, info: dict[str, Any], what: str) -> None:
     """Raise when ``values`` fall outside the domain of the transform ``info`` describes."""
     transform = info["transform"]
@@ -69,7 +77,7 @@ def _check_domain(values: np.ndarray, info: dict[str, Any], what: str) -> None:
             f"transform=('box_cox', lambda, {shift:g}) needs every {what} plus the shift to be positive; "
             f"it has values <= {-shift:g}. Choose a larger shift, or a different transform."
         )
-    power = info.get("power", 1.0)
+    power = info.get("power_exponent", 1.0)
     if transform == "power" and np.any(values <= 0 if power < 0 else values < 0):
         raise ValueError(
             f"transform=('power', {power:g}) needs every {what} to be "
@@ -77,10 +85,10 @@ def _check_domain(values: np.ndarray, info: dict[str, Any], what: str) -> None:
             "Shift the response, or pick a different transform."
         )
     trials = info.get("angular_trials")
-    if transform == "angular" and np.any((values < 0) | (values > trials)):
+    if transform == "angular" and np.any((values < 0) | (values > trials) | (values != np.round(values))):
         raise ValueError(
-            f"transform=('angular', {trials}) is for counts out of {trials}: every {what} must be from 0 to "
-            f"{trials}, and it has values outside that range."
+            f"transform=('angular', {trials}) is for counts out of {trials}: every {what} must be a whole number "
+            f"from 0 to {trials}, and it has values that are not. For fractions, multiply them by {trials} first."
         )
     if transform in ("log", "log10", "box_cox") and not shift and np.any(values <= 0):
         raise ValueError(
@@ -121,8 +129,15 @@ def transform_response(
     -------
     tuple[numpy.ndarray, dict[str, Any]]
         The transformed response, and ``{"transform": name}`` plus the transform's parameters:
-        ``"box_cox_lambda"`` (chosen or given) and ``"box_cox_shift"`` (when given), ``"power"``, or
-        ``"angular_trials"``.
+        ``"box_cox_lambda"`` (chosen or given) and ``"box_cox_shift"`` (when given), ``"power_exponent"``,
+        or ``"angular_trials"``.
+
+    Raises
+    ------
+    ValueError
+        When the transform is unknown, the response is outside its domain, or the transform's parameter takes
+        the response past what double precision holds: a value or a sum of squares that overflows, or runs
+        that differ made all the same.
     """
     info = validate_transform(transform)
     y = np.asarray(y, dtype=float)
@@ -132,7 +147,16 @@ def transform_response(
     if info["transform"] == "box_cox" and "box_cox_lambda" not in info:
         lmbda, _ = box_cox_profile(y, exog())
         info["box_cox_lambda"] = lmbda
-    return to_model_scale(y, info), info
+    found = to_model_scale(y, info)
+    with np.errstate(over="ignore"):
+        squares = float(np.sum(np.square(found)))
+    if not np.isfinite(squares) or (found.size and np.ptp(found) == 0 < np.ptp(y)):
+        raise ValueError(
+            f"transform={transform!r} takes the response past what double precision holds: its values or their "
+            "sums of squares overflow, or the runs come out all the same. Choose a parameter nearer 1, or nearer "
+            "0 for a Box-Cox lambda, or change the response's units."
+        )
+    return found, info
 
 
 def to_model_scale(values: np.ndarray, info: dict[str, Any], what: str = "response") -> np.ndarray:
@@ -161,7 +185,8 @@ def to_original_scale(values: ArrayLike, info: dict[str, Any]) -> np.ndarray:
     A prediction put back this way is the response's median, not its mean, when the errors are
     symmetric on the model's scale: a monotone transform keeps the median and not the mean. A value
     below the transform's range, such as an interval's end below 0 for ``"sqrt"``, is the edge of the
-    response's range (0, or ``inf`` for a negative power); ``"inverse"`` gives ``inf`` at 0.
+    response's range (0, or ``inf`` for a negative power); ``"inverse"`` gives ``inf`` at 0. The angular
+    transform's ends come back as Bartlett's values: a count of 0 as 1/4, and one of ``n`` as ``n - 1/4``.
     """
     values = np.asarray(values, dtype=float)
     transform = info.get("transform")
@@ -169,7 +194,7 @@ def to_original_scale(values: ArrayLike, info: dict[str, Any]) -> np.ndarray:
         return values
     with np.errstate(divide="ignore"):
         if transform == "power":  # beyond the power's range is the edge of the response's: 0, or inf for p < 0
-            return np.power(np.maximum(values, 0.0), 1.0 / info["power"])
+            return np.power(np.maximum(values, 0.0), 1.0 / info["power_exponent"])
         if transform == "angular":  # an angle past 0 or 90 degrees is the edge of the counts
             return info["angular_trials"] * np.square(np.sin(np.radians(np.clip(values, 0.0, 90.0))))
         if transform != "box_cox":
@@ -185,7 +210,7 @@ _FORWARD: dict[str, Callable[[np.ndarray, dict[str, Any]], np.ndarray]] = {
     "log10": lambda v, _: np.log10(v),  # the common log, whose sums of squares are the natural log's over ln(10)^2
     "sqrt": lambda v, _: np.sqrt(v),
     "inverse": lambda v, _: 1.0 / v,
-    "power": lambda v, info: np.power(v, info["power"]),
+    "power": lambda v, info: np.power(v, info["power_exponent"]),
     "angular": lambda v, info: _angular(v, info["angular_trials"]),
     "box_cox": lambda v, info: box_cox_transform(v + info.get("box_cox_shift", 0.0), float(info["box_cox_lambda"])),
 }
@@ -197,3 +222,21 @@ _INVERSES: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "sqrt": lambda v: np.square(np.maximum(v, 0.0)),
     "inverse": lambda v: 1.0 / v,
 }
+
+
+#: Each chosen parameter, as a label names it, and the key that holds it.
+_PARAMETERS = (
+    ("p", "power_exponent"),
+    ("lambda", "box_cox_lambda"),
+    ("shift", "box_cox_shift"),
+    ("n", "angular_trials"),
+)
+
+
+def transform_label(info: dict[str, Any], name: str) -> str:
+    """Name the response on the model's scale, with the transform's parameters: ``power(y, p=0.5)``, or ``y``."""
+    transform = info.get("transform")
+    if not transform or transform == "none":
+        return name
+    given = [f"{label}={info[key]:.4g}" for label, key in _PARAMETERS if info.get(key) is not None]
+    return f"{transform}({', '.join([name, *given])})"

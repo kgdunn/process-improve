@@ -29,7 +29,7 @@ def _scale_label(transform_info: dict[str, Any] | None) -> str:
         shift = f", shift={info['box_cox_shift']:.4g}" if "box_cox_shift" in info else ""
         return f"box_cox(lambda={float(info['box_cox_lambda']):.4g}{shift}) of the response"
     if transform == "power":
-        return f"power(p={info['power']:.4g}) of the response"
+        return f"power(p={info['power_exponent']:.4g}) of the response"
     if transform == "angular":
         return f"angular(n={info['angular_trials']}) of the response, in degrees"
     return f"{transform} of the response"
