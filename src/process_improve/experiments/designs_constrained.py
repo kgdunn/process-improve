@@ -1283,6 +1283,7 @@ class _ExchangeState:
     def __init__(self, f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion: Criterion) -> None:
         self.f_cand, self.f_fixed, self.rows = f_cand, f_fixed, rows.copy()
         self.weights, self.segment = criterion.weights, criterion.segment
+        self.ties = np.random.default_rng(rows)  # breaks a tie between candidates (_first_best), as the start does
         self.refactor()
 
     def refactor(self) -> None:
@@ -1319,14 +1320,14 @@ class _ExchangeState:
             score = np.square(terms.d_ij[rows])
             score += np.multiply.outer(1.0 - d_i, self.variance)
             self._keep_in_block(score, design_rows)
-            best = np.argmax(score, axis=1)
+            best = _first_best(score, self.ties)
             return best, score[index, best] - d_i
         gains = _trace_gain(
             (d_i[:, None], self.variance[None, :], terms.d_ij[rows]),
             (terms.b_i[rows, None], self.b_variance[None, :], terms.b_ij[rows]),  # type: ignore[index]
         )
         self._keep_in_block(gains, design_rows)
-        best = np.argmax(gains, axis=1)
+        best = _first_best(gains, self.ties)
         return best, gains[index, best]
 
     def _keep_in_block(self, scores: np.ndarray, design_rows: np.ndarray) -> None:
@@ -1497,6 +1498,10 @@ def _best_e_swap(
     eigen-direction by ``(lambda_min / lambda_k)^(p+1)``: the directions at or near the
     minimum count fully, the rest hardly at all.
 
+    Of the swaps that tie for the best, to within ``_TIE`` of it alone (``lambda_min`` is as small
+    as the model rows make it), the first by design row, then candidate, is made
+    (:func:`_first_of_best`), as for K-optimality.
+
     Returns
     -------
     tuple[int, int, float]
@@ -1519,16 +1524,16 @@ def _best_e_swap(
 
     phi_tol = 1e-9 * max(1.0, abs(current_phi))
     if not polish:
-        best = int(np.argmax(phi))
+        best = _first_of_best(order, phi, floor=0.0)
         gain = float(phi[best] - current_phi)
         return (int(pairs[0][best]), int(pairs[1][best]), gain) if gain > phi_tol else (0, 0, 0.0)
     tol = 1e-9 * max(1.0, abs(current))
     if (lam_min > current + tol).any():
-        best = int(np.argmax(np.where(lam_min > current + tol, lam_min + 1e-12 * phi, -np.inf)))
+        best = _first_of_best(order, np.where(lam_min > current + tol, lam_min, -np.inf), phi, floor=0.0)
         return int(pairs[0][best]), int(pairs[1][best]), float(lam_min[best] - current)
     holds = lam_min >= current - tol
     if holds.any():
-        best = int(np.argmax(np.where(holds, phi, -np.inf)))
+        best = _first_of_best(order, np.where(holds, phi, -np.inf), floor=0.0)
         gain = float(phi[best] - current_phi)
         if gain > phi_tol:
             return int(pairs[0][best]), int(pairs[1][best]), gain
@@ -1566,8 +1571,74 @@ def _swap_eigenvalues(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray
     return np.concatenate(out)
 
 
-#: Swaps whose K-criterion is within this fraction of the best swap's tie with it (:func:`_best_k_swap`).
-_K_TIE = 1e-9
+#: Relative tolerance under which two criterion values tie: of the starts of every search, the candidates for a run
+#: in the row exchange, and the E and K swaps. Below 1 a criterion's ties are absolute, except E's (:func:`_tie_floor`).
+_TIE = 1e-9
+
+
+def _tie_floor(criterion: Criterion) -> float:
+    """Return the least scale of a tie in ``criterion``'s value: 1, or 0 for E-optimality.
+
+    E's value, ``lambda_min`` of ``X'X``, is as small as the model rows make it (``1e-12`` in a mixture whose
+    components move over a few hundredths), so a tie in it is relative alone. The others are on a scale of their
+    own: a logarithm (D, K), or a variance in units of the error's (A, I, G).
+    """
+    return 0.0 if criterion.name == "e_optimal" else 1.0
+
+
+def _first_best(scores: np.ndarray, ties: np.random.Generator | None = None) -> np.ndarray:
+    """Return each row's best column; of columns that tie for the best to within ``_TIE``, one ``ties`` draws.
+
+    On a grid many candidates are equally good swaps for a run, and their scores differ in the last bits by the
+    BLAS kernel, so ``argmax`` took a different one on different processors (#1169). A tie is broken by a random
+    order of the columns, drawn from ``ties``, which the search seeds with its start, so the design depends on the
+    ``random_state`` alone; without ``ties`` the first column is taken. Always the first would pile replicates on
+    the first candidate: a four-vertex design of 12 runs at 2, 2, 4 and 4 runs in place of 3 each, which tie as
+    D-, A-, E- and G-optimal designs. A row whose best is not finite keeps ``argmax``'s answer: a NaN, which the
+    exchange refuses, or the first infinite score.
+    """
+    best = np.argmax(scores, axis=1)
+    top = scores[np.arange(len(scores)), best]
+    with np.errstate(invalid="ignore"):  # inf - inf where the best is infinite: that row keeps argmax's answer
+        tied = scores >= (top - _TIE * np.maximum(1.0, np.abs(top)))[:, None]
+    several = np.flatnonzero(np.isfinite(top) & (np.count_nonzero(tied, axis=1) > 1))
+    if several.size:
+        rank = np.arange(scores.shape[1]) if ties is None else ties.permutation(scores.shape[1])
+        best[several] = np.where(tied[several], rank[None, :], scores.shape[1]).argmin(axis=1)
+    return best
+
+
+def _first_of_best(order: np.ndarray, *scores: np.ndarray, floor: float = 1.0) -> int:
+    """Return the best swap by ``scores`` in turn, each tie to within ``_TIE`` broken by the next score, then by place.
+
+    ``order`` holds each swap's (design row, candidate) as a flat index, and of the swaps still tied the one with the
+    first design row, then the first candidate, is made. The swaps scored are ranked through an eigenvector of
+    ``X'X``, and when an extreme eigenvalue is repeated that vector is any of its eigenspace, chosen by the BLAS
+    kernel's rounding: taking the first best in that ranking took a different swap on different processors (#1129,
+    #1169). A NaN or infinite best keeps ``argmax``'s answer. ``floor`` is the least scale of a tie
+    (:func:`_tie_floor`).
+    """
+    keep = np.arange(len(order))
+    for score in scores:
+        values = score[keep]
+        top = float(np.max(values))
+        if np.isnan(top) or top == np.inf:
+            return int(keep[np.argmax(values)])
+        keep = keep[values >= top - _TIE * max(floor, abs(top))]  # every swap when all are ruled out (-inf)
+    return int(keep[np.argmin(order[keep])])
+
+
+def _improves(value: float, best: float, *, floor: float = 1.0) -> bool:
+    """Whether a start's criterion ``value`` beats ``best`` by more than rounding.
+
+    Starts that climb to equally good designs give criteria that differ in the last bits, and which of
+    them is larger depends on the BLAS kernel: under one, ``-log 2`` is ``-0.6931471805599468``, under
+    another ``-0.6931471805599455``. Keeping the first of such starts returns the same design on every
+    processor (#1169). ``floor`` is the least scale of a tie (:func:`_tie_floor`).
+    """
+    if not np.isfinite(best):
+        return bool(value > best)
+    return bool(value > best + _TIE * max(floor, abs(best)))
 
 
 def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> tuple[int, int, float]:
@@ -1577,7 +1648,7 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
     ``((v' b)^2 - (v' a)^2) / lambda`` along the extreme eigenvectors ``v``, and the most
     promising ones are scored exactly with batched eigenvalue solves, as for E-optimality.
 
-    Of the swaps that tie for the best score, to within ``_K_TIE``, the one with the first design
+    Of the swaps that tie for the best score, to within ``_TIE``, the one with the first design
     row, then the first candidate, is made. On a grid many swaps tie exactly, and an extreme
     eigenvalue is usually repeated, so its eigenvector is any vector of its eigenspace, chosen by
     the BLAS kernel's rounding. Taking the first maximum in the order that vector ranks the swaps
@@ -1598,9 +1669,7 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
     eig = _swap_eigenvalues(info, f_design, f_cand, pairs)
     with np.errstate(divide="ignore", invalid="ignore"):
         score = np.where(eig[:, 0] > 1e-12 * eig[:, -1], -np.log(eig[:, -1] / eig[:, 0]), -np.inf)
-    top = float(np.max(score))
-    tied = np.flatnonzero(score >= top - _K_TIE * max(1.0, abs(top)))  # every swap when all are singular
-    best = int(tied[np.argmin(order[tied])])  # order holds each swap's (design row, candidate) as a flat index
+    best = _first_of_best(order, score)
     gain = float(score[best] - current)
     return (int(pairs[0][best]), int(pairs[1][best]), gain) if gain > 1e-12 else (0, 0, 0.0)
 
@@ -1617,7 +1686,7 @@ def _g_polish(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, region:
     With ``A = (M - a a')^-1`` after removing design row ``a``, adding candidate ``b`` gives
     ``d(r) = r' A r - (r' A b)^2 / (1 + b' A b)`` at every region row ``r`` at once.
     """
-    rows = rows.copy()
+    rows, ties = rows.copy(), np.random.default_rng(rows)  # a tie between candidates, as the row exchange breaks it
     for _ in range(_G_POLISH_PASSES):
         x = np.vstack([f_fixed, f_cand[rows]])
         m_inv = np.linalg.inv(x.T @ x)
@@ -1639,8 +1708,8 @@ def _g_polish(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, region:
             cross = region_removed @ b.T
             scale = 1.0 + np.einsum("ij,jk,ik->i", b, removed, b)
             worst = (base[:, None] - cross**2 / scale[None, :]).max(axis=0)
-            j = int(np.argmin(worst))
-            if worst[j] < best[0]:
+            j = int(_first_best(-worst[None, :], ties)[0])
+            if _improves(-float(worst[j]), -best[0]):
                 best = (float(worst[j]), i, int(pool[j]))
         if best[1] < 0:
             break
@@ -1673,7 +1742,7 @@ def _g_exchange(
             if np.linalg.matrix_rank(x) < x.shape[1]:
                 break
             variance = _prediction_variance(region, np.linalg.inv(x.T @ x))
-            if -variance.max() > start_value:
+            if _improves(-float(variance.max()), start_value):
                 start_rows, start_value = rows.copy(), -float(variance.max())
             weights = weights * variance
             weights /= weights.sum()
@@ -1681,7 +1750,7 @@ def _g_exchange(
             start_rows = _g_polish(f_cand, f_fixed, start_rows, region)
         x = np.vstack([f_fixed, f_cand[start_rows]])
         value = criterion.value(x.T @ x)
-        if value > best_value or len(best_rows) == 0:
+        if _improves(value, best_value) or len(best_rows) == 0:
             best_rows, best_value = start_rows, value
     return best_rows, best_value
 
@@ -1729,7 +1798,8 @@ def fedorov_exchange(
     ``f_fixed`` stay in the design and are never swapped out. Candidates may repeat,
     which gives replicated runs where the criterion wants them. The best of several
     random starts is kept: ``_N_STARTS`` for E and K, and up to ``_MAX_STARTS`` for a
-    small D, A or I problem (see :func:`_n_starts`).
+    small D, A or I problem (see :func:`_n_starts`). Of starts whose criteria tie, to
+    within rounding, the first is kept (:func:`_improves`).
 
     Returns
     -------
@@ -1744,7 +1814,7 @@ def fedorov_exchange(
     for rows in _climbed_starts(f_cand, n_free, f_fixed, rng, criterion):
         x = np.vstack([f_fixed, f_cand[rows]])
         value = criterion.value(x.T @ x)
-        if value > best_value or len(best_rows) == 0:  # keep a design even if every start is singular
+        if _improves(value, best_value, floor=_tie_floor(criterion)) or len(best_rows) == 0:  # even if all singular
             best_rows, best_value = rows.copy(), value
     return best_rows, best_value
 
@@ -2002,7 +2072,7 @@ def select_runs(
         coded, cats, _moves = polish_runs(pool.coded[rows], pool.cats[rows], f_fixed, criterion, lattice)
         x = np.vstack([f_fixed, lattice.model_rows(coded, cats)])
         value = criterion.value(x.T @ x)
-        if value > best[3] or not len(best[1]):  # keep a design even if every start is singular
+        if _improves(value, best[3], floor=_tie_floor(criterion)) or not len(best[1]):  # even if all singular
             best = (None, coded, cats, value)
     return best
 
@@ -2726,8 +2796,7 @@ def _orthogonal_if_better(
         return found
     x = model_matrix(region, *orthogonal, opts.model_type)
     value = criterion.value(x.T @ x)
-    best = found[3]
-    if not np.isfinite(best) or value > best + 1e-9 * max(1.0, abs(best)):  # a tie keeps the exchange's design
+    if _improves(value, found[3], floor=_tie_floor(criterion)):  # a tie keeps the exchange's design
         return None, *orthogonal, value
     return found
 
