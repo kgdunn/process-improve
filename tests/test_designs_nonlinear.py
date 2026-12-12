@@ -469,6 +469,31 @@ def test_the_bound_of_runs_that_cannot_be_divided_evenly_is_their_efficiency() -
     assert result["d_efficiency_lower_bound"] == pytest.approx((27 * 12 / 343) ** (1 / 3), abs=1e-9)
 
 
+def _linear_problem(model: str, n_factors: int, low: float = 0.0) -> nonlinear._Problem:
+    names, lows, highs = nonlinear._region([Factor(name=f"x{i}", low=low, high=1) for i in range(n_factors)])
+    mean = nonlinear._mean(model, names, ["b"])
+    return nonlinear._with_exact_slopes(
+        nonlinear._Problem(names, lows, highs, ["b"], np.array([[2.0]]), mean, "normal")
+    )
+
+
+def test_the_corners_are_left_out_for_many_factors() -> None:
+    """Eleven factors have 2048 corners, too many to add to the sample the bound is found over."""
+    problem = _linear_problem(" + ".join(f"b * x{i}" for i in range(11)), 11)
+
+    assert nonlinear._corner_rows(problem).shape == (0, 1, 1)
+    assert nonlinear._corner_rows(_linear_problem("b * x0", 1)).shape == (2, 1, 1)
+
+
+def test_a_corner_where_the_model_is_not_defined_is_left_out() -> None:
+    """``b * log(x0) + x1`` has no value where ``x0`` is 0, so only the two corners where it is 1 remain."""
+    rows = nonlinear._corner_rows(_linear_problem("b * log(x0) + x1", 2))
+
+    assert rows.shape == (2, 1, 1)
+    assert rows.ravel() == pytest.approx([0.0, 0.0])
+    assert nonlinear._corner_rows(_linear_problem("b * log(x0)", 1, low=-1)).shape == (1, 1, 1)
+
+
 # ---------------------------------------------------------------------------
 # Runs that are made already
 # ---------------------------------------------------------------------------
