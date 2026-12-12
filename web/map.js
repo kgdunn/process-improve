@@ -119,26 +119,17 @@ const textFragment = quote => {
   const parts = best.length > 8 ? [best.slice(0, 4).join(" "), best.slice(-4).join(" ")] : [best.join(" ")];
   return `:~:text=${parts.map(enc).join(",")}`;
 };
-// A term's quote can come from a page other than its own section's (its evidence names that file): the link then goes
-// to the page that holds the quote, which the card shows just above the link. Without a fragment, it goes to the section.
+// A term's link is the page that holds its quote (its evidence), at the label there that build_kg.py records as its
+// book_anchor (the term's own, else its section's), then a text fragment of the quote. The book's tab follows the
+// anchor and not the fragment; a tab of the reader's own, opened from the link's menu, goes on to the sentence.
 const bookUrl = n => {
-  const fragment = textFragment(n.quote);
-  const quoted = n.evidence.replace(/:\d+$/, "");
-  const file = fragment ? quoted : n.book_file;
-  const page = `https://learnche.org/pid/${file.replace(/\.rst$/, "")}`;
-  const label = n.book_label && file === n.book_file ? n.book_label.toLowerCase().replaceAll("_", "-") : "";
-  return label || fragment ? `${page}#${label}${fragment}` : page;
+  const page = n.evidence.replace(/:\d+$/, "").replace(/\.rst$/, "");
+  return `https://learnche.org/pid/${page}#${n.book_anchor.toLowerCase().replaceAll("_", "-")}${textFragment(n.quote)}`;
 };
 // A link into the book opens in the book's tab, the one the app's own links to the book use: a later link finds
 // the tab by its name and goes to it. A browser finds it only from the tab that opened it, so the tie is kept
 // (rel="opener"); the book is this app's own site. A link to any other site opens a new tab that has no such tie.
 const BOOK_TAB = 'target="pid-book" rel="opener"';
-// A term with no anchor of its own on its page is found there by its sentence alone, a text fragment. A browser
-// scrolls to a fragment on another site only in a tab with no tie to the tab that opened it, so in the book's tab
-// such a link stopped at the top of the page, often a chapter's first one (a tester's report). It gives up the
-// book's tab for a tab of its own, which goes to the sentence.
-const OWN_TAB = 'target="_blank" rel="noopener"';
-const bookTab = url => (url.includes("#:~:text=") ? OWN_TAB : BOOK_TAB);
 const linksOf = id => DATA.edges.filter(e => e.source === id || e.target === id);
 // The other textbooks checked against the graph (build_kg.py: sources, and each link's and term's `also`). A link is
 // one a text also states; a term is one a text defines as the book does, or one end of a link it states. The page
@@ -731,7 +722,7 @@ function render() {
       ${(n.found_as || []).length ? `<p class="map-aka map-elsewhere">In other texts: ${esc(n.found_as.join(", "))}</p>` : ""}
       ${termBooks.get(n.id).length ? `<p class="map-aka map-backed">Also in ${inBooks(termBooks.get(n.id))}</p>` : ""}
       <blockquote class="map-quote"><p>${asPrinted(n.quote)}</p></blockquote>
-      <p class="map-book"><a href="${bookUrl(n)}" ${bookTab(bookUrl(n))}>Read it in the book</a></p>`;
+      <p class="map-book"><a href="${bookUrl(n)}" ${BOOK_TAB}>Read it in the book</a></p>`;
     const groups = new Map();
     for (const e of linksOf(selected)) {
       const [rel, other] = e.source === selected ? [read(e.type, 0), e.target] : [read(e.type, 1), e.source];

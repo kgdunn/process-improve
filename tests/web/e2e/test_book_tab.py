@@ -59,27 +59,35 @@ def test_the_map_s_links_into_the_book_open_one_tab_and_go_to_it_again(sites, si
     assert page.url.startswith(site), "and the map stays where it is"
 
 
-def test_a_term_found_by_its_sentence_alone_opens_a_tab_of_its_own(sites, site):
-    """A browser scrolls to a quoted sentence on another site only in a tab with no tie to the tab that opened it.
+def test_every_term_goes_to_its_place_in_the_book_s_one_tab(sites, site):
+    """In the book's tab a browser follows an anchor, and not a quoted sentence (a text fragment) alone.
 
-    A term with no anchor of its own in the book is found on its page by its sentence alone. In the book's one tab
-    its link stopped at the top of the page, often a chapter's first one (a tester's report), so it has a tab of
-    its own. A term with a section of its own keeps the book's tab.
+    A term's link once had only its sentence when the term had no section of its own on the page it quotes, and so
+    opened a tab of its own. The book now has a label before each such sentence, and every link carries an anchor.
     """
     page = the_map(sites, site)
-    tab_of = lambda: [page.get_attribute("#card .map-book a", name) for name in ("target", "rel")]  # noqa: E731
-    alone = go_to(page, "experiment")
-    assert "#:~:text=" in alone, "no section's anchor before the sentence"
-    assert tab_of() == ["_blank", "noopener"]
+    bare = page.evaluate(
+        "() => window.conceptMap.data.nodes.map((n) => window.conceptMap.bookUrl(n)).filter((u) => !/#[a-z]/.test(u))"
+    )
+    assert bare == [], "a link without an anchor stops at the top of its page"
+    own = go_to(page, "experiment")
+    assert own.startswith(
+        "https://learnche.org/pid/design-analysis-experiments/design-analysis-experiments#kg-experiment:~:text="
+    )
+    assert page.get_attribute("#card .map-book a", "target") == "pid-book"
     with sites.expect_page() as opened:
         page.click("#card .map-book a")
-    tab = opened.value
-    tab.wait_for_load_state()
-    assert not tab.evaluate(TIED), "so the browser may scroll to the sentence"
+    book = opened.value
+    book.wait_for_url(own)
     page.bring_to_front()
-    anchored = go_to(page, "resolution")
-    assert "#doe-design-resolution:~:text=" in anchored
-    assert tab_of() == ["pid-book", "opener"]
+    # Quoted on another page than its section's: the link goes to that page, at the term's label there.
+    elsewhere = go_to(page, "level")
+    assert elsewhere.startswith(
+        "https://learnche.org/pid/design-analysis-experiments/full-factorial-designs/index#kg-level"
+    )
+    page.click("#card .map-book a")
+    book.wait_for_url(elsewhere)
+    assert len(sites.pages) == 2, "the book's one tab"
 
 
 def test_the_app_s_links_into_the_book_use_the_same_tab_as_the_map_s(sites, site):
