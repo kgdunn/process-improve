@@ -1630,12 +1630,15 @@ def _first_of_best(order: np.ndarray, *scores: np.ndarray, floor: float = 1.0) -
 def _top(values: np.ndarray, count: int) -> np.ndarray:
     """Return the flat indices of the ``count`` largest ``values``, in ascending order.
 
-    Of the values that tie with the last one kept, to within ``_TIE`` of the largest size among them, the first
-    are kept. The swaps scored exactly, and the candidates of the G polish, are such a pool: ``argsort`` left
-    tied values in whatever order its sort did, and the values differ in the last bits by BLAS kernel, so the
-    pool, and the design, differed from one processor to another (#1169). A NaN ranks as minus infinity.
+    Of the values that tie with the last one kept, to within ``_TIE`` times the largest finite size of all the
+    ``values``, the first are kept. The swaps scored exactly, and the candidates of the G polish, are such a
+    pool: ``argsort`` left tied values in whatever order its sort did, and the values differ in the last bits by
+    BLAS kernel, so the pool, and the design, differed from one processor to another (#1169). A NaN ranks as
+    minus infinity.
     """
     flat = np.where(np.isnan(values), -np.inf, values).ravel()
+    if count <= 0:
+        return np.arange(0)
     if count >= flat.size:
         return np.arange(flat.size)
     cut = np.partition(flat, flat.size - count)[flat.size - count]  # the count-th largest
@@ -1681,6 +1684,8 @@ def _best_k_swap(info: np.ndarray, f_design: np.ndarray, f_cand: np.ndarray) -> 
     current = -np.log(lam_max / lam_min)
 
     tie = _TIE * lam_max  # relative alone: a narrow mixture's eigenvalues are all far below 1
+    # shortcut: an eigenvalue a little more than the tie from an extreme one is weighted 0, and its poorly
+    # determined eigenvector can still move the pool by processor; weight smoothly, as E does, if one is seen
     low = eigenvectors[:, eigenvalues <= eigenvalues[0] + tie]
     high = eigenvectors[:, eigenvalues >= eigenvalues[-1] - tie]
 

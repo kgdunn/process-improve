@@ -545,6 +545,7 @@ def test_a_pool_of_the_largest_values_keeps_the_first_of_those_that_tie_with_its
     assert _top(np.array([np.nan, 1.0, 0.0, 2.0]), 3).tolist() == [1, 2, 3], "a NaN ranks last"
     assert _top(np.array([1e-12, 2e-12, 2e-12 + 1e-27]), 1).tolist() == [1], "a tie is relative to the values"
     assert _top(np.array([3.0, 1.0]), 5).tolist() == [0, 1]
+    assert _top(np.array([3.0, 1.0]), 0).tolist() == []
 
 
 def test_starts_whose_criteria_tie_in_the_last_bits_keep_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
