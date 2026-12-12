@@ -898,17 +898,34 @@ class TestOrthogonalAlpha:
 class TestDSD:
     """Test Definitive Screening Design."""
 
-    def test_3_factors(self) -> None:
-        """DSD for k=3 (odd) should produce 2k+3 = 9 runs (Jones-Nachtsheim)."""
-        factors = _continuous_factors(3, "ABC")
-        result = generate_design(factors, design_type="dsd", n_center_points=0)
-        assert result.n_runs == 9
+    @pytest.mark.parametrize(("k", "fake"), [(3, 3), (4, 2)])
+    def test_3_or_4_factors_take_13_runs(self, k: int, fake: int) -> None:
+        """Without a budget, 3 or 4 factors take the order-6 design: 13 runs, the extra columns fake factors."""
+        result = generate_design(_continuous_factors(k, "ABCD"[:k]), design_type="dsd")
+        assert result.n_runs == 13
+        assert (result.metadata["conference_order"], result.metadata["fake_factors"]) == (6, fake)
+        assert "budget=9 gives the 9-run design" in result.metadata["note"]
 
-    def test_4_factors(self) -> None:
-        """DSD for k=4 (even) should produce 2k+1 = 9 runs (Jones-Nachtsheim)."""
-        factors = _continuous_factors(4)
-        result = generate_design(factors, design_type="dsd", n_center_points=0)
+    @pytest.mark.parametrize("k", [3, 4])
+    def test_3_or_4_factors_in_9_runs_with_a_budget(self, k: int) -> None:
+        """budget=9 gives the minimal design: 2k+3 = 9 runs for k=3, 2k+1 = 9 for k=4 (Jones-Nachtsheim)."""
+        result = generate_design(_continuous_factors(k, "ABCD"[:k]), design_type="dsd", budget=9, n_center_points=0)
         assert result.n_runs == 9
+        assert "note" not in result.metadata
+
+    @pytest.mark.parametrize(("budget", "fits"), [(9, 0), (None, 4)])
+    def test_13_runs_fit_a_full_quadratic_in_every_3_of_4_factors(self, budget: int | None, fits: int) -> None:
+        """The reason for the default: 10 coefficients do not fit in 9 runs; every 3-factor projection of 13 does."""
+        names = list("ABCD")
+        made = generate_design(_continuous_factors(4, "ABCD"), design_type="dsd", budget=budget)
+        x = np.asarray(made.design[names], float)
+        full = 0
+        for cols in itertools.combinations(range(4), 3):
+            p = x[:, cols]
+            pairs = [p[:, i] * p[:, j] for i, j in itertools.combinations(range(3), 2)]
+            model = np.column_stack([np.ones(len(p)), p, p**2, *pairs])
+            full += np.linalg.matrix_rank(model) == model.shape[1]
+        assert full == fits
 
     def test_main_effects_orthogonal(self) -> None:
         """Paley-constructed DSD should have mutually orthogonal main effects."""

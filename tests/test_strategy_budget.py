@@ -25,7 +25,8 @@ class TestEstimateScreeningRuns:
         assert estimate_screening_runs(8, "plackett_burman") == 12
 
     def test_definitive_screening(self) -> None:
-        assert estimate_screening_runs(4, "definitive_screening") == 9
+        assert estimate_screening_runs(4, "definitive_screening") == 13
+        assert estimate_screening_runs(8, "definitive_screening") == 17
 
     def test_fractional_factorial_small(self) -> None:
         # Three factors have no resolution IV fraction, so the 2^3 full factorial; four take 2^(4-1)_IV.

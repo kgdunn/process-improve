@@ -74,8 +74,9 @@ def test_the_designs_that_can_learn_the_brief_are_made_and_scored_as_it_is_typed
     assert sorted(listed(page)) == sorted(fitting)
     runs = page.locator("#candidates tbody tr td:nth-child(2)").all_text_contents()
     assert [int(r) for r in runs] == sorted(int(r) for r in runs), "sorted by their runs"
-    assert picked(page) == "dsd", "the fewest runs that leave three or more to estimate the noise"
-    assert page.input_value("#design-type") == "dsd"
+    # A DSD in 3 factors has 13 runs, so that it fits a quadratic in them; a D-optimal design has fewer.
+    assert picked(page) == "d_optimal", "the fewest runs that leave three or more to estimate the noise"
+    assert page.input_value("#design-type") == "d_optimal"
     assert "cannot fit this model" in page.text_content("#candidates")
     assert page.text_content("#candidates thead th[colspan]") == "Power to find a change of 2 %"
 
@@ -120,7 +121,9 @@ def test_each_design_says_what_it_does_best_of_those_listed(blank_page):
 
 def test_design_says_why_it_picked_its_design_until_the_reader_chooses(blank_page):
     page = blank_page
-    assert page.text_content("#candidates .picked") == "Picked for you: DSD, the fewest runs with 3 or more spare."
+    assert (
+        page.text_content("#candidates .picked") == "Picked for you: D-optimal, the fewest runs with 3 or more spare."
+    )
     page.click('#candidates tbody tr[data-design="box_behnken"]')
     assert page.locator("#candidates .picked").is_hidden(), "the reader's choice needs no reason from Design"
     set_aim(page, "quadratic")
