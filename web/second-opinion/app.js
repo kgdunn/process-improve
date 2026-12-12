@@ -581,7 +581,6 @@ function drawCounts() {
 async function openDoor() {
   own.info = await ask("").catch(() => null); // no relay answers: the form stays off, under "Not open yet"
   drawCounts();
-  $("updates-box").hidden = !own.info?.updates; // a relay from before 12 December 2026 keeps no list of updates
   const how = door(own.info, location.search);
   const [note, fields] = [$("own-closed"), $("own").querySelector("fieldset")];
   if (how === "full") note.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "No room right now." }), " No more reports are taken for the moment. Try again later.");
@@ -729,8 +728,7 @@ async function sendCode() {
 /**
  * Answer one call of the reviewer here. A tool call is a row of the table, numbered as the trace numbers it; the
  * reviewer reading a tool's inputs, and its check of the review, are a line of the status. A check that passes
- * leaves the review it passed. Each result holds `record: null`: the relay from before 12 December 2026 refuses one
- * without it, which was the line of a case it no longer keeps.
+ * leaves the review it passed.
  */
 async function answerHere({ name, input }) {
   try {
@@ -744,12 +742,12 @@ async function answerHere({ name, input }) {
       state.rows = ended(state.rows, record);
       state.view.latest = record.id; // something to read while the model takes in what this call gave
       draw();
-      return { ...result, record: null };
+      return result;
     }
     status(name === "check" ? "Checking the review against these results..." : `The reviewer skill is reading how ${input.tool} is called...`);
     const { result } = await call("api_answer", name === "check" ? { name, input, calls: state.calls, document: own.text } : { name, input });
     if (result.passed) own.review = input.review;
-    return { ...result, record: null };
+    return result;
   } catch (err) {
     // The model is told, and can go on. Not when Python itself keeps failing: this device then cannot make the
     // review, which stops here, and not after as many turns as the relay allows.
@@ -1206,9 +1204,7 @@ async function review(event) {
   let first;
   try {
     // An answer that is lost on its way is asked for again: the relay gives the same review, and starts no second.
-    // `keep: false`: the relay from before 12 December 2026 refuses a start without it, and keeps no copy with it.
-    const updates = own.info?.updates ? { updates: $("updates").checked } : {};
-    const sent = { email, code, document: { kind: own.kind, text: own.text }, keep: false, ...updates };
+    const sent = { email, code, document: { kind: own.kind, text: own.text }, updates: $("updates").checked };
     const waiting = (ms) => tell("own-said", `No answer came back. Sending it again in ${ms / 1000} seconds...`);
     first = await patiently(() => ask("start", sent), { again: unheard, waiting });
   } catch (err) {
