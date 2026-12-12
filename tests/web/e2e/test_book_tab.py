@@ -66,10 +66,13 @@ def test_every_term_goes_to_its_place_in_the_book_s_one_tab(sites, site):
     opened a tab of its own. The book now has a label before each such sentence, and every link carries an anchor.
     """
     page = the_map(sites, site)
-    bare = page.evaluate(
-        "() => window.conceptMap.data.nodes.map((n) => window.conceptMap.bookUrl(n)).filter((u) => !/#[a-z]/.test(u))"
+    links = page.evaluate(
+        "() => window.conceptMap.data.nodes.map((n) => [n.book_anchor, window.conceptMap.bookUrl(n)])"
     )
-    assert bare == [], "a link without an anchor stops at the top of its page"
+    assert len(links) > 200
+    goes_to = {url: url.partition("#")[2].partition(":~:")[0] for _, url in links}
+    bare = [url for anchor, url in links if goes_to[url] != anchor.lower().replace("_", "-")]
+    assert bare == [], "a link without its term's anchor stops at the top of its page"
     own = go_to(page, "experiment")
     assert own.startswith(
         "https://learnche.org/pid/design-analysis-experiments/design-analysis-experiments#kg-experiment:~:text="

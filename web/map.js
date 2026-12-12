@@ -101,12 +101,12 @@ function typeset(root) {
     f.classList.add("done");
   }
 }
-// The link to the book goes to the term's section and, as a text fragment (#:~:text=), to the sentence it quotes: a
-// browser that knows text fragments scrolls to that sentence and highlights it, and one that does not stops at the
-// section. The quote is a line of the book's source, so a word with markup in it (a role, emphasis, a literal) or
+// The link to the book goes to the term's anchor (bookUrl, below) and, as a text fragment (:~:text=), to the sentence
+// it quotes: a browser that follows the fragment scrolls to that sentence and highlights it, and otherwise stops at
+// the anchor. The quote is a line of the book's source, so a word with markup in it (a role, emphasis, a literal) or
 // with a character Sphinx rewrites (a quote mark, a double dash) would not match the page: the fragment is the
 // longest run of the other words, or that run's first and last four words when it is long. Under three such words,
-// the link names the section alone.
+// the link names the anchor alone.
 const PLAIN = /^[\p{L}\p{N}.,;:!?()%/+=-]+$/u;
 const textFragment = quote => {
   let best = [], run = [];
