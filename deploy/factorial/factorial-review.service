@@ -8,7 +8,8 @@
 # in /etc/factorial/review.env and the model's key, alone, in /etc/factorial/model-key; only root can read
 # either. It runs as an account systemd makes for it at each start, which can write only to its own folder,
 # /var/lib/factorial-review (StateDirectory): the day's counts, and reviews.jsonl, a line of numbers and fixed
-# words for each tool call and each review. No word of a report, and no address, is in either.
+# words for each tool call and each review. No word of a report, and no address, is in either. Its one file with
+# an address is updates.jsonl: each reader who ticked "Keep me up to date", and nothing else of them.
 #
 # To close Second opinion: set REVIEW_DAILY_DOLLARS=0 in /etc/factorial/review.env, then
 #     sudo systemctl restart factorial-review

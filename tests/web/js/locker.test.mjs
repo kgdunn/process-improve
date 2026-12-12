@@ -272,7 +272,19 @@ describe("results merged three ways", () => {
     assert.deepEqual(merged.results.more_responses, { Cost: [5, 6] });
     assert.deepEqual(merged.results.more_sources, { Cost: ["entered", "entered"] });
     assert.deepEqual(merged.results.curves, [[1, 2], [3, 4]]);
-    assert.deepEqual(merged.took, [{ name: "Cost", run: 1 }, { name: "curve", run: 1 }]);
+    assert.deepEqual(merged.took, [{ name: "Cost", run: 1 }]);
+    assert.deepEqual(merged.curves, { took: [1], replaced: [] }, "a curve is said apart from the results");
+  });
+
+  test("a response named curve is a result, and each run's curve is said apart from it", () => {
+    const here = { ...results([1, 2]), more_responses: { curve: [5, 6] }, curves: [[1], [2]] };
+    const base = { ...results([1, 2]), more_responses: { curve: [5, null] }, curves: [[1], null] };
+    const there = { ...results([1, 2]), more_responses: { curve: [7, null] }, curves: [[3], [4]] };
+    const merged = mergeLocker(here, base, there, "y");
+    assert.deepEqual(merged.took, [{ name: "curve", run: 0 }]);
+    assert.deepEqual(merged.replaced, []);
+    assert.deepEqual(merged.curves, { took: [0], replaced: [1] });
+    assert.deepEqual([merged.results.more_responses.curve, merged.results.curves], [[7, 6], [[3], [4]]]);
   });
 
   test("resultsOf takes a study's results and leaves its design", () => {
@@ -280,9 +292,40 @@ describe("results merged three ways", () => {
     assert.deepEqual(Object.keys(kept), ["responses", "sources"]);
     kept.responses[0] = 99;
     assert.equal(study().responses[0], 12.5, "a copy");
+    assert.equal(resultsOf({ ...study(), procedure: "Mix, then bake." }).procedure, "Mix, then bake.", "and its procedure");
   });
 
-  test("browsers that edit at once, and keep in step in turn, come to hold the same results", () => {
+  describe("the procedure, merged as one result is", () => {
+    const withProcedure = (procedure) => ({ ...results([1]), ...(procedure === null ? {} : { procedure }) });
+    const cases = [
+      // [here, base, there, merged, came, ahead]
+      ["written in the locker alone is taken", null, null, "Bake.", "Bake.", true, false],
+      ["changed in the locker alone is taken", "Bake.", "Bake.", "Bake at 180.", "Bake at 180.", true, false],
+      ["cleared in the locker alone is cleared", "Bake.", "Bake.", null, null, true, false],
+      ["changed here alone is kept, and the locker is behind", "Bake at 180.", "Bake.", "Bake.", "Bake at 180.", false, true],
+      ["cleared here alone is cleared", null, "Bake.", "Bake.", null, false, true],
+      ["changed on both sides takes the locker's", "Fry.", "Bake.", "Steam.", "Steam.", true, false],
+      ["is never lost to none", "Fry.", "Bake.", null, "Fry.", false, true],
+      ["kept where a browser that never saw the locker has one and the locker none", "Fry.", undefined, null, "Fry.", false, true],
+    ];
+    for (const [what, here, base, there, kept, came, ahead] of cases) {
+      test(`a procedure ${what}`, () => {
+        const merged = mergeLocker(withProcedure(here), base === undefined ? null : withProcedure(base), withProcedure(there), "y");
+        assert.equal(merged.results.procedure ?? null, kept);
+        assert.equal(merged.procedure, came);
+        assert.deepEqual([merged.took, merged.replaced, merged.ahead], [[], [], ahead], "no result came, and none was replaced");
+      });
+    }
+
+    test("a response named procedure is merged as a result, and is not the procedure", () => {
+      const named = (values, procedure) => ({ ...results([1]), more_responses: { procedure: values }, procedure });
+      const merged = mergeLocker(named([null], "Bake."), named([null], "Bake."), named([4], "Bake."), "y");
+      assert.deepEqual(merged.took, [{ name: "procedure", run: 0 }]);
+      assert.deepEqual([merged.results.more_responses.procedure, merged.procedure], [[4], false]);
+    });
+  });
+
+  test("browsers that edit at once, and keep in step in turn, come to hold the same results and procedure", () => {
     // Three browsers each keep a base (the locker as they last saw it) and write as the page does: read, merge, and
     // write if ahead, the write refused when someone wrote first. Random edits, then rounds with none.
     let seed = 7;
@@ -292,6 +335,7 @@ describe("results merged three ways", () => {
     const browsers = [0, 1, 2].map(() => ({ here: results(Array(runs).fill(null)), base: null, version: -1 }));
     const sync = (b) => {
       const merged = mergeLocker(b.here, b.base, locker.results);
+      assert.equal(merged.procedure, (b.here.procedure ?? null) !== (merged.results.procedure ?? null));
       b.here = merged.results;
       b.base = locker.results;
       b.version = locker.version;
@@ -303,7 +347,12 @@ describe("results merged three ways", () => {
     };
     for (let step = 0; step < 300; step += 1) {
       const b = browsers[Math.floor(random() * 3)];
-      if (random() < 0.6) {
+      if (random() < 0.1) {
+        // A procedure written, changed or cleared: one text, kept in step with the results.
+        const words = ["Bake.", "Fry.", "Steam.", null][Math.floor(random() * 4)];
+        if (words === null) delete b.here.procedure;
+        else b.here.procedure = words;
+      } else if (random() < 0.6) {
         const run = Math.floor(random() * runs);
         b.here.responses[run] = random() < 0.2 ? null : Math.round(random() * 100);
         b.here.sources[run] = b.here.responses[run] === null ? null : "entered";

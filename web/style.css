@@ -663,6 +663,8 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 
 /* A banner while the worked example is the copy computed when the page was built, and the welcome of a first visit. */
 .banner p { margin: 4px 0; }
+/* Words a banner gives back to be copied, such as a procedure the locker replaced: on lines of their own, as typed. */
+.banner__kept { display: block; margin-top: 4px; white-space: pre-wrap; }
 /* The welcome of a first visit: a greeting, three ways in, and the round trip of a study as four steps in the
    stages' colors. It is no card: it is the page's own first screen, with the blank question under it. */
 .welcome {

@@ -245,6 +245,17 @@ def _dispatch_koshal(
     return dispatch_koshal(factors, model_type)
 
 
+def _dispatch_three_level_screening(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_three_level_screening import (  # noqa: PLC0415
+        dispatch_three_level_screening,
+    )
+
+    return dispatch_three_level_screening(factors)
+
+
 def _dispatch_ccd(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -630,6 +641,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "doehlert": _dispatch_doehlert,
     "regular_simplex": _dispatch_regular_simplex,
     "koshal": _dispatch_koshal,
+    "three_level_screening": _dispatch_three_level_screening,
     "ccd": _dispatch_ccd,
     "dsd": _dispatch_dsd,
     "omars": _dispatch_omars,
@@ -842,6 +854,7 @@ _FIXED_SIZE = frozenset(
         "doehlert",
         "regular_simplex",
         "koshal",
+        "three_level_screening",
         "ccd",
         "taguchi",
         "simplex_centroid",
@@ -867,6 +880,7 @@ def _center_points_by_rule(
         return n_center_points, alpha
     from process_improve.experiments.designs_response_surface import (  # noqa: PLC0415
         _fractional_cube,
+        _plackett_burman_cube,
         ccd_center_points,
     )
 
@@ -881,9 +895,12 @@ def _center_points_by_rule(
             f"with alpha={alpha!r} and n_blocks={ccd['n_blocks']!r}, give the number of center runs instead."
         )
     k = len(factors)
-    cube_runs = (
-        2**k if ccd["cube"] == "full" else len(_fractional_cube(factors, ccd["generators"], ccd["resolution"])[0])
-    )
+    if ccd["cube"] == "full":
+        cube_runs = 2**k
+    elif ccd["cube"] == "plackett_burman":  # rotatable; the cube is the same for one center run or more
+        cube_runs = len(_plackett_burman_cube(k, (0, 1), lambda n_cube_runs: n_cube_runs**0.25)[0])
+    else:
+        cube_runs = len(_fractional_cube(factors, ccd["generators"], ccd["resolution"])[0])
     return int(ccd_center_points(n_center_points, cube_runs, k, ccd["n_replicates"])), "rotatable"
 
 
@@ -969,7 +986,7 @@ def _refuse_unused_arguments(
     if not uses_fraction and (resolution is not None or generators is not None):
         raise ValueError(
             f"resolution and generators define a fractional factorial; design_type={design_type!r}"
-            + (" with cube='full'" if design_type == "ccd" else "")
+            + (f" with cube={cube!r}" if design_type == "ccd" else "")
             + " does not use them. Use design_type='fractional_factorial', or a CCD with cube='fractional'."
         )
 
@@ -1300,7 +1317,9 @@ def generate_design(  # noqa: PLR0913
         another factor: see :mod:`~process_improve.experiments.designs_doehlert`),
         ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs) and
         ``"koshal"`` (one factor at a time, a run per coefficient of ``model_type``): see
-        :mod:`~process_improve.experiments.designs_saturated`, ``"ccd"``, ``"dsd"``,
+        :mod:`~process_improve.experiments.designs_saturated`, ``"three_level_screening"`` (27 runs in
+        up to 13 factors, any five of which fit the full quadratic model: see
+        :mod:`~process_improve.experiments.designs_three_level_screening`), ``"ccd"``, ``"dsd"``,
         ``"omars"``, ``"omars_ilp"``, ``"d_optimal"``, ``"i_optimal"``,
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
@@ -1345,7 +1364,7 @@ def generate_design(  # noqa: PLR0913
         runs that fits and that a Hadamard matrix is built for, at most the half fraction
         and 256 runs, with a ``UserWarning`` when that is fewer runs than the budget leaves.
         A family whose size the design structure fixes (full factorials, a fraction from
-        *generators*, Box-Behnken, CCD, Doehlert, Taguchi, regular simplex, Koshal) raises
+        *generators*, Box-Behnken, CCD, Doehlert, Taguchi, regular simplex, Koshal, three-level screening) raises
         ``ValueError`` when it needs more runs than *budget*. A DSD with a budget
         above its minimal size gains fake factors (error degrees of freedom); for an
         odd number of factors (5, 7, 9 or 11, all continuous), a budget of ``2k + 1``
@@ -1414,7 +1433,10 @@ def generate_design(  # noqa: PLR0913
         quadratic, interactions and main-effects models they leave estimable
         (``metadata["blocking"]["model"]``). A Box-Behnken or Doehlert design whose runs
         cannot hold the quadratic model and a mean for each block is blocked for a smaller
-        model, with a ``UserWarning``.
+        model, with a ``UserWarning``; so is a three-level screening design whose blocks leave fewer
+        factors than before in which every choice fits the quadratic model
+        (``metadata["quadratic_projection"]``). An unreplicated Koshal design, which has no run to
+        spare, refuses blocks.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.
@@ -1445,9 +1467,12 @@ def generate_design(  # noqa: PLR0913
         When ``"fractional"`` and *generators* or *resolution* is given, they
         define the cube; otherwise it is the minimum-aberration half-fraction,
         which must leave the full quadratic model estimable (resolution V, or for
-        three factors Hartley's small composite design). A cube given that aliases
+        two and three factors Hartley's small composite design). A cube given that aliases
         two-factor interactions in pairs is built with a warning, for a model with
         one interaction of each pair; ``metadata["aliased_interactions"]`` lists the pairs.
+        ``"plackett_burman"`` (3 or more factors) takes ``k`` columns of a Plackett-Burman
+        design, a small composite design that for five factors and for seven or more has fewer
+        runs than Hartley's (Draper and Lin, 1990); ``metadata["columns"]`` names the columns.
     categorical_method : {"dsd", "orth"}
         For a DSD with two-level categorical factors, how they are added (Jones and
         Nachtsheim 2013): ``"dsd"`` (default), the DSD-augment method, two center runs

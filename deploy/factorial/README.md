@@ -434,16 +434,14 @@ What it keeps, in `/var/lib/factorial-review`:
   (UTC), and gives no counts until there are 5 of them. One number more (`week`) is given from the first
   review on, as it tells nothing of any review: how many reviews passed their check in the seven days before
   today. The page says it in a line over the form.
-- `cases/`: a folder for each review whose reader left "You may keep my upload to improve this tool"
-  ticked, which it is until they untick it. It holds `report.txt` (the text that was sent), `trace.jsonl` (each tool call, with
-  its input and what it gave), `review.json` (the review, if one passed) and `case.json` (the review's line
-  of `reviews.jsonl`). No address and no network. A case is kept however its review ended, so the reports
-  the reviewer failed on are there too. The folder's name is the review's name in `reviews.jsonl`, and the
-  page gives it to the reader. All cases together stay under 1 GiB: past that, no more are kept.
+- `updates.jsonl`: the address of each reader who ticked "Keep me up to date", which is not ticked until
+  they tick it, with the day, once for each address. The code proved the address first. It is the one file
+  that holds an address, and it holds nothing of a report: it is for you to tell those readers when Second
+  opinion changes ([The list of updates](#the-list-of-updates)).
 
 A report's text and the conversation about it are held in memory while the review runs, and dropped when it
-ends or after 30 minutes with no word from the browser: a kept case is all that stays. The model's provider
-receives both.
+ends or after 30 minutes with no word from the browser: nothing of them stays. The model's provider receives
+both.
 
 An answer of the relay can be lost on its way to the browser: a phone changes network or sleeps, or a proxy
 before the relay stops waiting for the model. The page then gives the same turn again, and the relay answers
@@ -513,13 +511,13 @@ that the address has it back.
 **To hear of each review**, set `REVIEW_ALERT_EMAIL` to your address in
 `/etc/factorial/review.env` and restart the relay. It then mails that address the journal's line of each
 review that ended, passed or not: the review's name, how it ended, its turns, its calls, its cost,
-whether its case is kept, and whether its address has the review back. The subject says which review of the
+and whether its address has the review back. The subject says which review of the
 day it is and how it ended, and the email says what the day has cost of its budget: a day with more reviews
 than you expect shows in your inbox as it happens, and emptying `REVIEW_DAILY_DOLLARS` or filling `REVIEW_ONLY`
 stops it. The email
-holds nothing of the report and no address of the reader, which the relay never keeps: so nobody can write
-to a reader whose review failed. The page tells that reader so, and that the report can be sent again. The
-emails count in the relay's emails of the day.
+holds nothing of the report and no address of the reader: the relay keeps an address only when its reader
+asks for updates, so you cannot write to a reader whose review failed. The page tells that reader so, and
+that the report can be sent again. The emails count in the relay's emails of the day.
 
 **Setting it up**, once, on the server, after [Feedback](#feedback): the relay sends its codes through the
 same mail server, and reads `/etc/factorial/feedback.env` and `/etc/factorial/smtp-password` for it.
@@ -561,19 +559,22 @@ sudo cat /var/lib/factorial-review/reviews.jsonl    # what the reviews say of th
 sudo cat /var/lib/factorial-review/day.json         # what today has cost
 ```
 
-A case has the files of a stored example (`skills/doe-reviewer/examples/`), so the package's commands read
-it, and the trial script reviews its report again. Copy the cases to where your own user can read them first:
+### The list of updates
+
+A reader who ticks "Keep me up to date" on the form asks to be mailed when Second opinion changes. The relay
+adds the address its code proved to `updates.jsonl`, once, with the day: write to them from your own mail,
+in blind copy. Each email says how to stop them: a reply that says so. Take that address off the list:
 
 ```bash
-sudo cp -r /var/lib/factorial-review/cases ~/cases && sudo chown -R "$USER": ~/cases
-uv run python -m process_improve.review stats ~/cases              # each tool's calls, times and outcomes
-uv run python scripts/review_trial.py ~/cases/*/report.txt         # review each report again: this costs
+sudo cat /var/lib/factorial-review/updates.jsonl                        # each address, and the day it was added
+sudo sed -i '/reader@example.com/d' /var/lib/factorial-review/updates.jsonl  # take one off: sed keeps its owner
 ```
 
-A reader who asks for a case to be deleted sends its name, twelve characters, through Feedback:
+Until 12 December 2026 the relay kept the report of each reader who let it, in `cases/`. It no longer reads or
+writes that folder. To delete what is left of it:
 
 ```bash
-sudo rm -r /var/lib/factorial-review/cases/0123456789ab    # and the same folder of any copy you made
+sudo rm -r /var/lib/factorial-review/cases
 ```
 
 ### The journal in Postgres

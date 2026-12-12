@@ -3507,6 +3507,7 @@ $("#procedure").oninput = (e) => {
   if (e.target.value.trim()) state.campaign.procedure = e.target.value;
   else delete state.campaign.procedure; // an empty box is no procedure: the study is saved as it was before it had one
   scheduleSave();
+  lockerSoon(); // a procedure reaches the others in a locker as a result does
 };
 
 /** A circle struck through: a result left out of the fit. */
@@ -10906,41 +10907,67 @@ async function stepWithLocker() {
 }
 
 /**
- * Merge the locker's results into the page's (locker.js mergeLocker), and show those that came: in their boxes, and in a
- * word on what came and what was replaced. The analysis follows, as for a result typed.
+ * Merge the locker's results, and its procedure, into the page's (locker.js mergeLocker), and show those that came: in
+ * their boxes, and in a word on what came and what was replaced. The analysis follows, as for a result typed.
  */
 function takeFromLocker(locker, there) {
   const names = resultNames();
-  const merged = mergeLocker(resultsOf(currentCampaign()), locker.base, there, names[0]);
+  const here = resultsOf(currentCampaign());
+  const before = here.procedure ?? null;
+  const merged = mergeLocker(here, locker.base, there, names[0]);
   locker.base = there;
-  const { results: r, took, replaced } = merged;
-  if (!took.length && !replaced.length) return;
+  const { results: r, took, replaced, curves } = merged;
+  if (merged.procedure) {
+    // In its box at once, the box being typed in too, as a result is: every key typed is in the study already.
+    if (r.procedure) state.campaign.procedure = r.procedure;
+    else delete state.campaign.procedure;
+    renderProcedure();
+    // Opened for whoever makes the runs, as when a study that has one opens; one folded here stays folded.
+    if (r.procedure && before === null) $("#procedure-box").open = true;
+    scheduleSave();
+  }
+  const curvesCame = curves.took.length + curves.replaced.length;
+  if (took.length || replaced.length || curvesCame) showResultsTaken(r, took, replaced, curvesCame > 0);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const count = took.length + replaced.length + curvesCame;
+  const came = [count ? plural(count, "result") : "", merged.procedure && r.procedure ? "the procedure" : ""];
+  const said = [
+    came.some(Boolean) ? `${came.filter(Boolean).join(" and ")} came from the locker.` : "",
+    merged.procedure && !r.procedure ? "the procedure was cleared in the locker." : "",
+  ].filter(Boolean);
+  if (said.length) toast(said.map((s) => `${s[0].toUpperCase()}${s.slice(1)}`).join(" "));
+  const lost = [];
+  const value = (v) => (v === null ? "blank" : String(v));
+  const each = [
+    ...replaced.map(({ name, run, mine, theirs }) => `${wordsOf(name).label}, run ${runOrderOf(run)}: ${value(mine)} here, ${value(theirs)} in the locker`),
+    ...curves.replaced.map((run) => `the curve of run ${runOrderOf(run)}`),
+  ];
+  if (each.length) {
+    lost.push(`Someone with the locker's link changed ${plural(each.length, "result")} you changed here too, and theirs reached the locker first, so it is kept: ${each.join("; ")}. Type yours again to change it back.`);
+  }
+  // The words here are kept nowhere else, so the banner holds them, line breaks and all, to be copied back; unless the
+  // procedure that came holds them whole, as when someone only added to it.
+  const gone = merged.procedure && before !== null && !(r.procedure ?? "").includes(before);
+  if (gone) lost.push(`Someone with the locker's link ${r.procedure ? "changed" : "cleared"} the procedure. The one here was:`);
+  if (lost.length) showBanner(gone ? [lost.join(" "), el("span", "banner__kept", before)] : lost.join(" "));
+}
+
+/** Results merged from the locker (takeFromLocker), in their boxes; the analysis follows, as for a result typed. */
+function showResultsTaken(r, took, replaced, curvesCame) {
+  const names = resultNames();
   state.results = joinResults(names, [...r.responses], structuredClone(r.more_responses ?? {}));
   state.marks = joinResults(names, [...r.sources], structuredClone(r.more_sources ?? {}));
   if (r.curves) state.curves = structuredClone(r.curves);
   // Each box shows its result as the study now holds it, the one being typed in too: every key typed is in the study
   // already, so the box and the study never differ. The table is not drawn again, so the reader's place in it stays.
   for (const { name, run } of [...took, ...replaced]) {
-    if (name === "curve") continue;
     const box = $("#design-table").querySelector(`input[data-index="${run}"][data-response="${CSS.escape(name)}"]`);
     if (!box) continue;
     box.value = state.results[name][run] ?? "";
     box.classList.toggle("sim", state.marks[name][run] === "simulated");
   }
-  if ([...took, ...replaced].some(({ name }) => name === "curve")) renderCurves();
+  if (curvesCame) renderCurves();
   resultsChanged();
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  const count = took.length + replaced.length;
-  toast(`${plural(count, "result")} came from the locker.`);
-  if (replaced.length) {
-    const value = (v) => (v === null ? "blank" : String(v));
-    const each = replaced.map(({ name, run, mine, theirs }) =>
-      name === "curve"
-        ? `the curve of run ${runOrderOf(run)}`
-        : `${wordsOf(name).label}, run ${runOrderOf(run)}: ${value(mine)} here, ${value(theirs)} in the locker`,
-    );
-    showBanner(`Someone with the locker's link changed ${plural(replaced.length, "result")} you changed here too, and theirs reached the locker first, so it is kept: ${each.join("; ")}. Type yours again to change it back.`);
-  }
 }
 
 /** The locker is gone from the server: this browser keeps the study, out of the locker. */

@@ -69208,9 +69208,14 @@
       "quote": "an excellent design constructed by Xu et al. (2004)"
      },
      "check": {
-      "manual": "the construction of the design of Xu et al. (2004); the library has no catalogue of projection-optimal three-level screening designs",
-      "cause": "library_gap"
-     }
+      "kind": "same_runs",
+      "design": {
+       "design_type": "three_level_screening",
+       "k": 13
+      },
+      "printed": "27"
+     },
+     "analysis": "generate_design(design_type='three_level_screening') builds the 27 printed runs, in any order"
     }
    ]
   },
@@ -69754,9 +69759,18 @@
       "quote": "Table 15.12 k = 2 ... Hartley's number of points 6"
      },
      "check": {
-      "manual": "Hartley's number of points for two factors; the library refuses a fractional cube for fewer than three factors",
-      "cause": "library_gap"
-     }
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 2,
+       "options": {
+        "n_center_points": 0,
+        "cube": "fractional"
+       }
+      }
+     },
+     "analysis": "Hartley's half fraction I = AB, two runs, and the four axial runs"
     },
     {
      "what": "n_parameters",
@@ -70550,7 +70564,7 @@
       "quote": "Sixty-six choices of five columns produce a design with a duplicate run"
      },
      "check": {
-      "manual": "a count over the 462 choices of five columns of the 12-run design; no check kind enumerates choices of columns, and the library has no small composite designs built on Plackett-Burman columns (Draper 1985b)",
+      "manual": "a count over the 462 choices of five columns of the 12-run design; the library has no count over the choices of columns, as it builds one (cube='plackett_burman')",
       "cause": "library_gap"
      }
     },
@@ -70578,7 +70592,7 @@
       "quote": "462 possible choices, all of which produce nonsingular designs"
      },
      "check": {
-      "manual": "that every choice, with the ten axial runs, fits the 21-term second-order model; the library has no small composite designs built on Plackett-Burman columns (Draper 1985b)",
+      "manual": "that every choice, with the ten axial runs, fits the 21-term second-order model; the library has no check of every choice of columns, as it builds one (cube='plackett_burman')",
       "cause": "library_gap"
      }
     },
@@ -70592,9 +70606,19 @@
       "quote": "These require 22 runs, the same number as Westlake's"
      },
      "check": {
-      "manual": "12 cube and 10 axial runs; arithmetic",
-      "cause": "not_a_result"
-     }
+      "kind": "design_property",
+      "property": "n_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 5,
+       "options": {
+        "n_center_points": 0,
+        "cube": "plackett_burman"
+       }
+      },
+      "printed": "22"
+     },
+     "analysis": "five columns of the 12-run design and the ten axial runs"
     },
     {
      "what": "repeat runs",
@@ -70620,8 +70644,8 @@
       "quote": "If α = k^(1/2), center points are mandatory to prevent the design from being singular"
      },
      "check": {
-      "manual": "the singularity of the cube-plus-star design without centre points at α = 5^(1/2); the library has no small composite designs built on Plackett-Burman columns (Draper 1985b)",
-      "cause": "library_gap"
+      "manual": "the singularity of the cube-plus-star design without centre points at α = 5^(1/2); the library refuses that design (cube='plackett_burman', alpha='spherical', n_center_points=0), but no check kind reads a refusal",
+      "cause": "check_gap"
      }
     }
    ]
@@ -70835,7 +70859,7 @@
       "quote": "The remaining 396 designs have one pair of runs that are opposite"
      },
      "check": {
-      "manual": "a count over the 462 choices of five columns; no check kind enumerates choices of columns, and the library has no small composite designs built on Plackett-Burman columns (Draper 1985b)",
+      "manual": "a count over the 462 choices of five columns; the library has no count over the choices of columns, as it builds one (cube='plackett_burman')",
       "cause": "library_gap"
      }
     },
@@ -393256,9 +393280,27 @@
       "quote": "Table E15.10 shows results from a randomized Draper-Lin small-composite design"
      },
      "check": {
-      "manual": "the Draper and Lin small composite design for four factors; the library has no Draper-Lin small composite designs",
-      "cause": "library_gap"
-     }
+      "kind": "same_runs",
+      "design": {
+       "design_type": "ccd",
+       "k": 4,
+       "options": {
+        "cube": "plackett_burman",
+        "alpha": "rotatable",
+        "n_center_points": 2
+       }
+      },
+      "columns": [
+       "x1",
+       "x2",
+       "x3",
+       "x4"
+      ],
+      "relabel": "columns and signs",
+      "round": 3,
+      "printed": "18"
+     },
+     "analysis": "generate_design(design_type='ccd', cube='plackett_burman', alpha='rotatable', n_center_points=2) builds the 18 runs in coded units: four columns of the 8-run design, the eight axial runs at 8^(1/4) = 1.682 and two centre runs, in any order once the columns are relabelled"
     },
     {
      "what": "r_squared",

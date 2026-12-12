@@ -25,7 +25,7 @@ import { HANDED } from "../campaign.js";
 import { markdown } from "../features.js";
 import { installFeedback } from "../feedback.js";
 import { codeOf, dayOf, endingName, histogram, pareto, toolName, totals, weekSaid } from "./counts.js";
-import { MAX_FILE, QUIT, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
+import { MAX_FILE, QUIT, ask, cells, converse, door, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "./own.js";
 import { KINDS, STATES, clock, elapsed, ended, planned, pretty, progress, reason, recorded, started, tokens } from "./steps.js";
 import { ROLES, WORKBOOK, asText, confirmed, missing, named, sample, shapeOf, summary, titled, unmade } from "./table.js";
 
@@ -445,7 +445,6 @@ function show(example) {
   $("shown-kind").textContent = `${KINDS[example.review.reading.state]}. It is made up, with faults put there on purpose.`;
   $("document-open").textContent = "Read the report";
   showReport(example.document, true);
-  $("kept").hidden = true;
   $("status").hidden = true;
   $("again").hidden = false;
   $("run").textContent = "Run them again on this device";
@@ -506,7 +505,7 @@ async function run(source) {
 // ---------------------------------------------------------------------------
 
 /** The reader's report: what the relay says of itself, the text read from the file, and the review that passed. */
-const own = { info: null, name: "", kind: "", text: "", shape: "", review: null, running: false, kept: false, failed: 0, quit: false };
+const own = { info: null, name: "", kind: "", text: "", shape: "", review: null, running: false, failed: 0, quit: false };
 
 /** How many calls in a row Python itself may fail to answer, each asked twice, before the review stops. */
 const FAILED_MOST = 3;
@@ -582,6 +581,7 @@ function drawCounts() {
 async function openDoor() {
   own.info = await ask("").catch(() => null); // no relay answers: the form stays off, under "Not open yet"
   drawCounts();
+  $("updates-box").hidden = !own.info?.updates; // a relay from before 12 December 2026 keeps no list of updates
   const how = door(own.info, location.search);
   const [note, fields] = [$("own-closed"), $("own").querySelector("fieldset")];
   if (how === "full") note.replaceChildren(Object.assign(document.createElement("strong"), { textContent: "No room right now." }), " No more reports are taken for the moment. Try again later.");
@@ -683,7 +683,6 @@ function showOwn(given = own) {
   $("shown-kind").textContent = given.kind === "table" ? "Your table of runs, as the rules read it. No language model reads it, and it stays on your device." : report;
   $("document-open").textContent = given.kind === "table" ? "See the table" : "Read the report";
   showReport(given.text, /\.md$/i.test(given.name), given.kind === "text" ? "" : given.shape);
-  $("kept").hidden = true;
   $("again").hidden = true;
   $("faults").hidden = true;
   $("review").hidden = true;
@@ -730,8 +729,8 @@ async function sendCode() {
 /**
  * Answer one call of the reviewer here. A tool call is a row of the table, numbered as the trace numbers it; the
  * reviewer reading a tool's inputs, and its check of the review, are a line of the status. A check that passes
- * leaves the review it passed. When the review is kept as a case, a tool call's line of the trace goes with what
- * it gave.
+ * leaves the review it passed. Each result holds `record: null`: the relay from before 12 December 2026 refuses one
+ * without it, which was the line of a case it no longer keeps.
  */
 async function answerHere({ name, input }) {
   try {
@@ -745,7 +744,7 @@ async function answerHere({ name, input }) {
       state.rows = ended(state.rows, record);
       state.view.latest = record.id; // something to read while the model takes in what this call gave
       draw();
-      return { ...result, record: own.kept ? kept(record) : null };
+      return { ...result, record: null };
     }
     status(name === "check" ? "Checking the review against these results..." : `The reviewer skill is reading how ${input.tool} is called...`);
     const { result } = await call("api_answer", name === "check" ? { name, input, calls: state.calls, document: own.text } : { name, input });
@@ -943,7 +942,7 @@ const RUNNING = "second-opinion-running";
 /** Keep the turn that is about to be given, with what a tab loaded again needs to go on from it. */
 function remember(body) {
   const why = Object.fromEntries(state.rows.filter((row) => row.why).map((row) => [row.id, row.why]));
-  const held = { session: own.session, case: own.case, name: own.name, kind: own.kind, text: own.text, shape: own.shape, calls: state.calls, why, review: own.review, body };
+  const held = { session: own.session, name: own.name, kind: own.kind, text: own.text, shape: own.shape, calls: state.calls, why, review: own.review, body };
   try {
     sessionStorage.setItem(RUNNING, JSON.stringify(held));
   } catch {
@@ -1084,12 +1083,10 @@ const GIVEN_BACK = "This one does not count as your review of today: ask for a n
  */
 async function carry(first, body = null) {
   const fields = $("own").querySelector("fieldset");
-  Object.assign(own, { running: true, session: first.session, case: first.case, kept: Boolean(first.case), failed: 0, quit: false }); // the relay names the case it will keep
+  Object.assign(own, { running: true, session: first.session, failed: 0, quit: false });
   fields.disabled = true;
   keepAwake();
   tell("own-said", 'The review is running: watch it under "The calculations", below. Keep this page open.');
-  $("kept").textContent = `This report is kept under the name ${first.case}, with its calculations and its review. To have it deleted, send us that name through Feedback, at the top of this page.`;
-  $("kept").hidden = !own.kept;
   $("shown-title").focus({ preventScroll: true });
   // What the wait for the model's answer says: what the relay says the model is writing, once it says so (`heard`).
   // The answer that takes the longest is the review itself.
@@ -1209,7 +1206,9 @@ async function review(event) {
   let first;
   try {
     // An answer that is lost on its way is asked for again: the relay gives the same review, and starts no second.
-    const sent = { email, code, document: { kind: own.kind, text: own.text }, keep: $("keep").checked };
+    // `keep: false`: the relay from before 12 December 2026 refuses a start without it, and keeps no copy with it.
+    const updates = own.info?.updates ? { updates: $("updates").checked } : {};
+    const sent = { email, code, document: { kind: own.kind, text: own.text }, keep: false, ...updates };
     const waiting = (ms) => tell("own-said", `No answer came back. Sending it again in ${ms / 1000} seconds...`);
     first = await patiently(() => ask("start", sent), { again: unheard, waiting });
   } catch (err) {
@@ -1233,7 +1232,7 @@ async function resume() {
     const rows = recorded(held.calls, state.about).map((row) => ({ ...row, why: reason(held.why?.[row.id]) }));
     Object.assign(state, { calls: held.calls, rows });
     draw();
-    await carry({ session: held.session, case: held.case }, held.body);
+    await carry({ session: held.session }, held.body);
   });
 }
 

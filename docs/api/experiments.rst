@@ -26,6 +26,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_saturated
    :members: regular_simplex, koshal_design, dispatch_regular_simplex, dispatch_koshal
 
+.. automodule:: process_improve.experiments.designs_three_level_screening
+   :members: dispatch_three_level_screening
+
 .. automodule:: process_improve.experiments.designs_optimal
    :members: dispatch_d_optimal, dispatch_i_optimal, dispatch_a_optimal
 

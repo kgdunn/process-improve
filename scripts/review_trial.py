@@ -9,7 +9,7 @@ and is counted in the lines the site's log would hold.
     ant auth login                                             # or set ANTHROPIC_API_KEY
     uv run python scripts/review_trial.py                      # the three stored examples
     uv run python scripts/review_trial.py report.pdf plan.docx # reports of your own
-    uv run python scripts/review_trial.py cases/*/report.txt   # the cases the site kept, each under its own name
+    uv run python scripts/review_trial.py */report.txt         # reports each in a folder, under the folder's name
 
 Each review is written to its own folder under ``--out``: the text that was sent, the calls made, what the checker
 said of each review it refused, and, when a review passed, the review and the page a reader gets. ``trial.json``
@@ -87,11 +87,10 @@ def answer(asked: dict, calls: list[dict], text: str) -> dict:
             "seconds": 0,
             "refused_parts": 0,
             "passed": False,
-            "record": None,
         }
     if "call" in reply:
         calls.append(reply["call"])
-    return reply["result"] | {"record": None}  # the relay keeps no case of a trial: this script writes its own
+    return reply["result"]
 
 
 def review(server, kind: str, text: str, pause=time.sleep) -> dict:
@@ -193,7 +192,7 @@ def main(argv: list[str] | None = None, model=None, pause=time.sleep) -> int:
     parser.add_argument("--out", type=Path, default=Path("review-trial"), help="where each review is written")
     parser.add_argument("--dollars", type=float, default=6.0, help="the most this run may cost, all reviews together")
     args = parser.parse_args(argv)
-    # A kept case and a stored example are both a folder that holds ``report``: the folder is the name.
+    # A report in a folder of its own, as a stored example is, is named by the folder.
     names = [path.resolve().parent.name if path.stem == "report" else path.stem for path in args.reports]
     found = [(name, report(path)) for name, path in zip(names, args.reports, strict=True)]
     found = found or [(each.name, ("text", (each / "report.md").read_text(encoding="utf-8"))) for each in examples()]

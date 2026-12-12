@@ -40,7 +40,7 @@ PSQL = ("psql", "--username", "postgres", "--dbname", "review", "--no-psqlrc", "
 SCHEMA = """\
 SET client_min_messages = warning;
 CREATE TABLE IF NOT EXISTS review (
-    review text PRIMARY KEY,      -- the review's name, which is also the name of its kept case
+    review text PRIMARY KEY,      -- the review's name in the journal
     day date NOT NULL,            -- the day it ended (UTC)
     ended text NOT NULL,          -- passed, or why it stopped
     kind text,                    -- the kind of file the report was
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS review (
     calls integer,
     model_seconds real,           -- the time the model took, and not the tools
     dollars numeric(10, 4),
-    kept boolean,                 -- whether the review was kept as a case
+    kept boolean,                 -- whether it was kept as a case: null after 12 December 2026, which kept none
     line jsonb NOT NULL           -- the whole line: tokens, findings, claims, checks, conclusions
 );
 CREATE TABLE IF NOT EXISTS tool_call (

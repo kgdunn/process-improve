@@ -17,7 +17,9 @@ The decision is deterministic and follows the evidence in this order:
    what the design could not show (axial runs, a fold-over); else, when the model chosen
    again with the missed runs as data puts its optimum elsewhere, that optimum is confirmed;
    else a miss that may be chance is confirmed again, judged on the new runs alone, and a
-   gross or repeated miss calls for a look at the process (**investigate**).
+   gross or repeated miss calls for a look at the process (**investigate**). After a repeated
+   miss, when the full quadratic model misses the runs as well, the runs of rule 8 are the
+   alternative, for a process that has not changed.
 2. A model that leaves fewer than two **degrees of freedom for error** cannot be judged: add
    center runs to a two-level design of numeric factors, else replicate the runs.
 3. **Nothing stands out from the noise**: with fewer than four degrees of freedom for error,
@@ -1274,6 +1276,7 @@ class _Step:
     runs: np.ndarray
     after: str
     extra: dict[str, Any] = field(default_factory=dict)
+    alternatives: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _g(value: float) -> str:
@@ -2302,7 +2305,9 @@ def _after_a_miss(ctx: _Context, judged_ctx: _Context, verdict: dict[str, Any]) 
     the missed runs as data, so the model already knows the response there, and the new runs
     are judged on their own. Pooling them with the runs that missed would carry the first miss
     into the second test. A larger miss, or a miss after a repeat (two confirmations in
-    ``history``), calls for a look at the process instead.
+    ``history``), calls for a look at the process instead. After a repeat, when the full
+    quadratic model misses the runs too, rule 8's runs are offered beside the step
+    (:func:`_offer_expected_improvement`). A first miss keeps its repeat, as it may be chance.
     """
     why = (
         f"The confirmation runs' mean, {_g(verdict['observed_mean'])}, lies outside the prediction interval "
@@ -2321,12 +2326,35 @@ def _after_a_miss(ctx: _Context, judged_ctx: _Context, verdict: dict[str, Any]) 
             "With the confirmation runs among its data, the model is chosen again, and its optimum has moved.",
             *step.reasons,
         ]
+        if ctx.history.count("confirm") >= 2:
+            _offer_expected_improvement(ctx, step)
         return step
     half = (verdict["pi_high"] - verdict["pi_low"]) / 2
     gross = abs(verdict["observed_mean"] - verdict["predicted"]) > _GROSS_MISS * half
-    if gross or ctx.history.count("confirm") >= 2:
-        return _investigate_confirmation(ctx, why)
+    repeated = ctx.history.count("confirm") >= 2
+    if gross or repeated:
+        step = _investigate_confirmation(ctx, why)
+        if repeated:
+            _offer_expected_improvement(ctx, step)
+        return step
     return _repeat_confirmation(ctx, why)
+
+
+def _offer_expected_improvement(ctx: _Context, step: _Step) -> None:
+    """Offer rule 8's runs beside ``step`` when the full quadratic model misses the runs, missed ones among them.
+
+    Offered, not chosen: the repeats of the missed runs give the pure error the lack of fit is judged against, so a
+    shift of the process makes the full quadratic miss too, and it is looked for first.
+    """
+    found, _ = _expected_improvement_step(ctx)
+    if found is None or found.action != "add_runs_by_expected_improvement":
+        return
+    step.alternatives.append({"action": found.action, "n_runs": len(found.runs), "headline": found.headline})
+    step.reasons.append(
+        "If the process has not changed, the full quadratic model misses these runs too: no polynomial model "
+        "describes the response, and the alternative adds runs where a Gaussian process of every run expects the "
+        "most improvement."
+    )
 
 
 @dataclass(frozen=True)
@@ -2441,7 +2469,7 @@ def _reply(ctx: _Context, step: _Step, judged: dict[str, Any] | None) -> dict[st
             "r_squared_adj": float(model.fit.rsquared_adj) if model.error_df > 0 else math.nan,
         },
         "evidence": evidence,
-        "alternatives": _alternatives(ctx, step.action),
+        "alternatives": [*step.alternatives, *_alternatives(ctx, step.action)],
     }
     reply.update(step.extra)
     return reply

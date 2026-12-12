@@ -89,11 +89,22 @@ with one ``generate_design`` call.
      - ``"koshal"``
      - A run per coefficient, at full rank; Box and Draper's Tables 15.14a and 15.15
      - ``tests/test_designs_saturated.py``
+   * - Three-level screening (Xu, Cheng and Wu 2004)
+     - ``"three_level_screening"``
+     - 27 runs in up to 13 factors, an orthogonal array whose every five factors fit the full
+       quadratic model; Box and Draper's Table 15.10
+     - ``tests/test_designs_three_level_screening.py``
    * - Central composite (CCD)
      - ``"ccd"``
      - Rotatable :math:`\alpha = F^{1/4}`; orthogonal :math:`\alpha` makes the
        quadratic columns orthogonal
      - ``TestCentralComposite``
+   * - Small composite (CCD, ``cube="fractional"`` or ``"plackett_burman"``)
+     - ``"ccd"``
+     - The full quadratic model fits, with a center run; Hartley's six points for two
+       factors, and the 22 runs on five columns of the 12-run Plackett-Burman design
+       (Box and Draper, Tables 15.12 and 15.13)
+     - ``tests/test_designs_small_composite.py``
    * - OMARS
      - ``"omars"``
      - Main effects orthogonal to each other and to every second-order term
