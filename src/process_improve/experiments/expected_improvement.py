@@ -78,9 +78,9 @@ class SuggestedRuns:
     Attributes
     ----------
     runs : pandas.DataFrame
-        One row per run, in the order to make them, fewer than ``n_runs`` when a model without a
-        noise term would next repeat a run (as once every combination of categorical levels is
-        made or proposed): each factor in its own units, the
+        One row per run, in the order to make them, fewer than ``n_runs`` when, without a noise
+        term, the search finds no setting not already run or proposed (as once every combination
+        of categorical levels is): each factor in its own units, the
         ``predicted`` output there, its ``std_error`` and the ``expected_improvement``. With
         ``response_limits``, also each limited response's prediction, under its own name, and
         ``within_limits``, the probability that the mean of every one falls inside its limits,
@@ -143,7 +143,8 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     noise : bool
         Fit the model with a noise term, as a physical experiment's runs need; False for a
         computer experiment, which gives the same output at the same inputs, so a setting already
-        run or proposed is not proposed again: the batch then stops short of ``n_runs``.
+        run or proposed is not proposed again: the batch stops short of ``n_runs`` once the search
+        finds no other.
     response_limits : mapping or None
         Other responses to hold inside limits while ``response`` improves, each a column of
         ``runs`` mapped to its ``(low, high)``; None for no limit on that side. For example
@@ -165,8 +166,8 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         or the response is not a column of ``runs``, ``n_runs`` is out of range, ``response_limits`` is not
         a mapping, names the response, a factor, an output column or no column of ``runs``, names a
         column with a missing value or one value throughout, or gives a limit that is not a pair of
-        numbers with the low below the high, or ``noise=False`` and the best setting is one already
-        run, so there is nothing to learn from a run anywhere, or a model cannot be fitted (see
+        numbers with the low below the high, or ``noise=False`` and every setting the search finds
+        is one already run (as once every combination of categorical levels is), or a model cannot be fitted (see
         :func:`fit_gaussian_process`), or the region cannot be sampled (a blend whose components can be left
         out).
 
@@ -206,13 +207,17 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         best = float(at_runs[meets][int(np.argmin(aim.loss(at_runs[meets])))])
         least = float(aim.loss(np.array([best]))[0])
         scale = (least if goal == "target" else abs(best)) or float(np.ptp(runs[response].to_numpy(dtype=float)))
-    chosen, model, taken = [], fit, made
+    chosen, model = [], fit
+    # Without a noise term a run where one was made or proposed gives its output again: no setting of these is run.
+    taken = None if noise else set(_keys(made, factors))
     for _ in range(n_runs):
         score = _Score(model, limits, least, aim)
-        setting, best_score = _best_setting(score, factors, region, rng)
-        if not noise and _repeats(setting, taken, factors):
-            break  # its output is known, so no run is left to learn from
-        taken = pd.concat([taken, setting], ignore_index=True)
+        setting, best_score = _best_setting(score, factors, region, rng, taken)
+        if taken is not None:
+            key = _keys(setting, factors)[0]
+            if key in taken:
+                break  # the search found no setting that is not
+            taken.add(key)
         predicted = model.predict(setting)
         log_inside, outputs = limits.log_probability(setting)
         chosen.append(
@@ -230,8 +235,8 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         model, limits = model.with_runs(setting, predicted["predicted"].to_numpy()), limits.with_runs(setting)
     if not chosen:
         raise ValueError(
-            "With noise=False the best setting found is one already run, whose output is known: no run is left to "
-            "propose, as when every combination of the categorical factors' levels has been run."
+            "With noise=False every setting the search found is one already run, whose output is known: no run is "
+            "left to propose, as when every combination of the categorical factors' levels has been run."
         )
     proposed = pd.concat(chosen, ignore_index=True)
     # NaN while no run meets the limits: there is no best to scale by, nor an improvement on it.
@@ -239,16 +244,16 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     return SuggestedRuns(proposed, best, ratio, fit)
 
 
-def _repeats(setting: pd.DataFrame, taken: pd.DataFrame, factors: list[Factor]) -> bool:
-    """Whether the one row of ``setting`` repeats a row of ``taken``: each level the same and each number equal."""
-    same = np.ones(len(taken), dtype=bool)
+def _keys(points: pd.DataFrame, factors: list[Factor]) -> list[tuple]:
+    """Return each setting as a tuple, equal for equal settings: a level as text, a number to 1e-9 of its range."""
+    columns = []
     for f in factors:
-        new, old = setting[f.name].iloc[0], taken[f.name]
         if f.type == FactorType.categorical:
-            same &= (old.astype(object) == new).to_numpy()
-        else:  # equal but for rounding from coded units
-            same &= np.isclose(old.to_numpy(dtype=float), float(new), rtol=1e-9, atol=1e-12)
-    return bool(same.any())
+            columns.append(points[f.name].astype(str).to_numpy())
+            continue
+        low, high = float(f.low or 0.0), float(f.high or 1.0)
+        columns.append(np.round((points[f.name].to_numpy(dtype=float) - low) / ((high - low) or 1.0), 9))
+    return list(zip(*columns, strict=True))
 
 
 def _labelled(column: pd.Series, factor: Factor) -> pd.Categorical:
@@ -475,16 +480,24 @@ def _actual(points: pd.DataFrame, factors: list[Factor]) -> pd.DataFrame:
 
 
 def _best_setting(
-    score: _Score, factors: list[Factor], region: DesignRegion, rng: np.random.Generator
+    score: _Score, factors: list[Factor], region: DesignRegion, rng: np.random.Generator, taken: set[tuple] | None
 ) -> tuple[pd.DataFrame, float]:
     """Return the setting of largest score, as one row in the factors' units, and that score.
 
     Settings are drawn from the region, and the best is then searched around: each round draws settings in a
     box about it, half as wide as the round before, and keeps those the region allows. The categorical levels
-    stay as drawn, and a step along a blend's components sums to 0, so the blend still sums to 1.
+    stay as drawn, and a step along a blend's components sums to 0, so the blend still sums to 1. A setting among
+    ``taken`` (by :func:`_keys`) scores -inf, so it is returned only when every setting drawn is one.
     """
+
+    def scored(points: pd.DataFrame) -> np.ndarray:
+        gains = score(points)
+        if taken:
+            gains = np.where([key in taken for key in _keys(points, factors)], -np.inf, gains)
+        return gains
+
     drawn = region.sample_frame(N_CANDIDATES, rng)
-    gains = score(_actual(drawn, factors))
+    gains = scored(_actual(drawn, factors))
     best = int(np.argmax(gains))
     at, gain = drawn[region.names].to_numpy(dtype=float)[best], float(gains[best])
     levels = drawn.drop(columns=region.names).iloc[[best]].reset_index(drop=True)
@@ -504,7 +517,7 @@ def _best_setting(
         near = np.where(blend, at + step, np.clip(at + step, low, high))
         near = near[held.feasible(near)]
         if len(near):
-            gains = score(frame(near))
+            gains = scored(frame(near))
             if gains.max() > gain:
                 at, gain = near[int(np.argmax(gains))], float(gains.max())
         width /= 2.0

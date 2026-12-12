@@ -107,7 +107,7 @@ def test_where_the_region_allows_no_setting_near_the_best_the_first_draw_s_best_
     monkeypatch.setattr(region, "sample_frame", lambda n, rng: drawn)  # noqa: ARG005 - the region's own signature
     monkeypatch.setattr(region, "feasible", lambda coded: np.zeros(len(coded), dtype=bool))
     score = ei._Score(fit, ei._Limits({}, {}), float(runs["y"].min()), ei._Aim("minimize"))
-    setting, gain = ei._best_setting(score, FACTORS, region, np.random.default_rng(1))
+    setting, gain = ei._best_setting(score, FACTORS, region, np.random.default_rng(1), None)
     gains = score(ei._actual(drawn, FACTORS))
     assert gain == pytest.approx(gains.max())
     best = drawn.iloc[[int(np.argmax(gains))]].reset_index(drop=True)
@@ -413,6 +413,21 @@ def test_without_noise_no_run_is_proposed_once_every_setting_is_run():
         },
     )
     assert "no run is left to propose" in found["error"]
+
+
+def test_without_noise_the_last_setting_left_is_proposed_however_little_it_gains():
+    """One setting is left, of an expected improvement near 0: a repeat of the best run scores more, and is not run."""
+    runs = _made(5).assign(y=[10.0, 9.0, 0.0, 9.5, 8.5])
+    found = suggest_next_runs(_BATCH, runs, "y", n_runs=2, noise=False)
+    assert list(found.runs[["A", "B"]].itertuples(index=False, name=None)) == [("a2", "b3")]
+
+
+def test_without_noise_a_best_run_on_a_bound_is_not_run_again():
+    """The best run is at the upper bound: the run proposed is new, with little to gain, not an error."""
+    runs = pd.DataFrame({"x": np.linspace(0, 1, 5)}).assign(y=lambda d: d["x"])
+    found = suggest_next_runs([Factor(name="x", low=0, high=1)], runs, "y", noise=False)
+    assert not np.isclose(found.runs["x"], runs["x"]).any()
+    assert found.improvement_ratio < 0.01
 
 
 def test_with_noise_a_batch_may_repeat_a_run():
