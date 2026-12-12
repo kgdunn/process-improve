@@ -6,6 +6,9 @@ without it and the next step does not wait for it.
 
 from __future__ import annotations
 
+import contextlib
+import io
+
 import pytest
 
 from tests.web.e2e._page import generate, reveal, settled
@@ -148,6 +151,15 @@ def test_a_run_that_failed_proposes_a_limit_that_learn_adds_to_the_study(blank_p
     said = page.text_content("#next-out")
     assert "A limit from the runs that failed" in said
     assert "Run 1 failed. The limit " in said
+    # The code that proposes it, after the design's and the results': it prints the page's limit.
+    assert page.is_visible("#py-limit summary")
+    code = page.text_content("#py-limit code")
+    assert "from process_improve.experiments import Factor, generate_design, separating_constraint" in code
+    assert "limit = separating_constraint(reach, runs.loc[failed, numeric], runs.loc[worked, numeric])" in code
+    namespace: dict = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        exec(code, namespace)  # noqa: S102 - the page's own code, the subject of this test
+    assert f"# {namespace['limit'].expression}" == code.splitlines()[-1].split("  ", 1)[1], "the page's limit"
     page.click("#add-failed-limit")
     settled(page)
     assert page.locator("#limit-list .limit").count() == 1
@@ -155,3 +167,4 @@ def test_a_run_that_failed_proposes_a_limit_that_learn_adds_to_the_study(blank_p
     assert page.is_hidden("#design-stale"), "the run sheet holds the limit: the plan has not changed since it was made"
     # The next step is asked for again once the analysis is in: the limit now rules the run out.
     page.locator("#add-failed-limit").wait_for(state="hidden")
+    assert page.is_hidden("#py-limit"), "no limit is proposed, so no code"

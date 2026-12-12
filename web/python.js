@@ -2301,6 +2301,36 @@ export function balanceCode(balance, spec) {
 }
 
 /**
+ * The limit the runs that failed suggest (bootstrap._failed_limit), after the design's and the results' code: the
+ * straight cut in the numeric factors between the runs that failed and the runs that gave a result. ``failed`` and
+ * ``aside`` are places in step 2's ``runs``: the runs that failed, and the runs set aside from the fit, which were made.
+ * ``proposed`` is the page's proposal, whose runs and limit the code names.
+ */
+export function failedLimitCode(spec, failed, aside, proposed) {
+  const one = proposed.runs.length === 1;
+  const named = one ? `Run ${proposed.runs[0]}` : `Runs ${proposed.runs.join(", ")}`;
+  const made = aside.length ? ` | runs.index.isin(${repr(aside)})` : "";
+  return [
+    "from process_improve.experiments import separating_constraint",
+    "",
+    `# ${named} failed: the process could not be run at ${one ? "its" : "their"} settings. A run with a result could be.`,
+    ...(aside.length ? ["# So could a run set aside from the fit: it was made."] : []),
+    `failed = runs.index.isin(${repr(failed)})`,
+    `worked = (runs[${repr(responseNames(spec))}].notna().any(axis=1)${made}) & ~failed`,
+    'numeric = [f.name for f in factors if f.type != "categorical"]',
+    "# A run past the ranges, such as a star run, is cut on ranges that reach it.",
+    "used = runs.loc[failed | worked, numeric]",
+    "reach = [",
+    '    f.model_copy(update={"low": min(f.low, used[f.name].min()), "high": max(f.high, used[f.name].max())})',
+    "    for f in factors",
+    "    if f.name in numeric",
+    "]",
+    "limit = separating_constraint(reach, runs.loc[failed, numeric], runs.loc[worked, numeric])",
+    `print(limit.expression)  # ${proposed.expression}`,
+  ].join("\n");
+}
+
+/**
  * A campaign's runs in the order they were made, for the chart's window: each run's round and its result, the best
  * result so far for the goal, and the figure. ``runs`` is campaign.js campaignRuns' list, and ``words`` the
  * response's ``label`` and ``units`` with its ``goal`` and ``target``. The code stands alone: the runs are of
