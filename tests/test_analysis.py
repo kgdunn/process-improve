@@ -25,7 +25,7 @@ from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
 from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank
 from process_improve.experiments._analyses.prediction import _in_response_units
-from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale
+from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
     analyze_experiment,
     build_formula,
@@ -2583,6 +2583,193 @@ class TestTransformedResponse:
         ],
     )
     def test_a_transform_that_cannot_apply_raises(self, transform: str, values: list[float], match: str) -> None:
+        df = pd.DataFrame({"A": [-1, 1, -1, 1, 0, 0], "B": [-1, -1, 1, 1, 0, 0], "y": values})
+        with pytest.raises(ValueError, match=match):
+            analyze_experiment(df, response_column="y", model="main_effects", transform=transform)
+
+
+class TestTransformsWithAChosenParameter:
+    """A power, Box-Cox at a lambda given and its shifted family, and the angular transform (#801 F7)."""
+
+    @staticmethod
+    def _coefficients(result: dict[str, Any]) -> dict[str, float]:
+        return {row["term"]: row["coefficient"] for row in result["coefficients"]}
+
+    def test_a_chosen_power_fits_the_response_to_that_power(self) -> None:
+        """Box and Draper Table 8.1 fits Y^(-1/2): the coefficients are those of a fit of y**-0.5."""
+        df = TestTransformedResponse._lognormal()
+        result = analyze_experiment(
+            df, response_column="y", model="main_effects", transform=("power", -0.5), analysis_type="coefficients"
+        )
+        expected = smf.ols("z ~ A + B + C", data=df.assign(z=df["y"] ** -0.5)).fit().params
+        assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
+        summary = result["model_summary"]
+        assert (summary["transform"], summary["power_exponent"]) == ("power", -0.5)
+
+    def test_box_cox_at_a_chosen_lambda_is_that_power_rescaled(self) -> None:
+        """Box-Cox at a lambda given is linear in y**lambda, so its tests are the power's.
+
+        At the lambda Box-Cox chooses, it is the fit Box-Cox makes.
+        """
+        df = TestTransformedResponse._lognormal()
+
+        def fit(transform: Any) -> dict[str, Any]:  # noqa: ANN401 - a name or a tuple
+            return analyze_experiment(
+                df,
+                response_column="y",
+                model="main_effects",
+                transform=transform,
+                analysis_type=["anova", "coefficients"],
+            )
+
+        tests = [
+            [row["p_value"] for row in fit(t)["anova_table"] if row["source"] in ("A", "B", "C")]
+            for t in (("power", 0.37), ("box_cox", 0.37))
+        ]
+        assert len(tests[0]) == 3
+        assert tests[0] == pytest.approx(tests[1])
+        chosen = fit("box_cox")
+        lmbda = chosen["model_summary"]["box_cox_lambda"]
+        assert self._coefficients(fit(("box_cox", lmbda))) == pytest.approx(self._coefficients(chosen))
+
+    def test_the_shifted_family_transforms_the_response_plus_its_shift(self) -> None:
+        """Box and Draper Eq. (8.4.7): (Y + lambda2) to the power lambda1, here as Box-Cox.
+
+        The shift lets it fit a response with values below 0.
+        """
+        df = TestTransformedResponse._lognormal().assign(y=lambda d: d["y"] - 25.0)
+        assert df["y"].min() < 0
+        result = analyze_experiment(
+            df,
+            response_column="y",
+            model="main_effects",
+            transform=("box_cox", 0.5, 25.0),
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"A": [1.0], "B": [1.0], "C": [0.0]}),
+        )
+        expected = smf.ols("z ~ A + B + C", data=df.assign(z=box_cox_transform(df["y"] + 25.0, 0.5))).fit().params
+        assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
+        assert result["model_summary"]["box_cox_shift"] == 25.0
+        assert result["prediction_scale"] == "box_cox(lambda=0.5, shift=25) of the response"
+        record = result["predictions"][0]
+        assert record["response_units"]["median"] == pytest.approx((0.5 * record["predicted"] + 1.0) ** 2 - 25.0)
+
+    def test_the_angular_transform_takes_bartlett_s_values_at_the_ends(self) -> None:
+        """Box and Draper Table 18.3: arcsin (m/n)^(1/2) in degrees, with 8.30 at m = 0 and 81.70 at m = n = 12."""
+        info = {"transform": "angular", "angular_trials": 12}
+        assert to_model_scale(np.array([0.0, 3.0, 6.0, 12.0]), info) == pytest.approx(
+            [8.30, 30.0, 45.0, 81.70], abs=0.005
+        )
+        df = pd.DataFrame({"A": [-1, 1, -1, 1, 0, 0], "B": [-1, -1, 1, 1, 0, 0], "m": [0, 7, 3, 12, 6, 5]})
+        result = analyze_experiment(
+            df, response_column="m", model="main_effects", transform=("angular", 12), analysis_type="coefficients"
+        )
+        expected = smf.ols("z ~ A + B", data=df.assign(z=to_model_scale(df["m"].to_numpy(float), info))).fit().params
+        assert self._coefficients(result)["B"] == pytest.approx(expected["B"])
+        assert result["model_summary"]["angular_trials"] == 12
+
+    @pytest.mark.parametrize(
+        "info",
+        [
+            {"transform": "power", "power_exponent": -0.5},
+            {"transform": "power", "power_exponent": 3.0},
+            {"transform": "box_cox", "box_cox_lambda": 0.5, "box_cox_shift": 1.5},
+            {"transform": "box_cox", "box_cox_lambda": 0.0, "box_cox_shift": 1.5},
+        ],
+    )
+    def test_putting_back_undoes_the_transform(self, info: dict[str, Any]) -> None:
+        y = np.array([0.2, 1.0, 3.5, 40.0])
+        assert to_original_scale(to_model_scale(y, info), info) == pytest.approx(y)
+
+    def test_an_angle_put_back_is_a_count_and_one_past_the_ends_is_the_end(self) -> None:
+        info = {"transform": "angular", "angular_trials": 12}
+        counts = np.array([1.0, 3.0, 6.0, 11.0])
+        assert to_original_scale(to_model_scale(counts, info), info) == pytest.approx(counts)
+        assert to_original_scale([-5.0, 95.0], info) == pytest.approx([0.0, 12.0])
+        ends = to_original_scale(to_model_scale(np.array([0.0, 12.0]), info), info)
+        assert ends == pytest.approx([0.25, 11.75]), "the ends come back as Bartlett's values"
+
+    @pytest.mark.parametrize(
+        ("info", "label"),
+        [
+            ({"transform": "power", "power_exponent": 0.5}, "power(y, p=0.5)"),
+            (
+                {"transform": "box_cox", "box_cox_lambda": 0.25, "box_cox_shift": 1.0},
+                "box_cox(y, lambda=0.25, shift=1)",
+            ),
+            ({"transform": "angular", "angular_trials": 12}, "angular(y, n=12)"),
+            ({"transform": "log"}, "log(y)"),
+            ({"transform": None}, "y"),
+        ],
+    )
+    def test_a_plot_names_the_response_with_the_transform_s_parameters(self, info: dict[str, Any], label: str) -> None:
+        assert transform_label(info, "y") == label
+
+    def test_an_end_past_a_negative_power_s_range_is_unbounded(self) -> None:
+        """y**-1 through 0, as 1/y: the response is unbounded on the far side of the prediction."""
+        record = {"predicted": 0.5, "ci_low": 0.25, "ci_high": 1.0, "pi_low": -0.5, "pi_high": 2.0}
+        found = _in_response_units(record, {"transform": "power", "power_exponent": -1.0})
+        assert (found["median"], found["ci_low"], found["ci_high"]) == (2.0, 1.0, 4.0)
+        assert (found["pi_low"], found["pi_high"]) == (0.5, None)
+
+    def test_a_chosen_lambda_is_not_chosen_from_the_runs_so_weights_may_go_with_it(self) -> None:
+        df = TestTransformedResponse._lognormal().assign(w=lambda d: np.where(d["A"] > 0, 2.0, 1.0))
+        result = analyze_experiment(
+            df,
+            response_column="y",
+            model="main_effects",
+            transform=("box_cox", 0.0),
+            weights="w",
+            analysis_type="coefficients",
+        )
+        expected = smf.wls("z ~ A + B + C", data=df.assign(z=np.log(df["y"])), weights=df["w"]).fit().params
+        assert self._coefficients(result)["A"] == pytest.approx(expected["A"])
+
+    @pytest.mark.parametrize(
+        "transform",
+        [
+            ("power", 0),
+            ("power",),
+            ("power", float("nan")),
+            ("power", True),
+            ("power", "2"),
+            ("power", 10**400),
+            ("box_cox",),
+            ("box_cox", 1.0, 2.0, 3.0),
+            ("angular", 2.5),
+            ("angular", 0),
+            ("cube", 3),
+            (),
+            3,
+        ],
+    )
+    def test_a_transform_not_written_as_one_of_the_forms_is_refused(self, transform: Any) -> None:  # noqa: ANN401
+        df = TestTransformedResponse._lognormal()
+        with pytest.raises(ValueError, match=r"^Unknown transform"):
+            analyze_experiment(df, response_column="y", model="main_effects", transform=transform)
+
+    @pytest.mark.parametrize(
+        ("transform", "values", "match"),
+        [
+            (
+                ("power", -1),
+                [28.0, 36, 0, 31, 29, 27],
+                r"^transform=\('power', -1\) needs every response to be positive",
+            ),
+            (("power", 0.5), [28.0, 36, -1, 31, 29, 27], "non-negative"),
+            (("box_cox", 1.0, 2.0), [28.0, 36, -2, 31, 29, 27], r"plus the shift to be positive; it has values <= -2"),
+            (("box_cox", 0.5), [28.0, 36, 0, 31, 29, 27], "positive"),
+            (("angular", 30), [28.0, 36, 18, 31, 29, 27], "^transform=\\('angular', 30\\) is for counts out of 30"),
+            (("angular", 40), [28.0, 36, -1, 31, 29, 27], "from 0 to 40"),
+            (("angular", 12), [0.1, 0.5, 0.9, 0.2, 0.3, 0.4], "must be a whole number"),
+            (("power", 2), [1e80, 2e80, 3e80, 1e80, 2e80, 3e80], "past what double precision holds"),
+            (("power", 1e-320), [28.0, 36, 18, 31, 29, 27], "the runs come out all the same"),
+            (("box_cox", -400), [28.0, 36, 20, 31, 29, 27], "the runs come out all the same"),
+        ],
+    )
+    def test_a_response_outside_the_transform_s_domain_is_refused(
+        self, transform: tuple[Any, ...], values: list[float], match: str
+    ) -> None:
         df = pd.DataFrame({"A": [-1, 1, -1, 1, 0, 0], "B": [-1, -1, 1, 1, 0, 0], "y": values})
         with pytest.raises(ValueError, match=match):
             analyze_experiment(df, response_column="y", model="main_effects", transform=transform)

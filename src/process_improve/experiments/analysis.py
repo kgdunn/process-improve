@@ -1277,7 +1277,7 @@ def analyze_experiment(  # noqa: PLR0913
     model: str | None = None,
     analysis_type: str | list[str] = "anova",
     significance_level: float = 0.05,
-    transform: str | None = None,
+    transform: str | tuple[Any, ...] | None = None,
     coding: str | Mapping[str, Mapping[str, float]] | None = "auto",
     new_points: pd.DataFrame | None = None,
     observed_at_new: list[float] | None = None,
@@ -1504,15 +1504,25 @@ def analyze_experiment(  # noqa: PLR0913
         backward). See :mod:`~process_improve.experiments._analyses.model_selection`.
     significance_level : float
         Default 0.05. Used by every test's ``significant`` flag and every interval.
-    transform : str or None
-        ``"log"`` (natural), ``"log10"``, ``"sqrt"``, ``"inverse"``, ``"box_cox"``, or ``None``.
+    transform : str, tuple or None
+        ``"log"`` (natural), ``"log10"``, ``"sqrt"``, ``"inverse"``, ``"box_cox"``, or ``None``;
+        or a transform with a chosen parameter, as a tuple:
+
+        - ``("power", p)``: ``y**p``, for a power ``p`` other than 0 (for 0, use ``"log"``), of a
+          response that is 0 or more (above 0 for a negative ``p``), whatever ``p``.
+        - ``("box_cox", lambda)``: Box-Cox at the ``lambda`` given, not chosen from the runs.
+        - ``("box_cox", lambda, shift)``: Box-Cox of ``y + shift``, the shifted family.
+        - ``("angular", n)``: for counts ``y`` out of ``n`` trials, the angle whose squared sine is
+          ``y / n``, in degrees, with Bartlett's end values: a count of 0 is taken as 1/4 and one of
+          ``n`` as ``n - 1/4``.
+
         The two logs give the same F tests and p-values; the sums of squares, coefficients and
         predictions are on the scale chosen. The model is
         fitted on the transformed response, so predictions and intervals are on that
         scale (reported as ``prediction_scale`` / ``scale``), and confirmation runs are
-        transformed the same way before they are compared. Box-Cox chooses ``lambda``
+        transformed the same way before they are compared. ``"box_cox"`` alone chooses ``lambda``
         by the profile likelihood of the model. A response outside the transform's
-        domain raises ``ValueError``.
+        domain raises ``ValueError``, and so does a parameter that takes it past double precision.
     coding : {"auto", "actual", "coded"}, dict or None, default "auto"
         The scale of the ``"coefficients"`` and the ``"confidence_intervals"``; the other
         analyses do not use it.
@@ -1672,8 +1682,9 @@ def analyze_experiment(  # noqa: PLR0913
 
         - ``formula`` - the resolved patsy formula that was fitted.
         - ``model`` - the model fitted: a model name, or ``"formula"``.
-        - ``transform`` - the response transform, or ``None``; with
-          ``box_cox_lambda`` for Box-Cox.
+        - ``transform`` - the response transform's name, or ``None``; with its parameters:
+          ``box_cox_lambda`` for Box-Cox and ``box_cox_shift`` when one is given, ``power_exponent`` for
+          ``"power"`` and ``angular_trials`` for ``"angular"``.
         - ``r_squared`` - R^2 of the fit.
         - ``r_squared_adj`` - adjusted R^2.
         - ``r_squared_pred`` - prediction R^2 (leave-one-out style).
@@ -1913,7 +1924,7 @@ def _side_columns(
     df: pd.DataFrame,
     whole_plot: str | Sequence[str] | None,
     types: list[str],
-    transform: str | None,
+    transform: str | tuple[Any, ...] | None,
     glm: dict[str, Any],
     weights: str | None,
 ) -> tuple[tuple[str, ...], str | None, str | None]:
@@ -2002,7 +2013,9 @@ def _variance_and_df(error: object) -> bool:
     return all(real) and float(error[1]).is_integer()
 
 
-def _trials_column(df: pd.DataFrame, glm: dict[str, Any], types: list[str], transform: str | None) -> str | None:
+def _trials_column(
+    df: pd.DataFrame, glm: dict[str, Any], types: list[str], transform: str | tuple[Any, ...] | None
+) -> str | None:
     """Check a generalized linear model's options; return the column holding the trials, if one does."""
     if "glm" not in types:
         return None
@@ -2036,7 +2049,9 @@ _UNWEIGHTED_ANALYSES = (
 )
 
 
-def _weights_column(df: pd.DataFrame, weights: str | None, types: list[str], transform: str | None) -> str | None:
+def _weights_column(
+    df: pd.DataFrame, weights: str | None, types: list[str], transform: str | tuple[Any, ...] | None
+) -> str | None:
     """Check the ``weights`` column and the analyses asked for with it; return the column, if one is named."""
     if weights is None:
         return None
