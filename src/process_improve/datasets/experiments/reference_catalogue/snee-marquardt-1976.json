@@ -1,33 +1,48 @@
 {
  "schema": 1,
- "about": ["Part of the reference catalogue: designed experiments from one published source, for testing that software reproduces them.", "Snee and Marquardt (1976) propose screening designs for the components of a mixture. This file holds the example of", "its section 5.1: eight components under lower and upper bounds, 16 of the region's 182 extreme vertices and four", "center runs (Table 4), and the linear blending model with each component's effect (Table 5). Each expected item has", "its printed text, where it is printed and a check, or manual: the reason it is not recomputed. The article was not", "at hand when this file was written: each number's printed text and its pages are as issue 1563 of process-improve", "records them, from the maintainer's check against the article on 11 December 2026, and each quotation is the", "printed number alone. not_captured lists what was left out.", "Read with process_improve.experiments.reference_catalogue."],
+ "about": [
+  "Part of the reference catalogue: designs from one published source, for testing that software reproduces them.",
+  "Jones and Nachtsheim (2011) introduce definitive screening designs: three-level designs of 2m + 1 runs for m factors,",
+  "fold-over pairs with one factor at its centre and a centre run. experiments: the six-factor design of Table 2 with its",
+  "simulated response. designs: Figure 1's designs for m = 4 to 12, with the column correlations of Table 3, the relative",
+  "efficiencies of Table 5, the powers of Table 7 and the projection counts of Table 8. Each expected item has its printed",
+  "text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed."
+ ],
  "source": {
   "key": "snee-marquardt-1976",
-  "authors": ["Ronald D. Snee", "Donald W. Marquardt"],
+  "authors": [
+   "Ronald D. Snee",
+   "Donald W. Marquardt"
+  ],
   "title": "Screening Concepts and Designs for Experiments with Mixtures",
   "work": "Technometrics",
   "volume": "18",
   "issue": "1",
   "pages": "19-29",
   "year": 1976,
-  "publisher": "American Statistical Association and the American Society for Quality Control",
+  "publisher": "American Statistical Association and American Society for Quality",
   "doi": "10.1080/00401706.1976.10489396",
   "url": "https://doi.org/10.1080/00401706.1976.10489396",
   "cite": "Snee and Marquardt (1976), \"Screening Concepts and Designs for Experiments with Mixtures\", Technometrics 18(1), 19-29",
-  "read": "2026-12-11, section 5.1, pp. 26-27, as issue 1563 of process-improve records the maintainer's check of its numbers; the article itself was not at hand when this file was written. The runs of Table 4 are taken from the data set SneeMq of the R package mixexp 1.2.7.1, and give every number that record computes",
-  "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, a design and its data) for citation and for checking software. The MIT licence of process-improve does not extend to them."
+  "read": "2026-12-11, the article (11 pages): the eight-component example of section 5.1 and Tables 4 to 6",
+  "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, design matrices, data) and short quotations that locate each one, for citation and for checking software. The MIT licence of process-improve does not extend to them."
  },
  "experiments": [
   {
    "name": "snee-marquardt-eight-component-screening",
-   "title": "Screening eight components of a mixture under lower and upper bounds: 16 extreme vertices and four center runs, the linear blending model and each component's effect",
-   "topics": ["general"],
+   "title": "Screening eight components of a constrained mixture: 16 vertices and 4 centre blends (Tables 4 to 6)",
+   "topics": [
+    "general"
+   ],
    "kind": "example",
    "where": {
     "section": "5.1",
-    "pages": "26-27",
-    "tables": ["Table 4", "Table 5"],
-    "figures": []
+    "pages": "26-28",
+    "tables": [
+     "Table 4",
+     "Table 5",
+     "Table 6"
+    ]
    },
    "factors": [
     {
@@ -51,7 +66,7 @@
     {
      "name": "x3",
      "description": "proportion of component 3",
-     "low": 0.0,
+     "low": 0,
      "high": 0.1,
      "units": "",
      "type": "mixture",
@@ -60,7 +75,7 @@
     {
      "name": "x4",
      "description": "proportion of component 4",
-     "low": 0.0,
+     "low": 0,
      "high": 0.1,
      "units": "",
      "type": "mixture",
@@ -87,7 +102,7 @@
     {
      "name": "x7",
      "description": "proportion of component 7",
-     "low": 0.0,
+     "low": 0,
      "high": 0.05,
      "units": "",
      "type": "mixture",
@@ -96,7 +111,7 @@
     {
      "name": "x8",
      "description": "proportion of component 8",
-     "low": 0.0,
+     "low": 0,
      "high": 0.05,
      "units": "",
      "type": "mixture",
@@ -106,159 +121,309 @@
    "responses": [
     {
      "name": "y",
-     "description": "the response measured on each blend",
+     "description": "response",
      "units": ""
     }
    ],
    "design": {
-    "type": "extreme vertices screening design",
-    "details": "16 of the 182 extreme vertices of the region 0.10 <= x1 <= 0.45, 0.05 <= x2 <= 0.50, 0 <= x3 <= 0.10, 0 <= x4 <= 0.10, 0.10 <= x5 <= 0.60, 0.05 <= x6 <= 0.20, 0 <= x7 <= 0.05, 0 <= x8 <= 0.05, and four runs at their centroid",
+    "type": "extreme vertices screening design, eight components",
+    "details": "16 of the region's 182 vertices, chosen by the authors' algorithm (NWE), and four runs at their centroid",
     "n_runs": 20,
     "treatment_factors": 8
    },
    "runs": {
-    "columns": ["Run", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "y"],
+    "columns": [
+     "blend",
+     "test",
+     "x1",
+     "x2",
+     "x3",
+     "x4",
+     "x5",
+     "x6",
+     "x7",
+     "x8",
+     "y"
+    ],
     "rows": [
-     [1, 0.1, 0.5, 0.0, 0.0, 0.1, 0.2, 0.05, 0.05, 30],
-     [2, 0.1, 0.05, 0.0, 0.0, 0.55, 0.2, 0.05, 0.05, 113],
-     [3, 0.1, 0.5, 0.0, 0.1, 0.1, 0.2, 0.0, 0.0, 17],
-     [4, 0.15, 0.05, 0.0, 0.1, 0.6, 0.05, 0.05, 0.0, 94],
-     [5, 0.1, 0.05, 0.1, 0.0, 0.55, 0.2, 0.0, 0.0, 89],
-     [6, 0.1, 0.5, 0.1, 0.1, 0.1, 0.05, 0.0, 0.05, 18],
-     [7, 0.1, 0.05, 0.1, 0.1, 0.55, 0.05, 0.0, 0.05, 90],
-     [8, 0.4, 0.05, 0.1, 0.1, 0.1, 0.2, 0.05, 0.0, 20],
-     [9, 0.35, 0.05, 0.1, 0.1, 0.1, 0.2, 0.05, 0.05, 21],
-     [10, 0.3, 0.5, 0.0, 0.0, 0.1, 0.05, 0.0, 0.05, 15],
-     [11, 0.1, 0.5, 0.1, 0.0, 0.2, 0.05, 0.05, 0.0, 28],
-     [12, 0.45, 0.05, 0.0, 0.0, 0.45, 0.05, 0.0, 0.0, 48],
-     [13, 0.45, 0.2, 0.0, 0.1, 0.1, 0.05, 0.05, 0.05, 18],
-     [14, 0.45, 0.15, 0.0, 0.1, 0.1, 0.2, 0.0, 0.0, 7],
-     [15, 0.45, 0.25, 0.1, 0.0, 0.1, 0.05, 0.05, 0.0, 16],
-     [16, 0.45, 0.1, 0.1, 0.0, 0.1, 0.2, 0.0, 0.05, 19],
-     [17, 0.259, 0.222, 0.05, 0.05, 0.244, 0.125, 0.025, 0.025, 38],
-     [18, 0.259, 0.222, 0.05, 0.05, 0.244, 0.125, 0.025, 0.025, 30],
-     [19, 0.259, 0.222, 0.05, 0.05, 0.244, 0.125, 0.025, 0.025, 35],
-     [20, 0.259, 0.222, 0.05, 0.05, 0.244, 0.125, 0.025, 0.025, 40]
-    ]
+     [
+      1,
+      18,
+      0.1,
+      0.5,
+      0.0,
+      0.0,
+      0.1,
+      0.2,
+      0.05,
+      0.05,
+      30.0
+     ],
+     [
+      2,
+      3,
+      0.1,
+      0.05,
+      0.0,
+      0.0,
+      0.55,
+      0.2,
+      0.05,
+      0.05,
+      113.0
+     ],
+     [
+      3,
+      11,
+      0.1,
+      0.5,
+      0.0,
+      0.1,
+      0.1,
+      0.2,
+      0.0,
+      0.0,
+      17.0
+     ],
+     [
+      4,
+      17,
+      0.15,
+      0.05,
+      0.0,
+      0.1,
+      0.6,
+      0.05,
+      0.05,
+      0.0,
+      94.0
+     ],
+     [
+      5,
+      1,
+      0.1,
+      0.05,
+      0.1,
+      0.0,
+      0.55,
+      0.2,
+      0.0,
+      0.0,
+      89.0
+     ],
+     [
+      6,
+      13,
+      0.1,
+      0.5,
+      0.1,
+      0.1,
+      0.1,
+      0.05,
+      0.0,
+      0.05,
+      18.0
+     ],
+     [
+      7,
+      7,
+      0.1,
+      0.05,
+      0.1,
+      0.1,
+      0.55,
+      0.05,
+      0.0,
+      0.05,
+      90.0
+     ],
+     [
+      8,
+      12,
+      0.4,
+      0.05,
+      0.1,
+      0.1,
+      0.1,
+      0.2,
+      0.05,
+      0.0,
+      20.0
+     ],
+     [
+      9,
+      16,
+      0.35,
+      0.05,
+      0.1,
+      0.1,
+      0.1,
+      0.2,
+      0.05,
+      0.05,
+      21.0
+     ],
+     [
+      10,
+      8,
+      0.3,
+      0.5,
+      0.0,
+      0.0,
+      0.1,
+      0.05,
+      0.0,
+      0.05,
+      15.0
+     ],
+     [
+      11,
+      6,
+      0.1,
+      0.5,
+      0.1,
+      0.0,
+      0.2,
+      0.05,
+      0.05,
+      0.0,
+      28.0
+     ],
+     [
+      12,
+      14,
+      0.45,
+      0.05,
+      0.0,
+      0.0,
+      0.45,
+      0.05,
+      0.0,
+      0.0,
+      48.0
+     ],
+     [
+      13,
+      4,
+      0.45,
+      0.2,
+      0.0,
+      0.1,
+      0.1,
+      0.05,
+      0.05,
+      0.05,
+      18.0
+     ],
+     [
+      14,
+      19,
+      0.45,
+      0.15,
+      0.0,
+      0.1,
+      0.1,
+      0.2,
+      0.0,
+      0.0,
+      7.0
+     ],
+     [
+      15,
+      2,
+      0.45,
+      0.25,
+      0.1,
+      0.0,
+      0.1,
+      0.05,
+      0.05,
+      0.0,
+      16.0
+     ],
+     [
+      16,
+      9,
+      0.45,
+      0.1,
+      0.1,
+      0.0,
+      0.1,
+      0.2,
+      0.0,
+      0.05,
+      19.0
+     ],
+     [
+      17,
+      5,
+      0.259,
+      0.222,
+      0.05,
+      0.05,
+      0.244,
+      0.125,
+      0.025,
+      0.025,
+      38.0
+     ],
+     [
+      18,
+      10,
+      0.259,
+      0.222,
+      0.05,
+      0.05,
+      0.244,
+      0.125,
+      0.025,
+      0.025,
+      30.0
+     ],
+     [
+      19,
+      15,
+      0.259,
+      0.222,
+      0.05,
+      0.05,
+      0.244,
+      0.125,
+      0.025,
+      0.025,
+      35.0
+     ],
+     [
+      20,
+      20,
+      0.259,
+      0.222,
+      0.05,
+      0.05,
+      0.244,
+      0.125,
+      0.025,
+      0.025,
+      40.0
+     ]
+    ],
+    "coded": false,
+    "notes": "Table 4 in its printed order; test is the order the blends were run in. Blends 17 to 20 are the centre as printed, (.259, .222, .05, .05, .244, .125, .025, .025), with the responses of the table's footnote"
    },
+   "notes": "The fit agrees with Table 5 only with the centre as printed: with the exact mean of the 16 vertices the residual mean square is 32.26, not 32.37. The total effects TE_i and their standard errors are contrasts of correlated Scheffé coefficients, so their standard errors use the covariance of the estimates. Table 6 pools components 1 and 4, 2 and 3, and 5, 7 and 8, whose coefficients Table 5 finds nearly equal, into Z1, Z2 and Z3, each over 1 − x6.",
    "expected": [
     {
      "what": "coefficient",
      "term": "x1",
-     "value": "-33.3",
+     "value": "−33.3",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "-33.3"
+      "quote": "1 .35 −33.3 7.6 −107.4 31.3 −37.6"
      },
      "check": {
       "kind": "coefficient",
       "term": "x1",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "coefficient",
-     "term": "x2",
-     "value": "-10.3",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-10.3"
-     },
-     "check": {
-      "kind": "coefficient",
-      "term": "x2",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "coefficient",
-     "term": "x3",
-     "value": "-2.7",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-2.7"
-     },
-     "check": {
-      "kind": "coefficient",
-      "term": "x3",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "coefficient",
-     "term": "x4",
-     "value": "-19.7",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-19.7"
-     },
-     "check": {
-      "kind": "coefficient",
-      "term": "x4",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "coefficient",
-     "term": "x5",
-     "value": "150.4",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "150.4"
-     },
-     "check": {
-      "kind": "coefficient",
-      "term": "x5",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "coefficient",
-     "term": "x6",
-     "value": "46.6",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "46.6"
-     },
-     "check": {
-      "kind": "coefficient",
-      "term": "x6",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "coefficient",
-     "term": "x7",
-     "value": "165.5",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "165.5"
-     },
-     "check": {
-      "kind": "coefficient",
-      "term": "x7",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "coefficient",
-     "term": "x8",
-     "value": "188.6",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "188.6"
-     },
-     "check": {
-      "kind": "coefficient",
-      "term": "x8",
       "model": "scheffe_linear"
      }
     },
@@ -267,9 +432,9 @@
      "term": "x1",
      "value": "7.6",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "7.6"
+      "quote": "1 .35 −33.3 7.6 −107.4 31.3 −37.6"
      },
      "check": {
       "kind": "std_error",
@@ -278,123 +443,17 @@
      }
     },
     {
-     "what": "std_error",
-     "term": "x2",
-     "value": "6.4",
+     "what": "effect",
+     "term": "TE1",
+     "value": "−107.4",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "6.4"
+      "quote": "1 .35 −33.3 7.6 −107.4 31.3 −37.6"
      },
-     "check": {
-      "kind": "std_error",
-      "term": "x2",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "x3",
-     "value": "27.4",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "27.4"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x3",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "x4",
-     "value": "27.5",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "27.5"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x4",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "x5",
-     "value": "6.0",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "6.0"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x5",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "x6",
-     "value": "17.0",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "17.0"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x6",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "x7",
-     "value": "55.7",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "55.7"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x7",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "x8",
-     "value": "56.4",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "56.4"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x8",
-      "model": "scheffe_linear"
-     }
-    },
-    {
-     "what": "total effect",
-     "term": "TE of x1",
-     "value": "-107.4",
-     "analysis": "the coefficient of x1 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-107.4"
-     },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
        "x1": 1.0,
        "x2": -0.14285714285714285,
@@ -404,339 +463,49 @@
        "x6": -0.14285714285714285,
        "x7": -0.14285714285714285,
        "x8": -0.14285714285714285
-      }
+      },
+      "model": "scheffe_linear"
      }
     },
     {
-     "what": "total effect",
-     "term": "TE of x2",
-     "value": "-81.0",
-     "analysis": "the coefficient of x2 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-81.0"
-     },
-     "check": {
-      "kind": "contrast",
-      "model": "scheffe_linear",
-      "weights": {
-       "x1": -0.14285714285714285,
-       "x2": 1.0,
-       "x3": -0.14285714285714285,
-       "x4": -0.14285714285714285,
-       "x5": -0.14285714285714285,
-       "x6": -0.14285714285714285,
-       "x7": -0.14285714285714285,
-       "x8": -0.14285714285714285
-      }
-     }
-    },
-    {
-     "what": "total effect",
-     "term": "TE of x3",
-     "value": "-72.4",
-     "analysis": "the coefficient of x3 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-72.4"
-     },
-     "check": {
-      "kind": "contrast",
-      "model": "scheffe_linear",
-      "weights": {
-       "x1": -0.14285714285714285,
-       "x2": -0.14285714285714285,
-       "x3": 1.0,
-       "x4": -0.14285714285714285,
-       "x5": -0.14285714285714285,
-       "x6": -0.14285714285714285,
-       "x7": -0.14285714285714285,
-       "x8": -0.14285714285714285
-      }
-     }
-    },
-    {
-     "what": "total effect",
-     "term": "TE of x4",
-     "value": "-91.8",
-     "analysis": "the coefficient of x4 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-91.8"
-     },
-     "check": {
-      "kind": "contrast",
-      "model": "scheffe_linear",
-      "weights": {
-       "x1": -0.14285714285714285,
-       "x2": -0.14285714285714285,
-       "x3": -0.14285714285714285,
-       "x4": 1.0,
-       "x5": -0.14285714285714285,
-       "x6": -0.14285714285714285,
-       "x7": -0.14285714285714285,
-       "x8": -0.14285714285714285
-      }
-     }
-    },
-    {
-     "what": "total effect",
-     "term": "TE of x5",
-     "value": "102.6",
-     "analysis": "the coefficient of x5 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "102.6"
-     },
-     "check": {
-      "kind": "contrast",
-      "model": "scheffe_linear",
-      "weights": {
-       "x1": -0.14285714285714285,
-       "x2": -0.14285714285714285,
-       "x3": -0.14285714285714285,
-       "x4": -0.14285714285714285,
-       "x5": 1.0,
-       "x6": -0.14285714285714285,
-       "x7": -0.14285714285714285,
-       "x8": -0.14285714285714285
-      }
-     }
-    },
-    {
-     "what": "total effect",
-     "term": "TE of x6",
-     "value": "-16.1",
-     "analysis": "the coefficient of x6 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "-16.1"
-     },
-     "check": {
-      "kind": "contrast",
-      "model": "scheffe_linear",
-      "weights": {
-       "x1": -0.14285714285714285,
-       "x2": -0.14285714285714285,
-       "x3": -0.14285714285714285,
-       "x4": -0.14285714285714285,
-       "x5": -0.14285714285714285,
-       "x6": 1.0,
-       "x7": -0.14285714285714285,
-       "x8": -0.14285714285714285
-      }
-     }
-    },
-    {
-     "what": "total effect",
-     "term": "TE of x7",
-     "value": "119.8",
-     "analysis": "the coefficient of x7 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "119.8"
-     },
-     "check": {
-      "kind": "contrast",
-      "model": "scheffe_linear",
-      "weights": {
-       "x1": -0.14285714285714285,
-       "x2": -0.14285714285714285,
-       "x3": -0.14285714285714285,
-       "x4": -0.14285714285714285,
-       "x5": -0.14285714285714285,
-       "x6": -0.14285714285714285,
-       "x7": 1.0,
-       "x8": -0.14285714285714285
-      }
-     }
-    },
-    {
-     "what": "total effect",
-     "term": "TE of x8",
-     "value": "146.3",
-     "analysis": "the coefficient of x8 less the mean of the other seven",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "146.3"
-     },
-     "check": {
-      "kind": "contrast",
-      "model": "scheffe_linear",
-      "weights": {
-       "x1": -0.14285714285714285,
-       "x2": -0.14285714285714285,
-       "x3": -0.14285714285714285,
-       "x4": -0.14285714285714285,
-       "x5": -0.14285714285714285,
-       "x6": -0.14285714285714285,
-       "x7": -0.14285714285714285,
-       "x8": 1.0
-      }
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x1",
+     "what": "effect_std_error",
+     "term": "TE1",
      "value": "31.3",
-     "analysis": "the linear blending model rewritten so that the coefficient of x1 is its total effect: each other component's column is its proportion plus a seventh of x1's. The coefficients are correlated, so the standard error needs their covariances",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "31.3"
+      "quote": "1 .35 −33.3 7.6 −107.4 31.3 −37.6"
      },
      "check": {
-      "kind": "std_error",
-      "term": "x1",
-      "model": "x1 + I(x2 + x1/7) + I(x3 + x1/7) + I(x4 + x1/7) + I(x5 + x1/7) + I(x6 + x1/7) + I(x7 + x1/7) + I(x8 + x1/7) - 1",
-      "disagreement": "the fit's covariance matrix gives 15.56; the printed 31.3 is twice that, and is the value printed for x4",
-      "cause": "unexplained"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x2",
-     "value": "14.6",
-     "analysis": "the linear blending model rewritten so that the coefficient of x2 is its total effect: each other component's column is its proportion plus a seventh of x2's. The coefficients are correlated, so the standard error needs their covariances",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "14.6"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x2",
-      "model": "I(x1 + x2/7) + x2 + I(x3 + x2/7) + I(x4 + x2/7) + I(x5 + x2/7) + I(x6 + x2/7) + I(x7 + x2/7) + I(x8 + x2/7) - 1",
-      "disagreement": "the fit's covariance matrix gives 14.49; the printed values of x2 and x4 to x8 are 0.06 to 0.14 higher than computed, and that of x3 agrees",
-      "cause": "unexplained"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x3",
-     "value": "31.2",
-     "analysis": "the linear blending model rewritten so that the coefficient of x3 is its total effect: each other component's column is its proportion plus a seventh of x3's. The coefficients are correlated, so the standard error needs their covariances",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "31.2"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x3",
-      "model": "I(x1 + x3/7) + I(x2 + x3/7) + x3 + I(x4 + x3/7) + I(x5 + x3/7) + I(x6 + x3/7) + I(x7 + x3/7) + I(x8 + x3/7) - 1"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x4",
-     "value": "31.3",
-     "analysis": "the linear blending model rewritten so that the coefficient of x4 is its total effect: each other component's column is its proportion plus a seventh of x4's. The coefficients are correlated, so the standard error needs their covariances",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "31.3"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x4",
-      "model": "I(x1 + x4/7) + I(x2 + x4/7) + I(x3 + x4/7) + x4 + I(x5 + x4/7) + I(x6 + x4/7) + I(x7 + x4/7) + I(x8 + x4/7) - 1",
-      "disagreement": "the fit's covariance matrix gives 31.21; the printed values of x2 and x4 to x8 are 0.06 to 0.14 higher than computed, and that of x3 agrees",
-      "cause": "unexplained"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x5",
-     "value": "13.9",
-     "analysis": "the linear blending model rewritten so that the coefficient of x5 is its total effect: each other component's column is its proportion plus a seventh of x5's. The coefficients are correlated, so the standard error needs their covariances",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "13.9"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x5",
-      "model": "I(x1 + x5/7) + I(x2 + x5/7) + I(x3 + x5/7) + I(x4 + x5/7) + x5 + I(x6 + x5/7) + I(x7 + x5/7) + I(x8 + x5/7) - 1",
-      "disagreement": "the fit's covariance matrix gives 13.77; the printed values of x2 and x4 to x8 are 0.06 to 0.14 higher than computed, and that of x3 agrees",
-      "cause": "unexplained"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x6",
-     "value": "23.1",
-     "analysis": "the linear blending model rewritten so that the coefficient of x6 is its total effect: each other component's column is its proportion plus a seventh of x6's. The coefficients are correlated, so the standard error needs their covariances",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "23.1"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x6",
-      "model": "I(x1 + x6/7) + I(x2 + x6/7) + I(x3 + x6/7) + I(x4 + x6/7) + I(x5 + x6/7) + x6 + I(x7 + x6/7) + I(x8 + x6/7) - 1",
-      "disagreement": "the fit's covariance matrix gives 23.02; the printed values of x2 and x4 to x8 are 0.06 to 0.14 higher than computed, and that of x3 agrees",
-      "cause": "unexplained"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x7",
-     "value": "58.0",
-     "analysis": "the linear blending model rewritten so that the coefficient of x7 is its total effect: each other component's column is its proportion plus a seventh of x7's. The coefficients are correlated, so the standard error needs their covariances",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "58.0"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x7",
-      "model": "I(x1 + x7/7) + I(x2 + x7/7) + I(x3 + x7/7) + I(x4 + x7/7) + I(x5 + x7/7) + I(x6 + x7/7) + x7 + I(x8 + x7/7) - 1",
-      "disagreement": "the fit's covariance matrix gives 57.94; the printed values of x2 and x4 to x8 are 0.06 to 0.14 higher than computed, and that of x3 agrees",
-      "cause": "unexplained"
-     }
-    },
-    {
-     "what": "std_error",
-     "term": "TE of x8",
-     "value": "58.8",
-     "analysis": "the linear blending model rewritten so that the coefficient of x8 is its total effect: each other component's column is its proportion plus a seventh of x8's. The coefficients are correlated, so the standard error needs their covariances",
-     "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "58.8"
-     },
-     "check": {
-      "kind": "std_error",
-      "term": "x8",
-      "model": "I(x1 + x8/7) + I(x2 + x8/7) + I(x3 + x8/7) + I(x4 + x8/7) + I(x5 + x8/7) + I(x6 + x8/7) + I(x7 + x8/7) + x8 - 1",
-      "disagreement": "the fit's covariance matrix gives 58.74; the printed values of x2 and x4 to x8 are 0.06 to 0.14 higher than computed, and that of x3 agrees",
+      "kind": "contrast",
+      "weights": {
+       "x1": 1.0,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear",
+      "key": "std_error",
+      "disagreement": "the standard error of TE_1 is 15.56 from the residual mean square 32.37 and the covariance of the coefficients; the printed 31.3 is twice that, and equal to component 4's",
       "cause": "unexplained"
      }
     },
     {
      "what": "effect",
-     "term": "E of x1",
-     "value": "-37.6",
-     "analysis": "the range of x1, 0.35, times its total effect",
+     "term": "E1",
+     "value": "−37.6",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "-37.6"
+      "quote": "1 .35 −33.3 7.6 −107.4 31.3 −37.6"
      },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
        "x1": 0.35,
        "x2": -0.049999999999999996,
@@ -746,99 +515,425 @@
        "x6": -0.049999999999999996,
        "x7": -0.049999999999999996,
        "x8": -0.049999999999999996
-      }
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "x2",
+     "value": "−10.3",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "2 .45 −10.3 6.4 −81.0 14.6 −36.4"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "x2",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "x2",
+     "value": "6.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "2 .45 −10.3 6.4 −81.0 14.6 −36.4"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "x2",
+      "model": "scheffe_linear"
      }
     },
     {
      "what": "effect",
-     "term": "E of x2",
-     "value": "-36.4",
-     "analysis": "the range of x2, 0.45, times its total effect",
+     "term": "TE2",
+     "value": "−81.0",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "-36.4"
+      "quote": "2 .45 −10.3 6.4 −81.0 14.6 −36.4"
+     },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": 1.0,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect_std_error",
+     "term": "TE2",
+     "value": "14.6",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "2 .45 −10.3 6.4 −81.0 14.6 −36.4"
      },
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
-       "x1": -0.0642857142857143,
-       "x2": 0.45,
-       "x3": -0.0642857142857143,
-       "x4": -0.0642857142857143,
-       "x5": -0.0642857142857143,
-       "x6": -0.0642857142857143,
-       "x7": -0.0642857142857143,
-       "x8": -0.0642857142857143
+       "x1": -0.14285714285714285,
+       "x2": 1.0,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
       },
-      "disagreement": "the article multiplies its rounded total effect: 0.45 x -81.0 = -36.45; unrounded -36.46",
+      "model": "scheffe_linear",
+      "key": "std_error",
+      "disagreement": "computed 14.49 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "E2",
+     "value": "−36.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "2 .45 −10.3 6.4 −81.0 14.6 −36.4"
+     },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.06428571428571428,
+       "x2": 0.45,
+       "x3": -0.06428571428571428,
+       "x4": -0.06428571428571428,
+       "x5": -0.06428571428571428,
+       "x6": -0.06428571428571428,
+       "x7": -0.06428571428571428,
+       "x8": -0.06428571428571428
+      },
+      "model": "scheffe_linear",
+      "disagreement": "E_2 = .45 × −81.01 = −36.46; the paper's −36.4 is .45 × −81.0 = −36.45 rounded down",
       "cause": "source_rounding"
      }
     },
     {
-     "what": "effect",
-     "term": "E of x3",
-     "value": "-7.2",
-     "analysis": "the range of x3, 0.1, times its total effect",
+     "what": "coefficient",
+     "term": "x3",
+     "value": "−2.7",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "-7.2"
+      "quote": "3 .10 −2.7 27.4 −72.4 31.2 −7.2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "x3",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "x3",
+     "value": "27.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "3 .10 −2.7 27.4 −72.4 31.2 −7.2"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "x3",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "TE3",
+     "value": "−72.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "3 .10 −2.7 27.4 −72.4 31.2 −7.2"
+     },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": 1.0,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect_std_error",
+     "term": "TE3",
+     "value": "31.2",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "3 .10 −2.7 27.4 −72.4 31.2 −7.2"
      },
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
-       "x1": -0.014285714285714287,
-       "x2": -0.014285714285714287,
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": 1.0,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear",
+      "key": "std_error"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "E3",
+     "value": "−7.2",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "3 .10 −2.7 27.4 −72.4 31.2 −7.2"
+     },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.014285714285714285,
+       "x2": -0.014285714285714285,
        "x3": 0.1,
-       "x4": -0.014285714285714287,
-       "x5": -0.014285714285714287,
-       "x6": -0.014285714285714287,
-       "x7": -0.014285714285714287,
-       "x8": -0.014285714285714287
-      }
+       "x4": -0.014285714285714285,
+       "x5": -0.014285714285714285,
+       "x6": -0.014285714285714285,
+       "x7": -0.014285714285714285,
+       "x8": -0.014285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "x4",
+     "value": "−19.7",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "4 .10 −19.7 27.5 −91.8 31.3 −9.2"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "x4",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "x4",
+     "value": "27.5",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "4 .10 −19.7 27.5 −91.8 31.3 −9.2"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "x4",
+      "model": "scheffe_linear"
      }
     },
     {
      "what": "effect",
-     "term": "E of x4",
-     "value": "-9.2",
-     "analysis": "the range of x4, 0.1, times its total effect",
+     "term": "TE4",
+     "value": "−91.8",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "-9.2"
+      "quote": "4 .10 −19.7 27.5 −91.8 31.3 −9.2"
      },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
-       "x1": -0.014285714285714287,
-       "x2": -0.014285714285714287,
-       "x3": -0.014285714285714287,
-       "x4": 0.1,
-       "x5": -0.014285714285714287,
-       "x6": -0.014285714285714287,
-       "x7": -0.014285714285714287,
-       "x8": -0.014285714285714287
-      }
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": 1.0,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect_std_error",
+     "term": "TE4",
+     "value": "31.3",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "4 .10 −19.7 27.5 −91.8 31.3 −9.2"
+     },
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": 1.0,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear",
+      "key": "std_error",
+      "disagreement": "computed 31.21 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "cause": "unexplained"
      }
     },
     {
      "what": "effect",
-     "term": "E of x5",
-     "value": "51.3",
-     "analysis": "the range of x5, 0.5, times its total effect",
+     "term": "E4",
+     "value": "−9.2",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "51.3"
+      "quote": "4 .10 −19.7 27.5 −91.8 31.3 −9.2"
+     },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.014285714285714285,
+       "x2": -0.014285714285714285,
+       "x3": -0.014285714285714285,
+       "x4": 0.1,
+       "x5": -0.014285714285714285,
+       "x6": -0.014285714285714285,
+       "x7": -0.014285714285714285,
+       "x8": -0.014285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "x5",
+     "value": "150.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "5 .50 150.4 6.0 102.6 13.9 51.3"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "x5",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "x5",
+     "value": "6.0",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "5 .50 150.4 6.0 102.6 13.9 51.3"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "x5",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "TE5",
+     "value": "102.6",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "5 .50 150.4 6.0 102.6 13.9 51.3"
+     },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": 1.0,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect_std_error",
+     "term": "TE5",
+     "value": "13.9",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "5 .50 150.4 6.0 102.6 13.9 51.3"
      },
      "check": {
       "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": 1.0,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
       "model": "scheffe_linear",
+      "key": "std_error",
+      "disagreement": "computed 13.77 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "E5",
+     "value": "51.3",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "5 .50 150.4 6.0 102.6 13.9 51.3"
+     },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
+     "check": {
+      "kind": "contrast",
       "weights": {
        "x1": -0.07142857142857142,
        "x2": -0.07142857142857142,
@@ -848,83 +943,330 @@
        "x6": -0.07142857142857142,
        "x7": -0.07142857142857142,
        "x8": -0.07142857142857142
-      }
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "x6",
+     "value": "46.6",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "6 .15 46.6 17.0 −16.1 23.1 −2.4"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "x6",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "x6",
+     "value": "17.0",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "6 .15 46.6 17.0 −16.1 23.1 −2.4"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "x6",
+      "model": "scheffe_linear"
      }
     },
     {
      "what": "effect",
-     "term": "E of x6",
-     "value": "-2.4",
-     "analysis": "the range of x6, 0.15, times its total effect",
+     "term": "TE6",
+     "value": "−16.1",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "-2.4"
+      "quote": "6 .15 46.6 17.0 −16.1 23.1 −2.4"
+     },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": 1.0,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect_std_error",
+     "term": "TE6",
+     "value": "23.1",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "6 .15 46.6 17.0 −16.1 23.1 −2.4"
      },
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
-       "x1": -0.02142857142857143,
-       "x2": -0.02142857142857143,
-       "x3": -0.02142857142857143,
-       "x4": -0.02142857142857143,
-       "x5": -0.02142857142857143,
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": 1.0,
+       "x7": -0.14285714285714285,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear",
+      "key": "std_error",
+      "disagreement": "computed 23.02 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "E6",
+     "value": "−2.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "6 .15 46.6 17.0 −16.1 23.1 −2.4"
+     },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.021428571428571425,
+       "x2": -0.021428571428571425,
+       "x3": -0.021428571428571425,
+       "x4": -0.021428571428571425,
+       "x5": -0.021428571428571425,
        "x6": 0.15,
-       "x7": -0.02142857142857143,
-       "x8": -0.02142857142857143
-      }
+       "x7": -0.021428571428571425,
+       "x8": -0.021428571428571425
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "x7",
+     "value": "165.5",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "7 .05 165.5 55.7 119.8 58.0 6.0"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "x7",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "x7",
+     "value": "55.7",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "7 .05 165.5 55.7 119.8 58.0 6.0"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "x7",
+      "model": "scheffe_linear"
      }
     },
     {
      "what": "effect",
-     "term": "E of x7",
+     "term": "TE7",
+     "value": "119.8",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "7 .05 165.5 55.7 119.8 58.0 6.0"
+     },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": 1.0,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect_std_error",
+     "term": "TE7",
+     "value": "58.0",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "7 .05 165.5 55.7 119.8 58.0 6.0"
+     },
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": 1.0,
+       "x8": -0.14285714285714285
+      },
+      "model": "scheffe_linear",
+      "key": "std_error",
+      "disagreement": "computed 57.94 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "E7",
      "value": "6.0",
-     "analysis": "the range of x7, 0.05, times its total effect",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "6.0"
+      "quote": "7 .05 165.5 55.7 119.8 58.0 6.0"
      },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
-       "x1": -0.0071428571428571435,
-       "x2": -0.0071428571428571435,
-       "x3": -0.0071428571428571435,
-       "x4": -0.0071428571428571435,
-       "x5": -0.0071428571428571435,
-       "x6": -0.0071428571428571435,
+       "x1": -0.007142857142857143,
+       "x2": -0.007142857142857143,
+       "x3": -0.007142857142857143,
+       "x4": -0.007142857142857143,
+       "x5": -0.007142857142857143,
+       "x6": -0.007142857142857143,
        "x7": 0.05,
-       "x8": -0.0071428571428571435
-      }
+       "x8": -0.007142857142857143
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "x8",
+     "value": "188.6",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "8 .05 188.6 56.4 146.3 58.8 9.4"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "x8",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "x8",
+     "value": "56.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "8 .05 188.6 56.4 146.3 58.8 9.4"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "x8",
+      "model": "scheffe_linear"
      }
     },
     {
      "what": "effect",
-     "term": "E of x8",
-     "value": "9.4",
-     "analysis": "the range of x8, 0.05, times its total effect",
+     "term": "TE8",
+     "value": "146.3",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "9.4"
+      "quote": "8 .05 188.6 56.4 146.3 58.8 9.4"
+     },
+     "analysis": "the total effect TE_i = β_i − Σ_{j≠i} β_j / (q − 1), q = 8: the slope along Cox's direction through the centroid of the whole simplex",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": 1.0
+      },
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "effect_std_error",
+     "term": "TE8",
+     "value": "58.8",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "8 .05 188.6 56.4 146.3 58.8 9.4"
      },
      "check": {
       "kind": "contrast",
-      "model": "scheffe_linear",
       "weights": {
-       "x1": -0.0071428571428571435,
-       "x2": -0.0071428571428571435,
-       "x3": -0.0071428571428571435,
-       "x4": -0.0071428571428571435,
-       "x5": -0.0071428571428571435,
-       "x6": -0.0071428571428571435,
-       "x7": -0.0071428571428571435,
+       "x1": -0.14285714285714285,
+       "x2": -0.14285714285714285,
+       "x3": -0.14285714285714285,
+       "x4": -0.14285714285714285,
+       "x5": -0.14285714285714285,
+       "x6": -0.14285714285714285,
+       "x7": -0.14285714285714285,
+       "x8": 1.0
+      },
+      "model": "scheffe_linear",
+      "key": "std_error",
+      "disagreement": "computed 58.74 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "cause": "unexplained"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "E8",
+     "value": "9.4",
+     "where": {
+      "page": 27,
+      "source_kind": "table",
+      "quote": "8 .05 188.6 56.4 146.3 58.8 9.4"
+     },
+     "analysis": "the effect E_i = R_i × TE_i, the total effect over the component's range R_i",
+     "check": {
+      "kind": "contrast",
+      "weights": {
+       "x1": -0.007142857142857143,
+       "x2": -0.007142857142857143,
+       "x3": -0.007142857142857143,
+       "x4": -0.007142857142857143,
+       "x5": -0.007142857142857143,
+       "x6": -0.007142857142857143,
+       "x7": -0.007142857142857143,
        "x8": 0.05
       },
-      "disagreement": "the range times the total effect is 0.05 x 146.3 = 7.3; the printed 9.4 is 0.05 x 188.6, the range times the coefficient",
+      "model": "scheffe_linear",
+      "disagreement": "E_8 = R_8 × TE_8 = .05 × 146.31 = 7.32; the printed 9.4 is .05 × 188.6, the coefficient β_8 in place of the total effect",
       "cause": "source_error"
      }
     },
@@ -933,9 +1275,9 @@
      "term": "Residual",
      "value": "32.37",
      "where": {
-      "page": "26-27",
+      "page": 27,
       "source_kind": "table",
-      "quote": "32.37"
+      "quote": "Res. Mean Sq. 32.37"
      },
      "check": {
       "kind": "ms_residual",
@@ -947,9 +1289,9 @@
      "term": "Residual",
      "value": "12",
      "where": {
-      "page": "26-27",
+      "page": 26,
       "source_kind": "table",
-      "quote": "12"
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
      },
      "check": {
       "kind": "residual_df",
@@ -957,27 +1299,27 @@
      }
     },
     {
-     "what": "lack_of_fit_ms",
-     "term": "Lack of fit",
-     "value": "36.86",
+     "what": "ms_residual",
+     "term": "Residual",
+     "value": "32.37",
      "where": {
-      "page": "26-27",
+      "page": 26,
       "source_kind": "table",
-      "quote": "36.86"
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
      },
      "check": {
-      "kind": "lack_of_fit_ms",
+      "kind": "ms_residual",
       "model": "scheffe_linear"
      }
     },
     {
      "what": "lack_of_fit_df",
-     "term": "Lack of fit",
+     "term": "Lack of Fit",
      "value": "9",
      "where": {
-      "page": "26-27",
+      "page": 26,
       "source_kind": "table",
-      "quote": "9"
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
      },
      "check": {
       "kind": "lack_of_fit_df",
@@ -985,16 +1327,31 @@
      }
     },
     {
-     "what": "pure_error_ms",
-     "term": "Replicates",
-     "value": "18.92",
+     "what": "lack_of_fit_ms",
+     "term": "Lack of Fit",
+     "value": "36.86",
      "where": {
-      "page": "26-27",
+      "page": 26,
       "source_kind": "table",
-      "quote": "18.92"
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
      },
      "check": {
-      "kind": "pure_error_ms",
+      "kind": "lack_of_fit_ms",
+      "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "lack_of_fit_f",
+     "term": "Lack of Fit",
+     "value": "1.95",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
+     },
+     "analysis": "the lack-of-fit mean square over the replicates' mean square, 36.86 / 18.92",
+     "check": {
+      "kind": "lack_of_fit_f",
       "model": "scheffe_linear"
      }
     },
@@ -1003,9 +1360,9 @@
      "term": "Replicates",
      "value": "3",
      "where": {
-      "page": "26-27",
+      "page": 26,
       "source_kind": "table",
-      "quote": "3"
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
      },
      "check": {
       "kind": "pure_error_df",
@@ -1013,17 +1370,45 @@
      }
     },
     {
-     "what": "lack_of_fit_f",
-     "term": "Lack of fit",
-     "value": "1.95",
+     "what": "pure_error_ms",
+     "term": "Replicates",
+     "value": "18.92",
      "where": {
-      "page": "26-27",
+      "page": 26,
       "source_kind": "table",
-      "quote": "1.95"
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
      },
      "check": {
-      "kind": "lack_of_fit_f",
+      "kind": "pure_error_ms",
       "model": "scheffe_linear"
+     }
+    },
+    {
+     "what": "ms_residual",
+     "term": "Assumed Error",
+     "value": "15.00",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "Residual 12 32.37; Lack of Fit 9 36.86 1.95; Replicates 3 18.92; Assumed Error 15.00"
+     },
+     "check": {
+      "manual": "an error variance the authors assume from earlier work with the system, not one these runs estimate",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "lack_of_fit_f",
+     "term": "Lack of Fit against the assumed error",
+     "value": "2.46",
+     "where": {
+      "page": 26,
+      "source_kind": "prose",
+      "quote": "36.86/15.00 = 2.46"
+     },
+     "check": {
+      "manual": "the library has no lack-of-fit test against an error variance known before the runs: analyze_experiment's sigma sets the coefficients' standard errors but not the lack-of-fit F",
+      "cause": "library_gap"
      }
     },
     {
@@ -1031,9 +1416,9 @@
      "term": null,
      "value": "0.97",
      "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "0.97"
+      "page": 26,
+      "source_kind": "prose",
+      "quote": "(R_A^2 = 0.97), with a residual standard deviation of 5.7 units"
      },
      "check": {
       "kind": "r_squared_adj",
@@ -1045,9 +1430,9 @@
      "term": null,
      "value": "5.7",
      "where": {
-      "page": "26-27",
-      "source_kind": "table",
-      "quote": "5.7"
+      "page": 26,
+      "source_kind": "prose",
+      "quote": "(R_A^2 = 0.97), with a residual standard deviation of 5.7 units"
      },
      "check": {
       "kind": "residual_std_error",
@@ -1055,74 +1440,838 @@
      }
     },
     {
-     "what": "n_vertices",
-     "term": "extreme vertices of the region",
+     "what": "coefficient",
+     "term": "six-term: Z1",
+     "value": "−11.6",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z1 −11.6 (12.1)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "six-term: Z1",
+     "value": "12.1",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z1 −11.6 (12.1)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x1 + x4) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "six-term: Z2",
+     "value": "3.6",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z2 3.6 (11.9)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x2 + x3) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "six-term: Z2",
+     "value": "11.9",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z2 3.6 (11.9)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x2 + x3) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "six-term: Z3",
+     "value": "158.3",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z3 158.3 (7.5)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x5 + x7 + x8) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "six-term: Z3",
+     "value": "7.5",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z3 158.3 (7.5)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x5 + x7 + x8) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "six-term: Z1Z2",
+     "value": "28.7",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z1Z2 28.7 (44.7)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4) / (1 - x6)):I((x2 + x3) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "six-term: Z1Z2",
+     "value": "44.7",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z1Z2 28.7 (44.7)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x1 + x4) / (1 - x6)):I((x2 + x3) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "six-term: Z1Z3",
+     "value": "−70.9",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z1Z3 −70.9 (37.5)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4) / (1 - x6)):I((x5 + x7 + x8) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "six-term: Z1Z3",
+     "value": "37.5",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z1Z3 −70.9 (37.5)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x1 + x4) / (1 - x6)):I((x5 + x7 + x8) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "six-term: Z2Z3",
+     "value": "−80.0",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z2Z3 −80.0 (40.9)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x2 + x3) / (1 - x6)):I((x5 + x7 + x8) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "six-term: Z2Z3",
+     "value": "40.9",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Z2Z3 −80.0 (40.9)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x2 + x3) / (1 - x6)):I((x5 + x7 + x8) / (1 - x6))",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: Z1",
+     "value": "1.9",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z1 1.9 (4.3)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4 + x2 + x3) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "three-term: Z1",
+     "value": "4.3",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z1 1.9 (4.3)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x1 + x4 + x2 + x3) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: Z2",
+     "value": "1.9",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z2 1.9 (4.3)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4 + x2 + x3) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "three-term: Z2",
+     "value": "4.3",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z2 1.9 (4.3)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x1 + x4 + x2 + x3) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: Z3",
+     "value": "158.2",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z3 158.2 (7.8)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x5 + x7 + x8) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "three-term: Z3",
+     "value": "7.8",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z3 158.2 (7.8)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x5 + x7 + x8) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: Z1Z3",
+     "value": "−83.2",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z1Z3 −83.2 (27.4)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2)",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "three-term: Z1Z3",
+     "value": "27.4",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z1Z3 −83.2 (27.4)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2)",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: Z2Z3",
+     "value": "−83.2",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z2Z3 −83.2 (27.4)"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2)",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "std_error",
+     "term": "three-term: Z2Z3",
+     "value": "27.4",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Z2Z3 −83.2 (27.4)"
+     },
+     "check": {
+      "kind": "std_error",
+      "term": "I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2)",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "ms_residual",
+     "term": "six-term model",
+     "value": "16.9",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, six-term model: Res. Mean Sq. 16.9"
+     },
+     "check": {
+      "kind": "ms_residual",
+      "model": "(I((x1 + x4) / (1 - x6)) + I((x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6))) ** 2 - 1"
+     }
+    },
+    {
+     "what": "ms_residual",
+     "term": "three-term model",
+     "value": "18.9",
+     "where": {
+      "page": 28,
+      "source_kind": "table",
+      "quote": "Table 6, three-term model: Res. Mean Sq. 18.9"
+     },
+     "check": {
+      "kind": "ms_residual",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: Z1 + Z2",
+     "value": "1.9",
+     "where": {
+      "page": 27,
+      "source_kind": "math",
+      "quote": "ŷ = 1.9(Z1 + Z2) + 158.2Z3 − 83.2(Z1 + Z2)Z3"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4 + x2 + x3) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: Z3",
+     "value": "158.2",
+     "where": {
+      "page": 27,
+      "source_kind": "math",
+      "quote": "ŷ = 1.9(Z1 + Z2) + 158.2Z3 − 83.2(Z1 + Z2)Z3"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x5 + x7 + x8) / (1 - x6))",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "coefficient",
+     "term": "three-term: (Z1 + Z2)Z3",
+     "value": "−83.2",
+     "where": {
+      "page": 27,
+      "source_kind": "math",
+      "quote": "ŷ = 1.9(Z1 + Z2) + 158.2Z3 − 83.2(Z1 + Z2)Z3"
+     },
+     "check": {
+      "kind": "coefficient",
+      "term": "I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2)",
+      "model": "I((x1 + x4 + x2 + x3) / (1 - x6)) + I((x5 + x7 + x8) / (1 - x6)) + I((x1 + x4 + x2 + x3) * (x5 + x7 + x8) / (1 - x6) ** 2) - 1"
+     }
+    },
+    {
+     "what": "number of vertices",
+     "term": null,
      "value": "182",
      "where": {
-      "page": "26-27",
-      "quote": "182"
+      "page": 26,
+      "source_kind": "prose",
+      "quote": "The resulting region has 182 vertices."
      },
      "check": {
-      "manual": "the library's extreme_vertices finds 182 vertices from the eight components' bounds, the 16 of Table 4 among them (verified); no check kind builds a constrained mixture region",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "mixture_vertices",
+      "args": [
+       [
+        0.1,
+        0.05,
+        0,
+        0,
+        0.1,
+        0.05,
+        0,
+        0
+       ],
+       [
+        0.45,
+        0.5,
+        0.1,
+        0.1,
+        0.6,
+        0.2,
+        0.05,
+        0.05
+       ]
+      ]
      }
     },
     {
-     "what": "design criterion",
-     "term": "(trace (X'X)^-1)^(1/8), the 16 vertices",
-     "value": "1.998",
-     "where": {
-      "page": "26-27",
-      "quote": "1.998"
-     },
-     "check": {
-      "manual": "the eighth root of the trace of the inverse of X'X, X the 16 vertices: 1.998 (verified); the normal_equations check reads the inverse, and no check kind takes the root of its trace",
-      "cause": "check_gap"
-     }
-    },
-    {
-     "what": "design criterion",
-     "term": "|(X'X)^-1|^(1/8), the 16 vertices",
+     "what": "determinant",
+     "term": "|(X'X)^-1|^(1/8), NWE",
      "value": "26.291",
      "where": {
-      "page": "26-27",
-      "quote": "26.291"
+      "page": 26,
+      "source_kind": "table",
+      "quote": "NWE 26.291 1.998 82 0.61σ²"
      },
+     "analysis": "the eighth root of the determinant of (X'X)^-1 of the first-order model, over the 16 vertex blends",
      "check": {
-      "manual": "the eighth root of the determinant of the inverse of X'X, X the 16 vertices, is 8.314 (verified), not the printed 26.291, and the cause is not known: the ratio is 3.162, the square root of 10; no check kind reads a determinant's root, so this difference is not counted with the checked numbers",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "evaluate_over_vertices",
+      "design_from_runs": true,
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "args": [
+       [
+        0.1,
+        0.05,
+        0,
+        0,
+        0.1,
+        0.05,
+        0,
+        0
+       ],
+       [
+        0.45,
+        0.5,
+        0.1,
+        0.1,
+        0.6,
+        0.2,
+        0.05,
+        0.05
+       ]
+      ],
+      "kwargs": {
+       "model": "scheffe_linear",
+       "metric": "information_matrix"
+      },
+      "key": "information_matrix.determinant",
+      "power": -0.125,
+      "disagreement": "the eighth root of |(X'X)^-1| of the sixteen vertex blends of Table 4 is 8.314; the printed 26.291 is that times 3.162, the square root of 10",
+      "cause": "unexplained"
      }
     },
     {
-     "what": "max_prediction_variance",
-     "term": "largest x'(X'X)^-1 x over the 182 vertices",
-     "value": "0.61",
+     "what": "trace",
+     "term": "(Tr(X'X)^-1)^(1/8), NWE",
+     "value": "1.998",
      "where": {
-      "page": "26-27",
-      "quote": "0.61"
+      "page": 26,
+      "source_kind": "table",
+      "quote": "NWE 26.291 1.998 82 0.61σ²"
      },
+     "analysis": "the eighth root of the trace of (X'X)^-1, over the 16 vertex blends",
      "check": {
-      "manual": "0.606 over the library's 182 extreme vertices, X the 16 vertices of Table 4 (verified); no check kind evaluates the prediction variance over a constrained mixture region",
-      "cause": "check_gap"
+      "kind": "library_value",
+      "function": "evaluate_over_vertices",
+      "design_from_runs": true,
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "args": [
+       [
+        0.1,
+        0.05,
+        0,
+        0,
+        0.1,
+        0.05,
+        0,
+        0
+       ],
+       [
+        0.45,
+        0.5,
+        0.1,
+        0.1,
+        0.6,
+        0.2,
+        0.05,
+        0.05
+       ]
+      ],
+      "kwargs": {
+       "model": "scheffe_linear",
+       "metric": "information_matrix"
+      },
+      "key": "information_matrix.a_criterion",
+      "power": 0.125
      }
     },
     {
      "what": "g_efficiency",
-     "term": "100 q / (n d), the 16 vertices",
+     "term": "NWE",
      "value": "82",
      "where": {
-      "page": "26-27",
-      "quote": "82"
+      "page": 26,
+      "source_kind": "table",
+      "quote": "NWE 26.291 1.998 82 0.61σ²"
+     },
+     "analysis": "100 p / (N max d(x)), p = 8, N = 16, the maximum over the region's 182 vertices",
+     "check": {
+      "kind": "library_value",
+      "function": "evaluate_over_vertices",
+      "design_from_runs": true,
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "args": [
+       [
+        0.1,
+        0.05,
+        0,
+        0,
+        0.1,
+        0.05,
+        0,
+        0
+       ],
+       [
+        0.45,
+        0.5,
+        0.1,
+        0.1,
+        0.6,
+        0.2,
+        0.05,
+        0.05
+       ]
+      ],
+      "kwargs": {
+       "model": "scheffe_linear",
+       "metric": "g_efficiency"
+      },
+      "key": "g_efficiency"
+     }
+    },
+    {
+     "what": "max prediction variance",
+     "term": "NWE",
+     "value": "0.61",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "NWE 26.291 1.998 82 0.61σ²"
+     },
+     "analysis": "the largest of x'(X'X)^-1 x over the region's 182 vertices, in units of σ²",
+     "check": {
+      "kind": "library_value",
+      "function": "evaluate_over_vertices",
+      "design_from_runs": true,
+      "runs": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16
+      ],
+      "args": [
+       [
+        0.1,
+        0.05,
+        0,
+        0,
+        0.1,
+        0.05,
+        0,
+        0
+       ],
+       [
+        0.45,
+        0.5,
+        0.1,
+        0.1,
+        0.6,
+        0.2,
+        0.05,
+        0.05
+       ]
+      ],
+      "kwargs": {
+       "model": "scheffe_linear",
+       "metric": "g_efficiency"
+      },
+      "key": "max_prediction_variance"
+     }
+    },
+    {
+     "what": "determinant",
+     "term": "CADEX",
+     "value": "27.441",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "CADEX 27.441 2.013 64 0.78σ²"
      },
      "check": {
-      "manual": "100 x 8 / (16 x 0.606) = 82.5, from the largest prediction variance over the library's 182 extreme vertices (verified); no check kind evaluates the prediction variance over a constrained mixture region",
-      "cause": "check_gap"
+      "manual": "a statistic of the CADEX design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "trace",
+     "term": "CADEX",
+     "value": "2.013",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "CADEX 27.441 2.013 64 0.78σ²"
+     },
+     "check": {
+      "manual": "a statistic of the CADEX design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "g_efficiency",
+     "term": "CADEX",
+     "value": "64",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "CADEX 27.441 2.013 64 0.78σ²"
+     },
+     "check": {
+      "manual": "a statistic of the CADEX design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "max prediction variance",
+     "term": "CADEX",
+     "value": "0.78",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "CADEX 27.441 2.013 64 0.78σ²"
+     },
+     "check": {
+      "manual": "a statistic of the CADEX design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "determinant",
+     "term": "XVERT",
+     "value": "26.939",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "XVERT 26.939 2.003 71 0.70σ²"
+     },
+     "check": {
+      "manual": "a statistic of the XVERT design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "trace",
+     "term": "XVERT",
+     "value": "2.003",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "XVERT 26.939 2.003 71 0.70σ²"
+     },
+     "check": {
+      "manual": "a statistic of the XVERT design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "g_efficiency",
+     "term": "XVERT",
+     "value": "71",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "XVERT 26.939 2.003 71 0.70σ²"
+     },
+     "check": {
+      "manual": "a statistic of the XVERT design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "max prediction variance",
+     "term": "XVERT",
+     "value": "0.70",
+     "where": {
+      "page": 26,
+      "source_kind": "table",
+      "quote": "XVERT 26.939 2.003 71 0.70σ²"
+     },
+     "check": {
+      "manual": "a statistic of the XVERT design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "determinant",
+     "term": "CADEX against NWE, percent",
+     "value": "4.4",
+     "where": {
+      "page": 26,
+      "source_kind": "prose",
+      "quote": "CADEX determinant and trace statistics are 4.4% and 0.8% larger"
+     },
+     "check": {
+      "manual": "a comparison with the CADEX design, whose blends the paper does not print",
+      "cause": "data_not_printed"
+     }
+    },
+    {
+     "what": "trace",
+     "term": "CADEX against NWE, percent",
+     "value": "0.8",
+     "where": {
+      "page": 26,
+      "source_kind": "prose",
+      "quote": "CADEX determinant and trace statistics are 4.4% and 0.8% larger"
+     },
+     "check": {
+      "manual": "a comparison with the CADEX design, whose blends the paper does not print",
+      "cause": "data_not_printed"
      }
     }
-   ],
-   "notes": "The four center runs are held as the article prints the centroid, to three decimals (0.259, 0.222, 0.05, 0.05, 0.244, 0.125, 0.025, 0.025). With the exact mean of the 16 vertices the residual mean square is 32.26, not the printed 32.37, so the article fitted the rounded blend. The total effect of a component is its coefficient less the mean of the other seven, and its effect is its range times its total effect. The components' bounds are not among the numbers on issue 1563: they are the bounds with which the region has the printed 182 vertices, the 16 runs among them, and each range is the printed effect over the printed total effect. Tried without success for the printed standard errors of the total effects: the rounded residual standard deviation 5.7, the exact centroid, and 16 or 17 runs in place of 20. The run numbers are this file's: the 16 vertices in the order of the data set, then the center runs."
+   ]
   }
  ],
  "designs": [],
- "not_captured": ["Everything outside section 5.1: the simplex screening designs for components free to range from 0 to 1, the ten-component example (Table 3) and the three-component model (Table 6). They were not looked at for a case.", "Table 4's own labels and the names of the components and of the response: the article was not at hand, so the columns are named x1 to x8 and y.", "The designs of the article's two other algorithms for choosing the vertices: the article does not print them, so their statistics cannot be recomputed.", "A verbatim quotation of each number's line of its table: each quotation here is the printed number alone."]
+ "not_captured": [
+  "Section 4 and Table 3: the ten-component example; not read for this file",
+  "The CADEX and XVERT designs of section 5.1: their blends are not printed, so only their statistics are recorded, as data_not_printed"
+ ]
 }

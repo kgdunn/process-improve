@@ -66,6 +66,7 @@ from statsmodels.formula.api import ols
 
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._analyses.box_cox import _scaled_power
+from process_improve.experiments._analyses.mixture import effect_blend, effect_span
 from process_improve.experiments._analyses.transforms import transform_response
 from process_improve.experiments._blocking import squares_orthogonal_to_blocks
 from process_improve.experiments._desirability import composite_desirability, individual_desirability
@@ -83,6 +84,7 @@ from process_improve.experiments.design_measures import (
     run_counts,
 )
 from process_improve.experiments.designs import generate_design
+from process_improve.experiments.designs_mixture_constrained import extreme_vertices, mixture_inequalities
 from process_improve.experiments.designs_mixture_process import mixture_process_model, process_terms
 from process_improve.experiments.designs_omars_ilp import generate_omars
 from process_improve.experiments.designs_response_surface import (
@@ -95,7 +97,7 @@ from process_improve.experiments.designs_response_surface import (
 )
 from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import evaluate_design
-from process_improve.experiments.factor import Factor
+from process_improve.experiments.factor import Factor, FactorType
 from process_improve.experiments.layouts import estimate_missing, tukey_nonadditivity
 from process_improve.experiments.least_squares_means import Comparisons, least_squares_means
 from process_improve.experiments.marginal_means import marginal_means_prediction
@@ -1273,12 +1275,13 @@ def _residual_std_dev(out: dict, at: list[int], digits: int | None = None) -> fl
 
 
 def _contrast(out: dict, check: dict, _experiment: dict) -> float:
-    """Return a number of a contrast of a fit's level means: the sum of each weight times its term's coefficient.
+    """Return a number of a contrast of a fit's coefficients: the sum of each weight times its term's coefficient.
 
-    ``check["weights"]`` maps each term, as the library names it, to its weight. The terms are level
+    ``check["weights"]`` maps each term, as the library names it, to its weight. The terms may be level
     means, as of the model ``0 + power`` (or ``0 + pressure + C(batch, Sum)`` for a balanced
-    randomized block design), whose estimates are uncorrelated, so the contrast's standard error is
-    the root of the sum of each weight's square times its term's variance. ``check["key"]`` is
+    randomized block design), or coefficients whose estimates are correlated, as a Scheffé model's are:
+    the contrast's standard error is the root of ``w' V w`` over the estimates' covariance ``V``, which
+    for uncorrelated estimates is the sum of each weight's square times its term's variance. ``check["key"]`` is
     ``"value"`` (the default), ``"std_error"``, ``"t"``, ``"f"`` (the square of t: the F of the
     contrast's one degree of freedom), ``"sum_sq"`` (F times the residual mean square: the
     contrast's sum of squares), ``"p"``, or ``"half_width"``, ``"ci_low"`` and ``"ci_high"`` of its
@@ -1289,7 +1292,7 @@ def _contrast(out: dict, check: dict, _experiment: dict) -> float:
     key = check.get("key", "value")
     if key == "value":  # a contrast of a saturated fit, such as one cycle of an EVOP, has no standard error
         return value
-    std_error = math.sqrt(sum((weight * row["std_error"]) ** 2 for row, weight in rows))
+    std_error = math.sqrt(_contrast_variance(out, rows))
     t = value / std_error
     summary = out["model_summary"]
     half = float(t_value(0.975, summary["df_residual"])) * std_error
@@ -1304,6 +1307,21 @@ def _contrast(out: dict, check: dict, _experiment: dict) -> float:
         "ci_high": value + half,
     }
     return found[key]
+
+
+def _contrast_variance(out: dict, rows: list[tuple[dict, float]]) -> float:
+    """Return the variance of a contrast of a fit's coefficients, each row with its weight: ``w' V w``.
+
+    ``V`` is the unscaled covariance the fit gives, ``(X'X)^-1``, times the error variance that its
+    standard errors use. A level the coding leaves out is no row of the fit, so it has no standard error.
+    """
+    position = {id(each): i for i, each in enumerate(out["coefficients"])}
+    index = [position[id(row)] for row, _ in rows]
+    weights = np.array([weight for _, weight in rows])
+    covariance = np.asarray(out["unscaled_covariance"])[np.ix_(index, index)]
+    first = rows[0][0]
+    error_variance = first["std_error"] ** 2 / covariance[0, 0]
+    return float(error_variance * weights @ covariance @ weights)
 
 
 def _diagnostic(name: str) -> Callable[[dict, dict, dict], float]:
@@ -2436,6 +2454,48 @@ def _ratios_of_blend(blend: dict[str, float], definition: dict[str, Any]) -> lis
     return proportions_to_ratios(pd.DataFrame([blend]), definition).iloc[0].tolist()
 
 
+def _vertices(low: list[float], high: list[float]) -> np.ndarray:
+    """Return the vertices of the mixture region that the components' bounds cut from the simplex."""
+    factors = [
+        Factor(name=f"x{i}", type=FactorType.mixture, low=lo, high=hi)
+        for i, (lo, hi) in enumerate(zip(low, high, strict=True))
+    ]
+    return extreme_vertices(*mixture_inequalities(factors, None))
+
+
+def _evaluate_over_vertices(design: pd.DataFrame, low: list[float], high: list[float], **options: Any) -> dict:  # noqa: ANN401 - evaluate_design's options
+    """Evaluate a mixture design with the region's vertices as the points its prediction variance is taken over."""
+    region = pd.DataFrame(_vertices(low, high), columns=design.columns)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return evaluate_design(design, region=region, **options)
+
+
+def _mixture_effect(
+    coefficients: list[float],
+    reference: list[float],
+    low: list[float],
+    high: list[float],
+    component: int,
+    direction: str = "cox",
+    span: list[float] | None = None,
+) -> dict[str, Any]:
+    """Return the effect of a component of a linear Scheffé model, moved along a direction through a blend.
+
+    The component (0-based) moves over ``span``, by default the part of its line that the bounds allow
+    (:func:`~process_improve.experiments._analyses.mixture.effect_span`). Returns the ``effect``, the two
+    ``blends`` at the ends of the span and the ``responses`` the model predicts there.
+
+    shortcut: a linear model's prediction is the blend times its coefficients; a source that works an
+    effect of a model with blending terms would need the terms' columns.
+    """
+    ref, lo, hi = (np.asarray(v, dtype=float) for v in (reference, low, high))
+    ends = span or effect_span(ref, lo, hi, component, direction)
+    blends = [effect_blend(ref, lo, component, x, direction) for x in ends]
+    responses = [float(blend @ np.asarray(coefficients, dtype=float)) for blend in blends]
+    return {"effect": responses[1] - responses[0], "blends": [b.tolist() for b in blends], "responses": responses}
+
+
 _LIBRARY: dict[str, Callable[..., Any]] = {
     "all_bias_ccd": all_bias_ccd,
     "all_bias_distance": all_bias_distance,
@@ -2450,7 +2510,9 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "get_omars_trade_off_table_entry": get_omars_trade_off_table_entry,
     "individual_desirability": individual_desirability,
     "lack_of_fit_detectability": lack_of_fit_detectability,
+    "mixture_effect": _mixture_effect,
     "mixture_process_model": mixture_process_model,
+    "mixture_vertices": lambda low, high: len(_vertices(low, high)),
     "omars_minimum_runs": omars_minimum_runs,
     "optimum_spread": optimum_spread,
     "optimize_responses": optimize_responses,
@@ -2462,6 +2524,7 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "u_simplex_check": u_simplex_check,
     "chi2_value": chi2_value,
     "dunnett_value": dunnett_value,
+    "evaluate_over_vertices": _evaluate_over_vertices,
     "f_value": f_value,
     "studentized_range_value": studentized_range_value,
     "z_value": z_value,
@@ -2478,9 +2541,10 @@ def _library_value(check: dict, experiment: dict | None = None) -> float:
     (those ``check["runs"]`` names), as the first argument of a function of a design; with
     ``"with_responses": true`` the responses are columns of it too, for a function of the data.
     ``"squared": true`` returns the square of the number read, and ``"root": true`` its square root,
-    a standard deviation from a variance. An eigenvector's sign is arbitrary: ``"abs": true`` reads
-    its size only, and ``check["sign_of"]`` names the element the source prints positive, as for
-    :func:`_optimum`.
+    a standard deviation from a variance, and ``"power"`` raises it to that power: ``-0.125`` of the
+    determinant of ``X'X`` is the eighth root of that of ``(X'X)^-1``. An eigenvector's sign is
+    arbitrary: ``"abs": true`` reads its size only, and ``check["sign_of"]`` names the element the
+    source prints positive, as for :func:`_optimum`.
     """
     result = _library_result(check, experiment)
     found = _read(result, check.get("key"))
@@ -2488,6 +2552,7 @@ def _library_value(check: dict, experiment: dict | None = None) -> float:
         found *= math.copysign(1.0, _read(result, check["sign_of"]))
     found = abs(found) if check.get("abs") else found
     found = math.sqrt(found) if check.get("root") else found
+    found = found ** check["power"] if "power" in check else found
     return found**2 if check.get("squared") else found
 
 
