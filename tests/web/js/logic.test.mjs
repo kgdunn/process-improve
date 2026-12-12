@@ -649,6 +649,12 @@ describe("words and numbers", () => {
     assert.match(say({ kind: "saturated", lenth: true }), /the effects are judged by Lenth's method\.$/);
     assert.match(say({ kind: "saturated", lenth: false }), /no effect can be tested\.$/);
     assert.equal(say({ kind: "lack_of_fit" }), "The repeated runs agree more closely than the model fits them: a term may be missing.");
+    assert.equal(
+      say({ kind: "imprecise", precision: 2.3456 }),
+      "The model's predictions of y change over these runs by only 2.3 times their uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
+    );
+    // Cut to a tenth, not rounded: 3.97 is below the threshold of 4, and must not read as 4.
+    assert.match(say({ kind: "imprecise", precision: 3.97 }), /by only 3\.9 times their uncertainty/);
     assert.equal(say({ kind: "unusual", runs: [5] }), "Run 5's result is far from what the model expects: check before trusting the fit.");
     assert.equal(say({ kind: "unusual", runs: [3, 5] }), "The results of runs 3, 5 are far from what the model expects: check before trusting the fit.");
     assert.deepEqual(findingWords([{ kind: "of-a-later-page" }, { kind: "none" }], { label: "y", units: "" }), ["No factor's effect on y stands out from the noise."]);

@@ -219,6 +219,23 @@ def test_on_pure_noise_an_effect_is_said_to_matter_no_more_often_than_the_study_
     assert np.mean(rates) <= 0.05 + 3 * np.std(rates, ddof=1) / np.sqrt(len(rates))
 
 
+def test_predictions_that_hardly_change_over_the_runs_are_a_finding(api, held, simulated):
+    """Results of noise give an adequate precision below the library's 4, and the worked example's are far above it."""
+    clear = api.ok("api_analyze_runs", {**held, "responses": simulated["responses"]})
+    assert clear["summary"]["adequate_precision"] > 4
+    assert "imprecise" not in kinds(clear["findings"])
+    rng = np.random.default_rng(797)
+    noise = [float(v) for v in rng.normal(62, 1, len(held["rows"]))]
+    analysis = api.ok("api_analyze_runs", {**held, "responses": noise})
+    precision = analysis["summary"]["adequate_precision"]
+    assert precision < 4
+    after_fit = analysis["findings"][kinds(analysis["findings"]).index("fit") + 1]
+    assert after_fit == {"kind": "imprecise", "precision": precision, "terms": [], "picture": None}
+    # Results that are all the same leave a ratio of two round-off values, which is no finding.
+    constant = api.ok("api_analyze_runs", {**held, "responses": [62.0] * len(held["rows"])})
+    assert "imprecise" not in kinds(constant["findings"])
+
+
 def test_a_result_far_from_the_others_is_a_run_to_look_at_again(api, held, simulated):
     """Run 5 is 25 % too high. The limit is the outlier test's, so no run of the results as simulated is marked."""
     request = {**held, "responses": simulated["responses"]}

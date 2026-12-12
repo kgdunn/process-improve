@@ -8,7 +8,8 @@ that out from a fitted model:
 
 - :func:`steepest_path` steps along the steepest ascent (or descent) as sources set it out: a round
   amount of one leading factor, in its own units, with the other factors in proportion to the slopes,
-  turning along each linear limit it meets;
+  turning along each linear limit it meets; for several responses it steps along a compromise of
+  their paths;
 - :func:`next_design` centers a new design on a step of that path, each factor's range kept or rescaled;
 - :func:`locate_on_path` finds where a run sits on the path, and how far from it.
 """
@@ -72,15 +73,16 @@ class NoSteepestDirectionError(ValueError):
 
 
 def steepest_path(
-    model: dict[str, Any],
+    model: Mapping[str, Any],
     step: float | Mapping[str, float] = 0.5,
     n_steps: int = 10,
     *,
     base: Mapping[str, float] | None = None,
-    goal: str = "maximize",
+    goal: str | Mapping[str, str] = "maximize",
     constraints: list[str] | None = None,
+    weights: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Return the path of steepest ascent (or descent) of a fitted model, as a table of steps (#798 S1, S4).
+    """Return the path of steepest ascent (or descent) of a fitted model, as a table of steps (#798 S1, S3, S4).
 
     The path leaves ``base`` along the gradient of the fitted model there, which is the first-order
     coefficients when the base is the center of the design, and moves every factor in proportion
@@ -94,6 +96,13 @@ def steepest_path(
         returns it, or written out by hand: its ``coefficients`` on the coded factors, its
         ``factor_names``, and optionally its ``factor_coding`` (each factor's ``low`` and
         ``high``), which gives each step in actual units too.
+
+        For a path that improves several responses together, a dict of such models by the name
+        of each response, as ``{"yield": fit_1, "cost": fit_2}``, fitted on the same coded factors.
+        Each response pulls along its own steepest path, a vector of length 1 in coded units
+        times its weight, and the path follows the sum of the pulls. The length of a response's
+        gradient does not count, so its units do not either. A response that is flat at the base
+        pulls nowhere.
     step : float or dict
         How far each step goes.
 
@@ -109,8 +118,10 @@ def steepest_path(
     base : dict or None
         Where the path starts, each factor in its own units, as for ``step``. A factor left out
         is at the center of its range; by default the path starts at the center of the design.
-    goal : {"maximize", "minimize"}
-        ``"maximize"`` follows the steepest ascent, ``"minimize"`` the steepest descent.
+    goal : {"maximize", "minimize"}, or dict
+        ``"maximize"`` follows the steepest ascent, ``"minimize"`` the steepest descent. With
+        several responses, one goal for them all or a goal for each, as
+        ``{"yield": "maximize", "cost": "minimize"}``.
     constraints : list of str or None
         Linear limits the path may not cross, in the same units as ``step``, as
         ``"4*X1 + 5*X2 + 6*X3 <= 371"`` or ``"X1 + X2 + X3 >= 26.4"``. An equality, as
@@ -123,6 +134,11 @@ def steepest_path(
         improve beyond there.
         The steps keep their length along the turns; the lead factor of ``{lead: amount}``
         moves ``amount`` a step on the first leg only.
+    weights : dict or None
+        With several responses, how hard each pulls, as ``{"yield": 2, "cost": 1}``: a positive
+        number, 1 for a response left out. Equal weights follow the direction halfway between two
+        responses' own paths. Pulls that nearly cancel leave a direction that improves no response
+        by much: read each response's ``fraction_of_steepest``.
 
     Returns
     -------
@@ -155,16 +171,30 @@ def steepest_path(
         The intervals on the predictions need the fit itself: pass the coded settings of the
         steps as ``new_points`` to ``analyze_experiment(..., analysis_type="prediction")``.
 
+        With several responses the path is the steepest ascent of the sum of their pulls, so:
+
+        - ``goal`` is the goal of each response, and ``direction`` is ``"compromise"``.
+        - ``gradient`` is the sum of the pulls, which ``theta`` and each ``multiple`` are of.
+        - ``responses`` holds, for each response, its ``goal``, its ``weight``, its own
+          ``gradient`` and ``gradient_norm`` at the base, and ``fraction_of_steepest``: how fast
+          the first leg improves it, as a fraction of the rate of its own steepest path without
+          ``constraints``. That is 1 when the first leg is that path, 0 when the leg does not
+          change the response, and negative when the leg makes it worse, which more than two
+          responses, unequal weights or a limit the base is on can do.
+        - each step holds ``predicted_responses``, by response, in place of ``predicted_response``.
+
     Raises
     ------
     NoSteepestDirectionError
-        If the gradient of the model is zero at the base.
+        If the gradient of the model is zero at the base; with several responses, if each is flat
+        there or their pulls cancel.
     ValueError
-        If ``step``, ``n_steps``, ``base``, ``goal`` or ``constraints`` is not one the path can
-        take, the lead factor has no slope along the path at the base, so stepping it cannot set
-        the path, or the base breaks a limit or sits where no direction within them improves the
-        model. Also if the base names a factor whose coding has equal ends, or one that is not
-        finite, so a setting of it has no coded value.
+        If ``step``, ``n_steps``, ``base``, ``goal``, ``constraints`` or ``weights`` is not one
+        the path can take, the lead factor has no slope along the path at the base, so stepping it
+        cannot set the path, or the base breaks a limit or sits where no direction within them
+        improves the model. Also if the base names a factor whose coding has equal ends, or one
+        that is not finite, so a setting of it has no coded value; or if two responses' models
+        code a factor from different ranges.
 
     Examples
     --------
@@ -181,12 +211,125 @@ def steepest_path(
     >>> path = steepest_path(model, step={"x2": 25}, n_steps=1)
     >>> round(path["steps"][1]["actual"]["x1"], 1), path["steps"][1]["actual"]["x2"]
     (306.9, 125.0)
+
+    A second response, a cost to keep low, rises with ``x2`` alone. With equal weights the path
+    goes halfway between the first response's ascent and the cost's descent, and each improves at
+    0.81 of the rate of its own path:
+
+    >>> cost = {
+    ...     "coefficients": [{"term": "Intercept", "coefficient": 12.0}, {"term": "x2", "coefficient": 3.0}],
+    ...     "factor_names": ["x1", "x2"],
+    ... }
+    >>> both = steepest_path({"y": model, "cost": cost}, goal={"y": "maximize", "cost": "minimize"})
+    >>> {name: round(slope, 3) for name, slope in both["direction_vector"].items()}
+    {'x1': 0.59, 'x2': -0.807}
+    >>> {name: round(its["fraction_of_steepest"], 3) for name, its in both["responses"].items()}
+    {'y': 0.807, 'cost': 0.807}
     """
+    if not isinstance(model, Mapping):
+        raise ValueError(  # noqa: TRY004 - a ValueError, as every other argument the path cannot take
+            "model is one fitted model, or a dict of the responses' models, as {'yield': fit_1, 'cost': fit_2}; "
+            f"got a {type(model).__name__}."
+        )
+    if model and "coefficients" not in model and all(isinstance(one, Mapping) for one in model.values()):
+        return _compromise_path(model, (step, n_steps), base, goal, constraints, weights)
+    if weights is not None or isinstance(goal, Mapping):
+        raise ValueError(
+            "weights, and a goal for each response, are for a path of several responses: pass model as a dict of "
+            "the responses' models and nothing else, as {'yield': fit_1, 'cost': fit_2}."
+        )
     missing = [key for key in ("coefficients", "factor_names") if key not in model]
     if missing:
         raise ValueError(f"model has no {missing}: pass the result of analyze_experiment, or write them out.")
-    start = _coded(base or {}, list(model["factor_names"]), _ranges_from_coding([model], None) or {})
-    return _path_from(model, start, step, n_steps, goal, constraints)
+    start = _coded(base or {}, list(model["factor_names"]), _ranges_from_coding([dict(model)], None) or {})
+    return _path_from(dict(model), start, step, n_steps, goal, constraints)
+
+
+def _compromise_path(
+    models: Mapping[str, Mapping[str, Any]],
+    steps: tuple[float | Mapping[str, float], int],
+    base: Mapping[str, float] | None,
+    goal: str | Mapping[str, str],
+    constraints: list[str] | None,
+    weights: Mapping[str, float] | None,
+) -> dict[str, Any]:
+    """Return the path that improves several responses together, for :func:`steepest_path` (#798 S3).
+
+    Each response pulls along its own steepest path: its gradient at the base over the gradient's
+    length, times its weight, and negated when its goal is to minimize. The sum of the pulls is the
+    gradient of one model, the responses' models added up with those multipliers, so the path is
+    that model's steepest ascent, limits and all.
+    """
+    if not isinstance(goal, (str, Mapping)) or not isinstance(weights, (Mapping, type(None))):
+        raise ValueError(  # noqa: TRY004 - a ValueError, as every other argument the path cannot take
+            "With several responses, goal is 'maximize', 'minimize' or a dict of them by response, and weights "
+            "is a dict of numbers by response."
+        )
+    goals = dict(goal) if isinstance(goal, Mapping) else dict.fromkeys(models, goal)
+    pulls = dict.fromkeys(models, 1.0) | dict(weights or {})
+    for given, what in ((goals, "goal"), (pulls, "weights")):
+        if set(given) != set(models):
+            raise ValueError(f"{what} names {sorted(given)}, and the responses are {sorted(models)}: name each once.")
+    wrong = {name: its for name, its in goals.items() if its not in _DIRECTIONS}
+    if wrong:
+        raise ValueError(f"A response's goal must be 'maximize' or 'minimize'; got {wrong}.")
+    bad = {
+        name: pull
+        for name, pull in pulls.items()
+        if isinstance(pull, bool) or not (isinstance(pull, numbers.Real) and math.isfinite(pull) and pull > 0)
+    }
+    if bad:
+        raise ValueError(f"A response's weight must be a positive number; got {bad}.")
+    for name, one in models.items():
+        missing = [key for key in ("coefficients", "factor_names") if key not in one]
+        if missing:
+            raise ValueError(
+                f"The model of {name!r} has no {missing}: pass the result of analyze_experiment, or write them out."
+            )
+    fits = {name: dict(one) for name, one in models.items()}
+    names = list(dict.fromkeys(factor for one in fits.values() for factor in one["factor_names"]))
+    ranges = _ranges_from_coding([{"response_name": name, **one} for name, one in fits.items()], None) or {}
+    start = _coded(base or {}, names, ranges)
+    gradients = {name: _gradient(one["coefficients"], names, start) for name, one in fits.items()}
+    lengths = {name: float(np.linalg.norm(slopes)) for name, slopes in gradients.items()}
+    signs = {name: 1.0 if goals[name] == "maximize" else -1.0 for name in fits}
+    # A response that is flat at the base has no path of its own, so it pulls nowhere.
+    scales = {name: signs[name] * pulls[name] / lengths[name] if lengths[name] else 0.0 for name in fits}
+    together = {
+        "coefficients": [
+            {"term": row["term"], "coefficient": scales[name] * float(row["coefficient"])}
+            for name, one in fits.items()
+            for row in one["coefficients"]
+        ],
+        "factor_names": names,
+        "factor_coding": ranges,
+    }
+    try:
+        path = _path_from(together, start, *steps, "maximize", constraints)
+    except NoSteepestDirectionError:
+        raise NoSteepestDirectionError(
+            "No direction improves the responses together at the base of the path: each is flat there, or their "
+            "pulls cancel. Change the weights, or follow one response."
+        ) from None
+    first = np.array(list(path["direction_vector"].values()))
+    predict = {name: _build_model_evaluator(one["coefficients"], names) for name, one in fits.items()}
+    for row in path["steps"]:
+        del row["predicted_response"]  # of the models added up, which is no response
+        at = np.array(list(row["coded"].values()))
+        row["predicted_responses"] = {name: float(value(at)) for name, value in predict.items()}
+    responses = {
+        name: {
+            "goal": goals[name],
+            "weight": float(pulls[name]),
+            "gradient": dict(zip(names, map(float, gradients[name]), strict=True)),
+            "gradient_norm": lengths[name],
+            "fraction_of_steepest": signs[name] * float(gradients[name] @ first) / lengths[name]
+            if lengths[name]
+            else 0.0,
+        }
+        for name in fits
+    }
+    return {**path, "goal": goals, "direction": "compromise", "responses": responses}
 
 
 def _path_from(
@@ -329,7 +472,7 @@ def next_design(
     factors = []
     for name, coded in centre.items():
         middle = _coded_to_actual({name: coded}, ranges)[name]
-        half = _unit(name, ranges) * widths.get(name, 1.0)
+        half = abs(_unit(name, ranges)) * widths.get(name, 1.0)  # a size, also for a factor coded high to low
         factors.append(Factor(name=name, low=middle - half, high=middle + half))
     return generate_design(factors, **design)
 
@@ -700,25 +843,29 @@ def _limits(
         raise ValueError(f"constraints must be a list of linear limits, as ['A + B <= 10']; got {constraints!r}.")
     if not constraints:  # a coding with low above high makes no region, and needs none
         return [], np.zeros((0, len(names))), np.zeros(0), np.zeros(0, dtype=bool)
-    ends = {
-        name: (float(ranges[name]["low"]), float(ranges[name]["high"])) if name in ranges else (-1.0, 1.0)
-        for name in names
-    }
-    factors = [Factor(name=name, low=low, high=high) for name, (low, high) in ends.items()]
-    region = DesignRegion(factors, [_two_sided(text) for text in constraints])
+    ends = {name: _ends(name, ranges) for name in names}
+    # A coding may run from high to low; a region's factor may not, and a linear form does not depend on its ends.
+    factors = [Factor(name=name, low=min(pair), high=max(pair)) for name, pair in ends.items()]
+    read = [_as_inequality(text) for text in constraints]
+    region = DesignRegion(factors, [limit for limit, _ in read])
     centre = np.array([(low + high) / 2.0 for low, high in ends.values()])
     half = np.array([(high - low) / 2.0 for low, high in ends.values()])
     texts: list[str] = []
     normals, bounds, equal = [], [], []
-    for text, form in zip(constraints, region.linear_forms(), strict=True):
+    for text, (_, equality), form in zip(constraints, read, region.linear_forms(), strict=True):
         # The path leaves the box, so a limit linear over the box only (abs(A) with A above 0) is not one.
         if form is None or not _linear_by_its_syntax(text):
             raise ValueError(f"The path turns along linear limits only; {text!r} is not one.")
         coefficients, low, high = form
         actual = np.array([coefficients.get(name, 0.0) for name in names])
-        same = low is not None and low == high
+        same = equality or (low is not None and low == high)
+        sides: tuple[tuple[float, float | None], ...] = ((1.0, high), (-1.0, low))
+        if equality:  # read as L <= R: its one bound is the equality's, on the side that makes the normal L - R's
+            sides = sides[:1] if high is not None else sides[1:]
+        elif same:
+            sides = sides[:1]
         # In coded units, sum(c * X) = sum(c * centre) + sum(c * half * x).
-        for sign, bound in ((1.0, high),) if same else ((1.0, high), (-1.0, low)):
+        for sign, bound in sides:
             if bound is not None:
                 texts.append(text)
                 normals.append(sign * actual * half)
@@ -727,20 +874,27 @@ def _limits(
     return texts, np.reshape(normals, (len(normals), len(names))), np.array(bounds), np.array(equal, dtype=bool)
 
 
-def _two_sided(text: str) -> str:
-    """Return an equality ``L == R`` as the limit ``0 <= (L) - (R) <= 0``, which a region takes; others as they are.
+def _as_inequality(text: str) -> tuple[str, bool]:
+    """Return an equality ``L == R`` as ``L <= R``, which a region takes, and whether ``text`` was an equality.
 
-    The path then holds both sides of the equality from its base on, so it never leaves its plane.
+    Only the ``==`` is rewritten, where it stands, so the limit keeps its length: a region refuses a limit
+    of more than 500 characters, and any longer rewrite would refuse an equality the caller wrote within them.
     """
     try:
         body = ast.parse(text, mode="eval").body
     except SyntaxError:
-        return text  # the region says what is wrong with it
-    if isinstance(body, ast.Compare) and any(isinstance(op, ast.Eq) for op in body.ops):
-        if len(body.ops) > 1:
-            raise ValueError(f"An equality has two sides, as 'X1 + X2 + X3 == 1'; {text!r} chains more.")
-        return f"0 <= ({ast.unparse(body.left)}) - ({ast.unparse(body.comparators[0])}) <= 0"
-    return text
+        return text, False  # the region says what is wrong with it
+    if not (isinstance(body, ast.Compare) and any(isinstance(op, ast.Eq) for op in body.ops)):
+        return text, False
+    if len(body.ops) > 1:
+        raise ValueError(f"An equality has two sides, as 'X1 + X2 + X3 == 1'; {text!r} chains more.")
+    # ast counts columns within a line, so a limit written over several lines is read on one: a line break
+    # inside brackets is a space to Python. It counts them in UTF-8 bytes; the one ``==`` between the two
+    # sides is the comparison's.
+    flat = text.replace("\r", " ").replace("\n", " ")
+    body = cast("ast.Compare", ast.parse(flat, mode="eval").body)
+    raw, after, before = flat.encode(), body.left.end_col_offset, body.comparators[0].col_offset
+    return (raw[:after] + raw[after:before].replace(b"==", b"<=", 1) + raw[before:]).decode(), True
 
 
 #: The comparisons a limit is written with, as they are written.
@@ -884,15 +1038,20 @@ def _coded(point: Mapping[str, float], names: list[str], ranges: Mapping[str, Ma
     coded = np.zeros(len(names))
     for i, name in enumerate(names):
         if name in point:
-            low, high = (float(ranges[name][end]) for end in ("low", "high")) if name in ranges else (-1.0, 1.0)
-            half = (high - low) / 2.0
-            if not (math.isfinite(low) and math.isfinite(high) and half != 0.0):
-                raise ValueError(
-                    f"{name!r} is coded from {low:g} to {high:g}, which gives no coded unit: a range of finite, "
-                    "different ends is needed to read a setting of it."
-                )
-            coded[i] = (float(point[name]) - (low + high) / 2.0) / half
+            low, high = _ends(name, ranges)
+            coded[i] = (float(point[name]) - (low + high) / 2.0) / ((high - low) / 2.0)
     return coded
+
+
+def _ends(name: str, ranges: Mapping[str, Mapping[str, float]]) -> tuple[float, float]:
+    """Return the settings a factor is coded -1 and +1 at: its range, or -1 and +1 without one."""
+    low, high = (float(ranges[name][end]) for end in ("low", "high")) if name in ranges else (-1.0, 1.0)
+    if not (math.isfinite(low) and math.isfinite(high) and low != high):
+        raise ValueError(
+            f"{name!r} is coded from {low:g} to {high:g}, which gives no coded unit: a range of finite, "
+            "different ends is needed to read a setting of it."
+        )
+    return low, high
 
 
 def _gradient(coefficients: list[dict[str, Any]], names: list[str], at: np.ndarray) -> np.ndarray:
@@ -933,7 +1092,8 @@ def _increment(
                 f"The path does not move {lead!r}: its slope along the path at the base is zero, so a step in it "
                 f"cannot set the path. Lead with a factor the path moves: {movers}."
             )
-        return lead, way * (float(amount) / _unit(lead, ranges)) / abs(slope)
+        # A factor coded from its high end to its low end has a negative unit: the amount is a size, not a way.
+        return lead, way * (float(amount) / abs(_unit(lead, ranges))) / abs(slope)
     if isinstance(step, bool) or not (isinstance(step, numbers.Real) and math.isfinite(step) and step > 0):
         raise ValueError(f"step must be a positive number of coded units, or {{lead: amount}}; got {step!r}.")
     return None, way * float(step) / np.linalg.norm(way)
