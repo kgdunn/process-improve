@@ -31,13 +31,19 @@ _NOT_IN_RUN_ORDER: dict[str, Any] = {
 def run_order_positions(run_order: pd.Series | Sequence[object], n_runs: int) -> np.ndarray | None:
     """Return each run's position in run order, or None unless ``run_order`` gives ``n_runs`` distinct numbers.
 
-    Missing, non-numeric or repeated values, or a different number of them, do not give the
-    order the runs were made in.
+    Missing, non-numeric, infinite or repeated values, or a different number of them, do not give
+    the order the runs were made in.
     """
     order = pd.to_numeric(pd.Series(run_order), errors="coerce").to_numpy(float)
-    if len(order) != n_runs or np.isnan(order).any() or len(np.unique(order)) < len(order):
+    if len(order) != n_runs or not np.isfinite(order).all() or len(np.unique(order)) < len(order):
         return None
     return order
+
+
+def _known_order(run_order: pd.Series | Sequence[object] | None, n_runs: int) -> dict[str, Any]:
+    """Return ``known`` and ``positions`` of the run-order check: whether ``run_order`` is usable, and its numbers."""
+    order = None if run_order is None else run_order_positions(run_order, n_runs)
+    return {"known": order is not None, "positions": None if order is None else order.tolist()}
 
 
 def _in_run_order(
@@ -68,9 +74,9 @@ def _in_run_order(
     order = run_order_positions(run_order, len(residuals))
     if order is None:
         return dict(_NOT_IN_RUN_ORDER), (
-            "The RunOrder column has missing, non-numeric or repeated values, so it does not give the order the "
-            "runs were made in: durbin_watson is worked in the rows' order, and the residuals are not checked for "
-            "serial dependence in run order."
+            "The RunOrder column has missing, non-numeric, infinite or repeated values, so it does not give the "
+            "order the runs were made in: durbin_watson is worked in the rows' order, and the residuals are not "
+            "checked for serial dependence in run order."
         )
     in_order = residuals[np.argsort(order, kind="stable")]
     if np.ptp(in_order) == 0:  # residuals without spread have no autocorrelation (0/0)
@@ -145,7 +151,8 @@ def _run_residual_diagnostics(
     in run order, and ``std_error`` its standard error for independent errors, 1/sqrt(N);
     ``durbin_watson`` is the Durbin-Watson statistic in run order; and
     ``serially_dependent`` is whether the lag-1 autocorrelation is more than twice its
-    standard error, when a ``note`` also says so. Without a usable run order the four are
+    standard error, when a ``note`` also says so; ``positions`` is each residual's number in
+    that order, for a plot against run order. Without a usable run order the five are
     ``None``; a ``note`` says so only when a run order was given and could not be used.
 
     The lists of one entry per run (``residuals``, ``leverage``, ``cooks_distance`` and the
@@ -157,7 +164,7 @@ def _run_residual_diagnostics(
 
     A saturated model (no residual degrees of freedom) fits every run exactly, so its
     residuals are rounding noise: the tests are then not run, their entries are
-    ``None``, and a ``note`` says why.
+    ``None``, and a ``note`` says why. ``run_order`` still gives ``known`` and ``positions``.
 
     Parameters
     ----------
@@ -180,7 +187,7 @@ def _run_residual_diagnostics(
             "residual_diagnostics": {
                 "shapiro_wilk": {"statistic": None, "p_value": None},
                 "durbin_watson": None,
-                "run_order": dict.fromkeys(_NOT_IN_RUN_ORDER),
+                "run_order": {**dict.fromkeys(_NOT_IN_RUN_ORDER), **_known_order(run_order, len(residuals))},
                 "breusch_pagan": {"statistic": None, "p_value": None},
                 "cooks_distance": [None] * len(residuals),
                 "studentized_residuals": [None] * len(residuals),

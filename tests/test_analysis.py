@@ -821,6 +821,12 @@ class TestResidualsInRunOrder:
         assert diag["run_order"]["known"] is False
         assert "repeated values" in diag["note"]
 
+    def test_a_run_order_with_an_infinite_value_is_not_used(self) -> None:
+        """JSON cannot write an infinite position, so the plot could not draw it: the run order is not known."""
+        diag = _residual_diagnostics(_standard_order_runs("drift").assign(RunOrder=[*range(1, 16), np.inf]))
+        assert (diag["run_order"]["known"], diag["run_order"]["positions"]) == (False, None)
+        assert "infinite" in diag["note"]
+
     def test_residuals_without_spread_have_no_autocorrelation(self) -> None:
         """Residuals that are all the same leave r1 as 0/0: reported as None, with no note."""
         found, note = _in_run_order(np.zeros(4), [2, 1, 4, 3])

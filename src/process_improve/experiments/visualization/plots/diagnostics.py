@@ -525,8 +525,10 @@ def _run_order(diag: dict[str, Any], analysis: dict[str, Any], rows: list[dict[s
 
     The analysis's own, ``run_order["positions"]``, when it had a run order: it is in the residuals' order
     whatever ``rows`` holds (#1679). Otherwise the ``RunOrder`` of the rows the residuals belong to.
+    A ``run_order`` that is not the analysis's entry (a list written by hand) is not read.
     """
-    positions = (diag.get("run_order") or {}).get("positions")
+    run_order = diag.get("run_order")
+    positions = run_order.get("positions") if isinstance(run_order, dict) else None
     if positions is not None:
         return run_order_positions(positions, len(diag["residuals"]))
     return run_order_positions([row.get("RunOrder") for row in _fitted_rows(rows, analysis)], len(diag["residuals"]))
@@ -544,7 +546,8 @@ class ResidualsVsOrderPlot(BasePlot):
     Requires ``analysis_results`` with ``"residual_diagnostics"`` key
     containing ``residuals``. The residuals are drawn in run order: the one the
     analysis used, its ``run_order["positions"]``, when its data had a ``RunOrder``
-    column, whatever the order of the rows of ``design_data``. Without it, the
+    column with a distinct number for each run, whatever the order of the rows of
+    ``design_data``. Without it, the
     ``RunOrder`` column of ``design_data`` in the residuals' order, when it gives
     each residual a distinct number; otherwise the rows' order, which hides a drift
     when the rows are in standard order. ``design_data`` may then also hold every
