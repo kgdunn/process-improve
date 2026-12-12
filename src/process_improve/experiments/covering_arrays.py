@@ -243,6 +243,7 @@ def combination_coverage(
     levels: Mapping[str, Sequence[Hashable]] | None = None,
     disallowed: Sequence[Mapping[str, Hashable] | str] | None = None,
     times: int = 1,
+    higher_strength: Sequence[tuple[Sequence[str], int]] | None = None,
 ) -> float:
     """Return the fraction of the combinations of any ``strength`` factors' levels that the runs hold.
 
@@ -262,12 +263,15 @@ def combination_coverage(
     times : int, default 1
         The number of runs that must hold a combination for it to count as held. A run of ``design``
         that holds a disallowed combination counts toward the others it holds, as with ``times`` 1.
+    higher_strength : sequence of tuple, optional
+        Pairs ``(names, strength)``, each a set of factors whose combinations of that many of its
+        factors are counted beside those of any ``strength`` factors, as in :func:`covering_array`.
 
     Returns
     -------
     float
         The combinations held in at least ``times`` runs, over the combinations that an allowed
-        run can hold. A covering array of this strength and ``times`` gives 1.0.
+        run can hold. A covering array of this strength, ``times`` and ``higher_strength`` gives 1.0.
 
     Raises
     ------
@@ -275,7 +279,7 @@ def combination_coverage(
         When an argument is not one of those above, or when a run holds a level that is not in
         ``levels``.
     TypeError
-        When ``disallowed`` is not a list.
+        When ``disallowed`` or ``higher_strength`` is not a list.
 
     See Also
     --------
@@ -302,7 +306,8 @@ def combination_coverage(
         )
     if isinstance(times, bool) or not isinstance(times, int) or times < 1:
         raise ValueError(f"times must be a whole number of at least 1. Got {times!r}.")
-    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
+    stronger = _stronger(higher_strength, names, strength)
+    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values), stronger)
     runs = _numbered(design, names, values, "design")
     held = coverage.counts(runs) >= times
     # Only an allowed run shows that an allowed run can hold its combinations: one that only a disallowed

@@ -9,7 +9,13 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
-from process_improve.experiments._tools.covering_array import Disallowed, Level, combination_count
+from process_improve.experiments._tools.covering_array import (
+    Disallowed,
+    HigherStrength,
+    Level,
+    combination_count,
+    stronger_sets,
+)
 from process_improve.tool_spec import clean, tool_spec
 
 #: The most combinations the tool checks: about 10 s at this many with a disallowed combination, far less without.
@@ -44,6 +50,13 @@ class CombinationCoverageInput(BaseModel):
     )
     times: int = Field(
         1, ge=1, le=1000, description="The number of runs that must hold a combination for it to count as held."
+    )
+    higher_strength: list[HigherStrength] | None = Field(
+        None,
+        max_length=10,
+        description="Sets of factors whose combinations of more factors are counted too, as in covering_array: "
+        "[{'factors': ['system', 'browser', 'database'], 'strength': 3}]. Each strength is above `strength` and at "
+        "most 4 and the number of factors in its set.",
     )
     passed: list[StrictBool] | None = Field(
         None,
@@ -84,16 +97,24 @@ def combination_coverage_tool(spec: CombinationCoverageInput) -> dict[str, Any]:
         if changed is not None:
             return {"error": f"Run {changed} does not name the same factors as run 0. Every run names every factor."}
         design = pd.DataFrame(spec.runs, dtype=object)  # as given: one dtype would read 1 as 1.0
-        sizes = [len(spec.levels.get(str(name), [])) if spec.levels else design[name].nunique() for name in design]
-        n_combinations = combination_count(sizes, spec.strength)
+        sizes = {
+            str(name): len(spec.levels.get(str(name), [])) if spec.levels else design[name].nunique() for name in design
+        }
+        higher_strength, n_higher = stronger_sets(spec.higher_strength, spec.strength, sizes)
+        n_combinations = combination_count(list(sizes.values()), spec.strength) + n_higher
         if n_combinations > MAX_TOOL_COMBINATIONS:
             return {
-                "error": f"There are {n_combinations:,} combinations of {spec.strength} levels to check; the tool "
+                "error": f"There are {n_combinations:,} combinations of levels to check; the tool "
                 f"checks at most {MAX_TOOL_COMBINATIONS:,}. Lower strength, or leave out factors or levels."
             }
         result: dict[str, Any] = {
             "coverage": combination_coverage(
-                design, spec.strength, levels=spec.levels, disallowed=spec.disallowed, times=spec.times
+                design,
+                spec.strength,
+                levels=spec.levels,
+                disallowed=spec.disallowed,
+                times=spec.times,
+                higher_strength=higher_strength,
             ),
             "n_runs": len(design),
         }

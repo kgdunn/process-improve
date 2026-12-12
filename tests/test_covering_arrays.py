@@ -914,6 +914,23 @@ def test_a_set_of_two_level_factors_at_strength_two_is_bounded_by_its_own_pairs(
 def test_a_higher_strength_that_is_refused(higher_strength: object, error: type[Exception], message: str) -> None:
     with pytest.raises(error, match=message):
         covering_array(numbered(4, 2), strength=2, higher_strength=higher_strength)
+    with pytest.raises(error, match=message):
+        combination_coverage(allowed_runs(numbered(4, 2)), strength=2, higher_strength=higher_strength)
+
+
+def test_the_coverage_counts_a_set_at_its_higher_strength() -> None:
+    """A variable-strength array is checked in one call; the set's combinations are counted beside every pair."""
+    levels = numbered(8, 3)
+    named = ["x0", "x1", "x2", "x3"]
+    sets = [(named, 3)]
+    stronger = covering_array(levels, strength=2, higher_strength=sets, random_state=0)["design"]
+    assert combination_coverage(stronger, strength=2, higher_strength=sets) == 1.0
+    pairs = covering_array(levels, strength=2, random_state=0)["design"]
+    assert combination_coverage(pairs, strength=2) == 1.0
+    # 252 pairs of the eight factors and 108 triples of the four: an array of pairs misses some of the triples.
+    triples = combination_coverage(pairs[named], strength=3)
+    assert triples < 1.0
+    assert combination_coverage(pairs, strength=2, higher_strength=sets) == pytest.approx((252 + 108 * triples) / 360)
 
 
 # The agent tools: covering_array builds the runs, combination_coverage checks them and lists the suspects.
@@ -971,6 +988,28 @@ def test_the_tool_takes_a_higher_strength_and_counts_its_combinations() -> None:
     )
 
 
+def test_the_coverage_tool_takes_a_higher_strength_and_counts_its_combinations() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    sets = [{"factors": ["browser", "system", "locale"], "strength": 3}]
+    design = execute_tool_call("covering_array", {"levels": BROWSERS, "higher_strength": sets})["design"]
+    checked = execute_tool_call("combination_coverage", {"runs": design, "higher_strength": sets})
+    assert checked["coverage"] == 1.0
+    pairs = execute_tool_call("covering_array", {"levels": BROWSERS})["design"]
+    assert execute_tool_call("combination_coverage", {"runs": pairs, "higher_strength": sets})["coverage"] < 1.0
+    # The set's combinations count toward the limit: the 4,800 pairs alone are under it.
+    runs = [{"x0": 0, "x1": 0, "x2": 0}]
+    too_many = execute_tool_call(
+        "combination_coverage",
+        {"runs": runs, "levels": numbered(3, 40), "higher_strength": [{"factors": ["x0", "x1", "x2"], "strength": 3}]},
+    )
+    assert too_many["error"].startswith("There are 68,800 combinations of levels to check")
+    too_high = execute_tool_call(
+        "combination_coverage", {"runs": runs, "higher_strength": [{"factors": ["x0", "x1"], "strength": 3}]}
+    )
+    assert too_high["error"] == "The strength of ['x0', 'x1'] must be above 2 and at most 2. Got 3."
+
+
 def test_the_tool_counts_a_rule_as_the_combinations_it_holds_for() -> None:
     from process_improve.tool_spec import execute_tool_call
 
@@ -989,7 +1028,7 @@ def test_the_coverage_tool_refuses_more_combinations_than_it_checks() -> None:
     from process_improve.tool_spec import execute_tool_call
 
     result = execute_tool_call("combination_coverage", {"runs": [{"x0": 0, "x1": 0}], "levels": numbered(2, 1000)})
-    assert result["error"].startswith("There are 1,000,000 combinations of 2 levels to check; the tool checks at most")
+    assert result["error"].startswith("There are 1,000,000 combinations of levels to check; the tool checks at most")
 
 
 def test_the_tools_keep_each_level_as_given() -> None:

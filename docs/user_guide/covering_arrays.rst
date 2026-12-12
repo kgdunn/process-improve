@@ -199,6 +199,20 @@ array of the ten options holds half of their pairs twice, and the ten-run array 
    print(combination_coverage(twice["design"], strength=2, times=2))
    # 1.0
 
+With ``higher_strength``, the combinations of a set of factors are counted at its strength beside
+those of any ``strength`` factors, so an array of variable strength is checked in one call. Of the
+eight three-level factors above, the 14 runs that hold every pair miss some of the combinations of
+``x1``, ``x2`` and ``x3``, and the 27 runs built for them hold all:
+
+.. code-block:: python
+
+   higher = [(["x1", "x2", "x3"], 3)]
+   for sets in (None, higher):
+       runs = covering_array(eight, strength=2, higher_strength=sets, random_state=0)["design"]
+       print(len(runs), round(combination_coverage(runs, strength=2, higher_strength=higher), 3))
+   # 14 0.946
+   # 27 1.0
+
 Pass ``levels`` when a level may be in no run at all. Without it, the levels are those found in
 the runs, and a level that is missing from every run is not counted as missed.
 
