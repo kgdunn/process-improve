@@ -41,6 +41,7 @@ import pandas as pd
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+from process_improve.experiments._blocking import _word_mask, block_tails
 from process_improve.experiments.designs_screening import _MAX_LISTED_WORDS, _MIN_ABERRATION
 from process_improve.experiments.evaluate import (
     _defining_relation_from_generators,
@@ -60,6 +61,13 @@ _MAX_CANDIDATE_SETS = 500_000
 
 # The most generator sets scored at once, times the number of codewords: bounds the memory of one step.
 _SCORED_AT_ONCE = 4_000_000
+
+# Past the limit above, the fractions that split into blocks are searched by branch and bound (_AberrationSearch), up
+# to 7 base factors (128 runs): past them a partial set costs too much, in codewords and relabelings, for the search
+# to finish within its work limit. The work limit is about two and a half seconds; each partial set of generators
+# costs 300 units, plus one per codeword and one per relabeling it is checked against.
+_MAX_SEARCHED_BASE = 7
+_SEARCH_WORK = 60_000_000
 
 
 @dataclass
@@ -228,6 +236,22 @@ def minimum_aberration_generators(n_runs: int, n_factors: int) -> tuple[str, ...
     return _search_minimum_aberration(n_base, n_factors)
 
 
+def _least_aberrant_if_it_splits(n_runs: int, n_factors: int, r: int) -> tuple[str, ...] | None:
+    """Return the least aberrant fraction of all if it splits into ``2**r`` blocks, else None.
+
+    It is then also the least aberrant of the fractions that split, as it is among them (#1593). None too when that
+    fraction cannot be found: past the search limit, or past the single-letter names.
+    """
+    if n_factors > len(_FACTOR_NAMES):
+        return None
+    try:
+        unblocked = minimum_aberration_generators(n_runs, n_factors)
+    except SearchLimitError:
+        return None
+    relation = [_word_mask(generator.replace("=", ""), _factor_names(n_factors)) for generator in unblocked]
+    return unblocked if block_tails(n_factors, r, relation) is not None else None
+
+
 @lru_cache(maxsize=256)
 def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks: int) -> tuple[str, ...]:
     """Find the generators of least aberration among the ``2^(k-p)`` designs that split into ``n_blocks`` blocks.
@@ -239,6 +263,10 @@ def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks:
     set of the sums that is not empty. For each such choice, an extra factor can take any word on which the
     sums do not all vanish, and the minimum-aberration search of :func:`minimum_aberration_generators` runs
     over those words. The best fraction over the choices is returned, the first of them when several tie.
+    When they hold more than ``_MAX_CANDIDATE_SETS`` sets of generators, the least aberrant fraction of all
+    (:func:`minimum_aberration_generators`) is returned if it splits so, as it is then also the least aberrant
+    of those that do. Otherwise, up to 128 runs, a branch and bound (``_AberrationSearch``) finds the same
+    fraction as scoring every set would, within a work limit of about two and a half seconds.
 
     The fraction is chosen for its aberration alone. The words to confound with blocks are then chosen
     within it, as for any fraction (:func:`~process_improve.experiments._blocking.confounding_blocks`).
@@ -264,7 +292,9 @@ def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks:
         splits so: the block contrasts take ``n_blocks - 1`` columns, which leaves ``n_runs - n_blocks`` for
         the factors.
     SearchLimitError
-        A subclass of ``ValueError``: such fractions exist, but there are too many to score.
+        A subclass of ``ValueError``: such fractions exist, but there are too many to score, the least
+        aberrant fraction of all does not split so, and the branch and bound cannot finish within its work limit
+        (always past 128 runs).
 
     Examples
     --------
@@ -294,20 +324,29 @@ def blocked_minimum_aberration_generators(n_runs: int, n_factors: int, n_blocks:
     words = _candidate_words(n_base)
     choices = []  # each leaves n_runs - n_blocks words clear, the base factors among them: enough for the factors
     for sums in itertools.combinations_with_replacement(range(1, 2**r), b):
-        tails = dict(zip(letters, [*(1 << i for i in range(r)), *sums], strict=True))
-        choices.append([word for word in words if functools.reduce(operator.xor, (tails[c] for c in word))])
-    n_sets = sum(math.comb(len(clear), n_extra) for clear in choices)
-    if n_sets > _MAX_CANDIDATE_SETS:
-        raise SearchLimitError(
-            f"Fractions of {n_factors} factors in {n_runs} runs that split into {n_blocks} blocks exist, but the "
-            f"search for the best of them would have to score {n_sets:,} generator sets, above the limit of "
-            f"{_MAX_CANDIDATE_SETS:,}. Supply the generators and the block generators yourself, via the "
-            "`generators` and `block_generators` arguments of `generate_design`."
-        )
+        tails = [*(1 << i for i in range(r)), *sums]
+        of_letter = dict(zip(letters, tails, strict=True))
+        clear = tuple(word for word in words if functools.reduce(operator.xor, (of_letter[c] for c in word)))
+        # base factors of equal tails can be relabeled among themselves: the words left clear stay clear
+        classes = tuple(tuple(i for i, t in enumerate(tails) if t == tail) for tail in dict.fromkeys(tails))
+        choices.append((clear, classes))
+    n_sets = sum(math.comb(len(clear), n_extra) for clear, _ in choices)
     # shortcut: fractions that tie on aberration are not compared by the blocks they allow; upgrade when a
     # case is found where two such fractions differ in the interactions their best blocks confound.
-    found = [_search_minimum_aberration(n_base, n_factors, clear) for clear in choices]
-    return min(found, key=lambda generators: _word_counts(n_base, generators))
+    if n_sets <= _MAX_CANDIDATE_SETS:
+        found = [_search_minimum_aberration(n_base, n_factors, list(clear)) for clear, _ in choices]
+        return min(found, key=lambda generators: _word_counts(n_base, generators))
+    if (unblocked := _least_aberrant_if_it_splits(n_runs, n_factors, r)) is not None:
+        return unblocked
+    searched = _blocked_branch_and_bound(n_base, n_factors, tuple(choices))
+    if searched is None:
+        raise SearchLimitError(
+            f"Fractions of {n_factors} factors in {n_runs} runs that split into {n_blocks} blocks exist, but the "
+            f"search for the best of them cannot compare their {n_sets:,} generator sets within its work limit. "
+            "Supply the generators and the block generators yourself, via the `generators` and `block_generators` "
+            "arguments of `generate_design`."
+        )
+    return searched
 
 
 def _krawtchouk(n_factors: int) -> np.ndarray:
@@ -383,6 +422,116 @@ def _search_minimum_aberration(n_base: int, n_factors: int, candidates: list[str
 
     chosen = next(itertools.islice(itertools.combinations(candidates, n_extra), best[1], None))  # type: ignore[index]
     return tuple(f"{name}={word}" for name, word in zip(_factor_names(n_factors)[n_base:], chosen, strict=True))
+
+
+@lru_cache(maxsize=64)
+def _blocked_branch_and_bound(
+    n_base: int, n_factors: int, choices: tuple[tuple[tuple[str, ...], tuple[tuple[int, ...], ...]], ...]
+) -> tuple[str, ...] | None:
+    """Return the least aberrant generators over the *choices* of block tails, or None when the search cannot finish.
+
+    Each choice holds the words left clear and the classes of base factors with equal tails (see
+    :func:`blocked_minimum_aberration_generators`). One search runs across them, so the first least aberrant set of
+    the first choice that holds one is kept, as scoring every set does. None past ``_MAX_SEARCHED_BASE`` base
+    factors, past the single-letter names, and when the search reaches its work limit; cached, None too, as a
+    refusal takes the whole limit.
+    """
+    if n_base > _MAX_SEARCHED_BASE or n_factors > len(_FACTOR_NAMES):
+        return None
+    search = _AberrationSearch(n_base, n_factors)
+    try:
+        for clear, classes in choices:
+            search.run(list(clear), [list(letters) for letters in classes])
+    except SearchLimitError:
+        return None
+    return search.generators()
+
+
+def _relabelings(masks: np.ndarray, n_base: int, classes: list[list[int]]) -> np.ndarray:
+    """Return, for relabelings of the base factors within *classes*, the index of the word each candidate becomes.
+
+    Row ``g`` holds, for each candidate word (a bit mask of base factors), the index in *masks* of its image under
+    relabeling ``g``. The identity is left out: up to ``_MAX_SEARCHED_BASE`` base factors there are at most
+    ``7! - 1`` others.
+    """
+    index = np.full(2**n_base, -1)
+    index[masks] = np.arange(len(masks))
+    images = []
+    every = itertools.product(*(itertools.permutations(letters) for letters in classes))
+    for parts in itertools.islice(every, 1, None):  # the first is the identity
+        image = np.arange(n_base)
+        for letters, moved in zip(classes, parts, strict=True):
+            image[letters] = moved
+        images.append(1 << image)
+    bits = (masks[:, None] >> np.arange(n_base)) & 1
+    return index[(bits @ np.array(images, dtype=np.int64).reshape(-1, n_base).T).T]
+
+
+class _AberrationSearch:
+    """Branch and bound over generator sets, in the order of ``itertools.combinations``, keeping the least aberrant.
+
+    The columns of a ``2^(k-p)`` design are vectors of ``n_base`` bits, one per base factor, and its defining words
+    are the words of the dual of the code they span. By the MacWilliams identities the number of words of each
+    length follows from the ``2**n_base`` weights of that code: for each vector ``u``, the number ``w`` of columns
+    with an odd number of bits in common with it. Words of length ``j`` number ``sum(K[w, j]) / 2**n_base``, over
+    the ``u`` (see :func:`_krawtchouk`), so a set is scored from ``2**n_base`` weights, not from its ``2**p`` words.
+
+    A set is built one word at a time, in the order of the candidates. The words of a partial set are words of
+    every set that completes it, so its word-length pattern is a lower bound, length by length, of theirs: a
+    partial set whose pattern is no smaller than the best found so far is not completed. Relabeling the base
+    factors maps a set onto one with the same pattern, so a partial set is not completed either when a relabeling
+    maps it onto a set that comes earlier in order. Neither cut removes the first least aberrant set: each
+    relabeling of it, and of each of its first parts, comes later. The search keeps that set, so ties go to the
+    shorter, alphabetically earlier generators. Calls to :meth:`run` share the best set so far and the work limit,
+    and raise ``SearchLimitError`` when the work runs out.
+    """
+
+    def __init__(self, n_base: int, n_factors: int) -> None:
+        self.n_base = n_base
+        self.n_extra = n_factors - n_base
+        self.names = _factor_names(n_factors)[n_base:]
+        self.kraws = [_krawtchouk(n_base + depth)[:, 3:] for depth in range(self.n_extra + 1)]
+        self.best: tuple[int, ...] | None = None
+        self.found: tuple[str, ...] = ()
+        self.work = _SEARCH_WORK
+
+    def run(self, candidates: list[str], classes: list[list[int]]) -> None:
+        """Search the sets of ``p`` words of *candidates*; base factors in one of *classes* can be relabeled."""
+        letters = _factor_names(self.n_base)
+        masks = np.array([sum(1 << letters.index(c) for c in word) for word in candidates], dtype=np.int64)
+        codewords = range(2**self.n_base)
+        self.candidates = candidates
+        self.odd = np.array([[(u & m).bit_count() & 1 for m in masks.tolist()] for u in codewords], dtype=np.intp)
+        self.relabelings = _relabelings(masks, self.n_base, classes)
+        self.cost = 300 + 2**self.n_base + len(self.relabelings)
+        self._visit(0, np.array([u.bit_count() for u in codewords], dtype=np.intp), [])
+
+    def generators(self) -> tuple[str, ...]:
+        """Return the least aberrant set found, as generators such as ``("D=AB", "E=AC")``."""
+        return tuple(f"{name}={word}" for name, word in zip(self.names, self.found, strict=True))
+
+    def _first_of_its_kind(self, chosen: list[int]) -> bool:
+        """Whether no relabeling maps the words *chosen* onto a set that comes earlier in order."""
+        images = np.sort(self.relabelings[:, chosen], axis=1)
+        differs = images != chosen
+        first = differs.argmax(axis=1)  # where each image first differs, if it does
+        return not np.any(differs.any(axis=1) & (images[np.arange(len(images)), first] < np.array(chosen)[first]))
+
+    def _visit(self, start: int, weights: np.ndarray, chosen: list[int]) -> None:
+        self.work -= self.cost
+        if self.work < 0:
+            raise SearchLimitError("The minimum-aberration search reached its work limit.")
+        if chosen and not self._first_of_its_kind(chosen):
+            return
+        counts = (self.kraws[len(chosen)][weights].sum(axis=0) >> self.n_base).tolist()
+        pattern = (*counts, *[0] * (self.n_extra - len(chosen)))
+        if self.best is not None and pattern >= self.best:
+            return
+        if len(chosen) == self.n_extra:
+            self.best, self.found = pattern, tuple(self.candidates[i] for i in chosen)
+            return
+        for i in range(start, len(self.candidates) - (self.n_extra - len(chosen)) + 1):
+            self._visit(i + 1, weights + self.odd[:, i], [*chosen, i])
 
 
 def _check_runs(n_runs: int) -> int:

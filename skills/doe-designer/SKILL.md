@@ -84,8 +84,9 @@ python scripts/doe_tool.py call generate_design --input design_spec.json
 ```
 
 Design types available: `full_factorial`, `fractional_factorial`,
-`plackett_burman`, `box_behnken`, `doehlert`, `ccd`, `dsd`, `d_optimal`, `i_optimal`,
-`a_optimal`, `mixture`, `mixture_screening`, `simplex_centroid`, `extreme_vertices`, `taguchi`.
+`plackett_burman`, `box_behnken`, `doehlert`, `regular_simplex`, `koshal`, `ccd`, `dsd`,
+`d_optimal`, `i_optimal`, `a_optimal`, `mixture`, `mixture_screening`, `simplex_centroid`,
+`extreme_vertices`, `taguchi`.
 Omit `design_type` to let the tool choose from the factors and budget.
 
 Always include center points (default 3) for continuous factors: they buy a
@@ -191,8 +192,8 @@ calling, rather than guessing at field names.
 | `analyze_go_ssd` | The two-stage analysis of a group-orthogonal supersaturated design (`design_type="go_ssd"`): the active groups, then the active factors in each, and the groups that need more runs |
 | `yates_table` | The working a textbook prints for a full 2^k or 3^k factorial: Yates's columns, effects and sums of squares; with `keep`, a 2^k model's fitted values by the reverse algorithm |
 | `interaction_components` | The two-degree-of-freedom components of interactions of three-level factors: AB and AB^2 (Yates's J and I), ABC to AB^2C^2 (Z, Y, X, W) |
-| `covering_array` | Runs that hold every combination of the settings of any two (or three) factors, to find a failure that a combination causes: software configurations, the parts of an assembly. Takes `disallowed` combinations, `existing_runs` already made, and `times`, the runs each combination must be in (2 or 3 for a failure that does not show every time). Not for estimating effects |
-| `combination_coverage` | The fraction of the combinations of any `strength` factors that a set of runs holds (in at least `times` runs); with `passed`, the combinations found only in failing runs, the candidates for the cause |
+| `covering_array` | Runs that hold every combination of the settings of any two (or three) factors, to find a failure that a combination causes: software configurations, the parts of an assembly. Takes `disallowed` combinations, `existing_runs` already made, `times`, the runs each combination must be in (2 or 3 for a failure that does not show every time), and `higher_strength`, sets of factors that need every combination of three or four of them. Not for estimating effects |
+| `combination_coverage` | The fraction of the combinations of any `strength` factors that a set of runs holds (in at least `times` runs), with the combinations of each `higher_strength` set counted too; with `passed`, the combinations found only in failing runs (of a set's strength in a set), the candidates for the cause |
 | `accelerated_life_test_plan` | The stress levels of an accelerated life test and the units at each, for the most precise life in use, from numbers or priors of the planning values; with `plan`, the precision of a plan of your own |
 | `analyze_life_test` | Fit the results of a life test, units still running counted as survivors: the life in use, each stress's effect, and the planning values of a further test |
 | `nonlinear_design` | Runs for a model nonlinear in its parameters (a rate law, a decay curve, a dose-response curve), from a best guess or a prior of each parameter: the Bayesian D-optimal design. With `fixed_runs` and a fit's `parameter_values`, the runs to add; with `constraints`, runs inside limits between the factors |

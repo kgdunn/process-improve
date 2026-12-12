@@ -50,7 +50,7 @@ def test_what_a_model_is_fitted_with_is_left_out_of_the_start_and_named_apart():
     assert "packaging" in RUNTIME["packages"]
     boot = source("python-boot.js")
     assert "const packages = fitting ? [...runtime.packages, ...runtime.fitting] : runtime.packages;" in boot
-    assert "startPython(here, say)" in source("worker.js"), "the page's worker starts without it"
+    assert "startPython(here, say, { mark })" in source("worker.js"), "the page's worker starts without it"
     assert 'provide("statsmodels", { quiet: true })' in source("worker.js"), "and fetches it once it is ready"
     assert "{ fitting: true }" in source("mva/worker.js")
     assert "{ fitting: true }" in source("second-opinion/worker.js"), "a review fits a model from its first call"

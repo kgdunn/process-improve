@@ -22,6 +22,7 @@ from process_improve.experiments import (
     optimize_responses,
     reference_catalogue,
 )
+from process_improve.experiments._desirability import individual_desirability
 from process_improve.experiments._lm import UnsafeFormulaError, validate_formula_is_safe
 from process_improve.experiments.random_effects import variance_components
 from process_improve.experiments.visualization.plots.registry import create_plot
@@ -348,16 +349,19 @@ def _model(**terms: float) -> dict:
     }
 
 
-@pytest.mark.parametrize(
-    ("goal", "message"),
-    [
-        ({"response": "y", "low": 0, "high": 1}, "Goal dict for response 'y' is missing the required 'goal' key"),
-        ({"response": "y", "goal": "target", "low": 0, "high": 1}, "A goal of 'target' for response 'y' requires"),
-    ],
-)
-def test_a_goal_without_its_type_or_target_is_refused(goal, message):
-    with pytest.raises(ValueError, match=message):
+def test_a_goal_without_its_type_is_refused():
+    goal = {"response": "y", "low": 0, "high": 1}
+    with pytest.raises(ValueError, match="Goal dict for response 'y' is missing the required 'goal' key"):
         optimize_responses([_model(Intercept=1.0, A=1.0)], goals=[goal], method="desirability")
+
+
+def test_a_target_left_out_is_the_midpoint_of_the_limits_and_one_scored_alone_is_refused():
+    """``optimize_responses`` fills the target in (#1570); ``individual_desirability`` scores the goal as given."""
+    goal = {"response": "y", "goal": "target", "low": 0, "high": 1}
+    found = _quiet(optimize_responses, [_model(Intercept=0.4, A=0.2)], goals=[goal], method="desirability")
+    assert found["desirability"]["responses"][0]["target"] == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="A goal of 'target' for response 'y' requires"):
+        individual_desirability(0.4, goal)
 
 
 def test_no_alternatives_are_offered_when_no_setting_is_desirable():

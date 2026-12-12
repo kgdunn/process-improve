@@ -802,25 +802,36 @@ def _canonical_analysis(
         ``"minimum"``, ``"saddle_point"``, ``"stationary_ridge"`` or
         ``"rising_ridge"``), and ``canonical_form_description``, which labels
         each canonical axis concave, convex, or flat (a zero eigenvalue). A
-        ridge also carries ``ridge_of``, ``"maxima"``, ``"minima"`` or ``"minimax"``, and
-        ``classification_note`` says when an eigenvalue is small next to the
-        largest though not flat. Under restrictions the ``eigenvectors`` are those of
-        ``T B T'``, in the coordinates ``v``; ``canonical_axes`` gives each axis in the factors.
+        ridge also carries ``ridge_of``, ``"maxima"``, ``"minima"`` or ``"minimax"``. A
+        ``"saddle_point"`` with ``n_flat_axes`` above 0 is a rising ridge of saddle centers: a
+        flat axis beside curved ones of both signs, with a slope along it. ``classification_note``
+        says when an eigenvalue is small next to the largest though not flat. Under restrictions
+        the ``eigenvectors`` are those of ``T B T'``, in the coordinates ``v``; ``canonical_axes``
+        gives each axis in the factors.
 
         ``ridge_form`` is the surface in the ridge form of Box and Draper (2007,
-        Eq. 11.1.2), the form a ridge is read in: y = y0 + theta * X_k + sum of lambda_i X_i^2,
-        with X_i = v_i'(x - x0). Its axis ``k`` is that of the smallest
-        eigenvalue in size, the ridge's direction, and its ``origin`` x0 is the
-        point nearest the design center where the response stops changing
-        along every other axis that is not flat. It holds the ``origin`` (coded), the
-        ``origin_response`` y0 there, the ``linear`` coefficient theta along
-        the ridge, v_k'b, and each axis's ``offset``, the constant c_i of the
-        plane X_i = v_i'x + c_i = 0. The form is exact for any surface: a
-        maximum, minimum or saddle is a ridge whose theta is zero and whose
-        smallest eigenvalue is not. The one exception is a slope along a flat
-        axis other than ``k``, which only a surface with several flat axes
-        can have, and which the form leaves out (#971 K2). It is not Box and Draper's B canonical
-        form, which is centered on the stationary point (below).
+        Eq. 11.1.2), the form a ridge is read in: y = y0 + sum of theta_i X_i + sum of lambda_i X_i^2,
+        with X_i = v_i'(x - x0) and a linear term theta_i along the ridge's axes only. Its axis ``k``
+        is that of the smallest eigenvalue in size, the ridge's direction; each flat axis is a
+        direction of the ridge too. Its ``origin`` x0 is the point nearest the design center where
+        the response stops changing along every other axis, the point R of Box and Draper's
+        Section 11.2. It holds the ``origin`` (coded), the ``origin_response`` y0 there, the
+        ``origin_distance`` OR from the design center (under restrictions, from their point nearest
+        it, which for a blend is the centroid), the ``linear`` coefficient theta along
+        the ridge, v_k'b, the ``slopes`` theta_i = v_i'b along each of the ridge's axes in the order
+        of ``eigenvalues`` (``None`` along the others, whose X_i is centered), and each axis's
+        ``offset``, the constant c_i of the plane X_i = v_i'x + c_i = 0. The form is exact for any
+        surface: a maximum, minimum or saddle is a ridge whose smallest eigenvalue is not zero. Where
+        flat eigenvalues are equal, their axes can be any orthonormal directions of the flat space,
+        so only the slopes' combined size along it is defined.
+
+        Box and Draper take several small eigenvalues as zero to read a surface as the nearest
+        limiting form of their Table 11.1, a line or a plane of centers (Eqs. 11.2.3 and 11.2.4).
+        A ``flat_tolerance`` that reads them as flat does that here: the ``classification``, and
+        ``n_flat_axes``, the number of eigenvalues read as zero (1 a line, 2 a plane), name the
+        form, and the ridge form's origin is then R on that line or plane, its ``origin_response``
+        the response there and its ``slopes`` those along the line or plane. It is not Box and
+        Draper's B canonical form, which is centered on the stationary point (below).
 
         ``rotated_form`` is Box and Draper's A canonical form (Eq. 10.3.9), the
         axes rotated about the design center: y = b0 + sum of theta_i X_i + sum of
@@ -882,6 +893,7 @@ def _canonical_analysis(
         "eigenvalues": [float(e) for e in eigenvalues],
         "eigenvectors": [[float(v) for v in eigenvectors[:, i]] for i in range(len(eigenvalues))],
         "classification": shape.classification,
+        "n_flat_axes": int(shape.flat.sum()),
         "canonical_form_description": desc_parts,
         "factor_names": factor_names,
         "ridge_form": _ridge_form((b0, b, B), (eigenvalues, eigenvectors), frame, factor_names, shape.flat),
@@ -960,21 +972,25 @@ def _ridge_form(
     """Return Box and Draper's ridge form (Eq. 11.1.2), taking the last axis (the smallest eigenvalue) as the ridge.
 
     The origin x0 = -1/2 sum over the other curved axes of (v_i'b / lambda_i) v_i is the point nearest
-    the center where the gradient has no component along them, so the form keeps one linear term, along
+    the center where the gradient has no component along them, so the form keeps a linear term only along
     the ridge. An axis whose eigenvalue is *flat* has no such point and is left out, as the last axis
-    is (#965). *surface* is the fitted quadratic's intercept, linear vector b and matrix B, written in
-    the *frame*'s coordinates, and *eigen* the eigenvalues of B and its eigenvectors as columns.
+    is (#965), and keeps its linear term too (#971 K2). *surface* is the fitted quadratic's intercept,
+    linear vector b and matrix B, written in the *frame*'s coordinates, and *eigen* the eigenvalues of B
+    and its eigenvectors as columns.
     """
     b0, b, B = surface
     eigenvalues, eigenvectors = eigen
     others = ~flat
     others[-1] = False
     origin = eigenvectors[:, others] @ (-0.5 * (eigenvectors[:, others].T @ b) / eigenvalues[others])
+    slopes = eigenvectors.T @ b  # the origin has no part along an axis left out, so its slope there is v_i'b
     return {
         "ridge_axis": len(eigenvalues) - 1,
         "origin": dict(zip(factor_names, map(float, frame.place(origin)), strict=True)),
         "origin_response": float(b0 + b @ origin + origin @ B @ origin),
-        "linear": float(eigenvectors[:, -1] @ b),
+        "origin_distance": float(np.linalg.norm(origin)),
+        "linear": float(slopes[-1]),
+        "slopes": [None if centered else float(slope) for slope, centered in zip(slopes, others, strict=True)],
         "offsets": [float(-eigenvectors[:, i] @ origin) for i in range(len(eigenvalues))],
     }
 
@@ -1987,8 +2003,7 @@ def _optimize_desirability(  # noqa: PLR0913
         n_starts = (_STARTS_OVER_SETS if space.gaps else 10) + 10 * n_alternatives
         space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=neg_composite)
         space.constraints.extend(limits)
-        if (first := _first_start(exact, evaluators, goals, space, accept)) is not None:
-            space.starts.insert(0, first)
+        space.starts[:0] = _first_starts(exact, evaluators, goals, space, accept)
         results = _with_exact(_multistart_results(neg_composite, space, accept), exact, bool(space.gaps))
     if not results:
         raise _no_optimum(region, limits)
@@ -2029,23 +2044,25 @@ def _is_proven(desirability: float, exact: optimize.OptimizeResult | None) -> bo
     return desirability >= 1.0 - _FULL_DESIRABILITY or (exact is not None and exact.found.proves(desirability))
 
 
-def _first_start(
+def _first_starts(
     exact: optimize.OptimizeResult | None,
     evaluators: list[Callable[[np.ndarray], float]],
     goals: list[dict[str, Any]],
     space: _SearchSpace,
     accept: Callable[[np.ndarray], bool],
-) -> np.ndarray | None:
-    """Return the setting to search from first, or None when there is none.
+) -> list[np.ndarray]:
+    """Return the settings to search from first.
 
-    Where factors can be left out it is the exact setting, when there is one. Otherwise it
-    is the setting closest to meeting every limit: from there the search can climb even
-    when every other start sits where some d is 0, and on a tie at D = 0 it is the
-    setting reported.
+    Where factors can be left out the first is the exact setting, when there is one. A proven
+    one needs no other. Otherwise the setting closest to meeting every limit follows: from
+    there the search can climb even when every other start sits where some d is 0, and on a
+    tie at D = 0 it is the setting reported.
     """
-    if exact is not None and space.gaps:
-        return exact.x
-    return _closest_to_specification(evaluators, goals, space, accept)
+    starts = [exact.x] if exact is not None and space.gaps else []
+    if not (starts and exact is not None and exact.found.proven):
+        closest = _closest_to_specification(evaluators, goals, space, accept)
+        starts += [] if closest is None else [closest]
+    return starts
 
 
 #: A searched setting whose composite desirability is within this fraction of the exact one's is as good.
@@ -2263,14 +2280,25 @@ def _ridge_analysis(
     Returns
     -------
     dict
-        ``direction``, ``eigenvalues`` (of *B*, or of ``TBT'`` under restrictions:
-        the values a multiplier is compared with), ``max_radius``,
-        ``stationary_point_radius`` (the distance to the unconstrained stationary
-        point, beyond which the ridge stops moving because the constraint no
-        longer binds; ``None`` when *B* is singular), and ``path``: one entry per
-        radius, each carrying ``radius``, ``mu``, ``coded`` and
-        ``predicted_response``. With a focus or restrictions, ``focus``; with
-        restrictions, ``basis``, the rows of ``T`` by factor name.
+        ``direction``, ``eigenvalues`` (of *B*, or of ``TBT'`` under restrictions,
+        in ascending order: the values a multiplier is compared with),
+        ``max_radius``, ``stationary_point_radius`` (the distance to the
+        unconstrained stationary point, beyond which the ridge stops moving because
+        the constraint no longer binds; ``None`` when *B* is singular), and
+        ``path``: one entry per radius, each carrying ``radius``, ``mu``, ``kind``,
+        ``coded`` and ``predicted_response``. At radius 0 ``mu`` is infinite, plus
+        on the ridge of maxima and minus on that of minima, the limit the multiplier
+        goes to as the radius shrinks. ``kind`` says what the point is on its
+        sphere (see :func:`_ridge_kind`): ``"maximum"`` or ``"minimum"`` on the two
+        ridges, and ``"local maximum"``, ``"local minimum"``, ``"saddle"`` or
+        ``"degenerate"`` for a multiplier between the eigenvalues, which gives a
+        point on one of the other stationary paths (Box and Draper 2007,
+        Section 12.3). ``path_starts`` lists where each pair of those paths begins
+        (see :func:`_path_starts`), each with the two eigenvalues it lies
+        ``between``, its ``mu``, ``radius``, ``coded`` point and
+        ``predicted_response``: no path between those eigenvalues comes nearer the
+        focus. With a focus or restrictions, ``focus``; with restrictions,
+        ``basis``, the rows of ``T`` by factor name.
 
         Returns a dict with a single ``error`` key when the model has no
         quadratic or interaction terms: there is then no curvature to trace, and
@@ -2327,10 +2355,21 @@ def _ridge_analysis(
         entry: dict[str, Any] = {
             "radius": radius,
             "mu": mu,
+            "kind": _ridge_kind(w, mu, B, eigenvalues, maximise=direction == "maximize"),
             "coded": dict(zip(factor_names, map(float, frame.place(w)), strict=True)),
             "predicted_response": float(b0 + b @ w + w @ B @ w),
         }
         path.append(entry)
+    starts = [
+        {
+            "between": between,
+            "mu": mu,
+            "radius": float(np.linalg.norm(w)),
+            "coded": dict(zip(factor_names, map(float, frame.place(w)), strict=True)),
+            "predicted_response": float(b0 + b @ w + w @ B @ w),
+        }
+        for mu, w, between in _path_starts(b, (eigenvalues, eigenvectors))
+    ]
 
     stationary_radius: float | None = None
     with contextlib.suppress(np.linalg.LinAlgError):
@@ -2342,6 +2381,7 @@ def _ridge_analysis(
         "max_radius": max(e["radius"] for e in path) if chosen else float(max_radius),
         "stationary_point_radius": stationary_radius,
         "path": path,
+        "path_starts": starts,
     }
     if at.focus is not None or at.restrictions is not None:
         result["focus"] = dict(zip(factor_names, map(float, focus), strict=True))
@@ -2550,12 +2590,69 @@ def _ridge_points(
     if radii is None or any(not np.isfinite(r) or r < 0 for r in radii):
         msg = f"Ridge radii must be finite numbers, 0 or more; got {radii}."
         raise ValueError(msg)
+    maximise = direction == "maximize"
     return [
-        (float(r), np.zeros_like(b), float("nan"))
+        (float(r), np.zeros_like(b), math.inf if maximise else -math.inf)  # the multiplier's limit as r goes to 0
         if r == 0
-        else (float(r), *_ridge_point(b, *eigen, float(r), maximise=direction == "maximize"))
+        else (float(r), *_ridge_point(b, *eigen, float(r), maximise=maximise))
         for r in radii
     ]
+
+
+def _ridge_kind(w: np.ndarray, mu: float, B: np.ndarray, eigenvalues: np.ndarray, *, maximise: bool) -> str:
+    """Return what a stationary point of the surface on its sphere is: a maximum, a minimum, or neither.
+
+    A multiplier above the largest eigenvalue of *B* gives the largest response on the sphere, one below
+    the smallest the smallest (Draper 1963). With every eigenvalue equal, one multiplier is both, and the
+    ridge's direction (*maximise*) names it. Between them, the point at ``w`` is a local maximum on the
+    sphere where ``B - mu I`` curves down in every direction along the sphere (each at right angles to
+    ``w``), a local minimum where it curves up in every one, a saddle where it does both, and degenerate
+    where it is flat in one: two paths meet there, as at the start of a pair (:func:`_path_starts`). A
+    point at the centre, ``w = 0``, has no directions along its sphere, so one between the eigenvalues is
+    degenerate too.
+    """
+    ends = [(mu >= eigenvalues[-1], "maximum"), (mu <= eigenvalues[0], "minimum")]
+    for reached, kind in ends if maximise else ends[::-1]:
+        if reached:
+            return kind
+    if not w.any():
+        return "degenerate"
+    along = np.linalg.svd(w[None, :])[2][1:].T  # the directions at right angles to w
+    curvature = np.linalg.eigvalsh(along.T @ (B - mu * np.eye(len(w))) @ along)
+    flat = 1e-9 * max(1.0, float(np.abs(eigenvalues).max()))
+    if (curvature < -flat).all():
+        return "local maximum"
+    if (curvature > flat).all():
+        return "local minimum"
+    return "degenerate" if (np.abs(curvature) <= flat).any() else "saddle"
+
+
+def _path_starts(b: np.ndarray, eigen: tuple[np.ndarray, np.ndarray]) -> list[tuple[float, np.ndarray, list[float]]]:
+    """Return where each pair of stationary paths between two eigenvalues begins: its multiplier, point and gap.
+
+    Between adjacent eigenvalues ``l1 < l2`` of *B*, the squared radius of ``x(mu) = -(B - mu I)^-1 b / 2``,
+    ``sum g_k^2 / (4 (l_k - mu)^2)`` with ``g = V'b``, is convex in ``mu``, so it has one smallest value, where
+    two of the stationary paths begin and run out to either side (Box and Draper 2007, Section 12.3: Hoerl's
+    paths 2 and 3 begin at R = 0.19685). It is the root of ``sum g_k^2 / (l_k - mu)^3``, which rises from minus
+    to plus infinity across the gap when ``g`` has a part along the eigenvectors at both ends. Where ``b`` is
+    at right angles to one end's eigenvectors, that eigenvalue is no pole: the radius is convex across the two
+    gaps beside it, and its smallest value lies in one of them, or in neither. A gap is reported where the
+    slope changes sign inside it; one without that, or of equal eigenvalues, is left out.
+    """
+    eigenvalues, eigenvectors = eigen
+    g = eigenvectors.T @ b
+
+    def slope(mu: float) -> float:
+        return float((g**2 / (eigenvalues - mu) ** 3).sum())
+
+    starts = []
+    for low, high in itertools.pairwise(eigenvalues.tolist()):
+        # a few spacings at least, so that a gap of a few spacings does not round its ends onto the poles
+        inner = max(1e-9 * (high - low), 4 * float(np.spacing(max(abs(low), abs(high)))))
+        if high - low > 2 * inner and slope(low + inner) < 0 < slope(high - inner):
+            mu = float(optimize.brentq(slope, low + inner, high - inner, xtol=1e-15, rtol=8.9e-16))
+            starts.append((mu, eigenvectors @ (-0.5 * g / (eigenvalues - mu)), [low, high]))
+    return starts
 
 
 def _ridge_within_bounds(
@@ -2572,8 +2669,8 @@ def _ridge_within_bounds(
 
     The ridge lives on spheres around the focus, the design center by default, so it can follow a box
     only as far as its largest ``|bound|``. Bounds that differ between factors, or
-    that are not symmetric about 0, are therefore not followed: each path entry
-    carries ``inside_search_bounds`` instead, and a warning says so. Under restrictions the spheres
+    that are not symmetric about 0, are therefore not followed: each path entry, and each start of a pair of
+    paths, carries ``inside_search_bounds`` instead, and a warning says so. Under restrictions the spheres
     go out to the farthest point of the box that keeps them, so no warning is needed.
     """
     box = _resolve_search_bounds(search_bounds, factor_names)
@@ -2588,7 +2685,7 @@ def _ridge_within_bounds(
     ridge = _ridge_analysis(
         coefficients, factor_names, direction=direction, n_radii=n_radii, max_radius=max_radius, at=at
     )
-    for entry in ridge.get("path", []):
+    for entry in [*ridge.get("path", []), *ridge.get("path_starts", [])]:
         entry["inside_search_bounds"] = all(
             low - 1e-9 <= entry["coded"][name] <= high + 1e-9
             for name, (low, high) in zip(factor_names, box, strict=True)
@@ -3180,7 +3277,7 @@ def _check_alternatives(n_alternatives: int) -> int:
 
 
 #: What a model holds of the scatter of its predictions: the profiler's confidence band is worked from them.
-_SCATTER_KEYS = ("unscaled_covariance", "mse_residual", "df_residual", "prior_sigma")
+_SCATTER_KEYS = ("unscaled_covariance", "mse_residual", "df_residual", "prior_sigma", "error_variance", "error_df")
 
 
 def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
@@ -3188,6 +3285,69 @@ def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
     summary = model.get("model_summary") or {}
     found = {key: model.get(key, summary.get(key)) for key in _SCATTER_KEYS}
     return {key: value for key, value in found.items() if value is not None}
+
+
+def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
+    """Return a scored goal with the limits and the target it leaves out.
+
+    A limit left out is taken from the responses the model was fitted to (its ``response_min`` and
+    ``response_max``, held by the model or its summary, on the scale the model was fitted on), so that
+    the worst result is at one limit and the best at the other.
+    With a target, a limit left out is as far from the target as the result farthest from it: with both
+    left out the range is centered on the target, and every result is inside it. A target left out is
+    the midpoint of the limits.
+    """
+    kind = goal.get("goal")
+    no_target = kind == "target" and goal.get("target") is None
+    missing = [key for key in ("low", "high") if goal.get(key) is None]
+    if kind not in SCORED_GOALS or not (missing or no_target):
+        return goal
+    filled = dict(goal)
+    if missing:
+        where = f" for response {goal['response']!r}" if goal.get("response") is not None else ""
+        gives_no = f"The {kind!r} goal{where} gives no {' or '.join(repr(key) for key in missing)}"
+        least, most = seen = _fitted_range(model, gives_no)
+        if kind == "target" and not no_target:
+            target = float(goal["target"])
+            half = max(target - least, most - target)
+            least, most = target - half, target + half
+        filled |= {key: {"low": least, "high": most}[key] for key in missing}
+        if len(missing) == 1 and not float(filled["low"]) < float(filled["high"]):
+            given = "high" if missing == ["low"] else "low"
+            msg = (
+                f"{gives_no}, and its {given!r}, {float(goal[given]):g}, leaves no range with the responses its "
+                f"model was fitted to, which run from {seen[0]:g} to {seen[1]:g}: give the goal both 'low' and 'high'."
+            )
+            raise ValueError(msg)
+    if no_target:
+        filled["target"] = (float(filled["low"]) + float(filled["high"])) / 2.0
+    return filled
+
+
+def _fitted_range(model: dict[str, Any], gives_no: str) -> tuple[float, float]:
+    """Return the least and the greatest response ``model`` was fitted to, which a goal takes its limits from.
+
+    ``gives_no`` opens the sentence of a refusal: which goal gives which limit no value.
+    """
+    summary = model.get("model_summary") or {}
+    seen = [model.get(key, summary.get(key)) for key in ("response_min", "response_max")]
+    if seen[0] is None or seen[1] is None:
+        msg = (
+            f"{gives_no}, and its model holds no 'response_min' and 'response_max' to take a limit from (the "
+            "result of analyze_experiment holds them): give the goal both 'low' and 'high'."
+        )
+        raise ValueError(msg)
+    try:
+        least, most = float(seen[0]), float(seen[1])
+    except (TypeError, ValueError):
+        least = most = float("nan")
+    if not least < most:  # alike, the wrong way round, or not numbers
+        msg = (
+            f"{gives_no}, and the responses its model was fitted to run from {seen[0]!r} to {seen[1]!r}, which is "
+            "no range: give the goal both 'low' and 'high'."
+        )
+        raise ValueError(msg)
+    return least, most
 
 
 def _desirability_result(  # noqa: PLR0913
@@ -3217,6 +3377,7 @@ def _desirability_result(  # noqa: PLR0913
         can be passed straight to the overlay plot and the profiler.
     """
     aligned_goals = _align_goals_to_models(fitted_models, goals)
+    aligned_goals = [_with_default_limits(g, m) for g, m in zip(aligned_goals, fitted_models, strict=True)]
     for goal in aligned_goals:
         check_goal(goal)
     importances = response_importance
@@ -3242,7 +3403,8 @@ def _desirability_result(  # noqa: PLR0913
             fitted_results, fitted_models, factor_names, desirability["optimal_coded"], significance_level
         )
 
-    carried = ("goal", "low", "high", "target", "weight", "weight_high", "importance")
+    linear = ("goal", "low", "high", "target", "weight", "weight_high", "importance")
+    carried = (*linear, "shape", "exponent", "desirability_at_low", "desirability_at_high")
     desirability["responses"] = [
         {
             "name": model.get("response_name", f"Response {i + 1}"),
@@ -3321,15 +3483,51 @@ def optimize_responses(  # noqa: PLR0913
           desirability is 1 there, and it is left out of the composite. At
           least one goal must be of another kind. ``"pareto_front"`` takes
           the other three only.
-        - ``"target"`` (float, optional) - target value (required when
-          ``goal="target"``).
+        - ``"target"`` (float, optional) - target value, for
+          ``goal="target"``. Left out, it is the midpoint of ``low`` and
+          ``high``, for the ``"desirability"`` method.
         - ``"low"`` (float) - lower acceptable bound.
-        - ``"high"`` (float) - upper acceptable bound.
+        - ``"high"`` (float) - upper acceptable bound. For the
+          ``"desirability"`` method, a goal to maximize, minimize or reach a
+          target may leave ``low`` or ``high`` out when its model holds the
+          least and the greatest of its responses (``response_min`` and
+          ``response_max`` in ``model_summary``, as the result of
+          ``analyze_experiment`` does): the limit is then the least
+          or the greatest response observed, so the worst result is at one
+          limit and the best at the other. With a ``target`` given, a limit
+          left out is as far from the target as the result farthest from it,
+          so with both left out the range is centered on the target. Such
+          limits are on the scale the model was fitted on: a transformed
+          response's are its transformed values, as its predictions are.
+          The limits used are in the result's ``responses``. An
+          ``"in_range"`` goal needs both.
         - ``"weight"`` (float, default 1) - the exponent shaping *this*
           response's desirability ramp between ``low`` and ``high``. Above 1
           concentrates desirability near the good end; below 1 flattens it.
         - ``"weight_high"`` (float, optional) - a separate exponent for the
           falling side of a ``"target"`` goal. Defaults to ``"weight"``.
+        - ``"shape"`` (str, default ``"linear"``) - ``"linear"`` is the ramp of
+          Derringer and Suich: 0 at or beyond a limit and 1 at the target or
+          the acceptable limit. ``"smooth"`` is the curve of Harrington, which
+          has no corner and never reaches 0, so a response that misses a limit
+          lowers the composite instead of setting it to 0. With it ``low`` and
+          ``high`` are specification limits, where the response is at the edge
+          of acceptable: a ``"target"`` goal scores 1 at the target and
+          ``exp(-1)``, about 0.37, at each limit; ``"maximize"`` and
+          ``"minimize"`` score about 0.37 at the limit to stay clear of and
+          0.99 at the other. A smooth goal takes no ``weight``, and not
+          ``"in_range"``. Its setting is proven as a linear goal's is (see
+          ``proven_optimal`` below), except that of a ``"target"`` with an
+          ``"exponent"`` below 1.
+        - ``"exponent"`` (float, default 2) - for a smooth ``"target"`` goal:
+          how flat the curve is about the target. A larger exponent keeps the
+          desirability near 1 over more of the range and drops it faster at
+          the limits.
+        - ``"desirability_at_low"``, ``"desirability_at_high"`` (float,
+          optional) - for a smooth ``"maximize"`` or ``"minimize"`` goal: the
+          desirability at ``low`` and at ``high``, each strictly between 0 and
+          1, in place of 0.37 and 0.99. The curve is the one of Harrington's
+          form through those two points.
         - ``"importance"`` (float, default 1) - how much this response counts
           relative to the others when the composite is formed. Unlike
           ``weight``, it has no effect on this response's own ramp.
@@ -3368,9 +3566,9 @@ def optimize_responses(  # noqa: PLR0913
         The coded region to search, and the region against which a stationary
         point is judged inside or outside. Defaults to the factorial cube,
         ``(-1, 1)`` on every factor. ``"ridge_analysis"`` traces spheres out to
-        the largest ``|bound|`` and flags each path point with
-        ``inside_search_bounds``, since a sphere cannot follow bounds that
-        differ between factors or are asymmetric.
+        the largest ``|bound|`` and flags each path point, and each start of a
+        pair of paths, with ``inside_search_bounds``, since a sphere cannot
+        follow bounds that differ between factors or are asymmetric.
 
         That default suits a two-level design but understates a central
         composite design, whose axial runs sit at plus or minus alpha: leaving
@@ -3424,9 +3622,11 @@ def optimize_responses(  # noqa: PLR0913
         (``Factor(min_when_used=...)``, ``count_nonzero`` limits) that
         setting is the one reported, and it is proven. Elsewhere the setting
         reported is the search's, as before, and is proven when it reaches
-        the bound. With a curved model or constraint the optimum is searched
-        for from starting points, and ``proven_optimal`` is False unless the
-        composite desirability reaches 1.
+        the bound. A goal of smooth shape is proven the same way, from
+        tangents to the logarithm of its curve. With a curved model or
+        constraint, or a smooth target whose ``"exponent"`` is below 1, the
+        optimum is searched for from starting points, and ``proven_optimal``
+        is False unless the composite desirability reaches 1.
     random_state : int, Generator, or None
         Seed for the random starting points of the multistart search used by
         ``"desirability"`` and ``"pareto_front"``; the other methods are
@@ -3621,21 +3821,27 @@ def optimize_responses(  # noqa: PLR0913
 
     elif method == "ridge_analysis":
         result["ridge_analysis"] = _add_actual_units(
-            _ridge_within_bounds(
-                coefficients,
-                factor_names,
-                _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
-                ridge_direction,
-                n_steps,
-                _RidgeAt(
-                    radii,
-                    multipliers,
-                    _coded_point(focus, factor_names, "focus"),
-                    restriction_rows,
+            _add_actual_units(
+                _ridge_within_bounds(
+                    coefficients,
+                    factor_names,
+                    _blend_bounds(coefficients, factor_names, restriction_rows)
+                    if search_bounds is None
+                    else search_bounds,
+                    ridge_direction,
+                    n_steps,
+                    _RidgeAt(
+                        radii,
+                        multipliers,
+                        _coded_point(focus, factor_names, "focus"),
+                        restriction_rows,
+                    ),
                 ),
+                factor_ranges,
+                "path",
             ),
             factor_ranges,
-            "path",
+            "path_starts",
         )
 
     else:  # "pareto_front", the last of _METHODS, which every call was checked against
@@ -3791,14 +3997,18 @@ def _new_run_scatter(
     None when the model does not hold its residual mean square, its residual degrees of freedom and its
     unscaled covariance, or has no degrees of freedom left to estimate the error from. A model that holds
     a ``"prior_sigma"`` is scaled by it instead: the error is then known, not estimated, so the degrees of
-    freedom are infinite (the normal distribution) and a saturated fit has a scatter too.
+    freedom are infinite (the normal distribution) and a saturated fit has a scatter too. One that holds an
+    ``"error_variance"`` with its ``"error_df"`` (analyze_experiment's ``error``) is scaled by that error.
     """
     # A result of analyze_experiment holds these in its model summary.
     summary = model.get("model_summary") or {}
-    mse, df, prior = (model.get(key, summary.get(key)) for key in ("mse_residual", "df_residual", "prior_sigma"))
+    keys = ("mse_residual", "df_residual", "prior_sigma", "error_variance", "error_df")
+    mse, df, prior, error_variance, error_df = (model.get(key, summary.get(key)) for key in keys)
     covariance = model.get("unscaled_covariance")
     if prior is not None:
         mse, df = float(prior) ** 2, np.inf
+    elif error_variance is not None:
+        mse, df = error_variance, error_df
     if mse is None or df is None or covariance is None or float(df) <= 0:
         return None
     leverage = np.einsum("ij,jk,ik->i", matrix, np.asarray(covariance, dtype=float), matrix)
@@ -3835,6 +4045,9 @@ def feasible_region(
         - ``"prior_sigma"`` (float, optional) - the standard deviation of the error,
           when it is known from before these runs. It replaces the two above, and the
           new run is then normal about its prediction.
+        - ``"error_variance"`` and ``"error_df"`` (float, optional) - an error variance
+          estimated from other runs and its degrees of freedom, analyze_experiment's
+          ``error``. They replace the first two.
         - ``"unscaled_covariance"`` (2-D array) - the covariance of the coefficients
           over the residual variance, the inverse of ``X'X``, its rows and columns in
           the order of ``"coefficients"``. A statsmodels fit holds it as
@@ -3893,7 +4106,8 @@ def feasible_region(
     row of the model matrix and ``C`` the unscaled covariance. The probability for
     one response is the fraction of that distribution inside its window. A model with a
     ``"prior_sigma"`` takes ``prior_sigma ** 2`` for the mean square and the normal
-    distribution for the t, since its error is not estimated from these runs. Without a
+    distribution for the t, since its error is not estimated from these runs; one with an
+    ``"error_variance"`` takes it, and the t on its ``"error_df"``. Without a
     *residual_correlation* the responses' errors are taken as independent, so the
     probability of meeting every window is the product over the responses. Responses
     measured on the same run are often correlated, and the product is then a guide:

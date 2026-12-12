@@ -167,13 +167,15 @@ def _check_hard_to_change(req: _OptimalRequest) -> None:
         kinds of plot; if a factor is in both lists; or if the request has an argument that a
         design with two kinds of plot does not take.
     """
+    from process_improve.experiments.designs_utils import few_names  # noqa: PLC0415
+
     hard, very_hard = list(req.hard_to_change or []), list(req.very_hard_to_change or [])
     for argument, names in (("hard_to_change", hard), ("very_hard_to_change", very_hard)):
         unknown = sorted(set(names) - {f.name for f in req.factors})
         if unknown:
             raise ValueError(
-                f"{argument} names {unknown} are not factors of the design; use names from "
-                f"{[f.name for f in req.factors]}."
+                f"{argument} names {few_names(unknown)} are not factors of the design; use names from "
+                f"{few_names([f.name for f in req.factors])}."
             )
     if not very_hard and not req.crossed:
         return

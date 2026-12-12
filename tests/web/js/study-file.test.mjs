@@ -14,6 +14,7 @@ import {
   MANY_FACTORS_FORMAT,
   ROUNDS_FORMAT,
   SET_ASIDE_FORMAT,
+  SMOOTH_FORMAT,
   TARGETS_FORMAT,
   WHAT_IF_FORMAT,
   checkCampaign,
@@ -244,6 +245,19 @@ describe("the study file", () => {
   test("an earlier Factorial, of format 6, refuses a study with a run set aside as saved by a later one", async () => {
     const study = { ...record("aside", "Aside"), v: SET_ASIDE_FORMAT, set_aside: { y: [1] } };
     await refusedByAnEarlierPage(SET_ASIDE_FORMAT - 1, study);
+  });
+
+  test("an earlier Factorial, of format 16, refuses a study with a goal on the smooth curve as saved by a later one", async () => {
+    const study = { ...record("smooth", "Smooth"), v: SMOOTH_FORMAT, goals: { Cost: { shape: "smooth" } } };
+    study.design.spec.responses = [
+      { name: "y", label: "Yield", units: "%", goal: "maximize" },
+      { name: "Cost", label: "Cost", units: "$/kg", goal: "minimize" },
+    ];
+    study.design.columns.push("Cost");
+    for (const row of study.design.rows) row.push(null);
+    study.more_responses = { Cost: [9, null, 8.5, 7] };
+    study.more_sources = { Cost: ["entered", null, "entered", "entered"] };
+    await refusedByAnEarlierPage(SMOOTH_FORMAT - 1, study);
   });
 
   test("writes the runs set aside from a fit and reads them back, in the format that holds them", async () => {

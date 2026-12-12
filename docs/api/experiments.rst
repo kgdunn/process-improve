@@ -23,6 +23,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.designs_doehlert
    :members: doehlert_shell, dispatch_doehlert, move_doehlert, add_doehlert_factor
 
+.. automodule:: process_improve.experiments.designs_saturated
+   :members: regular_simplex, koshal_design, dispatch_regular_simplex, dispatch_koshal
+
 .. automodule:: process_improve.experiments.designs_optimal
    :members: dispatch_d_optimal, dispatch_i_optimal, dispatch_a_optimal
 
@@ -168,7 +171,7 @@ Designed Experiments
    :members: variance_dispersion
 
 .. automodule:: process_improve.experiments.design_bias
-   :members: region_moments, design_moments, integrated_bias, lack_of_fit_detectability
+   :members: region_moments, design_moments, integrated_bias, lack_of_fit_detectability, all_bias_levels
 
 .. automodule:: process_improve.experiments.true_process
    :members:

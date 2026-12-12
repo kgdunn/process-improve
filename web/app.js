@@ -398,7 +398,7 @@ import {
 import { redrawRuns } from "./picture.js";
 import { drawFieldChart } from "./field-chart.js";
 import { RUN_ORDER_SEED, briefHtml, canonicalJson, chartsHtml, procedureHtml, report, runSheetHtml, sha256, stampRows, termsHtml } from "./report.js";
-import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, figureCode, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
+import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, failedLimitCode, figureCode, fittedRuns, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
 import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
@@ -607,7 +607,8 @@ let pythonSaid = 0;
  * nothing moves as it comes and goes. A success fades after five seconds; an error comes back at
  * once, and a busy spell once it has lasted long enough to be worth showing, so a quick analysis
  * does not flash a line. Only while Python starts does the line have a fact under it (showFact), the two then
- * part of the page: the first line after the start, and any line that stays, takes the fact's place.
+ * part of the page. The fact stays under each line that follows, the analysis a reopened study begins included, and
+ * goes with the last of them (hideStatus): a line that stays, as an error, takes its place at once.
  */
 function setStatus(text, state = "ok") {
   statusTicket += 1;
@@ -615,7 +616,7 @@ function setStatus(text, state = "ok") {
   say(box.querySelector(".status__text"), text);
   box.dataset.state = state;
   const stays = state === "error" || state === "todo"; // until something else is said
-  if (pythonReady || stays) endFact();
+  if (stays) endFact();
   clearTimeout(statusTimer);
   const show = () => {
     box.hidden = false;
@@ -654,8 +655,8 @@ function hideStatus() {
     setStatus(startNote, "busy");
     return;
   }
+  if (pythonReady) endFact(); // first: the fact's room is the line's too, and goes as the line is hidden
   $("#status").hidden = true;
-  if (pythonReady) endFact();
 }
 
 /** How many visits showed a fact in this browser: the next visit shows the one after (logic.js factFor). */
@@ -681,20 +682,30 @@ function showFact() {
   say($("#fact-text"), factFor(seen));
 }
 
-/** The fact goes, and its room goes back to the page, which moves up. */
+/**
+ * The fact goes, and its room goes back to the page. At the top of the page, the page moves up into it. A reader
+ * scrolled down, to the charts of the analysis the fact stayed through, say, keeps what they read where it is in
+ * the window: the page is scrolled by the room that went, which a browser that keeps the place itself (overflow-anchor)
+ * is told not to do as well.
+ */
 function endFact() {
   const fact = $("#fact");
+  if (fact.hidden) return;
   // A stage's link pressed in the fact has the keyboard: the bar's button of the stage now shown takes it.
   if (fact.contains(document.activeElement)) $('#studybar [role="tab"][aria-selected="true"]').focus();
+  const under = $("#workspace");
+  const was = under.getBoundingClientRect().top;
+  document.documentElement.style.overflowAnchor = "none";
   fact.hidden = true;
+  if (scrollY > 0) scrollBy(0, under.getBoundingClientRect().top - was);
+  requestAnimationFrame(() => (document.documentElement.style.overflowAnchor = ""));
 }
 
 /**
- * Python has started. The fact stays while the status line says so, five seconds, so that a start which ends as
- * its reader gets to the fact does not take it away mid-sentence; it then goes with the line (hideStatus), or as
- * the next line comes (setStatus): an analysis that begins at once has its charts where they will stay. It goes
- * at once where no line shows, and after a start the worker said nothing of: that one was over as it began, and
- * left nothing to wait for.
+ * Python has started. The fact stays while the status line says so, and under each line after it, so that a start
+ * which ends as its reader gets to the fact does not take it away mid-sentence; it then goes with the line
+ * (hideStatus). It goes at once where no line shows, and after a start the worker said nothing of: that one was
+ * over as it began, and left nothing to wait for.
  */
 function startedFact() {
   if (!startTold || $("#status").hidden) endFact();
@@ -1688,7 +1699,8 @@ function showFactorProblems() {
   // A mixture's components, each ready, must still sum as a blend can, with bounds the design type takes.
   if (mixture && !unready && rows.length && !rows.some((tr) => typeOf(tr) === CATEGORICAL)) {
     const option = $("#design-type").selectedOptions[0];
-    const together = mixtureProblem(readFactors(), option.value, option.textContent.trim(), Number(option.dataset.maxFactors));
+    const most = Number(option.dataset.maxFactors);
+    const together = mixtureProblem(readFactors(), option.value, option.textContent.trim(), most, hasLimits());
     problems.push(together);
     unready = Boolean(together);
   }
@@ -2077,6 +2089,7 @@ function setDesignForm(spec) {
       $("#mixture_model").value = blending;
       $("#process_model").value = sign === "+" ? "added" : "crossed";
     }
+    $("#face_dimension").value = String(options.face_dimension ?? ""); // the model's own blends store none
   } else if (options.model_type) {
     $("#model_type").value = options.model_type;
   }
@@ -2167,7 +2180,9 @@ function refreshDesign() {
   const numericOnly = (option) => labelled.length > 0 && !CATEGORICAL_DESIGNS.includes(option.value) && option.value !== GIVEN;
   const twoLevels = (option) => several.length > 0 && !SEVERAL_LEVEL_DESIGNS.includes(option.value) && option.value !== GIVEN;
   const limited = hasLimits();
-  const outsideLimits = (option) => limited && !REGION_DESIGNS.includes(option.value) && option.value !== GIVEN;
+  // Of the mixtures, extreme vertices alone keep their blends inside limits on the components.
+  const keepsLimits = (option) => REGION_DESIGNS.includes(option.value) || option.value === GIVEN || (option.value === "extreme_vertices" && mixturePlanned());
+  const outsideLimits = (option) => limited && !keepsLimits(option);
   for (const option of designs.options) {
     option.disabled =
       k < Number(option.dataset.minFactors) ||
@@ -2187,6 +2202,20 @@ function refreshDesign() {
   const resolution = $("#resolution");
   for (const choice of resolution.options) choice.disabled = Number(choice.value) > highestResolution(k);
   if (!resolutionEdited || resolution.selectedOptions[0].disabled) resolution.value = String(defaultResolution(k));
+
+  // Extreme vertices' faces go up to the region's own dimension, one less than the components (bootstrap._face_dimension).
+  // The face of k - 1 dimensions is the whole region, whose centroid is the overall centroid.
+  const faces = $("#face_dimension");
+  for (const choice of faces.options) {
+    const dimension = Number(choice.value);
+    choice.disabled = choice.value !== "" && dimension > k - 1;
+    if (dimension >= 2) {
+      const centroids = dimension === k - 1 ? "the overall centroid" : `the centroids of ${dimension}-dimensional faces`;
+      choice.textContent = `${dimension}: and ${centroids}`;
+    }
+  }
+  // a value edited into a workbook or a link may match no choice
+  if (!faces.selectedOptions[0] || faces.selectedOptions[0].disabled) faces.value = "";
 
   // A design in one factor runs each level as often as its replicates say: more of them than a design of more factors.
   $("#n_replicates").max = String(k === 1 ? MAX_LEVEL_RUNS : MAX_REPLICATES);
@@ -2230,10 +2259,10 @@ function refreshDesign() {
     hint.textContent =
       `A mixture's factors are its components, each a proportion, and ${listNames(labelled)} ${one ? "is" : "are"} ` +
       `categorical: remove ${one ? "it" : "them"}, or choose a design for factors with ranges.`;
-  } else if (option.disabled && mixture && limited) {
-    hint.textContent =
-      "A mixture takes no limits on the settings on this page: give each component its lower and upper proportions " +
-      "instead, or remove the limits.";
+  } else if (option.disabled && mixture && outsideLimits(option) && withProcess(option.value)) {
+    hint.textContent = "Limits on a mixture with process variables are not yet offered on this page: remove the limits.";
+  } else if (option.disabled && mixture && outsideLimits(option)) {
+    hint.textContent = `${option.textContent} covers every blend, and cannot keep its blends inside your limits: choose extreme vertices, or remove the limits.`;
   } else if (option.disabled && mixture) {
     hint.textContent = `${option.textContent} takes ${option.dataset.minFactors} to ${option.dataset.maxFactors} components on this page; you have ${k}.`;
   } else if (option.disabled && outsideLimits(option)) {
@@ -2445,6 +2474,7 @@ function planKey() {
     model_type: $("#model_type").value,
     lattice_degree: $("#lattice_degree").value,
     mixture_model: $("#mixture_model").value,
+    face_dimension: $("#face_dimension").value,
     process_model: $("#process_model").value,
   };
   const taken = option.dataset.options.split(" ").map((key) => [key, values[key]]);
@@ -2586,6 +2616,7 @@ async function generate({ randomState } = {}) {
     model_type: $("#model_type").value,
     lattice_degree: Number($("#lattice_degree").value),
     mixture_model: $("#mixture_model").value,
+    face_dimension: $("#face_dimension").value,
     process_model: $("#process_model").value,
     constraints: currentLimits(),
     runs: $("#design-type").value === GIVEN ? givenRuns() : undefined,
@@ -6596,7 +6627,7 @@ function renderAnswer() {
   const shown = Boolean(state.analysis && state.design);
   const words = shown ? wordsOf(state.shown) : null;
   const blend = blendStudy();
-  const said = shown ? answerWords(best, words, { blend }) : null;
+  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length) }) : null;
   const first = !shown ? "" : best?.flat ? flatSentence(words, { blend }) : (findingWords(state.analysis.findings, words)[0] ?? "");
   box.hidden = !said && !first;
   // The checks say what Learn's findings say, in the same words: best.js stands alone, and is told them.
@@ -6722,7 +6753,7 @@ function renderBlend(best, words) {
   const heads = processFactors().length ? ["Factor", "Best setting", "Where it lies"] : ["Component", "Proportion", "Where it lies"];
   const cautions = [blendExtrapolation(best), best.unclear ? blendUnclearSaid() : ""].filter(Boolean);
   $("#best-out").replaceChildren(
-    said("lead", blendLead(best, words)),
+    said("lead", blendLead(best, words, { limits: Boolean(state.design.spec.constraints?.length) })),
     table(heads, rows),
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
@@ -7337,7 +7368,7 @@ function renderBalance(reply) {
   );
   const cautions = [blend ? blendExtrapolation(b) : extrapolationSentence(b)].filter(Boolean);
   $("#balance-out").replaceChildren(
-    said("lead", balanceLead(b, { blend })),
+    said("lead", balanceLead(b, { blend, limits: Boolean(state.design.spec.constraints?.length) })),
     table(blend ? ["Component", "Proportion", "Where it lies"] : ["Factor", "Balanced setting", "Where it lies"], settings),
     balanceTable(b),
     ...[limitingSentence(b, { blend })].filter(Boolean).map((text) => said("", text)),
@@ -7856,20 +7887,36 @@ const MAP_KEY = "factorial-map";
 /** The smallest the floating map is, in pixels, and how far one press of an arrow key moves or resizes it. */
 const MAP_LEAST = { width: 260, height: 260 };
 const MAP_STEP = 24;
-let mapPlace = null; // the box the map last floated in: {left, top, width, height}, in the window's pixels
+let mapPlace = null; // the box the reader last floated the map in: {left, top, width, height}, in the window's pixels
 let mapFloats = false;
 /** The map's place on the page: beside the run sheet, in Run. While it floats it stands after the workspace, outside every stage, so no stage hides it. */
 const mapHome = $("#what-if-map").parentElement;
 
+/**
+ * The room the fact of a start takes in the bar, with the status line over it. The two are in the bar for a while
+ * only, and scroll away with the page meanwhile: they are no part of the height the bar keeps in view.
+ */
+const factRoom = () => ($("#fact").getClientRects().length ? $(".studybar__under").getBoundingClientRect().height : 0);
+
 /** The room the floating map has: the window, under the study's bar, which it never covers. */
 function mapRoom() {
-  // The fact a start has under the status line is in the bar for a while only: the room is the one the map keeps.
-  const fact = $("#fact").getClientRects().length ? $(".studybar__under").offsetHeight : 0;
-  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - fact));
+  const top = Math.max(0, Math.round($("#studybar").getBoundingClientRect().bottom - factRoom()));
   return { left: 0, top, width: document.documentElement.clientWidth, height: window.innerHeight - top };
 }
 
-/** Float the map in ``box``, held inside the window (logic.js boxWithin); with no box, put it back in its place. */
+/**
+ * The box the floating map is shown in: where the reader put it, held inside the room it has now (logic.js
+ * boxWithin). The room changes with the window and with the bar's height, and the map goes back as the room does.
+ */
+const mapBox = () => boxWithin(mapPlace, mapRoom(), MAP_LEAST);
+
+/** Show the floating map in its box; one that does not float has its place on the page. */
+function placeMap() {
+  const box = mapFloats ? mapBox() : null;
+  for (const side of ["left", "top", "width", "height"]) $("#what-if-map").style[side] = box ? `${box[side]}px` : "";
+}
+
+/** Float the map in ``box``, held inside the window; with no box, put it back in its place. */
 function floatMap(box) {
   const map = $("#what-if-map");
   const turned = mapFloats !== Boolean(box);
@@ -7883,7 +7930,7 @@ function floatMap(box) {
     pressed?.focus();
   }
   map.classList.toggle("floating", mapFloats);
-  for (const side of ["left", "top", "width", "height"]) map.style[side] = mapFloats ? `${mapPlace[side]}px` : "";
+  placeMap();
   $("#what-if-map-move").hidden = !mapFloats;
   $("#what-if-map-grip").hidden = !mapFloats;
   const detach = $("#what-if-map-detach");
@@ -7927,7 +7974,7 @@ function mapHandle(part, changed) {
   let from = null;
   part.addEventListener("pointerdown", (event) => {
     if (!mapFloats || (event.target.closest("button") ?? part) !== part) return;
-    from = { x: event.clientX, y: event.clientY, box: mapPlace };
+    from = { x: event.clientX, y: event.clientY, box: mapBox() };
     part.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
@@ -7945,7 +7992,7 @@ function mapHandle(part, changed) {
     const by = part.matches("button") && mapFloats ? KEYS[event.key] : null;
     if (!by) return;
     event.preventDefault(); // the arrows move the map here, not the page
-    floatMap(changed(mapPlace, ...by));
+    floatMap(changed(mapBox(), ...by));
     keepMap();
   });
 }
@@ -8677,7 +8724,7 @@ function renderTargetFound() {
     said("lead", targetLead(found, { limits: Boolean(state.design.spec.constraints?.length), blend })),
     settings,
     table(["Response", "Target", `Predicted at ${here}`, `${confidencePercent()} prediction interval`], targetRows(found), { [`${confidencePercent()} prediction interval`]: "prediction-interval" }),
-    ...[targetShare(found, { blend })].filter(Boolean).map((text) => said("hint", text)),
+    ...[targetShare(found, { blend, limits: Boolean(state.design.spec.constraints?.length) })].filter(Boolean).map((text) => said("hint", text)),
     said("hint", balanceLeverage(found)),
     ...noteList(blend ? (found.overlay ? [] : [NO_BLEND_OVERLAY]) : balanceWhere(found)),
     ...noteList([blend ? blendExtrapolation(found) : extrapolationSentence(found)].filter(Boolean), "warnings"),
@@ -9064,6 +9111,29 @@ function renderNext() {
     ...(next.offers.length || next.notes.length ? addedRuns(next, Boolean(called)) : []),
     ...suggestedPart(design),
   );
+  showLimitCode(next.failedLimit);
+}
+
+/**
+ * Show the code of the limit the runs that failed suggest, after the design's and the results': step 2 lists the run
+ * sheet less its confirmation runs and its runs on the path, so each failed run named is found by its row's place among
+ * those, not by its run order, which two rows can hold. No code without a limit proposed, or when a run it names is not
+ * among them.
+ */
+function showLimitCode(proposed) {
+  const design = state.design;
+  const kept = fittedRuns(design);
+  const places = new Map();
+  design.rows.forEach((_, i) => {
+    if (kept[i]) places.set(i, places.size);
+  });
+  const named = new Set(proposed?.expression ? proposed.runs : []);
+  const rows = failedRows(design).filter((i) => named.has(Number(runOrderOf(i))));
+  const failed = rows.map((i) => places.get(i));
+  const found = new Set(rows.map((i) => Number(runOrderOf(i))));
+  if (!failed.length || found.size < named.size || failed.includes(undefined) || !stepCode.run) return hidePython("limit");
+  const aside = asideRuns().map((i) => places.get(i)).filter((at) => at !== undefined);
+  showPython("limit", failedLimitCode(design.spec, failed, aside, proposed));
 }
 
 /**
@@ -10021,6 +10091,7 @@ function currentCampaign() {
       settings: state.settings,
       trade: keptTrade(),
       procedure: state.campaign?.procedure,
+      goals: more.length ? sentGoals() : {},
     }),
     title: state.campaign?.title ?? titleOf(spec),
     design: { spec, columns, rows, model, n_runs: rows.length, facts: facts ?? null, outside_range: outside ?? [] },
@@ -10918,6 +10989,7 @@ const BUILDS_ON = {
   analyse: ["design", "run"],
   best: ["design", "run", "analyse"],
   balance: ["design", "run"],
+  limit: ["design", "run"],
   "what-if": ["design", "run"],
   target: ["design", "run"],
   window: ["design", "run"],
@@ -11504,6 +11576,7 @@ $("#field").addEventListener("change", () => {
 $("#design-type").onchange = () => {
   designChosen = true;
   refreshDesign();
+  factorsChangedForLimits(); // a mixture's limits are told over its blends, a box's over its ranges
   // A mixture reads the factor table as components, which the designs compared for factors with ranges are not for.
   scheduleCandidates();
   renderStudyBar();
@@ -11522,7 +11595,7 @@ function factorsAre(what) {
   if (what === "recipe") {
     settingsHad = { design: select.value, chosen: designChosen };
     const typed = (tr) => ["low", "high"].map((name) => (box(tr, name).value.trim() === "" ? null : Number(box(tr, name).value)));
-    select.value = recipeDesign(factorRows().filter((tr) => typeOf(tr) === NUMERIC && !blankRow(tr)).map(typed));
+    select.value = recipeDesign(factorRows().filter((tr) => typeOf(tr) === NUMERIC && !blankRow(tr)).map(typed), hasLimits());
     designChosen = true;
   } else {
     const first = [...select.options].find((option) => !isMixture(option.value));
@@ -11530,13 +11603,14 @@ function factorsAre(what) {
     designChosen = settingsHad?.chosen ?? false;
   }
   refreshDesign();
+  factorsChangedForLimits();
   listDesigns();
   scheduleCandidates();
   renderStudyBar();
   saveDraft();
 }
 for (const choice of document.querySelectorAll("#factors-are input")) choice.onchange = () => factorsAre(choice.value);
-for (const id of ["#alpha", "#model_type", "#lattice_degree", "#mixture_model", "#process_model"]) $(id).onchange = refreshDesign;
+for (const id of ["#alpha", "#model_type", "#lattice_degree", "#mixture_model", "#face_dimension", "#process_model"]) $(id).onchange = refreshDesign;
 $("#alpha_value").oninput = refreshDesign; // a typed distance can put every run but the center runs on one sphere
 $("#budget").oninput = () => {
   budgetEdited = $("#budget").value !== "";
@@ -11555,7 +11629,7 @@ $("#n_levels").onchange = markStale;
 for (const id of ["#n_center_points", "#n_replicates", "#n_blocks"]) $(id).addEventListener("input", markStale);
 // An option the reader sets is theirs, as a design they name is: the page's own pick from a comparison that ends later
 // would put the option back (#1355).
-const PLAN_OPTIONS = ["#n_center_points", "#alpha", "#alpha_value", "#resolution", "#n_levels", "#budget", "#n_replicates", "#n_blocks", "#model_type", "#lattice_degree", "#mixture_model", "#process_model"];
+const PLAN_OPTIONS = ["#n_center_points", "#alpha", "#alpha_value", "#resolution", "#n_levels", "#budget", "#n_replicates", "#n_blocks", "#model_type", "#lattice_degree", "#mixture_model", "#face_dimension", "#process_model"];
 for (const id of PLAN_OPTIONS) $(id).addEventListener("input", () => (designChosen = true));
 for (const id of ["#design-type", "#n_center_points", "#n_replicates"]) $(id).addEventListener("input", markLevelRuns);
 $("#generate").onclick = async () => {
@@ -11734,7 +11808,14 @@ $("#what-if-map-detach").onclick = detachMap;
 mapHandle($("#what-if-map-head"), mapMoved);
 mapHandle($("#what-if-map-move"), mapMoved);
 mapHandle($("#what-if-map-grip"), mapSized);
-window.addEventListener("resize", () => mapFloats && floatMap(mapPlace)); // held inside the window it has now
+window.addEventListener("resize", placeMap); // held inside the window it has now
+// The bar is taller with an error in it, and in a narrower window. What stays under it follows its height: the map
+// beside the run sheet and a section scrolled to, by --bar-height (style.css), and the floating map, held under it.
+new ResizeObserver(() => {
+  const height = $("#studybar").getBoundingClientRect().height - factRoom(); // to the part of a pixel: a gap is kept under it
+  document.documentElement.style.setProperty("--bar-height", `${height}px`);
+  placeMap();
+}).observe($("#studybar"));
 {
   // The map floats where the reader left it floating; put back since, it keeps that box for the next press of Detach.
   let kept = null;
@@ -11895,7 +11976,7 @@ document.addEventListener("visibilitychange", () => {
   flushDraft();
   if (currentLocker() && lockerTimer !== null) lookAtLocker(); // a result typed just before goes to the locker
 });
-installLimits({ call, factors: readFactors, changed: limitsChanged, runs: picturedRuns });
+installLimits({ call, factors: readFactors, mixture: mixturePlanned, changed: limitsChanged, runs: picturedRuns });
 // A report of a problem: the study goes only when the reader ticks it, with its results, packed as a link carries it.
 const feedback = installFeedback({
   context: feedbackContext,

@@ -13,14 +13,29 @@ mean something are:
 - **Is there non-linear blending?** Each ``x_i x_j`` (and ``x_i x_j x_k``) term is
   tested against zero, as in any regression; those hypotheses are meaningful.
 
-Effects are reported in the Cox direction: component ``i`` moves along the line through
-a reference blend on which the other components keep their relative proportions, and
-the effect is the change in the fitted model's response over the feasible span of that
-line (Cornell 2002, section 5.10; Piepel 1982). It is computed from the full fitted
-model, so the non-linear blending terms count too; for the linear model on the whole
-simplex it reduces to ``beta_i - mean(beta_j, j != i)``. The "effect = 2 x coefficient"
-of a coded factor, and Lenth's method built on it, have no meaning for mixtures and are
-not computed.
+Effects are reported in the Cox direction by default: component ``i`` moves along the
+line through a reference blend on which the other components keep their relative
+proportions, and the effect is the change in the fitted model's response over the
+feasible span of that line (Cox 1971; Cornell 2002, section 5.10). It is computed from
+the full fitted model, so the non-linear blending terms count too; for the linear model
+on the whole simplex it reduces to ``beta_i - mean(beta_j, j != i)``. The "effect = 2 x
+coefficient" of a coded factor, and Lenth's method built on it, have no meaning for
+mixtures and are not computed.
+
+In the Piepel direction (Piepel 1982, section 4) the other components keep the relative
+proportions of what each holds above its lower bound: it is the Cox direction in the
+L-pseudocomponents ``(x_i - a_i) / (1 - sum(a))``. With no lower bounds the two are the
+same line. With lower bounds alone, through the centroid of the region, Piepel's line is
+the component's axis of the region: it runs over the component's whole range, where
+Cox's line leaves the region part of the way.
+
+References
+----------
+Cox, D. R. (1971). A note on polynomial response functions for mixtures. Biometrika,
+58(1), 155-159.
+
+Piepel, G. F. (1982). Measuring component effects in constrained mixture experiments.
+Technometrics, 24(1), 29-39.
 """
 
 from __future__ import annotations
@@ -38,6 +53,9 @@ from process_improve.experiments._analyses._shared import has_error_variance, wi
 #: How far from 1 a run's proportions may sum and still be read as a blend: proportions printed
 #: to three decimals (1/3 as 0.333) sum to 0.999 or 1.001.
 BLEND_SUM_TOLERANCE = 1e-2
+
+#: The directions a component's effect is read along: Cox's, and Piepel's.
+EFFECT_DIRECTIONS = ("cox", "piepel")
 
 
 def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
@@ -181,24 +199,58 @@ def run_mixture_significance(
     }
 
 
-def _cox_span(reference: np.ndarray, low: np.ndarray, high: np.ndarray, i: int) -> tuple[float, float]:
-    """Feasible span of ``x_i`` on the Cox line through ``reference``, within the component bounds."""
+#: A proportion this small is rounding, not something a component holds.
+_NOTHING = 1e-9
+
+
+def _origin(low: np.ndarray, direction: str) -> np.ndarray:
+    """Return the blend the proportions are counted from: the lower bounds for Piepel's direction, else zero.
+
+    Lower bounds that leave nothing to blend (they sum to 1, to rounding) give zero as well.
+    """
+    return low if direction == "piepel" and low.sum() < 1.0 - _NOTHING else np.zeros_like(low)
+
+
+def effect_span(
+    reference: np.ndarray, low: np.ndarray, high: np.ndarray, i: int, direction: str = "cox"
+) -> tuple[float, float]:
+    """Feasible span of ``x_i`` on its line through ``reference``, within the component bounds."""
+    origin = _origin(low, direction)
+    total = 1.0 - origin.sum()
+    above = reference - origin
+    rest = total - above[i]
     start, stop = float(low[i]), float(high[i])
-    rest = 1.0 - reference[i]
-    for j, share in enumerate(reference):
-        if j == i or share <= 0:
+    for j, held in enumerate(above):
+        if j == i or held <= _NOTHING:  # a component that holds nothing here does not move, so it sets no limit
             continue
-        # x_j = share * (1 - x_i) / rest must stay within [low_j, high_j].
-        start = max(start, 1.0 - high[j] * rest / share)
-        stop = min(stop, 1.0 - low[j] * rest / share)
-    return start, stop
+        # x_j - origin_j = held * (total - (x_i - origin_i)) / rest must stay within component j's bounds.
+        start = max(start, origin[i] + total - (high[j] - origin[j]) * rest / held)
+        stop = min(stop, origin[i] + total - (low[j] - origin[j]) * rest / held)
+    return float(start), float(stop)
 
 
-def _cox_blend(reference: np.ndarray, i: int, x_i: float) -> np.ndarray:
-    """Return the blend on the Cox line through ``reference`` where component ``i`` equals ``x_i``."""
-    blend = reference * (1.0 - x_i) / (1.0 - reference[i])
+def effect_blend(reference: np.ndarray, low: np.ndarray, i: int, x_i: float, direction: str = "cox") -> np.ndarray:
+    """Return the blend on component ``i``'s line through ``reference`` where the component equals ``x_i``.
+
+    Along Cox's direction the other components keep their proportions to each other. Along Piepel's they
+    keep the proportions of what each holds above its lower bound ``low``.
+    """
+    origin = _origin(low, direction)
+    total = 1.0 - origin.sum()
+    above = reference - origin
+    blend = origin + above * (total - (x_i - origin[i])) / (total - above[i])
     blend[i] = x_i
     return blend
+
+
+#: How the note of the effects describes each direction.
+_DIRECTION_NOTES = {
+    "cox": "Cox direction (the other components keeping their relative proportions)",
+    "piepel": (
+        "Piepel direction (the other components keeping the relative proportions of what each holds above "
+        "its least in the design)"
+    ),
+}
 
 
 def cox_reference(blends: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -212,14 +264,18 @@ def cox_reference(blends: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndar
     return reference, blends.min().to_numpy(), blends.max().to_numpy()
 
 
-def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[str]) -> dict[str, Any]:
-    """Cox-direction effects of the components, from the full fitted model.
+def run_mixture_effects(
+    ols_result: RegressionResultsWrapper, components: list[str], direction: str = "cox"
+) -> dict[str, Any]:
+    """Effects of the components along their Cox or Piepel directions, from the full fitted model.
 
     The reference blend is the centroid of the distinct blends in the design, which is
     the simplex centroid for a symmetric design over the whole simplex. Each component
-    is moved over the span of its Cox line that stays within the range every component
+    is moved over the span of its line that stays within the range every component
     takes in the design, so a constrained region is not extrapolated beyond. The effect
     is the fitted response at the end of that span minus the response at its start.
+
+    For ``direction="piepel"`` the lower bounds are the least of each component in the design.
     """
     # The components themselves, so that a formula of pseudo-components is moved along them too.
     linear = list(components)
@@ -235,8 +291,8 @@ def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[s
     std_errors: dict[str, float | None] = {}
     spans: dict[str, list[float]] = {}
     for i, component in enumerate(linear):
-        start, stop = _cox_span(reference, low, high, i)
-        ends = pd.DataFrame([_cox_blend(reference, i, start), _cox_blend(reference, i, stop)], columns=linear)
+        start, stop = effect_span(reference, low, high, i, direction)
+        ends = pd.DataFrame([effect_blend(reference, low, i, end, direction) for end in (start, stop)], columns=linear)
         predicted = np.asarray(ols_result.predict(ends), dtype=float)
         effects[component] = float(predicted[1] - predicted[0])
         std_errors[component] = None if covariance is None else _contrast_std_error(ols_result, info, ends, covariance)
@@ -244,15 +300,15 @@ def run_mixture_effects(ols_result: RegressionResultsWrapper, components: list[s
     return {
         "effects": effects,
         "effect_std_errors": std_errors,
-        "effect_direction": "cox",
+        "effect_direction": direction,
         "effect_reference": {c: float(v) for c, v in zip(linear, reference, strict=True)},
         "effect_range": spans,
         "effects_note": (
             "Mixture model: each effect is the change in the fitted response as the component moves along "
-            "its Cox direction (the other components keeping their relative proportions) through the "
+            f"its {_DIRECTION_NOTES[direction]} through the "
             "reference blend, over the span listed in effect_range. Non-linear blending terms are included. "
-            "effect_std_errors gives each effect's standard error (from sigma when one is given), None when "
-            "there is no error variance or the design cannot estimate the effect."
+            "effect_std_errors gives each effect's standard error (from sigma or the error when one is given), "
+            "None when there is no error variance or the design cannot estimate the effect."
         ),
     }
 

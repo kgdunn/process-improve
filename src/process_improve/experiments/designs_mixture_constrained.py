@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, TypeGuard, cast
 import numpy as np
 import pandas as pd
 from scipy.optimize import linprog
+from scipy.spatial import cKDTree
 from scipy.stats import qmc
 
 from process_improve._random import check_random_state
@@ -409,11 +410,24 @@ def extreme_vertices(a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
 
 
 def _unique_rows(points: np.ndarray) -> np.ndarray:
-    """Drop rows equal to an earlier row after rounding, keeping first-seen order."""
+    """Drop each row within ``_TOL`` of an earlier row kept, in every component, keeping first-seen order.
+
+    Two vertices closer than ``_TOL``, the tolerance within which a constraint counts as active at a
+    vertex, are one blend (#973).
+    """
     if len(points) == 0:
         return points
-    _, first = np.unique(points.round(10), axis=0, return_index=True)
-    return points[np.sort(first)]
+    # repeats first, exact or but for rounding: a group's column of a crossed design repeats each blend many
+    # times, and the pairs of a row repeated n times number n (n - 1) / 2
+    _, first_seen = np.unique(points.round(12), axis=0, return_index=True)
+    points = points[np.sort(first_seen)]
+    keep = np.ones(len(points), dtype=bool)
+    pairs = cKDTree(points).query_pairs(_TOL, p=np.inf, output_type="ndarray")
+    # in order of the earlier row of each pair, so whether that row is kept is already settled
+    for first, later in pairs[np.lexsort((pairs[:, 1], pairs[:, 0]))]:
+        if keep[first]:
+            keep[later] = False
+    return points[keep]
 
 
 def _face_rank(a_mat: np.ndarray, shared: np.ndarray) -> int:
@@ -441,6 +455,50 @@ def _plane_centroids(vertices: np.ndarray, active: np.ndarray, a_mat: np.ndarray
             if shared.sum() < q - 3 or _face_rank(a_mat, shared) != q - 2:
                 continue
             centroids.append(vertices[active[:, shared].all(axis=1)].mean(axis=0))
+    return centroids
+
+
+def _centroids_by_dimension(
+    vertices: np.ndarray, active: np.ndarray, a_mat: np.ndarray, face_dimension: int, most: int
+) -> list[np.ndarray]:
+    """Centroids of the region's faces of dimension 1 to *face_dimension*: one array for each dimension, edges first.
+
+    A face's centroid is the average of its vertices. The faces of one dimension more are
+    found from those of each dimension: a face and a vertex next to it, not on it, lie on
+    the smallest face that holds both, the vertices on which every constraint active at
+    both is active. Every face of dimension ``k + 1`` holds a face of dimension ``k`` and a
+    vertex next to it, so all are found. *active* says which rows of *a_mat* each vertex
+    meets with equality.
+
+    Raises
+    ------
+    ValueError
+        If the vertices and the faces found pass *most* blends: the faces of a region of ``q``
+        components can number near ``2 ** q``.
+    """
+    q = a_mat.shape[1]
+    adjacent = _adjacency(active, a_mat)
+    faces = np.eye(len(vertices), dtype=bool)  # each vertex alone, a face of dimension 0
+    centroids: list[np.ndarray] = []
+    for dimension in range(1, face_dimension + 1):
+        seen, larger = set(), []
+        for face in faces:
+            for vertex in np.flatnonzero(adjacent[face].any(axis=0) & ~face):
+                members = active[:, active[face].all(axis=0) & active[vertex]].all(axis=1)
+                if (key := members.tobytes()) in seen:
+                    continue
+                seen.add(key)
+                # The constraints active on all of a face's vertices give its dimension.
+                if _face_rank(a_mat, active[members].all(axis=0)) == q - dimension:
+                    larger.append(members)
+                    if len(vertices) + sum(map(len, centroids)) + len(larger) > most:
+                        raise ValueError(
+                            f"The region has more than {most} vertices and faces of dimension 1 to "
+                            f"{face_dimension}, too many blends for one design. Use a smaller face_dimension, or "
+                            "design_type='mixture' with a budget."
+                        )
+        faces = np.array(larger, dtype=bool).reshape(-1, len(vertices))
+        centroids.append(np.array([vertices[face].mean(axis=0) for face in faces]).reshape(-1, q))
     return centroids
 
 
@@ -745,14 +803,14 @@ def _rounded(blends: np.ndarray) -> np.ndarray:
 
 
 def _sums_to_one(blends: np.ndarray) -> np.ndarray:
-    """Return whether each blend sums to 1: to 1.1e-5, or to its rounding when it may be rounded."""
+    """Return whether each blend sums to 1: to 1.1e-5, and to its rounding on top when it may be rounded."""
     off = np.abs(blends.sum(axis=1) - 1.0)
-    return np.isclose(off, 0.0, atol=1e-6 + 1e-5) | (_rounded(blends) & (off <= blends.shape[1] * _ROUNDING))
+    return off <= 1.1e-5 + np.where(_rounded(blends), blends.shape[1] * _ROUNDING, 0.0)
 
 
 def _meets_constraints(blends: np.ndarray, a_mat: np.ndarray, b_vec: np.ndarray) -> np.ndarray:
-    """Return whether each blend the caller gave meets every constraint: to its rounding when it may be rounded."""
-    slack = np.where(_rounded(blends)[:, None], _ROUNDING * np.abs(a_mat).sum(axis=1), _TOL)
+    """Return whether each blend the caller gave meets every constraint: to ``_TOL``, and its rounding on top."""
+    slack = _TOL + np.where(_rounded(blends)[:, None], _ROUNDING * np.abs(a_mat).sum(axis=1), 0.0)
     return np.all(blends @ a_mat.T <= b_vec + slack, axis=1)
 
 
@@ -871,6 +929,15 @@ def _budget_for_a_large_region(
     return None, n_runs
 
 
+def _refuse_one_blend(vertices: np.ndarray) -> None:
+    """Refuse a region of one blend: every run would be that blend, and no model could be estimated from them."""
+    if len(vertices) == 1:
+        raise ValueError(
+            f"The bounds and constraints leave one blend only, {vertices[0].round(6).tolist()}, so there is no room "
+            "to vary it: a mixture design needs a region of more than one blend."
+        )
+
+
 def constrained_mixture_design(
     factors: list[Factor],
     budget: int | None,
@@ -936,6 +1003,7 @@ def constrained_mixture_design(
     a_mat, b_vec = mixture_inequalities(factors, without_count_rules(constraints))
     sets = mixture_sets(factors, constraints)
     candidates = mixture_candidates(a_mat, b_vec)
+    _refuse_one_blend(candidates["vertex"])
     blends = _blends(factors, candidates, opts, (a_mat, b_vec), sets)
     pool, columns = blends.pool, blends.columns
     left_out = sets is not None or any(f.min_when_used is not None for f in factors)

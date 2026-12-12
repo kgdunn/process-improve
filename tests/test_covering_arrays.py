@@ -229,6 +229,65 @@ def test_rules_that_are_refused(rule: str, message: str) -> None:
         covering_array(numbered(5, 10), disallowed=[rule])
 
 
+def test_a_rule_whose_integer_arithmetic_wraps_is_refused() -> None:
+    """3037000500 squared is past 2**63: in 64 bits it wraps to a negative number, and would disallow the pair."""
+    levels = {"a": [3037000500, 1], "b": [3037000500, 1], "c": [0, 1]}
+    with pytest.raises(ValueError, match="goes past what 64-bit numbers hold"):
+        covering_array(levels, disallowed=["a * b < 0"], random_state=0)
+    # Each step is checked, so a bitwise | after the product does not hide it.
+    with pytest.raises(ValueError, match="'a \\* b' goes past what 64-bit numbers hold"):
+        covering_array(levels, disallowed=["((a * b) | c) < 0"], random_state=0)
+    # Within 64 bits the rule is worked as before: only the pair of the two large levels is disallowed.
+    result = covering_array(levels, disallowed=["a + b > 6000000000"], random_state=0)
+    assert_covers(result["design"], levels, 2, [{"a": 3037000500, "b": 3037000500}])
+    # A sum past 2**63 by one, which floats would round back onto the level, is caught too.
+    with pytest.raises(ValueError, match="goes past what 64-bit numbers hold"):
+        covering_array({"a": [2**63 - 1, 1], "b": [0, 1], "c": [0, 1]}, disallowed=["a + b > a"], random_state=0)
+    # Levels past 2**53, which floats round, are compared exactly and are not refused.
+    big = {"a": [2**53, 2**53 + 1], "b": [2**53 + 1, 2**53], "c": [0, 1]}
+    result = covering_array(big, disallowed=["a > b"], random_state=0)
+    assert_covers(result["design"], big, 2, [{"a": 2**53 + 1, "b": 2**53}])
+    # A narrower integer type is worked in 64 bits, as Python integers are: 50000 squared fits.
+    narrow = {"a": [np.int32(50000), np.int32(1)], "b": [np.int32(50000), np.int32(1)], "c": [0, 1]}
+    result = covering_array(narrow, disallowed=["a * b > 2147483648"], random_state=0)
+    assert_covers(result["design"], narrow, 2, [{"a": 50000, "b": 50000}])
+    # Unsigned levels that 64 bits hold are worked as signed: 5 - 10 is below zero, not a wrapped large number.
+    unsigned = {"a": [np.uint64(5), np.uint64(20)], "b": [0, 1], "c": [0, 1]}
+    result = covering_array(unsigned, disallowed=["a - 10 < b"], random_state=0)
+    assert_covers(result["design"], unsigned, 2, [{"a": 5}])
+    # A level past 2**63 with a signed level: numpy works them in floats, which round past 2**53.
+    with pytest.raises(ValueError, match="works signed and unsigned 64-bit numbers together"):
+        covering_array(
+            {"a": [2**63 + 1, 2**63 + 8192, 1], "b": [0, 1], "c": [0, 1]},
+            disallowed=["a - b > 9223372036854775808"],
+            random_state=0,
+        )
+
+
+@pytest.mark.parametrize(
+    ("rule", "disallowed"),
+    [
+        # | and ~ on integers are bitwise, which cannot wrap, and are not checked
+        ("(a | b) > 5", [{"a": 10}, {"a": 100}]),
+        ("~a < -50", [{"a": 100}]),
+        ("(4 | a) > 5", [{"a": 10}, {"a": 100}]),  # the constant first, so it is the side read
+        ("((a + 1) | b) > 50", [{"a": 100}]),
+        ("(-a | b) < -50", [{"a": 100}]),
+        ("(abs(a) | b) > 50", [{"a": 100}]),
+        # | between conditions is "or"
+        ("(a > 50) | (b == 3)", [{"a": 100}, {"b": 3}]),
+        # log and / give decimals, which do not wrap
+        ("log(a) > 3", [{"a": 100}]),
+        # a division by 0 is infinite, not an error
+        ("(a - 1) / (b - 1) > 50", [{"a": 100, "b": 1}, {"a": 10, "b": 1}, {"a": 100, "b": 2}]),
+    ],
+)
+def test_a_rule_that_does_not_wrap_is_not_refused(rule: str, disallowed: list[dict]) -> None:
+    levels = {"a": [1, 10, 100], "b": [1, 2, 3], "c": [0, 1]}
+    result = covering_array(levels, disallowed=[rule], random_state=0)
+    assert_covers(result["design"], levels, 2, disallowed)
+
+
 def test_a_factor_with_levels_true_and_false_stands_alone_in_a_rule() -> None:
     """True is not the level 1, in a rule as in a mapping."""
     levels = {"flag": [True, False], "b": ["x", "y"], "c": [1, 2]}
@@ -708,10 +767,10 @@ def test_the_names_are_exported() -> None:
         ({"levels": numbered(3, 2), "disallowed": [{"x9": 0}]}, "holds 'x9': 0, which is not a level in levels"),
         ({"levels": numbered(3, 2), "disallowed": [{"x0": 2}]}, "holds 'x0': 2, which is not a level in levels"),
         ({"levels": numbered(3, 2), "disallowed": [{"x0": 0}, {"x0": 1}]}, "disallowed leaves no run that is allowed"),
-        ({"levels": numbered(2000, 2), "strength": 4}, "more than 2,000,000 combinations of 4 levels"),
+        ({"levels": numbered(2000, 2), "strength": 4}, "more than 2,000,000 combinations of levels"),
         (
             {"levels": {"a": [0, 1]} | numbered(19, 30), "strength": 3},
-            "There are 26,470,800 combinations of 3 levels to cover, more than 2,000,000",
+            "There are 26,470,800 combinations of levels to cover, more than 2,000,000",
         ),
     ],
 )
@@ -787,6 +846,121 @@ def test_failure_arguments_that_are_refused(arguments: dict, message: str) -> No
         failing_combinations(**arguments)
 
 
+# A higher strength for some factors: a covering array of variable strength.
+
+
+def test_a_set_of_factors_takes_a_higher_strength_than_the_others() -> None:
+    levels = numbered(8, 3)
+    result = covering_array(levels, strength=2, higher_strength=[(["x0", "x1", "x2", "x3"], 3)], random_state=0)
+    design = result["design"]
+    assert_covers(design, levels, 2)
+    assert_covers(design[["x0", "x1", "x2", "x3"]], {name: levels[name] for name in ("x0", "x1", "x2", "x3")}, 3)
+    # Its 27 combinations of three factors' levels are the bound, and the search reaches it.
+    assert len(design) == result["lower_bound"] == 27
+    assert combination_coverage(design, strength=3) < 1.0
+
+
+def test_sets_that_overlap_each_hold_their_combinations_as_often_as_asked() -> None:
+    levels = numbered(6, 2)
+    sets = [(["x0", "x1", "x2"], 3), (["x2", "x3", "x4", "x5"], 4)]
+    design = covering_array(levels, strength=2, higher_strength=sets, times=2, random_state=1)["design"]
+    assert combination_coverage(design, strength=2, times=2) == 1.0
+    for factors, higher in sets:
+        assert combination_coverage(design[factors], strength=higher, times=2) == 1.0
+
+
+def test_a_higher_strength_keeps_the_runs_made_and_the_disallowed_combinations() -> None:
+    sets = [(["browser", "system", "locale"], 3)]
+    result = covering_array(
+        BROWSERS, disallowed=NOT_TOGETHER, existing_runs=pd.DataFrame(BROWSER_RUNS[:2]), higher_strength=sets
+    )
+    design = result["design"]
+    assert_covers(design, BROWSERS, 2, NOT_TOGETHER)
+    assert design.iloc[:2].to_dict("records") == BROWSER_RUNS[:2]
+    names = ["browser", "system", "locale"]
+    assert combination_coverage(design[names], strength=3, disallowed=NOT_TOGETHER[:2]) == 1.0
+
+
+def test_with_every_factor_in_the_set_the_array_has_the_higher_strength() -> None:
+    levels = numbered(6, 2)
+    result = covering_array(levels, strength=2, higher_strength=[(list(levels), 3)], random_state=0)
+    assert_covers(result["design"], levels, 3)
+    assert result["lower_bound"] == 8
+
+
+def test_a_set_of_two_level_factors_at_strength_two_is_bounded_by_its_own_pairs() -> None:
+    """The bound of every pair of the 40 factors is not the bound of the pairs of 8 of them."""
+    levels = numbered(40, 2)
+    eight = [f"x{i}" for i in range(8)]
+    result = covering_array(levels, strength=1, higher_strength=[(eight, 2)], random_state=3)
+    assert_covers(result["design"][eight], {name: levels[name] for name in eight}, 2)
+    assert result["lower_bound"] == 4
+    assert len(result["design"]) == 6
+
+
+@pytest.mark.parametrize(
+    ("higher_strength", "error", "message"),
+    [
+        ({"x0": 3}, TypeError, "must be a list of"),
+        ([["x0", "x1", "x2"]], ValueError, "is a pair"),
+        ([(["x0", "x9"], 2)], ValueError, "give a list of different factors"),
+        ([(["x0", "x0", "x1"], 3)], ValueError, "give a list of different factors"),
+        ([("x0x1", 2)], ValueError, "give a list of different factors"),
+        ([(["x0", "x1", "x2"], 2)], ValueError, "above strength, 2"),
+        ([(["x0", "x1"], 3)], ValueError, "at most its number of factors, 2"),
+        ([(["x0", "x1", "x2"], True)], ValueError, "whole number"),
+    ],
+)
+def test_a_higher_strength_that_is_refused(higher_strength: object, error: type[Exception], message: str) -> None:
+    with pytest.raises(error, match=message):
+        covering_array(numbered(4, 2), strength=2, higher_strength=higher_strength)
+    with pytest.raises(error, match=message):
+        combination_coverage(allowed_runs(numbered(4, 2)), strength=2, higher_strength=higher_strength)
+    with pytest.raises(error, match=message):
+        failing_combinations(allowed_runs(numbered(4, 2)), [True] * 16, strength=2, higher_strength=higher_strength)
+
+
+def test_the_coverage_counts_a_set_at_its_higher_strength() -> None:
+    """A variable-strength array is checked in one call; the set's combinations are counted beside every pair."""
+    levels = numbered(8, 3)
+    named = ["x0", "x1", "x2", "x3"]
+    sets = [(named, 3)]
+    stronger = covering_array(levels, strength=2, higher_strength=sets, random_state=0)["design"]
+    assert combination_coverage(stronger, strength=2, higher_strength=sets) == 1.0
+    pairs = covering_array(levels, strength=2, random_state=0)["design"]
+    assert combination_coverage(pairs, strength=2) == 1.0
+    # 252 pairs of the eight factors and 108 triples of the four: an array of pairs misses some of the triples.
+    triples = combination_coverage(pairs[named], strength=3)
+    assert triples < 1.0
+    assert combination_coverage(pairs, strength=2, higher_strength=sets) == pytest.approx((252 + 108 * triples) / 360)
+
+
+def test_the_coverage_is_the_same_when_counted_one_run_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runs are counted in blocks, to bound the memory; a block of one run gives the same coverage."""
+    levels = numbered(6, 3)
+    design = covering_array(levels, strength=2, random_state=1)["design"]
+    sets = [(["x0", "x1", "x2", "x3"], 3)]
+    whole = [combination_coverage(design, strength=2, times=times, higher_strength=sets) for times in (1, 2)]
+    monkeypatch.setattr(module, "_BLOCK", 1)
+    assert [combination_coverage(design, strength=2, times=times, higher_strength=sets) for times in (1, 2)] == whole
+    assert 0 < whole[1] < whole[0] < 1
+
+
+def test_a_set_at_a_higher_strength_lists_the_combinations_of_its_factors() -> None:
+    """A set adds its combinations of more factors, and only its own: as at that strength, kept to the set."""
+    named = ["x0", "x1", "x2"]
+    design = covering_array(numbered(5, 3), strength=2, higher_strength=[(named, 3)], random_state=0)["design"]
+    cause = {"x0": 1, "x1": 2, "x2": 0}
+    fails = np.all([design[name] == level for name, level in cause.items()], axis=0)
+    assert fails.sum() == 1
+    found = failing_combinations(design, ~fails, strength=2, higher_strength=[(named, 3)])
+    assert cause in found["combination"].tolist()
+    assert cause not in failing_combinations(design, ~fails, strength=2)["combination"].tolist()
+    every = failing_combinations(design, ~fails, strength=3)
+    kept = [len(held) <= 2 or set(held) <= set(named) for held in every["combination"]]
+    pd.testing.assert_frame_equal(found, every[kept].reset_index(drop=True))
+
+
 # The agent tools: covering_array builds the runs, combination_coverage checks them and lists the suspects.
 
 BROWSER_RUNS = allowed_runs(BROWSERS, NOT_TOGETHER).sample(12, random_state=0).to_dict("records")
@@ -814,6 +988,62 @@ def test_the_tools_take_rules() -> None:
     assert "compares 'browser' with 'opera', which is not one of its levels" in refused["error"]
 
 
+def test_the_tool_takes_a_higher_strength_and_counts_its_combinations() -> None:
+    from process_improve.experiments._tools.covering_array import CoveringArrayInput
+    from process_improve.tool_spec import execute_tool_call
+
+    # Each set is an object, not a pair: a tuple schema (prefixItems) is not read by every client.
+    assert "prefixItems" not in str(CoveringArrayInput.model_json_schema())
+
+    sets = [{"factors": ["browser", "system", "locale"], "strength": 3}]
+    result = execute_tool_call("covering_array", {"levels": BROWSERS, "higher_strength": sets})
+    design = pd.DataFrame(result["design"])
+    assert_covers(design, BROWSERS, 2)
+    assert combination_coverage(design[["browser", "system", "locale"]], strength=3) == 1.0
+    assert result["n_runs"] == result["lower_bound"] == 36
+    too_many = execute_tool_call(
+        "covering_array",
+        {"levels": numbered(12, 10), "higher_strength": [{"factors": ["x0", "x1", "x2", "x3"], "strength": 4}]},
+    )
+    assert too_many["error"].startswith("There are 16,600 combinations of levels to cover")
+    too_high = execute_tool_call(
+        "covering_array",
+        {"levels": numbered(6, 2), "higher_strength": [{"factors": list(numbered(6, 2)), "strength": 5}]},
+    )
+    assert (
+        too_high["error"]
+        == "The strength of ['x0', 'x1', 'x2', 'x3', 'x4', 'x5'] must be above 2 and at most 4. Got 5."
+    )
+
+
+def test_the_coverage_tool_takes_a_higher_strength_and_counts_its_combinations() -> None:
+    from process_improve.tool_spec import execute_tool_call
+
+    sets = [{"factors": ["browser", "system", "locale"], "strength": 3}]
+    design = execute_tool_call("covering_array", {"levels": BROWSERS, "higher_strength": sets})["design"]
+    checked = execute_tool_call("combination_coverage", {"runs": design, "higher_strength": sets})
+    assert checked["coverage"] == 1.0
+    pairs = execute_tool_call("covering_array", {"levels": BROWSERS})["design"]
+    assert execute_tool_call("combination_coverage", {"runs": pairs, "higher_strength": sets})["coverage"] < 1.0
+    failed = [
+        not (run["browser"] == "firefox" and run["system"] == "linux" and run["locale"] == "ja") for run in design
+    ]
+    listed = execute_tool_call("combination_coverage", {"runs": design, "higher_strength": sets, "passed": failed})
+    found = [row["combination"] for row in listed["failing_combinations"]]
+    assert {"browser": "firefox", "system": "linux", "locale": "ja"} in found
+    # The set's combinations count toward the limit: the 4,800 pairs alone are under it.
+    runs = [{"x0": 0, "x1": 0, "x2": 0}]
+    too_many = execute_tool_call(
+        "combination_coverage",
+        {"runs": runs, "levels": numbered(3, 40), "higher_strength": [{"factors": ["x0", "x1", "x2"], "strength": 3}]},
+    )
+    assert too_many["error"].startswith("There are 68,800 combinations of levels to check")
+    too_high = execute_tool_call(
+        "combination_coverage", {"runs": runs, "higher_strength": [{"factors": ["x0", "x1"], "strength": 3}]}
+    )
+    assert too_high["error"] == "The strength of ['x0', 'x1'] must be above 2 and at most 2. Got 3."
+
+
 def test_the_tool_counts_a_rule_as_the_combinations_it_holds_for() -> None:
     from process_improve.tool_spec import execute_tool_call
 
@@ -825,14 +1055,14 @@ def test_the_tool_refuses_more_combinations_than_it_covers() -> None:
     from process_improve.tool_spec import execute_tool_call
 
     result = execute_tool_call("covering_array", {"levels": numbered(20, 10)})
-    assert result["error"].startswith("There are 19,000 combinations of 2 levels to cover; the tool covers at most")
+    assert result["error"].startswith("There are 19,000 combinations of levels to cover; the tool covers at most")
 
 
 def test_the_coverage_tool_refuses_more_combinations_than_it_checks() -> None:
     from process_improve.tool_spec import execute_tool_call
 
     result = execute_tool_call("combination_coverage", {"runs": [{"x0": 0, "x1": 0}], "levels": numbered(2, 1000)})
-    assert result["error"].startswith("There are 1,000,000 combinations of 2 levels to check; the tool checks at most")
+    assert result["error"].startswith("There are 1,000,000 combinations of levels to check; the tool checks at most")
 
 
 def test_the_tools_keep_each_level_as_given() -> None:

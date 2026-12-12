@@ -145,7 +145,8 @@ class ParetoPlot(BasePlot):
     ``analysis_results`` with ``"effects"``, from
     :func:`~process_improve.experiments.analysis.analyze_experiment`. The t ratios also
     need ``"effect_std_errors"``, which a fit with residual degrees of freedom, or with a
-    sigma given, returns beside the effects.
+    sigma or an error given, returns beside the effects. The limits are t on the degrees of freedom
+    of that error, or normal for a sigma.
 
     Parameters
     ----------
@@ -183,8 +184,8 @@ class ParetoPlot(BasePlot):
         if self.rank_by == "t" and t_ratios is None:
             raise ValueError(
                 "rank_by='t' needs a standard error for each effect: fit a model that leaves residual degrees "
-                "of freedom, or give analyze_experiment a sigma. Without one, rank_by='effect' draws the effects, "
-                "with Lenth's margins when the analysis has 'lenth_method'."
+                "of freedom, or give analyze_experiment a sigma or an error. Without one, rank_by='effect' draws "
+                "the effects, with Lenth's margins when the analysis has 'lenth_method'."
             )
         wanted = self.rank_by or ("effect" if self._get_lenth() else "t")
         if t_ratios is None or wanted == "effect":
@@ -204,9 +205,11 @@ class ParetoPlot(BasePlot):
         ranked = sorted(t_ratios, key=lambda term: abs(t_ratios[term]), reverse=True)
         effects, errors = self.analysis_results["effects"], self.analysis_results["effect_std_errors"]
         summary = self.analysis_results.get("model_summary") or {}
-        # A sigma that was given is known: the ratios are then standard normal. Else they are t on the residual.
+        # A sigma that was given is known: the ratios are then standard normal. Else they are t on the degrees of
+        # freedom of the error the standard errors used: an error given to the analysis (#789 B11), or the residual.
         known_sigma = summary.get("prior_sigma") is not None
-        df = None if known_sigma else summary.get("df_residual")
+        error_df = summary.get("error_df")
+        df = None if known_sigma else (error_df if error_df is not None else summary.get("df_residual"))
         alpha = round(1.0 - self.confidence_level, 10)
         metadata: dict[str, Any] = {
             "ranked_by": "t",

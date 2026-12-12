@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     )
     from process_improve.experiments.crossed_arrays import cross_arrays, signal_to_noise
     from process_improve.experiments.design_bias import (
+        all_bias_levels,
         design_moments,
         integrated_bias,
         lack_of_fit_detectability,
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from process_improve.experiments.designs_nonlinear import fit_nonlinear, nonlinear_design
     from process_improve.experiments.designs_omars import is_omars, omars_properties
     from process_improve.experiments.designs_omars_ilp import generate_omars
+    from process_improve.experiments.designs_saturated import koshal_design, regular_simplex
     from process_improve.experiments.designs_screening import defining_relation
     from process_improve.experiments.designs_split_plot import (
         SplitSplitPlotLayout,
@@ -159,7 +161,13 @@ _WHERE = {
     "compare": ("compare_designs", "DesignComparison"),
     "covering_arrays": ("covering_array", "combination_coverage", "failing_combinations"),
     "crossed_arrays": ("cross_arrays", "signal_to_noise"),
-    "design_bias": ("design_moments", "integrated_bias", "lack_of_fit_detectability", "region_moments"),
+    "design_bias": (
+        "all_bias_levels",
+        "design_moments",
+        "integrated_bias",
+        "lack_of_fit_detectability",
+        "region_moments",
+    ),
     "designs": ("generate_design",),
     "designs_constrained": ("rename_factors",),
     "designs_cost_aware": ("cost_aware_design",),
@@ -181,6 +189,7 @@ _WHERE = {
     "evaluate": ("evaluate_all", "evaluate_design"),
     "expected_improvement": ("suggest_next_runs", "SuggestedRuns"),
     "designs_doehlert": ("add_doehlert_factor", "move_doehlert"),
+    "designs_saturated": ("koshal_design", "regular_simplex"),
     "factor": ("Constraint", "DesignResult", "Factor", "Response", "ResponseGoal"),
     "functional": ("analyze_functional_experiment", "FunctionalFit"),
     "gaussian_process": ("fit_gaussian_process", "GaussianProcessFit"),
@@ -319,6 +328,7 @@ __all__ = [
     "aberrant_run",
     "accelerated_life_test_plan",
     "add_doehlert_factor",
+    "all_bias_levels",
     "allocate_runs",
     "analyze_experiment",
     "analyze_functional_experiment",
@@ -371,6 +381,7 @@ __all__ = [
     "interaction_components",
     "intraclass_correlation_interval",
     "is_omars",
+    "koshal_design",
     "lack_of_fit_detectability",
     "least_squares_means",
     "lenth",
@@ -402,6 +413,7 @@ __all__ = [
     "recommend_next_step",
     "recommend_strategy",
     "region_moments",
+    "regular_simplex",
     "rename_factors",
     "restriction_basis",
     "reverse_yates",

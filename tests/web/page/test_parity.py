@@ -77,12 +77,16 @@ def test_a_mixture_s_settings_are_bootstrap_s(api, bootstrap):
     assert page().values("lattice_degree") == [str(d) for d in sorted(bootstrap.LATTICE_DEGREES, reverse=True)]
     assert page().selected("lattice_degree") == str(bootstrap.DEFAULT_LATTICE_DEGREE)
     assert page().values("mixture_model") == list(bootstrap.VERTICES_MODELS)
+    # blank, the page's own pick, leaves the blends to the model; then each dimension extreme vertices may go up to
+    assert page().values("face_dimension") == ["", *map(str, bootstrap.FACE_DIMENSIONS)]
+    assert page().selected("face_dimension") == ""
     blank = [{"name": n, "low": None, "high": None} for n in "ABC"]
     lattice = api.ok("api_make_design", {"design_type": "simplex_lattice", "factors": blank})
     assert lattice["spec"]["options"]["model_type"] == bootstrap.LATTICE_DEGREES[int(page().selected("lattice_degree"))]
     bounded = [{**blank[0], "low": 0.2}, *blank[1:]]
     vertices = api.ok("api_make_design", {"design_type": "extreme_vertices", "factors": bounded})
     assert vertices["spec"]["options"]["model_type"] == page().selected("mixture_model")
+    assert "face_dimension" not in vertices["spec"]["options"]
 
 
 @pytest.mark.parametrize(
@@ -792,12 +796,13 @@ def test_the_balance_offers_bootstrap_s_shapes_and_importances(bootstrap, node):
     shapes, importances, importance, shape = javascript(
         node, source("best.js"), [("GOOD_END", []), ("IMPORTANCES", []), ("IMPORTANCE", []), ("SHAPE", [])]
     )
-    assert list(shapes) == list(bootstrap.SHAPES)
+    offered = [*bootstrap.SHAPES, bootstrap.SMOOTH]  # the ramps, by how strongly the good end counts, then the curve
+    assert list(shapes) == offered
     assert importances == list(bootstrap.IMPORTANCES)
     assert importance == bootstrap.IMPORTANCE
     assert shape == bootstrap.SHAPE
     (kept,) = javascript(node, source("campaign.js"), [("GOAL_SHAPES", [])])
-    assert kept == list(bootstrap.SHAPES), "a study keeps the shapes the balance takes"
+    assert kept == offered, "a study keeps the shapes the balance takes"
 
 
 @pytest.mark.parametrize(
@@ -841,6 +846,7 @@ def test_one_factor_s_runs_and_study_format_are_held_as_bootstrap_and_the_build_
         "TRADE_FORMAT",
         "POSSIBLE_FORMAT",
         "PROCEDURE_FORMAT",
+        "SMOOTH_FORMAT",
     ]
     names = ["CAMPAIGN_VERSION", *each, "FEW_FACTORS"]
     formats = javascript(node, source("campaign.js"), [(name, []) for name in names])

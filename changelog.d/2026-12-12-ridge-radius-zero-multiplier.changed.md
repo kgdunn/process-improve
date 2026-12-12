@@ -1,0 +1,1 @@
+- `optimize_responses(method="ridge_analysis")` gives the multiplier `mu` at radius 0 as plus infinity when maximising and minus infinity when minimising, the limit the multiplier reaches as the radius shrinks, in place of NaN. A tool call sends it as null, as before (#970).

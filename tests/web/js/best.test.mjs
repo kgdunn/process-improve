@@ -210,6 +210,8 @@ describe("the answer Learn opens with", () => {
     const said = answerWords(blend, { label: "Hardness", units: "" }, { blend: true });
     assert.equal(said.run, "Blend A = 0.5, B = 0.25 and C = 0.25.");
     assert.match(said.expect, /^No blend within your bounds reaches the target of 90: this one comes closest, at 68\.25 /);
+    const limited = answerWords(blend, { label: "Hardness", units: "" }, { blend: true, limits: true });
+    assert.match(limited.expect, /^No blend within your bounds and limits reaches the target of 90/);
   });
 
   test("with process variables the blend is blended, then run at their settings, each in its own units", () => {
@@ -274,6 +276,14 @@ describe("the checks under the answer", () => {
     assert.deepEqual([reach.state, reach.title, reach.says], ["look", "Beyond the runs", extrapolationSentence(WORKED)]);
     const several = { ...analysis, findings: [{ kind: "unusual", runs: [2, 7] }] };
     assert.equal(by(learnChecks(several, WORKED, WORDS)).runs.title, "2 runs stand apart");
+  });
+
+  test("predictions that hardly change over the runs are said of the fit, before its best settings are relied on", () => {
+    const imprecise = { ...ANALYSIS, findings: [...ANALYSIS.findings, { kind: "imprecise", precision: 2.3456 }] };
+    const { fit } = by(learnChecks(imprecise, WORKED, WORDS));
+    assert.deepEqual([fit.state, fit.title], ["look", "The predictions hardly change"]);
+    assert.match(fit.says, /^The model's predictions of Yield change over these runs by only 2\.3 times their uncertainty/);
+    assert.equal(fit.numbers, "R² = 0.9927, Adjusted R² = 0.9862, Predicted R² = 0.9705, adequate precision = 2.346");
   });
 
   test("no clear effect is said of the fit, from the findings or from the best settings", () => {
@@ -676,6 +686,8 @@ describe("a mixture's best blend", () => {
     assert.equal(blendLead(reached, HARDNESS), "This blend gives Hardness on its target, 50 HV, as the model predicts.");
     const missed = { ...BLEND, goal: "target", target: 60, reached: false };
     assert.equal(blendLead(missed, HARDNESS), "No blend within your bounds reaches the target of 60 HV. This one comes closest: 54.69 HV.");
+    // With limits on the blends, the blends searched keep to them too, and the sentence says so.
+    assert.match(blendLead(missed, HARDNESS, { limits: true }), /^No blend within your bounds and limits reaches the target/);
   });
 
   test("each component at a bound, or between its bounds, and whether the goal may be better past a bound set", () => {
@@ -788,6 +800,7 @@ describe("the settings that balance the responses", () => {
     assert.equal(balanceLead(BALANCE, blend), "This blend balances the responses best: an overall desirability of 0.73.");
     assert.equal(balanceLead({ ...BALANCE, composite: 1 }, blend), "This blend makes every response as good as it gets: an overall desirability of 1.");
     assert.match(balanceLead({ ...BALANCE, composite: 0 }, blend), /^No blend within your bounds makes every response acceptable\. This one comes closest/);
+    assert.match(balanceLead({ ...BALANCE, composite: 0 }, { ...blend, limits: true }), /^No blend within your bounds and limits makes/);
     const none = { ...BALANCE, composite: 0, responses: [{ ...BALANCE.responses[0], d: 0 }, BALANCE.responses[1]] };
     assert.match(limitingSentence(none, blend), /^At this blend Yield is not acceptable/);
   });
@@ -895,7 +908,8 @@ describe("the settings that balance the responses", () => {
   });
 
   test("the choices the table offers", () => {
-    assert.deepEqual(Object.keys(GOOD_END), ["less", "even", "more", "much_more"]);
+    assert.deepEqual(Object.keys(GOOD_END), ["less", "even", "more", "much_more", "smooth"]);
+    assert.equal(GOOD_END.smooth, "Smoothly");
     assert.deepEqual(IMPORTANCES, [1, 2, 3, 4, 5]);
     assert.equal(IMPORTANCE, 3);
     assert.equal(SHAPE, "even");
@@ -1319,6 +1333,8 @@ describe("the settings that give a target", async () => {
       "About 7% of the 20,000 blends tried give the target to within 2% of the range of the response's results: " +
         "more than one blend does. This is the one nearest the middle of the blends your bounds allow.",
     );
+    assert.match(targetLead({ ...found, reached: false }, { blend: true, limits: true }), /^No blend within your bounds and limits gives/);
+    assert.match(targetShare(found, { blend: true, limits: true }), /the middle of the blends your bounds and limits allow\.$/);
     const triangle = { kind: "ternary", components: ["A", "B", "C"], responses: [{ name: "Yield", z: [60, 64], levels: [62] }] };
     assert.equal(
       targetCaption(triangle, [], [yieldAt]),
@@ -1410,6 +1426,7 @@ describe("the settings that meet a specification", async () => {
   test("a mixture's windows are met by blends, and its chart is its triangle", () => {
     assert.equal(windowLead(one, { blend: true }), "By the models, 17% of the blends within your bounds give the response inside its window.");
     assert.equal(windowLead({ ...one, share: 0 }, { blend: true }), "By the models, no blend within your bounds gives the response inside its window.");
+    assert.match(windowLead(one, { blend: true, limits: true }), /of the blends within your bounds and limits give/);
     assert.match(windowChance(one, { blend: true }), /^One new run meets its window with a chance of 90% or more at 8\.7% of the blends, and of 50% or more at 17%\./);
     assert.match(windowChance({ ...one, likely: { 0.5: 0.03, 0.9: 0 } }, { blend: true }), /^At no blend does one new run meet its window with a chance of 90% or more/);
     const components = [{ name: "A", kind: "numeric" }, { name: "B", kind: "numeric" }];

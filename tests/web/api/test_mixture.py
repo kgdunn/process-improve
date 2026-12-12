@@ -115,6 +115,37 @@ def test_extreme_vertices_place_runs_at_the_corners_of_the_bounded_region(api):
     assert "The 6 extreme vertices of the blends your bounds allow" in design["facts"]["notes"][1]
 
 
+@pytest.mark.parametrize(
+    ("q", "dimension", "runs", "said"),
+    [
+        (3, 0, 6, "The 6 extreme vertices of the blends your bounds allow."),
+        (3, 1, 12, "The 6 extreme vertices of the blends your bounds allow, with the midpoints of their 6 edges."),
+        (
+            4,
+            3,
+            33,
+            (
+                "The 9 extreme vertices of the blends your bounds allow, with the midpoints of their 15 edges, the "
+                "centroids of their 8 two-dimensional faces and the overall centroid."
+            ),
+        ),
+    ],
+)
+def test_a_face_dimension_names_the_blends_extreme_vertices_take(api, q, dimension, runs, said):
+    """#973: the library's extreme vertices design up to that dimension, with its seed; the Python code names it."""
+    design = make(api, "extreme vertices, linear", q, face_dimension=str(dimension))
+    factors = [Factor(name=f["name"], type="mixture", low=f["low"], high=f["high"]) for f in BOUNDED[q]]
+    made = generate_design(factors, design_type="extreme_vertices", **design["spec"]["options"])
+    np.testing.assert_allclose(proportions(design), made.design_actual[[f.name for f in factors]], atol=1e-11)
+    assert design["n_runs"] == runs
+    assert design["spec"]["options"]["face_dimension"] == dimension
+    assert design["facts"]["notes"][1] == said
+
+
+def test_a_blank_face_dimension_leaves_the_blends_to_the_model(api):
+    assert make(api, "extreme vertices, linear", 3, face_dimension="") == make(api, "extreme vertices, linear", 3)
+
+
 def test_the_run_sheet_is_the_library_s_design_in_its_randomised_order(api):
     """The design the page makes is ``generate_design(design_type="mixture")``, with the seed it stores."""
     design = make(api, "simplex lattice, degree 2", 4)

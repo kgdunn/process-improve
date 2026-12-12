@@ -184,7 +184,8 @@ class DesirabilityContourPlot(BasePlot):
     :func:`~process_improve.experiments.optimization.optimize_responses`, or holds an
     ``"optimization"`` dict with ``"responses"``: a list of dicts each with
     ``"coefficients"``, ``"goal"``, ``"low"``, ``"high"``, and optionally ``"target"``,
-    ``"weight"``, ``"importance"``.
+    ``"weight"``, ``"importance"``, and ``"shape"`` with the keys of a smooth goal (see
+    :func:`~process_improve.experiments.optimization.optimize_responses`).
 
     With an optimizer's result, a factor not plotted is held at its best setting unless
     ``hold_values`` names it, and the best settings are marked. The marker is left out when
@@ -612,7 +613,9 @@ class SteepestAscentPathPlot(BasePlot):
     Data sources
     ------------
     Requires ``analysis_results`` with ``"coefficients"`` (first-order
-    model) or ``"steepest_path"`` pre-computed results.
+    model) or ``"steepest_path"`` pre-computed results. A path of several
+    responses (:func:`~process_improve.experiments.sequential.steepest_path`
+    given a model for each) draws one predicted line for each response.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -631,7 +634,7 @@ class SteepestAscentPathPlot(BasePlot):
             return ChartSpec(title="Steepest Ascent - no steps computed")
 
         direction = path_data.get("direction", "ascent")
-        direction_label = direction.capitalize()
+        path_label = "Compromise Path" if direction == "compromise" else f"Steepest {direction.capitalize()} Path"
 
         factors = self.factors_to_plot or self._get_factor_names()
 
@@ -647,8 +650,21 @@ class SteepestAscentPathPlot(BasePlot):
             style={"width": 2, "show_points": True},
         )
 
+        # A path of several responses predicts each of them: one line for each, in place of the one
+        resp_layers: list[LayerSpec] = [
+            LayerSpec(
+                mark=MarkType.line,
+                data=[{"step": s["step"], "predicted": s["predicted_responses"][name]} for s in steps],
+                x=Encoding(field="step", title="Step"),
+                y=Encoding(field="predicted", title="Predicted Response"),
+                name=name,
+                color=FACTOR_COLORS[i % len(FACTOR_COLORS)],
+                style={"width": 2, "show_points": True},
+            )
+            for i, name in enumerate(steps[0].get("predicted_responses", {}))
+        ] or [resp_layer]
+
         # Add actual response overlay if available
-        resp_layers: list[LayerSpec] = [resp_layer]
         has_actual_response = any("actual_response" in s for s in steps)
         if has_actual_response:
             actual_data = [{"step": s["step"], "actual": s["actual_response"]} for s in steps if "actual_response" in s]
@@ -665,7 +681,7 @@ class SteepestAscentPathPlot(BasePlot):
 
         resp_panel = PanelSpec(
             layers=resp_layers,
-            title=f"Response Along Steepest {direction_label} Path",
+            title=f"Response Along {path_label}",
             x_title="Step Number",
             y_title="Response",
         )
@@ -701,7 +717,7 @@ class SteepestAscentPathPlot(BasePlot):
 
         return ChartSpec(
             panels=[resp_panel, factor_panel],
-            title=f"Steepest {direction_label} Path",
+            title=path_label,
             plot_type="steepest_ascent_path",
             layout="column",
             columns=1,

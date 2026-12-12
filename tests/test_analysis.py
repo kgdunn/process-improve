@@ -684,6 +684,47 @@ class TestResidualDiagnostics:
         assert diag["run_labels"] == kept
         assert len(diag["residuals"]) == len(diag["cooks_distance"]) == len(kept)
 
+    def test_labels_json_cannot_write_are_given_as_text(self) -> None:
+        """A ``DatetimeIndex`` gave ``Timestamp`` labels, so the result failed ``json.dumps`` (#1679)."""
+        df = _two_factor_replicated()
+        df.index = pd.date_range("2026-01-05", periods=len(df), freq="D")
+        found = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")
+        assert found["residual_diagnostics"]["run_labels"][:2] == ["2026-01-05 00:00:00", "2026-01-06 00:00:00"]
+        assert json.loads(json.dumps(found))["residual_diagnostics"]["run_labels"] == [str(at) for at in df.index]
+        assert "note" not in found["residual_diagnostics"]
+
+    @pytest.mark.parametrize(("n_runs", "model"), [(8, "main_effects"), (4, "y ~ A * B")])
+    def test_a_repeated_row_label_is_noted(self, n_runs: int, model: str) -> None:
+        """A repeated index gives labels that name two runs; the note says so, saturated fit (4 runs) or not."""
+        df = _two_factor_replicated().head(n_runs)
+        df.index = [i % 2 for i in range(n_runs)]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            diag = analyze_experiment(df, response_column="y", model=model, analysis_type="residual_diagnostics")[
+                "residual_diagnostics"
+            ]
+        assert diag["run_labels"] == list(df.index)
+        assert "repeats a row label" in diag["note"]
+
+    def test_nan_labels_are_text_and_noted_as_repeated(self) -> None:
+        df = _two_factor_replicated()
+        df.index = [np.nan, np.nan, *np.arange(2.0, 8.0)]
+        diag = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")[
+            "residual_diagnostics"
+        ]
+        assert diag["run_labels"][:3] == ["nan", "nan", 2.0]
+        assert "repeats a row label" in diag["note"]
+        json.dumps(diag, allow_nan=False)
+
+    def test_numpy_numbers_in_an_index_of_objects_are_numbers(self) -> None:
+        df = _two_factor_replicated()
+        df.index = pd.Index([np.int64(at) for at in range(len(df) - 1)] + ["last"], dtype=object)
+        diag = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")[
+            "residual_diagnostics"
+        ]
+        assert diag["run_labels"] == [*range(len(df) - 1), "last"]
+        assert all(type(at) is int for at in diag["run_labels"][:-1]), "a number JSON writes, not a numpy scalar"
+
     def test_the_tool_labels_the_runs_by_their_row(self) -> None:
         """Through the tool, a run's label is its row in the list of runs, from 0."""
         from process_improve.tool_spec import execute_tool_call
@@ -738,6 +779,7 @@ class TestResidualsInRunOrder:
         assert found["lag1_autocorrelation"] == pytest.approx((centred[:-1] @ centred[1:]) / (centred @ centred))
         assert found["std_error"] == pytest.approx(0.25)  # 1/sqrt(16)
         assert found["durbin_watson"] == pytest.approx(np.sum(np.diff(e) ** 2) / (e @ e))
+        assert found["positions"] == df["RunOrder"].tolist(), "each residual's place, for the run-order plot"
         # The existing statistic keeps its meaning: the rows' order.
         rows = np.asarray(diag["residuals"])
         assert diag["durbin_watson"] == pytest.approx(np.sum(np.diff(rows) ** 2) / (rows @ rows))
@@ -769,6 +811,7 @@ class TestResidualsInRunOrder:
             "std_error": None,
             "durbin_watson": None,
             "serially_dependent": None,
+            "positions": None,
         }
         assert "note" not in diag
 
@@ -777,6 +820,12 @@ class TestResidualsInRunOrder:
         diag = _residual_diagnostics(_standard_order_runs("drift").assign(RunOrder=[1, 2, 3, 4] * 4))
         assert diag["run_order"]["known"] is False
         assert "repeated values" in diag["note"]
+
+    def test_a_run_order_with_an_infinite_value_is_not_used(self) -> None:
+        """JSON cannot write an infinite position, so the plot could not draw it: the run order is not known."""
+        diag = _residual_diagnostics(_standard_order_runs("drift").assign(RunOrder=[*range(1, 16), np.inf]))
+        assert (diag["run_order"]["known"], diag["run_order"]["positions"]) == (False, None)
+        assert "infinite" in diag["note"]
 
     def test_residuals_without_spread_have_no_autocorrelation(self) -> None:
         """Residuals that are all the same leave r1 as 0/0: reported as None, with no note."""

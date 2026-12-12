@@ -240,6 +240,7 @@ def test_the_fit_does_not_depend_on_the_units_of_a_stress(units):
     assert estimate["sigma"] == pytest.approx(0.547, abs=1e-3)
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
 def test_use_conditions_too_far_for_a_float_are_refused():
     """Two temperatures a tenth of a degree apart give a slope with an interval wider than a float holds."""
     data = pd.DataFrame(

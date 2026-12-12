@@ -143,8 +143,8 @@
         <!-- Something to read while Python starts: what a reader can do in Factorial, one line of logic.js FACTS,
              which app.js writes here as it starts (showFact). The line above changes as the start goes on; this
              stays. It is here from the first paint, with room kept for its line, so the page does not move as the
-             line comes. While it shows, the box is part of the page and lies on nothing; it goes with the status
-             line, and the page moves up. -->
+             line comes. While it shows, the box is part of the page and lies on nothing. It stays under each line
+             after the start, the first analysis included, and goes with the last of them: the page moves up. -->
         <p id="fact" class="status__fact"><b>Did you know that in Factorial you can:</b> <span id="fact-text"></span></p>
       </div>
       <!-- Offered once a call to Python has taken a while (app.js stopPython): it ends the search and starts Python
@@ -351,8 +351,8 @@
         <!-- The limits on the settings (limits.js): closed until a study has some, so a first visit reads no more. -->
         <details id="limits" class="known limits">
           <summary>Settings you cannot run <span class="hint">(constraints)</span> <span id="limits-count" class="badge" hidden></span></summary>
-          <p id="limits-mixture" class="hint" hidden>A mixture takes no limits on the settings on this page: give each
-            component its lower and upper proportions instead.</p>
+          <p id="limits-mixture" class="hint" hidden>For a mixture, type each limit in the components' proportions, from
+            0 to 1, such as A + B &lt;= 0.6 or A &lt;= 2 * B. Extreme vertices keep their blends inside them.</p>
           <p class="hint">Type each <button type="button" class="term" data-term="limit">limit</button> as an inequality
             in the factors' own units, with + - * / and ** for a power.</p>
           <div id="limit-list"></div>
@@ -477,7 +477,7 @@
                   <option value="plackett_burman" data-options="n_center_points n_replicates n_blocks" data-min-factors="2" data-max-factors="40"
                     data-hint="Main effects only, in a multiple of 4 runs plus center points; each main effect is partly or fully aliased with two-factor interactions.">Plackett-Burman screening</option>
                   <option value="dsd" data-options="n_center_points n_replicates n_blocks" data-min-factors="3" data-max-factors="40"
-                    data-hint="Three levels in 2k+1 runs (2k+3 for odd k); main effects clear of interactions and quadratics.">Definitive screening (DSD)</option>
+                    data-hint="Three levels in 2k+1 runs (2k+3 for odd k, 13 for 3 or 4 factors); main effects clear of interactions and quadratics.">Definitive screening (DSD)</option>
                   <option value="box_behnken" data-options="n_center_points n_replicates n_blocks" data-min-factors="3" data-max-factors="7" selected
                     data-hint="Response surface with every run inside the factor ranges and none at the corners.">Box-Behnken</option>
                   <option value="ccd" data-options="n_center_points alpha n_replicates n_blocks" data-min-factors="2" data-max-factors="7"
@@ -507,7 +507,7 @@
                     data-hint="The pure components and, at degree 2, every 50:50 blend of two, with the overall centroid to check the fit.">Simplex lattice (mixture)</option>
                   <option value="simplex_centroid" data-options="n_replicates" data-min-factors="3" data-max-factors="4"
                     data-hint="Every blend of equal parts: the pure components, the 50:50 blends, the blends in thirds, and so on to the overall centroid.">Simplex centroid (mixture)</option>
-                  <option value="extreme_vertices" data-options="mixture_model n_replicates" data-min-factors="3" data-max-factors="6"
+                  <option value="extreme_vertices" data-options="mixture_model face_dimension n_replicates" data-min-factors="3" data-max-factors="6"
                     data-hint="The corners of the blends your lower and upper proportions allow, the midpoints of the edges between them for the quadratic model, and their centroid.">Extreme vertices (mixture with bounds)</option>
                   <option value="mixture_process" data-options="mixture_model process_model budget" data-min-factors="3" data-max-factors="8"
                     data-hint="Blends of the components, each made at a setting of every process variable, such as a temperature: the runs that best estimate the blending model and how each process variable changes it.">Mixture with process variables (optimal)</option>
@@ -583,6 +583,20 @@
               <select id="mixture_model">
                 <option value="scheffe_quadratic" selected>Quadratic blending</option>
                 <option value="scheffe_linear">Linear blending</option>
+              </select>
+            </label>
+            <!-- The blends extreme vertices take, up to the faces of a dimension (bootstrap.FACE_DIMENSIONS): blank
+                 leaves the choice to the model, and the dimensions past the region's own, one less than the
+                 components, are disabled. The region's own adds the overall centroid. -->
+            <label data-option="face_dimension">Blends
+              <select id="face_dimension">
+                <option value="" selected>As the model needs</option>
+                <option value="0">0: the vertices alone</option>
+                <option value="1">1: and the edges' midpoints</option>
+                <option value="2">2: and the centroids of 2-dimensional faces</option>
+                <option value="3">3: and the centroids of 3-dimensional faces</option>
+                <option value="4">4: and the centroids of 4-dimensional faces</option>
+                <option value="5">5: and the centroids of 5-dimensional faces</option>
               </select>
             </label>
             <!-- How the process variables of a mixture enter its model (bootstrap.PROCESS_MODELS). -->
@@ -1138,7 +1152,9 @@
             at the target and 0 at either end. <button type="button" class="term" data-term="importance">Importance</button>
             says how much each counts in the <button type="button" class="term" data-term="overall-desirability">overall
             desirability</button>, D, and the <button type="button" class="term" data-term="desirability-shape">good
-            end</button> how fast d rises towards it.</p>
+            end</button> how fast d rises towards it. Counted smoothly, d is on a curve that never reaches 0: it is
+            0.37 at the end of its range to stay clear of (at both ends for a target) and less beyond it, so a response
+            outside its range lowers D and does not rule the settings out.</p>
           <div class="scroll"><table id="balance-goals" class="data balance-goals" aria-label="Each response's goal in the balance"></table></div>
           <p id="balance-problems" class="hint todo" role="status" hidden></p>
           <p class="actions"><button type="button" id="balance-reset" class="link" hidden>Back to the ranges the results give</button></p>
@@ -1235,6 +1251,12 @@
         <section id="next" class="best next" aria-labelledby="h-next" hidden>
           <h3 id="h-next">The next step</h3>
           <div id="next-out" aria-live="polite"></div>
+          <details class="python" id="py-limit" hidden>
+            <summary>Show Python code<span class="python__for"> for this limit</span><span class="visually-hidden"> from the runs that failed</span></summary>
+            <p class="hint">The process-improve code that proposes this limit, after the code of the design and the results. Copy it and it runs as it is.</p>
+            <pre><code></code></pre>
+            <button type="button" class="link copy">Copy the code</button>
+          </details>
         </section>
       </section>
     </div>

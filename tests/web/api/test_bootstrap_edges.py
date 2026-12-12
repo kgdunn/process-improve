@@ -86,14 +86,14 @@ def test_a_mixture_needs_a_completed_run_per_coefficient(api):
     assert aside.endswith("and 5 are complete. Still to run: 6. Set aside: 7."), "a run set aside is named apart"
 
 
-def test_a_mixture_sent_back_with_limits_on_its_settings_is_refused(api):
-    """A mixture's components take bounds, not limits: a specification sent back with limits is refused."""
+def test_a_simplex_lattice_sent_back_with_limits_is_refused(api):
+    """A simplex lattice covers every blend: a specification of one sent back with limits is refused."""
     held = held_of(lattice(api))
     spec = {**held["spec"], "constraints": [{"expression": "A <= 0.5"}]}
     error = api.error("api_analyze_runs", {**held, "spec": spec, "responses": [1.0] * 7})
     assert error == (
-        "A mixture takes no limits on the settings on this page: give each component its lower and upper "
-        "proportions instead, or remove the limits."
+        "The Simplex lattice (mixture) design covers every blend, and cannot keep its blends inside your limits: "
+        "choose extreme vertices, or remove the limits."
     )
 
 

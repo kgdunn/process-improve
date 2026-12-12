@@ -162,11 +162,12 @@ function libraryOptions(options, designType) {
 
 /**
  * The limits on the settings as Python takes them, one to a line: each limit's text, in the
- * factors' own units. A limit's note is the reader's, and stays on the page.
+ * factors' own units, or a mixture's in the components' proportions. A limit's note is the reader's,
+ * and stays on the page.
  */
-function constraintLines(limits) {
+function constraintLines(limits, said = "the settings that can be run, in the factors' own units") {
   if (!limits?.length) return [];
-  return ["constraints = [  # the settings that can be run, in the factors' own units", ...limits.map((l) => `    ${repr(l.expression)},`), "]"];
+  return [`constraints = [  # ${said}`, ...limits.map((l) => `    ${repr(l.expression)},`), "]"];
 }
 
 /** The space-filling designs, whose settings the page rounds as the reader can set them; mirrors bootstrap.SPACE_FILLING. */
@@ -211,13 +212,16 @@ export function designCode(spec) {
     ].join("\n");
   }
   if (isMixture(spec)) {
-    // Each component a proportion between its bounds; the library's mixture design, for the model its options name.
+    // Each component a proportion between its bounds; the library's mixture design, for the model its options name,
+    // or its extreme vertices design when a face dimension names the blends (mirrors bootstrap._mixture_design).
+    const made = options.face_dimension == null ? "mixture" : "extreme_vertices";
     return [
       "from process_improve.experiments import Factor, generate_design",
       "",
       "# The components of the blend, each a proportion between its lower and upper bounds.",
       factorList(spec.factors, false, "factors", true),
-      `result = generate_design(factors, design_type="mixture", ${kwargs(options)})`,
+      ...constraintLines(limits, "the blends that can be made, in the components' proportions"),
+      `result = generate_design(factors, design_type="${made}", ${limits.length ? "constraints=constraints, " : ""}${kwargs(options)})`,
       "print(result.design_actual)  # the blends, in randomized order: each run's proportions sum to 1",
     ].join("\n");
   }
@@ -233,6 +237,9 @@ export function designCode(spec) {
     "print(result.design_actual)  # the runs, in randomized order, in the factors' own units",
   ].join("\n");
 }
+
+/** A mixture's blends as the library holds them, inside the study's limits when it has some (bootstrap._blend_region). */
+const blendRegion = (spec) => (spec.constraints?.length ? "DesignRegion(factors, constraints)" : "DesignRegion(factors)");
 
 /** A number as Python reads it back to the same value: JavaScript and Python both write the shortest such text. */
 const num = (x) => String(x);
@@ -1388,6 +1395,18 @@ function targetBlendCode(found, spec) {
   const { formulas, targets, reach, drawn, seed } = found.search;
   const scale = scaleLines(spec, Object.keys(formulas));
   const bounds = spec.factors.map((f) => [f.low ?? 0, f.high ?? 1]);
+  const limited = (spec.constraints || []).length > 0;
+  // The page's polish step keeps to the limits (its _limits_kept), and keeps a step only inside them.
+  const limitLines = limited
+    ? [
+        "# Each limit as the step keeps it: low <= w'x <= high, as w'x - low >= 0 and high - w'x >= 0.",
+        "limits = []",
+        "for weights, low, high in filter(None, region.linear_forms()):",
+        "    w = np.array([weights.get(name, 0.0) for name in names])",
+        '    limits += [{"type": "ineq", "fun": lambda x, w=w, low=low: float(x @ w - low)}] if low is not None else []',
+        '    limits += [{"type": "ineq", "fun": lambda x, w=w, high=high: float(high - x @ w)}] if high is not None else []',
+      ]
+    : [];
   return [
     "import numpy as np",
     "import pandas as pd",
@@ -1418,9 +1437,10 @@ function targetBlendCode(found, spec) {
     "    return pd.DataFrame({name: (predicted(models[name], at) - targets[name]) / reach[name] for name in targets})",
     "",
     "",
-    `# ${drawn} blends drawn evenly from the region of blends: each component between its bounds, the proportions summing to 1.`,
+    `# ${drawn} blends drawn evenly from the region of blends: each component between its bounds, the proportions summing to 1${limited ? ", inside the limits" : ""}.`,
     `names = ${repr(names)}`,
-    `tried = pd.DataFrame(DesignRegion(factors).sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
+    `region = ${blendRegion(spec)}`,
+    `tried = pd.DataFrame(region.sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
     "miss = missed(tried)",
     "giving = miss.abs().max(axis=1) <= 1  # the blends that give every target",
     "print(giving.mean())  # the fraction of the blends tried that do",
@@ -1431,17 +1451,21 @@ function targetBlendCode(found, spec) {
     "# From there, a step meets the targets where the models can, inside the bounds and summing to 1; a small pull keeps",
     "# it by that blend.",
     "one = lambda x: pd.DataFrame([x], columns=names)",
+    ...limitLines,
     "step = minimize(",
     "    lambda x: float((missed(one(x)).iloc[0] ** 2).sum() + 1e-4 * ((x - start.to_numpy()) ** 2).sum()),",
     "    start.to_numpy(),",
     '    method="SLSQP",',
     `    bounds=${repr(bounds)},`,
-    '    constraints={"type": "eq", "fun": lambda x: float(x.sum() - 1.0)},',
+    limited
+      ? '    constraints=[{"type": "eq", "fun": lambda x: float(x.sum() - 1.0)}, *limits],'
+      : '    constraints={"type": "eq", "fun": lambda x: float(x.sum() - 1.0)},',
     '    options={"ftol": 1e-14},',
     ")",
-    "# The step is kept when it misses by no more, leaves no target it had, and is still a blend; else the blend it left.",
+    `# The step is kept when it misses by no more, leaves no target it had, and is still a blend${limited ? " inside the limits" : ""}; else the blend it left.`,
     "after, before = missed(one(step.x)).iloc[0], miss.loc[start.name]",
     "kept = (after**2).sum() <= (before**2).sum() + 1e-12 and (not giving.any() or after.abs().max() <= 1)",
+    ...(limited ? ["kept = kept and region.feasible(step.x[None, :])[0]"] : []),
     "found = one(step.x) if kept and abs(step.x.sum() - 1.0) <= 1e-6 else one(start.to_numpy())",
     "settings = found.iloc[0].to_dict()",
     "print(settings)  # the blend that gives the targets: each component's proportion",
@@ -1534,7 +1558,7 @@ function windowBlendCode(found, spec) {
     "",
     `# ${drawn} blends drawn evenly from the region of blends: each component between its bounds, the proportions summing to 1.`,
     `names = ${repr(names)}`,
-    `tried = pd.DataFrame(DesignRegion(factors).sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
+    `tried = pd.DataFrame(${blendRegion(spec)}.sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
     ...(correlated
       ? [
           "# The responses' errors on one run are taken as correlated as the residuals of their fits are, over the runs",
@@ -2065,7 +2089,7 @@ function blendCode(best, spec, model, complete) {
     "    goals=[goal],",
     process
       ? "    region=DesignRegion(factors),  # the blends, and each process variable over its range"
-      : "    region=DesignRegion(factors),  # the blends: each component between its bounds, the proportions summing to 1",
+      : `    region=${blendRegion(spec)},  # the blends: each component between its bounds${spec.constraints?.length ? ", inside the limits" : ""}, the proportions summing to 1`,
     ...argLine(levelArg(), 4),
     ')["desirability"]',
     process
@@ -2237,7 +2261,12 @@ export function balanceCode(balance, spec) {
   const holds = Object.keys(held).length > 0;
   const limits = spec.constraints ?? [];
   const formulas = balance.search.formulas;
-  const goals = balance.search.goals.map((g) => Object.fromEntries(DESIRABILITY_KEYS.filter((k) => k in g).map((k) => [k, g[k]])));
+  // The page's shape is the ramp's weight already, but for the smooth one, which the library takes by that name.
+  const goals = balance.search.goals.map((g) => ({
+    ...Object.fromEntries(DESIRABILITY_KEYS.filter((k) => k in g).map((k) => [k, g[k]])),
+    ...(g.shape === "smooth" ? { shape: "smooth" } : {}),
+  }));
+  const smooth = goals.some((g) => g.shape === "smooth");
   const ranges = numeric.map((f) => `${repr(f.name)}: {"low": ${f.low}, "high": ${f.high}}`).join(", ");
   const scale = scaleLines(spec, Object.keys(formulas));
   const imports = [
@@ -2247,7 +2276,7 @@ export function balanceCode(balance, spec) {
     ...scale.lines,
   ];
   const searched = mixture
-    ? ["    region=DesignRegion(factors),  # the blends: each component between its bounds, the proportions summing to 1"]
+    ? [`    region=${blendRegion(spec)},  # the blends: each component between its bounds${limits.length ? ", inside the limits" : ""}, the proportions summing to 1`]
     : [
         `    factor_ranges={${ranges}},`,
         ...(limits.length ? ["    region=DesignRegion(factors, constraints),  # inside the limits on the settings"] : []),
@@ -2268,6 +2297,12 @@ export function balanceCode(balance, spec) {
     "",
     "# Each goal as a desirability: 0 outside its acceptable range (low to high), 1 at its good end; its weight shapes",
     "# the ramp between, and its importance is how much it counts in the overall desirability.",
+    ...(smooth
+      ? [
+          '# A goal of shape "smooth" is on a curve with no cut-off: 0.37 at the end of its range to stay clear of (at',
+          "# both ends for a target), less beyond it and never 0.",
+        ]
+      : []),
     ...(scale.lines.length ? ["# A transformed response's range and target are on its scale, as the page balances it."] : []),
     "goals = [",
     ...goals.map((g) => `    ${repr(g)},`),
@@ -2284,6 +2319,36 @@ export function balanceCode(balance, spec) {
     'print(balanced["predicted_responses"])  # what each model predicts there',
     'print(balanced["individual_desirability"])  # each response\'s desirability, d',
     'print(balanced["composite_desirability"])  # the overall desirability, D',
+  ].join("\n");
+}
+
+/**
+ * The limit the runs that failed suggest (bootstrap._failed_limit), after the design's and the results' code: the
+ * straight cut in the numeric factors between the runs that failed and the runs that gave a result. ``failed`` and
+ * ``aside`` are places in step 2's ``runs``: the runs that failed, and the runs set aside from the fit, which were made.
+ * ``proposed`` is the page's proposal, whose runs and limit the code names.
+ */
+export function failedLimitCode(spec, failed, aside, proposed) {
+  const one = proposed.runs.length === 1;
+  const named = one ? `Run ${proposed.runs[0]}` : `Runs ${proposed.runs.join(", ")}`;
+  const made = aside.length ? ` | runs.index.isin(${repr(aside)})` : "";
+  return [
+    "from process_improve.experiments import separating_constraint",
+    "",
+    `# ${named} failed: the process could not be run at ${one ? "its" : "their"} settings. A run with a result could be.`,
+    ...(aside.length ? ["# So could a run set aside from the fit: it was made."] : []),
+    `failed = runs.index.isin(${repr(failed)})`,
+    `worked = (runs[${repr(responseNames(spec))}].notna().any(axis=1)${made}) & ~failed`,
+    'numeric = [f.name for f in factors if f.type != "categorical"]',
+    "# A run past the ranges, such as a star run, is cut on ranges that reach it.",
+    "used = runs.loc[failed | worked, numeric]",
+    "reach = [",
+    '    f.model_copy(update={"low": min(f.low, used[f.name].min()), "high": max(f.high, used[f.name].max())})',
+    "    for f in factors",
+    "    if f.name in numeric",
+    "]",
+    "limit = separating_constraint(reach, runs.loc[failed, numeric], runs.loc[worked, numeric])",
+    `print(limit.expression)  # ${proposed.expression}`,
   ].join("\n");
 }
 

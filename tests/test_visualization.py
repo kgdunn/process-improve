@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import DesignRegion, Factor, generate_design
+from process_improve.experiments import DesignRegion, Factor, generate_design, steepest_path
 from process_improve.experiments._desirability import (
     composite_desirability,
     desirability_maximize,
@@ -2235,6 +2235,28 @@ class TestSteepestAscentPathEdgeCases:
         spec = plot.to_spec()
         assert "no steps computed" in spec.title.lower()
 
+    def test_a_path_of_several_responses_draws_a_line_for_each(self) -> None:
+        """A compromise path predicts every response at each step, and the plot draws each (#798)."""
+        models = {
+            "y": {
+                "coefficients": [{"term": "A", "coefficient": 2.0}, {"term": "B", "coefficient": 1.0}],
+                "factor_names": ["A", "B"],
+            },
+            "cost": {
+                "coefficients": [{"term": "Intercept", "coefficient": 5.0}, {"term": "B", "coefficient": 3.0}],
+                "factor_names": ["A", "B"],
+            },
+        }
+        path = steepest_path(models, n_steps=3, goal={"y": "maximize", "cost": "minimize"})
+        spec = create_plot("steepest_ascent_path", analysis_results={"steepest_path": path}).to_spec()
+        lines = spec.panels[0].layers
+        assert [line.name for line in lines] == ["y", "cost"]
+        assert [point["predicted"] for point in lines[1].data] == [
+            step["predicted_responses"]["cost"] for step in path["steps"]
+        ]
+        assert spec.title == "Compromise Path"
+        assert spec.panels[0].title == "Response Along Compromise Path"
+
     def test_actual_response_overlay(self) -> None:
         """Steps carrying actual_response add a scatter overlay of observations."""
         path = {
@@ -2725,6 +2747,14 @@ class TestBoxCoxPlotEdgeCases:
         plot = create_plot("box_cox", design_data=data, response_column="y")
         spec = plot.to_spec()
         assert "insufficient data" in spec.title.lower()
+
+    def test_a_run_without_a_response_is_left_out_of_the_profile(self) -> None:
+        # #1679: its NaN made every log-likelihood NaN, and the optimal lambda the grid's first, -3.
+        data = [{"y": y} for y in (28.0, 36.0, 18.0, 31.0, 27.0, 29.0, 26.0)]
+        with_a_gap = create_plot("box_cox", design_data=[*data, {"y": None}], response_column="y").to_spec()
+        without = create_plot("box_cox", design_data=data, response_column="y").to_spec()
+        assert with_a_gap.metadata == without.metadata
+        assert with_a_gap.metadata["optimal_lambda"] > -3
 
     def test_non_positive_response(self) -> None:
         data = [{"y": 5.0}, {"y": 0.0}, {"y": 6.0}, {"y": 7.0}]

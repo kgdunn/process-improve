@@ -99,13 +99,16 @@ export function leadSentence(best, { label, units }) {
   return `No setting in your ranges reaches the target of ${withUnit(best.target, units)}. These come closest: ${predicted}.`;
 }
 
+/** Where a mixture's blends may lie: within the bounds, and the limits too when the study has any. */
+const withinBounds = (limits) => (limits ? "within your bounds and limits" : "within your bounds");
+
 /**
  * The answer Learn opens with, from the best settings: where to run (``run``), and what the model expects there
  * with its interval for the mean (``expect``). Each number is written as the panel of the best settings writes
  * it. Null with no settings to state: a goal of learning, a target not yet typed, or a model no term of which
  * changes the response. ``words`` is the response's {label, units}; ``blend`` words a mixture's best blend.
  */
-export function answerWords(best, { label, units }, { blend = false } = {}) {
+export function answerWords(best, { label, units }, { blend = false, limits = false } = {}) {
   if (!best?.settings) return null;
   const said = (settings) => listed(settings.map((setting) => settingWords(setting, setting.units)));
   // A blend with process variables is blended of its components, then run at the settings of the process.
@@ -119,7 +122,7 @@ export function answerWords(best, { label, units }, { blend = false } = {}) {
       ? `The model predicts the ${SUPERLATIVE[best.goal]} ${label} there: ${predicted}.`
       : best.reached
         ? `The model predicts ${label} on its target there: ${withUnit(best.target, units)}${mean}.`
-        : `No ${blend ? "blend within your bounds" : "setting in your ranges"} reaches the target of ` +
+        : `No ${blend ? `blend ${withinBounds(limits)}` : "setting in your ranges"} reaches the target of ` +
           `${withUnit(best.target, units)}: ${blend ? "this one comes" : "these come"} closest, at ${predicted}.`;
   return { run: `${blend ? "Blend" : "Run at"} ${at}.`, expect };
 }
@@ -130,7 +133,8 @@ const lev = (h) => marked(String(Number(Number(h).toPrecision(2))));
 /**
  * The checks under Learn's answer: whether to rely on it, from what the analysis (``analysis``, as
  * bootstrap.analyze_runs gives it) and the best settings (``best``, or null) already say. Nothing is judged here:
- * Python marks the runs to look at again, a lack of fit, a model with no clear term and settings beyond the runs.
+ * Python marks the runs to look at again, a lack of fit, a model with no clear term, predictions that change too
+ * little over the runs to read the surface, and settings beyond the runs.
  *
  * Each check is {key, state, title, says, numbers}. ``state`` is "ok", "look" (read this before relying on the
  * answer) or "unknown" (these runs cannot tell); ``title`` is the verdict in a few words, ``says`` a sentence, and
@@ -161,8 +165,14 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
     checks.push({ key: "fit", state: "look", title: "No clear effect", says, numbers: statistics });
   } else {
     const [fit] = found("fit");
-    const title = fit ? `The model explains ${wholeShare(fit.explained)}` : "The model's fit";
-    checks.push({ key: "fit", state: "ok", title, says: said("fit"), numbers: statistics });
+    const [imprecise] = found("imprecise");
+    if (imprecise) {
+      const numbers = `${statistics}, adequate precision = ${fmt(imprecise.precision)}`;
+      checks.push({ key: "fit", state: "look", title: "The predictions hardly change", says: said("imprecise"), numbers });
+    } else {
+      const title = fit ? `The model explains ${wholeShare(fit.explained)}` : "The model's fit";
+      checks.push({ key: "fit", state: "ok", title, says: said("fit"), numbers: statistics });
+    }
   }
 
   const [unusual] = found("unusual");
@@ -383,12 +393,12 @@ export function confirmationSentences(group, factors, { label, units }, where = 
  * What the panel says first of a mixture's best blend: the prediction it gives, and that it is the goal's best. The
  * proportions follow in a table. ``words`` is the response's {label, units}.
  */
-export function blendLead(best, { label, units }) {
+export function blendLead(best, { label, units }, { limits = false } = {}) {
   const predicted = withUnit(best.predicted, units);
   const blend = blendOf(best);
   if (best.goal !== "target") return `${blend} gives the ${SUPERLATIVE[best.goal]} ${label} the model predicts: ${predicted}.`;
   if (best.reached) return `${blend} gives ${label} on its target, ${withUnit(best.target, units)}, as the model predicts.`;
-  const none = processOf(best).length ? "No blend within your bounds, at any setting of the process," : "No blend within your bounds";
+  const none = `No blend ${withinBounds(limits)}${processOf(best).length ? ", at any setting of the process," : ""}`;
   return `${none} reaches the target of ${withUnit(best.target, units)}. This one comes closest: ${predicted}.`;
 }
 
@@ -572,8 +582,11 @@ export function confirmedAt(design, at) {
 }
 
 // ---------------------------------------------------------------- the settings that balance the responses
-/** How strongly the good end of a response's acceptable range counts, as the balance's table words it; mirrors bootstrap.SHAPES. */
-export const GOOD_END = { less: "Less", even: "Evenly", more: "More", much_more: "Much more" };
+/**
+ * How strongly the good end of a response's acceptable range counts, as the balance's table words it; mirrors
+ * bootstrap.SHAPES, and bootstrap.SMOOTH after them: the curve that never reaches 0 past the ends of the range.
+ */
+export const GOOD_END = { less: "Less", even: "Evenly", more: "More", much_more: "Much more", smooth: "Smoothly" };
 
 /** The shape a response's desirability has unless the reader chooses another; mirrors bootstrap.SHAPE. */
 export const SHAPE = "even";
@@ -613,10 +626,10 @@ export function goalProblem(r, low, high) {
  * makes every response acceptable, and the settings shown are those that come closest. Of a mixture's blend with
  * ``blend``.
  */
-export function balanceLead(b, { blend = false } = {}) {
+export function balanceLead(b, { blend = false, limits = false } = {}) {
   if (b.composite <= 0) {
     return blend
-      ? "No blend within your bounds makes every response acceptable. This one comes closest: widen an acceptable range to find a balance."
+      ? `No blend ${withinBounds(limits)} makes every response acceptable. This one comes closest: widen an acceptable range to find a balance.`
       : "No setting in your ranges makes every response acceptable. These settings come closest: widen an acceptable range to find a balance.";
   }
   const these = blend ? "This blend" : "These settings";
@@ -1343,7 +1356,7 @@ export function targetLead(found, { limits = false, blend = false } = {}) {
   if (blend) {
     return found.reached
       ? `This blend gives ${theTargets(found)}, by the models.`
-      : `No blend within your bounds gives ${theTargets(found)}, by the models. This one comes closest.`;
+      : `No blend ${withinBounds(limits)} gives ${theTargets(found)}, by the models. This one comes closest.`;
   }
   if (found.reached) return `These settings give ${theTargets(found)}, by the models.`;
   const inside = limits ? "inside your ranges and limits" : "inside your ranges";
@@ -1355,13 +1368,13 @@ export function targetLead(found, { limits = false, blend = false } = {}) {
  * ``found`` is bootstrap.target_settings' reply: the fraction (``share``) of the ``tried`` settings, each response within
  * ``near`` of the range of its results from its target.
  */
-export function targetShare(found, { blend = false } = {}) {
+export function targetShare(found, { blend = false, limits = false } = {}) {
   if (!found.reached || !found.share) return "";
   const percent = Number((100 * found.share).toPrecision(2));
   const many = percent < 0.1 ? "Fewer than 1 in 1,000" : `About ${percent}%`;
   const one = found.responses.length === 1;
   const which = blend
-    ? "more than one blend does. This is the one nearest the middle of the blends your bounds allow."
+    ? `more than one blend does. This is the one nearest the middle of the blends your bounds${limits ? " and limits" : ""} allow.`
     : "more than one setting does. These are the ones nearest the center of your ranges, where your runs are gathered.";
   return (
     `${many} of the ${found.tried.toLocaleString("en")} ${blend ? "blends" : "settings"} tried give ${theTargets(found)} to within ` +
@@ -1446,7 +1459,7 @@ const heldClause = (found) => (found.held.length ? `, with ${listed(found.held.m
  * section. ``found`` is bootstrap.specification's reply; ``limits`` says the study has limits on its settings.
  */
 export function windowLead(found, { limits = false, blend = false } = {}) {
-  const inside = blend ? "within your bounds" : limits ? "inside your ranges and limits" : "inside your ranges";
+  const inside = blend ? withinBounds(limits) : limits ? "inside your ranges and limits" : "inside your ranges";
   const each = found.responses.length === 1 ? "the response" : "every response";
   const [one, many] = blend ? ["blend", "blends"] : ["setting", "settings"];
   if (found.share === 0) return `By the models, no ${one} ${inside} gives ${each} inside ${theWindows(found)}${heldClause(found)}.`;

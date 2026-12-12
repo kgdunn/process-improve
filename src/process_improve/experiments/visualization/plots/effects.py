@@ -390,9 +390,10 @@ class ProfilerPlot(BasePlot):
     optimizer's result, else the center, or a factor of labels' first level. The solid line is the
     prediction, and the dashed lines bound the confidence interval of the mean response at
     ``confidence_level``, worked from the fit's unscaled covariance and residual mean square (or its
-    known ``prior_sigma``); a fit that holds neither, or has no residual degrees of freedom, has no
-    band. The point is marked on every panel, and each trace passes through its prediction, which
-    the response's axis title gives. A response's panels share its axis, so the slopes compare.
+    known ``prior_sigma``, or the ``error_variance`` it was given); a fit that holds none, or has no
+    degrees of freedom for its error, has no band. The point is marked on every panel, and each
+    trace passes through its prediction, which the response's axis title gives. A response's
+    panels share its axis, so the slopes compare.
 
     A numeric factor is swept across the runs in ``design_data``, coded (see ``extent``), and its
     axis is in its own units when ``analysis_results["factor_coding"]`` or the ``region`` gives its

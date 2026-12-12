@@ -712,8 +712,8 @@ a larger model type or the terms by name, and by default the next larger model (
 interactions beside a main-effects model, the squares beside an interactions model).
 ``metadata["alias_sum_of_squares"]`` is ``tr(A'A)``,
 ``metadata["d_efficiency_relative_to_d_optimal"]`` the efficiency reached, and
-``metadata["alias_sum_of_squares_of_d_optimal"]`` what the D-optimal design would have
-given.
+``metadata["alias_sum_of_squares_of_d_optimal"]`` the least ``tr(A'A)`` of the D-optimal designs
+found.
 
 When neither the model nor the alias terms hold a square, a generated grid holds the corners of the
 region only. Candidates with a middle setting let a run use it: four factors in nine runs
@@ -973,6 +973,23 @@ centroids and the centroid:
    flares = generate_design(flare, design_type="extreme_vertices")
    print(flares.n_runs, flares.metadata["n_vertices"], flares.metadata["n_facets"])  # 15 8 6
 
+``face_dimension=d`` gives the vertices and the centroid of every face of dimension 1 to
+``d``, each the average of the face's vertices (Piepel 1988). Dimension 1 adds the edge
+midpoints, which a quadratic Scheffé model's ``x_i x_j`` terms need, and dimension
+``q - 1`` the overall centroid. Commercial software calls ``d + 1`` the design's degree: its
+degree 2 is the vertices and the edge midpoints. On the whole simplex a face of dimension
+``d`` holds ``d + 1`` components, so dimension ``q - 1`` is the simplex-centroid design.
+The flare is a hexahedron: 8 vertices, 12 edges and 6 facets.
+
+.. code-block:: python
+
+   for face_dimension in (1, 2, 3):
+       flares = generate_design(flare, design_type="extreme_vertices", face_dimension=face_dimension)
+       print(face_dimension, flares.n_runs, flares.metadata["n_faces_by_dimension"])
+   # 1 20 [12]
+   # 2 26 [12, 6]
+   # 3 27 [12, 6, 1]
+
 Analyze the runs with a Scheffé model. It has no intercept, because the proportions
 sum to one:
 
@@ -1006,8 +1023,10 @@ response of zero, which is rarely the question. So for a Scheffé model the ANOV
 the linear blending terms jointly (do the components blend differently at all?) and
 each non-linear blending term, such as ``polymer:solvent``, on its own. Effects are
 reported in the Cox direction: the change in the fitted response as a component rises
-over the design's range and the others make room in proportion. Lenth's method is not
-applied. :ref:`reading-a-blend` draws the fitted model.
+over the design's range and the others make room in proportion.
+``effect_direction="piepel"`` counts those proportions from the lower bounds
+(:ref:`screening the components of a mixture <mixture-screening-effects>`). Lenth's
+method is not applied. :ref:`reading-a-blend` draws the fitted model.
 
 ``evaluate_design`` defaults to the Scheffé quadratic model for a mixture
 design and samples its constrained simplex. ``optimize_responses`` with the mixture

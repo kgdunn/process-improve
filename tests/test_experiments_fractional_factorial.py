@@ -415,6 +415,36 @@ class TestBudgetSizesTheFraction:
         assert _fraction(4, generators=["D=ABC"], budget=32).n_runs == 8
 
 
+class TestGeneratorsInDerivedFactors:
+    """A generator may name a factor that another derives, as Box and Draper write E = CD with C = AB (#788 A13)."""
+
+    def test_the_design_is_the_one_its_generators_give_in_the_base_factors(self) -> None:
+        """E = CD with C = AB is E = ABD: the same runs, the generator reported in the base factors."""
+        written = _fraction(5, generators=["C=AB", "E=CD"])
+        assert written.generators == ["C=AB", "E=ABD"]
+        assert written.design.equals(_fraction(5, generators=["C=AB", "E=ABD"]).design)
+        assert written.defining_relation == ["I=ABC", "I=CDE", "I=ABDE"]
+
+    @pytest.mark.parametrize("order", [["E=-ABCD", "F=CDE"], ["F=CDE", "E=-ABCD"]])
+    def test_the_signs_multiply_in_either_order(self, order: list[str]) -> None:
+        """F = CDE with E = -ABCD is F = -AB, whichever generator is written first; CDEF stays +."""
+        design = _fraction(6, generators=order)
+        assert sorted(design.generators) == ["E=-ABCD", "F=-AB"]
+        assert design.defining_relation == ["I=-ABF", "I=CDEF", "I=-ABCDE"]
+        products = design.design[list("ABF")].prod(axis=1), design.design[list("CDEF")].prod(axis=1)
+        assert set(products[0]) == {-1}
+        assert set(products[1]) == {1}
+
+    def test_a_generator_in_the_base_factors_is_left_as_written(self) -> None:
+        """Only a generator that names a derived factor is rewritten: D = CBA keeps its order, as it always did."""
+        assert _fraction(4, generators=["D=CBA"]).generators == ["D=CBA"]
+
+    def test_the_resolution_is_read_in_the_base_factors(self) -> None:
+        """F = CDE reads as a word of four letters, but with E = ABCD it is F = AB: resolution 3, not the 4 asked."""
+        with pytest.raises(ValueError, match="give a resolution-3 design, below the resolution=4"):
+            _fraction(6, generators=["E=ABCD", "F=CDE"], resolution=4)
+
+
 class TestInvalidRequests:
     @pytest.mark.parametrize("generator", ["D=", "D=-"])
     def test_generator_naming_no_factors(self, generator: str) -> None:
@@ -454,14 +484,42 @@ class TestInvalidRequests:
             ),
             pytest.param(
                 list("ABCDE"),
-                ["D=AB", "E=AD"],
-                "Generator 'E=AD': right-hand factors ['D'] are themselves derived factors.",
-                id="built-from-a-derived-factor",
+                ["D=AE", "E=BD"],
+                "Generators ['D=AE', 'E=BD'] cannot be written in the base factors: they derive factors from one "
+                "another in a cycle, or from a factor derived in one.",
+                id="derived-from-one-another",
+            ),
+            pytest.param(
+                list("ABCDEG"),
+                ["G=AD", "D=AE", "E=BD"],
+                "Generators ['G=AD', 'D=AE', 'E=BD'] cannot be written in the base factors: they derive factors from "
+                "one another in a cycle, or from a factor derived in one.",
+                id="derived-from-a-cycle",
+            ),
+            pytest.param(
+                list("ABCDE"),
+                ["D=AB", "E=ABD"],
+                "Generator 'E=ABD': in the base factors its right-hand side cancels out, so 'E' would stay at "
+                "one level.",
+                id="cancels-out-in-the-base-factors",
+            ),
+            pytest.param(
+                list("ABCDE"),
+                ["D=AB", "E=ABDC"],
+                "Generator 'E=ABDC' is 'E=C' in the base factors, so 'E' would be aliased with 'C'.",
+                id="one-factor-in-the-base-factors",
+            ),
+            pytest.param(
+                list("ABCDEF"),
+                ["D=AB", "E=AC", "F=DBC"],
+                "Generator 'F=DBC' is 'F=AC' in the base factors, the right-hand side of 'E=AC', so 'F' would be "
+                "aliased with 'E'.",
+                id="another-generator-in-the-base-factors",
             ),
         ],
     )
     def test_malformed_generators_are_refused(self, names: list[str], generators: list[str], message: str) -> None:
-        """Each generator must derive one new factor from base factors only; the message names what is wrong."""
+        """Each generator must derive one new factor from two or more base factors; the message names what is wrong."""
         factors = [Factor(name=name, low=-1, high=1) for name in names]
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             generate_design(factors, design_type="fractional_factorial", generators=generators, n_center_points=0)

@@ -223,6 +223,33 @@ def test_bounds_choose_extreme_vertices_and_a_process_variable_is_refused(fresh_
     assert "T runs from 150 to 200, which is no proportion" in page.text_content("#factor-problems")
 
 
+def test_extreme_vertices_take_the_centroids_of_the_faces_the_reader_picks(fresh_page):
+    """#973: up to a face dimension, the region's own the most; a blank choice leaves the blends to the model."""
+    page = fresh_page
+    set_factors(page, [{"name": name, "low": low, "high": high} for name, low, high in PARTS])
+    choose(page, design_type="extreme_vertices")
+    offered = "[...document.querySelectorAll('#face_dimension option')].filter((o) => !o.disabled).map((o) => o.value)"
+    assert page.evaluate(offered) == ["", "0", "1", "2"], "three components leave a region of two dimensions"
+    generate(page, face_dimension="1")
+    assert last_reply(page, "api_make_design")["result"]["spec"]["options"]["face_dimension"] == 1
+    said = "extreme vertices of the blends your bounds allow, with the midpoints of their 6 edges."
+    assert said in page.text_content("#design-summary")
+    assert len(run_sheet(page)) == 12
+    top = "document.querySelector('#face_dimension option[value=\"2\"]').textContent"
+    assert page.evaluate(top) == "2: and the overall centroid", "the region's own face is the whole region"
+    parts = [{"name": name, "low": low, "high": high} for name, low, high in PARTS]
+    set_factors(page, [*parts, {"name": "Pigment", "low": "0", "high": "0.2"}])
+    assert page.evaluate(offered) == ["", "0", "1", "2", "3"], "a fourth component, a third dimension"
+    assert page.evaluate(top) == "2: and the centroids of 2-dimensional faces"
+    choose(page, face_dimension="3")
+    set_factors(page, parts)
+    assert page.input_value("#face_dimension") == "", "past the region's own dimension, the model chooses again"
+    # a value edited into a workbook or a link matches no choice: the model chooses, and the page goes on
+    bad = "(s) => { const e = document.querySelector(s); e.value = '9'; e.dispatchEvent(new Event('change')); }"
+    page.evaluate(bad, "#face_dimension")
+    assert page.input_value("#face_dimension") == ""
+
+
 def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_page):
     page = fresh_page
     set_factors(page, BLEND)
@@ -239,9 +266,34 @@ def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_pa
     set_factors(page, BLEND)
     assert page.is_enabled("#generate")
     type_limit(page, "Water + Oil <= 0.8")
-    assert page.text_content("#design-hint").startswith("A mixture takes no limits on the settings on this page")
-    assert page.is_visible("#limits-mixture"), "the limits panel says so too"
+    assert page.text_content("#design-hint") == (
+        "Simplex lattice (mixture) covers every blend, and cannot keep its blends inside your limits: choose extreme "
+        "vertices, or remove the limits."
+    )
+    assert page.is_visible("#limits-mixture"), "the limits panel says how a mixture's limits are typed"
     assert page.is_disabled("#generate")
+
+
+def test_extreme_vertices_keep_to_a_limit_on_the_components(fresh_page):
+    """A limit on the blends, with no bound: the panel tells it over the blends, and extreme vertices keep to it."""
+    page = fresh_page
+    set_factors(page, BLEND)
+    choose(page, design_type="extreme_vertices")
+    type_limit(page, "Water + Oil <= 0.8")
+    assert page.text_content("#limit-list .limit-effect") == "Rules out 36% of the blends your bounds allow."
+    assert page.text_content("#limits-summary").startswith(
+        "The limits leave 64% of the blends your bounds allow to make."
+    )
+    assert page.is_enabled("#generate"), "a limit stands in for a bound"
+    generate(page)
+    columns = headers(page)
+    for row in run_sheet(page):
+        blend = {name: float(row[columns.index(name)]) for name in ("Water", "Oil", "Wax")}
+        assert blend["Water"] + blend["Oil"] <= 0.8 + 1e-9
+        assert sum(blend.values()) == pytest.approx(1.0, abs=5e-6), "to the six digits the sheet shows"
+    code = page.text_content("#py-design code")
+    assert '    "Water + Oil <= 0.8",' in code
+    assert 'generate_design(factors, design_type="mixture", constraints=constraints, ' in code
 
 
 def test_a_mixture_comes_back_from_a_saved_study_as_a_mixture(fresh_page, context, site):
@@ -431,7 +483,8 @@ def test_a_mixture_has_the_blend_for_a_target_and_the_blends_that_meet_a_specifi
     assert page.locator("#target-chart .trade-view").is_hidden(), "the triangle has no two factors to pick"
     assert page.text_content("#target-confirm") == "Add 3 confirmation runs at this blend"
     assert_the_blend_found_goes_under_what_if(page)
-    assert "DesignRegion(factors).sample(" in page.text_content("#py-target code"), "the blends, as the page draws them"
+    code = page.text_content("#py-target code")
+    assert all(part in code for part in ("region = DesignRegion(factors)", "region.sample(")), "as the page draws them"
 
     reveal(page, "#window")
     page.fill(f'#window-limits tr[data-response="{response}"] [name="low"]', f"{middle:.4g}")

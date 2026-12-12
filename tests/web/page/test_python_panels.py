@@ -39,6 +39,7 @@ from tests.web.api.test_contract import curved
 from tests.web.api.test_level_limits import UP_TO
 from tests.web.api.test_level_limits import made as level_limited
 from tests.web.api.test_level_limits import results as level_results
+from tests.web.api.test_next_runs import cube_aiming_at_interactions, failed
 
 #: Best settings for the worked example as the catalog gives it, its factors named in full: coded, as the page
 #: sends them. The tests that make the example themselves, not through the shared fixtures, read the page's names.
@@ -378,6 +379,12 @@ MIXTURES = [
     {"design_type": "simplex_centroid"},
     {"design_type": "extreme_vertices", "mixture_model": "scheffe_linear"},
     {"design_type": "extreme_vertices", "mixture_model": "scheffe_quadratic"},
+    {"design_type": "extreme_vertices", "mixture_model": "scheffe_quadratic", "face_dimension": "2"},
+    {
+        "design_type": "extreme_vertices",
+        "mixture_model": "scheffe_quadratic",
+        "constraints": [{"expression": "A + B <= 0.8"}, {"expression": "A <= 2 * B"}],
+    },
 ]
 
 
@@ -390,13 +397,17 @@ def components(design_type: str) -> list[dict]:
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("request_", MIXTURES, ids=lambda r: "-".join(str(v) for v in r.values()))
+@pytest.mark.parametrize(
+    "request_", MIXTURES, ids=lambda r: "-".join("limits" if k == "constraints" else str(v) for k, v in r.items())
+)
 def test_the_design_code_reproduces_each_mixture_the_page_makes(api, node, request_):
     """A mixture's code makes its components, each a proportion, and the library's mixture design for its model."""
     factors = components(request_["design_type"])
     design = api.ok("api_make_design", {**request_, "factors": factors})
     code = page_code(node, "designCode", design["spec"])
-    assert 'design_type="mixture"' in code
+    # a face dimension names the blends, in the library's extreme vertices design (#973)
+    made_as = "extreme_vertices" if "face_dimension" in request_ else "mixture"
+    assert f'design_type="{made_as}"' in code
     names = [f["name"] for f in factors]
     namespace = run(code)
     assert [f.type for f in namespace["factors"]] == ["mixture"] * 3
@@ -808,8 +819,13 @@ def test_the_best_settings_code_leaves_the_confirmation_runs_out_of_the_fit(api,
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("request_", "goal", "target"),
-    [(MIXTURES[1], "maximize", None), (MIXTURES[2], "target", 50.0), (MIXTURES[4], "minimize", None)],
-    ids=["lattice", "centroid-target", "vertices"],
+    [
+        (MIXTURES[1], "maximize", None),
+        (MIXTURES[2], "target", 50.0),
+        (MIXTURES[4], "minimize", None),
+        (MIXTURES[6], "maximize", None),
+    ],
+    ids=["lattice", "centroid-target", "vertices", "vertices-limits"],
 )
 def test_the_best_blend_code_finds_the_page_s_best_blend(api, node, request_, goal, target):
     """A mixture's code searches the region of blends: each component within its bounds, the proportions sum to 1."""
@@ -821,7 +837,7 @@ def test_the_best_blend_code_finds_the_page_s_best_blend(api, node, request_, go
     best = api.ok("api_best_settings", request)
     assert {s["kind"] for s in best["settings"]} == {"component"}
     code = best_panel(node, held, simulation["responses"], (analysis, best), simulation)
-    assert "region=DesignRegion(factors)" in code
+    assert f"region=DesignRegion(factors{', constraints' if 'constraints' in request_ else ''})," in code
     namespace = run(code)
     assert_same_fit(namespace, analysis)
     assert_same_best(namespace, best, held["spec"])
@@ -969,6 +985,31 @@ def assert_same_balance(namespace: dict, balance: dict, numeric: list[str]) -> N
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("aside", [False, True])
+def test_the_limit_code_proposes_the_page_s_limit_from_the_runs_that_failed(api, node, aside):
+    """Two runs fail at high A and high B. A run set aside from the fit was made, so it counts as one that ran."""
+    sheet = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0)
+    places = [i for i, row in enumerate(sheet["rows"]) if row[-1] == "failed"]
+    # The two runs at high A and low B keep the limit off A alone: without them, A <= 0 would rule out the failures.
+    a, b = sheet["columns"].index("A"), sheet["columns"].index("B")
+    kept = [i for i, row in enumerate(sheet["rows"]) if row[a] > 0 and row[b] < 0]
+    responses = list(sheet["responses"])
+    request = {**sheet, "responses": responses}
+    if aside:  # the page sends their results blank, and their run orders apart
+        for i in kept:
+            responses[i] = None
+        request["set_aside"] = [sheet["rows"][i][1] for i in kept]
+    proposed = api.ok("api_next_runs", request)["failed_limit"]
+    code = panel(
+        node,
+        ("designCode", [sheet["spec"]]),
+        ("resultsCode", [sheet, responses]),
+        ("failedLimitCode", [sheet["spec"], places, kept if aside else [], proposed]),
+    )
+    assert run(code)["limit"].expression == proposed["expression"] == "A + B <= 1"
+
+
+@pytest.mark.slow
 def test_the_balance_code_finds_the_page_s_balance(api, node):
     held, simulation = three_responses(api)
     sent = sent_of(by_name(simulation))
@@ -981,6 +1022,22 @@ def test_the_balance_code_finds_the_page_s_balance(api, node):
         ("resultsCode", [held, by_name(simulation), simulation]),
         ("balanceCode", [balance, held["spec"]]),
     )
+    assert_same_balance(run(code), balance, ["T", "P", "F"])
+
+
+@pytest.mark.slow
+def test_the_balance_code_finds_the_page_s_balance_on_the_smooth_curve(api, node):
+    held, simulation = three_responses(api)
+    sent = sent_of(by_name(simulation))
+    goals = {"Yield": {"shape": "smooth"}, "Purity": {"shape": "smooth", "importance": 4}}
+    balance = api.ok("api_balance", {**held, **sent, "goals": goals})
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, by_name(simulation), simulation]),
+        ("balanceCode", [balance, held["spec"]]),
+    )
+    assert code.count('"shape": "smooth"') == 2
     assert_same_balance(run(code), balance, ["T", "P", "F"])
 
 
@@ -2396,14 +2453,19 @@ def test_the_target_settings_code_finds_the_page_s_settings(api, node, targets, 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    "targets",
-    [{"Hardness": None}, {"Hardness": None, "Cost": None}, {"Hardness": 1e6}],
-    ids=["one target", "two targets", "out of reach"],
+    ("request_", "targets"),
+    [
+        (MIXTURES[1], {"Hardness": None}),
+        (MIXTURES[1], {"Hardness": None, "Cost": None}),
+        (MIXTURES[1], {"Hardness": 1e6}),
+        (MIXTURES[6], {"Hardness": 1e6}),
+    ],
+    ids=["one target", "two targets", "out of reach", "out of reach inside limits"],
 )
-def test_the_target_code_finds_the_page_s_blend(api, node, targets):
+def test_the_target_code_finds_the_page_s_blend(api, node, request_, targets):
     """A mixture's code draws the page's blends from the region of blends, and steps to the targets inside it."""
     responses = [{"name": "Hardness", "goal": "maximize"}, {"name": "Cost", "goal": "minimize"}]
-    request = {**MIXTURES[1], "factors": components("simplex_lattice"), "responses": responses}
+    request = {**request_, "factors": components(request_["design_type"]), "responses": responses}
     held = held_of(api.ok("api_make_design", request))
     simulation = api.ok("api_simulate", {**held, "seed": 5})
     results = {"Hardness": simulation["responses"], "Cost": simulation["more"]["Cost"]["responses"]}
@@ -2418,7 +2480,7 @@ def test_the_target_code_finds_the_page_s_blend(api, node, targets):
         ("resultsCode", [held, results, simulation]),
         ("targetCode", [found, held["spec"]]),
     )
-    assert "DesignRegion(factors).sample(" in code
+    assert f"region = DesignRegion(factors{', constraints' if 'constraints' in request_ else ''})" in code
     namespace = run(code)
     assert sum(namespace["settings"].values()) == pytest.approx(1.0)
     for name, share in found["coded"].items():

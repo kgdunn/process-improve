@@ -176315,7 +176315,9 @@
    "where": {
     "section": "11.8, Problem 11.10",
     "pages": "546",
-    "tables": [],
+    "tables": [
+     "Table P11.4"
+    ],
     "figures": []
    },
    "factors": [
@@ -176426,8 +176428,35 @@
      "0.866": 0.8660254037844386
     }
    },
-   "unanswered": "the book asks the problem and prints no solution, so there is no result to reproduce; the runs are kept as data",
-   "expected": []
+   "unanswered": "the book asks the problem and prints no solution, so only its runs are checked, against the library's Doehlert design",
+   "expected": [
+    {
+     "what": "same runs",
+     "term": "Table P11.4",
+     "value": "Table P11.4",
+     "analysis": "the eleven runs against the library's Doehlert design in two factors with five center runs, its second column scaled from ±1 to the hexagon's ±√0.75",
+     "where": {
+      "page": 546,
+      "source_kind": "table",
+      "quote": "Table P11.4"
+     },
+     "check": {
+      "kind": "same_runs",
+      "design": {
+       "design_type": "doehlert",
+       "k": 2,
+       "options": {
+        "n_center_points": 5
+       }
+      },
+      "scale": [
+       1,
+       0.8660254037844386
+      ],
+      "round": 3
+     }
+    }
+   ]
   },
   {
    "name": "montgomery-problem-11-11",
@@ -272026,7 +272055,10 @@
       "kind": "same_runs",
       "design": {
        "design_type": "dsd",
-       "k": 4
+       "k": 4,
+       "options": {
+        "budget": 9
+       }
       },
       "columns": [
        "x1",

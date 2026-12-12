@@ -16,13 +16,14 @@ two residual plots draw each run's externally studentized residual, with limits 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy import stats
 
 from process_improve.experiments._analyses._shared import _LEVERAGE_OF_ONE
 from process_improve.experiments._analyses.diagnostics import run_order_positions
+from process_improve.experiments._analyses.transforms import to_model_scale
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DIAGNOSTIC_COLORS, DOE_PALETTE
 from process_improve.visualization.spec import (
@@ -99,9 +100,11 @@ def _studentized_chart(
     """Return the chart of each run's externally studentized residual against ``x``, with the two limits.
 
     The individual limits are dashed and the simultaneous ones solid. A run beyond a limit takes
-    that limit's color, and ``metadata`` lists those runs by their row number, from 1. The limits
-    are drawn as lines of the data, not as annotations, so that both stay in view when every run
-    is well within them. ``connect`` joins the points in the order of ``x``.
+    that limit's color, and ``metadata`` lists those runs by their row number among the residuals,
+    from 1, and by their ``run_labels`` from the analysis (None without them), the labels its other
+    per-run lists use: a run left out for a missing response shifts the row numbers after it, not the
+    labels. The limits are drawn as lines of the data, not as annotations, so that both stay in view
+    when every run is well within them. ``connect`` joins the points in the order of ``x``.
     """
     found = _studentized(plot)
     if found is None:
@@ -177,6 +180,11 @@ def _studentized_chart(
         style={"color": DIAGNOSTIC_COLORS["reference_line"], "dash": "dash", "width": 1},
     )
     panel = PanelSpec(layers=layers, annotations=[zero], title=title, x_title=x_title, y_title=y_title)
+    beyond = {
+        name: sorted(row for _, value, row in drawn if abs(value) > limit)
+        for name, limit in (("individual", individual), ("simultaneous", simultaneous))
+    }
+    labels = plot._get_residual_diagnostics().get("run_labels")  # none in results from before run_labels
     return ChartSpec(
         panels=[panel],
         title=title,
@@ -188,8 +196,11 @@ def _studentized_chart(
             "degrees_of_freedom": limits["degrees_of_freedom"],
             "individual_limit": individual,
             "simultaneous_limit": simultaneous,
-            "rows_beyond_individual": sorted(row for _, value, row in drawn if abs(value) > individual),
-            "rows_beyond_simultaneous": sorted(row for _, value, row in drawn if abs(value) > simultaneous),
+            **{f"rows_beyond_{name}": rows for name, rows in beyond.items()},
+            **{
+                f"run_labels_beyond_{name}": None if labels is None else [labels[row - 1] for row in rows]
+                for name, rows in beyond.items()
+            },
         },
     )
 
@@ -475,6 +486,54 @@ class NormalProbabilityPlot(BasePlot):
 # ---------------------------------------------------------------------------
 
 
+def _fitted_rows(rows: list[dict[str, Any]], analysis: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the rows of ``rows`` that the residuals of ``analysis`` belong to, in their order.
+
+    The fit leaves out a run with a missing value, so ``rows`` (every run) can be longer than the
+    residuals. The analysis's ``run_labels`` then pick the fitted runs when they are positions in
+    ``rows``, as through the tools. A frame's own index is not (one from 1, or one left in the order
+    of a sort), so they are taken as positions only when each picked row's response, on the fit's
+    scale (after its ``transform``), is its run's response in the fit: the fitted value plus the
+    residual. Otherwise ``rows`` is returned as it is.
+    """
+    import pandas as pd  # noqa: PLC0415
+
+    diag, response = analysis.get("residual_diagnostics") or {}, analysis.get("response_name")
+    labels, fitted, residuals = diag.get("run_labels"), diag.get("fitted_values"), diag.get("residuals") or []
+    n_runs = len(residuals)
+    if response is None or len(rows) <= n_runs or not isinstance(fitted, list) or len(fitted) != n_runs:
+        return rows
+    if not isinstance(labels, list) or not all(type(at) is int and 0 <= at < len(rows) for at in labels):
+        return rows
+    if len(labels) != n_runs or len(set(labels)) != n_runs:
+        return rows
+    # As the analysis reads them: a number given as text, or as a numpy scalar, is a number.
+    given = pd.to_numeric(pd.Series([rows[at].get(response) for at in labels], dtype=object), errors="coerce")
+    try:
+        with np.errstate(all="ignore"):
+            picked = to_model_scale(given.to_numpy(float), analysis.get("model_summary") or {})
+    except ValueError:  # a value outside the transform's range is not a fitted run's
+        return rows
+    observed = np.add(fitted, residuals, dtype=float)
+    if not np.allclose(picked, observed, rtol=1e-9, atol=1e-9 * np.abs(observed).max()):
+        return rows
+    return [rows[at] for at in labels]
+
+
+def _run_order(diag: dict[str, Any], analysis: dict[str, Any], rows: list[dict[str, Any]]) -> np.ndarray | None:
+    """Return each residual's position in run order, or None when it is not known.
+
+    The analysis's own, ``run_order["positions"]``, when it had a run order: it is in the residuals' order
+    whatever ``rows`` holds (#1679). Otherwise the ``RunOrder`` of the rows the residuals belong to.
+    A ``run_order`` that is not the analysis's entry (a list written by hand) is not read.
+    """
+    run_order = diag.get("run_order")
+    positions = run_order.get("positions") if isinstance(run_order, dict) else None
+    if positions is not None:
+        return run_order_positions(positions, len(diag["residuals"]))
+    return run_order_positions([row.get("RunOrder") for row in _fitted_rows(rows, analysis)], len(diag["residuals"]))
+
+
 @register_plot("residuals_vs_order")
 class ResidualsVsOrderPlot(BasePlot):
     """Residuals vs run order plot.
@@ -485,10 +544,16 @@ class ResidualsVsOrderPlot(BasePlot):
     Data sources
     ------------
     Requires ``analysis_results`` with ``"residual_diagnostics"`` key
-    containing ``residuals``. The residuals are drawn in the order of the
-    design's ``RunOrder`` column, from ``design_data`` in the residuals'
-    order, when it gives each residual a distinct number; otherwise in the
-    rows' order, which hides a drift when the rows are in standard order.
+    containing ``residuals``. The residuals are drawn in run order: the one the
+    analysis used, its ``run_order["positions"]``, when its data had a ``RunOrder``
+    column with a distinct number for each run, whatever the order of the rows of
+    ``design_data``. Without it, the
+    ``RunOrder`` column of ``design_data`` in the residuals' order, when it gives
+    each residual a distinct number; otherwise the rows' order, which hides a drift
+    when the rows are in standard order. ``design_data`` may then also hold every
+    run, a run left out of the fit for a missing value among them, when the
+    analysis's ``run_labels`` are the fitted runs' positions in it, as through the
+    tools (see :func:`_fitted_rows`).
 
     With ``studentized=True`` each run's externally studentized residual is drawn in place of
     its residual, with the individual and the simultaneous limit (see :func:`_studentized`); it
@@ -508,7 +573,7 @@ class ResidualsVsOrderPlot(BasePlot):
         if not residuals:
             return ChartSpec(title="Residuals vs Order - no data")
 
-        order = run_order_positions([row.get("RunOrder") for row in self.design_data], len(residuals))
+        order = _run_order(diag, self.analysis_results, self.design_data)
         positions = range(1, len(residuals) + 1) if order is None else order.tolist()
         if self.studentized:
             return _studentized_chart(
@@ -709,7 +774,8 @@ class BoxCoxPlot(BasePlot):
 
             df = pd.DataFrame(self.design_data)
             if self.response_column in df.columns:
-                return [float(v) for v in df[self.response_column].values]
+                # A run without a response is not in the fit, nor in the profile: a NaN made every value NaN.
+                return [float(v) for v in df[self.response_column].dropna()]
 
         # Try to reconstruct from fitted + residuals
         diag = self._get_residual_diagnostics()

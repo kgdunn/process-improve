@@ -471,6 +471,25 @@ def test_the_unit_of_time_does_not_matter() -> None:
     assert hours["quantile_standard_error"] == pytest.approx(minutes["quantile_standard_error"], rel=1e-12)
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_a_censoring_time_far_past_the_life_fails_every_unit_without_a_warning() -> None:
+    # exp(z) of the Weibull's survival overflows here; the plan reports the failure probability it implies, 1.
+    stresses = {"LOAD": {"use": 0.5, "low": 0.6, "high": 1.0, "relationship": "linear"}}
+    planning = {"life_at_use": 10, "sigma": 0.02, "LOAD": 2.0}
+    plan = accelerated_life_test_plan(stresses, planning, 400, 1e9)["plan"]
+    assert (plan["failure_probability"] == 1.0).all()
+    assert (plan["expected_failures"] == plan["n_units"]).all()
+
+
+def test_a_failure_probability_that_underflows_is_zero_not_minus_zero() -> None:
+    plan = pd.DataFrame({"LOAD": [0.5, 0.9, 1.0], "n_units": [30] * 3})
+    planning = {"life_at_use": 1e6, "sigma": 0.01, "LOAD": 20.0}
+    result = evaluate_life_test_plan(plan, {"LOAD": {"use": 0.5, "relationship": "linear"}}, planning, 1e3, "lognormal")
+    failing = result["plan"]["failure_probability"].to_numpy()
+    assert failing[0] == 0.0
+    assert not np.signbit(failing).any()
+
+
 @pytest.mark.parametrize("criterion", life.CRITERIA)
 def test_a_relationship_is_a_straight_line_in_its_own_scale(criterion: str) -> None:
     """The Arrhenius plan is the linear plan in -1/(kT), and the inverse-power plan the linear one in ln(V)."""
@@ -644,6 +663,7 @@ def test_a_search_stopped_early_reports_a_lower_bound(monkeypatch: pytest.Monkey
     """With one round of additions the plan is not the best, and the bound still holds."""
     best = accelerated_life_test_plan(TEMPERATURE, PLANNING, 1000, 5000, criterion="d_optimal")
     monkeypatch.setattr(life, "_MAX_ADDITIONS", 1)
+    monkeypatch.setattr(life, "_MAX_REFINEMENTS", 0)
     monkeypatch.setattr(life, "_polished", _unpolished)
     monkeypatch.setattr(
         life,
@@ -916,18 +936,45 @@ def equal_linear_stresses(n_stresses: int, coefficient: float, location: float) 
 
 @pytest.mark.parametrize("nudge", [2, 3, 26])
 def test_the_limit_at_elfving_s_direction_is_close_to_the_plan(nudge: int) -> None:
-    """With life_at_use changed in its last digits the plan's own direction gave limits of 0.39 to 0.92."""
+    """With life_at_use changed in its last digits the plan's own direction gave limits of 0.39 to 0.92.
+
+    The limit is held to the plan's efficiency against the best plan known here, standard error 1.38414795: the
+    limit can be no higher than that, and it should be close to it. Which plan the search reaches changes with the
+    rounding of the linear algebra library (standard errors of 1.38415 to 1.38893 over its builds on Linux, and on
+    macOS a limit of 0.976), so the plan's own efficiency is not what this test checks.
+    """
     planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
     result = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
-    assert 0.98 < result["efficiency_lower_bound"] <= 1.0
+    at_most = (1.38414795 / result["quantile_standard_error"]) ** 2 * (1 + 1e-6)
+    assert at_most - 0.01 < result["efficiency_lower_bound"] <= at_most
 
 
-def test_the_limit_is_no_higher_than_another_plan_allows() -> None:
+@pytest.mark.parametrize("nudge", [2, 6])
+def test_a_large_test_gets_the_best_plan_whatever_the_last_digits(nudge: int) -> None:
+    """The polish stopped at a plan of efficiency 0.83, and the rounding moves at most 20 of 100,000 units (#1554).
+
+    With life_at_use changed in its last digits, the plan for 100,000 units had an efficiency of 0.970. The search
+    now reaches above 0.999 on Linux and 0.9955 on macOS, whose linear algebra library rounds differently; the
+    bound sits between that and the 0.970 it guards against.
+    """
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000 * (1 + nudge * 1e-12)}
+    result = accelerated_life_test_plan(FOUR, planning, 100_000, 111.837, distribution="lognormal", quantile=0.9)
+    assert result["efficiency_lower_bound"] > 0.99
+
+
+@pytest.mark.parametrize("n_sets", [1, 8])
+def test_the_limit_is_no_higher_than_another_plan_allows(n_sets: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """Over equal stresses the climbs from the lattice missed the top of the gain: the limit said 0.99995 (#1554).
 
     A plan over six other settings has a variance only 0.9972 times the chosen plan's, so no limit may pass that.
+    With a prior of sets a millionth apart, the climbs missed it again until they started from the edges too.
+    The search without its last step chooses that plan: the step now finds one as good as the six settings.
     """
+    monkeypatch.setattr(life, "_MAX_REFINEMENTS", 0)
     stresses, planning = equal_linear_stresses(4, 3.0, 1.2)
+    if n_sets > 1:
+        rng = np.random.default_rng(0)
+        planning = pd.DataFrame({k: v * np.exp(1e-6 * rng.standard_normal(n_sets)) for k, v in planning.items()})
     best = accelerated_life_test_plan(stresses, planning, 100, 1000.0, distribution="weibull", quantile=0.1)
     settings = [(0, 0, 0, 0.575), (0, 0, 0.575, 0), (0, 0.375, 0, 0), (0, 0.575, 0, 0), (0.375, 0, 0, 0), (1, 1, 1, 1)]
     plan = pd.DataFrame(settings, columns=list(stresses)).assign(n_units=[2076, 2076, 252, 1868, 2512, 1216])
@@ -975,3 +1022,36 @@ def test_a_lost_direction_leaves_the_plan_s_own_limit(monkeypatch: pytest.Monkey
     monkeypatch.setattr(life, "_elfving_direction", lambda *_: None)
     without = accelerated_life_test_plan(FOUR, planning, 300, 111.837, distribution="lognormal", quantile=0.9)
     assert 0 < without["efficiency_lower_bound"] <= kept["efficiency_lower_bound"]
+
+
+@pytest.mark.parametrize(
+    ("seed", "distribution", "censoring_time", "quantile"),
+    [(0, "weibull", 5000, 0.1), (5, "weibull", 5000, 0.1), (5, "lognormal", 111.837, 0.9)],
+)
+def test_a_prior_takes_elfving_s_direction_too(
+    seed: int, distribution: str, censoring_time: float, quantile: float
+) -> None:
+    """Four sets of planning values a millionth apart.
+
+    The plan's own direction gave 0.65 and 0.37 for the Weibull life. For the lognormal life, climbs from the lattice
+    alone missed the top of Elfving's gain, and the limit passed 0.9942, what the plan for one set gives (#1554).
+    """
+    rng = np.random.default_rng(seed)
+    planning = {**FOUR_PLANNING, "life_at_use": 30_000}
+    table = pd.DataFrame({name: value * np.exp(1e-6 * rng.standard_normal(4)) for name, value in planning.items()})
+    options = {"distribution": distribution, "quantile": quantile}
+    result = accelerated_life_test_plan(FOUR, table, 300, censoring_time, **options)
+    other = accelerated_life_test_plan(FOUR, planning, 300, censoring_time, **options)["plan"][[*FOUR, "n_units"]]
+    error = evaluate_life_test_plan(other, FOUR, table, censoring_time, **options)["quantile_standard_error"]
+    ceiling = (error / result["quantile_standard_error"]) ** 2
+    assert 0.99 < result["efficiency_lower_bound"] <= ceiling * (1 + 1e-9)
+
+
+def test_the_d_optimal_limit_is_atwood_s() -> None:
+    """Thirds at three settings on a line have a D-efficiency of (2/3)**(1/3); Atwood's limit says 6/7, not 0.846."""
+    test = life._life_test(LOAD, {"life_at_use": 10.0, "sigma": 1.0, "load": 1.0}, (1e9, "lognormal", 0.1), ranges=True)
+    coded, fractions = np.array([[0.0], [0.5], [1.0]]), np.full(3, 1 / 3)
+    precision = life._estimable(test, test.settings(coded), fractions)
+    bound = math.exp((precision.log_determinant - life._limit(test, coded, fractions, "d_optimal")) / 3)
+    assert bound == pytest.approx(6 / 7, rel=1e-9)
+    assert bound < (2 / 3) ** (1 / 3)

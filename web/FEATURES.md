@@ -89,6 +89,8 @@ four mixture designs under a heading of their own.
     columns that alias them least: four two-level factors in the L8 are a resolution IV fraction.
 - **Definitive screening (DSD).** For 3 to 40 factors. Screens many factors at three levels, so
   an effect that curves shows too.
+  - *Details:* 3 or 4 factors take 13 runs, not the smallest design's 9, so that a model with
+    curves and interactions fits any 3 of the factors.
 - **OMARS (three levels, runs you choose).** For 3 to 5 factors. As a definitive screening
   design, in the number of runs you choose: more runs sharpen the curves and the interactions.
   - *Details:* Up to 41 runs.
@@ -121,8 +123,12 @@ four mixture designs under a heading of their own.
   - *Details:* Degree 1 or 2.
 - **Simplex centroid (mixture).** For 3 or 4 factors. For a recipe: every blend of equal parts.
 - **Extreme vertices (mixture with bounds).** For 3 to 6 factors. For a recipe in which each
-  part has a least and a most.
-  - *Details:* A lower and an upper proportion for each component.
+  part has a least and a most, or the parts have limits together.
+  - *Details:* A lower and an upper proportion for each component, or limits on the blends such
+    as `A + B <= 0.6` or `A <= 2 * B`, which the run sheet keeps to. The blends are the ones the
+    model needs, or the reader names them: the vertices alone, or with the centroids of the faces
+    up to a dimension, from the edges' midpoints to the overall centroid. Blends and replicates that
+    make more than 2000 runs, the most a study holds, are refused.
 - **Mixture with process variables (optimal).** For 3 to 8 factors. For a recipe made at
   settings of a process, such as a coating at a thickness: which parts matter, and whether the
   process changes how they act.
@@ -228,7 +234,11 @@ Also:
     limit can also be proposed from the corners you mark as not runnable. The picture is
     drawn for each pair of factors. A limit on numeric factors holds at every level of a
     categorical factor beside them. Two factors typed as adding up to a total, `A + B = 100`,
-    are one factor: the app says which to leave out.
+    are one factor: the app says which to leave out. A mixture's limits are straight in the
+    components' proportions, such as `A + B <= 0.6`: the panel says what each rules out of the
+    blends the bounds allow, and how far each component's range of proportions is narrowed.
+    Extreme vertices keep to them; the simplex designs and a mixture with process variables take
+    none.
 - **A limit for one level.** A raw material that can only be dosed up to 1.5 %, or a catalyst
   that cannot run above a temperature: a limit that holds at one level of a categorical
   factor and not at the others. It is built from five choices, not typed. Ranges that do not
@@ -313,6 +323,8 @@ Also:
     limit is a straight line in the numeric factors. Where none separates the two groups (a
     run that failed lies between runs that did not), Learn says so, and you type a limit in
     Plan. The limit goes on the run sheet too, so the plan does not show as out of date.
+    "Show Python code" under it gives the process-improve code that proposes the same limit,
+    after the code of the design and the results.
 - **A run that left the plan.** Press a setting on the run sheet and type the setting the run
   was really made at. The model is fitted on it, and the sheet says which runs left the plan.
   - *Details:* For numeric factors; a mixture's proportions and a categorical factor's level
@@ -435,8 +447,12 @@ Also:
   of the runs. Each says its verdict and opens to a sentence and its statistic.
   [Show me](https://factori.al/?example=worked&show=checks)
   - *Details:* A check to look at is open already. What the runs cannot tell is said so: a
-    model that uses every run, or a study with no repeated runs. Each check leads to its
-    evidence on the page, and the report holds them all open.
+    model that uses every run, or a study with no repeated runs. The fit is a check to look
+    at when the model's predictions change over the runs by less than 4 times their average
+    standard error (the adequate precision): too little to trust the shape of the surface,
+    or a best setting read from it, even where one effect stands out. A study of a blend
+    has no check of its fit yet. Each check leads to
+    its evidence on the page, and the report holds them all open.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
   how much in its own units, which effects are real, which terms show no sign of an effect,
   which effects depend on another factor, where the response curves, how well the model
@@ -557,13 +573,15 @@ Also:
   against each other, and what each part does as its fraction grows.
   - *Details:* Scheffé models: linear, quadratic or special cubic blending, with the
     mixture's analysis of variance and each component's effect along its Cox direction.
-- **The best blend.** It is searched for over the blends the bounds allow.
+- **The best blend.** It is searched for over the blends the bounds and the limits allow.
   - *Details:* With process variables, the blend and the setting of each process variable are
     found together. Learn says to blend the components and to run the blend at those settings,
     each in its own units, and whether a higher (or lower) response may lie past an end of a
     process variable's range. Each component is moved along its Cox direction and each process
     variable alone, to say how tightly to hold it. The confirmation runs are at the blend as it
-    is weighed out and at the process settings.
+    is weighed out and at the process settings. With limits, the blend as weighed out keeps to
+    them, a step across one is not offered as runnable, and Learn names the limits the best blend
+    is on.
 
 #### From the results to a decision
 
@@ -583,7 +601,10 @@ Also:
   best together. You set each response's acceptable range and its importance, and a picture
   shows where every response is acceptable.
   - *Details:* The settings of the best overall desirability, with each response's
-    acceptable range, importance and shape to edit. For a mixture of four components or more
+    acceptable range, importance and shape to edit. A response can be counted smoothly, on a
+    curve that never reaches 0 (0.37 at the end of its range to stay clear of, less beyond
+    it): outside its acceptable range it lowers the overall desirability and does not rule
+    the settings out. For a mixture of four components or more
     the picture is over three of them, the others held at the balanced blend.
 - **What one goal costs another.** A chart puts one response against another, with thousands
   of settings tried on the models: you see how much of one must be given up for the other.
@@ -992,8 +1013,11 @@ Also:
 - **A new study in one press.** The bar has a button for it, in words, on every stage.
   - *Details:* The bar is one row on a desk, about 50 px tall, and two on a phone. A line
     under it says what the app is doing. That line is no part of the bar, so neither the bar
-    nor the page moves when it comes and goes. An error stays, in room of its own. So does the
-    line while Python starts, which has something to read under it (below).
+    nor the page moves when it comes and goes. An error stays, in room of its own, and the
+    bar is taller while it shows. So does the line while Python starts have room of its own,
+    with something to read under it (below). What is kept under the bar follows its height:
+    the map beside the run sheet, a section the page scrolls to, and a floating map, which
+    goes back to where you put it when the bar is its usual height again.
 - **The button you pressed says it is at work.** While the app works on what a press asked
   for, a dot pulses at the button's right edge, so a press never looks ignored.
   - *Details:* The dot comes after 0.3 seconds, so an answer that is there at once flashes
@@ -1014,16 +1038,18 @@ Also:
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
 - **Something to read while Python starts.** Under the line that says how far the start has
-  got, a rule and one thing Factorial can do, headed "Did you know that in Factorial you can:".
-  Each is 13 words at most, read in a few seconds, and it stays as the line over it changes.
-  Each visit shows the next of 25: most say what you can design or learn, and the rest say how
-  the app works.
-  - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
-    the line says Python is ready, and goes with it, about six seconds later: the page then
-    moves up by the fact's height. The first line after that one takes the fact's place sooner,
-    as does a line that stays, such as an error: an analysis that begins at once draws its
-    charts where they will stay. While the fact shows, the bar scrolls with the page, since the
-    two together are tall on a phone. A stage that a fact names is a link, as in any sentence. A
+  got, one thing Factorial can do, on a plum tint of its own, headed "Did you know that in
+  Factorial you can:". Each is 13 words at most, read in a few seconds, and it stays as the
+  line over it changes, to the end of the first analysis. Each visit shows the next of 25:
+  most say what you can design or learn, and the rest say how the app works.
+  - *Details:* The line and the fact are part of the page, over nothing. The fact stays under
+    each line after the start: Python ready, the packages for fitting models, and the analysis
+    a reopened study begins, to "Analysis complete.". It goes with the last line, about six
+    seconds after it: at the top of the page, the page then moves up by the fact's height; a
+    reader scrolled down keeps their place. A line that stays, such as an error, takes the
+    fact's place at once. While the fact shows, the bar scrolls with the page, since the two
+    together are tall on a phone. On a phone the line has room for two rows, so a line of
+    two rows moves nothing under it. A stage that a fact names is a link, as in any sentence. A
     screen reader says the line each time it changes, and does not say the fact again with it.
     The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
@@ -1209,8 +1235,9 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* One access-log line per request, with the address cut to its network before
     it is written, kept for 366 days to count visits. A usage report for the operator gives
     the visits to each page by day, week or month, from the access log, with nothing of a
-    reader's in it, and how long Python took to start where the browser downloaded the
-    app's Python. A link someone posted may name the place it was posted
+    reader's in it, and how long Python took to start: as it starts, the app asks the site
+    for one small file twice, which names the step the start has reached and nothing of the
+    reader's. A link someone posted may name the place it was posted
     (`?ref=newsletter`), so that its visits are counted apart: a word for the place, never
     for a person. The app drops it from the address once open.
 - **How many people used it, in the footer.** Under "Behind it", a line of the last 90 days
@@ -1268,7 +1295,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 25 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 27 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1296,7 +1323,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 25 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell
@@ -1546,6 +1573,8 @@ takes for it and what the app takes:
 | `plackett_burman` | 1 factor or more | 2 to 40 factors |
 | `box_behnken` | 3 factors or more | 3 to 7 factors |
 | `doehlert` | 2 factors or more | Not in the app yet. [Request it](https://factori.al/?request=doehlert). |
+| `regular_simplex` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=regular_simplex). |
+| `koshal` | 1 factor or more | Not in the app yet. [Request it](https://factori.al/?request=koshal). |
 | `ccd` | 2 factors or more | 2 to 7 factors |
 | `dsd` | 3 factors or more | 3 to 40 factors |
 | `omars` | 3 factors or more | 3 to 5 factors |

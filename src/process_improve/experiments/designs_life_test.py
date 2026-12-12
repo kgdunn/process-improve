@@ -61,21 +61,26 @@ For any fractions :math:`w`, with :math:`\varphi(s)` the mean of
 :math:`c^\top M^{-1} F(s) M^{-1} c` and :math:`V` the mean variance, no plan has a variance
 below :math:`V^2 / \max_s \varphi(s)`; with :math:`d(s)` the mean of the trace of
 :math:`M^{-1} F(s)` and :math:`p` coefficients, no plan has a mean :math:`\ln \det M` per unit
-more than :math:`\max_s d(s) - p` above that of :math:`w`. The functions report the plan's
-efficiency against the tighter of two such limits: from the best fractions the search found, and
-from the plan's own.
+more than :math:`p \ln(\max_s d(s) / p)` above that of :math:`w` (Atwood 1969). The functions
+report the plan's efficiency against the tighter of two such limits: from the best fractions the
+search found, and from the plan's own.
 
 The variance limit holds for any direction :math:`u` in place of :math:`M^{-1} c`: no plan has a
 variance below :math:`(u^\top c)^2 / \max_s u^\top F(s) u` (Elfving 1952). :math:`M^{-1} c` is the
 best direction only at the plan of least variance, which the search's small D term and its local
-optima keep it from. With planning values and not a prior, the limit is also taken at the direction
-that is best over the candidate settings, solved again with the settings where its gain is largest
-added (a cutting-plane step), which brings it close to the least variance. With one set of planning
-values the largest gain of a direction is on an edge of the test region, so the climbs to it also
-start from the best points of the edges.
+optima keep it from. The limit is also taken at the direction that is best over the candidate
+settings, solved again with the settings where its gain is largest added (a cutting-plane step).
+With one set of planning values that brings it close to the least variance. With a prior, one
+direction serves every set of planning values, the best for the mean of their information; the
+prior's own dual takes one for each set, so a wide prior's limit can stay loose. With one set of
+planning values the largest gain of a direction is on an edge of the test region, and with a prior
+the climbs from the lattice alone missed its top, so the climbs also start from the best points of
+the edges.
 
 References
 ----------
+Atwood, C. L. (1969), "Optimal and efficient designs of experiments", *The Annals of Mathematical
+Statistics* 40(5), 1570-1602.
 Elfving, G. (1952), "Optimum allocation in linear regression theory", *The Annals of Mathematical
 Statistics* 23(2), 255-262.
 Meeker, W. Q. and Escobar, L. A. (1998), *Statistical Methods for Reliability Data*, Wiley.
@@ -175,6 +180,11 @@ _N_PEAKS = 4
 _EDGE_POINTS = 101
 #: Elfving's direction is solved this many times, each over the settings before and the tops its gain reached.
 _ELFVING_ROUNDS = 3
+#: The most times the region's setting of largest gain joins the polished plan (see ``_refined``).
+_MAX_REFINEMENTS = 10
+#: A round of ``_refined`` starts only when the region's largest gain passes the plan's own by this much. Rounds
+#: below it lowered the loss by at most 7e-6 and took up to 1.3 s; every round that mattered passed it by 1.2e-2.
+_WORTH_A_ROUND = 1e-3
 #: What a plan that cannot estimate every coefficient scores in the search, in place of infinity.
 _SINGULAR = 1e8
 #: The largest condition number of a scaled information matrix whose coefficients all count as estimable.
@@ -287,9 +297,15 @@ def accelerated_life_test_plan(
     # The search does thousands of products of small matrices: BLAS threads waiting for each cost more than they
     # save, and under load a search of three stresses took five times as long.
     with one_blas_thread():
-        coded, fractions = _best_fractions(test, criterion)
-        limit = _limit(test, coded, fractions, criterion)
-        coded, counts = _whole_units(test, coded, fractions, int(n_units), criterion)
+        polished = _best_fractions(test, criterion)
+        refined = _refined(test, *polished, criterion)
+        limit = _limit(test, *refined, criterion)
+        # The rounding is a local search: from the refined fractions it can end at a worse plan than from the others.
+        plans = [polished] if refined[0] is polished[0] else [polished, refined]
+        coded, counts = min(
+            (_whole_units(test, *plan, int(n_units), criterion) for plan in plans),
+            key=lambda whole: -_plan_value(test, whole[0], whole[1] / n_units, criterion)[0],
+        )
         order = np.lexsort(coded.T[::-1])
         coded, counts = coded[order], counts[order]
         summary = _summary(test, test.settings(coded), counts)
@@ -795,6 +811,35 @@ def _best_fractions(test: _LifeTest, criterion: str) -> tuple[np.ndarray, np.nda
     return _polished(test, candidates[support], fractions, criterion)
 
 
+def _refined(
+    test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Add the region's setting of largest gain to the plan and polish it again, while that lowers the loss.
+
+    The polish climbs to the nearest top: for planning values one part in 1e12 apart, it stopped at plans whose
+    variance differed by 20% (#1554). A setting whose gain is above the plan's own lowers the loss when it joins,
+    as on the lattice, but here it is the best over the whole region. It can be a setting the plan already has,
+    which the polish left almost no units: the fractions chosen again give it its due.
+    """
+    value = _plan_value(test, coded, fractions, criterion)[0]
+    for _ in range(_MAX_REFINEMENTS):
+        weights, own = _estimable(test, test.settings(coded), fractions).gain_weights(criterion)
+        largest, tops = _largest_gain(test, weights, coded, _N_PEAKS)
+        if largest <= own + _WORTH_A_ROUND:
+            break
+        # The largest gain is a climb's top: each climb starts at a setting and keeps it when it finds no better.
+        top = tops[np.argmax(_gains(test.units(test.settings(tops)), weights))]
+        new = 1.0 / (len(fractions) + 1)
+        trial = np.vstack([coded, top]), np.append(fractions * (1.0 - new), new)
+        trial = trial[0], _reweighted(test, test.units(test.settings(trial[0])), trial[1], criterion)
+        trial = _polished(test, *trial, criterion)
+        trial_value = _plan_value(test, *trial, criterion)[0]
+        if not trial_value > value + _GAIN:
+            break
+        (coded, fractions), value = trial, trial_value
+    return coded, fractions
+
+
 def _polished(
     test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion: str
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -876,20 +921,20 @@ def _limit(test: _LifeTest, coded: np.ndarray, fractions: np.ndarray, criterion:
     largest, peaks = _largest_gain(test, weights, coded, _N_PEAKS)
     largest = max(largest, 1.0)
     if criterion == "d_optimal":
-        return precision.log_determinant + test.n_coefficients * (largest - 1.0)
+        # Atwood's limit: the plan's matrices scaled by the largest gain (the logarithm is below largest - 1).
+        return precision.log_determinant + test.n_coefficients * math.log(largest)
     limit = precision.variance / largest
-    if len(test.values) > 1:
-        # shortcut: a prior keeps the plan's own direction, as Elfving's is for one set of planning values (a prior's
-        # mean variance needs one for each set, chosen together); upgrade when a prior's limit is found loose.
-        return limit
     # The direction is best over the settings it is solved on; the region's tops its gain reaches are added to them,
     # so that each round's direction is nearer the one best over the whole region (a cutting-plane step).
-    settings, start = np.vstack([_candidates(len(test.stresses)), peaks]), precision.solved[0] / precision.variance
+    settings = np.vstack([_candidates(len(test.stresses)), peaks])
+    # shortcut: a prior takes one direction for all its sets of planning values, where its dual takes one for each
+    # (a variable for each coefficient of each set); upgrade when a wide prior's limit is found loose.
+    start = precision.solved.mean(axis=0) / precision.variance
     for _ in range(_ELFVING_ROUNDS):
         direction = _elfving_direction(test, settings, start)
         if direction is None:
             break
-        weights = (direction[:, None] * direction[None, :])[None]
+        weights = np.broadcast_to(np.outer(direction, direction), (len(test.values), len(direction), len(direction)))
         largest, tops = _largest_gain(test, weights, np.vstack([peaks, coded]), _N_PEAKS)
         limit = max(limit, float(direction @ test.contrast) ** 2 / largest)
         settings, start = np.vstack([settings, tops]), direction
@@ -900,11 +945,13 @@ def _elfving_direction(test: _LifeTest, coded: np.ndarray, start: np.ndarray) ->
     """Return the direction ``u`` with ``u'c = 1`` whose largest gain ``u'F(s)u`` over the settings is least.
 
     It is Elfving's dual of the plan of least variance over these settings, solved as the smallest ``t`` with
-    ``u'F(s)u <= t`` at each. The coefficients differ in size by orders of magnitude, so ``u`` is solved for in
-    units scaled by the information's diagonal. ``None`` when the solver gives no direction.
+    ``u'F(s)u <= t`` at each. With a prior, ``F(s)`` is the mean over the planning values: one direction for
+    them all is a special case of the prior's dual, which takes one for each set. The coefficients differ in size
+    by orders of magnitude, so ``u`` is solved for in units scaled by the information's diagonal. ``None`` when
+    the solver gives no direction.
     """
     rows, elements = test.units(test.settings(coded))
-    information = np.einsum("nap,nab,nbr->npr", rows, elements[:, 0], rows)
+    information = np.einsum("nap,nab,nbr->npr", rows, elements.mean(axis=1), rows)
     scale = np.sqrt(np.einsum("npp->p", information))
     scaled = information / scale[:, None] / scale[None, :]
     contrast = test.contrast / scale
@@ -938,8 +985,9 @@ def _elfving_direction(test: _LifeTest, coded: np.ndarray, start: np.ndarray) ->
 def _largest_gain(test: _LifeTest, weights: np.ndarray, starts: np.ndarray, n_peaks: int) -> tuple[float, np.ndarray]:
     """Return the largest gain of a unit over the test region, and the tops the climbs reached.
 
-    The gain is climbed from *starts* and from the *n_peaks* candidate settings with the largest gain, and with one
-    set of planning values and a weight of rank one, from the *n_peaks* edges' best points (:func:`_edge_tops`).
+    The gain is climbed from *starts*, from the *n_peaks* candidate settings with the largest gain, and from the
+    *n_peaks* edges' best points (:func:`_edge_tops`). The top is on an edge with one set of planning values and a
+    weight of rank one; with a prior the climbs from the lattice alone missed it by up to 3.4% (#1554).
     """
 
     def gain(at: np.ndarray) -> tuple[float, np.ndarray]:
@@ -949,8 +997,7 @@ def _largest_gain(test: _LifeTest, weights: np.ndarray, starts: np.ndarray, n_pe
 
     candidates = _candidates(len(test.stresses))
     on_lattice = _gains(test.units(test.settings(candidates)), weights)
-    if len(test.values) == 1 and np.linalg.matrix_rank(weights[0]) == 1:
-        starts = np.vstack([starts, _edge_tops(test, weights)[:n_peaks]])
+    starts = np.vstack([starts, _edge_tops(test, weights)[:n_peaks]])
     climbs = [_climbed(gain, start) for start in np.vstack([candidates[np.argsort(on_lattice)[-n_peaks:]], starts])]
     return max(float(on_lattice.max()), *(top for top, _ in climbs)), np.array([at for _, at in climbs])
 
@@ -1020,7 +1067,11 @@ def _whole_units(
 def _plan(test: _LifeTest, settings: np.ndarray, counts: np.ndarray) -> pd.DataFrame:
     """Return the plan in the stresses' own units, with the expected failures at each setting."""
     standard = LIFE_DISTRIBUTIONS[test.distribution]
-    failing = -np.expm1(standard.log_survival(test.censoring(settings))).mean(axis=1)
+    # A censoring time far past the life overflows the Weibull's exp(z) to inf, which gives a failure
+    # probability of exactly 1: the right value, so the overflow is not a warning to pass on. Subtracted from
+    # 0.0, a probability that underflows is 0 and not -0.0.
+    with np.errstate(over="ignore"):
+        failing = (0.0 - np.expm1(standard.log_survival(test.censoring(settings)))).mean(axis=1)
     plan = pd.DataFrame(
         {
             name: RELATIONSHIPS[relationship][1](settings[:, index])

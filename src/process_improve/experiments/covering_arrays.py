@@ -80,6 +80,8 @@ from process_improve.experiments._finite_fields import _field_tables, prime_powe
 
 #: The most combinations of ``strength`` levels an array is asked to cover.
 _MAX_COMBINATIONS = 2_000_000
+#: The most places of runs in sets that a count works out at once, to bound its memory.
+_BLOCK = 2**20
 #: The most runs an orthogonal array is built with.
 _MAX_ORTHOGONAL_RUNS = 20_000
 #: The most runs that ``covering_array`` asks each combination to be in.
@@ -113,6 +115,7 @@ def covering_array(
     existing_runs: pd.DataFrame | None = None,
     times: int = 1,
     random_state: int | np.random.Generator | None = None,
+    higher_strength: Sequence[tuple[Sequence[str], int]] | None = None,
 ) -> dict[str, Any]:
     """Build runs that hold every combination of the levels of any ``strength`` factors.
 
@@ -143,6 +146,12 @@ def covering_array(
         lost or when a failure does not show in every run.
     random_state : int or numpy.random.Generator, optional
         The seed of the search. The same seed gives the same array.
+    higher_strength : sequence of tuple, optional
+        Pairs ``(names, strength)``, each a set of factors whose combinations need a higher
+        strength than the others: with ``[(["system", "browser", "database"], 3)]`` every
+        combination of the levels of those three factors is in at least ``times`` runs, and every
+        pair of all the factors as ``strength`` 2 asks. This is a covering array of variable
+        strength. Each strength is above ``strength`` and at most the number of factors in its set.
 
     Returns
     -------
@@ -159,11 +168,12 @@ def covering_array(
     ------
     ValueError
         When an argument is not one of those above, when there are more than 2,000,000
-        combinations to cover, when ``disallowed`` leaves no run that is allowed or holds a rule
-        that breaks one of the conditions above, or when a run of ``existing_runs`` holds a level
-        that is not in ``levels`` or a disallowed combination.
+        combinations to cover (those of ``higher_strength`` included), when ``disallowed``
+        leaves no run that is allowed or holds a rule that breaks one of the conditions above,
+        or when a run of ``existing_runs`` holds a level that is not in ``levels`` or a
+        disallowed combination.
     TypeError
-        When ``disallowed`` is not a list.
+        When ``disallowed`` or ``higher_strength`` is not a list.
 
     See Also
     --------
@@ -192,7 +202,8 @@ def covering_array(
         )
     if isinstance(times, bool) or not isinstance(times, int) or not 1 <= times <= _MAX_TIMES:
         raise ValueError(f"times must be a whole number from 1 to {_MAX_TIMES}. Got {times!r}.")
-    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
+    stronger = _stronger(higher_strength, names, strength)
+    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values), stronger)
     made = _made(existing_runs, names, values, coverage)
     # The runs already made hold some combinations, so the runs added need only the rest of each one's times.
     coverage.need = np.maximum(times - coverage.counts(made), 0)
@@ -203,12 +214,15 @@ def covering_array(
         raise ValueError("disallowed leaves no run that is allowed. Remove one of its combinations.")
     lower_bound = coverage.lower_bound()
     if not coverage.disallowed and not len(made):
-        pairs = _two_level_pairs(n_levels, strength)
+        # An orthogonal array of the highest strength holds the combinations of every lower strength too.
+        top = max([strength, *(higher for _, higher in stronger)])
+        pairs = _two_level_pairs(n_levels, top)
         if pairs is not None:
-            # No smaller array holds every pair of levels of this many two-level factors, once.
-            lower_bound = len(pairs) if times == 1 else lower_bound
+            # No smaller array holds every pair of levels of this many two-level factors, once. A set at a higher
+            # strength than all the factors' makes the pairs a start only: its bound is of every pair, not of the set's.
+            lower_bound = len(pairs) if times == 1 and top == strength else lower_bound
             starts.append(np.tile(pairs, (times, 1)))
-        orthogonal = _bush(n_levels, strength)
+        orthogonal = _bush(n_levels, top)
         if orthogonal is not None:
             starts.append(np.tile(orthogonal, (times, 1)))
     runs = np.vstack([made, _reduced(coverage, min(starts, key=len), lower_bound, rng)])
@@ -231,6 +245,7 @@ def combination_coverage(
     levels: Mapping[str, Sequence[Hashable]] | None = None,
     disallowed: Sequence[Mapping[str, Hashable] | str] | None = None,
     times: int = 1,
+    higher_strength: Sequence[tuple[Sequence[str], int]] | None = None,
 ) -> float:
     """Return the fraction of the combinations of any ``strength`` factors' levels that the runs hold.
 
@@ -250,12 +265,15 @@ def combination_coverage(
     times : int, default 1
         The number of runs that must hold a combination for it to count as held. A run of ``design``
         that holds a disallowed combination counts toward the others it holds, as with ``times`` 1.
+    higher_strength : sequence of tuple, optional
+        Pairs ``(names, strength)``, each a set of factors whose combinations of that many of its
+        factors are counted beside those of any ``strength`` factors, as in :func:`covering_array`.
 
     Returns
     -------
     float
         The combinations held in at least ``times`` runs, over the combinations that an allowed
-        run can hold. A covering array of this strength and ``times`` gives 1.0.
+        run can hold. A covering array of this strength, ``times`` and ``higher_strength`` gives 1.0.
 
     Raises
     ------
@@ -263,7 +281,7 @@ def combination_coverage(
         When an argument is not one of those above, or when a run holds a level that is not in
         ``levels``.
     TypeError
-        When ``disallowed`` is not a list.
+        When ``disallowed`` or ``higher_strength`` is not a list.
 
     See Also
     --------
@@ -290,7 +308,8 @@ def combination_coverage(
         )
     if isinstance(times, bool) or not isinstance(times, int) or times < 1:
         raise ValueError(f"times must be a whole number of at least 1. Got {times!r}.")
-    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values))
+    stronger = _stronger(higher_strength, names, strength)
+    coverage = _Coverage.of(n_levels, strength, _coded(disallowed, names, values), stronger)
     runs = _numbered(design, names, values, "design")
     held = coverage.counts(runs) >= times
     # Only an allowed run shows that an allowed run can hold its combinations: one that only a disallowed
@@ -303,12 +322,18 @@ def combination_coverage(
     return float((held & coverage.required).sum() / coverage.required.sum())
 
 
-def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength: int = 2) -> pd.DataFrame:
+def failing_combinations(
+    design: pd.DataFrame,
+    passed: Sequence[bool],
+    strength: int = 2,
+    higher_strength: Sequence[tuple[Sequence[Hashable], int]] | None = None,
+) -> pd.DataFrame:
     """List the combinations of levels that are found only in the runs that failed.
 
     A failure caused by one combination of levels shows in every run that holds it, and in no
-    run that passed. The combinations of up to ``strength`` factors that are in a failing run
-    and in no passing run are the candidates for the cause.
+    run that passed. The combinations of up to ``strength`` factors, and of up to a set's
+    strength of the factors of a set in ``higher_strength``, that are in a failing run and in no
+    passing run are the candidates for the cause.
 
     Parameters
     ----------
@@ -318,6 +343,9 @@ def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength:
         Whether each run passed, in the order of the runs.
     strength : int, default 2
         The most factors in a combination.
+    higher_strength : sequence of tuple, optional
+        Pairs ``(names, strength)``, each a set of factors whose combinations of up to that many
+        of its factors are candidates too, as in :func:`covering_array`.
 
     Returns
     -------
@@ -331,6 +359,8 @@ def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength:
     ------
     ValueError
         When an argument is not one of those above.
+    TypeError
+        When ``higher_strength`` is not a list.
 
     See Also
     --------
@@ -362,18 +392,27 @@ def failing_combinations(design: pd.DataFrame, passed: Sequence[bool], strength:
         raise ValueError(
             f"strength must be a whole number from 1 to the number of factors, {design.shape[1]}. Got {strength!r}."
         )
+    sets = [(list(range(design.shape[1])), strength)]
+    sets += _stronger(higher_strength, [str(name) for name in design.columns], strength)
+    # Smallest first, so that a combination that holds a smaller candidate is found after it and left out.
+    checked = dict.fromkeys(
+        tuple(design.columns[list(factors)])
+        for size in range(1, max(most for _, most in sets) + 1)
+        for each, most in sets
+        if size <= most
+        for factors in itertools.combinations(each, size)
+    )
     candidates: list[dict[str, Any]] = []
     n_failing: list[int] = []
-    for size in range(1, strength + 1):
-        for columns in itertools.combinations(design.columns, size):
-            held = list(zip(*(design[column] for column in columns), strict=True))
-            in_passing = {combination for combination, ok in zip(held, outcome, strict=True) if ok}
-            failing = Counter(combination for combination, ok in zip(held, outcome, strict=True) if not ok)
-            for combination, count in failing.items():
-                candidate = dict(zip(columns, combination, strict=True))
-                if combination not in in_passing and not any(c.items() <= candidate.items() for c in candidates):
-                    candidates.append(candidate)
-                    n_failing.append(count)
+    for columns in checked:
+        held = list(zip(*(design[column] for column in columns), strict=True))
+        in_passing = {combination for combination, ok in zip(held, outcome, strict=True) if ok}
+        failing = Counter(combination for combination, ok in zip(held, outcome, strict=True) if not ok)
+        for combination, count in failing.items():
+            candidate = dict(zip(columns, combination, strict=True))
+            if combination not in in_passing and not any(c.items() <= candidate.items() for c in candidates):
+                candidates.append(candidate)
+                n_failing.append(count)
     found = pd.DataFrame(
         {"combination": candidates, "n_factors": [len(c) for c in candidates], "n_failing_runs": n_failing},
         columns=["combination", "n_factors", "n_failing_runs"],
@@ -405,23 +444,38 @@ class _Coverage:
     patterns: np.ndarray = field(default_factory=lambda: np.zeros((0, 0), dtype=int))
 
     @classmethod
-    def of(cls, n_levels: np.ndarray, strength: int, disallowed: list[tuple[np.ndarray, np.ndarray]]) -> _Coverage:
-        """Return the combinations of the factors' levels, less those that hold a disallowed one."""
-        n_sets = math.comb(len(n_levels), strength)
-        if n_sets * int(n_levels.min()) ** strength > _MAX_COMBINATIONS:
+    def of(
+        cls,
+        n_levels: np.ndarray,
+        strength: int,
+        disallowed: list[tuple[np.ndarray, np.ndarray]],
+        stronger: Sequence[tuple[list[int], int]] = (),
+    ) -> _Coverage:
+        """Return the combinations of the factors' levels, less those that hold a disallowed one.
+
+        ``stronger`` adds, for each set of factors, the combinations of any of its factors at a higher strength.
+        """
+        groups = [(list(range(len(n_levels))), strength), *stronger]
+        if sum(math.comb(len(f), t) * int(n_levels[f].min()) ** t for f, t in groups) > _MAX_COMBINATIONS:
             raise ValueError(
-                f"There are more than {_MAX_COMBINATIONS:,} combinations of {strength} levels to cover. Lower strength "
-                "or leave out factors."
+                f"There are more than {_MAX_COMBINATIONS:,} combinations of levels to cover. Lower strength or leave "
+                "out factors."
             )
-        columns = np.array(list(itertools.combinations(range(len(n_levels)), strength)))
-        sizes = n_levels[columns]
+        sets = list(dict.fromkeys(itertools.chain.from_iterable(itertools.combinations(f, t) for f, t in groups)))
+        width = max(len(factors) for factors in sets)
+        # A set of fewer factors than the widest repeats its last factor with a multiplier of 0, so that every set
+        # has one row of the same width and adds nothing for the repeats.
+        columns = np.array([[*factors, *[factors[-1]] * (width - len(factors))] for factors in sets])
+        repeats = np.arange(width) >= np.array([len(factors) for factors in sets])[:, None]
+        sizes = np.where(repeats, 1, n_levels[columns])
         multipliers = np.concatenate(
-            [np.cumprod(sizes[:, :0:-1], axis=1)[:, ::-1], np.ones((n_sets, 1), dtype=int)], axis=1
+            [np.cumprod(sizes[:, :0:-1], axis=1)[:, ::-1], np.ones((len(sets), 1), dtype=int)], axis=1
         )
+        multipliers[repeats] = 0
         totals = sizes.prod(axis=1)
         if totals.sum() > _MAX_COMBINATIONS:
             raise ValueError(
-                f"There are {totals.sum():,} combinations of {strength} levels to cover, more than "
+                f"There are {totals.sum():,} combinations of levels to cover, more than "
                 f"{_MAX_COMBINATIONS:,}. Lower strength or leave out factors."
             )
         coverage = cls(
@@ -455,13 +509,20 @@ class _Coverage:
 
     def counts(self, runs: np.ndarray) -> np.ndarray:
         """Return the number of runs that hold each combination."""
-        return np.bincount(self.indices(runs).ravel(), minlength=len(self.required))
+        # A block of runs at a time: the places of every run in every set at once can take gigabytes.
+        step = max(1, _BLOCK // self.columns.size)
+        total = np.zeros(len(self.required), dtype=np.int64)
+        for start in range(0, len(runs), step):
+            total += np.bincount(self.indices(runs[start : start + step]).ravel(), minlength=len(self.required))
+        return total
 
     def combination(self, index: int) -> dict[int, int]:
         """Return the factors and the levels of the combination at a place."""
         which = int(np.searchsorted(self.offsets, index, side="right")) - 1
-        held = (index - self.offsets[which]) // self.multipliers[which] % self.n_levels[self.columns[which]]
-        return dict(zip(self.columns[which].tolist(), held.tolist(), strict=True))
+        own = self.multipliers[which] > 0
+        factors, multipliers = self.columns[which][own], self.multipliers[which][own]
+        held = (index - self.offsets[which]) // multipliers % self.n_levels[factors]
+        return dict(zip(factors.tolist(), held.tolist(), strict=True))
 
     def allowed(self, run: np.ndarray) -> bool:
         """Return whether a run, complete or not, holds no disallowed combination."""
@@ -553,6 +614,33 @@ def _factors(levels: object, at_least: int = 2) -> tuple[list[str], list[list[Ha
     return names, values, np.array([len(column) for column in values])
 
 
+def _stronger(higher_strength: object, names: list[str], strength: int) -> list[tuple[list[int], int]]:
+    """Check ``higher_strength``; return each set's factors, as their numbers in order, and its strength."""
+    if higher_strength is None:
+        return []
+    if isinstance(higher_strength, Mapping | str) or not isinstance(higher_strength, Sequence):
+        raise TypeError(f"higher_strength must be a list of (factors, strength) pairs. Got {higher_strength!r}.")
+    found = []
+    for entry in higher_strength:
+        if isinstance(entry, Mapping | str) or not isinstance(entry, Sequence) or len(entry) != 2:
+            raise ValueError(f"Each entry of higher_strength is a pair (factors, strength). Got {entry!r}.")
+        factors, higher = entry
+        if (
+            isinstance(factors, Mapping | str)
+            or not isinstance(factors, Sequence)
+            or any(str(factor) not in names for factor in factors)
+            or len({str(factor) for factor in factors}) != len(factors)
+        ):
+            raise ValueError(f"higher_strength names {factors!r}: give a list of different factors of levels.")
+        if isinstance(higher, bool) or not isinstance(higher, int) or not strength < higher <= len(factors):
+            raise ValueError(
+                f"The strength of {list(factors)} must be a whole number above strength, {strength}, and at most its "
+                f"number of factors, {len(factors)}. Got {higher!r}."
+            )
+        found.append((sorted(names.index(str(factor)) for factor in factors), higher))
+    return found
+
+
 def _coded(disallowed: object, names: list[str], values: list[list[Hashable]]) -> list[tuple[np.ndarray, np.ndarray]]:
     """Check the disallowed combinations and rules; return the factors and the levels of each as numbers."""
     if disallowed is None:
@@ -614,10 +702,18 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
     table = pd.DataFrame(
         list(itertools.product(*(values[column] for column in factors))), columns=[names[c] for c in factors]
     )
+    # A narrower integer type wraps sooner than the levels as Python integers would, and an unsigned one below zero:
+    # work them all in signed 64 bits, unless a level is past what those hold.
+    wide = np.iinfo(np.int64).max
+    table = table.astype(
+        {name: np.int64 for name in table if table[name].dtype.kind in "iu" and table[name].max() <= wide}
+    )
     try:
         holds = expression.evaluate(table)
     except (TypeError, ValueError, ArithmeticError) as err:
-        raise ValueError(f"The disallowed rule {rule!r} cannot be worked out on the levels: {err}.") from None
+        raise ValueError(
+            f"The disallowed rule {rule!r} cannot be worked out on the levels: {str(err).rstrip('.')}."
+        ) from None
     grid = holds.to_numpy(dtype=bool).reshape(sizes)
     if not grid.any() or grid.all():
         raise ValueError(

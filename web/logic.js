@@ -42,7 +42,7 @@ export const defaultBudget = (designType, factors, model) => {
   return designType === "omars" ? screeningRuns(k) + OMARS_EXTRA_RUNS : nCoefficients(factors, model) + SPARE_RUNS;
 };
 
-/** The runs of a definitive screening design in k factors: a foldover of a conference matrix and a center run. */
+/** The runs of the smallest definitive screening design in k factors: a conference matrix's foldover and a center run. */
 export const screeningRuns = (k) => (k % 2 === 0 ? 2 * k + 1 : 2 * k + 3);
 
 /** The runs an OMARS design opens with above a definitive screening design's; mirrors bootstrap.OMARS_EXTRA_RUNS. */
@@ -50,8 +50,8 @@ export const OMARS_EXTRA_RUNS = 4;
 
 /** What the Runs box says of an OMARS design: it has an odd number of runs, and the fewest it takes. */
 export const omarsHint = (k) =>
-  `A definitive screening design has ${screeningRuns(k)} runs here. An OMARS design has an odd number: the largest ` +
-  `within the number you give is made, from ${screeningRuns(k) + 2}.`;
+  `The smallest definitive screening design has ${screeningRuns(k)} runs here. An OMARS design has an odd number: ` +
+  `the largest within the number you give is made, from ${screeningRuns(k) + 2}.`;
 
 /** The resolution a fraction in k factors opens on: IV, or III when three factors allow no more. */
 export const defaultResolution = (k) => Math.max(3, Math.min(4, k));
@@ -389,12 +389,14 @@ export const isMixture = (designType) => MIXTURES.includes(designType);
 /**
  * The mixture design a recipe starts with, from each factor's range as typed, [low, high] with null for a blank
  * box: with a range that is no proportion (a temperature), the design that takes process variables; with a bound on
- * a part, the one that keeps to bounds; else the simplex lattice. The reader may choose another from the list.
+ * a part, or limits on the blends (``limited``), the one that keeps to them; else the simplex lattice. The reader may
+ * choose another from the list.
  */
-export function recipeDesign(ranges) {
+export function recipeDesign(ranges, limited = false) {
   const beyond = (end) => end !== null && (end < 0 || end > 1);
   if (ranges.some((range) => range.some(beyond))) return "mixture_process";
-  return ranges.some(([low, high]) => (low ?? 0) > 0 || (high ?? 1) < 1) ? "extreme_vertices" : "simplex_lattice";
+  const bounded = ranges.some(([low, high]) => (low ?? 0) > 0 || (high ?? 1) < 1);
+  return bounded || limited ? "extreme_vertices" : "simplex_lattice";
 }
 
 /**
@@ -452,7 +454,7 @@ export const boundedComponents = (factors) => factors.filter((f) => f.low > 0 ||
  * mixture with process variables needs two components or more and a process variable or more, ``most`` factors
  * at most, and takes its components with bounds or without.
  */
-export function mixtureProblem(every, designType, label, most = 8) {
+export function mixtureProblem(every, designType, label, most = 8, limited = false) {
   const process = withProcess(designType);
   const factors = process ? every.filter((f) => !f.process) : every;
   const [q, m] = [factors.length, every.length - factors.length];
@@ -478,10 +480,10 @@ export function mixtureProblem(every, designType, label, most = 8) {
   }
   if (process) return ""; // an optimal design: its components have bounds or none
   const bounded = boundedComponents(factors);
-  if (designType === "extreme_vertices" && !bounded.length) {
+  if (designType === "extreme_vertices" && !bounded.length && !limited) {
     return (
-      "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or choose the " +
-      "simplex lattice or simplex centroid."
+      "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or a limit, or " +
+      "choose the simplex lattice or simplex centroid."
     );
   }
   if (designType !== "extreme_vertices" && bounded.length) {
@@ -1439,6 +1441,10 @@ const FINDINGS = {
   saturated: (f) =>
     "The model uses every run, so none is left to measure the noise with: " +
     (f.lenth ? "the effects are judged by Lenth's method." : "no effect can be tested."),
+  // The ratio is cut to a tenth, never rounded up: one just under the library's 4 must not read as 4.
+  imprecise: (f, { label }) =>
+    `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
+    "their uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
   unusual(f) {
     const runs = f.runs.length === 1 ? `Run ${f.runs[0]}'s result is` : `The results of runs ${f.runs.join(", ")} are`;
@@ -2355,21 +2361,22 @@ export function failedLimitWords(proposed) {
   );
 }
 
-export function limitEffect(entry, probes) {
+export function limitEffect(entry, probes, mixture = false) {
   if (entry.problem) return "";
   // A limit for some levels of a categorical factor: said in words first, then what it does at the levels shown.
   const when = entry.when ? Object.entries(entry.when).map(([name, level]) => `${name} is ${level}`).join(" and ") : null;
   if (when && !entry.at_levels) return `Never run when ${when}.`;
   if (when && entry.holds === null) return `When ${when}: ${entry.at_levels}. It rules out nothing at the levels shown.`;
   if (when) return `When ${when}: ${entry.at_levels}. ${limitEffect({ ...entry, when: null }, probes)}`;
-  if (entry.redundant === "alone") return "Rules out nothing within your ranges.";
+  if (entry.redundant === "alone") return mixture ? "Rules out no blend your bounds allow." : "Rules out nothing within your ranges.";
   if (entry.redundant === "others") return "Rules out nothing the other limits do not.";
   // From here the limit rules out a part of the ranges, even one too thin for the sample or the rounding to see.
-  const share = `Rules out ${entry.removed > 0 ? shareText(entry.removed) : "less than 0.1%"} of your ranges`;
-  if (!probes || !entry.removes) return `${share}.`;
+  const part = entry.removed > 0 ? shareText(entry.removed) : "less than 0.1%";
+  const said = `Rules out ${part} of ${mixture ? "the blends your bounds allow" : "your ranges"}`;
+  if (!probes || !entry.removes) return `${said}.`;
   const corners = entry.removes.filter((row) => row !== probes.center).length;
   const centre = entry.removes.includes(probes.center) ? ", and their center" : "";
-  return `${share}: ${corners || "none"} of the ${probes.center} corners${centre}.`;
+  return `${said}: ${corners || "none"} of the ${probes.center} corners${centre}.`;
 }
 
 /** A value in a factor's units, as the panel writes it: four significant figures, and the units after. */
@@ -2390,7 +2397,8 @@ export function limitsSummary(reply, factors) {
   const cuts = read.some((c) => c.redundant !== "alone");
   const kept =
     reply.kept <= 0 ? "less than 0.1%" : cuts && reply.kept >= 1 ? "more than 99.9%" : shareText(reply.kept);
-  said.push({ text: `The limits leave ${kept} of your ranges to run.`, error: false });
+  const whole = reply.mixture ? "the blends your bounds allow to make" : "your ranges to run";
+  said.push({ text: `The limits leave ${kept} of ${whole}.`, error: false });
   if (!reply.center_allowed) said.push({ text: "The center of the ranges cannot be run.", error: false });
   const units = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
   for (const b of reply.bounds ?? []) {

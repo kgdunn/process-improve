@@ -258,6 +258,12 @@ def _blend(*factors: dict, **change: object) -> Callable[[Example], dict]:
     return lambda _: {"design_type": "simplex_lattice", "factors": sent, **change}
 
 
+#: The library's refusal of a limit on a blend that is not straight in the proportions.
+CURVED_BLEND = (
+    "Constraint 'A * B <= 0.1' is not linear in the mixture proportions. Mixture regions accept linear constraints, "
+    "e.g. 'x1 + 2*x2 <= 0.8', and a ratio of two linear expressions against a number, e.g. 'x1 / x2 <= 2.5'."
+)
+
 #: A process variable of a mixture: a thickness, with a range in its own units.
 THICKNESS = {"name": "Thickness", "low": 40, "high": 80, "units": "um", "process": True}
 
@@ -1266,8 +1272,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_analyze_runs",
         lambda ex: {**ex["dsd"], "responses": [float(i) for i in range(len(ex["dsd"]["rows"]))], "model": "quadratic"},
         (
-            "This design cannot fit the quadratic model: only 8 of its 10 coefficients can be estimated from these "
-            "9 runs. Choose a smaller model."
+            "This design cannot fit the quadratic model: only 13 of its 28 coefficients can be estimated from these "
+            "13 runs. Choose a smaller model."
         ),
     ),
     # Workbooks.
@@ -1879,8 +1885,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_make_design",
         _blend(design_type="extreme_vertices"),
         (
-            "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or "
-            "choose the simplex lattice or simplex centroid."
+            "Extreme vertices are for a mixture with bounds: give a component a lower or upper proportion, or a "
+            "limit, or choose the simplex lattice or simplex centroid."
         ),
     ),
     "mixture: a lattice of degree 3": (
@@ -1893,13 +1899,64 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _blend({"name": "A", "high": 0.6}, design_type="extreme_vertices", mixture_model="scheffe_special_cubic"),
         "Extreme vertices are built for the linear or quadratic blending model, not 'scheffe_special_cubic'.",
     ),
-    "mixture: limits on the settings": (
+    "mixture: extreme vertices past the region's own face dimension": (
+        "api_make_design",
+        _blend({"name": "A", "high": 0.6}, design_type="extreme_vertices", face_dimension=3),
+        (
+            "With 3 components the faces go up to dimension 2, whose centroid is the overall centroid: choose a "
+            "whole number from 0, the vertices alone, to 2, not 3."
+        ),
+    ),
+    "mixture: the vertices alone, too few for the quadratic model": (
+        "api_make_design",
+        _blend({"name": "A", "high": 0.6}, design_type="extreme_vertices", face_dimension=0),
+        (
+            "The blends up to dimension 0 cannot estimate the quadratic blending model in your bounds: choose more "
+            "blends, or linear blending."
+        ),
+    ),
+    "mixture: more runs than a study holds": (
+        "api_make_design",
+        _blend(
+            *({"name": n, "low": 0.1, "high": 0.3, "units": ""} for n in "ABCDEF"),
+            design_type="extreme_vertices",
+            mixture_model="scheffe_linear",
+            face_dimension=5,
+            n_replicates=10,
+        ),
+        "These blends make 2130 runs, and a study holds 2000 at most: choose fewer blends or replicates.",
+    ),
+    "mixture: limits on a simplex lattice": (
         "api_make_design",
         _blend(constraints=[{"expression": "A + B <= 0.8"}]),
         (
-            "A mixture takes no limits on the settings on this page: give each component its lower and upper "
-            "proportions instead, or remove the limits."
+            "The Simplex lattice (mixture) design covers every blend, and cannot keep its blends inside your limits: "
+            "choose extreme vertices, or remove the limits."
         ),
+    ),
+    "mixture: limits on a mixture with process variables": (
+        "api_make_design",
+        _crossed(constraints=[{"expression": "A + B <= 0.8"}]),
+        "Limits on a mixture with process variables are not yet offered on this page: remove the limits.",
+    ),
+    "mixture: a limit not straight in the proportions": (
+        "api_make_design",
+        _blend(design_type="extreme_vertices", constraints=[{"expression": "A * B <= 0.1"}]),
+        CURVED_BLEND,
+    ),
+    "mixture: limits that leave no blend": (
+        "api_make_design",
+        _blend(
+            design_type="extreme_vertices", constraints=[{"expression": "A + B <= 0.3"}, {"expression": "A >= 0.5"}]
+        ),
+        "No blend in your bounds meets every limit: loosen a limit, or widen a bound.",
+    ),
+    "mixture: limits that leave one blend": (
+        "api_make_design",
+        _blend(
+            design_type="extreme_vertices", constraints=[{"expression": "A + B <= 0.5"}, {"expression": "A >= 0.5"}]
+        ),
+        "Your bounds and limits leave one blend only: loosen a limit, or widen a bound.",
     ),
     "mixture: a model for factors with ranges": (
         "api_analyze_runs",
@@ -2048,7 +2105,9 @@ def example(worked_example: dict[str, Any], api) -> Example:
     nested = {key: batches[key] for key in ("spec", "columns", "rows")}
     nested |= {"responses": [40.0 + (7 * run) % 5 for run in range(batches["n_runs"])]}
     nested |= {"model": {"terms": [["Supplier"], ["Supplier", "Batch"]]}}
-    dsd = api.ok("api_make_design", {"design_type": "dsd", "factors": FACTORS, "n_center_points": 1})
+    # 13 runs in 6 factors: fewer than the 28 coefficients of a quadratic.
+    six = factors_named(*"ABCDEF")
+    dsd = api.ok("api_make_design", {"design_type": "dsd", "factors": six, "n_center_points": 1})
     lattice = api.ok("api_make_design", {"design_type": "simplex_lattice", "factors": COMPONENTS})
     mixture = {key: lattice[key] for key in ("spec", "columns", "rows")}
     responses = api.ok("api_simulate", mixture)["responses"]
