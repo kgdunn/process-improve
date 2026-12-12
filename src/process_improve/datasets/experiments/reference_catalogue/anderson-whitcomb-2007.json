@@ -6753,8 +6753,10 @@
       "quote": "Table 2-4 ... 1 dot ... K1 25.7"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 1,
+      "plus_mean": true
      }
     },
     {
@@ -6768,8 +6770,10 @@
       "quote": "Table 2-4 ... 1 dot ... K2 19.9"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 2,
+      "plus_mean": true
      }
     },
     {
@@ -6783,8 +6787,10 @@
       "quote": "Table 2-4 ... 1 dot ... K3 14.3"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 3,
+      "plus_mean": true
      }
     },
     {
@@ -6798,8 +6804,10 @@
       "quote": "Table 2-4 ... 1 dot ... K4 22.7"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 4,
+      "plus_mean": true
      }
     },
     {
@@ -6813,8 +6821,10 @@
       "quote": "Table 2-4 ... 2 dots ... K1 28.5"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 5,
+      "plus_mean": true
      }
     },
     {
@@ -6828,8 +6838,10 @@
       "quote": "Table 2-4 ... 2 dots ... K2 28.3"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 6,
+      "plus_mean": true
      }
     },
     {
@@ -6843,8 +6855,10 @@
       "quote": "Table 2-4 ... 2 dots ... K3 19.7"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 7,
+      "plus_mean": true
      }
     },
     {
@@ -6858,8 +6872,10 @@
       "quote": "Table 2-4 ... 2 dots ... K4 24.6"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 8,
+      "plus_mean": true
      }
     },
     {
@@ -6873,8 +6889,10 @@
       "quote": "Table 2-4 ... 3 dots ... K1 44.1"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 9,
+      "plus_mean": true
      }
     },
     {
@@ -6888,8 +6906,10 @@
       "quote": "Table 2-4 ... 3 dots ... K2 42.9"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 10,
+      "plus_mean": true
      }
     },
     {
@@ -6903,8 +6923,12 @@
       "quote": "Table 2-4 ... 3 dots ... K3 54.0"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 11,
+      "plus_mean": true,
+      "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "cause": "source_rounding"
      }
     },
     {
@@ -6918,8 +6942,10 @@
       "quote": "Table 2-4 ... 3 dots ... K4 45.1"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 12,
+      "plus_mean": true
      }
     },
     {
@@ -6933,8 +6959,10 @@
       "quote": "Table 2-4 ... 4 dots ... K1 33.7"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 13,
+      "plus_mean": true
      }
     },
     {
@@ -6948,8 +6976,10 @@
       "quote": "Table 2-4 ... 4 dots ... K2 36.7"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 14,
+      "plus_mean": true
      }
     },
     {
@@ -6963,8 +6993,12 @@
       "quote": "Table 2-4 ... 4 dots ... K3 28.8"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 15,
+      "plus_mean": true,
+      "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "cause": "source_rounding"
      }
     },
     {
@@ -6978,8 +7012,10 @@
       "quote": "Table 2-4 ... 4 dots ... K4 33.4"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 16,
+      "plus_mean": true
      }
     },
     {
@@ -6993,8 +7029,10 @@
       "quote": "Table 2-4 ... 5 dots ... K1 51.5"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 17,
+      "plus_mean": true
      }
     },
     {
@@ -7008,8 +7046,10 @@
       "quote": "Table 2-4 ... 5 dots ... K2 54.8"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 18,
+      "plus_mean": true
      }
     },
     {
@@ -7023,8 +7063,10 @@
       "quote": "Table 2-4 ... 5 dots ... K3 65.2"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 19,
+      "plus_mean": true
      }
     },
     {
@@ -7038,8 +7080,10 @@
       "quote": "Table 2-4 ... 5 dots ... K4 53.2"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 20,
+      "plus_mean": true
      }
     },
     {
@@ -7053,8 +7097,10 @@
       "quote": "Table 2-4 ... 6 dots ... K1 38.0"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 21,
+      "plus_mean": true
      }
     },
     {
@@ -7068,8 +7114,10 @@
       "quote": "Table 2-4 ... 6 dots ... K2 38.7"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 22,
+      "plus_mean": true
      }
     },
     {
@@ -7083,8 +7131,10 @@
       "quote": "Table 2-4 ... 6 dots ... K3 39.4"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 23,
+      "plus_mean": true
      }
     },
     {
@@ -7098,8 +7148,10 @@
       "quote": "Table 2-4 ... 6 dots ... K4 42.5"
      },
      "check": {
-      "manual": "the time less its child's mean plus the grand mean: the residual of the model child, which the library gives, plus 36.9; no check adds a constant to a residual",
-      "cause": "check_gap"
+      "kind": "residual",
+      "model": "y ~ C(child)",
+      "run": 24,
+      "plus_mean": true
      }
     },
     {
