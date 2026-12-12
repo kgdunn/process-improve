@@ -106,7 +106,9 @@ class VisualizeDoeInput(BaseModel):
         description=(
             "For residuals_vs_fitted and residuals_vs_order: draw each run's externally studentized residual "
             "in place of its residual, with an individual and a simultaneous (Bonferroni) limit at "
-            "1 - confidence_level. A run beyond the simultaneous limit is an outlier at that level."
+            "1 - confidence_level. A run beyond the simultaneous limit is an outlier at that level. The chart's "
+            "metadata names the runs beyond each limit in run_labels_beyond_individual and "
+            "run_labels_beyond_simultaneous, by the analysis's run_labels."
         ),
     )
     color_by: str | None = Field(

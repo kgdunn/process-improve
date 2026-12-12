@@ -1209,8 +1209,9 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* One access-log line per request, with the address cut to its network before
     it is written, kept for 366 days to count visits. A usage report for the operator gives
     the visits to each page by day, week or month, from the access log, with nothing of a
-    reader's in it, and how long Python took to start where the browser downloaded the
-    app's Python. A link someone posted may name the place it was posted
+    reader's in it, and how long Python took to start: as it starts, the app asks the site
+    for one small file twice, which names the step the start has reached and nothing of the
+    reader's. A link someone posted may name the place it was posted
     (`?ref=newsletter`), so that its visits are counted apart: a word for the place, never
     for a person. The app drops it from the address once open.
 - **How many people used it, in the footer.** Under "Behind it", a line of the last 90 days
@@ -1268,7 +1269,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 25 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 27 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1296,7 +1297,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 25 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell

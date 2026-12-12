@@ -324,9 +324,13 @@ that design is run. Given to the next move as ``runs_made``, it marks a run of a
 so a move back onto the first design finds all seven of its runs, where the design just before
 holds four. A first move takes the design moved to have made as many center runs as the new
 design; if it made another number, give its ``design_actual`` as ``runs_made``.
+``add_doehlert_factor`` takes ``runs_made`` too. It carries every earlier run into the design with
+the new factor, held at the middle of its range, so a move after the factor is added still finds
+the runs of the first design.
 
 When the new design has more center runs than the earlier one made, ``earlier_center_points`` says
-how many were made, and the rest are new runs:
+how many were made, and the rest are new runs. It is given without ``runs_made``, which already
+lists the center runs made:
 
 .. code-block:: python
 
