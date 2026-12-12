@@ -55,7 +55,7 @@ def box(n: int = 3) -> list[Factor]:
     return [Factor(name="ABCDEFGHIJKL"[i], low=-1, high=1) for i in range(n)]
 
 
-DSD = {"factors": box(), "design_type": "dsd"}
+DSD = {"factors": box(), "design_type": "dsd", "budget": 9}  # the smallest, as the committed picture draws it
 CCD = {"factors": box(), "design_type": "ccd", "alpha": "rotatable"}
 I_OPT = {
     "factors": box(),

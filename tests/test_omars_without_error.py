@@ -19,16 +19,18 @@ from scipy import stats
 
 from process_improve.experiments import Factor, analyze_omars, generate_design
 from process_improve.experiments import omars as staged
+from process_improve.experiments.designs_response_surface import dsd_conference_order
 
 ALPHA = 0.05
 
 
 def _design(n_factors: int) -> pd.DataFrame:
-    """Return the definitive screening design of ``n_factors`` factors with one center run: ``2 m + 1`` runs."""
+    """Return the minimal definitive screening design of ``n_factors`` factors with one center run: ``2 m + 1`` runs."""
     factors = [Factor(name=name, low=-1, high=1) for name in "ABCDEFGHIJ"[:n_factors]]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # the warning that the design leaves no degrees of freedom for error
-        design = generate_design(factors, design_type="dsd", n_center_points=1)
+        budget = 2 * dsd_conference_order(n_factors) + 1
+        design = generate_design(factors, design_type="dsd", n_center_points=1, budget=budget)
     return pd.DataFrame(design.design)[[f.name for f in factors]].reset_index(drop=True)
 
 

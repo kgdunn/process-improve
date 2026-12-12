@@ -528,12 +528,12 @@ class TestNoErrorDegreesOfFreedom:
     @pytest.mark.parametrize("design_type", ["dsd", "omars"])
     def test_even_factor_default_warns(self, design_type: str) -> None:
         with pytest.warns(UserWarning, match="no degrees of freedom for error.*n_center_points=3"):
-            generate_design(_factors(4), design_type)
+            generate_design(_factors(6), design_type)
 
     @pytest.mark.parametrize(
         ("k", "kwargs"),
-        [(5, {}), (4, {"n_center_points": 3}), (6, {"budget": 17}), (4, {"n_replicates": 2})],
-        ids=["odd-factor-default", "centre-runs", "fake-factors", "replicates"],
+        [(5, {}), (4, {}), (4, {"n_center_points": 3}), (6, {"budget": 17}), (4, {"n_replicates": 2})],
+        ids=["odd-factor-default", "four-factor-default", "centre-runs", "fake-factors", "replicates"],
     )
     def test_error_degrees_of_freedom_left_do_not_warn(self, k: int, kwargs: dict) -> None:
         with warnings.catch_warnings():
@@ -542,7 +542,7 @@ class TestNoErrorDegreesOfFreedom:
 
     def test_analyze_omars_agrees_with_the_warning(self) -> None:
         with pytest.warns(UserWarning, match="no degrees of freedom for error"):
-            design = generate_design(_factors(4), "dsd").design[[f"x{i}" for i in range(4)]]
+            design = generate_design(_factors(6), "dsd").design[[f"x{i}" for i in range(6)]]
         result = analyze_omars(design, np.random.default_rng(0).normal(size=len(design)))
         assert result.success
         assert result.initial_error_df == 0

@@ -320,9 +320,9 @@ class TestDSDProperties:
     @_settings
     @given(k=st.integers(min_value=3, max_value=14))
     def test_run_count_matches_jones_nachtsheim(self, k: int) -> None:
-        """Even k -> 2k+1 runs; odd k -> 2k+3 runs (Jones-Nachtsheim 2011), for k up to 14."""
+        """Even k -> 2k+1 runs; odd k -> 2k+3 runs (Jones-Nachtsheim 2011), for k up to 14, and 13 for 3 or 4."""
         result = generate_design(_factors(k), design_type="dsd", n_center_points=0)
-        expected = 2 * k + 1 if k % 2 == 0 else 2 * k + 3
+        expected = max(13, 2 * k + 1 if k % 2 == 0 else 2 * k + 3)
         assert result.n_runs == expected
 
     @_settings

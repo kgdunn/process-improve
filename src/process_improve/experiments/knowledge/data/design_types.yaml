@@ -356,7 +356,8 @@
       (three levels each). They are resolution III+ because main effects are not
       aliased with two-factor interactions or quadratic effects. If at most 3
       factors are active, DSDs can estimate the full quadratic model for those
-      factors.
+      factors. The 9-run design for 3 or 4 factors cannot, so the library makes
+      the 13-run design for them, with fake factors; budget=9 gives the 9-run one.
     expert: >
       DSDs are constructed by conference matrices. For an even number k of
       continuous factors the design has 2k+1 runs (2k+3 for odd k; 49 runs for

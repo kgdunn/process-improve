@@ -1649,6 +1649,7 @@
         "design_type": "dsd",
         "k": 4,
         "options": {
+         "budget": 9,
          "n_center_points": 1
         }
        },
@@ -1661,6 +1662,7 @@
         "design_type": "dsd",
         "k": 4,
         "options": {
+         "budget": 9,
          "n_center_points": 1
         }
        },
@@ -1735,6 +1737,7 @@
         "design_type": "dsd",
         "k": 4,
         "options": {
+         "budget": 11,
          "n_center_points": 3
         }
        },
@@ -1747,6 +1750,7 @@
         "design_type": "dsd",
         "k": 4,
         "options": {
+         "budget": 11,
          "n_center_points": 3
         }
        },

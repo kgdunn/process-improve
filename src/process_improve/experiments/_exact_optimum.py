@@ -8,6 +8,10 @@ function of those ramps. Over a region with straight constraints, factors that a
 out or used at no less than a minimum, and limits on how many factors are used, the
 best setting solves a mixed-integer program with that concave objective.
 
+A goal of smooth shape has Harrington's curve in place of a ramp. The logarithm of that
+curve is itself concave in a straight-line response (a target's for an exponent of 1 or
+more), so it takes the place of the logarithm of a ramp, and the rest is the same.
+
 Each logarithm is replaced by tangents, which lie on or above it. What is left is a
 mixed-integer *linear* program, which HiGHS solves to proven optimality: its solution
 says which factors to use, and its objective is an upper bound on the desirability of
@@ -17,7 +21,9 @@ desirability agree (Kelley's cutting planes, 1960). The tangents at that setting
 go to the mixed-integer program, whose bound for this set of factors is now exact,
 and it is solved again: it returns the same set, which proves the setting, or a set
 that may still be better. No setting of the region scores higher than a proven one,
-which a search from starting points cannot say.
+which a search from starting points cannot say. The program leaves out the settings
+where a linear ramp is below 0.001, so its setting is called proven only when it scores
+no less than the most that any setting left out could.
 """
 
 from __future__ import annotations
@@ -29,11 +35,18 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint
 
+from process_improve.experiments._desirability import smooth_scale
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 #: A ramp below this is taken as a desirability of 0, which this search does not look for.
 _LOWEST_RAMP = 1e-3
+#: The lowest desirability at which a tangent touches the logarithm of a smooth curve. A tangent lies above the
+#: curve everywhere, so the bound holds below this too; a setting that scores lower is only never proven.
+_LOWEST_SMOOTH = 1e-30
+#: The desirabilities at which the tangents to the logarithm of a smooth curve touch it, before any are added.
+_FIRST_SMOOTH = (_LOWEST_SMOOTH, 1e-12, 1e-5, 1e-2, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 0.999)
 #: Where the tangents to the logarithm of a ramp touch it, before any are added. A tangent at a low ramp is
 #: steep, and steep rows beside flat ones are hard on the solver, so the low ones are added only where needed.
 _FIRST_TANGENTS = np.geomspace(0.05, 1.0, 10)
@@ -93,12 +106,13 @@ class ExactOptimum:
     score: float
     #: The composite desirability no setting of the region exceeds, when ``holds``.
     bound: float
-    #: Whether HiGHS solved the program the bound is from to the end. A bound it did not is no bound.
+    #: Whether HiGHS solved the program the bound is from to the end, and the setting found scores no less than
+    #: the most that a setting the program leaves out could. A bound that does not hold is no bound.
     holds: bool
 
     def proves(self, score: float) -> bool:
         """Whether a setting that scores ``score`` is proven the best: it reaches the bound, which holds."""
-        return self.holds and self.bound - score <= _AGREEMENT * self.bound
+        return self.holds and abs(self.bound - score) <= _AGREEMENT * self.bound
 
     @property
     def proven(self) -> bool:
@@ -106,37 +120,133 @@ class ExactOptimum:
         return self.proves(self.score)
 
 
-def _ramps(
-    goal: dict[str, Any], slope: np.ndarray, intercept: float
-) -> tuple[list[tuple[np.ndarray, float, float]], list[tuple[np.ndarray, float]]]:
-    """Return a goal's ramps and its limits, for the response ``slope @ x + intercept``.
+@dataclass
+class _Curve:
+    """The logarithm of one desirability: a concave curve of a variable that follows a straight line in the factors.
 
-    A ramp is ``(s, c, exponent)``: the desirability is ``min(1, s @ x + c) ** exponent``,
-    the smaller of the two for a target. A limit is a row ``(a, b)`` of ``a @ x <= b``,
-    in units of the width of the range, which an ``"in_range"`` goal has in place of a ramp.
+    A ramp's variable is the ramp, which is at most the line ``slope @ x + constant`` and at most 1.
+    A smooth curve's variable is the line itself.
+    """
+
+    slope: np.ndarray
+    constant: float
+    #: The tangents to the curve at a point, each ``(gradient, intercept)``: two at a corner, one for each side.
+    tangents: Callable[[float], list[tuple[float, float]]]
+    #: The lowest and the highest point at which a tangent touches the curve.
+    low: float
+    high: float
+    #: Where the tangents touch the curve before any are added.
+    first: tuple[float, ...]
+    #: Whether the variable is the line itself. A ramp is no more than its line, and stays between ``low`` and ``high``.
+    on_line: bool = True
+    #: Two tangents are the same when their points differ by less than `_SAME_TANGENT` of the larger of this and
+    #: the point: 0 for a ramp, whose points are compared as fractions of one another.
+    unit: float = 1.0
+    #: The lowest the score is held to: the curve at ``low`` for a ramp, which goes no lower.
+    floor: float = -np.inf
+    #: Which response's score lies under the curve.
+    score: int = 0
+
+
+def _ramp(slope: np.ndarray, constant: float, exponent: float) -> _Curve:
+    """Return ``exponent * log(ramp)``, for the ramp ``min(1, slope @ x + constant)``."""
+    return _Curve(
+        slope,
+        constant,
+        lambda touch: [(exponent / touch, exponent * (np.log(touch) - 1.0))],
+        _LOWEST_RAMP,
+        1.0,
+        tuple(_FIRST_TANGENTS),
+        on_line=False,
+        unit=0.0,
+        floor=exponent * np.log(_LOWEST_RAMP),
+    )
+
+
+def _smooth_one_sided(goal: dict[str, Any], slope: np.ndarray, intercept: float) -> _Curve:
+    """Return ``-exp(-u)``, the logarithm of Harrington's one-sided curve; ``u`` is a straight line in the response."""
+    at_zero, per_unit = smooth_scale(goal)
+    lowest = -np.log(-np.log(_LOWEST_SMOOTH))
+    return _Curve(
+        per_unit * slope,
+        at_zero + per_unit * intercept,
+        lambda touch: [(float(np.exp(-touch)), -float(np.exp(-touch)) * (1.0 + touch))],
+        lowest,
+        np.inf,
+        tuple(float(-np.log(-np.log(d))) for d in _FIRST_SMOOTH),
+    )
+
+
+def _smooth_target(goal: dict[str, Any], slope: np.ndarray, intercept: float) -> _Curve:
+    """Return ``-|z| ** exponent``, the logarithm of Harrington's two-sided curve, for an exponent of 1 or more.
+
+    The variable is the response's distance above the target as a fraction of ``high - low``, which is a
+    straight line in the factors. ``z`` is that distance over the fraction of the range on its side.
+    """
+    low, target, high = float(goal["low"]), float(goal["target"]), float(goal["high"])
+    exponent = float(goal.get("exponent", 2.0))
+    below, above = (target - low) / (high - low), (high - target) / (high - low)
+
+    def tangents(touch: float) -> list[tuple[float, float]]:
+        if touch == 0.0:  # the top: flat for an exponent above 1, and a corner with a tangent on each side at 1
+            return [(0.0, 0.0)] if exponent > 1.0 else [(-1.0 / above, 0.0), (1.0 / below, 0.0)]
+        side, sign = (above, -1.0) if touch > 0.0 else (below, 1.0)
+        z = abs(touch) / side
+        return [(sign * exponent * z ** (exponent - 1.0) / side, (exponent - 1.0) * z**exponent)]
+
+    farthest = float(-np.log(_LOWEST_SMOOTH)) ** (1.0 / exponent)
+    reach = [float(-np.log(d)) ** (1.0 / exponent) for d in _FIRST_SMOOTH]
+    first = (0.0, *(-below * z for z in reach), *(above * z for z in reach))
+    width = high - low
+    # The curve is as narrow as its narrower side, so that is the size two tangents' points are compared on: on
+    # the whole range, the tangents a target near a limit needs on its narrow side would be taken as the same.
+    return _Curve(
+        slope / width,
+        (intercept - target) / width,
+        tangents,
+        -below * farthest,
+        above * farthest,
+        first,
+        unit=min(below, above),
+    )
+
+
+def _curves(
+    goal: dict[str, Any], slope: np.ndarray, intercept: float
+) -> tuple[list[_Curve], list[tuple[np.ndarray, float]]]:
+    """Return a goal's curves and its limits, for the response ``slope @ x + intercept``.
+
+    The logarithm of the goal's desirability is the lowest of its curves: one, or the two ramps of a
+    linear target. A limit is a row ``(a, b)`` of ``a @ x <= b``, in units of the width of the range,
+    which an ``"in_range"`` goal has in place of a curve.
     """
     low, high = float(goal["low"]), float(goal["high"])
     weight = float(goal.get("weight", 1.0))
     if goal["goal"] == "in_range":
         width = high - low
         return [], [(slope / width, (high - intercept) / width), (-slope / width, (intercept - low) / width)]
-    rising = (slope / (high - low), (intercept - low) / (high - low), weight)
-    falling = (-slope / (high - low), (high - intercept) / (high - low), weight)
+    if goal.get("shape", "linear") == "smooth":
+        smooth = _smooth_target if goal["goal"] == "target" else _smooth_one_sided
+        return [smooth(goal, slope, intercept)], []
+    rising = _ramp(slope / (high - low), (intercept - low) / (high - low), weight)
+    falling = _ramp(-slope / (high - low), (high - intercept) / (high - low), weight)
     if goal["goal"] == "maximize":
         return [rising], []
     if goal["goal"] == "minimize":
         return [falling], []
     target = float(goal["target"])
-    below = (slope / (target - low), (intercept - low) / (target - low), weight)
-    above = (-slope / (high - target), (high - intercept) / (high - target), float(goal.get("weight_high", weight)))
+    below = _ramp(slope / (target - low), (intercept - low) / (target - low), weight)
+    above = _ramp(
+        -slope / (high - target), (high - intercept) / (high - target), float(goal.get("weight_high", weight))
+    )
     return [below, above], []
 
 
 class _Programme:
-    """The mixed-integer linear program: its variables are the factors, the factors in use, the ramps and the scores.
+    """The mixed-integer linear program: its variables are the factors, the factors in use, the curves' and the scores.
 
     A score is the logarithm of one response's desirability, held under the tangents to
-    it. The program maximizes the scores' weighted sum, the logarithm of the composite.
+    its curves. The program maximizes the scores' weighted sum, the logarithm of the composite.
     """
 
     def __init__(
@@ -148,17 +258,19 @@ class _Programme:
     ) -> None:
         self.k, self.n_gaps, self.gaps = len(region.bounds), len(region.gaps), region.gaps
         in_range: list[tuple[np.ndarray, float]] = []
-        self.ramps: list[tuple[np.ndarray, float, float, int]] = []  # slope, constant, exponent, its score
-        shares: list[float] = []
+        self.curves: list[_Curve] = []
+        fractions: list[float] = []
         for i, ((slope, intercept), goal) in enumerate(zip(models, goals, strict=True)):
-            ramps, rows = _ramps(goal, slope, intercept)
+            curves, rows = _curves(goal, slope, intercept)
             in_range += rows
-            if ramps:
-                self.ramps += [(s, c, exponent, len(shares)) for s, c, exponent in ramps]
-                shares.append(1.0 if importances is None else float(importances[i]))
+            for curve in curves:
+                curve.score = len(fractions)
+            if curves:
+                self.curves += curves
+                fractions.append(1.0 if importances is None else float(importances[i]))
         self.first_ramp = self.k + self.n_gaps
-        self.first_score = self.first_ramp + len(self.ramps)
-        self.n = self.first_score + len(shares)
+        self.first_score = self.first_ramp + len(self.curves)
+        self.n = self.first_score + len(fractions)
         self.rows: list[np.ndarray] = []
         self.low: list[float] = []
         self.high: list[float] = []
@@ -168,14 +280,27 @@ class _Programme:
         for a, b in in_range:
             self._add({j: a[j] for j in range(self.k)}, -np.inf, b - _INSIDE)
         self._add_region(region)
-        for q, (slope, constant, _exponent, _score) in enumerate(self.ramps):
-            self._add({**{j: -slope[j] for j in range(self.k)}, self.first_ramp + q: 1.0}, -np.inf, constant)
+        for q, curve in enumerate(self.curves):
+            row = {**{j: -curve.slope[j] for j in range(self.k)}, self.first_ramp + q: 1.0}
+            self._add(row, curve.constant if curve.on_line else -np.inf, curve.constant)
         self.cost = np.zeros(self.n)
-        self.cost[self.first_score :] = -np.array(shares) / sum(shares)
-        self.touches: list[list[float]] = [[] for _ in self.ramps]
-        for q in range(len(self.ramps)):
-            for touch in _FIRST_TANGENTS:
+        self.cost[self.first_score :] = -np.array(fractions) / sum(fractions)
+        self.touches: list[list[float]] = [[] for _ in self.curves]
+        for q, curve in enumerate(self.curves):
+            for touch in curve.first:
                 self._add_tangent(q, float(touch))
+
+    @property
+    def left_out(self) -> float:
+        """The composite desirability that every setting the program leaves out scores below.
+
+        It leaves out a setting with a ramp below `_LOWEST_RAMP`. That response's desirability is then
+        below its curve's floor and no other is above 1, so the composite is below the floor to the
+        power of the response's fraction of the importances; the largest such value covers every ramp.
+        """
+        ramps = [curve for curve in self.curves if not curve.on_line]
+        floors = [-self.cost[self.first_score + curve.score] * curve.floor for curve in ramps]
+        return float(np.exp(max(floors))) if floors else 0.0
 
     def _add_region(self, region: StraightRegion) -> None:
         """Add the blend's sum, the factors left out or in use, and the limits on how many are, and set the bounds."""
@@ -191,11 +316,18 @@ class _Programme:
         self.lower, self.upper = lower, upper
         for members, fewest, most in region.counts:
             self._add({self.k + p: 1.0 for p in members}, fewest, most)
-        n_ramps, n_scores = len(self.ramps), self.n - self.first_score
-        deepest = max((exponent for *_, exponent, _score in self.ramps), default=1.0) * np.log(_LOWEST_RAMP)
+        # A ramp stays between its lowest value and 1, and its score above the logarithm of the lowest ramp. A smooth
+        # curve's variable is its line, wherever that goes, so neither it nor its score is held.
+        deepest = min((curve.floor for curve in self.curves if not curve.on_line), default=0.0)
+        lowest_score = np.full(self.n - self.first_score, deepest)
+        lowest_score[[curve.score for curve in self.curves if curve.on_line]] = -np.inf
         self.bounds = Bounds(
-            np.concatenate([lower, np.zeros(self.n_gaps), np.full(n_ramps, _LOWEST_RAMP), np.full(n_scores, deepest)]),
-            np.concatenate([upper, can_use, np.ones(n_ramps), np.zeros(n_scores)]),
+            np.concatenate(
+                [lower, np.zeros(self.n_gaps), [-np.inf if c.on_line else c.low for c in self.curves], lowest_score]
+            ),
+            np.concatenate(
+                [upper, can_use, [np.inf if c.on_line else c.high for c in self.curves], np.zeros(len(lowest_score))]
+            ),
         )
         self.integrality = np.zeros(self.n)
         self.integrality[self.k : self.first_ramp] = 1
@@ -209,28 +341,25 @@ class _Programme:
         self.high.append(high)
 
     def _add_tangent(self, q: int, touch: float) -> bool:
-        """Hold the score of ramp ``q`` under the tangent to ``exponent * log(ramp)`` at ``ramp = touch``.
+        """Hold the score of curve ``q`` under the tangent to the curve at ``touch``.
 
         A tangent next to one already there adds nothing but two rows that HiGHS can
         hardly tell apart, so it is not added; the return says whether it was.
         """
-        if any(abs(touch - other) <= _SAME_TANGENT * other for other in self.touches[q]):
+        curve = self.curves[q]
+        if any(abs(touch - other) <= _SAME_TANGENT * max(abs(other), curve.unit) for other in self.touches[q]):
             return False
         self.touches[q].append(touch)
-        exponent, score = self.ramps[q][2], self.ramps[q][3]
-        self._add(
-            {self.first_score + score: 1.0, self.first_ramp + q: -exponent / touch},
-            -np.inf,
-            exponent * (np.log(touch) - 1.0),
-        )
+        for gradient, intercept in curve.tangents(touch):
+            self._add({self.first_score + curve.score: 1.0, self.first_ramp + q: -gradient}, -np.inf, intercept)
         return True
 
     def add_tangents(self, x: np.ndarray) -> bool:
-        """Add the tangents at each ramp's value at the setting ``x``; return whether any was new."""
-        values = np.clip([slope @ x + constant for slope, constant, _exponent, _score in self.ramps], _LOWEST_RAMP, 1.0)
+        """Add the tangents at each curve's value at the setting ``x``; return whether any was new."""
         added = False
-        for q, value in enumerate(values):
-            added = self._add_tangent(q, float(value)) or added
+        for q, curve in enumerate(self.curves):
+            value = float(np.clip(curve.slope @ x + curve.constant, curve.low, curve.high))
+            added = self._add_tangent(q, value) or added
         return added
 
     def solve(
@@ -295,6 +424,10 @@ class _Programme:
         return x
 
 
+def _is_smooth_target(goal: dict[str, Any]) -> bool:
+    return goal["goal"] == "target" and goal.get("shape", "linear") == "smooth"
+
+
 def exact_optimum(
     region: StraightRegion,
     models: Sequence[tuple[np.ndarray, float]],
@@ -324,12 +457,12 @@ def exact_optimum(
         The best setting found, its composite desirability, and the composite desirability
         that no setting of the region exceeds; the setting is proven when the two agree.
         None when the program has no solution: the region is empty, or every setting
-        leaves a desirability at 0. None also when a goal has a smooth shape.
+        leaves a linear desirability at 0. None also for a smooth target with an exponent
+        below 1, and when the setting found scores 0 as a float.
     """
-    # shortcut: a smooth goal is searched for from starting points and its setting is not proven; the logarithm
-    # of a smooth curve is concave in a straight-line response (a target's for an exponent of 1 or more), so
-    # tangents to it can prove one when needed.
-    if any(goal.get("shape", "linear") == "smooth" for goal in goals):
+    # shortcut: a smooth target with an exponent below 1 is searched for from starting points and its setting is
+    # not proven; the logarithm of its curve is convex on each side of the target, so tangents do not bound it.
+    if any(_is_smooth_target(goal) and float(goal.get("exponent", 2.0)) < 1.0 for goal in goals):
         return None
     programme = _Programme(region, models, goals, importances)
     best_x, best_score, bound, holds = None, 0.0, 1.0, False
@@ -347,11 +480,13 @@ def exact_optimum(
         agree = bound - best_score <= _AGREEMENT * bound
         if agree or not holds or left <= 0 or not programme.add_tangents(x):
             break
-    if best_x is None:
+    if best_x is None or best_score <= 0.0:  # a smooth curve so far from its limits that a float shows it as 0
         return None
     if holds and len(programme.kept_inside):
         # The setting was kept inside the limits of the in-range goals: the bound is taken of the region up to them.
         whole = programme.solve(margin=0.0)
         holds = whole is not None and whole[3]
         bound = bound if whole is None else whole[2]
-    return ExactOptimum(best_x, best_score, bound, holds)
+    # The bound is of the settings in the program. It holds for those left out too only when the setting
+    # found scores as much as any of them could.
+    return ExactOptimum(best_x, best_score, bound, holds and best_score >= programme.left_out)
