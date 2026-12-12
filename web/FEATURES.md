@@ -318,6 +318,8 @@ Also:
     limit is a straight line in the numeric factors. Where none separates the two groups (a
     run that failed lies between runs that did not), Learn says so, and you type a limit in
     Plan. The limit goes on the run sheet too, so the plan does not show as out of date.
+    "Show Python code" under it gives the process-improve code that proposes the same limit,
+    after the code of the design and the results.
 - **A run that left the plan.** Press a setting on the run sheet and type the setting the run
   was really made at. The model is fitted on it, and the sheet says which runs left the plan.
   - *Details:* For numeric factors; a mixture's proportions and a categorical factor's level

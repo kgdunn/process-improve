@@ -398,7 +398,7 @@ import {
 import { redrawRuns } from "./picture.js";
 import { drawFieldChart } from "./field-chart.js";
 import { RUN_ORDER_SEED, briefHtml, canonicalJson, chartsHtml, procedureHtml, report, runSheetHtml, sha256, stampRows, termsHtml } from "./report.js";
-import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, figureCode, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
+import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, failedLimitCode, figureCode, fittedRuns, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
 import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
@@ -9108,6 +9108,29 @@ function renderNext() {
     ...(next.offers.length || next.notes.length ? addedRuns(next, Boolean(called)) : []),
     ...suggestedPart(design),
   );
+  showLimitCode(next.failedLimit);
+}
+
+/**
+ * Show the code of the limit the runs that failed suggest, after the design's and the results': step 2 lists the run
+ * sheet less its confirmation runs and its runs on the path, so each failed run named is found by its row's place among
+ * those, not by its run order, which two rows can hold. No code without a limit proposed, or when a run it names is not
+ * among them.
+ */
+function showLimitCode(proposed) {
+  const design = state.design;
+  const kept = fittedRuns(design);
+  const places = new Map();
+  design.rows.forEach((_, i) => {
+    if (kept[i]) places.set(i, places.size);
+  });
+  const named = new Set(proposed?.expression ? proposed.runs : []);
+  const rows = failedRows(design).filter((i) => named.has(Number(runOrderOf(i))));
+  const failed = rows.map((i) => places.get(i));
+  const found = new Set(rows.map((i) => Number(runOrderOf(i))));
+  if (!failed.length || found.size < named.size || failed.includes(undefined) || !stepCode.run) return hidePython("limit");
+  const aside = asideRuns().map((i) => places.get(i)).filter((at) => at !== undefined);
+  showPython("limit", failedLimitCode(design.spec, failed, aside, proposed));
 }
 
 /**
@@ -10963,6 +10986,7 @@ const BUILDS_ON = {
   analyse: ["design", "run"],
   best: ["design", "run", "analyse"],
   balance: ["design", "run"],
+  limit: ["design", "run"],
   "what-if": ["design", "run"],
   target: ["design", "run"],
   window: ["design", "run"],

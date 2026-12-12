@@ -39,6 +39,7 @@ from tests.web.api.test_contract import curved
 from tests.web.api.test_level_limits import UP_TO
 from tests.web.api.test_level_limits import made as level_limited
 from tests.web.api.test_level_limits import results as level_results
+from tests.web.api.test_next_runs import cube_aiming_at_interactions, failed
 
 #: Best settings for the worked example as the catalog gives it, its factors named in full: coded, as the page
 #: sends them. The tests that make the example themselves, not through the shared fixtures, read the page's names.
@@ -969,6 +970,31 @@ def assert_same_balance(namespace: dict, balance: dict, numeric: list[str]) -> N
     assert found["composite_desirability"] == pytest.approx(balance["composite"], abs=1e-9)
     for r in balance["responses"]:
         assert found["individual_desirability"][r["name"]] == pytest.approx(r["d"], abs=1e-9), r["name"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("aside", [False, True])
+def test_the_limit_code_proposes_the_page_s_limit_from_the_runs_that_failed(api, node, aside):
+    """Two runs fail at high A and high B. A run set aside from the fit was made, so it counts as one that ran."""
+    sheet = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0)
+    places = [i for i, row in enumerate(sheet["rows"]) if row[-1] == "failed"]
+    # The two runs at high A and low B keep the limit off A alone: without them, A <= 0 would rule out the failures.
+    a, b = sheet["columns"].index("A"), sheet["columns"].index("B")
+    kept = [i for i, row in enumerate(sheet["rows"]) if row[a] > 0 and row[b] < 0]
+    responses = list(sheet["responses"])
+    request = {**sheet, "responses": responses}
+    if aside:  # the page sends their results blank, and their run orders apart
+        for i in kept:
+            responses[i] = None
+        request["set_aside"] = [sheet["rows"][i][1] for i in kept]
+    proposed = api.ok("api_next_runs", request)["failed_limit"]
+    code = panel(
+        node,
+        ("designCode", [sheet["spec"]]),
+        ("resultsCode", [sheet, responses]),
+        ("failedLimitCode", [sheet["spec"], places, kept if aside else [], proposed]),
+    )
+    assert run(code)["limit"].expression == proposed["expression"] == "A + B <= 1"
 
 
 @pytest.mark.slow
