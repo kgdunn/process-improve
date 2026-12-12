@@ -156,23 +156,26 @@ def _cut(
     inner, outer = np.flatnonzero(inside), np.flatnonzero(outside)
     k = vertices.shape[1]
     weights = active.astype(float)
-    # The boundaries each (kept, removed) pair has in common, a block of kept vertices at a time: the whole
-    # (kept x removed) matrix would take gigabytes from 15 factors, where a cut through the center leaves
-    # tens of thousands of vertices on each side.
-    rows_per_block = max(1, _PRODUCT_CELLS // len(outer))
-    removed = weights[outer].T
-    u_parts, w_parts = [np.zeros(0, dtype=int)], [np.zeros(0, dtype=int)]
-    for start in range(0, len(inner), rows_per_block):
-        block = inner[start : start + rows_per_block]
-        i, j = np.nonzero(weights[block] @ removed >= k - 1)
-        u_parts.append(block[i])
-        w_parts.append(outer[j])
-    u, w = np.concatenate(u_parts), np.concatenate(w_parts)
+    boundaries = active.sum(axis=1)
+    if k < 2 or active.shape[1] > 64 or len(inner) * len(outer) <= _PRODUCT_CELLS:
+        u, w = _sharing(weights, inner, outer, k)
+    else:
+        # A simple vertex (on exactly k boundaries) is joined to a simple one when the two share k - 1
+        # boundaries, so those pairs are found from each vertex's k sets of k - 1 without testing every pair:
+        # from 15 factors a cut can leave tens of thousands of vertices on each side. A pair with an end on more
+        # boundaries is still tested.
+        simple = boundaries == k
+        found = [
+            _simple_pairs(active, inner[simple[inner]], outer[simple[outer]], k),
+            _sharing(weights, inner[~simple[inner]], outer, k),
+            _sharing(weights, inner[simple[inner]], outer[~simple[outer]], k),
+        ]
+        u, w = np.concatenate([pair[0] for pair in found]), np.concatenate([pair[1] for pair in found])
     common = active[u] & active[w]
     # A vertex on exactly k boundaries (a simple vertex) shares k - 1 independent ones with any vertex it is
     # joined to, and those k - 1 cut out a line holding just the two: the third-vertex test is needed only
     # when both ends of the pair are degenerate.
-    on_more = active.sum(axis=1) > k
+    on_more = boundaries > k
     check = np.flatnonzero(on_more[u] & on_more[w])
     joined = np.ones(len(u), dtype=bool)
     for start in range(0, len(check), _PAIR_CHUNK):
@@ -183,6 +186,51 @@ def _cut(
     crossings = vertices[u] + t[:, None] * (vertices[w] - vertices[u])
     common[:, column] = True
     return np.vstack([vertices[keep], crossings]), np.vstack([active[keep], common])
+
+
+def _sharing(weights: np.ndarray, inner: np.ndarray, outer: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the (kept, removed) pairs of vertices that share at least ``k - 1`` boundaries.
+
+    The count is a product of the boundary marks, a block of kept vertices at a time: the whole (kept x removed)
+    matrix would take gigabytes when both sides are large.
+    """
+    if not len(inner) or not len(outer):
+        return np.zeros(0, dtype=int), np.zeros(0, dtype=int)
+    rows_per_block = max(1, _PRODUCT_CELLS // len(outer))
+    removed = weights[outer].T
+    u_parts, w_parts = [np.zeros(0, dtype=int)], [np.zeros(0, dtype=int)]
+    for start in range(0, len(inner), rows_per_block):
+        block = inner[start : start + rows_per_block]
+        i, j = np.nonzero(weights[block] @ removed >= k - 1)
+        u_parts.append(block[i])
+        w_parts.append(outer[j])
+    return np.concatenate(u_parts), np.concatenate(w_parts)
+
+
+def _simple_pairs(active: np.ndarray, inner: np.ndarray, outer: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the (kept, removed) pairs of simple vertices that share ``k - 1`` boundaries: the edges between them.
+
+    Each simple vertex has ``k`` boundaries, so ``k`` sets of ``k - 1``, one for each edge it ends; two vertices
+    are joined when they have one of those sets in common. A set is the bits of its boundaries in one integer, so
+    the sets are matched by sorting, not pair by pair: hence at most 64 boundaries.
+    """
+    bit = np.left_shift(np.uint64(1), np.arange(active.shape[1], dtype=np.uint64))
+
+    def edges(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        on = active[rows]
+        whole = np.where(on, bit, np.uint64(0)).sum(axis=1, dtype=np.uint64)
+        each = np.nonzero(on)[1].reshape(len(rows), k)
+        return (whole[:, None] ^ bit[each]).ravel(), np.repeat(rows, k)
+
+    kept, kept_at = edges(inner)
+    removed, removed_at = edges(outer)
+    order = np.argsort(kept)
+    kept, kept_at = kept[order], kept_at[order]
+    first, last = np.searchsorted(kept, removed, "left"), np.searchsorted(kept, removed, "right")
+    # A set of k - 1 boundaries of a simple vertex is a line, which holds two vertices of the polytope: the
+    # removed vertex, and one kept vertex at most.
+    hit = np.flatnonzero(last > first)
+    return kept_at[first[hit]], removed_at[hit]
 
 
 def _no_third_vertex(weights: np.ndarray, common: np.ndarray) -> np.ndarray:

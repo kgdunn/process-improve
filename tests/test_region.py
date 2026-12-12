@@ -1823,6 +1823,28 @@ class TestGeometry:
         monkeypatch.setattr(geometry, "_PRODUCT_CELLS", 3)  # one kept vertex per block
         np.testing.assert_array_equal(geometry.box_vertices(a, b), whole)
 
+    @pytest.mark.parametrize("seed", range(4))
+    def test_box_vertices_from_matched_edges_are_those_of_the_pairwise_test(self, monkeypatch, seed):
+        """Past a product of ``_PRODUCT_CELLS`` the edges between simple vertices are matched by sorting (#1284).
+
+        Rows of -1, 0 and 1 with whole-number bounds cut through corners and edges, so some vertices lie on more than
+        ``k`` boundaries; a pair with such an end is still tested pair by pair.
+        """
+        rng = np.random.default_rng(seed)
+        for trial in range(40):
+            k, m = int(rng.integers(2, 9)), int(rng.integers(1, 5))
+            if trial % 2:
+                a, b = rng.normal(size=(m, k)), rng.uniform(-0.5, 1.0, m)
+            else:
+                a, b = rng.integers(-1, 2, size=(m, k)).astype(float), rng.integers(-1, 2, size=m).astype(float)
+                a[~a.any(axis=1), 0] = 1.0
+            norm = np.linalg.norm(a, axis=1)
+            a, b = a / norm[:, None], b / norm
+            monkeypatch.setattr(geometry, "_PRODUCT_CELLS", 2**40)
+            pairwise = geometry.box_vertices(a, b)
+            monkeypatch.setattr(geometry, "_PRODUCT_CELLS", 0)
+            np.testing.assert_array_equal(geometry.box_vertices(a, b), pairwise)
+
     def test_box_vertices_count_shared_boundaries_a_block_at_a_time(self):
         """One dense (kept x removed) matrix took 0.3 GB here, 2.5 GB at 15 factors and 6 GB at 16.
 

@@ -1456,11 +1456,6 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _typed("T + " * 130 + "P <= 3"),
         "The limit 'T + T + T + T + T + T + ...' is longer than 500 characters.",
     ),
-    "limits in more factors than an optimal design takes": (
-        "api_limits",
-        _typed("X0 + X1 <= 1", factors=factors_named(*(f"X{i}" for i in range(15)))),
-        "With limits on the settings, the page makes designs in up to 14 factors; you have 15.",
-    ),
     "a limit on one factor alone": (
         "api_make_design",
         lambda _: {

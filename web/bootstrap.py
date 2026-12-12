@@ -560,12 +560,6 @@ LIMIT_FUNCTIONS = ("abs", "sqrt", "exp", "log", "log10")
 #: The most numeric factors whose corners the page lists for marking: 2**8 = 256 settings, and the center.
 PROBE_FACTORS = 8
 
-#: The most factors of a study with limits on the settings. The region lists its corners exactly up to 16 factors
-#: (2**16 corners), which takes about a second at 14 natively and nine at 16, and samples them past that; so 14,
-#: where checking the limits and drawing their picture stays near a second. Past PROBE_FACTORS the corners are not
-#: listed for marking, and the panel says so.
-MAX_LIMITED_FACTORS = 14
-
 #: The fraction of a factor's range the limits must take off one end before the page says the range is narrower.
 NARROWED = 0.005
 
@@ -2560,11 +2554,6 @@ def _region_refusal(factors: list[Factor], region: DesignRegion, design_type: st
         raise ValueError(
             f"The {DESIGNS[design_type]['label']} design cannot keep its runs inside limits on the settings: choose "
             "the D-optimal or I-optimal design, or remove the limits."
-        )
-    if len(factors) > MAX_LIMITED_FACTORS:
-        raise ValueError(
-            f"With limits on the settings, the page makes designs in up to {MAX_LIMITED_FACTORS} factors; you have "
-            f"{len(factors)}."
         )
     if region.rules is None and region.is_empty():
         raise ValueError("No setting in your ranges meets every limit: loosen a limit, or widen a range.")
