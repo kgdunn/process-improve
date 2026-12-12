@@ -40,8 +40,10 @@ _MODEL = (
     "response the expected count. Example: 'v_max * substrate / (k_m + substrate)'."
 )
 _FACTORS = (
-    f"The continuous factors, at most {MAX_TOOL_FACTORS}, as for generate_design: "
-    "[{'name': 'substrate', 'low': 0, 'high': 10, 'units': 'mM'}]. Runs lie between low and high."
+    f"The factors, at most {MAX_TOOL_FACTORS}, as for generate_design: continuous "
+    "{'name': 'substrate', 'low': 0, 'high': 10, 'units': 'mM'}, whose runs lie between low and high, or "
+    "categorical {'name': 'catalyst', 'type': 'categorical', 'levels': ['A', 'B']}, which the model compares "
+    "with a level: (catalyst == 'A') is 1 at that level and 0 at the others."
 )
 _RESPONSE = "The distribution of the response: 'normal' (the same variance at every run), 'binomial' or 'poisson'."
 # pandas < 3 raises OverflowError for an integer beyond a float, even where it is asked to coerce

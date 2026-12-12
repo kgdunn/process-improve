@@ -67,6 +67,25 @@ def test_the_design_tool_keeps_to_the_constraints() -> None:
     assert max(row["substrate"] for row in result["design"]) == pytest.approx(5.0)
 
 
+def test_the_design_tool_takes_a_categorical_factor() -> None:
+    model = "exp(-(rate_a * (catalyst == 'A') + rate_b * (catalyst == 'B')) * time)"
+    factors = [
+        {"name": "time", "low": 0, "high": 40},
+        {"name": "catalyst", "type": "categorical", "levels": ["A", "B"]},
+    ]
+    rates = {"rate_a": 0.25, "rate_b": 0.1}
+    made = [{"time": 4.0, "catalyst": "A"}]
+    tool_input = {"model": model, "factors": factors, "parameter_priors": rates, "n_runs": 3, "fixed_runs": made}
+
+    result = execute_tool_call("nonlinear_design", tool_input)
+
+    expected = nonlinear_design(
+        model, [Factor(**f) for f in factors], rates, 3, fixed_runs=pd.DataFrame(made), random_state=42
+    )
+    assert result["support_points"] == expected["support_points"].to_dict("records")
+    assert {row["catalyst"] for row in result["design"]} == {"A", "B"}
+
+
 def test_the_design_tool_adds_the_prior_information() -> None:
     prior = {
         "v_max": {"distribution": "normal", "mean": 2.0, "sd": 0.2},
