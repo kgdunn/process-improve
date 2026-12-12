@@ -694,8 +694,8 @@ def _search(
     climbed = list(_climbed_starts(primary, budget, fixed[0], rng, criterion))
     climbed += _orthogonal_starts(primary, budget)  # beside fixed runs too, it can be the most efficient start
     climbed = list({np.sort(rows).tobytes(): rows for rows in climbed}.values())  # in few runs the two can be one
-    # by D-efficiency to within _TOL, and in their order where they tie: the last bits differ by BLAS kernel (#1169)
-    climbed.sort(key=lambda rows: -round(measured_with_fixed(rows)[0] / _TOL))
+    # by D-efficiency to within _TOL (np.round keeps a singular start's -inf), in their order where they tie (#1169)
+    climbed.sort(key=lambda rows: -np.round(measured_with_fixed(rows)[0] / _TOL))
     # an exchange scores the candidates of one block only: a blocked pool holds one copy per block
     n_points = len(primary) if blocks is None else len(primary) // len(np.unique(blocks.segment))
     neighbours, candidates, work = _moves(grid, candidates, budget, n_points)
@@ -728,13 +728,13 @@ def _search(
                 key=lambda pair: pair[0],
             )
             found += [_polished(rows, candidates, floor, fixed, blocks) for _, rows in least[:_N_POLISHED]]
-        most_efficient = max(found, key=lambda design: round(design[1] / _TOL))
+        most_efficient = max(found, key=lambda design: np.round(design[1] / _TOL))
         if most_efficient[1] <= d_optimal[0] + _TOL:
             break
         # an exchange came upon a more efficient design than the D-optimal search had: set the floor from it
         d_optimal = most_efficient[1:]
     allowed = [design for design in found if design[1] >= floor]
-    rows, log_det, total = min(allowed, key=lambda design: (round(design[2] / _TOL), -round(design[1] / _TOL)))
+    rows, log_det, total = min(allowed, key=lambda design: (round(design[2] / _TOL), -np.round(design[1] / _TOL)))
     # a D-optimal design is seldom unique: the least aliased of those found, as :func:`_every_design` reports
     of_d_optimal = min(design[2] for design in found if design[1] >= d_optimal[0] - _TOL)
     return rows, {
