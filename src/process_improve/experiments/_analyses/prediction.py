@@ -19,6 +19,19 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 from .transforms import to_model_scale, to_original_scale
 
 
+def refuse_lost_points(kept: pd.Index, points: pd.DataFrame) -> None:
+    """Refuse the new points the model has no value at: patsy leaves such a row out, and the rest would shift up.
+
+    A setting may be missing there, or a term NaN, as ``np.log(x)`` is where ``x`` is below 0.
+    """
+    if len(kept) < len(points):
+        lost = points.index.difference(kept).tolist()
+        raise ValueError(
+            f"The model has no value at {len(points) - len(kept)} of the new points, labelled {lost[:5]}: a setting "
+            "is missing there, or a term is NaN, as np.log(x) is where x is below 0."
+        )
+
+
 def _scale_label(transform_info: dict[str, Any] | None) -> str:
     """Describe the scale the model's predictions are on."""
     info = transform_info or {}
@@ -44,6 +57,7 @@ def _run_prediction(
     weighted fit a new point's prediction interval is for a run of its ``weights``, 1 without them.
     """
     summary = ols_result.get_prediction(new_points, weights=weights).summary_frame(alpha=alpha)
+    refuse_lost_points(summary.index, new_points)
 
     records: list[dict[str, Any]] = [
         {
@@ -154,6 +168,7 @@ def _run_confirmation_test(
         )
     observed_model = to_model_scale(observed_raw, transform_info or {}, what="observed_at_new")
     summary = ols_result.get_prediction(new_points, weights=weights).summary_frame(alpha=alpha)
+    refuse_lost_points(summary.index, new_points)
     transformed = (transform_info or {}).get("transform") is not None
 
     results = []

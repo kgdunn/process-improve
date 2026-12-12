@@ -25,6 +25,7 @@ from typing import Any, TypeVar, cast
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_integer_dtype
 from patsy import ModelDesc, dmatrix
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
@@ -364,9 +365,15 @@ def _resolve_model(
     if "~" in model:
         lhs, rhs = (side.strip() for side in model.split("~", 1))
         if lhs not in (response_col, reported_response):
+            # A call such as np.log(y) is a transform of the response, which ``transform`` makes.
+            other = (
+                "and transform the response with transform=, such as 'log'"
+                if "(" in lhs
+                else f"or pass response_column={lhs!r}"
+            )
             raise ValueError(
                 f"The formula models {lhs!r}, but the response being analyzed is {reported_response!r}. "
-                f"Write the formula as '{reported_response} ~ ...', or pass response_column={lhs!r}."
+                f"Write the formula as '{reported_response} ~ ...', {other}."
             )
         model = f"{response_col} ~ {rhs}"
     return model, [c for c in factor_cols if _references(rhs, c)]
@@ -712,16 +719,43 @@ def _whole_plot_column(df: pd.DataFrame, whole_plot: str | None, types: list[str
     return column
 
 
+def _safe_formula_data(formula: str, df: pd.DataFrame, factor_cols: list[str]) -> pd.DataFrame:
+    """Refuse an unsafe formula, and give a numpy term the factors as floats.
+
+    Patsy evaluates formula terms as Python, so a custom ``model`` string is a code-execution vector: only a
+    safe Wilkinson formula is permitted, with I()/Q() (the ``quadratic`` shorthand needs it) and a curated list
+    of numpy functions over the data columns. ``np.reciprocal`` of an integer column divides in integers, so
+    1 / 2 would be 0.
+    """
+    validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True)
+    if "np." not in formula:
+        return df
+    return df.astype({c: float for c in factor_cols if _is_numeric(df[c]) and is_integer_dtype(df[c])})
+
+
 def _check_formula(
     formula: str, df: pd.DataFrame, weights_col: str | None = None, roles: set[str | None] | None = None
 ) -> None:
     """Refuse a contrast level that ``df`` lacks, and a formula beyond ``settings.max_formula_terms`` terms (SEC-19).
 
     ``lm`` refuses both as well. A weights column that is also a term of the formula, or one of the
-    other ``roles`` (the response, the blocks, the whole plots, the trials), is refused too.
+    other ``roles`` (the response, the blocks, the whole plots, the trials), is refused too, and so
+    is a term that is infinite at a run, as ``np.log(x)`` where ``x`` is 0, which the fit would fail on.
+    A run where a term is NaN, as a Becker term ``I(x1*x2/(x1 + x2))`` at a vertex, is left out of the
+    fit by patsy, as a run with a missing setting is.
     """
     validate_contrast_levels(formula, df)
     check_term_count(formula)
+    with np.errstate(all="ignore"):  # the ValueError below says where, in place of numpy's warning
+        columns = dmatrix(formula.split("~", 1)[1], df, eval_env=sum_coding_env(), return_type="dataframe")
+    infinite = np.isinf(columns.to_numpy(dtype=float))
+    if infinite.any():
+        term = columns.columns[infinite.any(axis=0)][0]
+        runs = list(columns.index[infinite.any(axis=1)])
+        raise ValueError(
+            f"The term {term} is infinite at the run(s) labelled {runs[:5]}{' and more' if len(runs) > 5 else ''}, "
+            "as np.log(x) is where x is 0. Leave those runs out, or shift the factor, as in np.log(x + 1)."
+        )
     if weights_col is not None and (
         weights_col in (roles or set()) or weights_col in re.findall(r"[A-Za-z_]\w*", formula.split("~", 1)[1])
     ):
@@ -825,8 +859,8 @@ def _resolve_coding(
         )
     if resolved != "actual" and not polynomial:
         raise ValueError(
-            "This model has an I() term that is not a product of whole powers of the factors, such as "
-            "I(x ** 0.5) or I(z2 - 0.2 * z1), which has no coded scale: on the factors coded to -1/+1 it is "
+            "This model has a term that is not a product of whole powers of the factors, such as "
+            "I(x ** 0.5), np.log(x) or I(z2 - 0.2 * z1), which has no coded scale: on the factors coded to -1/+1 it is "
             "undefined or means another term. Use coding='actual', or 'auto'."
         )
     return resolved
@@ -929,10 +963,11 @@ class _Fit:
             numeric = [c for c in self.factor_cols if _is_numeric(self.df[c])]
             if set(coding) & set(numeric) and not _polynomial_in(self.ols.model.formula.split("~", 1)[1], numeric):
                 raise ValueError(
-                    "Effects are measured between each factor's -1 and +1 settings, but this model has an I() term "
-                    "that is not a product of whole powers of the factors, such as I(x ** 0.5) or I(z2 - 0.2 * z1), "
-                    "which has no coded scale: on the factors coded to -1/+1 it is undefined or means another term. "
-                    "Use analysis_type='coefficients' for its coefficients in the factors' own units, or 'anova'."
+                    "Effects are measured between each factor's -1 and +1 settings, but this model has a term that "
+                    "is not a product of whole powers of the factors, such as I(x ** 0.5), np.log(x) or "
+                    "I(z2 - 0.2 * z1), which has no coded scale: on the factors coded to -1/+1 it is undefined or "
+                    "means another term. Use analysis_type='coefficients' for its coefficients in the factors' own "
+                    "units, or 'anova'."
                 )
             if coding:
                 with warnings.catch_warnings():
@@ -953,7 +988,7 @@ class _Fit:
         names do not change. The fit itself is kept for a mixture model and for data with
         mixture components beside process factors, whose components are proportions, and
         when coding would change the model rather than re-express it, as for an interaction
-        without its main effects or an ``I()`` term that is not a product of whole powers of
+        without its main effects or a term that is not a product of whole powers of
         the factors (see :func:`_polynomial_in`). When the units are so unequal that
         the fit as given lost rank in floating point, the coded fit, which has not, is used.
         """
@@ -1188,6 +1223,8 @@ def _handlers(
 ) -> dict[str, Callable[[], dict[str, Any]]]:
     """Every analysis, keyed by analysis type, each run only when requested."""
     points = None if new_points is None else _in_blocks(new_points, fit)
+    if points is not None:  # as the runs are, for np.reciprocal (see analyze_experiment)
+        points = points.astype({c: float for c in fit.factor_cols if c in points and is_integer_dtype(points[c])})
     weighted = points is not None and fit.weights in points.columns
 
     def prediction() -> dict[str, Any]:
@@ -1342,6 +1379,10 @@ def analyze_experiment(  # noqa: PLR0913
         interactions and does not alias them in whole chains (a Plackett-Burman or
         definitive screening design); ``"model_selection"`` still searches the
         interactions. The model may expand to at most ``settings.max_formula_terms`` terms.
+        A formula may transform a factor with ``I()`` or with an element-wise numpy function,
+        such as ``np.log(x)``, ``np.log10(x)``, ``np.sqrt(x)`` or ``np.reciprocal(x)``. A term
+        that is infinite at a run, as ``np.log(x)`` where ``x`` is 0, raises ``ValueError``; a run
+        where a term is NaN, as ``np.log(x)`` where ``x`` is below 0, is left out of the fit.
     analysis_type : str or list[str]
         One or more of: ``"anova"``, ``"effects"``, ``"coefficients"``,
         ``"significance"``, ``"residual_diagnostics"``, ``"lack_of_fit"``,
@@ -1360,8 +1401,8 @@ def analyze_experiment(  # noqa: PLR0913
         units. On the factors as given, a main effect alongside its interaction or square
         would be tested where those are zero (0 degC, say), and so would differ between
         degC and kelvin. A model that coding would change, such as an interaction without
-        its main effects or an ``I()`` term that is not a product of whole powers of the
-        factors (``I(x ** 0.5)``, ``I(z2 - 0.2 * z1)``), is tested as given. The
+        its main effects or a term that is not a product of whole powers of the
+        factors (``I(x ** 0.5)``, ``np.log(x)``, ``I(z2 - 0.2 * z1)``), is tested as given. The
         ANOVA and significance list exactly aliased terms once, as their alias chain
         (``"A:B + C:D"``), as the effects do; the coefficients keep one entry per term.
         A factor nested in another, whose levels each fall in one of that other's, leaves
@@ -1378,7 +1419,7 @@ def analyze_experiment(  # noqa: PLR0913
         degrees of freedom, a ``sigma`` or an ``error``, the effects have ``effect_std_errors``, and
         ``effect_limits``: the individual and Bonferroni limits at ``significance_level`` for a chart
         of effects, and the degrees of freedom they use. A model with
-        an ``I()`` term that is not a product of whole powers of the factors has no coded
+        a term that is not a product of whole powers of the factors has no coded
         scale, so its effects and Lenth's method raise ``ValueError`` unless its numeric
         factors are already coded. Lenth's method takes the effects as separate estimates
         of one variance. When the model's columns are not orthogonal in the design (a
@@ -1519,8 +1560,8 @@ def analyze_experiment(  # noqa: PLR0913
 
         - ``"auto"`` (default): ``"coded"``, except for a Scheffe mixture model (a keyword,
           or a formula analyzed as one), whose components are proportions, and a model with
-          an ``I()`` term that is not a product of whole powers of the factors, such as
-          ``I(x ** 0.5)``; these keep ``"actual"``, and asking for another scale raises
+          a term that is not a product of whole powers of the factors, such as
+          ``I(x ** 0.5)`` or ``np.log(x)``; these keep ``"actual"``, and asking for another scale raises
           ``ValueError``. ``None`` means the same.
           Before 2.0.0 the default was ``"actual"``; pass it to keep the factors' own scale.
         - ``"actual"``: the factors as given.
@@ -1838,10 +1879,7 @@ def analyze_experiment(  # noqa: PLR0913
         lambda m: build_formula(response_col, factor_cols, m, categorical).split("~", 1)[1],
     )
     formula = _without_terms(build_formula(response_col, factor_cols, model, categorical), left_out)
-    # Patsy evaluates formula terms as Python, so a custom ``model`` string is a
-    # code-execution vector. Permit only a safe Wilkinson formula, optionally
-    # with I()/Q() over data columns (the ``quadratic`` shorthand needs it).
-    validate_formula_is_safe(formula, df.columns, allow_transforms=True)
+    df = _safe_formula_data(formula, df, factor_cols)
     df, formula, blocks = _add_block_term(df, formula, model)
     _check_formula(formula, df, weights_col, {response_col, BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col})
 

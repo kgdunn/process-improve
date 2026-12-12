@@ -3460,14 +3460,22 @@ class TestDefaultCoding:
 
 
 class TestNoCodedScale:
-    """An ``I()`` term such as ``I(xi ** 0.5)`` has no value where the coded factor is negative (#963)."""
+    """A term such as ``I(xi ** 0.5)`` or ``np.log(xi)`` has no value where the coded factor is negative (#963)."""
 
     #: Box and Draper (2007) Table 8.4, the polymer catalyst data fitted as Y = b0 + b1 xi^(1/2) in Eq. (8.5.26).
     DATA = pd.DataFrame({"xi": [0.5, 1.5, 2.5, 3.5, 4.5], "Y": [28.45, 47.78, 64.35, 74.67, 83.65]})
 
     @pytest.mark.parametrize(
         ("model", "column"),
-        [("I(xi ** 0.5)", np.sqrt), ("I(1 / xi)", np.reciprocal), ("I(xi ** -1)", np.reciprocal)],
+        [
+            ("I(xi ** 0.5)", np.sqrt),
+            ("I(1 / xi)", np.reciprocal),
+            ("I(xi ** -1)", np.reciprocal),
+            ("np.sqrt(xi)", np.sqrt),
+            ("np.reciprocal(xi)", np.reciprocal),
+            ("np.log(xi)", np.log),
+            ("np.log10(xi)", np.log10),
+        ],
     )
     @pytest.mark.parametrize("coding", ["actual", "auto"])
     def test_it_fits_as_given(self, model: str, column, coding: str) -> None:
@@ -3494,7 +3502,7 @@ class TestNoCodedScale:
         assert result["coding"] == "coded"
 
     @pytest.mark.parametrize("analysis", ["effects", "lenth_method"])
-    @pytest.mark.parametrize("model", ["I(xi ** 0.5)", "I(1 / xi)"])
+    @pytest.mark.parametrize("model", ["I(xi ** 0.5)", "I(1 / xi)", "np.log(xi)"])
     def test_effects_are_refused(self, model: str, analysis: str) -> None:
         """Coded, xi runs from -1 to +1: the square root was NaN, so two runs were dropped, and 1 / 0 failed."""
         with pytest.raises(ValueError, match="has no coded scale"):
@@ -3505,6 +3513,111 @@ class TestNoCodedScale:
         data = pd.DataFrame({"z1": [1.0, 1, 1], "z2": [0.8, 0.2, -0.4], "y": [4.0, 1, 1]})
         with pytest.raises(ValueError, match="has no coded scale"):
             analyze_experiment(data, response_column="y", model="z1 + I(z2 - 0.2 * z1) - 1", analysis_type="effects")
+
+    @pytest.mark.parametrize("model", ["np.log(xi)", "I(1 / xi)"])
+    def test_an_infinite_term_is_refused(self, model: str) -> None:
+        """At xi = 0, where the fit failed in the SVD."""
+        data = self.DATA.assign(xi=self.DATA["xi"] - 1.5)
+        with pytest.raises(ValueError, match=r"is infinite at the run\(s\) labelled \[1\]"):
+            analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
+
+    @pytest.mark.parametrize("model", ["np.sqrt(xi)", "I(xi ** 0.5)"])
+    def test_a_run_where_a_term_is_nan_is_left_out(self, model: str) -> None:
+        """At xi = -1 the root is NaN, and that run is left out of the fit, as patsy leaves out a missing setting."""
+        data = self.DATA.assign(xi=self.DATA["xi"] - 1.5)
+        with np.errstate(invalid="ignore"):
+            found = analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
+        assert found["model_summary"]["n_obs"] == 4
+
+    def test_a_numpy_term_sees_integer_factors_as_floats(self) -> None:
+        """np.reciprocal of an integer divides in integers, where 1 / 2 is 0, in the fit and at the new points."""
+        data = pd.DataFrame({"x": [1, 2, 4, 5, 8], "y": [10.0, 6.1, 3.0, 2.7, 1.4]})
+        found = analyze_experiment(
+            data,
+            response_column="y",
+            model="np.reciprocal(x)",
+            analysis_type=["coefficients", "prediction"],
+            new_points=pd.DataFrame({"x": [2]}),
+        )
+        expected = smf.ols("y ~ I(1 / x)", data).fit()
+        assert found["coefficients"][1]["coefficient"] == pytest.approx(expected.params.iloc[1])
+        assert found["predictions"][0]["predicted"] == pytest.approx(expected.predict(pd.DataFrame({"x": [2.0]}))[0])
+
+    @pytest.mark.parametrize("analysis", ["prediction", "glm", "split_plot"])
+    def test_a_new_point_where_a_term_is_nan_is_refused(self, analysis: str) -> None:
+        """Patsy left the point out, so each prediction after it went to the point before."""
+        data = pd.DataFrame(
+            {
+                "x": [1.0, 2, 4, 5, 8, 3, 6, 7],
+                "w": [0, 0, 1, 1, 0, 0, 1, 1],
+                "y": [1.0, 1.4, 2, 2.3, 2.8, 1.7, 2.4, 2.6],
+            }
+        )
+        asked = {"glm": {"family": "gaussian"}, "split_plot": {"whole_plot": "w"}}.get(analysis, {})
+        with (
+            pytest.raises(ValueError, match=r"no value at 1 of the new points, labelled \[1\]"),
+            np.errstate(invalid="ignore"),
+        ):
+            analyze_experiment(
+                data,
+                response_column="y",
+                model="np.sqrt(x)",
+                analysis_type=analysis,
+                new_points=pd.DataFrame({"x": [4.0, -1.0, 9.0], "w": [0, 0, 1]}),
+                **asked,
+            )
+
+    def test_a_transformed_response_is_pointed_to_transform(self) -> None:
+        with pytest.raises(ValueError, match="transform the response with transform="):
+            analyze_experiment(self.DATA, response_column="Y", model="np.log(Y) ~ xi", analysis_type="coefficients")
+
+    def test_a_numpy_term_in_a_split_plot_is_the_column_it_computes(self) -> None:
+        """Four whole plots of the hard factor w, each with the easy factor x at 1, 2 and 4."""
+        rng = np.random.default_rng(7)
+        runs = pd.DataFrame({"WholePlot": np.repeat([1, 2, 3, 4], 3), "w": np.repeat([-1.0, 1, -1, 1], 3)})
+        runs["x"] = np.tile([1.0, 2.0, 4.0], 4)
+        runs["Y"] = 3 * np.log(runs["x"]) + runs["w"] + rng.normal(0, 0.3, 4).repeat(3) + rng.normal(0, 0.1, 12)
+        fits = [
+            analyze_experiment(
+                data, response_column="Y", model=model, analysis_type="split_plot", whole_plot="WholePlot"
+            )["split_plot"]["coefficients"]
+            for data, model in [(runs, "np.log(x) + w"), (runs.assign(x=np.log(runs["x"])), "x + w")]
+        ]
+        assert [row["term"] for row in fits[0]] == ["Intercept", "np.log(x)", "w"]
+        assert [row["coefficient"] for row in fits[0]] == pytest.approx([row["coefficient"] for row in fits[1]])
+
+    def test_the_power_law_of_the_worsted_yarn(self) -> None:
+        """Box and Draper (2007) Eq. (8.3.15): ln Y on the logs of length, amplitude and load.
+
+        Least squares gives 4.95 +- 0.26, -5.65 +- 0.39 and -3.50 +- 0.39, as the catalogue entry records
+        beside the book's 4.96 +- 0.20, -5.27 +- 0.30 and -3.15 +- 0.30.
+        """
+        (case,) = [
+            e for e in reference_experiments("box-draper-2007") if e["name"] == "box-draper-8-textile-transformation"
+        ]
+        coded = pd.DataFrame(case["runs"]["rows"], columns=case["runs"]["columns"])
+        runs = pd.DataFrame(
+            {
+                "length": 300 + 50 * coded["x1"],
+                "amplitude": 9 + coded["x2"],
+                "load": 45 + 5 * coded["x3"],
+                "Y": coded["Y"],
+            }
+        )
+        result = analyze_experiment(
+            runs,
+            response_column="Y",
+            model="np.log(length) + np.log(amplitude) + np.log(load)",
+            analysis_type="coefficients",
+            transform="log",
+        )
+        slopes = {row["term"]: (row["coefficient"], row["std_error"]) for row in result["coefficients"][1:]}
+        assert result["coding"] == "actual"
+        assert {term: (round(b, 2), round(se, 2)) for term, (b, se) in slopes.items()} == {
+            "np.log(length)": (4.95, 0.26),
+            "np.log(amplitude)": (-5.65, 0.39),
+            "np.log(load)": (-3.50, 0.39),
+        }
 
     def test_a_polynomial_keeps_its_effects(self) -> None:
         """Twice the coefficient on the coded xi; the square's column runs from 0 to 1, so its coefficient."""
