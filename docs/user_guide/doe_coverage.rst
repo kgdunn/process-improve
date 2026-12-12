@@ -89,6 +89,11 @@ with one ``generate_design`` call.
      - ``"koshal"``
      - A run per coefficient, at full rank; Box and Draper's Tables 15.14a and 15.15
      - ``tests/test_designs_saturated.py``
+   * - Three-level screening (Xu, Cheng and Wu 2004)
+     - ``"three_level_screening"``
+     - 27 runs in up to 13 factors, an orthogonal array whose every five factors fit the full
+       quadratic model; Box and Draper's Table 15.10
+     - ``tests/test_designs_three_level_screening.py``
    * - Central composite (CCD)
      - ``"ccd"``
      - Rotatable :math:`\alpha = F^{1/4}`; orthogonal :math:`\alpha` makes the
