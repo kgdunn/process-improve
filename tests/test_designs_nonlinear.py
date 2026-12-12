@@ -781,6 +781,24 @@ def test_what_a_categorical_factor_refuses(change: dict, message: str) -> None:
         nonlinear_design(**arguments)
 
 
+def test_a_design_of_categorical_factors_alone_has_a_run_at_each_level() -> None:
+    """With nothing continuous to move, each start is scored as it is: one run at each of the three levels."""
+    catalysts = [Factor(name="catalyst", type="categorical", levels=["A", "B", "C"])]
+    model = "a * (catalyst == 'A') + b * (catalyst == 'B') + c"
+
+    result = nonlinear_design(model, catalysts, {"a": 1.0, "b": 2.0, "c": 0.5}, n_runs=3)
+
+    assert result["support_points"].to_dict("list") == {"catalyst": ["A", "B", "C"], "n_runs": [1, 1, 1]}
+    assert result["d_efficiency_lower_bound"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_a_comparison_of_a_continuous_factor_beside_a_categorical_one_is_refused() -> None:
+    model = BY_CATALYST + " * (time < 30)"
+
+    with pytest.raises(ValueError, match="Unsupported syntax in the model: 'time < 30'"):
+        nonlinear_design(model, REACTOR, RATES, n_runs=2)
+
+
 def test_levels_written_either_side_and_with_a_sign_are_read_as_levels() -> None:
     lines = [Factor(name="time", low=0, high=10), Factor(name="line", type="categorical", levels=[-1, 0, 1])]
     model = "exp(-(k + d * (line == -1) + e * (1 == line)) * time)"
