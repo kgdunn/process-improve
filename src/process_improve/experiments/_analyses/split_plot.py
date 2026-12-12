@@ -563,8 +563,8 @@ def sum_coded(formula: str, categorical: Collection[str]) -> str:
 
 
 def sum_coding_env() -> EvalEnvironment:
-    """Return the patsy namespace a :func:`sum_coded` formula is evaluated in."""
-    return EvalEnvironment([{_CODER: C, _SUM: Sum}])
+    """Return the patsy namespace a :func:`sum_coded` formula is evaluated in, with ``np`` for its numpy transforms."""
+    return EvalEnvironment([{_CODER: C, _SUM: Sum, "np": np}])
 
 
 def _readable(label: str) -> str:
