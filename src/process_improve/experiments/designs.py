@@ -245,6 +245,17 @@ def _dispatch_koshal(
     return dispatch_koshal(factors, model_type)
 
 
+def _dispatch_three_level_screening(
+    factors: list[Factor],
+    **kwargs: Any,  # noqa: ANN401
+) -> tuple[np.ndarray, dict]:
+    from process_improve.experiments.designs_three_level_screening import (  # noqa: PLC0415
+        dispatch_three_level_screening,
+    )
+
+    return dispatch_three_level_screening(factors)
+
+
 def _dispatch_ccd(
     factors: list[Factor],
     **kwargs: Any,  # noqa: ANN401
@@ -630,6 +641,7 @@ _DESIGN_REGISTRY: dict[str, Callable[..., tuple[np.ndarray, dict]]] = {
     "doehlert": _dispatch_doehlert,
     "regular_simplex": _dispatch_regular_simplex,
     "koshal": _dispatch_koshal,
+    "three_level_screening": _dispatch_three_level_screening,
     "ccd": _dispatch_ccd,
     "dsd": _dispatch_dsd,
     "omars": _dispatch_omars,
@@ -842,6 +854,7 @@ _FIXED_SIZE = frozenset(
         "doehlert",
         "regular_simplex",
         "koshal",
+        "three_level_screening",
         "ccd",
         "taguchi",
         "simplex_centroid",
@@ -1300,7 +1313,9 @@ def generate_design(  # noqa: PLR0913
         another factor: see :mod:`~process_improve.experiments.designs_doehlert`),
         ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs) and
         ``"koshal"`` (one factor at a time, a run per coefficient of ``model_type``): see
-        :mod:`~process_improve.experiments.designs_saturated`, ``"ccd"``, ``"dsd"``,
+        :mod:`~process_improve.experiments.designs_saturated`, ``"three_level_screening"`` (27 runs in
+        up to 13 factors, any five of which fit the full quadratic model: see
+        :mod:`~process_improve.experiments.designs_three_level_screening`), ``"ccd"``, ``"dsd"``,
         ``"omars"``, ``"omars_ilp"``, ``"d_optimal"``, ``"i_optimal"``,
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"`` (smallest worst-case prediction
         variance over the region), ``"k_optimal"`` (best-conditioned ``X'X``), ``"alias_optimal"``
@@ -1345,7 +1360,7 @@ def generate_design(  # noqa: PLR0913
         runs that fits and that a Hadamard matrix is built for, at most the half fraction
         and 256 runs, with a ``UserWarning`` when that is fewer runs than the budget leaves.
         A family whose size the design structure fixes (full factorials, a fraction from
-        *generators*, Box-Behnken, CCD, Doehlert, Taguchi, regular simplex, Koshal) raises
+        *generators*, Box-Behnken, CCD, Doehlert, Taguchi, regular simplex, Koshal, three-level screening) raises
         ``ValueError`` when it needs more runs than *budget*. A DSD with a budget
         above its minimal size gains fake factors (error degrees of freedom); for an
         odd number of factors (5, 7, 9 or 11, all continuous), a budget of ``2k + 1``
@@ -1414,7 +1429,10 @@ def generate_design(  # noqa: PLR0913
         quadratic, interactions and main-effects models they leave estimable
         (``metadata["blocking"]["model"]``). A Box-Behnken or Doehlert design whose runs
         cannot hold the quadratic model and a mean for each block is blocked for a smaller
-        model, with a ``UserWarning``.
+        model, with a ``UserWarning``; so is a three-level screening design whose blocks leave fewer
+        factors than before in which every choice fits the quadratic model
+        (``metadata["quadratic_projection"]``). An unreplicated Koshal design, which has no run to
+        spare, refuses blocks.
     resolution : int or None
         Desired minimum resolution for fractional factorials (III=3, IV=4, V=5),
         and for the cube of a CCD with ``cube="fractional"``.

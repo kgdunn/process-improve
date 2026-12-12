@@ -66,7 +66,8 @@ class SuggestNextRunsInput(BaseModel):
         True,
         description=(
             "Fit a noise term, as a physical experiment's runs need. False for a computer experiment, which gives "
-            "the same output at the same inputs."
+            "the same output at the same inputs: a setting already run is then not proposed again, so fewer than "
+            "n_runs can come back, and an error once every setting has been run."
         ),
     )
     response_limits: dict[str, _Limit] | None = Field(

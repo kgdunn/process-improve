@@ -69208,9 +69208,14 @@
       "quote": "an excellent design constructed by Xu et al. (2004)"
      },
      "check": {
-      "manual": "the construction of the design of Xu et al. (2004); the library has no catalogue of projection-optimal three-level screening designs",
-      "cause": "library_gap"
-     }
+      "kind": "same_runs",
+      "design": {
+       "design_type": "three_level_screening",
+       "k": 13
+      },
+      "printed": "27"
+     },
+     "analysis": "generate_design(design_type='three_level_screening') builds the 27 printed runs, in any order"
     }
    ]
   },
