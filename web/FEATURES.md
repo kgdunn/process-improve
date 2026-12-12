@@ -583,7 +583,10 @@ Also:
   best together. You set each response's acceptable range and its importance, and a picture
   shows where every response is acceptable.
   - *Details:* The settings of the best overall desirability, with each response's
-    acceptable range, importance and shape to edit. For a mixture of four components or more
+    acceptable range, importance and shape to edit. A response can be counted smoothly, on a
+    curve that never reaches 0 (0.37 at the end of its range to stay clear of, less beyond
+    it): outside its acceptable range it lowers the overall desirability and does not rule
+    the settings out. For a mixture of four components or more
     the picture is over three of them, the others held at the balanced blend.
 - **What one goal costs another.** A chart puts one response against another, with thousands
   of settings tried on the models: you see how much of one must be given up for the other.
@@ -992,8 +995,11 @@ Also:
 - **A new study in one press.** The bar has a button for it, in words, on every stage.
   - *Details:* The bar is one row on a desk, about 50 px tall, and two on a phone. A line
     under it says what the app is doing. That line is no part of the bar, so neither the bar
-    nor the page moves when it comes and goes. An error stays, in room of its own. So does the
-    line while Python starts, which has something to read under it (below).
+    nor the page moves when it comes and goes. An error stays, in room of its own, and the
+    bar is taller while it shows. So does the line while Python starts have room of its own,
+    with something to read under it (below). What is kept under the bar follows its height:
+    the map beside the run sheet, a section the page scrolls to, and a floating map, which
+    goes back to where you put it when the bar is its usual height again.
 - **The button you pressed says it is at work.** While the app works on what a press asked
   for, a dot pulses at the button's right edge, so a press never looks ignored.
   - *Details:* The dot comes after 0.3 seconds, so an answer that is there at once flashes
@@ -1014,16 +1020,18 @@ Also:
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
 - **Something to read while Python starts.** Under the line that says how far the start has
-  got, a rule and one thing Factorial can do, headed "Did you know that in Factorial you can:".
-  Each is 13 words at most, read in a few seconds, and it stays as the line over it changes.
-  Each visit shows the next of 25: most say what you can design or learn, and the rest say how
-  the app works.
-  - *Details:* The line and the fact are part of the page, over nothing. The fact stays while
-    the line says Python is ready, and goes with it, about six seconds later: the page then
-    moves up by the fact's height. The first line after that one takes the fact's place sooner,
-    as does a line that stays, such as an error: an analysis that begins at once draws its
-    charts where they will stay. While the fact shows, the bar scrolls with the page, since the
-    two together are tall on a phone. A stage that a fact names is a link, as in any sentence. A
+  got, one thing Factorial can do, on a plum tint of its own, headed "Did you know that in
+  Factorial you can:". Each is 13 words at most, read in a few seconds, and it stays as the
+  line over it changes, to the end of the first analysis. Each visit shows the next of 25:
+  most say what you can design or learn, and the rest say how the app works.
+  - *Details:* The line and the fact are part of the page, over nothing. The fact stays under
+    each line after the start: Python ready, the packages for fitting models, and the analysis
+    a reopened study begins, to "Analysis complete.". It goes with the last line, about six
+    seconds after it: at the top of the page, the page then moves up by the fact's height; a
+    reader scrolled down keeps their place. A line that stays, such as an error, takes the
+    fact's place at once. While the fact shows, the bar scrolls with the page, since the two
+    together are tall on a phone. On a phone the line has room for two rows, so a line of
+    two rows moves nothing under it. A stage that a fact names is a link, as in any sentence. A
     screen reader says the line each time it changes, and does not say the fact again with it.
     The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
@@ -1209,8 +1217,9 @@ What a careful reader, or an organization, asks before using a tool.
   - *Details:* One access-log line per request, with the address cut to its network before
     it is written, kept for 366 days to count visits. A usage report for the operator gives
     the visits to each page by day, week or month, from the access log, with nothing of a
-    reader's in it, and how long Python took to start where the browser downloaded the
-    app's Python. A link someone posted may name the place it was posted
+    reader's in it, and how long Python took to start: as it starts, the app asks the site
+    for one small file twice, which names the step the start has reached and nothing of the
+    reader's. A link someone posted may name the place it was posted
     (`?ref=newsletter`), so that its visits are counted apart: a word for the place, never
     for a person. The app drops it from the address once open.
 - **How many people used it, in the footer.** Under "Behind it", a line of the last 90 days
@@ -1268,7 +1277,7 @@ What a careful reader, or an organization, asks before using a tool.
 #### Why the answers can be trusted
 
 - **Checked against the books.** For the book's 24 examples the app gives the numbers the
-  book prints, and a page reports how closely the numbers of 25 sources are reproduced.
+  book prints, and a page reports how closely the numbers of 27 sources are reproduced.
   - *Details:* The app's results for the book's examples are held to the printed numbers by
     tests. The reproduction page reports how closely the library gives the numbers its
     sources print.
@@ -1296,7 +1305,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 - **[The design catalog](catalog/).** More than 1,500 published experiments and designs
   (Nov 2026) to search, compare and open in Factorial with one click.
-  - *Details:* Published experiments and designs from 25 sources, 1956 to 2026, and designs
+  - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
     the number of experiments. A cell's color is the most that a design of that size can tell

@@ -2237,7 +2237,12 @@ export function balanceCode(balance, spec) {
   const holds = Object.keys(held).length > 0;
   const limits = spec.constraints ?? [];
   const formulas = balance.search.formulas;
-  const goals = balance.search.goals.map((g) => Object.fromEntries(DESIRABILITY_KEYS.filter((k) => k in g).map((k) => [k, g[k]])));
+  // The page's shape is the ramp's weight already, but for the smooth one, which the library takes by that name.
+  const goals = balance.search.goals.map((g) => ({
+    ...Object.fromEntries(DESIRABILITY_KEYS.filter((k) => k in g).map((k) => [k, g[k]])),
+    ...(g.shape === "smooth" ? { shape: "smooth" } : {}),
+  }));
+  const smooth = goals.some((g) => g.shape === "smooth");
   const ranges = numeric.map((f) => `${repr(f.name)}: {"low": ${f.low}, "high": ${f.high}}`).join(", ");
   const scale = scaleLines(spec, Object.keys(formulas));
   const imports = [
@@ -2268,6 +2273,12 @@ export function balanceCode(balance, spec) {
     "",
     "# Each goal as a desirability: 0 outside its acceptable range (low to high), 1 at its good end; its weight shapes",
     "# the ramp between, and its importance is how much it counts in the overall desirability.",
+    ...(smooth
+      ? [
+          '# A goal of shape "smooth" is on a curve with no cut-off: 0.37 at the end of its range to stay clear of (at',
+          "# both ends for a target), less beyond it and never 0.",
+        ]
+      : []),
     ...(scale.lines.length ? ["# A transformed response's range and target are on its scale, as the page balances it."] : []),
     "goals = [",
     ...goals.map((g) => `    ${repr(g)},`),

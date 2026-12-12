@@ -7,7 +7,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
+from process_improve.experiments._tools import (
+    _TOOL_EXPECTED_EXCEPTIONS,
+    MAX_DESIGN_FACTORS,
+    MAX_TOOL_RUNS,
+    _register,
+    logger,
+)
 from process_improve.tool_spec import clean, tool_spec
 
 
@@ -19,6 +25,7 @@ class GenerateDesignInput(BaseModel):
     factors: list[dict[str, Any]] = Field(
         ...,
         min_length=1,
+        max_length=MAX_DESIGN_FACTORS,
         description=(
             "List of factor specifications (name, type, low/high or levels, units). Add 'hard_limits': true "
             "when low and high are limits of the process (a safety limit, an instrument's range): a CCD is then "
@@ -75,11 +82,13 @@ class GenerateDesignInput(BaseModel):
     budget: int | None = Field(
         None,
         ge=1,
+        le=MAX_TOOL_RUNS,
         description="Maximum number of experimental runs.",
     )
     n_center_points: int | None = Field(
         None,
         ge=0,
+        le=50,
         description=(
             "Number of center runs in the whole design; they are not replicated with n_replicates, "
             "but for an ORTH-augment DSD's own, which balance its categorical columns. "
@@ -91,6 +100,7 @@ class GenerateDesignInput(BaseModel):
     n_replicates: int = Field(
         1,
         ge=1,
+        le=50,
         description=(
             "Number of replicates of the design's runs, center runs excepted but for an ORTH-augment DSD's own "
             "(default: 1)."
@@ -266,6 +276,18 @@ class GenerateDesignInput(BaseModel):
             "included: 2, or a multiple of 4 up to 200. Default: the most groups the run count allows."
         ),
     )
+    face_dimension: int | None = Field(
+        None,
+        ge=0,
+        strict=True,  # a JSON true would otherwise pass as 1
+        description=(
+            "For design_type 'extreme_vertices' only: the largest dimension of the faces of the region whose "
+            "centroids the design takes (1: the edge midpoints, 2: also the centroids of the 2-dimensional faces, "
+            "...), from 0 (the vertices alone) to the number of components less one, which adds the overall "
+            "centroid. Commercial software calls face_dimension + 1 the design's degree. Default: McLean and "
+            "Anderson's design, the vertices, the facet centroids and the centroid."
+        ),
+    )
     random_state: int = Field(
         42,
         ge=0,
@@ -280,6 +302,9 @@ class GenerateDesignInput(BaseModel):
             raise ValueError(msg)
         if self.min_d_efficiency is not None and self.design_type != "alias_optimal":
             msg = f"min_d_efficiency needs design_type='alias_optimal'; got design_type={self.design_type!r}."
+            raise ValueError(msg)
+        if self.face_dimension is not None and self.design_type != "extreme_vertices":
+            msg = f"face_dimension needs design_type='extreme_vertices'; got design_type={self.design_type!r}."
             raise ValueError(msg)
         return self
 
@@ -386,6 +411,7 @@ def generate_design_tool(spec: GenerateDesignInput) -> dict[str, Any]:
             min_d_efficiency=0.9 if spec.min_d_efficiency is None else spec.min_d_efficiency,
             theta=spec.theta,
             n_groups=spec.n_groups,
+            face_dimension=spec.face_dimension,
         )
 
         design_coded = result.design.drop(columns=["RunOrder"], errors="ignore")

@@ -202,6 +202,14 @@ def desirability_smooth(
     return _double_exponential(-scaled)
 
 
+def smooth_scale(goal: dict[str, Any]) -> tuple[float, float]:
+    """Return ``(b0, b1)`` of a checked smooth goal to maximize or minimize: ``d = exp(-exp(-(b0 + b1 * y)))``."""
+    low, high = float(goal["low"]), float(goal["high"])
+    at_low, at_high = (-float(np.log(-np.log(d))) for d in _desirabilities_at_limits(goal))
+    per_unit = (at_high - at_low) / (high - low)
+    return at_low - per_unit * low, per_unit
+
+
 def desirability_smooth_target(y: float, low: float, target: float, high: float, exponent: float = 2.0) -> float:
     """Smooth two-sided desirability: Harrington's ``exp(-|z| ** exponent)``.
 

@@ -82,7 +82,8 @@ def _dispatch_full_factorial(
     Two-level factors give the 2^k design in standard order (``ff2n``); a continuous factor with
     ``levels`` or a categorical factor with more than two levels gives the general
     (mixed-level) full factorial. More than ``settings.max_factors_combinatorial``
-    factors raise ``ValueError`` (SEC-19), as :func:`designs_factorial.full_factorial` does.
+    factors raise ``ValueError`` (SEC-19), as :func:`designs_factorial.full_factorial` does, and so do
+    levels whose runs times factors number more than ``settings.max_cells``.
     """
     from process_improve.config import settings  # noqa: PLC0415
 
@@ -94,6 +95,15 @@ def _dispatch_full_factorial(
             "settings.max_factors_combinatorial if this is intentional."
         )
     sets = [_factor_codes(f) for f in factors]
+    # Factors of many levels give many runs in few factors (#1819). The cap is on cells, as the tools' results are,
+    # not on 2**cap runs: textbook factorials of 80,640 runs in 7 factors are in the reference catalogue.
+    n_runs = math.prod(len(codes) for codes in sets)
+    if n_runs * len(factors) > settings.max_cells:
+        raise ValueError(
+            f"A full factorial of these levels has {n_runs:,} runs of {len(factors)} factors, more than the "
+            f"{settings.max_cells:,} cells of settings.max_cells. Use a fractional factorial, an optimal design or "
+            "fewer levels, or raise settings.max_cells if this is intentional."
+        )
     if all(len(codes) == 2 and codes.tolist() == [-1.0, 1.0] for codes in sets):
         return ff2n(len(factors)), {}
     grid = np.array(list(itertools.product(*sets[::-1])))[:, ::-1]
@@ -412,7 +422,9 @@ def _dispatch_extreme_vertices(
 ) -> tuple[np.ndarray, dict]:
     from process_improve.experiments.designs_mixture import extreme_vertices_design  # noqa: PLC0415
 
-    return extreme_vertices_design(factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"))
+    return extreme_vertices_design(
+        factors, kwargs.get("constraints"), kwargs.get("model_type", "interactions"), kwargs.get("face_dimension")
+    )
 
 
 def _dispatch_taguchi(
@@ -899,8 +911,15 @@ def _refuse_unused_arguments(
     generators: list[str] | None,
     cube: str,
     n_groups: int | None = None,
+    face_dimension: int | None = None,
 ) -> None:
     """Raise when an argument is given to a design type that would silently ignore it."""
+    if face_dimension is not None and design_type != "extreme_vertices":
+        raise ValueError(
+            f"face_dimension={face_dimension!r} is the largest dimension of the faces whose centroids an "
+            f"extreme-vertices design takes; design_type={design_type!r} does not use it. Use "
+            "design_type='extreme_vertices'."
+        )
     if n_groups is not None and design_type != "go_ssd":
         raise ValueError(
             f"n_groups={n_groups!r} is the number of groups of a group-orthogonal supersaturated design; "
@@ -1233,6 +1252,7 @@ def generate_design(  # noqa: PLR0913
     very_hard_to_change: list[str] | None = None,
     crossed: bool = False,
     n_groups: int | None = None,
+    face_dimension: int | None = None,
 ) -> DesignResult:
     """Generate an experimental design matrix.
 
@@ -1557,6 +1577,12 @@ def generate_design(  # noqa: PLR0913
         intercept and the fake factors) included: 2, or a multiple of 4 up to 200. ``None`` takes
         the most groups the run count allows, but no more than the factors fill. Any other design
         type raises ``ValueError``.
+    face_dimension : int or None
+        For ``design_type="extreme_vertices"``, the vertices and the centroids of every face of the
+        region of dimension 1 to ``face_dimension`` (edges, 2-faces, ...), from 0 (the vertices
+        alone) to ``q - 1`` for ``q`` components, which adds the overall centroid. Commercial
+        software calls ``face_dimension + 1`` the design's degree. ``None`` takes McLean and
+        Anderson's vertices, facet centroids and centroid. Any other design type raises ``ValueError``.
 
     Returns
     -------
@@ -1638,7 +1664,7 @@ def generate_design(  # noqa: PLR0913
     _refuse_mixture_process(factors, design_type)
     _refuse_mixture_in_box_family(factors, design_type)
     _refuse_unsupported_categorical(factors, design_type, generators)
-    _refuse_unused_arguments(design_type, n_center_points, resolution, generators, cube, n_groups)
+    _refuse_unused_arguments(design_type, n_center_points, resolution, generators, cube, n_groups, face_dimension)
     _refuse_categorical_method(design_type, categorical_method)
     if block_generators is not None:
         n_blocks = _blocks_from_generators(design_type, block_generators, n_blocks)
@@ -1685,6 +1711,7 @@ def generate_design(  # noqa: PLR0913
         "very_hard_to_change": very_hard_to_change,
         "crossed": crossed,
         "n_groups": n_groups,
+        "face_dimension": face_dimension,
     }
 
     coded_matrix, meta = _dispatch_to_budget(
