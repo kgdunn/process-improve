@@ -42,7 +42,7 @@ export const defaultBudget = (designType, factors, model) => {
   return designType === "omars" ? screeningRuns(k) + OMARS_EXTRA_RUNS : nCoefficients(factors, model) + SPARE_RUNS;
 };
 
-/** The runs of a definitive screening design in k factors: a foldover of a conference matrix and a center run. */
+/** The runs of the smallest definitive screening design in k factors: a conference matrix's foldover and a center run. */
 export const screeningRuns = (k) => (k % 2 === 0 ? 2 * k + 1 : 2 * k + 3);
 
 /** The runs an OMARS design opens with above a definitive screening design's; mirrors bootstrap.OMARS_EXTRA_RUNS. */
@@ -50,8 +50,8 @@ export const OMARS_EXTRA_RUNS = 4;
 
 /** What the Runs box says of an OMARS design: it has an odd number of runs, and the fewest it takes. */
 export const omarsHint = (k) =>
-  `A definitive screening design has ${screeningRuns(k)} runs here. An OMARS design has an odd number: the largest ` +
-  `within the number you give is made, from ${screeningRuns(k) + 2}.`;
+  `The smallest definitive screening design has ${screeningRuns(k)} runs here. An OMARS design has an odd number: ` +
+  `the largest within the number you give is made, from ${screeningRuns(k) + 2}.`;
 
 /** The resolution a fraction in k factors opens on: IV, or III when three factors allow no more. */
 export const defaultResolution = (k) => Math.max(3, Math.min(4, k));
@@ -1439,6 +1439,10 @@ const FINDINGS = {
   saturated: (f) =>
     "The model uses every run, so none is left to measure the noise with: " +
     (f.lenth ? "the effects are judged by Lenth's method." : "no effect can be tested."),
+  // The ratio is cut to a tenth, never rounded up: one just under the library's 4 must not read as 4.
+  imprecise: (f, { label }) =>
+    `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
+    "their uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
   unusual(f) {
     const runs = f.runs.length === 1 ? `Run ${f.runs[0]}'s result is` : `The results of runs ${f.runs.join(", ")} are`;

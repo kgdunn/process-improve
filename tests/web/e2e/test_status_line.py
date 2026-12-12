@@ -8,7 +8,8 @@ Each test simulates a run sheet's results with Python's answer held, so the line
 takes less than 400 ms brings no line at all.
 
 While Python starts, the line is part of the page instead, with a fact about Factorial under it to read meanwhile:
-it lies on nothing, the fact stays as the line changes, and when the two go the page moves up. The last tests here
+it lies on nothing, the fact stays as the line changes, to the end of the first analysis, and when the two go the
+page moves up. The last tests here
 are of that. They hold the catalog back, as Python still starting, and have the worker say how far it has got, as
 the page's own worker does: the tests' worker answers at once and says nothing, and such a start leaves no fact.
 """
@@ -20,6 +21,7 @@ import json
 import pytest
 
 from tests.web.e2e._page import UNDER_BAR, WIDE_FONT, generate, reveal, saved_studies, settled
+from tests.web.e2e.test_trade_off import contrast
 
 WORD = '#panel-simulate .term[data-term="noise"]'
 TIP = ".term-tip:popover-open"
@@ -232,22 +234,29 @@ def test_while_python_starts_the_line_has_a_fact_under_it_and_the_two_are_part_o
 
 
 @pytest.mark.parametrize("context_options", [LAPTOP, PHONE], ids=["a laptop", "a phone"])
-def test_the_fact_has_its_heading_and_its_room_before_the_page_writes_it(context, site, console):
-    """The page as it is first painted, its script not yet run, keeps the room: nothing moves as the fact is written."""
+def test_the_fact_has_its_heading_and_its_room_before_the_page_writes_it(open_context, site, console):
+    """The page as it is first painted, its script not yet run, keeps the room: nothing moves as the fact is written.
+
+    Each is a browser of its own: one refuses the script, and the other runs it. A reload of the first would not
+    do, since WebKit keeps the refusal for the page's next load.
+    """
     console.allow(r"app\.js|ERR_FAILED")  # the script is refused, to see the page without it
-    context.add_init_script("window.__pi?.hold('api_catalogue');")
-    page = context.new_page()
-    page.route("**/app.js", lambda route: route.abort())
-    page.goto(site)
-    painted = page.evaluate(FACT)
+    pages = []
+    for _ in range(2):
+        browser = open_context()
+        browser.add_init_script("window.__pi?.hold('api_catalogue');")
+        pages.append(browser.new_page())
+    unrun, run = pages
+    unrun.route("**/app.js", lambda route: route.abort())
+    unrun.goto(site)
+    painted = unrun.evaluate(FACT)
     assert painted["shown"]
     assert (painted["said"], painted["fact"]) == (HEADING, "")
 
-    page.unroute("**/app.js")
-    page.reload()
-    page.wait_for_function(WRITTEN)
-    written = page.evaluate(FACT)
-    assert written["fact"] == facts(page)[0]
+    run.goto(site)
+    run.wait_for_function(WRITTEN)
+    written = run.evaluate(FACT)
+    assert written["fact"] == facts(run)[0]
     assert written["box"] == pytest.approx(painted["box"], abs=0.5), "its room was kept, to within what can be seen"
 
 
@@ -307,17 +316,80 @@ def test_python_that_cannot_start_has_the_room_for_its_error(context, site):
     assert failed["bar"][0] <= failed["box"][0] <= failed["box"][1] <= failed["bar"][1] <= failed["first"]
 
 
-@pytest.mark.parametrize("state", ["busy", "todo"], ids=["an analysis", "a step for the reader"])
-def test_the_first_line_after_python_is_ready_takes_the_place_of_the_fact(context, site, state):
-    """An analysis that begins as Python is ready draws its charts where they stay: the fact does not wait under it."""
+#: The lines a reopened study's start goes on to, as Python is ready: what a model is fitted with, then the analysis.
+AFTER_THE_START = [
+    ("Installing statsmodels and scikit-learn for fitting models...", "busy"),
+    ("Analyzing...", "busy"),
+    ("Analysis complete.", "ok"),
+]
+
+
+def test_the_fact_stays_to_the_end_of_the_first_analysis(context, site):
+    """A reopened study is analyzed as Python is ready: the fact stays under each line of it, and goes with the last."""
+    page = starting(context, site)
+    first = page.evaluate(FACT)
+    ready(page)
+    for line, state in AFTER_THE_START:
+        page.evaluate(f"window.__pi.note({json.dumps(line)}, '{state}')")
+        now = page.evaluate(FACT)
+        assert (now["line"], now["shown"]) == (line, True)
+        assert now["first"] == first["first"], "and nothing under it has moved"
+    page.locator("#status").wait_for(state="hidden", timeout=15_000)
+    assert not page.evaluate(FACT)["shown"], "it goes with the last line"
+
+
+@pytest.mark.parametrize("state", ["error", "todo"], ids=["an error", "a step for the reader"])
+def test_a_line_that_stays_takes_the_place_of_the_fact_at_once(context, site, state):
+    """A line that stays until something else is said would keep the fact for ever: the fact gives way to it."""
     page = starting(context, site)
     ready(page)
-    assert page.evaluate(FACT)["line"].startswith("Ready")
-    assert page.evaluate(FACT)["shown"]
-    page.evaluate(f"window.__pi.note('Analyzing...', '{state}')")
+    page.evaluate(f"window.__pi.note('Enter the results.', '{state}')")
     after = page.evaluate(FACT)
-    assert (after["shown"], after["line"]) == (False, "Analyzing...")
-    assert after["bar"][1] <= after["box"][0], "and the line hangs under the bar again"
+    assert (after["shown"], after["line"]) == (False, "Enter the results.")
+
+
+@pytest.mark.parametrize("context_options", [LAPTOP, PHONE], ids=["a laptop", "a phone"])
+def test_a_reader_scrolled_down_keeps_their_place_as_the_fact_goes(context, site):
+    """The fact goes after the first analysis, whose charts the reader may be reading: what they read stays put."""
+    page = starting(context, site)
+    page.evaluate("document.body.style.minHeight = '4000px'; scrollTo(0, 600)")
+    read = "document.querySelector('#workspace').getBoundingClientRect().top"
+    was = page.evaluate(read)
+    ready(page)
+    page.evaluate("window.__pi.note('Analysis complete.', 'ok')")
+    page.locator("#status").wait_for(state="hidden", timeout=15_000)
+    assert not page.evaluate(FACT)["shown"]
+    page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    assert page.evaluate(read) == pytest.approx(was, abs=0.5), "what the reader reads is where it was in the window"
+    assert page.evaluate("scrollY") < 600, "the page was scrolled by the room that went"
+
+
+#: The tint the fact is on, the box's own background, and the colors of the fact's heading and its text.
+TINT = """() => { const style = (s) => getComputedStyle(document.querySelector(s));
+  return { fact: style('#fact').backgroundColor, box: style('#status').backgroundColor,
+           heading: style('#fact b').color, text: style('#fact-text').color }; }"""
+
+
+@pytest.mark.parametrize(
+    "context_options",
+    [{**LAPTOP, "color_scheme": "light"}, {**LAPTOP, "color_scheme": "dark"}],
+    ids=["a light page", "a dark page"],
+)
+def test_the_fact_is_on_a_tint_of_its_own_that_its_words_read_on(context, site):
+    page = starting(context, site)
+    tint = page.evaluate(TINT)
+    assert tint["fact"] != tint["box"], "the fact stands apart from the line over it"
+    assert contrast(tint["heading"], tint["fact"]) >= 4.5, "its heading reads on the tint"
+    assert contrast(tint["text"], tint["fact"]) >= 4.5, "and so does the fact"
+    edges = page.evaluate(
+        "[...['#status', '#fact']].map((s) => { const b = document.querySelector(s).getBoundingClientRect();"
+        " return [b.left, b.right, b.bottom]; })"
+    )
+    (box_left, box_right, box_bottom), (left, right, bottom) = edges
+    assert (left, right) == (pytest.approx(box_left + 1, abs=0.5), pytest.approx(box_right - 1, abs=0.5)), (
+        "edge to edge"
+    )
+    assert bottom == pytest.approx(box_bottom - 1, abs=0.5), "to the foot of the box"
 
 
 @pytest.mark.slow
@@ -360,9 +432,82 @@ def test_while_the_fact_shows_the_bar_scrolls_with_the_page(context, site):
     page.evaluate("document.body.style.minHeight = '3000px'; scrollTo(0, 400)")
     assert page.evaluate(FACT)["bar"][1] <= 0, "the bar and the fact are off the top"
     ready(page)
-    page.evaluate("window.__pi.note('Analyzing...')")
-    page.wait_for_function("document.querySelector('#fact').hidden")
+    page.evaluate("window.__pi.note('Analysis complete.', 'ok')")
+    page.wait_for_function("document.querySelector('#fact').hidden", timeout=15_000)  # with the line, as it fades
     assert page.evaluate(FACT)["bar"][0] == 0, "the bar stays in view, as ever"
+
+
+#: How many rows the line takes, how far the middle of its words is under the middle of its icon, and where the
+#: status box and the first thing under the bar are.
+ROWS = f"""() => {{ const text = document.querySelector('#status .status__text'); const range = document.createRange();
+  range.selectNodeContents(text); const words = range.getBoundingClientRect();
+  const icon = document.querySelector('#status .status__icon svg').getBoundingClientRect();
+  const box = document.querySelector('#status').getBoundingClientRect();
+  return {{ rows: Math.round(words.height / parseFloat(getComputedStyle(text).lineHeight)),
+            level: (words.top + words.bottom) / 2 - (icon.top + icon.bottom) / 2,
+            box: [box.top, box.bottom], first: {UNDER_BAR} }}; }}"""
+
+
+@pytest.mark.parametrize(
+    "context_options",
+    [PHONE, {"viewport": {"width": 320, "height": 640}, "is_mobile": True}],
+    ids=["a phone", "a small phone"],
+)
+def test_on_a_phone_a_line_of_two_rows_moves_nothing_while_the_fact_shows(context, site):
+    """A line of the page's own can take two rows on a phone: the line has that room, and the page holds still.
+
+    The text is in the system's font, which differs from one device to the next: a wide one is the test.
+    """
+    page = starting(context, site)
+    page.add_style_tag(content=WIDE_FONT)
+    page.evaluate("window.__pi.note('Loading Python...')")
+    short = page.evaluate(ROWS)
+    assert short["rows"] == 1
+    assert abs(short["level"]) < 1, "a line of one row is level with its icon, in the middle of the room"
+    page.evaluate("window.__pi.note('Showing the worked example while Python starts...')")
+    long = page.evaluate(ROWS)
+    assert long["rows"] == 2, "the test is of a line that takes two rows"
+    assert long["box"] == pytest.approx(short["box"], abs=0.5), "the box had the room"
+    assert long["first"] == pytest.approx(short["first"], abs=0.5), "and the page under it stays where it was"
+    assert abs(long["level"]) < 1
+
+
+#: The height the page has measured the bar to have: what stays under the bar is kept that far down.
+MEASURED = "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-height'))"
+
+
+@pytest.mark.parametrize("context_options", [LAPTOP, PHONE], ids=["a laptop", "a phone"])
+def test_what_is_kept_under_the_bar_does_not_move_for_the_fact(context, site):
+    """The fact is in the bar for a while only, and scrolls away with the page: the height that the map beside the
+    run sheet and a section scrolled to are kept under is the bar's without it, the same once the fact has gone.
+    """
+    page = starting(context, site)
+    top, foot = page.evaluate(FACT)["bar"]
+    with_the_fact = page.evaluate(MEASURED)
+    assert with_the_fact < foot - top - 40, "the test is of a bar that the fact makes taller"
+    ready(page)
+    page.evaluate("window.__pi.note('Analysis complete.', 'ok')")
+    page.wait_for_function("document.querySelector('#fact').hidden", timeout=15_000)  # with the line, as it fades
+    bar = "document.querySelector('#studybar').getBoundingClientRect().height"
+    page.wait_for_function(f"Math.abs({MEASURED} - {bar}) < 0.01")
+    assert page.evaluate(MEASURED) == pytest.approx(with_the_fact, abs=0.5)
+
+
+@pytest.mark.parametrize("context_options", [PHONE], ids=["a phone"])
+def test_a_section_scrolled_to_stops_under_a_bar_made_taller_by_an_error(blank_page):
+    """A section scrolled to is left 120 px of the window, which the bar fits under; an error can make it taller."""
+    page = blank_page
+    top = "document.querySelector('#factors-card').getBoundingClientRect().top"
+    foot = "document.querySelector('#studybar').getBoundingClientRect().bottom"
+    page.evaluate("document.body.style.minHeight = '3000px'; document.querySelector('#factors-card').scrollIntoView()")
+    assert page.evaluate(top) == pytest.approx(120, abs=0.5), "as ever"
+    error = "Python could not do this, as a test has it: " + "the reason goes on, " * 12
+    page.evaluate(f"window.__pi.note({json.dumps(error)}, 'error')")
+    page.wait_for_function("document.querySelector('#status').dataset.state === 'error'")
+    assert page.evaluate(foot) > 120, "the test is of a bar taller than the room a section is left"
+    page.wait_for_function(f"{MEASURED} > 120")
+    page.evaluate("scrollTo(0, 0); document.querySelector('#factors-card').scrollIntoView()")
+    assert page.evaluate(f"{top} - {foot}") == pytest.approx(12, abs=0.5), "under the bar, with the same gap as the map"
 
 
 #: The facts that take more rows than the room the page keeps for a fact, before it knows which one it is.

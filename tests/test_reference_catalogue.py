@@ -2623,6 +2623,16 @@ def test_an_eigenvector_read_from_a_library_value_takes_the_sign_the_source_prin
     assert reference_catalogue._library_value({**check, "abs": True}) == pytest.approx(abs(read))
 
 
+def test_a_function_of_the_data_refuses_an_entry_whose_response_is_a_factor_too():
+    """Montgomery's fibre diameter is a covariate and a response: its two columns cannot share one table (#797)."""
+    entry = next(e for e in reference_experiments("montgomery-2013") if e["name"] == "montgomery-fibre-strength-ancova")
+    check = {"kind": "library_value", "function": "curvature_contrast", "design_from_runs": True}
+    with pytest.raises(
+        ValueError, match=r"montgomery-fibre-strength-ancova: with_responses .+ \['diameter'\] is a factor"
+    ):
+        reference_catalogue._library_value({**check, "with_responses": True}, entry)
+
+
 def test_cross_products_split_into_treatments_and_error():
     """S = T + E for the sums of squares and products of two columns about their means (Montgomery's Table 15.13)."""
     from process_improve.experiments.reference_catalogue import _cross_products

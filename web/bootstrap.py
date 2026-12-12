@@ -218,7 +218,10 @@ DESIGNS: dict[str, dict[str, Any]] = {
     },
     "dsd": {
         "label": "Definitive screening (DSD)",
-        "hint": "Three levels in 2k+1 runs (2k+3 for odd k); main effects clear of interactions and quadratics.",
+        "hint": (
+            "Three levels in 2k+1 runs (2k+3 for odd k, 13 for 3 or 4 factors); main effects clear of "
+            "interactions and quadratics."
+        ),
         "model": "main_effects",
         "options": ["n_center_points", "n_replicates", "n_blocks"],
         "min_factors": 3,
@@ -3893,13 +3896,26 @@ def _effect(coefficient: dict, factor: dict, spec: dict) -> dict[str, Any]:
 def _fit_findings(
     summary: dict, lenth: dict | None, lack_of_fit: dict | None, diagnostics: list[dict] | None
 ) -> list[dict[str, Any]]:
-    """Find how well the model fits, whether a term may be missing, and which runs to look at again."""
+    """Find how well the model fits, whether a term may be missing, and which runs to look at again.
+
+    A fit whose predictions change over the runs by too little, against their standard error, to read its surface
+    is ``imprecise`` (the library's ``adequate_precision`` below its threshold, #797 R1).
+    """
     found: list[dict[str, Any]] = []
     if summary["df_residual"] > 0:
         unseen = summary.get("r_squared_pred")
         found.append(
             {"kind": "fit", "explained": summary["r_squared"], "unseen": None if unseen is None else max(unseen, 0)}
         )
+        # Box and Wetz's check, at the library's own threshold: below it the surface is not known well enough to read.
+        # Results that are all the same have no variation to explain, and their ratio is one of round-off.
+        precision = summary.get("adequate_precision")
+        varies = summary["r_squared"] is not None and math.isfinite(summary["r_squared"])
+        # The module loads statsmodels, which the page installs only for a fit; the fit is made by the time it is read.
+        from process_improve.experiments._analyses._shared import precision_note  # noqa: PLC0415
+
+        if precision is not None and varies and precision_note(precision):
+            found.append({"kind": "imprecise", "precision": precision})
     else:
         found.append({"kind": "saturated", "lenth": bool(lenth)})
     if lack_of_fit and lack_of_fit.get("significant"):
@@ -4066,6 +4082,7 @@ def _findings(
     yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms cannot be told from each
     other (``tangled``), which effects depend on another factor
     (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``),
+    whether its predictions change too little over the runs to read its surface (``imprecise``),
     whether a term may be missing (``lack_of_fit``), and which runs to look at again (``unusual``). The same
     results give the same findings.
 
@@ -10347,6 +10364,11 @@ IMPORTANCES = (1, 2, 3, 4, 5)
 #: end; below 1, most of the range counts nearly as well as the good end. The page offers these, by its words.
 SHAPES = {"less": 0.5, "even": 1.0, "more": 2.0, "much_more": 4.0}
 
+#: The shape with no exponent: Harrington's smooth curve in place of a ramp. A result at the end of the acceptable
+#: range to stay clear of scores 0.37, one beyond it less, and none 0, so a response outside its range lowers the
+#: overall desirability and does not rule the settings out.
+SMOOTH = "smooth"
+
 #: The shape a response's desirability has unless the reader chooses another.
 SHAPE = "even"
 
@@ -10367,7 +10389,8 @@ def balance(request: dict) -> dict:
     (``models``, by its column; the design's without one) to the runs that have its result. Its goal
     becomes a Derringer-Suich desirability d, from 0 (not acceptable) to 1 (as good as it gets), over
     an acceptable range (``low`` to ``high``), with an ``importance`` from 1 to 5 and a ``shape``, how
-    strongly the good end counts (see :data:`SHAPES`). ``goals`` holds the reader's, by its column; a
+    strongly the good end counts (see :data:`SHAPES`), or Harrington's smooth curve, which is never 0
+    (see :data:`SMOOTH`). ``goals`` holds the reader's, by its column; a
     part left out takes its default (see :func:`_balance_goal`). The overall desirability D is the
     geometric mean of the d's, each weighted by its importance.
 
@@ -11750,7 +11773,7 @@ def _balance_goal(response: dict, results: pd.Series, raw: object) -> dict[str, 
     if isinstance(importance, bool) or importance not in IMPORTANCES:
         raise ValueError(f"The importance of {words} must be a whole number from 1 to 5.")
     shape = raw.get("shape", SHAPE)
-    if shape not in SHAPES:
+    if shape != SMOOTH and shape not in SHAPES:
         raise ValueError(f"The shape of {words}'s desirability must be one the page offers.")
     return {
         "response": response["name"],
@@ -11758,7 +11781,7 @@ def _balance_goal(response: dict, results: pd.Series, raw: object) -> dict[str, 
         **({"target": float(response["target"])} if goal == "target" else {}),
         "low": float(low),
         "high": float(high),
-        "weight": SHAPES[shape],
+        **({} if shape == SMOOTH else {"weight": SHAPES[shape]}),  # a smooth curve has no exponent
         "importance": int(importance),
         "shape": shape,
         "default_low": least,
@@ -11767,8 +11790,12 @@ def _balance_goal(response: dict, results: pd.Series, raw: object) -> dict[str, 
 
 
 def _desirability_of(goal: dict) -> dict[str, Any]:
-    """Return a goal as the library's desirability takes it, without the page's own keys."""
-    return {key: goal[key] for key in DESIRABILITY_KEYS if key in goal}
+    """Return a goal as the library's desirability takes it, without the page's own keys.
+
+    The page's ``shape`` is the ramp's ``weight`` already, but for the smooth one, which the library takes by that name.
+    """
+    taken = {key: goal[key] for key in DESIRABILITY_KEYS if key in goal}
+    return {**taken, "shape": SMOOTH} if goal.get("shape") == SMOOTH else taken
 
 
 def _balance_search(

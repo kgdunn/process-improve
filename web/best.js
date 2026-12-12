@@ -130,7 +130,8 @@ const lev = (h) => marked(String(Number(Number(h).toPrecision(2))));
 /**
  * The checks under Learn's answer: whether to rely on it, from what the analysis (``analysis``, as
  * bootstrap.analyze_runs gives it) and the best settings (``best``, or null) already say. Nothing is judged here:
- * Python marks the runs to look at again, a lack of fit, a model with no clear term and settings beyond the runs.
+ * Python marks the runs to look at again, a lack of fit, a model with no clear term, predictions that change too
+ * little over the runs to read the surface, and settings beyond the runs.
  *
  * Each check is {key, state, title, says, numbers}. ``state`` is "ok", "look" (read this before relying on the
  * answer) or "unknown" (these runs cannot tell); ``title`` is the verdict in a few words, ``says`` a sentence, and
@@ -161,8 +162,14 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
     checks.push({ key: "fit", state: "look", title: "No clear effect", says, numbers: statistics });
   } else {
     const [fit] = found("fit");
-    const title = fit ? `The model explains ${wholeShare(fit.explained)}` : "The model's fit";
-    checks.push({ key: "fit", state: "ok", title, says: said("fit"), numbers: statistics });
+    const [imprecise] = found("imprecise");
+    if (imprecise) {
+      const numbers = `${statistics}, adequate precision = ${fmt(imprecise.precision)}`;
+      checks.push({ key: "fit", state: "look", title: "The predictions hardly change", says: said("imprecise"), numbers });
+    } else {
+      const title = fit ? `The model explains ${wholeShare(fit.explained)}` : "The model's fit";
+      checks.push({ key: "fit", state: "ok", title, says: said("fit"), numbers: statistics });
+    }
   }
 
   const [unusual] = found("unusual");
@@ -572,8 +579,11 @@ export function confirmedAt(design, at) {
 }
 
 // ---------------------------------------------------------------- the settings that balance the responses
-/** How strongly the good end of a response's acceptable range counts, as the balance's table words it; mirrors bootstrap.SHAPES. */
-export const GOOD_END = { less: "Less", even: "Evenly", more: "More", much_more: "Much more" };
+/**
+ * How strongly the good end of a response's acceptable range counts, as the balance's table words it; mirrors
+ * bootstrap.SHAPES, and bootstrap.SMOOTH after them: the curve that never reaches 0 past the ends of the range.
+ */
+export const GOOD_END = { less: "Less", even: "Evenly", more: "More", much_more: "Much more", smooth: "Smoothly" };
 
 /** The shape a response's desirability has unless the reader chooses another; mirrors bootstrap.SHAPE. */
 export const SHAPE = "even";

@@ -1,0 +1,655 @@
+{
+ "schema": 1,
+ "about": [
+  "Part of the reference catalogue: designs from one published source, for testing that software reproduces them.",
+  "Jones and Nachtsheim (2011) introduce definitive screening designs: three-level designs of 2m + 1 runs for m factors,",
+  "fold-over pairs with one factor at its centre and a centre run. experiments: the six-factor design of Table 2 with its",
+  "simulated response. designs: Figure 1's designs for m = 4 to 12, with the column correlations of Table 3, the relative",
+  "efficiencies of Table 5, the powers of Table 7 and the projection counts of Table 8. Each expected item has its printed",
+  "text, where it is printed (a page and a quotation) and a check, or manual: the reason it is not recomputed."
+ ],
+ "source": {
+  "key": "piepel-1982",
+  "authors": [
+   "Gregory F. Piepel"
+  ],
+  "title": "Measuring Component Effects in Constrained Mixture Experiments",
+  "work": "Technometrics",
+  "volume": "24",
+  "issue": "1",
+  "pages": "29-39",
+  "year": 1982,
+  "publisher": "American Statistical Association and American Society for Quality",
+  "doi": "10.1080/00401706.1982.10487706",
+  "url": "https://doi.org/10.1080/00401706.1982.10487706",
+  "cite": "Piepel (1982), \"Measuring Component Effects in Constrained Mixture Experiments\", Technometrics 24(1), 29-39",
+  "read": "2026-12-11, the article (11 pages): the three-component example of sections 3 and 4",
+  "rights": "The article is protected by copyright and is not reproduced here; read it through its DOI. This file holds facts it reports (numbers, design matrices, data) and short quotations that locate each one, for citation and for checking software. The MIT licence of process-improve does not extend to them."
+ },
+ "experiments": [
+  {
+   "name": "piepel-three-component-effect-directions",
+   "title": "The effect of one component of a constrained three-component mixture, along Cox's and Piepel's directions",
+   "topics": [
+    "general"
+   ],
+   "kind": "example",
+   "where": {
+    "section": "3 and 4",
+    "pages": "31-33"
+   },
+   "factors": [
+    {
+     "name": "x1",
+     "description": "proportion of component 1",
+     "low": 0.1,
+     "high": 0.7,
+     "units": "",
+     "type": "mixture",
+     "coding": "none"
+    },
+    {
+     "name": "x2",
+     "description": "proportion of component 2",
+     "low": 0.1,
+     "high": 0.2,
+     "units": "",
+     "type": "mixture",
+     "coding": "none"
+    },
+    {
+     "name": "x3",
+     "description": "proportion of component 3",
+     "low": 0.1,
+     "high": 0.8,
+     "units": "",
+     "type": "mixture",
+     "coding": "none"
+    }
+   ],
+   "responses": [
+    {
+     "name": "y",
+     "description": "response",
+     "units": ""
+    }
+   ],
+   "design": {
+    "type": "none: an illustration with a fitted equation"
+   },
+   "runs": null,
+   "data_source": "none: the paper gives the fitted equation (4.2), ŷ = x1 − 2x2 + 3x3, and the region, not runs",
+   "notes": "Region .1 ≤ x1 ≤ .7, .1 ≤ x2 ≤ .2, .1 ≤ x3 ≤ .8; reference blend s = (.40, .15, .45). The checks evaluate the printed equation along each direction.",
+   "expected": [
+    {
+     "what": "effect",
+     "term": "x1, formula (3.2)",
+     "value": ".30",
+     "where": {
+      "page": 32,
+      "source_kind": "table",
+      "quote": "Total Effect of Component 1: Formula (3.2) .30; Formula (3.4) −.45; Section 4 −.82"
+     },
+     "analysis": "Cox's effect of component 1 through the simplex centroid (1/3, 1/3, 1/3) over its range .1 to .7: (.7 − .1) × (1 − (−2 + 3)/2) = .6 × .5",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.3333333333333333,
+        0.3333333333333333,
+        0.3333333333333333
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "cox",
+       "span": [
+        0.1,
+        0.7
+       ]
+      },
+      "key": "effect"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "x1, formula (3.4)",
+     "value": "−.45",
+     "where": {
+      "page": 32,
+      "source_kind": "table",
+      "quote": "Total Effect of Component 1: Formula (3.2) .30; Formula (3.4) −.45; Section 4 −.82"
+     },
+     "analysis": "Cox's effect of component 1 through s = (.40, .15, .45) over its whole range .1 to .7, part of which lies outside the region; the library's effects analysis clips the line to the region, .2 to .6, and gives −.30",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "cox",
+       "span": [
+        0.1,
+        0.7
+       ]
+      },
+      "key": "effect"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "x1, section 4",
+     "value": "−.82",
+     "where": {
+      "page": 32,
+      "source_kind": "table",
+      "quote": "Total Effect of Component 1: Formula (3.2) .30; Formula (3.4) −.45; Section 4 −.82"
+     },
+     "analysis": "Piepel's effect of component 1 through s, the others keeping the proportions of what each holds above its lower bound, over the span the bounds allow, .1 to .7: −0.825",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel"
+      },
+      "key": "effect"
+     }
+    },
+    {
+     "what": "reference blend",
+     "term": "s', pseudo-components",
+     "value": "(.43, .07, .5)",
+     "where": {
+      "page": 33,
+      "source_kind": "prose",
+      "quote": "s' = (.43, .07, .5)"
+     },
+     "check": {
+      "manual": "the reference blend in pseudo-components, (s − a) / (1 − Σa), an intermediate of the effect along Piepel's direction, which is checked",
+      "cause": "not_a_result"
+     }
+    },
+    {
+     "what": "blend",
+     "term": "x_M, component 1",
+     "value": ".1",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "x_M = (.1, .19, .71), x_N = (.5, .14, .36)"
+     },
+     "analysis": "the blend where component 1 is .1 (x_M) or .5 (x_N) on Piepel's line through s",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "blends.0.0"
+     }
+    },
+    {
+     "what": "blend",
+     "term": "x_M, component 2",
+     "value": ".19",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "x_M = (.1, .19, .71), x_N = (.5, .14, .36)"
+     },
+     "analysis": "the blend where component 1 is .1 (x_M) or .5 (x_N) on Piepel's line through s",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "blends.0.1"
+     }
+    },
+    {
+     "what": "blend",
+     "term": "x_M, component 3",
+     "value": ".71",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "x_M = (.1, .19, .71), x_N = (.5, .14, .36)"
+     },
+     "analysis": "the blend where component 1 is .1 (x_M) or .5 (x_N) on Piepel's line through s",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "blends.0.2"
+     }
+    },
+    {
+     "what": "blend",
+     "term": "x_N, component 1",
+     "value": ".5",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "x_M = (.1, .19, .71), x_N = (.5, .14, .36)"
+     },
+     "analysis": "the blend where component 1 is .1 (x_M) or .5 (x_N) on Piepel's line through s",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "blends.1.0"
+     }
+    },
+    {
+     "what": "blend",
+     "term": "x_N, component 2",
+     "value": ".14",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "x_M = (.1, .19, .71), x_N = (.5, .14, .36)"
+     },
+     "analysis": "the blend where component 1 is .1 (x_M) or .5 (x_N) on Piepel's line through s",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "blends.1.1"
+     }
+    },
+    {
+     "what": "blend",
+     "term": "x_N, component 3",
+     "value": ".36",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "x_M = (.1, .19, .71), x_N = (.5, .14, .36)"
+     },
+     "analysis": "the blend where component 1 is .1 (x_M) or .5 (x_N) on Piepel's line through s",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "blends.1.2"
+     }
+    },
+    {
+     "what": "predicted response",
+     "term": "x_N",
+     "value": "1.30",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "PE1 = [.5 − 2(.14) + 3(.36)] − [.1 − 2(.19) + 3(.71)] = 1.30 − 1.85 = −.55"
+     },
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "responses.1",
+      "disagreement": "the paper works the responses from the blends rounded to two decimals; the exact blends, (.1, .1875, .7125) and (.5, .1375, .3625), give 1.8625 and 1.3125, and the same −.55",
+      "cause": "source_rounding"
+     }
+    },
+    {
+     "what": "predicted response",
+     "term": "x_M",
+     "value": "1.85",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "PE1 = [.5 − 2(.14) + 3(.36)] − [.1 − 2(.19) + 3(.71)] = 1.30 − 1.85 = −.55"
+     },
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "responses.0",
+      "disagreement": "the paper works the responses from the blends rounded to two decimals; the exact blends, (.1, .1875, .7125) and (.5, .1375, .3625), give 1.8625 and 1.3125, and the same −.55",
+      "cause": "source_rounding"
+     }
+    },
+    {
+     "what": "effect",
+     "term": "PE1, x1 from .1 to .5",
+     "value": "−.55",
+     "where": {
+      "page": 33,
+      "source_kind": "math",
+      "quote": "PE1 = [.5 − 2(.14) + 3(.36)] − [.1 − 2(.19) + 3(.71)] = 1.30 − 1.85 = −.55"
+     },
+     "analysis": "the partial effect of component 1 moved by .4 from .1 along Piepel's direction through s",
+     "check": {
+      "kind": "library_value",
+      "function": "mixture_effect",
+      "args": [
+       [
+        1,
+        -2,
+        3
+       ],
+       [
+        0.4,
+        0.15,
+        0.45
+       ],
+       [
+        0.1,
+        0.1,
+        0.1
+       ],
+       [
+        0.7,
+        0.2,
+        0.8
+       ],
+       0
+      ],
+      "kwargs": {
+       "direction": "piepel",
+       "span": [
+        0.1,
+        0.5
+       ]
+      },
+      "key": "effect"
+     }
+    }
+   ]
+  }
+ ],
+ "designs": [],
+ "not_captured": [
+  "Section 7 and Tables 1 to 4: the glass example, 44 runs of 11 components; the copy read is a low-resolution scan whose numbers could not be transcribed with confidence"
+ ]
+}

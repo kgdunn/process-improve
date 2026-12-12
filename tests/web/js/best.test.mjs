@@ -276,6 +276,14 @@ describe("the checks under the answer", () => {
     assert.equal(by(learnChecks(several, WORKED, WORDS)).runs.title, "2 runs stand apart");
   });
 
+  test("predictions that hardly change over the runs are said of the fit, before its best settings are relied on", () => {
+    const imprecise = { ...ANALYSIS, findings: [...ANALYSIS.findings, { kind: "imprecise", precision: 2.3456 }] };
+    const { fit } = by(learnChecks(imprecise, WORKED, WORDS));
+    assert.deepEqual([fit.state, fit.title], ["look", "The predictions hardly change"]);
+    assert.match(fit.says, /^The model's predictions of Yield change over these runs by only 2\.3 times their uncertainty/);
+    assert.equal(fit.numbers, "R² = 0.9927, Adjusted R² = 0.9862, Predicted R² = 0.9705, adequate precision = 2.346");
+  });
+
   test("no clear effect is said of the fit, from the findings or from the best settings", () => {
     const none = { ...ANALYSIS, findings: [{ kind: "none" }] };
     const { fit } = by(learnChecks(none, null, WORDS));
@@ -895,7 +903,8 @@ describe("the settings that balance the responses", () => {
   });
 
   test("the choices the table offers", () => {
-    assert.deepEqual(Object.keys(GOOD_END), ["less", "even", "more", "much_more"]);
+    assert.deepEqual(Object.keys(GOOD_END), ["less", "even", "more", "much_more", "smooth"]);
+    assert.equal(GOOD_END.smooth, "Smoothly");
     assert.deepEqual(IMPORTANCES, [1, 2, 3, 4, 5]);
     assert.equal(IMPORTANCE, 3);
     assert.equal(SHAPE, "even");

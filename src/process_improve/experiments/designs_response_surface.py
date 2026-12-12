@@ -895,11 +895,18 @@ def dsd_conference_order(n_factors: int) -> int:
     return conference_order_at_least(n_factors + n_factors % 2)
 
 
+#: The smallest conference order a DSD takes when no ``budget`` is given. The minimal design in 3 or
+#: 4 factors has 9 runs, too few to fit a full quadratic model in any 3 of them; the design of
+#: order 6 has 13 runs, its extra columns fake factors, and fits one in every 3 of them.
+_DSD_SMALLEST_DEFAULT_ORDER = 6
+
+
 def dsd_run_count(n_factors: int, n_categorical: int = 0, categorical_method: str = "dsd") -> int:
-    """Return the number of runs in the definitive screening design for ``n_factors`` factors.
+    """Return the number of runs in the definitive screening design for ``n_factors`` factors, without a budget.
 
     ``2m + 1`` for the conference order ``m`` of :func:`dsd_conference_order`: the familiar
     ``2k + 1`` for even ``k`` and ``2k + 3`` for odd ``k``, except where the order steps up.
+    3 or 4 factors take order 6, 13 runs, rather than the minimal 9 (see :func:`dispatch_dsd`).
     Two-level categorical factors (counted in ``n_factors``) need two center runs instead
     of one (Jones and Nachtsheim 2013), and four with the ORTH-augment method
     (``categorical_method="orth"``) when there are two or more of them.
@@ -908,10 +915,13 @@ def dsd_run_count(n_factors: int, n_categorical: int = 0, categorical_method: st
     --------
     >>> dsd_run_count(6), dsd_run_count(7), dsd_run_count(22), dsd_run_count(6, n_categorical=2)
     (13, 17, 49, 14)
+    >>> dsd_run_count(3), dsd_run_count(4)
+    (13, 13)
     >>> dsd_run_count(6, n_categorical=2, categorical_method="orth")
     16
     """
-    return 2 * dsd_conference_order(n_factors) + _dsd_centre_runs(n_categorical, categorical_method)
+    order = max(dsd_conference_order(n_factors), _DSD_SMALLEST_DEFAULT_ORDER)
+    return 2 * order + _dsd_centre_runs(n_categorical, categorical_method)
 
 
 #: Jones and Nachtsheim's (2011) definitive screening designs of ``2k + 1`` runs for an odd number
@@ -964,16 +974,17 @@ def _dsd_centre_runs(n_categorical: int, categorical_method: str) -> int:
     return 4 if categorical_method == "orth" and n_categorical > 1 else 2
 
 
-def _dsd_order_for_budget(k: int, extra: int, budget: int | None) -> int:
-    """Conference order for ``k`` factors and ``extra`` center runs: the minimal one, or the largest within ``budget``.
+def _dsd_order_for_budget(k: int, extra: int, budget: int | None, smallest_order: int = 0) -> int:
+    """Conference order for ``k`` factors and ``extra`` center runs: the largest within ``budget``.
 
-    Columns beyond ``k`` are fake factors (Jones and Nachtsheim 2017): they are not run as
+    Without a budget, the minimal order, or ``smallest_order`` when that is larger. Columns
+    beyond ``k`` are fake factors (Jones and Nachtsheim 2017): they are not run as
     factors, but the foldover keeps them orthogonal to everything, so they give the
     analysis error degrees of freedom free of any second-order effect.
     """
     minimal = dsd_conference_order(k)
     if budget is None:
-        return minimal
+        return max(minimal, smallest_order)
     if budget < 2 * minimal + extra:
         smaller = (
             f" ({2 * k + 1} for Jones and Nachtsheim's 2011 design, whose main effects are correlated)"
@@ -1037,6 +1048,11 @@ def dispatch_dsd(
     those that share its column: ``2 n_B (c - 2 n_B - 2)`` nonzero off-diagonal entries
     of the main-effects information matrix for ``c`` categorical factors, ``n_B = c // 4``.
 
+    Without a ``budget``, 3 or 4 factors take the conference matrix of order 6: 13 runs
+    rather than the minimal 9, with 3 or 2 fake factors. The 9-run design cannot fit a full
+    quadratic model in any 3 of its factors (10 coefficients); the 13-run design fits one in
+    every 3 of them. ``budget=9`` gives the 9-run design, and the metadata's ``note`` says so.
+
     A ``budget`` larger than the minimal design adds fake factors: the conference
     matrix of the largest buildable order whose design fits the budget is used, and its
     extra columns are left out. Jones and Nachtsheim (2017) recommend this, because the
@@ -1055,7 +1071,8 @@ def dispatch_dsd(
     factors : list[Factor]
         At least three factors: continuous, or categorical with exactly two levels.
     budget : int or None
-        Largest number of runs. ``None`` gives the minimal design.
+        Largest number of runs. ``None`` gives the minimal design, or the 13-run design for 3
+        or 4 factors.
     categorical_method : {"dsd", "orth"}
         How two-level categorical factors are added: DSD-augment (the default) or
         ORTH-augment.
@@ -1083,13 +1100,18 @@ def dispatch_dsd(
     * Jones, B. and Nachtsheim, C. J. (2017).  "Effective design-based model
       selection for definitive screening designs."  *Technometrics*, 59(3):319-329.
     """
-    return _conference_foldover(factors, budget, categorical_method, "definitive screening design")
+    return _conference_foldover(
+        factors, budget, categorical_method, "definitive screening design", _DSD_SMALLEST_DEFAULT_ORDER
+    )
 
 
 def _conference_foldover(
-    factors: list[Factor], budget: int | None, categorical_method: str, design_name: str
+    factors: list[Factor], budget: int | None, categorical_method: str, design_name: str, smallest_order: int = 0
 ) -> tuple[np.ndarray, dict]:
-    """Return :func:`dispatch_dsd`'s design, called ``design_name`` in its note, as the minimal OMARS design is."""
+    """Return :func:`dispatch_dsd`'s design, called ``design_name`` in its note, as the minimal OMARS design is.
+
+    Without a budget, the conference order is at least ``smallest_order``.
+    """
     k = len(factors)
     categorical = [j for j, f in enumerate(factors) if f.type.value == "categorical"]
     for j in categorical:
@@ -1102,12 +1124,19 @@ def _conference_foldover(
     extra = _dsd_centre_runs(len(categorical), categorical_method)
     if budget is not None and not categorical and k in _DSD_2011_ODD and 2 * k + 1 <= budget < dsd_run_count(k):
         return _dsd_2011(k)
-    m = _dsd_order_for_budget(k, extra, budget)
+    m = _dsd_order_for_budget(k, extra, budget, smallest_order)
     conference, construction = conference_matrix(m)
     folded = np.vstack([conference, -conference]).astype(float)[:, :k]
     meta: dict = {"construction": construction, "conference_order": m, "fake_factors": m - k}
     usual = k + k % 2
-    if budget is None and m > usual:
+    if budget is None and m == smallest_order > usual:
+        minimal = 2 * usual + extra
+        meta["note"] = (
+            f"The {design_name} for {k} factors has {2 * m + extra} runs rather than the minimal {minimal}, with "
+            f"{m - k} fake factors, so that a full quadratic model fits in every 3 of the factors. budget={minimal} "
+            f"gives the {minimal}-run design."
+        )
+    elif budget is None and m > usual:
         meta["note"] = (
             f"No conference matrix of order {usual} can be built here, so the {design_name} for {k} "
             f"factors uses the next order that can, {m}: {2 * m + extra} runs rather than {2 * usual + extra}, with "

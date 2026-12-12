@@ -375,8 +375,20 @@ describe("a mixture", () => {
     assert.match(code, /# Each response with a goal, fitted with its own Scheffé model to the runs that have its result\./);
     assert.match(code, /for name, model in \{"Hardness": "scheffe_quadratic", "Cost": "scheffe_linear"\}\.items\(\):/);
     assert.match(code, /region=DesignRegion\(factors\), {2}# the blends/);
-    assert.doesNotMatch(code, /factor_ranges|held_at|"shape"/);
+    assert.doesNotMatch(code, /factor_ranges|held_at|"shape"|never 0/);
     assert.match(code, /print\(balanced\["optimal_coded"\]\) {2}# the balanced blend/);
+  });
+
+  test("a goal on the smooth curve is written by the library's name for it, without a weight", () => {
+    const goals = [
+      { response: "Hardness", goal: "maximize", low: 47, high: 55, importance: 3, shape: "smooth" },
+      { response: "Cost", goal: "minimize", low: 46, high: 53, weight: 2, importance: 3, shape: "more" },
+    ];
+    const formulas = { Hardness: "scheffe_quadratic", Cost: "scheffe_linear" };
+    const code = balanceCode({ search: { held: {}, goals, formulas } }, spec);
+    assert.match(code, /\{"response": "Hardness", "goal": "maximize", "low": 47, "high": 55, "importance": 3, "shape": "smooth"\},/);
+    assert.match(code, /\{"response": "Cost", "goal": "minimize", "low": 46, "high": 53, "weight": 2, "importance": 3\},/);
+    assert.match(code, /# A goal of shape "smooth" is on a curve with no cut-off: 0\.37 at the end of its range to stay clear of/);
   });
 });
 

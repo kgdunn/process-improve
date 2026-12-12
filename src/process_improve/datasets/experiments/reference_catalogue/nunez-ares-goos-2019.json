@@ -3912,7 +3912,10 @@
       "kind": "design_property",
       "design": {
        "design_type": "dsd",
-       "k": 3
+       "k": 3,
+       "options": {
+        "budget": 9
+       }
       },
       "property": "n_runs"
      }

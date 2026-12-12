@@ -155172,8 +155172,14 @@
       "quote": "Table 7.2: ŷ = ȳ = 2.751 ±0.016"
      },
      "check": {
-      "manual": "the standard error of the mean with s² = 0.0071 of the second-degree fit, (0.0071/27)^1/2; no check kind takes the residual mean square of another model",
-      "cause": "check_gap"
+      "kind": "std_error",
+      "model": "1",
+      "term": "Intercept",
+      "response": "y",
+      "error_estimate": [
+       0.00713671,
+       17
+      ]
      }
     },
     {
@@ -155217,8 +155223,14 @@
       "quote": "Table 7.2: ±0.016 ±0.020 ±0.020 ±0.020"
      },
      "check": {
-      "manual": "the intercept's standard error with s² = 0.0071 of the second-degree fit, (0.0071/27)^1/2; no check kind takes the residual mean square of another model",
-      "cause": "check_gap"
+      "kind": "std_error",
+      "model": "x1 + x2 + x3",
+      "term": "Intercept",
+      "response": "y",
+      "error_estimate": [
+       0.00713671,
+       17
+      ]
      }
     },
     {
@@ -159593,8 +159605,14 @@
       "quote": "Table 7.5: Ŷ = Ȳ = 861.3 ±52.3"
      },
      "check": {
-      "manual": "the standard error of the mean with s² = 73.9 x 10³ of the second-degree fit, (73,922/27)^1/2; no check kind takes the residual mean square of another model",
-      "cause": "check_gap"
+      "kind": "std_error",
+      "model": "1",
+      "term": "Intercept",
+      "response": "Y",
+      "error_estimate": [
+       73922.4,
+       17
+      ]
      }
     },
     {
@@ -159639,8 +159657,14 @@
       "quote": "Table 7.5: ±52.3 ±64.1 ±64.1 ±64.1"
      },
      "check": {
-      "manual": "the intercept's standard error with s² = 73.9 x 10³ of the second-degree fit; no check kind takes the residual mean square of another model",
-      "cause": "check_gap"
+      "kind": "std_error",
+      "model": "x1 + x2 + x3",
+      "term": "Intercept",
+      "response": "Y",
+      "error_estimate": [
+       73922.4,
+       17
+      ]
      }
     },
     {
@@ -241045,8 +241069,10 @@
        ]
       },
       "term": "x1",
-      "disagreement": "Convention: the answer's standard errors use the pure-error mean square 1.46 as σ² (giving 0.180, 0.248 and 0.247); the library uses the residual mean square 1.586 and gives 0.187749.",
-      "cause": "method"
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241070,8 +241096,10 @@
        ]
       },
       "term": "x2",
-      "disagreement": "Convention: the answer's standard errors use the pure-error mean square 1.46 as σ² (giving 0.180, 0.248 and 0.247); the library uses the residual mean square 1.586 and gives 0.187749.",
-      "cause": "method"
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241095,8 +241123,10 @@
        ]
       },
       "term": "x1²",
-      "disagreement": "Convention: the answer's standard errors use the pure-error mean square 1.46 as σ² (giving 0.180, 0.248 and 0.247); the library uses the residual mean square 1.586 and gives 0.258044.",
-      "cause": "method"
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241120,8 +241150,10 @@
        ]
       },
       "term": "x2²",
-      "disagreement": "Convention: the answer's standard errors use the pure-error mean square 1.46 as σ² (giving 0.180, 0.248 and 0.247); the library uses the residual mean square 1.586 and gives 0.258044.",
-      "cause": "method"
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -241145,8 +241177,10 @@
        ]
       },
       "term": "x1·x2",
-      "disagreement": "Convention: the answer's standard errors use the pure-error mean square 1.46 as σ² (giving 0.180, 0.248 and 0.247); the library uses the residual mean square 1.586 and gives 0.257085.",
-      "cause": "method"
+      "error_estimate": [
+       1.462135,
+       33
+      ]
      }
     },
     {
@@ -268248,8 +268282,7 @@
       "term": "Intercept",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 1.361; the library's standard error uses the residual mean square and gives 1.65412.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268286,8 +268319,7 @@
       "term": "x1",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 0.937; the library's standard error uses the residual mean square and gives 1.14082.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268322,8 +268354,7 @@
       "term": "x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 0.937; the library's standard error uses the residual mean square and gives 1.14082.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268358,8 +268389,7 @@
       "term": "x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 1.068; the library's standard error uses the residual mean square and gives 1.30125.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268396,8 +268426,7 @@
       "term": "x1²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 0.899; the library's standard error uses the residual mean square and gives 1.09478.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268434,8 +268463,7 @@
       "term": "x2²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 0.899; the library's standard error uses the residual mean square and gives 1.09478.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268472,8 +268500,7 @@
       "term": "x3²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 0.929; the library's standard error uses the residual mean square and gives 1.13093.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268508,8 +268535,7 @@
       "term": "x1·x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 1.186; the library's standard error uses the residual mean square and gives 1.44556.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268546,8 +268572,9 @@
       "term": "x1·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 1.548; the library's standard error uses the residual mean square and gives 1.88459.",
-      "cause": "method"
+      "error_estimate": "pure_error",
+      "disagreement": "With σ² the pure-error mean square 11.246, as the original reference takes it, the standard error is 1.546, not 1.6; the other standard errors of the table reproduce this way, and the exercise expects minor numerical differences from the original reference's numbers.",
+      "cause": "unexplained"
      }
     },
     {
@@ -268582,8 +268609,9 @@
       "term": "x2·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source1",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (11.246), which gives 1.548; the library's standard error uses the residual mean square and gives 1.88459.",
-      "cause": "method"
+      "error_estimate": "pure_error",
+      "disagreement": "With σ² the pure-error mean square 11.246, as the original reference takes it, the standard error is 1.546, not 1.6; the other standard errors of the table reproduce this way, and the exercise expects minor numerical differences from the original reference's numbers.",
+      "cause": "unexplained"
      }
     },
     {
@@ -268756,8 +268784,7 @@
       "term": "Intercept",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.537; the library's standard error uses the residual mean square and gives 2.41876.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268794,8 +268821,7 @@
       "term": "x1",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.37; the library's standard error uses the residual mean square and gives 1.66818.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268830,8 +268856,7 @@
       "term": "x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.37; the library's standard error uses the residual mean square and gives 1.66818.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268866,8 +268891,7 @@
       "term": "x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.422; the library's standard error uses the residual mean square and gives 1.90278.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268904,8 +268928,7 @@
       "term": "x1²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.355; the library's standard error uses the residual mean square and gives 1.60086.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268942,8 +268965,7 @@
       "term": "x2²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.355; the library's standard error uses the residual mean square and gives 1.60086.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -268980,8 +269002,7 @@
       "term": "x3²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.367; the library's standard error uses the residual mean square and gives 1.65372.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269016,8 +269037,7 @@
       "term": "x1·x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.469; the library's standard error uses the residual mean square and gives 2.11379.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269052,8 +269072,7 @@
       "term": "x1·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.611; the library's standard error uses the residual mean square and gives 2.75577.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269088,8 +269107,7 @@
       "term": "x2·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source2",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (1.753), which gives 0.611; the library's standard error uses the residual mean square and gives 2.75577.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269302,8 +269320,7 @@
        19,
        20
       ],
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (7.043), which gives 1.315; the library's standard error uses the residual mean square and gives 1.24816.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269379,7 +269396,8 @@
        18,
        19,
        20
-      ]
+      ],
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269453,7 +269471,8 @@
        18,
        19,
        20
-      ]
+      ],
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269528,8 +269547,9 @@
        19,
        20
       ],
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (7.043), which gives 0.851; the library's standard error uses the residual mean square and gives 0.806845.",
-      "cause": "method"
+      "error_estimate": "pure_error",
+      "disagreement": "With σ² the pure-error mean square 7.043, as the original reference takes it, the standard error is 0.846, not 0.9; the other standard errors of the table reproduce this way, and the exercise expects minor numerical differences from the original reference's numbers.",
+      "cause": "unexplained"
      }
     },
     {
@@ -269606,8 +269626,7 @@
        19,
        20
       ],
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (7.043), which gives 0.762; the library's standard error uses the residual mean square and gives 0.728899.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269682,8 +269701,7 @@
        19,
        20
       ],
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (7.043), which gives 0.762; the library's standard error uses the residual mean square and gives 0.728899.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269760,8 +269778,7 @@
        19,
        20
       ],
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (7.043), which gives 0.778; the library's standard error uses the residual mean square and gives 0.74392.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269835,7 +269852,8 @@
        18,
        19,
        20
-      ]
+      ],
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269911,7 +269929,8 @@
        18,
        19,
        20
-      ]
+      ],
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -269985,7 +270004,8 @@
        18,
        19,
        20
-      ]
+      ],
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270315,7 +270335,8 @@
       "kind": "std_error",
       "term": "Intercept",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270349,7 +270370,8 @@
       "kind": "std_error",
       "term": "x1",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270383,7 +270405,8 @@
       "kind": "std_error",
       "term": "x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270420,8 +270443,7 @@
       "term": "x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
       "response": "source4",
-      "disagreement": "Convention: the original reference takes σ² as the pure-error mean square (10.526), which gives 1.033; the library's standard error uses the residual mean square and gives 1.052.",
-      "cause": "method"
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270455,7 +270477,8 @@
       "kind": "std_error",
       "term": "x1²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270491,7 +270514,8 @@
       "kind": "std_error",
       "term": "x2²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270525,7 +270549,8 @@
       "kind": "std_error",
       "term": "x3²",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270559,7 +270584,10 @@
       "kind": "std_error",
       "term": "x1·x2",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error",
+      "disagreement": "With σ² the pure-error mean square 10.526, as the original reference takes it, the standard error is 1.147, not 1.2; the other standard errors of the table reproduce this way, and the exercise expects minor numerical differences from the original reference's numbers.",
+      "cause": "unexplained"
      }
     },
     {
@@ -270593,7 +270621,8 @@
       "kind": "std_error",
       "term": "x1·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -270627,7 +270656,8 @@
       "kind": "std_error",
       "term": "x2·x3",
       "model": "(x1 + x2 + x3) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2)",
-      "response": "source4"
+      "response": "source4",
+      "error_estimate": "pure_error"
      }
     },
     {
@@ -401656,8 +401686,20 @@
       "quote": "with standard error given by 0.7934 (from a regression printout)"
      },
      "check": {
-      "manual": "the standard error of ŷ at the centroid with σ² = 1, sqrt(x0'(X'X)^-1 x0) = sqrt(51/81) = 0.79349, which rounds to 0.7935 (the book's 0.7934 truncates it); the library's leverage there is 0.62963 (verified), but no check kind takes its square root; analyze_experiment(..., sigma=1) uses σ² = 1 (here s² = 1 on 20 df) in place of the residual and gives the interval 8 ± 1.96 x 0.7935 there (verified), but no check kind passes a sigma: without one the fit is saturated and its prediction intervals are NaN",
-      "cause": "check_gap"
+      "kind": "prediction",
+      "model": "scheffe_quadratic",
+      "point": {
+       "x1": 0.3333333333333333,
+       "x2": 0.3333333333333333,
+       "x3": 0.3333333333333333
+      },
+      "bound": "std_error",
+      "error_estimate": [
+       1,
+       20
+      ],
+      "disagreement": "sqrt(x0'(X'X)^-1 x0) with σ² = 1 = sqrt(51/81) = 0.79349, which rounds to 0.7935; the book truncates",
+      "cause": "source_rounding"
      }
     },
     {

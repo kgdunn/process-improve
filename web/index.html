@@ -143,8 +143,8 @@
         <!-- Something to read while Python starts: what a reader can do in Factorial, one line of logic.js FACTS,
              which app.js writes here as it starts (showFact). The line above changes as the start goes on; this
              stays. It is here from the first paint, with room kept for its line, so the page does not move as the
-             line comes. While it shows, the box is part of the page and lies on nothing; it goes with the status
-             line, and the page moves up. -->
+             line comes. While it shows, the box is part of the page and lies on nothing. It stays under each line
+             after the start, the first analysis included, and goes with the last of them: the page moves up. -->
         <p id="fact" class="status__fact"><b>Did you know that in Factorial you can:</b> <span id="fact-text"></span></p>
       </div>
       <!-- Offered once a call to Python has taken a while (app.js stopPython): it ends the search and starts Python
@@ -477,7 +477,7 @@
                   <option value="plackett_burman" data-options="n_center_points n_replicates n_blocks" data-min-factors="2" data-max-factors="40"
                     data-hint="Main effects only, in a multiple of 4 runs plus center points; each main effect is partly or fully aliased with two-factor interactions.">Plackett-Burman screening</option>
                   <option value="dsd" data-options="n_center_points n_replicates n_blocks" data-min-factors="3" data-max-factors="40"
-                    data-hint="Three levels in 2k+1 runs (2k+3 for odd k); main effects clear of interactions and quadratics.">Definitive screening (DSD)</option>
+                    data-hint="Three levels in 2k+1 runs (2k+3 for odd k, 13 for 3 or 4 factors); main effects clear of interactions and quadratics.">Definitive screening (DSD)</option>
                   <option value="box_behnken" data-options="n_center_points n_replicates n_blocks" data-min-factors="3" data-max-factors="7" selected
                     data-hint="Response surface with every run inside the factor ranges and none at the corners.">Box-Behnken</option>
                   <option value="ccd" data-options="n_center_points alpha n_replicates n_blocks" data-min-factors="2" data-max-factors="7"
@@ -1138,7 +1138,9 @@
             at the target and 0 at either end. <button type="button" class="term" data-term="importance">Importance</button>
             says how much each counts in the <button type="button" class="term" data-term="overall-desirability">overall
             desirability</button>, D, and the <button type="button" class="term" data-term="desirability-shape">good
-            end</button> how fast d rises towards it.</p>
+            end</button> how fast d rises towards it. Counted smoothly, d is on a curve that never reaches 0: it is
+            0.37 at the end of its range to stay clear of (at both ends for a target) and less beyond it, so a response
+            outside its range lowers D and does not rule the settings out.</p>
           <div class="scroll"><table id="balance-goals" class="data balance-goals" aria-label="Each response's goal in the balance"></table></div>
           <p id="balance-problems" class="hint todo" role="status" hidden></p>
           <p class="actions"><button type="button" id="balance-reset" class="link" hidden>Back to the ranges the results give</button></p>
