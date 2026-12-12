@@ -1,0 +1,1 @@
+- factori.al: whole plots numbered afresh in each block of an imported table are taken as different whole plots, as books number them in each replicate. Before, such a table was refused with "A whole plot lies in two blocks". (#1511)
