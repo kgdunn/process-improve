@@ -24,6 +24,7 @@ from process_improve.experiments.designs_constrained import ConstrainedOptions
 from process_improve.experiments.designs_mixture_constrained import (
     _drop_redundant_rows,
     _fixed_blends,
+    _unique_rows,
     _user_blends,
     constrained_mixture_design,
     extreme_vertices,
@@ -174,6 +175,38 @@ class TestExtremeVertices:
         cuts = [Constraint(expression="B >= 0.2499999993"), Constraint(expression="B >= 0.2499999986")]
         vertices = extreme_vertices(*mixture_inequalities(factors, cuts))
         np.testing.assert_allclose(sorted(vertices.tolist()), [[0, 0.25, 0.75], [0, 1, 0], [0.75, 0.25, 0]], atol=1e-8)
+
+    def test_vertices_closer_than_the_tolerance_are_one_blend(self) -> None:
+        """#973: ``A + B <= 3e-10`` leaves three vertices equal to 9 decimals: one blend to within 1e-9.
+
+        Kept apart, every constraint was active at all three, so the region had no edges and a linear
+        design of four blends equal to 9 decimals was returned. It is one blend now, and refused as one.
+        """
+        cut = [Constraint(expression="A + B <= 3e-10")]
+        vertices = extreme_vertices(*mixture_inequalities(FULL, cut))
+        np.testing.assert_allclose(vertices, [[0, 0, 1]], rtol=0, atol=1e-9)
+        with pytest.raises(ValueError, match="one blend only"):
+            generate_design(FULL, design_type="extreme_vertices", constraints=cut, model_type="linear")
+        wider = extreme_vertices(*mixture_inequalities(FULL, [Constraint(expression="A + B <= 2e-9")]))
+        assert len(wider) == 3  # more than 1e-9 apart: three vertices still
+
+    @pytest.mark.parametrize(
+        ("factors", "constraints"),
+        [
+            (FULL, ["A + B <= 3e-10"]),
+            ([Factor(name=n, type="mixture", low=low) for n, low in zip("ABC", (0.2, 0.3, 0.5), strict=True)], None),
+        ],
+        ids=["narrower than the tolerance", "lower bounds that sum to 1"],
+    )
+    def test_the_mixture_design_refuses_a_region_of_one_blend(self, factors, constraints) -> None:
+        """#973: every run would be that one blend, and no model could be estimated from them."""
+        with pytest.raises(ValueError, match="leave one blend only"):
+            generate_design(factors, constraints=constraints, model_type="linear")
+
+    def test_a_row_within_the_tolerance_of_a_row_dropped_is_kept(self) -> None:
+        """#973: each row is held against the rows kept before it, in order, and not against the rows dropped."""
+        rows = np.array([[0, 0, 1], [0, 0.8e-9, 1 - 0.8e-9], [0, 1.6e-9, 1 - 1.6e-9], [0, 0, 1]])
+        np.testing.assert_array_equal(_unique_rows(rows), rows[[0, 2]])
 
     def test_edge_midpoints_lie_on_the_boundary(self) -> None:
         a_mat, b_vec = mixture_inequalities(BOUNDED, [CAP])

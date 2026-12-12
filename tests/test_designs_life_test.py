@@ -471,6 +471,25 @@ def test_the_unit_of_time_does_not_matter() -> None:
     assert hours["quantile_standard_error"] == pytest.approx(minutes["quantile_standard_error"], rel=1e-12)
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_a_censoring_time_far_past_the_life_fails_every_unit_without_a_warning() -> None:
+    # exp(z) of the Weibull's survival overflows here; the plan reports the failure probability it implies, 1.
+    stresses = {"LOAD": {"use": 0.5, "low": 0.6, "high": 1.0, "relationship": "linear"}}
+    planning = {"life_at_use": 10, "sigma": 0.02, "LOAD": 2.0}
+    plan = accelerated_life_test_plan(stresses, planning, 400, 1e9)["plan"]
+    assert (plan["failure_probability"] == 1.0).all()
+    assert (plan["expected_failures"] == plan["n_units"]).all()
+
+
+def test_a_failure_probability_that_underflows_is_zero_not_minus_zero() -> None:
+    plan = pd.DataFrame({"LOAD": [0.5, 0.9, 1.0], "n_units": [30] * 3})
+    planning = {"life_at_use": 1e6, "sigma": 0.01, "LOAD": 20.0}
+    result = evaluate_life_test_plan(plan, {"LOAD": {"use": 0.5, "relationship": "linear"}}, planning, 1e3, "lognormal")
+    failing = result["plan"]["failure_probability"].to_numpy()
+    assert failing[0] == 0.0
+    assert not np.signbit(failing).any()
+
+
 @pytest.mark.parametrize("criterion", life.CRITERIA)
 def test_a_relationship_is_a_straight_line_in_its_own_scale(criterion: str) -> None:
     """The Arrhenius plan is the linear plan in -1/(kT), and the inverse-power plan the linear one in ln(V)."""

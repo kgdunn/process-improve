@@ -84,7 +84,11 @@ from process_improve.experiments.design_measures import (
     run_counts,
 )
 from process_improve.experiments.designs import generate_design
-from process_improve.experiments.designs_mixture_constrained import extreme_vertices, mixture_inequalities
+from process_improve.experiments.designs_mixture_constrained import (
+    extreme_vertices,
+    mixture_candidates,
+    mixture_inequalities,
+)
 from process_improve.experiments.designs_mixture_process import mixture_process_model, process_terms
 from process_improve.experiments.designs_omars_ilp import generate_omars
 from process_improve.experiments.designs_response_surface import (
@@ -109,7 +113,7 @@ from process_improve.experiments.omars_trade_off import get_omars_trade_off_tabl
 from process_improve.experiments.optimal_measures import optimal_measure
 from process_improve.experiments.optimization import optimize_responses, restriction_basis
 from process_improve.experiments.projections import evaluate_projections
-from process_improve.experiments.pseudocomponents import u_simplex_check
+from process_improve.experiments.pseudocomponents import from_pseudocomponents, u_simplex_check
 from process_improve.experiments.random_effects import expected_mean_squares
 from process_improve.experiments.random_effects import fixed_columns as _fixed_columns
 from process_improve.experiments.run_order import run_order_trends
@@ -1021,13 +1025,14 @@ def _steepest_path(out: dict, check: dict, experiment: dict) -> float:
     the center with ``"from_centre": true``. ``"units": "coded"`` returns it in coded units, as a
     source that steps in coded units prints it. A source that steps a distance rho in coded units
     along the gradient, to rho b / ||b||, gives ``check["radius"]`` instead of ``change`` and ``per``.
+    ``"goal": "minimize"`` follows the path of steepest descent.
     """
     model = _response_model(out, experiment)
     model["factor_coding"] = {
         name: span for name, span in _factor_ranges(experiment).items() if name in model["factor_names"]
     }
     step = float(check["radius"]) if "radius" in check else {check["per"]: abs(check["change"])}
-    path = steepest_path(model, step, check.get("steps", 1))
+    path = steepest_path(model, step, check.get("steps", 1), goal=check.get("goal", "maximize"))
     if "change" in check and path["increment"]["coded"][check["per"]] * check["change"] < 0:
         raise ValueError(f"The path moves {check['per']} the other way from the source's change of {check['change']}.")
     steps = path["steps"]
@@ -2494,6 +2499,40 @@ def _ratios_of_blend(blend: dict[str, float], definition: dict[str, Any]) -> lis
     return proportions_to_ratios(pd.DataFrame([blend]), definition).iloc[0].tolist()
 
 
+def _mixture_candidates(
+    bounds: dict[str, list[float]],
+    nearest: list | None = None,
+    count: list[str] | None = None,
+    total: float = 1.0,
+) -> dict[str, list] | int:
+    """Return the library's candidate blends, by kind, of the region that limits on the components leave.
+
+    ``bounds`` maps each component to its ``[low, high]``, and the components add up to ``total``, which is less
+    than 1 when the source holds another component fixed. The kinds are those of
+    :func:`~process_improve.experiments.designs_mixture_constrained.mixture_candidates`: ``"vertex"``,
+    ``"edge_midpoint"``, ``"face_centroid"``, ``"centroid"`` and the others. ``count`` names kinds and returns how
+    many blends they hold together. With ``nearest``, a printed blend or a list of them, each kind holds only its
+    blend nearest to each: a printed vertex is compared with the library's nearest vertex, which differs from it
+    when the library has no such vertex.
+    """
+    factors = [
+        Factor(name=name, type=FactorType.mixture, low=low / total, high=high / total)
+        for name, (low, high) in bounds.items()
+    ]
+    found = mixture_candidates(*mixture_inequalities(factors, None))
+    if count is not None:
+        return sum(len(found[kind]) for kind in count)
+    if nearest is None:
+        return {kind: (blends * total).tolist() for kind, blends in found.items()}
+    wanted = np.atleast_2d(np.asarray(nearest, dtype=float))
+    picked = {
+        kind: np.array([blends[np.abs(blends * total - one).sum(axis=1).argmin()] for one in wanted]) * total
+        for kind, blends in found.items()
+        if len(blends)
+    }
+    return {kind: (rows if np.ndim(nearest) == 2 else rows[0]).tolist() for kind, rows in picked.items()}
+
+
 def _vertices(low: list[float], high: list[float]) -> np.ndarray:
     """Return the vertices of the mixture region that the components' bounds cut from the simplex."""
     factors = [
@@ -2537,6 +2576,8 @@ def _mixture_effect(
 
 
 _LIBRARY: dict[str, Callable[..., Any]] = {
+    "from_pseudocomponents": lambda *args, **kwargs: np.asarray(from_pseudocomponents(*args, **kwargs)).tolist(),
+    "mixture_candidates": _mixture_candidates,
     "all_bias_ccd": all_bias_ccd,
     "all_bias_distance": all_bias_distance,
     "all_bias_levels": all_bias_levels,
@@ -3972,6 +4013,8 @@ def _fit_check(experiment: dict, check: dict, printed: Any, fits: _Fits) -> tupl
     found = math.exp(found) if check.get("exp") else found  # a model of ln(s²) read back as a variance
     found = 10.0**found if check.get("exp10") else found  # a fit to common logs read back, as antilogs print it
     found = found / math.log(10) if check.get("log10") else found  # a natural log printed as a common one
+    if check.get("plus_mean"):  # a residual printed about the mean of all the results, not about zero
+        found += float(np.nanmean(out["y"].to_numpy(dtype=float)))
     if check.get("back_transform") == "freeman_tukey_sqrt":  # t = [√y + √(y + 1)]/2 read back as y
         found = (found - 1 / (4 * found)) ** 2
     expression, of_rounded = bool(check.get("expression")), check.get("of_rounded", 1)
