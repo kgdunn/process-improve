@@ -91,6 +91,7 @@ def test_every_term_cites_the_book_and_has_a_place_on_the_map():
         assert re.fullmatch(r"[\w/-]+\.rst:\d+", n["evidence"]), n["id"]
         assert n["quote"].strip(), n["id"]
         assert n["book_file"].endswith(".rst"), n["id"]
+        assert re.fullmatch(r"[\w-]+", n["book_anchor"]), f"{n['id']}: an anchor on the page it quotes"
         assert n["definition"].strip(), n["id"]
         assert n["cluster"] in topics, n["id"]
         assert n["sub"] is None or n["sub"] in subtopics, n["id"]
