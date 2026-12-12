@@ -145,6 +145,37 @@ def test_a_split_split_plot_design_is_judged_as_the_library_judges_it(api):
     assert (tests["Technician"], tests["Dosage"], tests["Wall"]) == ("whole plots", "sub-plots", "runs")
 
 
+def test_too_few_results_for_two_kinds_of_plot_are_judged_against_one_spread_and_the_notes_say_so(api):
+    campaign = opened(api, battery_table())
+    design = campaign["design"]
+    first = [y if run < 6 else None for run, y in enumerate(campaign["responses"])]
+    request = {"spec": design["spec"], "columns": design["columns"], "rows": design["rows"]}
+    reply = api.ok("api_analyze_runs", {**request, "model": {"terms": [["x1"]]}, "responses": first})
+    assert "split_plot" not in reply
+    said = (
+        "x1, x2, x3, x4, x5 and x6 were set once for each plot row or plot column, and the results so far are too "
+        "few to judge them against the spreads between the plot rows and between the plot columns."
+    )
+    assert any(said in note for note in reply["notes"])
+
+
+def test_a_model_of_the_runs_factor_alone_judges_every_term_against_the_spread_from_run_to_run(api):
+    note = next(n for n in analysed(api, opened(api, capsule_table()), [["Wall"]])["notes"] if "sub-plot to" in n)
+    assert note.endswith("Every term is judged against the third.")
+
+
+def test_renaming_the_factors_of_a_strip_plot_design_renames_them_in_its_note(api):
+    design = opened(api, battery_table())["design"]
+    factors = [{**f, "name": f"{f['name']}_new"} for f in design["spec"]["factors"]]
+    held = {key: design[key] for key in ("spec", "columns", "rows", "facts", "outside_range")}
+    renamed = api.ok("api_relabel", {"design": held, "factors": factors})
+    said = (
+        "so the runs are made in 16 plot rows and 6 plot columns, which cross: set x1_new, x2_new, x3_new and "
+        "x4_new once for each plot row and x5_new and x6_new once for each plot column"
+    )
+    assert any(said in note for note in renamed["facts"]["notes"])
+
+
 def _capsules(headings: str, sub_plot) -> str:
     """Return the capsule table under other headings for its two plot columns, its sub-plots written by ``sub_plot``."""
     lines = capsule_table().split("\n")
