@@ -82,7 +82,7 @@ factors = [
     Factor(name="Catalyst", low=0.5, high=2.0, units="g"),
 ]
 design = generate_design(factors, design_type="dsd")  # a definitive screening design
-print(design.n_runs)  # 9
+print(design.n_runs)  # 13
 run_sheet = design.design_actual  # in your units, ready to run
 ```
 

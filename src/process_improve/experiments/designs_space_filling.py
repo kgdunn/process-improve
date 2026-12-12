@@ -78,6 +78,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.cluster.hierarchy import cut_tree, linkage
+from scipy.linalg.blas import dger
 from scipy.optimize import minimize
 from scipy.spatial.distance import cdist, pdist
 from scipy.special import erf, logsumexp
@@ -410,6 +411,56 @@ def _kept_inside(region: DesignRegion, keywords: dict[str, Any], moved: np.ndarr
     return start + near[:, None] * step
 
 
+#: Sample points whose distances to every run are worked out at once: 4,000 points by 500 runs is 16 MB.
+_DISTANCE_BLOCK = 4000
+
+
+class _NearestRuns:
+    """The runs of a design chosen from a sample, and each sample point's distances to its two nearest runs.
+
+    The runs are the sample points ``rows``, one per slot, and the runs ``fixed``, which no
+    exchange moves. A point's distance to the runs without the one in a slot is its distance
+    to its nearest run, or to its second nearest when the slot holds the nearest: the
+    exchange reads it for every sample point at the cost of the sample's size, where working
+    out every distance again took the sample's size times the runs (over 2 minutes at 500
+    runs). A run put in is compared with each point's two nearest; the points whose two
+    nearest held the run taken out, few, are worked out again.
+    """
+
+    def __init__(self, pool: np.ndarray, fixed: np.ndarray, rows: np.ndarray) -> None:
+        self.pool, self.fixed, self.rows = pool, fixed, rows
+        self.nearest, self.second = np.empty(len(pool)), np.empty(len(pool))
+        self.nearest_slot, self.second_slot = np.empty(len(pool), dtype=int), np.empty(len(pool), dtype=int)
+        self._work_out(np.arange(len(pool)))
+
+    def _work_out(self, points: np.ndarray) -> None:
+        """Find the two nearest runs of the sample ``points`` among all the runs; a fixed run's slot is -1."""
+        runs = np.vstack([self.pool[self.rows], self.fixed])
+        slots = np.concatenate([np.arange(len(self.rows)), np.full(len(self.fixed), -1)])
+        for start in range(0, len(points), _DISTANCE_BLOCK):
+            block = points[start : start + _DISTANCE_BLOCK]
+            distance = cdist(self.pool[block], runs)
+            two = np.argpartition(distance, 1, axis=1)[:, :2]  # the nearest, then the second nearest
+            self.nearest[block], self.second[block] = np.take_along_axis(distance, two, 1).T
+            self.nearest_slot[block], self.second_slot[block] = slots[two].T
+
+    def distance_without(self, slot: int) -> np.ndarray:
+        """Return each sample point's distance to the runs, the one in ``slot`` left out."""
+        return np.where(self.nearest_slot == slot, self.second, self.nearest)
+
+    def replace(self, slot: int, row: int) -> None:
+        """Put the sample point ``row`` in ``slot`` in place of its run."""
+        stale = (self.nearest_slot == slot) | (self.second_slot == slot)
+        self.rows[slot] = row
+        distance = cdist(self.pool, self.pool[[row]]).ravel()
+        nearer = ~stale & (distance < self.nearest)
+        between = ~stale & ~nearer & (distance < self.second)
+        self.second[nearer], self.second_slot[nearer] = self.nearest[nearer], self.nearest_slot[nearer]
+        self.nearest[nearer], self.nearest_slot[nearer] = distance[nearer], slot
+        self.second[between], self.second_slot[between] = distance[between], slot
+        self._work_out(np.flatnonzero(stale))
+
+
 def _maximin_in_region(
     region: DesignRegion, n: int, rng: np.random.Generator, fixed: np.ndarray | None = None
 ) -> np.ndarray:
@@ -436,17 +487,18 @@ def _maximin_in_region(
         chosen.append(int(np.argmax(nearest)))
         nearest = np.minimum(nearest, cdist(pool, pool[[chosen[-1]]]).ravel())
 
-    rows = np.array(chosen)
+    runs = _NearestRuns(pool, fixed, np.array(chosen))
+    rows = runs.rows
     for _ in range(_EXCHANGE_PASSES):
         improved = False
         for i in range(n):
             others = np.delete(rows, i)
             current = smallest_distance(pool[rows], fixed)
-            # each pool point's distance to the other runs
-            gap = cdist(pool, np.vstack([fixed, pool[others]])).min(axis=1)
+            gap = runs.distance_without(i)
             candidate = int(np.argmax(gap))
             if min(gap[candidate], smallest_distance(pool[others], fixed)) > current + 1e-12:
-                rows[i], improved = candidate, True
+                runs.replace(i, candidate)
+                improved = True
         if not improved:
             break
     keywords = _search_keywords(region, pool[rows])
@@ -540,11 +592,37 @@ def potential_energy(points: np.ndarray) -> float:
 def _potential_and_gradient(flat: np.ndarray, n: int, k: int) -> tuple[float, np.ndarray]:
     """Return the potential energy of ``n`` runs in ``k`` factors and its gradient, for a continuous search."""
     x = flat.reshape(n, k)
-    difference = x[:, None, :] - x[None, :, :]
-    squared = np.maximum((difference**2).sum(axis=2), _POTENTIAL_FLOOR)
+    squared = np.maximum(cdist(x, x, "sqeuclidean"), _POTENTIAL_FLOOR)
     np.fill_diagonal(squared, np.inf)
-    gradient = (-2.0 * difference / squared[:, :, None] ** 2).sum(axis=1)
+    fourth = squared**2
+    # A factor at a time, not an n-by-n-by-k array of differences: five times faster at 500 runs, where the search
+    # took two thirds of a design's time. Row j of each table is run j's term for every run, summed over j in order.
+    gradient = np.column_stack([(-2.0 * (x[None, :, c] - x[:, None, c]) / fourth).sum(axis=0) for c in range(k)])
     return float((1.0 / squared).sum() / 2.0), gradient.ravel()
+
+
+def _repulsion(columns: np.ndarray, point: np.ndarray) -> np.ndarray:
+    """Return the energy of each sample point, held a factor to a row in ``columns``, against ``point``.
+
+    The squared distance is summed a factor at a time, in cdist's order: three times faster than cdist for one
+    point, and made twice at each exchange.
+    """
+    squared = (columns[0] - point[0]) ** 2
+    for column, setting in zip(columns[1:], point[1:], strict=True):
+        squared += (column - setting) ** 2
+    return 1.0 / np.maximum(squared, _POTENTIAL_FLOOR)
+
+
+def _energy_against(pool: np.ndarray, runs: np.ndarray) -> np.ndarray:
+    """Return each sample point's energy against all the ``runs``, a block of the sample at a time.
+
+    Each point's sum is that of its whole row, so the blocks change no bit; the sample-by-runs table at once
+    was 200 MB at 500 runs, and three times that at its peak.
+    """
+    blocks = [pool[start : start + _DISTANCE_BLOCK] for start in range(0, len(pool), _DISTANCE_BLOCK)]
+    return np.concatenate(
+        [(1.0 / np.maximum(cdist(block, runs, "sqeuclidean"), _POTENTIAL_FLOOR)).sum(axis=1) for block in blocks]
+    )
 
 
 def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.ndarray:
@@ -562,22 +640,23 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
     pool = region.sample(max(4000, 100 * n), rng)
     with contextlib.suppress(ValueError):  # a box too large for a boundary grid: the uniform sample alone
         pool = np.vstack([pool, region.support_points()])
+    columns = np.ascontiguousarray(pool.T)  # a factor to a row, so that each factor's settings are read in one run
 
-    def repulsion(rows: np.ndarray | list[int]) -> np.ndarray:
-        """Return each sample point's energy against each of the sample points ``rows``."""
-        return 1.0 / np.maximum(cdist(pool, pool[rows], "sqeuclidean"), _POTENTIAL_FLOOR)
+    def repulsion(row: int) -> np.ndarray:
+        """Return each sample point's energy against the sample point ``row``."""
+        return _repulsion(columns, pool[row])
 
     def exchanged(rows: np.ndarray) -> np.ndarray:
         """Return the runs reached from the sample points ``rows`` by exchanges, then a continuous search."""
-        energy = repulsion(rows).sum(axis=1)  # of each sample point against all the runs
+        energy = _energy_against(pool, pool[rows])
         for _ in range(_EXCHANGE_PASSES):
             improved = False
             for i in range(n):
-                without = energy - repulsion([rows[i]]).ravel()
+                without = energy - repulsion(rows[i])
                 candidate = int(np.argmin(without))
                 if without[candidate] < without[rows[i]] - 1e-12:
                     rows[i], improved = candidate, True
-                    energy = without + repulsion([candidate]).ravel()
+                    energy = without + repulsion(candidate)
             if not improved:
                 break
         return pool[rows]
@@ -587,10 +666,10 @@ def _audze_eglais(region: DesignRegion, n: int, rng: np.random.Generator) -> np.
         return refined if potential_energy(refined) < potential_energy(new) else new
 
     greedy = [int(rng.integers(len(pool)))]
-    energy = repulsion(greedy).ravel()
+    energy = repulsion(greedy[0])
     while len(greedy) < n:
         greedy.append(int(np.argmin(energy)))
-        energy = energy + repulsion([greedy[-1]]).ravel()
+        energy = energy + repulsion(greedy[-1])
     starts = [np.array(greedy), *rng.integers(len(pool), size=(_POTENTIAL_RANDOM_STARTS, n))]
     if _searched_once(region):
         return searched(min((exchanged(rows) for rows in starts), key=potential_energy))
@@ -675,6 +754,17 @@ def _entropy_and_gradient(
     return -float(np.linalg.slogdet(correlation)[1]) / scale, gradient.ravel() / scale
 
 
+def _add_outer(matrix: np.ndarray, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """Return ``matrix + outer(left, right)``, worked in ``matrix``'s own memory by BLAS's rank-one update.
+
+    ``matrix`` is overwritten when it is a C-ordered array of floats, as the weights are; any other is
+    copied first. ``matrix += np.outer(left, right)`` first writes the outer product to a temporary the
+    size of ``matrix``: 200 MB at 500 runs, and five times the time of the update. BLAS may round the
+    last bit of a sum otherwise than numpy does.
+    """
+    return dger(1.0, right, left, a=matrix.T, overwrite_a=True).T
+
+
 class _RunsInASample:
     """The runs of a design, and what each point of a sample has to gain by becoming one of them.
 
@@ -716,7 +806,7 @@ class _RunsInASample:
         """Empty ``slot``."""
         row = self.inverse[slot] / self.inverse[slot, slot]
         self.variance = self.variance_without(slot)
-        self.weights -= np.outer(self.weights[:, slot], row)
+        self.weights = _add_outer(self.weights, -self.weights[:, slot], row)
         self.inverse -= np.outer(self.inverse[slot], row)
 
     def put_in(self, slot: int, point: np.ndarray) -> None:
@@ -728,7 +818,7 @@ class _RunsInASample:
         direction = -solved
         direction[slot] = 1.0
         self.variance -= to_sample**2 / own
-        self.weights += np.outer(to_sample, direction / own)
+        self.weights = _add_outer(self.weights, to_sample, direction / own)
         self.inverse += np.outer(direction, direction / own)
         self.runs[slot] = point
 
@@ -1104,6 +1194,26 @@ def _log_maxpro_sum(points: np.ndarray, n_fixed: int = 0, n_levels: np.ndarray |
     return float(logsumexp(_log_pair_terms(points[i] - points[j], n_levels)))
 
 
+def _swap_lowers_maxpro(design: np.ndarray, column: int, pair: np.ndarray) -> bool:
+    """Return whether swapping the two runs ``pair``'s values of ``column`` lowers the MaxPro sum of ``design``.
+
+    The pair's own term and the terms between other runs do not change, so the terms of the two runs with the
+    others decide it, scaled by the largest of them so that none overflows. Each run's terms are summed first:
+    in one factor a swap only reorders the runs, and the two sums are then the same numbers added in another
+    order, which rounding must not take as a gain.
+    """
+    others = np.ones(len(design), dtype=bool)
+    others[pair] = False
+    if not others.any():  # two runs: a swap changes only the sign of their difference
+        return False
+    runs = design[pair]
+    swapped = runs.copy()
+    swapped[:, column] = runs[::-1, column]
+    terms = _log_pair_terms(np.stack([runs, swapped])[:, :, None, :] - design[others], None)
+    (first, second), (first_swapped, second_swapped) = np.exp(terms - terms.max()).sum(axis=2)
+    return bool(first_swapped + second_swapped < first + second)
+
+
 def _log_maxpro_and_gradient(
     flat: np.ndarray, n: int, k: int, fixed: np.ndarray | None = None
 ) -> tuple[float, np.ndarray]:
@@ -1121,9 +1231,10 @@ def _log_maxpro_and_gradient(
     total = logsumexp(log_terms)
     weight = np.exp(log_terms - total)  # each pair's fraction of the sum
     pair_grad = weight[:, None] * (-2.0 / np.where(np.abs(diff) > 1e-6, diff, 1e-6))
-    grad = np.zeros_like(x)
-    np.add.at(grad, i, pair_grad)
-    np.add.at(grad, j, -pair_grad)
+    # Each run's sum, in np.add.at's order over both ends of the pairs so that it is the same to the last bit; bincount
+    # does it in half the time (np.add.at took 40% of a search at 500 runs).
+    ends, signed = np.concatenate([i, j]), np.concatenate([pair_grad, -pair_grad])
+    grad = np.stack([np.bincount(ends, column, len(x)) for column in signed.T], axis=1).astype(float)  # int if no pair
     return float(total), grad[n_fixed:].ravel()
 
 
@@ -1131,15 +1242,13 @@ def _maxpro_box(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
     """MaxPro design on the unit cube: best Latin hypercube, in-column swaps, then a bounded continuous search."""
     starts = [qmc.LatinHypercube(d=k, rng=rng).random(n) for _ in range(_LHS_STARTS)]
     design = min(starts, key=maxpro_criterion)
-    current = maxpro_criterion(design)
+    # A swap changes only the pairs of the two runs with the others, so comparing those decides it: the sum over every
+    # pair at each swap made the search cubic in the runs (over 2 minutes at 500 runs).
     for _ in range(50 * n * k):
-        column, (i, j) = rng.integers(k), rng.choice(n, 2, replace=False)
-        design[[i, j], column] = design[[j, i], column]
-        trial = maxpro_criterion(design)
-        if trial < current:
-            current = trial
-        else:
-            design[[i, j], column] = design[[j, i], column]  # undo
+        column, pair = int(rng.integers(k)), rng.choice(n, 2, replace=False)
+        if _swap_lowers_maxpro(design, column, pair):
+            design[pair, column] = design[pair[::-1], column]
+    current = maxpro_criterion(design)
     result = minimize(
         _log_maxpro_and_gradient,
         design.ravel(),

@@ -52,8 +52,25 @@ def balanced(api, held: dict, goals: dict | None = None, **more) -> dict:
     return api.ok("api_balance", {**held, **results_of(held), "models": models, "goals": goals or {}, **more})
 
 
+def smooth_desirability(y: np.ndarray, goal: dict) -> np.ndarray:
+    """Harrington's d, written out here from its definition: ``exp(-1)`` at a limit to stay clear of, and never 0.
+
+    To maximize or minimize it is ``exp(-exp(-u))``, with ``u`` a straight line in the response: 0 at the
+    limit to stay clear of, and at the other limit the ``u`` that gives 0.99. For a target it is
+    ``exp(-z ** 2)``, with ``z`` the distance from the target over the target's distance from the limit on that side.
+    """
+    low, high = goal["low"], goal["high"]
+    if goal["goal"] == "target":
+        t = goal["target"]
+        return np.exp(-((np.abs(y - t) / np.where(y <= t, t - low, high - t)) ** 2))
+    along = (y - low) / (high - low) if goal["goal"] == "maximize" else (high - y) / (high - low)
+    return np.exp(-np.exp(np.log(-np.log(0.99)) * along))
+
+
 def desirability(y: np.ndarray, goal: dict) -> np.ndarray:
     """Derringer and Suich's d, written out here from its definition, as an independent check."""
+    if goal["shape"] == "smooth":
+        return smooth_desirability(y, goal)
     low, high, w = goal["low"], goal["high"], goal["weight"]
     if goal["goal"] == "maximize":
         return np.clip((y - low) / (high - low), 0, 1) ** w
@@ -170,6 +187,34 @@ def test_a_shape_that_counts_the_good_end_more_lowers_d_inside_the_range(api):
     assert more["composite"] < even["composite"], "the same results count for less unless they are near the best"
     best, *_ = grid_best(more["search"]["goals"])
     assert more["composite"] == pytest.approx(best, abs=2e-4)
+
+
+def test_a_smooth_shape_scores_on_harrington_s_curve_and_has_no_weight(api):
+    three = [*TWO, {"name": "Purity", "label": "Purity", "units": "%", "goal": "target", "target": 98.5}]
+    held = design_of(api, three)
+    smooth = balanced(api, held, {"Yield": {"shape": "smooth"}, "Purity": {"shape": "smooth"}})
+    by_name = {r["name"]: r for r in smooth["responses"]}
+    for name in ("Yield", "Purity"):
+        assert by_name[name]["shape"] == "smooth"
+        assert "weight" not in by_name[name], "the curve has no exponent"
+    assert (by_name["Cost"]["shape"], by_name["Cost"]["weight"]) == ("even", 1.0)
+    for r in smooth["responses"]:
+        assert r["d"] == pytest.approx(float(desirability(np.array(r["predicted"]), r)), abs=1e-9)
+    best, *_ = grid_best(smooth["search"]["goals"])
+    assert smooth["composite"] == pytest.approx(best, abs=2e-4), "no setting on a fine grid does better"
+
+
+def test_a_smooth_response_outside_its_range_lowers_d_and_does_not_rule_the_settings_out(api):
+    held = design_of(api, TWO)
+    beyond = {"low": 63.0, "high": 70.0}  # the yield's surface peaks near 62: no setting reaches this range
+    ramp = balanced(api, held, {"Yield": beyond})
+    smooth = balanced(api, held, {"Yield": {**beyond, "shape": "smooth"}})
+    assert ramp["composite"] == 0.0, "on the ramp, a yield below its range rules every setting out"
+    assert 0.0 < smooth["composite"] < 1.0
+    d = next(r["d"] for r in smooth["responses"] if r["name"] == "Yield")
+    assert 0.0 < d < np.exp(-1), "below the 0.37 it has at the low end of its range, and not 0"
+    best, *_ = grid_best(smooth["search"]["goals"])
+    assert smooth["composite"] == pytest.approx(best, abs=2e-4)
 
 
 def test_the_response_that_holds_d_down_most_is_named(api):

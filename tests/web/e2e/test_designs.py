@@ -76,7 +76,7 @@ def test_a_refused_design_says_why_in_the_status_line(page, api):
 
 def test_the_library_s_warnings_are_listed_under_the_design(page):
     """An even number of factors and no extra center run leave a DSD's staged analysis no error df."""
-    set_factors(page, factors_named("A", "B", "C", "D"))
+    set_factors(page, factors_named("A", "B", "C", "D", "E", "F"))
     generate(page, design_type="dsd", n_center_points=1)
     warnings = page.locator("#design-summary ul.warnings li").all_text_contents()
     assert any("degrees of freedom" in w for w in warnings)
@@ -135,21 +135,21 @@ def test_the_design_plan_picked_is_taken_as_made_and_its_settings_make_another(b
     listed = last_reply(page, "api_candidates")["result"]["made"]
     rows = next(m["design"]["rows"] for m in listed if m["design_type"] == picked)
     assert [r[:-1] for r in run_sheet(page)] == [[f"{v:g}" for v in r[:-1]] for r in rows]
-    choose(page, n_center_points=4)
+    choose(page, n_replicates=2)
     reveal(page, "#generate")
     page.click("#generate")
     page.wait_for_function("window.__pi.count('api_make_design') === 1 && window.__pi.idle()")
-    assert calls(page, "api_make_design")[0]["payload"]["n_center_points"] == 4
+    assert calls(page, "api_make_design")[0]["payload"]["n_replicates"] == 2
 
 
 # --------------------------------------------------------------------------- the designs chosen by name
 def test_an_omars_design_opens_four_runs_above_a_screening_design_and_says_what_it_takes(blank_page):
     page = blank_page
     choose(page, design_type="omars")
-    assert page.input_value("#budget") == "13", "a definitive screening design in three factors has nine"
+    assert page.input_value("#budget") == "13", "the smallest definitive screening design in three factors has nine"
     assert page.text_content("#budget-hint") == (
-        "A definitive screening design has 9 runs here. An OMARS design has an odd number: the largest within the "
-        "number you give is made, from 11."
+        "The smallest definitive screening design has 9 runs here. An OMARS design has an odd number: the largest "
+        "within the number you give is made, from 11."
     )
     generate(page, design_type="omars", budget=16)
     assert calls(page, "api_make_design")[-1]["payload"]["budget"] == 16

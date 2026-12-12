@@ -67,6 +67,9 @@
   --map-guide: #b45f0b;
   --map-context: #8e4482;
   --map-bubble: #efece4;
+  /* The fact under the status line while Python starts: a plum tint, the one hue no stage and no state uses. */
+  --fact-bg: #ebdef0;
+  --fact-edge: #d3bfd9;
   /* The other textbooks read against the map: a second and a third, each with its own color for what it also states.
      While they are shown the kinds give up their colors, so these two only have to stand apart from each other, from
      this book's own neutral (--muted), from what all the books state (--fg) and from the accent. */
@@ -110,6 +113,8 @@
     --map-guide: #f0a050;
     --map-context: #c993c0;
     --map-bubble: #22252a;
+    --fact-bg: #372a42;
+    --fact-edge: #56446a;
     --map-book2: #ab63c6;
     --map-book3: #d06217;
     color-scheme: dark;
@@ -150,6 +155,8 @@
   --map-guide: #f0a050;
   --map-context: #c993c0;
   --map-bubble: #22252a;
+  --fact-bg: #372a42;
+  --fact-edge: #56446a;
   --map-book2: #ab63c6;
   --map-book3: #d06217;
   color-scheme: dark;
@@ -851,11 +858,15 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 .studybar:has(.status:not([hidden]) > .status__fact:not([hidden])) { margin-bottom: 12px; }
 .studybar:has(.status[data-state="error"]:not([hidden])) .studybar__under,
 .studybar:has(.status:not([hidden]) > .status__fact:not([hidden])) .studybar__under { position: static; padding: 4px 0 2px; }
-/* The fact is a row of its own under the line, set apart by a rule: its heading, then the fact. The line keeps the
-   first row, however long it is. */
+/* The fact is a row of its own under the line, on a tint of its own to the box's edges: its heading, then the fact.
+   The line keeps the first row, however long it is. The fact takes the box's padding under it, so the box is as
+   tall as it was without the tint. */
 .status:has(> .status__fact:not([hidden])) { flex-wrap: wrap; row-gap: 0; padding-bottom: 8px; }
 .status:has(> .status__fact:not([hidden])) .status__text { flex: 1 1 0; min-width: 0; }
-.status__fact { flex: 0 0 100%; margin: 4px 0 0; padding-top: 6px; border-top: 1px solid var(--line); line-height: 1.4; }
+.status__fact {
+  flex: 0 0 calc(100% + 24px); margin: 4px -12px -8px; padding: 6px 12px 8px; line-height: 1.4;
+  background: var(--fact-bg); border-top: 1px solid var(--fact-edge);
+}
 .status__fact b {
   display: block; font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 0.8rem; font-weight: 600;
   color: var(--muted);
@@ -866,10 +877,18 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 /* A browser with no :has() cannot give the fact its room, and the fact would lie on the page: it shows none. */
 @supports not selector(:has(*)) { .status__fact { display: none; } }
 /* Room for the fact from the first paint, before the page's script has written it: one row, or two in a narrow
-   window. No fact is longer than that (logic.js FACT_CHARS), down to 320 px and in a wide font. */
+   window. No fact is longer than that (logic.js FACT_CHARS), down to 320 px and in a wide font. In a narrow window
+   the line over the fact has room for two rows as well: a line of the page's own can take two there, and the page
+   under the fact then stays where it is as the lines change. The icon keeps that room, so a line of one row stands
+   level with it, in the middle. */
 #fact-text { display: block; min-height: 1.4em; }
-@media (max-width: 640px) { #fact-text { min-height: 2.8em; } }
-section { scroll-margin-top: 120px; }
+@media (max-width: 640px) {
+  #fact-text { min-height: 2.8em; }
+  .status:has(> .status__fact:not([hidden])) .status__icon { min-height: 3em; }
+}
+/* A section scrolled to stops under the bar. The page's script measures the bar (--bar-height, app.js): an error
+   in it makes it taller than the room this always left. */
+section { scroll-margin-top: max(120px, calc(var(--bar-height, 0px) + 12px)); }
 /* On a tablet or a phone the bar is two rows: the mark, a new study and the two buttons, over the stages, which one
    row has no room for with their badges. The feedback button has what the first row has left. */
 @media (max-width: 1099px) {
@@ -1594,11 +1613,11 @@ table.runs .what-if-presets-row > td { padding: 8px 10px 12px; text-align: left;
 .what-if-numbers { margin: 8px 0 0; }
 /* The run sheet and the map that sets its What-if row: one under the other, and side by side where there is room for
    both, so a drag on the map and the predictions it moves are in view together. The map then stays under the study's
-   bar as the runs scroll past. */
+   bar as the runs scroll past, however tall the bar is (--bar-height: an error in the bar makes it taller). */
 .sheet-and-map { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 22px; align-items: start; }
 @media (min-width: 1200px) {
   .sheet-and-map:has(.what-if-map:not([hidden], .floating)) { grid-template-columns: minmax(0, 1fr) clamp(300px, 26%, 400px); }
-  .sheet-and-map > .what-if-map:not(.floating) { position: sticky; top: 62px; margin-top: 12px; }
+  .sheet-and-map > .what-if-map:not(.floating) { position: sticky; top: calc(var(--bar-height, 50px) + 12px); margin-top: 12px; }
 }
 /* The map detached from the page (app.js floatMap): a card that floats where the reader put it, at the size they gave
    it, under the study's bar and over the rest. Its head moves it and its corner resizes it; the chart fills the room
