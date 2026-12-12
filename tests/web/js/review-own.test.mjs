@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { LINK_KEY, unpackCampaign } from "../../../web/campaign.js";
-import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RECORD_MOST, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, cells, converse, door, kept, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/second-opinion/own.js";
+import { AGAIN, ANSWER_MS, MAX_FILE, PARTS, QUIT, RELAY, SITE, STILL, STILL_MOST, TURN_MS, ask, cells, converse, door, linkTo, lost, patiently, present, same, sentence, shaped, studyOf, unanswered, unheard, writing } from "../../../web/second-opinion/own.js";
 
 /** An answer of the relay's, as fetch gives one. */
 const answer = (body, status = 200) => ({ status, json: async () => body });
@@ -376,28 +376,6 @@ describe("what the status says while the model writes", () => {
     const schema = await readFile(new URL("../../../src/process_improve/review/schema.py", import.meta.url), "utf8");
     const fields = schema.slice(schema.indexOf("class Review(Part):")).split("\n\n\n")[0].matchAll(/^ {4}([a-z_]+): /gm);
     assert.deepEqual(Object.keys(PARTS), Array.from(fields, ([, name]) => name), "the parts of a review, in its structure's order");
-  });
-});
-
-describe("a call's line of the trace, sent to be kept with a case", () => {
-  const line = { id: "T1", tool: "evaluate_design", outcome: "ok", seconds: 0.1, input: { runs: 8 } };
-
-  test("a line goes as it is", () => {
-    const record = { ...line, output: { resolution: 4 } };
-    assert.equal(kept(record), record);
-  });
-
-  test("a line longer than the most goes without what the tool gave, and says how long that was", () => {
-    const output = { rows: "x".repeat(RECORD_MOST) };
-    const sent = kept({ ...line, output });
-    assert.deepEqual(sent, { ...line, output: null, output_characters: JSON.stringify(output).length });
-    assert.ok(JSON.stringify(sent).length < 200, "the input stays, to run the call again");
-  });
-
-  test("the most is what the relay takes, with room for how Python writes the same JSON", async () => {
-    const relay = await readFile(new URL("../../../deploy/factorial/review_relay.py", import.meta.url), "utf8");
-    const takes = Number(/^RECORD_CHARACTERS = ([0-9_]+)$/m.exec(relay)[1].replaceAll("_", ""));
-    assert.ok(RECORD_MOST * 1.25 <= takes);
   });
 });
 

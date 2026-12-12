@@ -8,9 +8,9 @@ server. It holds what a browser cannot be given: the model's key, the limits, an
 Caddy passes it ``/api/review`` and the paths under it (``factorial.caddy``), with the reader's address in
 ``X-Real-IP``. It listens on ``127.0.0.1:8792`` and answers one request per connection, in JSON::
 
-    GET  /api/review         is it open, the most characters a report may hold, and the counts of the tools
+    GET  /api/review         is it open, the most characters a report may hold, the counts of the tools, updates
     POST /api/review/code    {email}                             mail that address a six-digit code
-    POST /api/review/start   {email, code, document, keep}       begin a review of the document's text
+    POST /api/review/start   {email, code, document, updates}    begin a review of the document's text
     POST /api/review/turn    {session, results}                  give the model what the browser's calls gave
     POST /api/review/stop    {session, status}                   the browser stopped, or its reader: end the review
     POST /api/review/progress {session}                          what the model is writing now, and the turn it answered
@@ -49,15 +49,14 @@ What it keeps (in ``STATE_DIRECTORY``, which systemd gives it):
   time of day, and no word or number of a document. ``GET`` gives the page its counts (``counts``): how many
   reviews, and their tool calls by tool and by how they ended, through the day before. And one number more
   (``week``): how many reviews passed in the seven days before today.
-- ``cases/``: a folder for each review whose reader let it be kept (``keep``, a box on the form that the reader
-  can untick). It holds the report's text, each tool call as the browser recorded it, the review if one passed,
-  and the review's line of the journal: the files of a stored example of ``process_improve.review``, so its
-  commands read a case as they read an example. No address and no network. Its name is the review's name in the
-  journal, which the reader is given, to ask for the case to be deleted.
+- ``updates.jsonl``: the address of each reader who asked to be kept up to date (``updates``, a box on the form
+  that is not ticked until the reader ticks it), with the day, once for each address. The code proved it first.
+  The maintainer mails them when Second opinion changes. It is the only file that holds an address, and it holds
+  nothing of a report.
 
 A report's text, and the conversation about it, are held in memory while the review runs. They are dropped when it
-ends, or after ``SESSION_SECONDS`` with no word from the browser: a kept case is all that stays. The model's
-provider receives them: the page says so.
+ends, or after ``SESSION_SECONDS`` with no word from the browser: nothing of them stays. The model's provider
+receives them: the page says so.
 
 An answer can be lost on its way to the browser: a phone changes network or puts the browser to sleep, or a proxy
 between the two stops waiting for the model. So a turn may be given twice, and the relay answers the second as it
@@ -99,7 +98,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import signal
 import smtplib
 import socket
@@ -145,11 +143,6 @@ KINDS = ("pdf", "docx", "xlsx", "text")
 TURNS = 40
 CALLS = 80
 RESULT_CHARACTERS = 100_000
-#: A kept case: the most characters one call's line of the trace may hold, written as a browser writes JSON (the
-#: page sends at most ``RECORD_MOST`` of ``web/second-opinion/own.js``, which is less), and the most bytes all
-#: cases may.
-RECORD_CHARACTERS = 150_000
-CASES_BYTES = 2**30
 REVIEW_DOLLARS = 2.0
 #: The fewest reviews the page is given the counts of: one review could be told apart among fewer.
 COUNTED_FROM = 5
@@ -320,7 +313,6 @@ A review on {page} ended.
     Calls     {calls}
     Seconds   {seconds} (the model's answers, together)
     Dollars   {dollars}
-    Kept      {kept}
     Status    {status} (the HTTP status the browser was last given, when it says that it stopped)
     Again     {given_back}
 
@@ -360,11 +352,12 @@ def day(now: float) -> str:
 
 
 # --------------------------------------------------------------------------- what a request holds
-def fields(data: object, *names: str) -> list[Any]:
-    """Return the values of a JSON object that holds exactly these keys."""
-    if not isinstance(data, dict) or set(data) != set(names):
-        raise RefusedError(400, f"the request must hold exactly: {', '.join(names)}")
-    return [data[name] for name in names]
+def fields(data: object, *names: str, optional: tuple[str, ...] = ()) -> list[Any]:
+    """Return the values of a JSON object that holds these keys, then of the optional ones: None for one it lacks."""
+    if not isinstance(data, dict) or not set(names) <= set(data) <= {*names, *optional}:
+        more = f" (and may hold {', '.join(optional)})" if optional else ""
+        raise RefusedError(400, f"the request must hold exactly: {', '.join(names)}{more}")
+    return [data.get(name) for name in (*names, *optional)]
 
 
 def text(value: object, name: str, most: int) -> str:
@@ -569,8 +562,6 @@ class Session:
     dollars: float = 0.0
     tokens: Counter[str] = field(default_factory=Counter)
     busy: threading.Lock = field(default_factory=threading.Lock)
-    document: str = ""  # the report's text, held to the end only when the reader lets the review be kept as a case
-    trace: list[Any] = field(default_factory=list)  # that case's calls, each as the browser recorded it
     box: str = ""  # the mailbox's keyed hash: the one that has the review back when it ends with none
     code: str = ""  # the code it began with, until its first turn: ``start`` may be given again with it
     sent: str = ""  # what ``start`` was asked (``asked``): given again, it is the same review only if this is the same
@@ -584,9 +575,9 @@ class Session:
     whole: dict[str, dict[str, Any]] = field(default_factory=dict)  # by pending call: the review it has checked
 
 
-def asked(kind: str, words: str, keep: bool) -> str:
-    """Return what tells one request to start a review from another: a hash of the report and of what to do with it."""
-    return hashlib.sha256(json.dumps([kind, words, keep]).encode()).hexdigest()
+def asked(kind: str, words: str) -> str:
+    """Return what tells one request to start a review from another: a hash of the report."""
+    return hashlib.sha256(json.dumps([kind, words]).encode()).hexdigest()
 
 
 def cost(usage: Any) -> tuple[Counter[str], float]:  # noqa: ANN401 - the SDK's own count of an answer's tokens
@@ -773,22 +764,15 @@ def week(journal: Iterable[str], before: str) -> int:
     return passed
 
 
-def compact(value: object) -> str:
-    """Return a value as JSON with no space and no escape of a letter, which is how a browser writes and counts it."""
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
 def result(given: object) -> dict[str, Any]:
     """Return one call's result as the browser sent it, checked: what the model reads, and what the journal counts.
 
-    ``record`` is the call's line of the trace, or null: it is kept with a case, and is used for nothing else.
+    A page from before 12 December 2026 sends each call's ``record`` too, for a case the relay no longer keeps: it
+    is read by nothing.
     """
-    names = ("output", "error", "outcome", "seconds", "refused_parts", "passed", "record")
-    output, error, outcome, seconds, refused_parts, passed, record = fields(given, *names)
-    if record is not None and not (isinstance(record, dict) and len(compact(record)) <= RECORD_CHARACTERS):
-        raise RefusedError(400, f"a call's record must be an object of at most {RECORD_CHARACTERS} characters")
+    names = ("output", "error", "outcome", "seconds", "refused_parts", "passed")
+    output, error, outcome, seconds, refused_parts, passed, _ = fields(given, *names, optional=("record",))
     return {
-        "record": record,
         "output": text(output, "result", RESULT_CHARACTERS),
         "error": error is True,
         "outcome": outcome if isinstance(outcome, str) and outcome in OUTCOMES else UNKNOWN,
@@ -812,7 +796,8 @@ class Relay(http.server.BaseHTTPRequestHandler):
         """Say whether the relay takes reviews now, the most a report may hold, and the journal's counts.
 
         ``set_up`` says the relay was given a budget, so one that is not ``open`` is full for now and not closed;
-        ``trial`` says it takes reports only from the addresses it lists.
+        ``trial`` says it takes reports only from the addresses it lists. ``updates`` says that ``start`` takes
+        ``updates``: the page asks a reader whether to keep them up to date only when it does.
         """
         if self.path != PATH:
             self.reply(404, f"only {PATH} is answered here")
@@ -820,7 +805,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
             server = self.server
             said = {"open": server.open(), "set_up": server.budget > 0, "trial": bool(server.only)}
             counts, made = server.counted()
-            said |= {"characters": CHARACTERS, "kinds": KINDS, "counts": counts, "week": made}
+            said |= {"characters": CHARACTERS, "kinds": KINDS, "counts": counts, "week": made, "updates": True}
             self.reply(200, None, sent=said)
 
     def do_POST(self) -> None:
@@ -933,8 +918,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.brief, self.origin, self.clock = brief, origin, clock
         self.ledger = Ledger(folder, clock)
         self.journal = folder / "reviews.jsonl"
-        self.cases = folder / "cases"
-        self.held = sum(path.stat().st_size for path in self.cases.rglob("*") if path.is_file())  # bytes, all cases
+        self.updates = folder / "updates.jsonl"
         self.slots = threading.BoundedSemaphore(IN_FLIGHT)
         self.lock = threading.Lock()  # held to read or change the three tables below, and to write the journal
         self.asked: dict[str, list[float]] = {}  # when each network asked for a code, within the hour
@@ -1000,12 +984,14 @@ class Server(http.server.ThreadingHTTPServer):
         turn, which holds no result, asks the model. So this answer goes at once, and only a turn waits for the
         model: a turn can be given again, and a browser that never had this answer would hold no session to give.
         """
-        to, code, document, keep = fields(data, "email", "code", "document", "keep")
+        # A page from before 12 December 2026 sends ``keep``, for a case the relay no longer keeps: it is read by
+        # nothing. A page of that time sends no ``updates`` either.
+        to, code, document, updates, _ = fields(data, "email", "code", "document", optional=("updates", "keep"))
         kind, words = fields(document, "kind", "text")
         if kind not in KINDS:
             raise RefusedError(400, f"a report is one of: {', '.join(KINDS)}")
-        if not isinstance(keep, bool):
-            raise RefusedError(400, "keep says whether the review may be kept as a case: true or false")
+        if not isinstance(updates, bool | None):
+            raise RefusedError(400, "updates says whether to mail the address of Second opinion's news: true or false")
         words = text(words, "report", CHARACTERS)
         to = address(to)
         most, box = self.most(to), self.ledger.box(to)
@@ -1013,54 +999,61 @@ class Server(http.server.ThreadingHTTPServer):
         if waits is None:
             held = self.enter(box, code)
             try:
-                return self.begin(secrets.token_urlsafe(32), box, most["reviews"], kind, words, keep, held[0])
+                answer = self.begin(secrets.token_urlsafe(32), box, most["reviews"], kind, words, held[0])
             except RefusedError:  # no review began: the code is good for the next try
                 with self.lock:
                     self.codes.setdefault(box, held)
                 raise
-        token, session = waits
-        if session.sent != asked(kind, words, keep):
-            # The answer of ``start`` was lost, and the reader then chose another report, or changed whether it is
-            # kept. The review that waits has had no turn: the one asked for now takes its place.
-            fresh = self.made(box, session.code, kind, words, keep)
-            fresh.day = session.day
-            with self.lock:
-                if self.sessions.get(token) is not session:
-                    raise RefusedError(403, WRONG_CODE)
-                self.sessions[token] = session = fresh
-        return self.first(token, session)
+        else:
+            token, session = waits
+            if session.sent != asked(kind, words):
+                # The answer of ``start`` was lost, and the reader then chose another report. The review that waits
+                # has had no turn: the one asked for now takes its place.
+                fresh = self.made(box, session.code, kind, words)
+                fresh.day = session.day
+                with self.lock:
+                    if self.sessions.get(token) is not session:
+                        raise RefusedError(403, WRONG_CODE)
+                    self.sessions[token] = fresh
+            answer = self.first(token)
+        if updates:  # the code proved the address
+            self.subscribe(to)
+        return answer
 
-    def begin(
-        self, token: str, box: str, most: int, kind: str, words: str, keep: bool = False, code: str = ""
-    ) -> dict[str, Any]:
-        """Count the review for its mailbox, which has ``most`` a day, and hold it for the browser's first turn.
-
-        With ``keep``, and room for one more case, the review is kept as a case when it ends, however it ends: the
-        answer then gives its name as ``case``.
-        """
+    def begin(self, token: str, box: str, most: int, kind: str, words: str, code: str = "") -> dict[str, Any]:
+        """Count the review for its mailbox, which has ``most`` a day, and hold it for the browser's first turn."""
         if not self.open():
             raise RefusedError(503, CLOSED)
-        session = self.made(box, code, kind, words, keep)
+        session = self.made(box, code, kind, words)
         session.day = day(self.clock())
         refused = self.ledger.count("reviews", box, most)
         if refused:
             raise RefusedError(429, refused)
         with self.lock:
             self.sessions[token] = session
-        return self.first(token, session)
+        return self.first(token)
 
-    def made(self, box: str, code: str, kind: str, words: str, keep: bool) -> Session:
-        """Make the review of a mailbox's report, which ``code`` begins; it is kept as a case only if there is room."""
-        with self.lock:
-            room = self.held < CASES_BYTES
-        session = self.session(kind, words, keep and room)
-        session.box, session.code, session.sent = box, code, asked(kind, words, keep)
+    def made(self, box: str, code: str, kind: str, words: str) -> Session:
+        """Make the review of a mailbox's report, which ``code`` begins."""
+        session = self.session(kind, words)
+        session.box, session.code, session.sent = box, code, asked(kind, words)
         return session
 
     @staticmethod
-    def first(token: str, session: Session) -> dict[str, Any]:
-        """Return what ``start`` answers: the review's session, no call yet, and its case's name when it is kept."""
-        return {"session": token, "calls": []} | ({"case": session.name} if session.document else {})
+    def first(token: str) -> dict[str, Any]:
+        """Return what ``start`` answers: the review's session, and no call yet."""
+        return {"session": token, "calls": []}
+
+    def subscribe(self, to: str) -> None:
+        """Add an address its code proved to ``updates.jsonl``, unless its mailbox is there already."""
+        with self.lock:
+            try:
+                held = self.updates.read_text(encoding="utf-8") if self.updates.is_file() else ""
+                if mailbox(to) not in {mailbox(json.loads(each)["email"]) for each in held.splitlines()}:
+                    with self.updates.open("a", encoding="utf-8") as out:
+                        out.write(json.dumps({"day": day(self.clock()), "email": to}) + "\n")
+            except (OSError, ValueError, KeyError, TypeError) as error:  # the review goes on without it
+                log(f"an address was not added to the updates ({type(error).__name__})")
 
     def begun(self, box: str, code: object) -> tuple[str, Session] | None:
         """Return a mailbox's review that has had no turn yet, under its name, if ``code`` began that review.
@@ -1219,7 +1212,7 @@ class Server(http.server.ThreadingHTTPServer):
                 raise refused
         return held
 
-    def session(self, kind: str, words: str, keep: bool = False) -> Session:
+    def session(self, kind: str, words: str) -> Session:
         """Make a review of a report's text, with the instructions the site's build wrote for the reviewer."""
         try:
             brief = json.loads(self.brief.read_text(encoding="utf-8"))
@@ -1237,8 +1230,7 @@ class Server(http.server.ThreadingHTTPServer):
         system = [{"type": "text", "text": prompt, "cache_control": {"type": "ephemeral"}}]
         first = DOCUMENT.format(kind=kind, mark=secrets.token_hex(8), text=words)
         asks = [{"role": "user", "content": first}]
-        kept = words if keep else ""
-        return Session(system, asks, tools, fixed, kind, len(words), self.clock(), document=kept, parts=parts)
+        return Session(system, asks, tools, fixed, kind, len(words), self.clock(), parts=parts)
 
     def advance(
         self, token: str, session: Session, answers: list[Any], given: dict[str, dict[str, Any]] | None = None
@@ -1332,14 +1324,12 @@ class Server(http.server.ThreadingHTTPServer):
                 line["tool"] = tool if tool in session.tools else UNKNOWN
             sizes = {"asked": len(json.dumps(block.input)), "given": len(made["output"])}
             self.write(line | {key: made[key] for key in ("outcome", "seconds", "refused_parts")} | sizes)
-            if session.document and block.name == "call" and made["record"] is not None:
-                session.trace.append(made["record"])
         session.pending = []
 
     def end(
         self, token: str, session: Session, how: str, review: object = None, status: int | None = None
     ) -> dict[str, Any]:
-        """End a review: forget its conversation, write its line of the journal, and keep its case if it has one.
+        """End a review: forget its conversation, and write its line of the journal.
 
         ``review`` is the review that passed its check, which the journal counts by its fixed words. ``status`` is
         what a browser that stopped was last given. A review that ended with no review that passed is given back
@@ -1365,7 +1355,6 @@ class Server(http.server.ThreadingHTTPServer):
         line |= {"seconds": round(session.seconds, 1), "dollars": round(session.dollars, 4)}
         line |= {"tokens": dict(session.tokens)} | ({} if review is None else tally(review, session.words))
         line |= {"given_back": back} | ({} if status is None else {"status": status})
-        line |= {"kept": bool(session.document) and self.keep(session, line, review)}
         self.write(line)
         if self.alert:
             # In a thread of its own: the browser does not wait for the mail server. Not a daemon: a relay that is
@@ -1389,10 +1378,9 @@ class Server(http.server.ThreadingHTTPServer):
 
     def tell(self, line: dict[str, Any]) -> None:
         """Email the maintainer the journal's line of a review that ended, and what the day has come to."""
-        kept = "yes, as the case of that name (cases/)" if line["kept"] else "no"
         back = "yes: its address may start another review today" if line["given_back"] else "no"
         today = self.ended_on(line["day"])
-        said = {"kept": kept, "given_back": back, "status": line.get("status", ABSENT), "today": today}
+        said = {"given_back": back, "status": line.get("status", ABSENT), "today": today}
         said |= {"spent": f"{self.ledger.dollars:.2f}", "budget": f"{self.budget:.2f}"}
         words = ALERT_EMAIL.format(page=PAGE, said=ENDS[line["ended"]], **(line | said))
         subject = f"Second opinion: review {today} of today ended as {line['ended']}"
@@ -1403,33 +1391,6 @@ class Server(http.server.ThreadingHTTPServer):
             send(self.mail, self.alert, subject, words, self.clock())
         except RefusedError as refusal:
             log(f"the maintainer was not told of a review ({refusal.cause})")
-
-    def keep(self, session: Session, line: dict[str, Any], review: object) -> bool:
-        """Write the case of a review whose reader let it be kept, and say whether it was written.
-
-        Its files are those of a stored example of ``process_improve.review``: the report, the trace, and the
-        review if one passed. So that package's commands read a case as they read an example. ``case.json`` is
-        the review's line of the journal. A case that cannot be written whole is not kept, and nothing of it is
-        left: the review ends as it would.
-        """
-        holds = {"report.txt": session.document, "case.json": json.dumps(line, indent=1) + "\n"}
-        holds["trace.jsonl"] = "".join(json.dumps(call) + "\n" for call in session.trace)
-        if review is not None:
-            holds["review.json"] = json.dumps(review, indent=1) + "\n"
-        folder, made = self.cases / session.name, False
-        try:
-            folder.mkdir(parents=True)
-            made = True
-            for name, words in holds.items():
-                (folder / name).write_text(words, encoding="utf-8", newline="")  # the bytes that are counted below
-        except OSError as error:
-            if made:  # half a case is no case; a folder this review did not make is another's, and stays
-                shutil.rmtree(folder, ignore_errors=True)
-            log(f"a case was not kept ({type(error).__name__})")
-            return False
-        with self.lock:
-            self.held += sum(len(words.encode()) for words in holds.values())
-        return True
 
     def counted(self) -> tuple[dict[str, Any] | None, int]:
         """Return the journal's counts through yesterday (``counts``) and its ``week``, read once a day."""

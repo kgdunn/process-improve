@@ -213,10 +213,9 @@ export function writing(heard, locale) {
  *
  * `first` is what "start" gave: the review's `session` and no call yet, so the first turn holds no result, and the
  * model is first asked by it. `answer(asked)` resolves to what one call, {id, name, input}, gave here, as the relay
- * takes it: with `record`, the call's line of the trace when the review is kept as a case, and null when it is not.
- * `turn(body)` gives the relay a turn's results. A turn may be given twice: the relay keeps nothing of one the model
- * did not answer, and answers one it has answered as it did before. So each turn is given `patiently`, with what is
- * left of the options. `saved(body)` is told of each turn before it is first given: a page that is loaded again
+ * takes it. `turn(body)` gives the relay a turn's results. A turn may be given twice: the relay keeps nothing of one
+ * the model did not answer, and answers one it has answered as it did before. So each turn is given `patiently`, with
+ * what is left of the options. `saved(body)` is told of each turn before it is first given: a page that is loaded again
  * passes the last one as `body`, which is given again, and the review goes on from the relay's answer to it.
  * Resolves to {done, said}: how the review ended, in a word and in a sentence.
  */
@@ -244,21 +243,8 @@ export const unanswered = (reason) => ({
   seconds: 0,
   refused_parts: 0,
   passed: false,
-  record: null,
+  record: null, // the relay from before 12 December 2026 refuses a result without it
 });
-
-/** The most characters of one call's line of the trace that go to a kept case (the relay takes RECORD_CHARACTERS). */
-export const RECORD_MOST = 100_000;
-
-/**
- * One call's line of the trace, as it goes to the relay to be kept with a case. A longer line goes without what the
- * tool gave, which is nearly all of it, and says how long that was: the call's input is there to run it again.
- */
-export function kept(record) {
-  if (JSON.stringify(record).length <= RECORD_MOST) return record;
-  const { output, ...rest } = record;
-  return { ...rest, output: null, output_characters: JSON.stringify(output).length };
-}
 
 /** The parts of a design that a study keeps, and the longest title it takes (checkCampaign in ../campaign.js). */
 const KEPT = ["spec", "columns", "rows", "model", "n_runs", "facts", "outside_range"];

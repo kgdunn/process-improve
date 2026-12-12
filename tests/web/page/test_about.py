@@ -180,8 +180,8 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     form = " ".join(source("second-opinion/index.html").split())
     assert f'<button type="submit" class="primary" id="review-it">{button}</button>' in form
     assert "the file itself goes nowhere" in form
-    assert "We keep a copy only if the box below is ticked." in form
-    assert '<input type="checkbox" id="keep" name="keep" checked aria-describedby="keep-hint">' in form
+    assert "We keep no copy." in form
+    assert '<input type="checkbox" id="updates" name="updates" aria-describedby="updates-hint">' in form
     relay = source_of("deploy/factorial/review_relay.py")
     most = int(re.search(r"^CHARACTERS = ([0-9_]+)$", relay, re.MULTILINE)[1])
     assert f"at most {most:,} characters" in said
@@ -194,12 +194,14 @@ def test_what_it_says_of_a_second_opinion_is_what_the_page_and_the_relay_do():
     assert f"from {counted_from} reviews on and a day late" in said, "when the page shows the log's counts"
     assert 'if each["day"] < before' in relay, "a review is counted from the day after it ended"
     assert '<section class="review__part" id="counts" aria-labelledby="counts-title" hidden>' in form
-    box = re.search(r'<label for="keep"><input type="checkbox" id="keep" name="keep" checked[^>]*> (.+?)</label>', form)
-    assert f'The form\'s box, "{box[1]}", is ticked until you untick it.' in said
-    assert f'keeps a copy only if "{box[1]}" is ticked' in text
-    kept = re.search(r'holds = \{"report.txt": session.document, "case.json": .+\n +holds\["trace.jsonl"\]', relay)
-    assert kept, "what a case holds: the text, the calls, and the review's line of the log"
-    assert "the report's text, each calculation with its result, and the review, with no address" in said
+    box = re.search(
+        r'<label for="updates"><input type="checkbox" id="updates" name="updates"[^>]*> (.+?)</label>', form
+    )
+    assert f'The form\'s box, "{box[1]}", is not ticked until you tick it.' in said
+    assert f'factori.al keeps no copy of it. It keeps your email address only if you tick "{box[1]}".' in text
+    assert "if updates:  # the code proved the address" in relay, "the address, when the box is ticked"
+    assert '"email": to' in relay, "and nothing else"
+    assert "The relay writes none of them down." in said
     assert f'<a href="{REPOSITORY}blob/main/deploy/factorial/review_relay.py"' in said
     assert "Read the code" in said
 

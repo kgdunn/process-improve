@@ -90,7 +90,8 @@ def test_every_key_the_sql_reads_is_one_the_relay_writes():
     relay = (FOLDER / "review_relay.py").read_text(encoding="utf-8")
     keys = set(re.findall(r"line->>'(\w+)'", program.LOAD)) | set(re.findall(r"line \? '(\w+)'", program.LOAD))
     assert len(keys) == 18, keys
-    assert not {key for key in keys if f'"{key}"' not in relay}, "a key renamed in the journal is renamed here too"
+    older = {"kept"}  # in the lines of the reviews that ended before 12 December 2026, which Postgres still reads
+    assert not {key for key in keys - older if f'"{key}"' not in relay}, "a key renamed in the journal is renamed here"
 
 
 # --------------------------------------------------------------------------- the files that go with it
