@@ -1395,6 +1395,18 @@ function targetBlendCode(found, spec) {
   const { formulas, targets, reach, drawn, seed } = found.search;
   const scale = scaleLines(spec, Object.keys(formulas));
   const bounds = spec.factors.map((f) => [f.low ?? 0, f.high ?? 1]);
+  const limited = (spec.constraints || []).length > 0;
+  // The page's polish step keeps to the limits (its _limits_kept), and keeps a step only inside them.
+  const limitLines = limited
+    ? [
+        "# Each limit as the step keeps it: low <= w'x <= high, as w'x - low >= 0 and high - w'x >= 0.",
+        "limits = []",
+        "for weights, low, high in filter(None, region.linear_forms()):",
+        "    w = np.array([weights.get(name, 0.0) for name in names])",
+        '    limits += [{"type": "ineq", "fun": lambda x, w=w, low=low: float(x @ w - low)}] if low is not None else []',
+        '    limits += [{"type": "ineq", "fun": lambda x, w=w, high=high: float(high - x @ w)}] if high is not None else []',
+      ]
+    : [];
   return [
     "import numpy as np",
     "import pandas as pd",
@@ -1425,9 +1437,10 @@ function targetBlendCode(found, spec) {
     "    return pd.DataFrame({name: (predicted(models[name], at) - targets[name]) / reach[name] for name in targets})",
     "",
     "",
-    `# ${drawn} blends drawn evenly from the region of blends: each component between its bounds, the proportions summing to 1.`,
+    `# ${drawn} blends drawn evenly from the region of blends: each component between its bounds, the proportions summing to 1${limited ? ", inside the limits" : ""}.`,
     `names = ${repr(names)}`,
-    `tried = pd.DataFrame(${blendRegion(spec)}.sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
+    `region = ${blendRegion(spec)}`,
+    `tried = pd.DataFrame(region.sample(${drawn}, np.random.default_rng(${seed})), columns=names)`,
     "miss = missed(tried)",
     "giving = miss.abs().max(axis=1) <= 1  # the blends that give every target",
     "print(giving.mean())  # the fraction of the blends tried that do",
@@ -1438,17 +1451,21 @@ function targetBlendCode(found, spec) {
     "# From there, a step meets the targets where the models can, inside the bounds and summing to 1; a small pull keeps",
     "# it by that blend.",
     "one = lambda x: pd.DataFrame([x], columns=names)",
+    ...limitLines,
     "step = minimize(",
     "    lambda x: float((missed(one(x)).iloc[0] ** 2).sum() + 1e-4 * ((x - start.to_numpy()) ** 2).sum()),",
     "    start.to_numpy(),",
     '    method="SLSQP",',
     `    bounds=${repr(bounds)},`,
-    '    constraints={"type": "eq", "fun": lambda x: float(x.sum() - 1.0)},',
+    limited
+      ? '    constraints=[{"type": "eq", "fun": lambda x: float(x.sum() - 1.0)}, *limits],'
+      : '    constraints={"type": "eq", "fun": lambda x: float(x.sum() - 1.0)},',
     '    options={"ftol": 1e-14},',
     ")",
-    "# The step is kept when it misses by no more, leaves no target it had, and is still a blend; else the blend it left.",
+    `# The step is kept when it misses by no more, leaves no target it had, and is still a blend${limited ? " inside the limits" : ""}; else the blend it left.`,
     "after, before = missed(one(step.x)).iloc[0], miss.loc[start.name]",
     "kept = (after**2).sum() <= (before**2).sum() + 1e-12 and (not giving.any() or after.abs().max() <= 1)",
+    ...(limited ? ["kept = kept and region.feasible(step.x[None, :])[0]"] : []),
     "found = one(step.x) if kept and abs(step.x.sum() - 1.0) <= 1e-6 else one(start.to_numpy())",
     "settings = found.iloc[0].to_dict()",
     "print(settings)  # the blend that gives the targets: each component's proportion",

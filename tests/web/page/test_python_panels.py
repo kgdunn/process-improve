@@ -2427,14 +2427,19 @@ def test_the_target_settings_code_finds_the_page_s_settings(api, node, targets, 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    "targets",
-    [{"Hardness": None}, {"Hardness": None, "Cost": None}, {"Hardness": 1e6}],
-    ids=["one target", "two targets", "out of reach"],
+    ("request_", "targets"),
+    [
+        (MIXTURES[1], {"Hardness": None}),
+        (MIXTURES[1], {"Hardness": None, "Cost": None}),
+        (MIXTURES[1], {"Hardness": 1e6}),
+        (MIXTURES[6], {"Hardness": 1e6}),
+    ],
+    ids=["one target", "two targets", "out of reach", "out of reach inside limits"],
 )
-def test_the_target_code_finds_the_page_s_blend(api, node, targets):
+def test_the_target_code_finds_the_page_s_blend(api, node, request_, targets):
     """A mixture's code draws the page's blends from the region of blends, and steps to the targets inside it."""
     responses = [{"name": "Hardness", "goal": "maximize"}, {"name": "Cost", "goal": "minimize"}]
-    request = {**MIXTURES[1], "factors": components("simplex_lattice"), "responses": responses}
+    request = {**request_, "factors": components(request_["design_type"]), "responses": responses}
     held = held_of(api.ok("api_make_design", request))
     simulation = api.ok("api_simulate", {**held, "seed": 5})
     results = {"Hardness": simulation["responses"], "Cost": simulation["more"]["Cost"]["responses"]}
@@ -2449,7 +2454,7 @@ def test_the_target_code_finds_the_page_s_blend(api, node, targets):
         ("resultsCode", [held, results, simulation]),
         ("targetCode", [found, held["spec"]]),
     )
-    assert "DesignRegion(factors).sample(" in code
+    assert f"region = DesignRegion(factors{', constraints' if 'constraints' in request_ else ''})" in code
     namespace = run(code)
     assert sum(namespace["settings"].values()) == pytest.approx(1.0)
     for name, share in found["coded"].items():

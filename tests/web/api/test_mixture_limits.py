@@ -97,6 +97,33 @@ def test_limits_that_leave_no_blend_or_one_are_refused_as_the_design_refuses_the
     )
 
 
+@pytest.mark.parametrize(
+    ("limits", "held"),
+    [
+        (["A <= 0"], "hold A at 0"),
+        (["A + B >= 1"], "hold C at 0"),
+        (["A + B <= 0.5", "A + B >= 0.5"], "hold C at 0.5"),
+    ],
+    ids=["a component held at zero", "the others summed to one", "two limits meeting"],
+)
+def test_limits_that_leave_the_blends_no_room_in_one_direction_say_which_component_they_hold(api, limits, held):
+    """Such blends lie on a line or a face, and the quadratic blending model cannot be fitted on them."""
+    said = f"Your bounds and limits {held}: loosen a limit, or widen a bound."
+    assert told(api, *limits)["refusal"] == said
+    request = {
+        "design_type": "extreme_vertices",
+        "mixture_model": "scheffe_quadratic",
+        "factors": BLANK,
+        "constraints": [{"expression": text} for text in limits],
+    }
+    assert api.error("api_make_design", request) == said
+
+
+def test_a_limit_that_names_no_component_says_so_in_a_mixture_s_words(api):
+    said = "The limit 'D <= 0.3' names D, which is not one of your components: A, B and C."
+    assert told(api, "D <= 0.3")["refusal"] == said
+
+
 def test_a_mixture_with_process_variables_takes_no_limits_yet(api):
     factors = [*BLANK, {"name": "T", "low": 40, "high": 80, "units": "C", "process": True}]
     said = "Limits on a mixture with process variables are not yet offered on this page: remove the limits."
@@ -199,3 +226,65 @@ def test_the_workbook_carries_the_limits_back(api):
     book = api.ok("api_workbook", {**held, "responses": results(held, HARDNESS)})
     read = api.ok("api_read_workbook", book)
     assert read["spec"]["constraints"] == [{"expression": "A + B <= 0.6", "type": "linear"}]
+
+
+def test_a_blend_is_judged_against_the_limits_in_its_proportions(api):
+    """The what-if panel: a blend past a limit is named as breaking it, and one inside breaks none."""
+    spec = made(api, "A + B <= 0.6")["spec"]
+
+    def broken(**blend: float) -> list[str]:
+        return [b["expression"] for b in api.ok("api_outside_limits", {"spec": spec, "settings": blend})["broken"]]
+
+    assert broken(A=0.3, B=0.2, C=0.5) == []
+    assert broken(A=0.4, B=0.4, C=0.2) == ["A + B <= 0.6"]
+    assert broken(A=0.0, B=0.0, C=1.0) == []
+
+
+def test_the_best_blend_says_the_limits_it_is_on_and_its_neighbours_keep_to_them(api):
+    """Hardness rises toward pure A, so the best blend sits on ``A <= 2 * B``: it says so, its blend to weigh out keeps
+    to the limit, and a step that would cross it is not runnable.
+    """
+    held = held_in(api, "A <= 2 * B")
+    best = best_of(api, held, results(held, HARDNESS))
+    blend = dict(zip(["A", "B", "C"], blend_of(best), strict=True))
+    assert blend["A"] == pytest.approx(2 * blend["B"], abs=1e-6)
+    assert [(limit["expression"], limit["beyond"]) for limit in best["limits"]] == [("A <= 2 * B", True)]
+    rounded = best["confirm_at"]
+    assert sum(rounded.values()) == pytest.approx(1.0, abs=1e-9)
+    assert rounded["A"] <= 2 * rounded["B"] + 1e-9, "the blend to weigh out keeps to the limit too"
+    steps = {s["name"]: (s["down_runnable"], s["up_runnable"]) for s in best["sensitivity"]}
+    assert steps["A"][1] is False, "more A crosses the limit"
+    assert steps["B"][0] is False, "less B crosses it too"
+
+
+def test_only_the_limits_a_best_blend_is_on_are_named(api):
+    held = held_in(api, "A <= 0.4")
+    best = best_of(api, held, results(held, {"A": 1.0, "B": 2.0, "C": 10.0}))
+    assert blend_of(best) == pytest.approx([0.0, 0.0, 1.0], abs=1e-6)
+    assert best["limits"] == [], "pure C sits at two bounds, and on no limit"
+
+
+def test_the_overlay_shades_no_blend_outside_the_limits(api):
+    held = held_in(api, responses=TWO)
+    sent = {**held, "responses": results(held, HARDNESS), "more_responses": {"Cost": results(held, COST, seed=1)}}
+    overlay = api.ok("api_balance", sent)["overlay"]
+    a = np.array(overlay["a"])
+    acceptable = np.array(overlay["acceptable"], dtype=bool)
+    assert acceptable.any()
+    assert (a[acceptable] <= 0.4 + 1e-9).all()
+
+
+def test_the_cox_traces_through_the_best_blend_stop_at_the_limits(api):
+    """Four components are traced along Cox directions; no point of a trace breaks ``A + B <= 0.6``."""
+    pytest.importorskip("plotly", reason="the page installs plotly for its first chart")
+    held = held_in(api, "A + B <= 0.6", factors=components("ABCD"))
+    responses = results(held, {"A": 10.0, "B": 2.0, "C": 1.0, "D": 3.0})
+    best = best_of(api, held, responses)
+    x = blend_of(best)
+    assert x[0] + x[1] == pytest.approx(0.6, abs=1e-6), "the best blend is on the limit"
+    traces = api.ok("api_plots", {**held, "responses": responses, "best": best["coded"]})["cox"]["traces"]
+    for i, trace in enumerate(traces):
+        for change in trace["change"]:
+            moved = x * (1 - x[i] - change) / (1 - x[i])
+            moved[i] = x[i] + change
+            assert moved[0] + moved[1] <= 0.6 + 1e-6, (trace["component"], change)

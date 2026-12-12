@@ -2259,9 +2259,9 @@ function refreshDesign() {
     hint.textContent =
       `A mixture's factors are its components, each a proportion, and ${listNames(labelled)} ${one ? "is" : "are"} ` +
       `categorical: remove ${one ? "it" : "them"}, or choose a design for factors with ranges.`;
-  } else if (option.disabled && mixture && limited && withProcess(option.value)) {
+  } else if (option.disabled && mixture && outsideLimits(option) && withProcess(option.value)) {
     hint.textContent = "Limits on a mixture with process variables are not yet offered on this page: remove the limits.";
-  } else if (option.disabled && mixture && limited) {
+  } else if (option.disabled && mixture && outsideLimits(option)) {
     hint.textContent = `${option.textContent} covers every blend, and cannot keep its blends inside your limits: choose extreme vertices, or remove the limits.`;
   } else if (option.disabled && mixture) {
     hint.textContent = `${option.textContent} takes ${option.dataset.minFactors} to ${option.dataset.maxFactors} components on this page; you have ${k}.`;
@@ -6627,7 +6627,7 @@ function renderAnswer() {
   const shown = Boolean(state.analysis && state.design);
   const words = shown ? wordsOf(state.shown) : null;
   const blend = blendStudy();
-  const said = shown ? answerWords(best, words, { blend }) : null;
+  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length) }) : null;
   const first = !shown ? "" : best?.flat ? flatSentence(words, { blend }) : (findingWords(state.analysis.findings, words)[0] ?? "");
   box.hidden = !said && !first;
   // The checks say what Learn's findings say, in the same words: best.js stands alone, and is told them.
@@ -6753,7 +6753,7 @@ function renderBlend(best, words) {
   const heads = processFactors().length ? ["Factor", "Best setting", "Where it lies"] : ["Component", "Proportion", "Where it lies"];
   const cautions = [blendExtrapolation(best), best.unclear ? blendUnclearSaid() : ""].filter(Boolean);
   $("#best-out").replaceChildren(
-    said("lead", blendLead(best, words)),
+    said("lead", blendLead(best, words, { limits: Boolean(state.design.spec.constraints?.length) })),
     table(heads, rows),
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
@@ -7368,7 +7368,7 @@ function renderBalance(reply) {
   );
   const cautions = [blend ? blendExtrapolation(b) : extrapolationSentence(b)].filter(Boolean);
   $("#balance-out").replaceChildren(
-    said("lead", balanceLead(b, { blend })),
+    said("lead", balanceLead(b, { blend, limits: Boolean(state.design.spec.constraints?.length) })),
     table(blend ? ["Component", "Proportion", "Where it lies"] : ["Factor", "Balanced setting", "Where it lies"], settings),
     balanceTable(b),
     ...[limitingSentence(b, { blend })].filter(Boolean).map((text) => said("", text)),
@@ -8724,7 +8724,7 @@ function renderTargetFound() {
     said("lead", targetLead(found, { limits: Boolean(state.design.spec.constraints?.length), blend })),
     settings,
     table(["Response", "Target", `Predicted at ${here}`, `${confidencePercent()} prediction interval`], targetRows(found), { [`${confidencePercent()} prediction interval`]: "prediction-interval" }),
-    ...[targetShare(found, { blend })].filter(Boolean).map((text) => said("hint", text)),
+    ...[targetShare(found, { blend, limits: Boolean(state.design.spec.constraints?.length) })].filter(Boolean).map((text) => said("hint", text)),
     said("hint", balanceLeverage(found)),
     ...noteList(blend ? (found.overlay ? [] : [NO_BLEND_OVERLAY]) : balanceWhere(found)),
     ...noteList([blend ? blendExtrapolation(found) : extrapolationSentence(found)].filter(Boolean), "warnings"),
@@ -11571,7 +11571,7 @@ function factorsAre(what) {
   if (what === "recipe") {
     settingsHad = { design: select.value, chosen: designChosen };
     const typed = (tr) => ["low", "high"].map((name) => (box(tr, name).value.trim() === "" ? null : Number(box(tr, name).value)));
-    select.value = recipeDesign(factorRows().filter((tr) => typeOf(tr) === NUMERIC && !blankRow(tr)).map(typed));
+    select.value = recipeDesign(factorRows().filter((tr) => typeOf(tr) === NUMERIC && !blankRow(tr)).map(typed), hasLimits());
     designChosen = true;
   } else {
     const first = [...select.options].find((option) => !isMixture(option.value));

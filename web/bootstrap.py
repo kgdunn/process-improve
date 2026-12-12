@@ -1683,11 +1683,12 @@ def _factors_named(text: str, tree: ast.expr, factors: list[Factor]) -> list[str
                 f"are {_listed(list(LIMIT_FUNCTIONS))}."
             )
     named = [lookup.get(name, name) for name in _named(tree)]
+    kind = "components" if all(f.type == "mixture" for f in factors) else "factors"
     for name in named:
         if name not in numeric:
-            raise ValueError(f"The limit {text!r} names {name}, which is not one of your factors: {_listed(names)}.")
+            raise ValueError(f"The limit {text!r} names {name}, which is not one of your {kind}: {_listed(names)}.")
     if not named:
-        raise ValueError(f"The limit {text!r} names none of your factors.")
+        raise ValueError(f"The limit {text!r} names none of your {kind}.")
     return named
 
 
@@ -2280,7 +2281,7 @@ def _mixture_design(spec: dict) -> dict:
         "defining_relation": [],
         "aliases": [],
         "center_runs": 0,
-        "notes": _mixture_notes(design_type, blends, result.metadata or {}, kwargs),
+        "notes": _mixture_notes(design_type, blends, result.metadata or {}, kwargs, limited=bool(limits)),
     }
     return {
         "n_runs": len(runs),
@@ -2430,13 +2431,19 @@ def _blend_limits(spec: dict, components: list[Factor]) -> list[dict[str, Any]]:
 def _blend_vertices(components: list[Factor], limits: list[str], *, refuse: bool = False) -> np.ndarray:
     """Return the corners of the blends the components' bounds and the limits allow, one row each.
 
-    With ``refuse``, no corner, or one, is refused: the limits leave no blend to make, or one only.
+    With ``refuse``, no corner, or one, is refused: the limits leave no blend to make, or one only. So are
+    corners that leave the blends no room in some direction, as ``A <= 0`` or ``A + B >= 1`` do: no design
+    in them estimates every blending term.
     """
     vertices = extreme_vertices(*mixture_inequalities(components, [Constraint(expression=text) for text in limits]))
     if refuse and len(vertices) == 0:
         raise ValueError("No blend in your bounds meets every limit: loosen a limit, or widen a bound.")
     if refuse and len(vertices) == 1:
         raise ValueError("Your bounds and limits leave one blend only: loosen a limit, or widen a bound.")
+    if refuse and np.linalg.matrix_rank(vertices[1:] - vertices[0], tol=1e-9) < len(components) - 1:
+        held = [f"{c.name} at {vertices[0, i]:g}" for i, c in enumerate(components) if np.ptp(vertices[:, i]) <= 1e-9]
+        said = f"hold {', '.join(held)}" if held else "leave the blends no room in one direction"
+        raise ValueError(f"Your bounds and limits {said}: loosen a limit, or widen a bound.")
     return vertices
 
 
@@ -2493,7 +2500,7 @@ def _face_dimension(spec: dict) -> int:
     return int(dimension)
 
 
-def _face_centroids_note(vertices: int, faces: list[int], q: int) -> str:
+def _face_centroids_note(vertices: int, faces: list[int], q: int, allowed: str) -> str:
     """Say what an extreme vertices design up to a face dimension holds: its vertices, then each dimension's centroids.
 
     An edge's centroid is its midpoint, and the face of ``q - 1`` dimensions is the whole region, whose centroid is
@@ -2508,15 +2515,19 @@ def _face_centroids_note(vertices: int, faces: list[int], q: int) -> str:
         for dimension, count in enumerate(faces, start=1)
     ]
     return (
-        f"The {vertices} extreme vertices of the blends your bounds allow{', with ' + _listed(parts) if parts else ''}."
+        f"The {vertices} extreme vertices of the blends {allowed} allow{', with ' + _listed(parts) if parts else ''}."
     )
 
 
-def _mixture_notes(design_type: str, blends: np.ndarray, metadata: dict, kwargs: dict[str, Any]) -> list[str]:
+def _mixture_notes(
+    design_type: str, blends: np.ndarray, metadata: dict, kwargs: dict[str, Any], *, limited: bool = False
+) -> list[str]:
     """Say what a mixture design's runs are: the kinds of blend, by how many components each holds.
 
-    No note names a component, so a renaming keeps them all.
+    No note names a component, so a renaming keeps them all. With ``limited``, the study has limits on its blends, and
+    the vertices are those of the blends its bounds and limits allow.
     """
+    allowed = "your bounds and limits" if limited else "your bounds"
     q = blends.shape[1]
     distinct = np.unique(blends.round(9), axis=0)
     notes = ["Each run is a blend: its proportions sum to 1."]
@@ -2533,9 +2544,9 @@ def _mixture_notes(design_type: str, blends: np.ndarray, metadata: dict, kwargs:
         vertices = int(metadata.get("n_vertices", 0))
         edges = len(distinct) - vertices - 1
         between = f", the {edges} midpoints of the edges between them" if edges > 0 else ""
-        notes.append(f"The {vertices} extreme vertices of the blends your bounds allow{between}, and their centroid.")
+        notes.append(f"The {vertices} extreme vertices of the blends {allowed} allow{between}, and their centroid.")
     elif metadata.get("method") == "extreme_vertices_face_centroids_by_dimension":
-        notes.append(_face_centroids_note(int(metadata["n_vertices"]), metadata["n_faces_by_dimension"], q))
+        notes.append(_face_centroids_note(int(metadata["n_vertices"]), metadata["n_faces_by_dimension"], q, allowed))
     else:
         notes.append(
             f"Your bounds leave {metadata.get('n_vertices')} extreme vertices, more than the model needs: the runs "
@@ -7979,16 +7990,28 @@ def _cox_through(spec: dict, blend: np.ndarray, fitted: dict[str, float], true: 
 
     As :func:`_cox_traces`, with the best blend in place of the reference blend: each trace moves one
     component from the best blend, the others keeping their proportions to each other (see
-    :func:`_cox_moved`), over the span every component's bounds allow, and holds the best blend
+    :func:`_cox_moved`), over the span every component's bounds and the study's limits allow, and holds the best blend
     itself, a change of 0. So the traces cross at the best blend's prediction. ``through`` says
     which blend they go through.
     """
     names = [f["name"] for f in spec["factors"]]
     low, high = _bounds(spec)
+    forms = [form for form in _blend_region(spec).linear_forms() if form] if spec.get("constraints") else []
     traces = []
     for i, name in enumerate(names):
         direction = _cox_moved(blend, i, 1.0) - blend  # a change of 1 in component i, the others moving with it
         start, stop = _span_along(blend, direction, low, high)
+        for weights, lowest, highest in forms:  # and keeping each limit, lowest <= w'x <= highest
+            w = np.array([weights.get(n, 0.0) for n in names])
+            at, rate = float(w @ blend), float(w @ direction)
+            for edge, upper in ((lowest, False), (highest, True)):
+                if edge is None or abs(rate) <= 1e-15:
+                    continue
+                reaching = (edge - at) / rate  # the move that takes w'x to the edge: ahead when it rises towards it
+                if (rate > 0) == upper:
+                    stop = min(stop, max(reaching, 0.0))
+                else:
+                    start = max(start, min(reaching, 0.0))
         change = np.unique(np.append(np.linspace(start, stop, COX_POINTS), 0.0))
         frame = pd.DataFrame(blend[None, :] + change[:, None] * direction[None, :], columns=names)
         traces.append(
@@ -10077,13 +10100,14 @@ def _limits_on(
         return []
     factors = _factors(spec)
     numeric = [f for f in factors if f.type != "categorical"]
+    bounds = len(DesignRegion(numeric, []).inequalities)  # a mixture region lists its components' bounds first
     on = []
     for i, limit in enumerate(spec["constraints"]):
         holds = _holds_at(limit["expression"], factors, labels or {})  # a limit for other levels is not met here
         if holds is None:
             continue
         alone = DesignRegion(numeric, [holds])
-        for g in alone.inequalities:
+        for g in alone.inequalities[bounds:]:
             value, normal = _value_and_normal(g, x)
             length = float(np.linalg.norm(normal))
             if length > 0 and value / length >= -AT_EDGE:
@@ -10306,8 +10330,9 @@ def _best_blend(request: dict, whole: dict, spec: dict, goal: str, target: float
     the blend, the scale the model is fitted on. The prediction, its intervals and the leverage are as
     for factors with ranges. ``sensitivity`` moves each component along its Cox direction (see
     :func:`_blend_sensitivity`). ``confirm_at`` is the blend as it is weighed out, and ``rounding`` says
-    how it was rounded (see :func:`_weighed`). A way to move on, a stationary point and the limits on
-    the settings do not apply to a blend: ``ascent`` and ``stationary`` are None, and ``limits`` empty.
+    how it was rounded (see :func:`_weighed`). A way to move on and a stationary point do not apply to a
+    blend: ``ascent`` and ``stationary`` are None. ``limits`` names the study's limits the blend is on, and
+    whether the goal improves beyond each, along the blends (see :func:`_limits_on`).
 
     With process variables the search is over the blends and each process variable's range together, on
     the model of both. A process variable's setting is of ``kind`` ``numeric``, as a factor's with a range
@@ -10351,6 +10376,8 @@ def _best_blend(request: dict, whole: dict, spec: dict, goal: str, target: float
     slopes = _gradient(coefficients, names, np.array([point[name] for name in names]))
     ascent = dict(zip(names, (_sense(goal, target, predicted, reached=bool(reached)) * slopes).tolist(), strict=True))
     tiny = 1e-9 * max(spread, 1.0)
+    uphill = np.array([ascent[name] for name in of_blend])
+    uphill -= uphill.mean()  # the way the blend can move: its proportions still sum to 1
     weighed, rounding = _weighed(blend, x)
     confirm_at = weighed | _practical({"factors": process}, point, None)
     settings = [
@@ -10377,7 +10404,7 @@ def _best_blend(request: dict, whole: dict, spec: dict, goal: str, target: float
         "extrapolating": leverage > fitted.max_leverage * (1 + 1e-9) + 1e-12,
         "settings": _in_order(settings, names),
         "coded": point,
-        "limits": [],
+        "limits": _limits_on(blend, _blend_region(blend) if blend.get("constraints") else None, x, uphill, tiny),
         "stationary": None,
         "ascent": None,
         "unclear": _unclear_blend(fitted.out, set(of_blend) if process else None),
@@ -10518,10 +10545,12 @@ def _blend_sensitivity(model: list[dict], spec: dict, x: np.ndarray) -> list[dic
 
     ``step`` is the change in the component's proportion; ``down`` and ``up`` are the changes from the
     prediction at the best blend; ``down_runnable`` and ``up_runnable`` say whether the blend moved to
-    keeps every component within its bounds. Every component is in a Scheffé model.
+    keeps every component within its bounds, and inside the study's limits. Every component is in a
+    Scheffé model.
     """
     names = [f["name"] for f in spec["factors"]]
     low, high = _bounds(spec)
+    region = _blend_region(spec) if spec.get("constraints") else None
     at = float(_predict(model, names, x[None, :])[0])
     out = []
     for i, name in enumerate(names):
@@ -10529,6 +10558,8 @@ def _blend_sensitivity(model: list[dict], spec: dict, x: np.ndarray) -> list[dic
         moved = np.vstack([_cox_moved(x, i, -step), _cox_moved(x, i, step)])
         down, up = (_predict(model, names, moved) - at).tolist()
         inside = np.all((moved >= low - PROPORTION_TOLERANCE) & (moved <= high + PROPORTION_TOLERANCE), axis=1)
+        if region is not None:
+            inside &= region.feasible(moved, tol=PROPORTION_TOLERANCE)
         out.append(
             {
                 "name": name,
@@ -10551,21 +10582,35 @@ def _weighed(spec: dict, x: np.ndarray) -> tuple[dict[str, float], dict[str, Any
     rounding leaves nothing), so the proportions still sum to 1, as decimals. When no component has the
     room, or the rounding takes one outside its bounds, it is done again a decimal finer, up to 12
     decimals; past that the blend is given as found, with ``decimals`` None.
+
+    Under limits the rounded blend must keep them too. A blend on a limit, such as ``A <= 2 * B`` at
+    (2/3, 1/3, 0), rounds to one just past it, so the blend moved two rounding units towards the middle of
+    the blends the limits allow is rounded as well, and kept when the blend as found is not.
     """
     names = [f["name"] for f in spec["factors"]]
     low, high = _bounds(spec)
+    region = _blend_region(spec) if spec.get("constraints") else None
+    limits = [limit["expression"] for limit in spec.get("constraints") or []]
+    inward = np.zeros_like(x) if region is None else _blend_vertices(_components(spec), limits).mean(axis=0) - x
     largest_first = np.argsort(-x, kind="stable")
+
+    def kept(blend: np.ndarray) -> bool:
+        inside = np.all(blend >= low - PROPORTION_TOLERANCE) and np.all(blend <= high + PROPORTION_TOLERANCE)
+        return bool(inside and (region is None or region.feasible(blend[None, :], tol=PROPORTION_TOLERANCE)[0]))
+
     for decimals in range(BLEND_DECIMALS, 13):
         scale = 10**decimals
-        units = np.rint(x * scale).astype(np.int64)
-        short = scale - int(units.sum())
-        for k in largest_first:
-            weighed = units.copy()
-            weighed[k] += short
-            blend = weighed / scale
-            if np.all(blend >= low - PROPORTION_TOLERANCE) and np.all(blend <= high + PROPORTION_TOLERANCE):
-                adjusted = names[k] if short else None
-                return dict(zip(names, blend.tolist(), strict=True)), {"decimals": decimals, "adjusted": adjusted}
+        reach = float(np.abs(inward).max())
+        for start in (x, x + inward * min(1.0, 2 / scale / reach)) if reach > 0 else (x,):
+            units = np.rint(start * scale).astype(np.int64)
+            short = scale - int(units.sum())
+            for k in largest_first:
+                weighed = units.copy()
+                weighed[k] += short
+                if kept(weighed / scale):
+                    adjusted = names[k] if short else None
+                    blend = (weighed / scale).tolist()
+                    return dict(zip(names, blend, strict=True)), {"decimals": decimals, "adjusted": adjusted}
     return dict(zip(names, x.tolist(), strict=True)), {"decimals": None, "adjusted": None}
 
 
@@ -12292,7 +12337,9 @@ def _balanced_blend(
     return {
         **_balanced_at(aimed, goals, fits, dict(zip(names, x.tolist(), strict=True))),
         "settings": _blend_settings(whole, x, np.zeros(len(x)), 1.0),  # no way to move is said: no bound has a "beyond"
-        "limits": [],
+        "limits": _limits_on(
+            whole, _blend_region(whole) if whole.get("constraints") else None, x, np.zeros(len(x)), 1.0
+        ),
         "confirm_at": confirm_at,
         "rounding": rounding,
         "confirmation": _balanced_confirmation(every_run, whole, aimed, fits),
@@ -12327,7 +12374,8 @@ def _blend_picture(
 
     Over the triangle's grid of blends (see :func:`_ternary_grid`), as ``a``, ``b`` and ``c``: each
     response's prediction (``z``), the ``levels`` drawn on it and where it crosses each (``lines``, see
-    :func:`_crossings`); ``acceptable``, 1 at a blend every response accepts; and ``at``, the blend marked,
+    :func:`_crossings`); ``acceptable``, 1 at a blend the study's limits allow and every response accepts;
+    and ``at``, the blend marked,
     None for none. ``drawn_on`` gives, for a response's name and its predictions over the grid, where it
     accepts a blend and the levels to draw.
 
@@ -12340,7 +12388,8 @@ def _blend_picture(
     if placed is None:
         return None
     blends, grid, places, three, held = placed
-    acceptable = np.ones(len(grid), dtype=bool)
+    # A blend the study's limits rule out is not acceptable, whatever the responses predict there.
+    acceptable = _blend_region(spec).feasible(blends) if spec.get("constraints") else np.ones(len(grid), dtype=bool)
     surfaces = []
     for name, model in models.items():
         z = _predict(model, names, blends)
@@ -12691,7 +12740,16 @@ def outside_limits(request: dict) -> dict:
         raise ValueError("The page sent settings this page did not write.")  # noqa: TRY004
     factors = _factors(spec)
     numeric = [f for f in spec["factors"] if not _categorical(f)]
-    x = np.array([[_coded_value(_factor_of(f), _setting_of(f, settings)) for f in numeric]])
+    # A blend is judged in the proportions themselves: a mixture region takes them uncoded, summing to 1.
+    blend = any(f.type == "mixture" for f in factors)
+    x = np.array(
+        [
+            [
+                _setting_of(f, settings) if blend else _coded_value(_factor_of(f), _setting_of(f, settings))
+                for f in numeric
+            ]
+        ]
+    )
     labels = {f["name"]: str(settings[f["name"]]) for f in spec["factors"] if _categorical(f) and f["name"] in settings}
     ranges = [f for f in factors if f.type != "categorical"]
     broken = []

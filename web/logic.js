@@ -389,12 +389,14 @@ export const isMixture = (designType) => MIXTURES.includes(designType);
 /**
  * The mixture design a recipe starts with, from each factor's range as typed, [low, high] with null for a blank
  * box: with a range that is no proportion (a temperature), the design that takes process variables; with a bound on
- * a part, the one that keeps to bounds; else the simplex lattice. The reader may choose another from the list.
+ * a part, or limits on the blends (``limited``), the one that keeps to them; else the simplex lattice. The reader may
+ * choose another from the list.
  */
-export function recipeDesign(ranges) {
+export function recipeDesign(ranges, limited = false) {
   const beyond = (end) => end !== null && (end < 0 || end > 1);
   if (ranges.some((range) => range.some(beyond))) return "mixture_process";
-  return ranges.some(([low, high]) => (low ?? 0) > 0 || (high ?? 1) < 1) ? "extreme_vertices" : "simplex_lattice";
+  const bounded = ranges.some(([low, high]) => (low ?? 0) > 0 || (high ?? 1) < 1);
+  return bounded || limited ? "extreme_vertices" : "simplex_lattice";
 }
 
 /**
@@ -2370,11 +2372,11 @@ export function limitEffect(entry, probes, mixture = false) {
   if (entry.redundant === "others") return "Rules out nothing the other limits do not.";
   // From here the limit rules out a part of the ranges, even one too thin for the sample or the rounding to see.
   const part = entry.removed > 0 ? shareText(entry.removed) : "less than 0.1%";
-  const share = `Rules out ${part} of ${mixture ? "the blends your bounds allow" : "your ranges"}`;
-  if (!probes || !entry.removes) return `${share}.`;
+  const said = `Rules out ${part} of ${mixture ? "the blends your bounds allow" : "your ranges"}`;
+  if (!probes || !entry.removes) return `${said}.`;
   const corners = entry.removes.filter((row) => row !== probes.center).length;
   const centre = entry.removes.includes(probes.center) ? ", and their center" : "";
-  return `${share}: ${corners || "none"} of the ${probes.center} corners${centre}.`;
+  return `${said}: ${corners || "none"} of the ${probes.center} corners${centre}.`;
 }
 
 /** A value in a factor's units, as the panel writes it: four significant figures, and the units after. */

@@ -577,7 +577,9 @@ Also:
     each in its own units, and whether a higher (or lower) response may lie past an end of a
     process variable's range. Each component is moved along its Cox direction and each process
     variable alone, to say how tightly to hold it. The confirmation runs are at the blend as it
-    is weighed out and at the process settings.
+    is weighed out and at the process settings. With limits, the blend as weighed out keeps to
+    them, a step across one is not offered as runnable, and Learn names the limits the best blend
+    is on.
 
 #### From the results to a decision
 

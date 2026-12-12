@@ -1652,6 +1652,9 @@ describe("a mixture's components", () => {
     assert.equal(recipeDesign([[null, null], [null, null], [0, 1]]), "simplex_lattice");
     // A bound on a part: the corners of the blends the bounds allow.
     assert.equal(recipeDesign([[0.2, 0.6], [null, null], [null, 0.4]]), "extreme_vertices");
+    // Limits on the blends cut the simplex, and only the design that keeps to them is offered with limits.
+    assert.equal(recipeDesign([[null, null], [null, null], [0, 1]], true), "extreme_vertices");
+    assert.equal(recipeDesign([[0.2, 0.6], [0.2, 0.6], [40, 80]], true), "mixture_process");
     // A range that is no proportion is a setting of the process, such as a temperature.
     assert.equal(recipeDesign([[0.2, 0.6], [0.2, 0.6], [40, 80]]), "mixture_process");
     assert.equal(recipeDesign([[null, null], [-1, null]]), "mixture_process");
