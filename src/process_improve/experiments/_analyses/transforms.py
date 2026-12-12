@@ -9,7 +9,9 @@ exact transform the fit used, Box-Cox ``lambda`` included.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import math
+import numbers
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -17,19 +19,70 @@ from numpy.typing import ArrayLike
 
 from .box_cox import box_cox_profile, box_cox_transform
 
-#: The transforms ``analyze_experiment`` accepts.
+#: The transforms ``analyze_experiment`` accepts by name.
 TRANSFORMS = ("log", "log10", "sqrt", "inverse", "box_cox")
 
-
-def validate_transform(transform: str | None) -> None:
-    """Raise ``ValueError`` for a transform name that is not one of :data:`TRANSFORMS`."""
-    if transform is not None and transform not in TRANSFORMS:
-        raise ValueError(f"Unknown transform {transform!r}; use one of {', '.join(TRANSFORMS)}, or None.")
+#: The transforms given with a chosen parameter, as a tuple: the name, then its parameters.
+CHOSEN = ("('power', p)", "('box_cox', lambda)", "('box_cox', lambda, shift)", "('angular', n)")
 
 
-def _check_domain(values: np.ndarray, transform: str, what: str) -> None:
-    """Raise when ``values`` fall outside the domain of ``transform``."""
-    if transform in ("log", "log10", "box_cox") and np.any(values <= 0):
+def validate_transform(transform: str | Sequence[Any] | None) -> dict[str, Any] | None:
+    """Check a transform and return what it is: ``{"transform": name}`` and its chosen parameters, or None.
+
+    A name is one of :data:`TRANSFORMS`; a tuple is one of :data:`CHOSEN`. ``"box_cox"`` alone has no
+    ``box_cox_lambda`` yet: it is chosen from the fit (:func:`transform_response`).
+    """
+    if transform is None:
+        return None
+    if isinstance(transform, str):
+        if transform not in TRANSFORMS:
+            raise ValueError(
+                f"Unknown transform {transform!r}; use one of {', '.join(TRANSFORMS)}, a tuple "
+                f"{', '.join(CHOSEN)}, or None."
+            )
+        return {"transform": transform}
+    form = tuple(transform) if isinstance(transform, (tuple, list)) else ()
+    name, values = (form[0], form[1:]) if form else (None, ())
+    if not all(isinstance(v, numbers.Real) and not isinstance(v, bool) and math.isfinite(v) for v in values):
+        name = None  # a parameter that is not a finite number
+    if name == "power" and len(values) == 1 and values[0] != 0:
+        return {"transform": "power", "power": float(values[0])}
+    if name == "box_cox" and len(values) in (1, 2):
+        return {"transform": "box_cox", "box_cox_lambda": float(values[0])} | (
+            {"box_cox_shift": float(values[1])} if len(values) == 2 else {}
+        )
+    if name == "angular" and len(values) == 1 and float(values[0]).is_integer() and values[0] >= 1:
+        return {"transform": "angular", "angular_trials": int(values[0])}
+    raise ValueError(
+        f"Unknown transform {transform!r}; a transform with a chosen parameter is one of {', '.join(CHOSEN)}: "
+        "a power p other than 0 (for 0, use 'log'), any lambda and shift, and n, the trials of each count, "
+        "a whole number of at least 1."
+    )
+
+
+def _check_domain(values: np.ndarray, info: dict[str, Any], what: str) -> None:
+    """Raise when ``values`` fall outside the domain of the transform ``info`` describes."""
+    transform = info["transform"]
+    shift = info.get("box_cox_shift", 0.0)
+    if transform == "box_cox" and shift and np.any(values + shift <= 0):
+        raise ValueError(
+            f"transform=('box_cox', lambda, {shift:g}) needs every {what} plus the shift to be positive; "
+            f"it has values <= {-shift:g}. Choose a larger shift, or a different transform."
+        )
+    power = info.get("power", 1.0)
+    if transform == "power" and np.any(values <= 0 if power < 0 else values < 0):
+        raise ValueError(
+            f"transform=('power', {power:g}) needs every {what} to be "
+            f"{'positive' if power < 0 else 'non-negative'}; it has values {'<= 0' if power < 0 else 'below 0'}. "
+            "Shift the response, or pick a different transform."
+        )
+    trials = info.get("angular_trials")
+    if transform == "angular" and np.any((values < 0) | (values > trials)):
+        raise ValueError(
+            f"transform=('angular', {trials}) is for counts out of {trials}: every {what} must be from 0 to "
+            f"{trials}, and it has values outside that range."
+        )
+    if transform in ("log", "log10", "box_cox") and not shift and np.any(values <= 0):
         raise ValueError(
             f"transform={transform!r} needs every {what} to be positive; it has values <= 0. "
             "Shift the response, or pick a different transform."
@@ -49,7 +102,7 @@ def _check_domain(values: np.ndarray, transform: str, what: str) -> None:
 
 def transform_response(
     y: np.ndarray,
-    transform: str | None,
+    transform: str | Sequence[Any] | None,
     exog: Callable[[], np.ndarray],
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Transform the response, and describe the transform so it can be re-applied.
@@ -58,25 +111,25 @@ def transform_response(
     ----------
     y : numpy.ndarray
         The raw response.
-    transform : str or None
-        One of :data:`TRANSFORMS`, or ``None``.
+    transform : str, tuple or None
+        One of :data:`TRANSFORMS`, one of :data:`CHOSEN`, or ``None``.
     exog : Callable[[], numpy.ndarray]
-        Returns the model matrix; called only for Box-Cox, whose ``lambda`` is chosen
+        Returns the model matrix; called only for ``"box_cox"``, whose ``lambda`` is chosen
         by the profile likelihood of that model.
 
     Returns
     -------
     tuple[numpy.ndarray, dict[str, Any]]
-        The transformed response, and ``{"transform": name}`` plus ``"box_cox_lambda"``
-        for Box-Cox.
+        The transformed response, and ``{"transform": name}`` plus the transform's parameters:
+        ``"box_cox_lambda"`` (chosen or given) and ``"box_cox_shift"`` (when given), ``"power"``, or
+        ``"angular_trials"``.
     """
-    validate_transform(transform)
+    info = validate_transform(transform)
     y = np.asarray(y, dtype=float)
-    if transform is None:
+    if info is None:
         return y, {"transform": None}
-    _check_domain(y, transform, "response")
-    info: dict[str, Any] = {"transform": transform}
-    if transform == "box_cox":
+    _check_domain(y, info, "response")
+    if info["transform"] == "box_cox" and "box_cox_lambda" not in info:
         lmbda, _ = box_cox_profile(y, exog())
         info["box_cox_lambda"] = lmbda
     return to_model_scale(y, info), info
@@ -88,16 +141,18 @@ def to_model_scale(values: np.ndarray, info: dict[str, Any], what: str = "respon
     transform = info.get("transform")
     if transform is None:
         return values
-    _check_domain(values, transform, what)
-    if transform == "log":
-        return np.log(values)
-    if transform == "log10":  # the common log, whose sums of squares are the natural log's over ln(10)^2
-        return np.log10(values)
-    if transform == "sqrt":
-        return np.sqrt(values)
-    if transform == "inverse":
-        return 1.0 / values
-    return box_cox_transform(values, float(info["box_cox_lambda"]))
+    _check_domain(values, info, what)
+    return _FORWARD[transform](values, info)
+
+
+def _angular(counts: np.ndarray, trials: int) -> np.ndarray:
+    """Return the angle whose squared sine is the fraction ``counts / trials``, in degrees, with Bartlett's ends.
+
+    A count of 0 is taken as 1/4 and a count of ``trials`` as ``trials - 1/4``, so the ends are not stuck at 0 and
+    90 degrees whatever the number of trials (8.30 and 81.70 for 12 trials).
+    """
+    taken = np.where(counts == 0, 0.25, np.where(counts == trials, trials - 0.25, counts))
+    return np.degrees(np.arcsin(np.sqrt(taken / trials)))
 
 
 def to_original_scale(values: ArrayLike, info: dict[str, Any]) -> np.ndarray:
@@ -113,11 +168,27 @@ def to_original_scale(values: ArrayLike, info: dict[str, Any]) -> np.ndarray:
     if transform is None:
         return values
     with np.errstate(divide="ignore"):
+        if transform == "power":  # beyond the power's range is the edge of the response's: 0, or inf for p < 0
+            return np.power(np.maximum(values, 0.0), 1.0 / info["power"])
+        if transform == "angular":  # an angle past 0 or 90 degrees is the edge of the counts
+            return info["angular_trials"] * np.square(np.sin(np.radians(np.clip(values, 0.0, 90.0))))
         if transform != "box_cox":
             return _INVERSES[transform](values)
         lmbda = float(info["box_cox_lambda"])
-        return np.exp(values) if lmbda == 0.0 else np.power(np.maximum(lmbda * values + 1.0, 0.0), 1.0 / lmbda)
+        found = np.exp(values) if lmbda == 0.0 else np.power(np.maximum(lmbda * values + 1.0, 0.0), 1.0 / lmbda)
+        return found - info.get("box_cox_shift", 0.0)
 
+
+#: Each transform, from the response's scale to the model's, given its description, for :func:`to_model_scale`.
+_FORWARD: dict[str, Callable[[np.ndarray, dict[str, Any]], np.ndarray]] = {
+    "log": lambda v, _: np.log(v),
+    "log10": lambda v, _: np.log10(v),  # the common log, whose sums of squares are the natural log's over ln(10)^2
+    "sqrt": lambda v, _: np.sqrt(v),
+    "inverse": lambda v, _: 1.0 / v,
+    "power": lambda v, info: np.power(v, info["power"]),
+    "angular": lambda v, info: _angular(v, info["angular_trials"]),
+    "box_cox": lambda v, info: box_cox_transform(v + info.get("box_cox_shift", 0.0), float(info["box_cox_lambda"])),
+}
 
 #: The inverse of each fixed transform, for :func:`to_original_scale`.
 _INVERSES: dict[str, Callable[[np.ndarray], np.ndarray]] = {
