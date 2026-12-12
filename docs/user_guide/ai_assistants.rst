@@ -118,7 +118,9 @@ conclusion follow) are marked as not checked.
    python -m process_improve.review rules table.json review.json trace.jsonl [report.md]
    python -m process_improve.review page review.json trace.jsonl report.html
 
-``table.json`` says what each column is: a ``factor``, a ``response``, the ``block``, or ``ignore``.
+``table.json`` says what each column is: a ``factor``, a ``response``, the ``block``, the run ``order``, or
+``ignore``. A column of the run ``order`` holds each run's place in the order the runs were made; without one,
+``in_run_order`` says that the rows are in that order.
 
 .. code-block:: json
 

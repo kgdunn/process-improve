@@ -4,7 +4,7 @@
 // document, so it is tested under Node.js.
 
 /** What a column can be to the rules, with the words the form shows for each. */
-export const ROLES = { factor: "A factor", response: "A result", block: "The block", ignore: "Not used" };
+export const ROLES = { factor: "A factor", response: "A result", block: "The block", order: "The run order", ignore: "Not used" };
 
 /** A workbook is given to Python as its bytes; any other file of a table is given as its text. */
 export const WORKBOOK = /\.xlsx$/i;
@@ -32,6 +32,7 @@ export function summary({ rows, columns, sheets = [], sheet = null }) {
 export function missing(roles) {
   if (!roles.includes("factor")) return "Name one column or more as a factor.";
   if (roles.filter((role) => role === "block").length > 1) return "Only one column can be the block.";
+  if (roles.filter((role) => role === "order").length > 1) return "Only one column can be the run order.";
   return "";
 }
 

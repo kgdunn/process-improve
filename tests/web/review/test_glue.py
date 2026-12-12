@@ -648,6 +648,9 @@ def test_a_table_is_read_by_the_apps_own_python_and_each_column_is_guessed(
         ("Whole plot", "", "ignore"),  # the rules know no split plot: the reader is not offered one
         ("Yield", "%", "response"),
     ]
+    text = "Std order,RunOrder,Run,Temperature,Yield\n1,3,1,140,51.2\n2,1,2,160,60.5\n3,4,3,140,50.9\n4,2,4,160,61.0\n"
+    ordered = ask(glue, "api_table", {"text": text})
+    assert [column["role"] for column in ordered["columns"]] == ["ignore", "order", "ignore", "factor", "response"]
     refused = ask(glue, "api_table", {"text": "   "})
     assert not refused["ok"]
     assert refused["error"] == "There is no table to read: paste one, or choose a .csv or .xlsx file."

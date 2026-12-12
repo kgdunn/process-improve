@@ -515,6 +515,10 @@ def _study(request: dict) -> dict:
 #: What a column of a reader's table can be to the rules; any other role the app's reader guesses is not used.
 ROLES = ("factor", "response", "block")
 
+#: The heading of a column that holds the order the runs were made in, as Minitab and others head it. "Run" alone
+#: is left to the reader: a table numbers its runs in many orders.
+_RUN_ORDER = re.compile(r"(?i)^run[ _-]?order$")
+
 
 def _app(fn: str, asked: dict) -> dict:
     """Ask the designed-experiments page's own Python, and return its result; its refusal is the refusal here."""
@@ -562,6 +566,8 @@ def _table(request: dict) -> dict:
     groups = [column for column in columns if column["role"] == "factor" and _GROUPS.match(column["name"])]
     if groups and not any(column["role"] == "block" for column in columns):
         groups[0]["role"] = "block"
+    if order := next((column for column in columns if _RUN_ORDER.match(column["name"])), None):
+        order["role"] = "order"
     return {"columns": columns, "rows": read["rows"], "sheets": read["sheets"], "sheet": read["sheet"]}
 
 
