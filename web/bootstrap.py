@@ -11385,8 +11385,10 @@ def _target_blend(request: dict, whole: dict) -> dict:
         "share": giving / len(drawn),
         "tried": len(drawn),
         "near": TARGET_NEAR,
-        # A response's reach is thinner than the grid, so nothing is shaded, as over two factors.
-        "overlay": overlay and {**overlay, "acceptable": None, "runs": _blends_run(design, names)},
+        # A response's reach is thinner than the grid, so nothing is shaded, as over two factors. A run of four
+        # components or more is not on a triangle of three of them, as _window_triangle says.
+        "overlay": overlay
+        and {**overlay, "acceptable": None, "runs": [] if "held" in overlay else _blends_run(design, names)},
         "search": {
             "held": {},
             "formulas": {n: fit.formula for n, fit in fits.items()},

@@ -367,7 +367,7 @@ def test_the_lattice_of_a_triangle_reaches_its_bounds_and_its_corners(bootstrap,
     np.testing.assert_allclose(grid.max(axis=0), np.minimum(high, total - (low.sum() - low)), atol=1e-9)
     step = (total - low.sum()) / bootstrap.TERNARY_STEPS
     misses = [np.abs(grid - corner).max(axis=1).min() for corner in corners_of(low, high, total)]
-    assert max(misses) == pytest.approx(off, abs=1e-4)
+    assert max(misses) == pytest.approx(off, abs=1e-9)
     assert max(misses) < step / 2
 
 

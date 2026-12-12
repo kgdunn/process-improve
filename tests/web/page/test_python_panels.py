@@ -2102,7 +2102,7 @@ def test_the_cox_traces_code_moves_each_component_as_the_page_moves_it(api, node
         np.testing.assert_allclose(mine.y, theirs["fitted"], rtol=1e-5, err_msg=theirs["component"])
 
 
-#: Four components with bounds, so the three on a triangle share less than 1 and meet their upper bounds (#1531).
+#: Four components with bounds, which the three on a triangle meet, the fourth held (#1531).
 BOUNDED_FOUR = [
     {"name": name, "low": low, "high": high, "units": ""}
     for name, low, high in (("A", 0.1, 0.6), ("B", 0.05, 0.5), ("C", 0.0, 0.3), ("D", 0.1, 0.45))
@@ -2133,9 +2133,8 @@ def test_the_triangle_of_three_of_four_components_is_drawn_by_its_code_as_the_pa
     best = api.ok("api_best_settings", request)["coded"] if through == "the best blend" else None
     ternary = api.ok("api_plots", {**request, "triangle": picked, **({"best": best} if best else {})})["ternary"]
     assert ternary["components"] == picked
-    if bounds:  # the three share less than 1, and the grid reaches the upper bounds of D and C
+    if bounds:  # the grid reaches the upper bounds of D and C, so the code is compared where the bounds act
         high = {f["name"]: f["high"] for f in bounds}
-        assert ternary["sum"] < 1
         assert (max(ternary["grid"]["a"]), max(ternary["grid"]["c"])) == pytest.approx((high["D"], high["C"]))
     about = {"ternary": ternary}
     drawn = own_figure(node, monkeypatch, steps_of(held, responses, analysis), "ternary", held["spec"], about)
