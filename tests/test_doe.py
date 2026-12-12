@@ -648,3 +648,35 @@ def test_point_exchange_always_returns_requested_run_count() -> None:
         design, d_opt = point_exchange(candidates, number_points=4, random_state=random_state)
         assert design.shape[0] == 4
         assert np.isfinite(d_opt)
+
+
+@pytest.mark.parametrize("dtype", [int, float])
+def test_lm_fits_a_numpy_call_on_integer_columns_in_floats(dtype: type) -> None:
+    """``np.reciprocal`` keeps an integer's type, so integer x once fitted 1/2 as 0 (#801)."""
+    x = np.array([1, 2, 4, 1, 2, 4], dtype=dtype)
+    data = pd.DataFrame({"x": x, "y": 3.0 + 10.0 / x})
+    model = lm("y ~ np.reciprocal(x)", data)
+    assert model.get_parameters().loc["np.reciprocal(x)"] == pytest.approx(10.0)
+    assert np.asarray(predict(model, x=np.array([2, 4]))) == pytest.approx([8.0, 5.5])
+    assert np.asarray(predict(model, x=[2, 4])) == pytest.approx([8.0, 5.5])
+    assert np.asarray(predict(model, x=2)) == pytest.approx([8.0])
+    assert data["x"].dtype == dtype, "the caller's frame keeps its integer column"
+
+
+def test_lm_reads_a_column_as_a_float_only_inside_a_numpy_call() -> None:
+    """A level named like the column, or a numpy call inside ``C()``, does not keep the column an integer."""
+    data = pd.DataFrame({"g": ["x", "w"] * 4, "x": [1, 2, 4, 1, 2, 4, 1, 2]})
+    data["y"] = 3.0 + 10.0 / data["x"] + (data["g"] == "w")
+    model = lm('y ~ C(g, Treatment(reference="x")) + np.reciprocal(x)', data)
+    assert model.get_parameters().loc["np.reciprocal(x)"] == pytest.approx(10.0)
+    levels = lm("y ~ C(np.reciprocal(x))", data).get_parameters().index
+    assert len(levels) == 2, "1, 1/2 and 1/4 are three levels, not the two of 1 // x"
+
+
+def test_predict_casts_a_column_fitted_under_a_stand_in_name() -> None:
+    """A column named ``Sum``, which ``C(g, Sum)`` calls, is fitted as ``Sum_``: predict casts it all the same."""
+    data = pd.DataFrame({"g": list("abababab"), "Sum": [1, 2, 4, 1, 2, 4, 1, 2]})
+    data["y"] = 3.0 + 10.0 / data["Sum"]
+    model = lm("y ~ C(g, Sum) + np.reciprocal(Sum)", data)
+    as_int, as_float = (np.asarray(predict(model, g=["a"], Sum=[value])) for value in (2, 2.0))
+    assert as_int == pytest.approx(as_float)
