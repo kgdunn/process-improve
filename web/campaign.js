@@ -32,8 +32,10 @@ import { SIGNIFICANCE_LEVELS } from "./numbers.js";
  * Format 16 holds how each run is made, in the reader's own words (``procedure``): dropped too.
  * Format 17 holds a goal whose desirability is the smooth curve (``shape`` "smooth" in ``goals``), a shape an earlier
  * page does not know: it would refuse the study as one it cannot read, and not say that a later page can.
+ * Format 18 holds a design whose runs come in two kinds of plot (``options.very_hard_to_change``), whose second
+ * column of plots an earlier page would not read, and whose factors set once for each plot it would judge wrongly.
  */
-export const CAMPAIGN_VERSION = 17;
+export const CAMPAIGN_VERSION = 18;
 
 /** The format of a study of one factor; a study of more factors keeps format 1. */
 export const ONE_FACTOR_FORMAT = 2;
@@ -87,6 +89,9 @@ export const PROCEDURE_HELD = 2000;
 /** The format of a study with a goal whose desirability is the smooth curve (``shape`` "smooth" in ``goals``). */
 export const SMOOTH_FORMAT = 17;
 
+/** The format of a study whose runs come in two kinds of plot (``options.very_hard_to_change``). */
+export const TWO_PLOTS_FORMAT = 18;
+
 /** What a study's trade-off chart colors its points by when it is the overall desirability, as app.js names it. */
 export const OVERALL_D = "(D)";
 
@@ -106,6 +111,7 @@ export const CURVE_POINTS_HELD = 1000;
  */
 export function studyFormat(spec, study = {}) {
   const { what_if: kept = [], set_aside: setAside = {}, targets = {}, windows = {}, builds_on: builtOn = [], planned = {} } = study;
+  if (spec.options?.very_hard_to_change?.length) return TWO_PLOTS_FORMAT;
   if (Object.values(study.goals ?? {}).some((goal) => goal.shape === "smooth")) return SMOOTH_FORMAT;
   if (study.procedure) return PROCEDURE_FORMAT;
   if (Object.keys(spec.possible ?? {}).length) return POSSIBLE_FORMAT;
@@ -207,8 +213,9 @@ function factor(f, i) {
 }
 
 /**
- * The settings the design was made with: numbers, short text, or the true and false Python reads back; and the
- * factors that are hard to change, a list of names, which Python checks against the study's factors.
+ * The settings the design was made with: numbers, short text, or the true and false Python reads back (``crossed``
+ * only these); and the factors that are hard to change and very hard to change, lists of names, which Python checks
+ * against the study's factors.
  */
 function options(value) {
   if (value === undefined || value === null) return {};
@@ -216,10 +223,13 @@ function options(value) {
   const out = {};
   for (const [key, v] of Object.entries(value)) {
     if (!/^[a-z_]{1,32}$/.test(key)) refuse(`the design's setting ${JSON.stringify(key).slice(0, 40)} is unknown`);
-    if (key === "hard_to_change") {
-      out[key] = list(v, "the factors that are hard to change", FACTORS_HELD).map((name) => text(name, "a factor that is hard to change", 64));
+    if (key === "hard_to_change" || key === "very_hard_to_change") {
+      const words = key === "hard_to_change" ? "hard to change" : "very hard to change";
+      out[key] = list(v, `the factors that are ${words}`, FACTORS_HELD).map((name) => text(name, `a factor that is ${words}`, 64));
       continue;
     }
+    // Whether the plots cross is read as true or false alone: the text "false" would read as true in JavaScript.
+    if (key === "crossed" && typeof v !== "boolean") refuse("the design's setting crossed is not true or false");
     if (!(isFiniteNumber(v) || isText(v, 64) || typeof v === "boolean")) refuse(`the design's setting ${key} is not a value`);
     out[key] = v;
   }

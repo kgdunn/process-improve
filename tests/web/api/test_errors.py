@@ -183,6 +183,10 @@ SPLIT_PLOT = {
 }
 
 
+#: Eight runs of the worked example's three factors, each at two settings, for runs given in plots.
+EIGHT_RUNS = [[t, c, k] for t in (150, 200) for c, k in ((1, 10), (3, 20), (1, 20), (3, 10))]
+
+
 def _supplied(**change: object) -> Callable[[Example], dict]:
     """Build a request about the runs of a design with a categorical factor, changed."""
     return lambda _: {**SUPPLIED, **change}
@@ -1223,7 +1227,10 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
             ],
             "rows": [[1, 1, 1, 2], [1, 1, 1, 4], [2, 2, 2, 5], [2, 2, 2, 6]],
         },
-        "Choose one column at most as the block, and one at most as the whole plot.",
+        (
+            "Choose one column at most as the block, and one at most as each kind of plot: the whole plot, the "
+            "sub-plot, the plot row and the plot column."
+        ),
     ),
     "a response of text": (
         "api_import_study",
@@ -1662,16 +1669,6 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _make(design_type="given", runs=[[150, 1, 10], [200, 3, 20], [150, 3, 10]], whole_plots=[1, 2, 3]),
         "The whole plots must group the runs: two or more of them, and fewer than one for each run.",
     ),
-    "given: a whole plot across two blocks": (
-        "api_make_design",
-        _make(
-            design_type="given",
-            runs=[[150, 1, 10], [150, 3, 20], [200, 1, 10], [200, 3, 20]],
-            blocks=[1, 2, 1, 2],
-            whole_plots=[1, 1, 2, 2],
-        ),
-        "A whole plot lies in two blocks: each whole plot is a group of runs inside one block.",
-    ),
     "given: whole plots with no factor set once for each": (
         "api_make_design",
         _make(
@@ -1683,6 +1680,73 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
             "No factor keeps one setting inside every whole plot, so these groups are not whole plots: a factor "
             "that is hard to change is set once for each of them."
         ),
+    ),
+    "given: a whole plot and a plot row": (
+        "api_make_design",
+        _make(design_type="given", runs=EIGHT_RUNS, whole_plots=[1, 1, 1, 1, 2, 2, 2, 2], plot_rows=[1, 1, 2, 2] * 2),
+        (
+            "Give the runs' whole plots alone, their whole plots and their sub-plots, or their plot rows and their "
+            "plot columns."
+        ),
+    ),
+    "given: one sub-plot in each whole plot": (
+        "api_make_design",
+        _make(design_type="given", runs=EIGHT_RUNS, whole_plots=[1, 1, 1, 1, 2, 2, 2, 2], sub_plots=[1] * 8),
+        (
+            "Each whole plot holds one sub-plot, so the sub-plots split nothing: give the whole plots alone, or, if "
+            "each sub-plot holds several whole plots, give the two columns the other way round."
+        ),
+    ),
+    "given: plot rows that are the plot columns": (
+        "api_make_design",
+        _make(design_type="given", runs=EIGHT_RUNS, plot_rows=[1, 1, 1, 1, 2, 2, 2, 2], plot_columns=[1] * 4 + [2] * 4),
+        "The plot rows and the plot columns are the same groups: give them as the whole plots alone.",
+    ),
+    "given: plot columns inside the plot rows": (
+        "api_make_design",
+        _make(
+            design_type="given",
+            runs=EIGHT_RUNS,
+            plot_rows=[1, 1, 1, 1, 2, 2, 2, 2],
+            plot_columns=[1, 1, 2, 2, 3, 3, 4, 4],
+        ),
+        (
+            "The plot rows and plot columns do not cross: each lies inside one of the other. Give the larger as the "
+            "whole plots and the smaller as the sub-plots."
+        ),
+    ),
+    "given: plot rows with no factor set once for each": (
+        "api_make_design",
+        _make(design_type="given", runs=EIGHT_RUNS, plot_rows=[1, 1, 2, 2] * 2, plot_columns=[1, 2, 1, 2, 3, 4, 3, 4]),
+        (
+            "No factor keeps one setting inside every plot row, so these groups are not plot rows: a factor that is "
+            "very hard to change is set once for each of them."
+        ),
+    ),
+    "a factor very hard to change that is no factor": (
+        "api_analyze_runs",
+        lambda _: {
+            **SPLIT_PLOT,
+            "spec": {**SPLIT_PLOT["spec"], "options": {"hard_to_change": ["A"], "very_hard_to_change": ["Z"]}},
+        },
+        "Each factor that is very hard to change must be one of the study's factors.",
+    ),
+    "a factor of runs in plots named as the fit names the plots": (
+        "api_analyze_runs",
+        lambda _: {
+            **SPLIT_PLOT,
+            "spec": {**SPLIT_PLOT["spec"], "factors": factors_named("A", "SubPlot")},
+            "columns": ["Std order", "Run order", "Whole plot", "A", "SubPlot", "y"],
+        },
+        "A factor of runs made in plots cannot be named SubPlot: the fit names the plots so.",
+    ),
+    "a factor both very hard and hard to change": (
+        "api_analyze_runs",
+        lambda _: {
+            **SPLIT_PLOT,
+            "spec": {**SPLIT_PLOT["spec"], "options": {"hard_to_change": ["A"], "very_hard_to_change": ["A"]}},
+        },
+        "A design with factors that are very hard to change has others that are hard to change, and no factor is both.",
     ),
     "given: a block for each run": (
         "api_make_design",

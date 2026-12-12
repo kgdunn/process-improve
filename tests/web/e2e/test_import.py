@@ -6,7 +6,7 @@ The study is one of runs as given, so Run lists the table's runs with their resu
 from __future__ import annotations
 
 from tests.web.api.test_import_whole_plots import paper_table
-from tests.web.e2e._page import calls, settled, study_menu
+from tests.web.e2e._page import calls, generate, headers, reveal, set_levels, settled, status, study_menu
 
 DESIGNED = "Temp (degC),Pressure (bar),Catalyst,Yield (%)\n" + "".join(
     f"{t},{p},{c},{60 + 0.1 * (t - 175) - 3 * (p - 2) + (2 if c == 'B' else 0) + 0.3 * (i % 5)}\n"
@@ -127,3 +127,20 @@ def test_a_split_plot_experiment_run_elsewhere_has_each_term_tested_against_its_
     rows = heading.locator("xpath=following-sibling::*[1]").locator("tbody tr")
     method = rows.filter(has_text="Method").first.locator("td").all_text_contents()
     assert method == ["Method", "2", "4", "7.078", "0.0485", "Whole plots"]  # Table 14.19: 7.0781, 0.0485
+
+
+def test_runs_made_in_whole_plots_keep_them_when_the_design_is_made_again(fresh_page):
+    """A level added to a factor makes the runs as given again, with their blocks and their whole plots."""
+    page = fresh_page
+    paste(page, paper_table())
+    page.click("#import-open")
+    page.wait_for_function("document.querySelector('#workspace').dataset.phase === 'learn'")
+    settled(page)
+    reveal(page, "#factors")
+    set_levels(page.locator("#factors tbody tr").nth(1), ["T200", "T225", "T250", "T275", "T300"])
+    page.evaluate("document.activeElement.blur()")
+    generate(page)
+    assert status(page)[1] != "error", status(page)
+    sent = calls(page, "api_make_design")[-1]["payload"]
+    assert len(set(sent["whole_plots"])) == 9
+    assert headers(page)[2:4] == ["Block", "Whole plot"]

@@ -13,6 +13,9 @@ export const ROLES = [
   ["response", "A response"],
   ["block", "The block"],
   ["whole_plot", "The whole plot"],
+  ["sub_plot", "The sub-plot"],
+  ["plot_row", "The plot row"],
+  ["plot_column", "The plot column"],
   ["ignore", "Leave it out"],
 ];
 
@@ -47,8 +50,13 @@ export function importProblems(columns) {
   if (!factors.length) problems.push("Choose at least one column as a factor.");
   if (!responses.length) problems.push("Choose at least one column as a response.");
   if (responses.length > MAX_RESPONSES) problems.push(`A study measures at most ${MAX_RESPONSES} responses; ${responses.length} are chosen.`);
-  for (const [role, words] of [["block", "the block"], ["whole_plot", "the whole plot"]]) {
+  for (const [role, words] of ROLES.filter(([r]) => !["factor", "response", "ignore"].includes(r)).map(([r, w]) => [r, w.toLowerCase()])) {
     if (columns.filter((c) => c.role === role).length > 1) problems.push(`Choose one column at most as ${words}.`);
+  }
+  // The kinds of plot Python takes (bootstrap._given_plots): none, whole plots, sub-plots in them, or crossed rows and columns.
+  const plots = ["whole_plot", "sub_plot", "plot_row", "plot_column"].filter((role) => columns.some((c) => c.role === role)).join();
+  if (!["", "whole_plot", "whole_plot,sub_plot", "plot_row,plot_column"].includes(plots)) {
+    problems.push("Choose the whole plot alone, the whole plot and the sub-plot, or the plot row and the plot column.");
   }
   const used = [...factors, ...responses];
   used.forEach((column, at) => {

@@ -163,6 +163,9 @@ import {
   AXIAL_DISTANCE,
   BLOCK,
   WHOLE_PLOT,
+  SUB_PLOT,
+  PLOT_ROW,
+  PLOT_COLUMN,
   CAPTIONS,
   CHARTS,
   MORE_CHARTS,
@@ -2621,6 +2624,7 @@ async function generate({ randomState } = {}) {
     constraints: currentLimits(),
     runs: $("#design-type").value === GIVEN ? givenRuns() : undefined,
     blocks: $("#design-type").value === GIVEN ? givenBlocks() : undefined,
+    ...($("#design-type").value === GIVEN ? givenPlots() : {}),
     random_state: seeded,
   };
   const reply = await call("api_make_design", spec);
@@ -2656,6 +2660,17 @@ function givenBlocks() {
   const held = designRows(state.design);
   const at = held.columns.indexOf(BLOCK);
   return at < 0 ? undefined : held.rows.map((row) => row[at]);
+}
+
+/** Each column of plots a design of given runs is made again with, under its key, as givenRuns lists the runs. */
+function givenPlots() {
+  if (!state.design) return {};
+  const held = designRows(state.design);
+  const keys = { [WHOLE_PLOT]: "whole_plots", [SUB_PLOT]: "sub_plots", [PLOT_ROW]: "plot_rows", [PLOT_COLUMN]: "plot_columns" };
+  const given = Object.entries(keys).filter(([heading]) => held.columns.includes(heading));
+  return Object.fromEntries(
+    given.map(([heading, key]) => [key, held.rows.map((row) => row[held.columns.indexOf(heading)])]),
+  );
 }
 
 /**
@@ -3600,6 +3615,9 @@ function renderRuns() {
     "Run order": "run-order",
     Block: "blocks",
     [WHOLE_PLOT]: "whole-plot",
+    [SUB_PLOT]: "sub-plot",
+    [PLOT_ROW]: "plot-row",
+    [PLOT_COLUMN]: "plot-column",
     [CONFIRMATION]: "confirmation-run",
   };
   t._filled = markGoals; // and again each time a heading sorts the rows
@@ -5069,12 +5087,14 @@ function renderAnalysis(reply) {
       el("h3", "", "Each term, tested against the spread it meets"),
       table(
         ["Source", "df", "Error df", "F", "p-value", "Tested against"],
-        tests.map((t) => [t.source, t.df, errorDf(t.df_error), fmt(t.F), pval(t.p_value), t.against === "whole plots" ? "Whole plots" : "Runs"]),
-        { df: "df", F: "f-value", "p-value": "p-value", "Tested against": "whole-plot" },
+        tests.map((t) => [t.source, t.df, errorDf(t.df_error), fmt(t.F), pval(t.p_value), t.against[0].toUpperCase() + t.against.slice(1)]),
+        { df: "df", F: "f-value", "p-value": "p-value", "Tested against": "tested-against" },
       ),
       said(
         "hint",
-        "A term set once for each whole plot is tested against the spread from whole plot to whole plot, and the others against the spread from run to run.",
+        r.split_plot.plots
+          ? "A term set once for each plot of one kind is tested against the spread from plot to plot of that kind, and the others against the spread from run to run."
+          : "A term set once for each whole plot is tested against the spread from whole plot to whole plot, and the others against the spread from run to run.",
       ),
     );
   }
