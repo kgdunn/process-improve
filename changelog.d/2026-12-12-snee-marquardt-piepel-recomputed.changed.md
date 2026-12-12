@@ -1,5 +1,5 @@
 - **The reference catalog recomputes what it left unchecked of Snee and Marquardt (1976) and Piepel (1982),
-  read now from the articles themselves.** Snee and Marquardt's eight-component example checks 84 numbers, up
+  read now from the articles themselves.** Snee and Marquardt's eight-component example checks 82 numbers, up
   from 49: the effect of each component over its range, both pooled models of Table 6, and the design's
   statistics over the region's 182 vertices (its eighth roots, largest prediction variance and G-efficiency).
   Piepel's example checks 12 numbers, up from none: each effect along Cox's and along Piepel's direction, and
