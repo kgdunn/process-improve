@@ -26,8 +26,15 @@ from sklearn.model_selection import KFold, StratifiedKFold, check_cv, cross_val_
 from sklearn.pipeline import Pipeline
 
 from process_improve.multivariate._common import FoldsByClass
-from process_improve.multivariate._plsda import _bayes_threshold, _gaussian_log_density, _mean_and_sd
+from process_improve.multivariate._plsda import (
+    _bayes_threshold,
+    _gaussian_log_density,
+    _indicator_matrix,
+    _mean_and_sd,
+    _SplitsByLabel,
+)
 from process_improve.multivariate.methods import (
+    PCA,
     PLS,
     PLSDA,
     MCUVScaler,
@@ -894,18 +901,20 @@ def _cv_accuracy_by_hand(X: np.ndarray, labels: np.ndarray, splits: list, n_comp
 def test_plsda_permutation_test_at_its_defaults_by_hand() -> None:
     """99 shuffles, 5 stratified folds each: the observed accuracy, the null and the p-value by hand.
 
-    The accuracies are multiples of 1/16, so some shuffles tie the observed one, and a tie counts
-    against it.
+    The folds take each class's rows in a shuffled order, from a seed drawn first from ``random_state`` (#1149).
+    The accuracies are multiples of 1/16, so some shuffles tie the observed one, and a tie counts against it.
     """
     X, y = _separable(n_per_class=8, n_features=3, separation=0.6, seed=41)
     values = X.to_numpy()
     model = PLSDA(n_components=1).fit(X, y)
     result = model.permutation_test(X, y, random_state=5)
 
-    def cv_accuracy(target: np.ndarray) -> float:
-        return _cv_accuracy_by_hand(values, target, list(StratifiedKFold(5).split(values, target)), 1)
-
     rng = np.random.default_rng(5)
+    folds = StratifiedKFold(5, shuffle=True, random_state=int(rng.integers(2**31)))
+
+    def cv_accuracy(target: np.ndarray) -> float:
+        return _cv_accuracy_by_hand(values, target, list(folds.split(values, target)), 1)
+
     null = np.array([cv_accuracy(rng.permutation(y)) for _ in range(99)])
     observed = cv_accuracy(y)
     assert (null == observed).any()  # ties, which count as at least as good
@@ -916,24 +925,26 @@ def test_plsda_permutation_test_at_its_defaults_by_hand() -> None:
 
 
 def test_plsda_permutation_test_with_its_other_splitters_by_hand() -> None:
-    """Three stratified folds, a KFold given as a splitter, an array X, and no cross-validation."""
+    """Three stratified folds (a Python or a NumPy integer), a KFold given as a splitter, an array X, and no cv."""
     X, y = _separable(n_per_class=6, n_features=3, separation=0.8, seed=43)
     values = X.to_numpy()
     model = PLSDA(n_components=1).fit(X, y)
 
-    def by_hand(splitter: object, seed: int) -> tuple[float, np.ndarray]:
+    def by_hand(cv: object, seed: int) -> tuple[float, np.ndarray]:
+        rng = np.random.default_rng(seed)
+        # An integer's folds are shuffled by class from a seed drawn first; a splitter is used as it is (#1149).
+        splitter = cv
+        if isinstance(cv, int | np.integer):
+            splitter = StratifiedKFold(cv, shuffle=True, random_state=int(rng.integers(2**31)))
+
         def accuracy(target: np.ndarray) -> float:
             return _cv_accuracy_by_hand(values, target, list(splitter.split(values, target)), 1)
 
-        rng = np.random.default_rng(seed)
         null = np.array([accuracy(rng.permutation(y)) for _ in range(4)])
         return accuracy(y), null
 
-    for cv, splitter in [
-        (3, StratifiedKFold(3)),
-        (KFold(3, shuffle=True, random_state=2), KFold(3, shuffle=True, random_state=2)),
-    ]:
-        observed, null = by_hand(splitter, seed=1)
+    for cv in (3, np.int64(3), KFold(3, shuffle=True, random_state=2)):
+        observed, null = by_hand(cv, seed=1)
         for data in (X, values):
             result = model.permutation_test(data, y, n_permutations=4, cv=cv, random_state=1)
             assert result.observed == observed
@@ -1177,3 +1188,55 @@ def test_plsda_cross_validation_gives_a_splitter_the_labels() -> None:
         values, indicators, outer_cv=check_cv(splits), **nesting | {"inner_cv": FoldsByClass(3)}
     )
     pd.testing.assert_series_equal(nested.q2y, reference_nested.q2y)
+
+
+@pytest.mark.slow
+def test_plsda_permutation_test_table_of_its_docstring() -> None:
+    """The table under ``cv`` in :meth:`PLSDA.permutation_test`: training accuracy cannot tell noise from signal."""
+    rows = {}
+    for name, separation in (("separable", 3.0), ("noise", 0.0)):
+        X, y = _separable(n_per_class=20, n_features=30, separation=separation, seed=1)
+        model = PLSDA(n_components=2).fit(X, y)
+        folds = model.permutation_test(X, y, n_permutations=49, cv=4, random_state=0)
+        training = model.permutation_test(X, y, n_permutations=49, cv=None, random_state=0)
+        rows[name] = (training.observed, folds.observed, folds.p_value, training.p_value)
+    assert rows["separable"] == pytest.approx((1.0, 1.0, 0.02, 0.02))
+    assert rows["noise"] == pytest.approx((1.0, 0.625, 0.2, 0.02))
+
+
+def test_a_numpy_integer_cv_gives_the_folds_its_python_integer_gives() -> None:
+    """``np.int64(5)`` is a number of folds, shuffled as ``5`` is, not scikit-learn's unshuffled KFold (#1149)."""
+    X, y = _separable(n_per_class=10, n_features=4, separation=1.5, seed=7)
+    target = pd.DataFrame({"t": X.to_numpy() @ [1.0, 0.5, 0.0, 0.0]})
+    settings = {"max_components": 2, "random_state": 0}
+    for method, args, folds in [
+        (PLS.select_n_components, (X, target), "per_fold_rmsecv"),
+        (PCA.select_n_components, (X,), "per_fold_press"),
+    ]:
+        numpy, plain = method(*args, cv=np.int64(4), **settings), method(*args, cv=4, **settings)
+        np.testing.assert_array_equal(np.asarray(numpy[folds]), np.asarray(plain[folds]), err_msg=str(method))
+    nesting = {"max_components": 2, "inner_cv": np.int64(3), "n_inner_repeats": 1, "random_state": 0}
+    pd.testing.assert_series_equal(
+        PLS.nested_cv(X, target, outer_cv=np.int64(3), **nesting).q2y,
+        PLS.nested_cv(X, target, outer_cv=3, **nesting | {"inner_cv": 3}).q2y,
+    )
+    pd.testing.assert_series_equal(
+        PLSDA.nested_cv(X, y, outer_cv=np.int64(3), **nesting).q2y,
+        PLSDA.nested_cv(X, y, outer_cv=3, **nesting | {"inner_cv": 3}).q2y,
+    )
+
+
+def test_plsda_nested_cv_gives_a_splitter_as_inner_cv_the_class_of_each_row() -> None:
+    """A stratified splitter refused the class-indicator matrix PLS hands it as a multilabel target (#1149)."""
+    X, y = _separable(n_per_class=9, n_features=3, separation=1.5, seed=8)
+    inner = StratifiedKFold(3, shuffle=True, random_state=4)
+    nested = PLSDA.nested_cv(X, y, outer_cv=3, inner_cv=inner, max_components=2, random_state=0)
+    assert np.isfinite(nested.q2y).all()
+    # Each inner split is the splitter's own split of those rows by their class.
+    _, indicators = _indicator_matrix(X, y)
+    rows = X.iloc[:18]
+    by_label = list(_SplitsByLabel(inner).split(rows, indicators.iloc[:18]))
+    for (got_train, got_test), (train, test) in zip(by_label, inner.split(rows, y[:18]), strict=True):
+        np.testing.assert_array_equal(got_train, train)
+        np.testing.assert_array_equal(got_test, test)
+    assert _SplitsByLabel(inner).get_n_splits(rows, indicators.iloc[:18]) == 3

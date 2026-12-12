@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import typing
 import warnings
+from collections.abc import Iterator
 
 import numpy as np
 import pandas as pd
@@ -646,17 +647,18 @@ class PLSDA(ClassifierMixin, PLS):
             Number of label shuffles. Default 99, which puts the smallest attainable
             p-value at ``1 / 100``.
         cv : int, splitter, or None, optional
-            Cross-validation for the accuracy that is compared. Default 5, stratified.
+            Cross-validation for the accuracy that is compared. Default 5: an integer's
+            folds take each class's rows in a shuffled order, seeded by ``random_state``.
             ``None`` uses training accuracy, which is far quicker and actively misleading.
-            Measured on 40 samples of 30 pure-noise variables with two random labels, 49
-            permutations, four folds:
+            Measured on 40 samples of 30 variables in two classes, pure noise or shifted
+            apart, 49 permutations, four folds, ``random_state=0``:
 
             ===================  =========  ============  =========
             Statistic            Separable  Pure noise
             ===================  =========  ============  =========
             Training accuracy    1.000      **1.000**
-            Cross-validated      1.000      0.575
-            p, ``cv=4``          0.020      **0.220**
+            Cross-validated      1.000      0.625
+            p, ``cv=4``          0.020      **0.200**
             p, ``cv=None``       0.020      **0.020**
             ===================  =========  ============  =========
 
@@ -692,6 +694,11 @@ class PLSDA(ClassifierMixin, PLS):
         check_is_fitted(self)
         check_whole("n_permutations", n_permutations)
         rng = check_random_state(random_state)
+        # One splitter for every accuracy, observed and null; an integer's folds are drawn from the seed once.
+        if isinstance(cv, int | np.integer):
+            splitter = _stratified(cv, int(rng.integers(2**31)))
+        elif cv is not None:
+            splitter = check_cv(cv)
         labels = np.asarray(y).ravel()
         rows = pd.DataFrame(X)  # selected by position; PLS reads an array's columns by position too
 
@@ -699,7 +706,6 @@ class PLSDA(ClassifierMixin, PLS):
             if cv is None:
                 model = self._clone_unfitted().fit(X, target)
                 return float((model.predict(X) == target).mean())
-            splitter = StratifiedKFold(cv) if isinstance(cv, int) else check_cv(cv)
             correct = 0
             for train_idx, test_idx in splitter.split(np.zeros(len(target)), target):
                 x_train, x_test = rows.iloc[train_idx], rows.iloc[test_idx]
@@ -798,7 +804,7 @@ class PLSDA(ClassifierMixin, PLS):
         Y: DataMatrix | pd.Series,
         *,
         outer_cv: int | BaseCrossValidator = 5,
-        inner_cv: int = 5,
+        inner_cv: int | BaseCrossValidator = 5,
         **pls_kwargs,
     ) -> Bunch:
         """Run :meth:`PLS.nested_cv` on the class-indicator matrix of the labels ``Y``."""
@@ -871,4 +877,32 @@ def _by_class(cv: _CV) -> _CV | FoldsByClass:
     A plain integer shuffled the rows whatever their class, and a training fold with no row of
     a class had a constant indicator matrix, which its fit refused (#1149).
     """
-    return FoldsByClass(cv) if isinstance(cv, int) and not isinstance(cv, bool) else cv
+    if isinstance(cv, int | np.integer) and not isinstance(cv, bool):
+        return FoldsByClass(cv)
+    return _SplitsByLabel(cv) if isinstance(cv, BaseCrossValidator) else cv
+
+
+def _stratified(n_splits: int | np.integer, seed: int) -> StratifiedKFold:
+    """Return ``n_splits`` folds, each class shuffled into them on its own, as :class:`FoldsByClass` stands for.
+
+    Unshuffled, the folds followed the rows' order: data sorted by time or by batch put the first rows of each class
+    in the first fold, and every fold was scored on rows unlike its training rows (#1149).
+    """
+    return StratifiedKFold(int(n_splits), shuffle=True, random_state=seed)
+
+
+class _SplitsByLabel(BaseCrossValidator):
+    """A splitter given each row's class, not the class-indicator matrix: PLS-DA's ``inner_cv`` (#1149).
+
+    :meth:`PLSDA.nested_cv` splits the rows of each outer training fold inside PLS, which hands the splitter the
+    indicator matrix; a stratified splitter refuses that as a multilabel target.
+    """
+
+    def __init__(self, splitter: BaseCrossValidator) -> None:
+        self.splitter = splitter
+
+    def split(self, X, y=None, groups=None) -> Iterator[tuple[np.ndarray, np.ndarray]]:  # noqa: ANN001 - sklearn's
+        return self.splitter.split(X, None if y is None else np.asarray(y).argmax(axis=1), groups)
+
+    def get_n_splits(self, X=None, y=None, groups=None) -> int:  # noqa: ANN001 - as above
+        return self.splitter.get_n_splits(X, None if y is None else np.asarray(y).argmax(axis=1), groups)
