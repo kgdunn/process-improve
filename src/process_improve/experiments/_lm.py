@@ -21,7 +21,9 @@ from statsmodels.regression.linear_model import OLS
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
     check_term_count,
+    floats_for_numpy,
     forg,
+    numpy_arguments,
     real_names,
     stand_ins_for,
     suggest_identifier,
@@ -214,7 +216,20 @@ class Model(OLS):
 
 def predict(model: Model, **kwargs: Any) -> Any:  # noqa: ANN401
     """Make predictions from the model."""
-    return model._OLS.predict(exog={model._stand_ins.get(name, name): value for name, value in kwargs.items()})
+    floats = numpy_arguments(with_stand_ins(model._model_spec, model._stand_ins))
+    given = {model._stand_ins.get(name, name): value for name, value in kwargs.items()}
+    return model._OLS.predict(
+        exog={name: _as_float(value) if name in floats else value for name, value in given.items()}
+    )
+
+
+def _as_float(value: Any) -> Any:  # noqa: ANN401
+    """Return an integer value, or a sequence of them, as floats; any other value as given."""
+    if np.asarray(value).dtype.kind not in "iu":
+        return value
+    if np.ndim(value) == 0:
+        return float(value)
+    return value.astype(float) if hasattr(value, "astype") else np.asarray(value, dtype=float)
 
 
 #: Correlation beyond which two model columns are exact aliases: one, up to rounding.
@@ -307,6 +322,7 @@ def lm(
     validate_formula_is_safe(fit_spec, fit_data.columns, allow_transforms=True, allow_numpy=True)
     validate_contrast_levels(model_spec, data)
     check_term_count(fit_spec)  # before patsy lists the terms, which takes it seconds for 2**20 of them
+    fit_data = floats_for_numpy(fit_data, fit_spec)
 
     pre_model = smf.ols(fit_spec, data=fit_data)
     # SEC-19 (#268): a formula like ``y ~ (A+B+C+D+E)**5`` expands to
