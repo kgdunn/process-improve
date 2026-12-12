@@ -8,8 +8,8 @@
   center as every other, and from every other run.
 - **Koshal's designs** (Koshal 1933): one factor at a time from a base run, for a polynomial of
   order ``d``. Each run is a term's exponents read as levels (the term ``x1^2 x3`` is the run
-  ``(2, 0, 1)``), so the model matrix is triangular and every coefficient is estimated from exactly
-  as many runs as there are coefficients.
+  ``(2, 0, 1)``), so the model matrix is square and of full rank: the points of a set of exponents
+  that holds every term of lower degree determine the polynomial uniquely.
 
 Neither leaves a degree of freedom to estimate the error or to test the fit: add center runs to the
 simplex, or runs of another design, for that.
@@ -36,8 +36,9 @@ import numpy as np
 if TYPE_CHECKING:
     from process_improve.experiments.factor import Factor
 
-#: The most runs :func:`koshal_design` builds; the count is ``C(k + order, order)``.
-_MAX_RUNS = 1_000_000
+#: The most settings (runs times factors) :func:`koshal_design` builds, 80 MB of floats. Its runs number
+#: ``C(k + order, order)``.
+_MAX_SETTINGS = 10_000_000
 #: The order of the polynomial each process model is, for Koshal's design.
 _KOSHAL_ORDER = {"main_effects": 1, "interactions": 2, "quadratic": 2}
 
@@ -68,7 +69,7 @@ def regular_simplex(k: int, scale: float = 1.0) -> np.ndarray:
     Raises
     ------
     ValueError
-        For fewer than 1 factor, or a scale that is not positive.
+        For fewer than 1 factor, or a scale that is not a positive, finite number.
 
     Examples
     --------
@@ -77,8 +78,8 @@ def regular_simplex(k: int, scale: float = 1.0) -> np.ndarray:
     """
     if k < 1:
         raise ValueError(f"A regular simplex design needs at least 1 factor; got k={k}.")
-    if not scale > 0:
-        raise ValueError(f"scale must be positive; got {scale}.")
+    if not (scale > 0 and math.isfinite(scale)):
+        raise ValueError(f"scale must be a positive, finite number; got {scale}.")
     n_runs = k + 1
     design = np.zeros((n_runs, k))
     for i in range(1, k + 1):
@@ -112,7 +113,7 @@ def koshal_design(k: int, order: int = 1) -> np.ndarray:
     Raises
     ------
     ValueError
-        For fewer than 1 factor, an order below 1, or more than a million runs.
+        For fewer than 1 factor, an order below 1, or more than ten million settings (runs times factors).
 
     Examples
     --------
@@ -124,24 +125,27 @@ def koshal_design(k: int, order: int = 1) -> np.ndarray:
             f"A Koshal design needs at least 1 factor and an order of at least 1; got k={k}, order={order}."
         )
     n_runs = math.comb(k + order, order)
-    if n_runs > _MAX_RUNS:
-        raise ValueError(f"Koshal's design of order {order} in {k} factors has {n_runs} runs, more than {_MAX_RUNS}.")
-    runs = [np.zeros(k)]
-    for degree, size in itertools.product(range(1, order + 1), range(1, k + 1)):
-        for moved, cuts in itertools.product(
-            itertools.combinations(range(k), size), itertools.combinations(range(1, degree), size - 1)
-        ):
-            run = np.zeros(k)
-            run[list(moved)] = np.diff([0, *cuts, degree])  # the degree, split over the factors moved
-            runs.append(run)
-    return np.array(runs)
+    if n_runs * k > _MAX_SETTINGS:
+        raise ValueError(
+            f"Koshal's design of order {order} in {k} factors has {n_runs} runs of {k} settings, more than "
+            f"{_MAX_SETTINGS} settings in all."
+        )
+    design, row = np.zeros((n_runs, k)), 1
+    for degree in range(1, order + 1):
+        for size in range(1, min(k, degree) + 1):  # a term of degree d moves at most d factors
+            for moved in itertools.combinations(range(k), size):
+                for cuts in itertools.combinations(range(1, degree), size - 1):
+                    design[row, list(moved)] = np.diff([0, *cuts, degree])  # the degree, split over them
+                    row += 1
+    return design
 
 
 def dispatch_regular_simplex(factors: list[Factor]) -> tuple[np.ndarray, dict]:
     """Generate the regular simplex of :func:`regular_simplex` for ``generate_design``, inside the factors' ranges.
 
-    The scale is ``1 / k``: every run is 1 from the center in coded units, and the run furthest out on a
-    factor sets it to its high. At the published scale (1) every factor goes past its range.
+    The scale is ``1 / k``: every run is 1 from the center in coded units, inside every factor's range, and
+    the last factor reaches its high in the last run. At the published scale (1) every factor goes past its
+    range.
 
     Parameters
     ----------

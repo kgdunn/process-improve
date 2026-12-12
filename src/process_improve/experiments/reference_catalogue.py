@@ -95,7 +95,7 @@ from process_improve.experiments.designs_response_surface import (
     ccd_center_points,
     optimum_spread,
 )
-from process_improve.experiments.designs_saturated import regular_simplex
+from process_improve.experiments.designs_saturated import koshal_design, regular_simplex
 from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.factor import Factor, FactorType
@@ -2462,15 +2462,22 @@ def _walk(found: Any, key: str | list[str] | None) -> Any:  # noqa: ANN401 - a l
 
 
 def _simplex_geometry(k: int, scale: float = 1.0) -> dict[str, float]:
-    """Return the ``radius``, ``edge`` and ``cosine`` of two runs of the library's regular simplex in ``k`` factors.
+    """Return the ``radius``, ``edge`` and ``cosine`` of the library's regular simplex in ``k`` factors.
 
-    Every run is as far from the center, and from every other run, as the first two are.
+    Each is NaN unless every run has it (the radius), or every pair of runs does (the edge, and the cosine
+    of the angle at the center), as they do in a regular simplex.
     """
-    first, second = regular_simplex(k, scale)[:2]
+    runs = regular_simplex(k, scale)
+    first, second = np.triu_indices(len(runs), 1)
+    radii = np.linalg.norm(runs, axis=1)
+    measures = {
+        "radius": radii,
+        "edge": np.linalg.norm(runs[first] - runs[second], axis=1),
+        "cosine": (runs[first] * runs[second]).sum(axis=1) / (radii[first] * radii[second]),
+    }
     return {
-        "radius": float(np.linalg.norm(first)),
-        "edge": float(np.linalg.norm(first - second)),
-        "cosine": float(first @ second / (first @ first)),
+        name: float(values[0]) if np.allclose(values, values[0], rtol=1e-9, atol=1e-12) else float("nan")
+        for name, values in measures.items()
     }
 
 
@@ -2542,6 +2549,7 @@ _LIBRARY: dict[str, Callable[..., Any]] = {
     "curvature_contrast": curvature_contrast,
     "get_omars_trade_off_table_entry": get_omars_trade_off_table_entry,
     "individual_desirability": individual_desirability,
+    "koshal_design": koshal_design,
     "lack_of_fit_detectability": lack_of_fit_detectability,
     "mixture_effect": _mixture_effect,
     "mixture_process_model": mixture_process_model,

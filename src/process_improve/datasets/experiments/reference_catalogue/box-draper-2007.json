@@ -70953,10 +70953,241 @@
       "source_kind": "prose",
       "quote": "Koshal's design is readily extended to any order d and to any number of predictor variables k"
      },
-     "check": {
-      "manual": "a statement in words: koshal_design(k, order) builds the design of any order in any number of factors, and the entries that follow check its runs",
-      "cause": "not_a_result"
-     }
+     "check": [
+      {
+       "kind": "library_value",
+       "function": "koshal_design",
+       "args": [
+        2,
+        1
+       ],
+       "printed": [
+        [
+         "0",
+         "0"
+        ],
+        [
+         "1",
+         "0"
+        ],
+        [
+         "0",
+         "1"
+        ]
+       ]
+      },
+      {
+       "kind": "library_value",
+       "function": "koshal_design",
+       "args": [
+        4,
+        1
+       ],
+       "printed": [
+        [
+         "0",
+         "0",
+         "0",
+         "0"
+        ],
+        [
+         "1",
+         "0",
+         "0",
+         "0"
+        ],
+        [
+         "0",
+         "1",
+         "0",
+         "0"
+        ],
+        [
+         "0",
+         "0",
+         "1",
+         "0"
+        ],
+        [
+         "0",
+         "0",
+         "0",
+         "1"
+        ]
+       ]
+      },
+      {
+       "kind": "library_value",
+       "function": "koshal_design",
+       "args": [
+        3,
+        2
+       ],
+       "printed": [
+        [
+         "0",
+         "0",
+         "0"
+        ],
+        [
+         "1",
+         "0",
+         "0"
+        ],
+        [
+         "0",
+         "1",
+         "0"
+        ],
+        [
+         "0",
+         "0",
+         "1"
+        ],
+        [
+         "2",
+         "0",
+         "0"
+        ],
+        [
+         "0",
+         "2",
+         "0"
+        ],
+        [
+         "0",
+         "0",
+         "2"
+        ],
+        [
+         "1",
+         "1",
+         "0"
+        ],
+        [
+         "1",
+         "0",
+         "1"
+        ],
+        [
+         "0",
+         "1",
+         "1"
+        ]
+       ]
+      },
+      {
+       "kind": "library_value",
+       "function": "koshal_design",
+       "args": [
+        3,
+        3
+       ],
+       "printed": [
+        [
+         "0",
+         "0",
+         "0"
+        ],
+        [
+         "1",
+         "0",
+         "0"
+        ],
+        [
+         "0",
+         "1",
+         "0"
+        ],
+        [
+         "0",
+         "0",
+         "1"
+        ],
+        [
+         "2",
+         "0",
+         "0"
+        ],
+        [
+         "0",
+         "2",
+         "0"
+        ],
+        [
+         "0",
+         "0",
+         "2"
+        ],
+        [
+         "1",
+         "1",
+         "0"
+        ],
+        [
+         "1",
+         "0",
+         "1"
+        ],
+        [
+         "0",
+         "1",
+         "1"
+        ],
+        [
+         "3",
+         "0",
+         "0"
+        ],
+        [
+         "0",
+         "3",
+         "0"
+        ],
+        [
+         "0",
+         "0",
+         "3"
+        ],
+        [
+         "1",
+         "2",
+         "0"
+        ],
+        [
+         "2",
+         "1",
+         "0"
+        ],
+        [
+         "1",
+         "0",
+         "2"
+        ],
+        [
+         "2",
+         "0",
+         "1"
+        ],
+        [
+         "0",
+         "1",
+         "2"
+        ],
+        [
+         "0",
+         "2",
+         "1"
+        ],
+        [
+         "1",
+         "1",
+         "1"
+        ]
+       ]
+      }
+     ],
+     "analysis": "koshal_design(k, order) gives the runs of the section's four Koshal designs as printed: order 1 in 2 and in 4 factors, order 2 in 3 factors (Table 15.14a) and order 3 in 3 factors (Table 15.15)"
     }
    ]
   },
@@ -73792,7 +74023,7 @@
       "quote": "where a_i = {cN/i(i + 1)}^(1/2)."
      },
      "check": {
-      "manual": "a formula in c and N, which regular_simplex(k, scale) follows for any c (scale)",
+      "manual": "a general formula in c and N, as the entry's edge (2Nc)^(1/2) is; regular_simplex(k, scale) builds its columns for any c (scale)",
       "cause": "not_a_result"
      }
     },
@@ -73806,7 +74037,7 @@
       "quote": "c'_u c_v = c(N - 1) if u = v"
      },
      "check": {
-      "manual": "a formula in c and N, which regular_simplex(k, scale) follows for any c (scale)",
+      "manual": "a general formula in c and N, as the entry's edge (2Nc)^(1/2) is; regular_simplex(k, scale) builds its columns for any c (scale)",
       "cause": "not_a_result"
      }
     },
@@ -73820,7 +74051,7 @@
       "quote": "c'_u c_v = -c if u ≠ v."
      },
      "check": {
-      "manual": "a formula in c and N, which regular_simplex(k, scale) follows for any c (scale)",
+      "manual": "a general formula in c and N, as the entry's edge (2Nc)^(1/2) is; regular_simplex(k, scale) builds its columns for any c (scale)",
       "cause": "not_a_result"
      }
     },
@@ -73834,7 +74065,7 @@
       "quote": "= c(N - 1 + 1 + 1 + N - 1) = 2Nc."
      },
      "check": {
-      "manual": "a formula in c and N, which regular_simplex(k, scale) follows for any c (scale)",
+      "manual": "a general formula in c and N, as the entry's edge (2Nc)^(1/2) is; regular_simplex(k, scale) builds its columns for any c (scale)",
       "cause": "not_a_result"
      }
     }

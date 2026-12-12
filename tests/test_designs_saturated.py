@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 import pytest
 
-from process_improve.experiments import Factor, generate_design, koshal_design, regular_simplex
+from process_improve.experiments import Factor, generate_design, koshal_design, reference_catalogue, regular_simplex
 
 
 def factors_of(k: int) -> list[Factor]:
@@ -127,6 +127,7 @@ def test_generate_design_gives_a_koshal_run_per_coefficient_from_each_factors_lo
     [
         (factors_of(3), {"model_type": "cubic"}, "'main_effects', 'interactions' or 'quadratic'"),
         (factors_of(3), {"n_center_points": 2}, "does not add center points"),
+        (factors_of(3), {"n_blocks": 2}, "none to spare"),
         ([*factors_of(1), Factor(name="b", type="categorical", levels=["p", "q"])], {}, "categorical"),
     ],
 )
@@ -139,12 +140,40 @@ def test_what_a_koshal_design_cannot_take_is_refused(factors, options, said):
     ("make", "said"),
     [
         (lambda: regular_simplex(0), "at least 1 factor"),
-        (lambda: regular_simplex(3, scale=0), "scale must be positive"),
+        (lambda: regular_simplex(3, scale=0), "scale must be a positive, finite number"),
+        (lambda: regular_simplex(3, scale=math.inf), "scale must be a positive, finite number"),
+        (lambda: regular_simplex(3, scale=math.nan), "scale must be a positive, finite number"),
         (lambda: koshal_design(0), "at least 1 factor"),
         (lambda: koshal_design(3, order=0), "order of at least 1"),
-        (lambda: koshal_design(40, order=8), "more than 1000000"),
+        (lambda: koshal_design(40, order=8), "more than 10000000 settings"),
+        (lambda: koshal_design(1000, order=2), "more than 10000000 settings"),
     ],
 )
 def test_a_design_that_cannot_be_built_is_refused(make, said):
     with pytest.raises(ValueError, match=said):
         make()
+
+
+def test_a_replicated_koshal_design_can_be_blocked():
+    """Replicated, it has runs to spare for the blocks' means."""
+    design = generate_design(factors_of(3), design_type="koshal", n_replicates=2, n_blocks=2, random_state=1)
+    assert len(design.design) == 14
+    assert sorted(design.design["Block"].unique()) == [1, 2]
+
+
+def test_a_first_order_koshal_design_in_many_factors_is_built_from_its_terms_alone():
+    """The runs grow as the terms do, C(k + order, order), not as the factors' subsets."""
+    levels = koshal_design(1000)
+    assert levels.shape == (1001, 1000)
+    assert (levels[1:] == np.eye(1000)).all()
+    assert koshal_design(150, order=2).shape == (math.comb(152, 2), 150)
+
+
+def test_the_catalogue_reads_no_geometry_off_a_simplex_that_is_not_regular(monkeypatch):
+    """The radius, edge and cosine are each read only when every run, or every pair, agrees."""
+    assert reference_catalogue._simplex_geometry(3) == pytest.approx(
+        {"radius": 3**0.5, "edge": 8**0.5, "cosine": -1 / 3}
+    )
+    uneven = regular_simplex(3) * [1.0, 1.0, 1.1]
+    monkeypatch.setattr(reference_catalogue, "regular_simplex", lambda *_: uneven)
+    assert all(math.isnan(value) for value in reference_catalogue._simplex_geometry(3).values())
