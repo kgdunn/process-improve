@@ -146,12 +146,14 @@ that many runs, from the general equivalence theorem.
 .. code-block:: python
 
    print(round(local["d_efficiency_lower_bound"], 3), round(spread["d_efficiency_lower_bound"], 3))
-   # 1.0 0.997
+   # 1.0 0.999
 
 The bound compares with a design that may place any fraction of the runs at a setting, which a few
 whole runs cannot match, so a design that is the best there is can be below 1. It is a bound and
-not the efficiency itself: with few runs and a wide prior it can be several percent below the true
-value.
+not the efficiency itself. A wide prior can need more settings than the runs have, so the bound is
+also taken from fractions spread over the runs' settings, the corners of the region and a random
+sample of it. That brings it closer to the efficiency, but it can still be below it, most where the
+best settings are neither corners nor near the sample.
 
 Adding runs to a design
 -----------------------
