@@ -1,0 +1,1 @@
+- The `covering_array` and `combination_coverage` agent tools name a `strength` above the number of factors before any set of `higher_strength`, whose strength must be above it. They named the set first, so the message sent the caller to change the set ([#1553](https://github.com/kgdunn/process-improve/issues/1553)).
