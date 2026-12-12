@@ -5,6 +5,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.tools.sm_exceptions import SingularMatrixWarning
 
 from process_improve.experiments.designs_factorial import full_factorial
 from process_improve.experiments.models import lm, predict, summary
@@ -648,3 +649,24 @@ def test_point_exchange_always_returns_requested_run_count() -> None:
         design, d_opt = point_exchange(candidates, number_points=4, random_state=random_state)
         assert design.shape[0] == 4
         assert np.isfinite(d_opt)
+
+
+@pytest.mark.parametrize("dtype", [int, float])
+def test_lm_fits_a_numpy_call_on_integer_columns_in_floats(dtype: type) -> None:
+    """``np.reciprocal`` keeps an integer's type, so integer x once fitted 1/2 as 0 (#801)."""
+    x = np.array([1, 2, 4, 1, 2, 4], dtype=dtype)
+    data = pd.DataFrame({"x": x, "y": 3.0 + 10.0 / x})
+    model = lm("y ~ np.reciprocal(x)", data)
+    assert model.get_parameters().loc["np.reciprocal(x)"] == pytest.approx(10.0)
+    assert np.asarray(predict(model, x=np.array([2, 4]))) == pytest.approx([8.0, 5.5])
+    assert np.asarray(predict(model, x=[2, 4])) == pytest.approx([8.0, 5.5])
+    assert np.asarray(predict(model, x=2)) == pytest.approx([8.0])
+    assert data["x"].dtype == dtype, "the caller's frame keeps its integer column"
+
+
+def test_lm_keeps_the_level_names_of_a_column_a_categorical_term_also_names() -> None:
+    """A column inside ``C(x)`` is not cast, so its levels read 2 and 4, not 2.0 and 4.0."""
+    data = pd.DataFrame({"x": [1, 2, 4, 1, 2, 4, 1, 2], "y": [1.0, 2.1, 3.9, 1.2, 2.0, 4.1, 0.9, 2.2]})
+    with pytest.warns(SingularMatrixWarning):  # C(x) already spans any function of x
+        model = lm("y ~ C(x) + np.log(x)", data)
+    assert {"C(x)[T.2]", "C(x)[T.4]"} <= set(model.get_parameters().index)
