@@ -6,13 +6,13 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
 
-# The search costs a fraction of a second at this many shifts; the grid it reports is not returned by the tool.
-_MAX_SHIFTS = 1000
+# The grid of S costs about 4 s at this many shifts for 2000 runs and 10 terms, and the tool does not return it.
+_MAX_SHIFTS = 200
 
 
 class AnalyzeExperimentInput(BaseModel):
@@ -66,7 +66,7 @@ class AnalyzeExperimentInput(BaseModel):
     )
     transform: (
         Literal["log", "log10", "sqrt", "inverse", "box_cox"]
-        | Annotated[list[str | float], Field(min_length=2, max_length=3)]
+        | Annotated[list[StrictStr | StrictInt | StrictFloat], Field(min_length=2, max_length=3)]
         | None
     ) = Field(
         None,
@@ -128,14 +128,19 @@ class AnalyzeExperimentInput(BaseModel):
             "the response is then the number of successes. Omitted: the response is 0 or 1."
         ),
     )
-    box_cox_shifts: Annotated[list[float], Field(min_length=2, max_length=_MAX_SHIFTS)] | None = Field(
-        None,
-        description=(
-            f"For analysis_type='box_cox': 2 to {_MAX_SHIFTS} shifts, increasing, each above minus the least "
-            "response, to choose together with the power, as the shifted family ((y + shift) ** lambda - 1) / "
-            "lambda. box_cox then also returns 'shifted': the power and the shift chosen, and for each convention "
-            "the joint region's critical_sse and unshifted_inside, whether a power with no shift lies in it."
-        ),
+    box_cox_shifts: Annotated[list[StrictInt | StrictFloat], Field(min_length=2, max_length=_MAX_SHIFTS)] | None = (
+        Field(
+            None,
+            description=(
+                f"For analysis_type='box_cox': 2 to {_MAX_SHIFTS} shifts, increasing, each above minus the least "
+                "response, to choose together with the power, as the shifted family ((y + shift) ** lambda - 1) / "
+                "lambda. box_cox then also returns 'shifted': the power and the shift chosen, and for each convention "
+                "the joint region's critical_sse and unshifted_inside, whether a power with no shift lies in it. "
+                "The pair is the least minimum inside the range of shifts, as the likelihood has no maximum as the "
+                "shift nears minus the least response; with none inside, at_end names the end and there are no "
+                "regions: widen the range."
+            ),
+        )
     )
     weights: str | None = Field(
         None,

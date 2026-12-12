@@ -528,12 +528,16 @@ class TestAnalyzeExperiment:
         request = {"design_matrix": rows, "response_column": "y", "model": "y ~ A + B", "analysis_type": "box_cox"}
         shifted = execute_tool_call("analyze_experiment", {**request, "box_cox_shifts": [9.0, 12.0, 20.0]})
         found = shifted["box_cox"]["shifted"]
-        assert set(found) == {"lambda", "shift", "sse", "residual_df", "confidence_level", "regions"}
+        assert set(found) == {"lambda", "shift", "sse", "residual_df", "at_end", "confidence_level", "regions"}
         assert "error" in shifted["box_cox"], "a response below 0 has no power alone, but a shift"
         with pytest.raises(ToolInputInvalidError, match="box_cox_shifts"):
             execute_tool_call("analyze_experiment", {**request, "box_cox_shifts": [9.0]})
         with pytest.raises(ToolInputInvalidError, match="transform"):
             execute_tool_call("analyze_experiment", {**request, "transform": ["box_cox", 0, 1, 2]})
+        with pytest.raises(ToolInputInvalidError, match="transform"):
+            execute_tool_call("analyze_experiment", {**request, "transform": ["power", True]})
+        with pytest.raises(ToolInputInvalidError, match="box_cox_shifts"):
+            execute_tool_call("analyze_experiment", {**request, "box_cox_shifts": [False, True]})
 
     def test_anova_on_factorial(self) -> None:
         """ANOVA on a replicated 2^2 design should succeed."""

@@ -1705,13 +1705,16 @@ def analyze_experiment(  # noqa: PLR0913
         ``effect_range`` gives the span each effect is over, and ``effect_direction`` the
         direction. Other models take no direction, and the option does nothing for them.
     box_cox_shifts : Sequence[float] or None
-        For ``"box_cox"``: the shifts to search together with the power, for the shifted family
-        ``((y + shift)**lambda - 1) / lambda`` of Box and Draper (2007, Section 8.4). Two or more,
-        increasing, each above minus the least response. ``"box_cox"`` then also returns
-        ``shifted``: the power and the shift chosen together, and for each convention the joint
-        region's ``critical_sse`` and ``unshifted_inside``, whether a power with no shift lies in
-        it. With a response of 0 or less, ``shifted`` stands
-        beside the ``error``. None (the default) chooses the power alone.
+        For ``"box_cox"``, which must be in ``analysis_type``: the shifts to search together with
+        the power, for the shifted family ``((y + shift)**lambda - 1) / lambda`` of Box and Draper
+        (2007, Section 8.4). Two or more, increasing, each above minus the least response and at
+        most a million times the response's range. ``"box_cox"`` then also returns ``shifted``:
+        the power and the shift chosen together, and for each convention the joint region's
+        ``critical_sse`` and ``unshifted_inside``, whether a power with no shift lies in it. The
+        likelihood has no maximum as the shift nears minus the least response, so the pair is the
+        least minimum inside the range of shifts; with none, ``at_end`` names the end it is at and
+        there are no regions. With a response of 0 or less, ``shifted`` stands beside the
+        ``error``. None (the default) chooses the power alone.
 
     Returns
     -------
@@ -1831,6 +1834,8 @@ def analyze_experiment(  # noqa: PLR0913
     if unknown:
         available = sorted(_ANALYSIS_REGISTRY.keys())
         raise ValueError(f"Unknown analysis_type(s): {unknown}. Available: {available}")
+    if box_cox_shifts is not None and "box_cox" not in types:
+        raise ValueError("box_cox_shifts are searched by the 'box_cox' analysis; add it to analysis_type.")
     glm = {"family": family, "link": link, "trials": trials, "dispersion": dispersion, "information": information}
     _check_options(df_method, sigma, error, significance_level, effect_direction)
     whole_plot_cols, trials_col, weights_col = _side_columns(df, whole_plot, types, transform, glm, weights)
