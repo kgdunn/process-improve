@@ -1893,6 +1893,14 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _blend({"name": "A", "high": 0.6}, design_type="extreme_vertices", mixture_model="scheffe_special_cubic"),
         "Extreme vertices are built for the linear or quadratic blending model, not 'scheffe_special_cubic'.",
     ),
+    "mixture: extreme vertices past the region's own face dimension": (
+        "api_make_design",
+        _blend({"name": "A", "high": 0.6}, design_type="extreme_vertices", face_dimension=3),
+        (
+            "With 3 components the faces go up to dimension 2, whose centroid is the overall centroid: choose a "
+            "whole number from 0, the vertices alone, to 2, not 3."
+        ),
+    ),
     "mixture: limits on the settings": (
         "api_make_design",
         _blend(constraints=[{"expression": "A + B <= 0.8"}]),

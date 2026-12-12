@@ -223,6 +223,27 @@ def test_bounds_choose_extreme_vertices_and_a_process_variable_is_refused(fresh_
     assert "T runs from 150 to 200, which is no proportion" in page.text_content("#factor-problems")
 
 
+def test_extreme_vertices_take_the_centroids_of_the_faces_the_reader_picks(fresh_page):
+    """#973: up to a face dimension, the region's own the most; a blank choice leaves the blends to the model."""
+    page = fresh_page
+    set_factors(page, [{"name": name, "low": low, "high": high} for name, low, high in PARTS])
+    choose(page, design_type="extreme_vertices")
+    offered = "[...document.querySelectorAll('#face_dimension option')].filter((o) => !o.disabled).map((o) => o.value)"
+    assert page.evaluate(offered) == ["", "0", "1", "2"], "three components leave a region of two dimensions"
+    generate(page, face_dimension="1")
+    assert last_reply(page, "api_make_design")["result"]["spec"]["options"]["face_dimension"] == 1
+    assert "extreme vertices of the blends your bounds allow, with the midpoints of their 6 edges." in page.text_content(
+        "#design-summary"
+    )
+    assert len(run_sheet(page)) == 12
+    parts = [{"name": name, "low": low, "high": high} for name, low, high in PARTS]
+    set_factors(page, [*parts, {"name": "Pigment", "low": "0", "high": "0.2"}])
+    assert page.evaluate(offered) == ["", "0", "1", "2", "3"], "a fourth component, a third dimension"
+    choose(page, face_dimension="3")
+    set_factors(page, parts)
+    assert page.input_value("#face_dimension") == "", "past the region's own dimension, the model chooses again"
+
+
 def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_page):
     page = fresh_page
     set_factors(page, BLEND)

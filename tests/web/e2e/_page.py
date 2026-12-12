@@ -23,6 +23,7 @@ SELECTS = {
     "model_type",
     "lattice_degree",
     "mixture_model",
+    "face_dimension",
     "process_model",
     "scenario",
     "model",

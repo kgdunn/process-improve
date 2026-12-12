@@ -388,7 +388,7 @@ MIXTURES: dict[str, dict[str, Any]] = {
             "The corners of the blends your lower and upper proportions allow, the midpoints of the edges between "
             "them for the quadratic model, and their centroid."
         ),
-        "options": ["mixture_model", "n_replicates"],
+        "options": ["mixture_model", "face_dimension", "n_replicates"],
         "min_factors": 3,
         "max_factors": 6,
     },
@@ -433,6 +433,11 @@ DEFAULT_LATTICE_DEGREE = 2
 
 #: The models an extreme vertices design is built for; the first is the page's default.
 VERTICES_MODELS = ("scheffe_quadratic", "scheffe_linear")
+
+#: The face dimensions an extreme vertices design may go up to, by choice (the library's ``face_dimension``): the
+#: vertices, then the centroids of the edges, the 2-dimensional faces and so on. With ``q`` components the region
+#: has ``q - 1`` dimensions, and that one adds the overall centroid.
+FACE_DIMENSIONS = range(MIXTURES["extreme_vertices"]["max_factors"])
 
 #: How far a proportion may sit past 0 or 1, or a sum of bounds from 1, and still be read as it.
 PROPORTION_TOLERANCE = 1e-9
@@ -2240,7 +2245,10 @@ def _mixture_design(spec: dict) -> dict:
     components = _components(spec)
     responses = _checked_responses(spec, components, blank="y")
     kwargs = _mixture_options(spec, design_type)
-    result = generate_design(components, design_type=MIXTURE, **kwargs)
+    # the library's mixture design chooses its blends for the model; a face dimension names them, in its own design
+    result = generate_design(
+        components, design_type="extreme_vertices" if "face_dimension" in kwargs else MIXTURE, **kwargs
+    )
     names = [c.name for c in components]
     blends = np.array([[_proportion_shown(v) for v in row] for row in result.design_actual[names].to_numpy(float)])
     runs = pd.DataFrame(blends, columns=names)
@@ -2387,9 +2395,42 @@ def _mixture_options(spec: dict, design_type: str) -> dict[str, Any]:
         if model not in VERTICES_MODELS:
             raise ValueError(f"Extreme vertices are built for the linear or quadratic blending model, not {model!r}.")
         kwargs["model_type"] = model
+        if spec.get("face_dimension") not in (None, ""):
+            kwargs["face_dimension"] = _face_dimension(spec)
     if (replicates := _replicates(spec)) > 1:
         kwargs["n_replicates"] = replicates
     return kwargs
+
+
+def _face_dimension(spec: dict) -> int:
+    """Read the largest dimension of the faces whose centroids an extreme vertices design takes: 0 to ``q - 1``."""
+    most = len(spec.get("factors") or []) - 1
+    dimension = _number(spec.get("face_dimension"))
+    if dimension is None or not dimension.is_integer() or not 0 <= dimension <= most:
+        raise ValueError(
+            f"With {most + 1} components the faces go up to dimension {most}, whose centroid is the overall centroid: "
+            f"choose a whole number from 0, the vertices alone, to {most}, not {spec.get('face_dimension')!r}."
+        )
+    return int(dimension)
+
+
+def _face_centroids_note(vertices: int, faces: list[int], q: int) -> str:
+    """Say what an extreme vertices design up to a face dimension holds: its vertices, then each dimension's centroids.
+
+    An edge's centroid is its midpoint, and the face of ``q - 1`` dimensions is the whole region, whose centroid is
+    the overall centroid.
+    """
+    parts = [
+        f"the midpoints of their {count} edges"
+        if dimension == 1
+        else "the overall centroid"
+        if dimension == q - 1
+        else f"the centroids of their {count} {dimension}-dimensional face{'s' if count != 1 else ''}"
+        for dimension, count in enumerate(faces, start=1)
+    ]
+    return (
+        f"The {vertices} extreme vertices of the blends your bounds allow{', with ' + _listed(parts) if parts else ''}."
+    )
 
 
 def _mixture_notes(design_type: str, blends: np.ndarray, metadata: dict, kwargs: dict[str, Any]) -> list[str]:
@@ -2414,6 +2455,8 @@ def _mixture_notes(design_type: str, blends: np.ndarray, metadata: dict, kwargs:
         edges = len(distinct) - vertices - 1
         between = f", the {edges} midpoints of the edges between them" if edges > 0 else ""
         notes.append(f"The {vertices} extreme vertices of the blends your bounds allow{between}, and their centroid.")
+    elif metadata.get("method") == "extreme_vertices_face_centroids_by_dimension":
+        notes.append(_face_centroids_note(int(metadata["n_vertices"]), metadata["n_faces_by_dimension"], q))
     else:
         notes.append(
             f"Your bounds leave {metadata.get('n_vertices')} extreme vertices, more than the model needs: the runs "

@@ -2088,6 +2088,7 @@ function setDesignForm(spec) {
       $("#mixture_model").value = blending;
       $("#process_model").value = sign === "+" ? "added" : "crossed";
     }
+    $("#face_dimension").value = String(options.face_dimension ?? ""); // the model's own blends store none
   } else if (options.model_type) {
     $("#model_type").value = options.model_type;
   }
@@ -2198,6 +2199,11 @@ function refreshDesign() {
   const resolution = $("#resolution");
   for (const choice of resolution.options) choice.disabled = Number(choice.value) > highestResolution(k);
   if (!resolutionEdited || resolution.selectedOptions[0].disabled) resolution.value = String(defaultResolution(k));
+
+  // Extreme vertices' faces go up to the region's own dimension, one less than the components (bootstrap._face_dimension).
+  const faces = $("#face_dimension");
+  for (const choice of faces.options) choice.disabled = choice.value !== "" && Number(choice.value) > k - 1;
+  if (faces.selectedOptions[0].disabled) faces.value = "";
 
   // A design in one factor runs each level as often as its replicates say: more of them than a design of more factors.
   $("#n_replicates").max = String(k === 1 ? MAX_LEVEL_RUNS : MAX_REPLICATES);
@@ -2456,6 +2462,7 @@ function planKey() {
     model_type: $("#model_type").value,
     lattice_degree: $("#lattice_degree").value,
     mixture_model: $("#mixture_model").value,
+    face_dimension: $("#face_dimension").value,
     process_model: $("#process_model").value,
   };
   const taken = option.dataset.options.split(" ").map((key) => [key, values[key]]);
@@ -2597,6 +2604,7 @@ async function generate({ randomState } = {}) {
     model_type: $("#model_type").value,
     lattice_degree: Number($("#lattice_degree").value),
     mixture_model: $("#mixture_model").value,
+    face_dimension: $("#face_dimension").value,
     process_model: $("#process_model").value,
     constraints: currentLimits(),
     runs: $("#design-type").value === GIVEN ? givenRuns() : undefined,
@@ -11564,7 +11572,7 @@ function factorsAre(what) {
   saveDraft();
 }
 for (const choice of document.querySelectorAll("#factors-are input")) choice.onchange = () => factorsAre(choice.value);
-for (const id of ["#alpha", "#model_type", "#lattice_degree", "#mixture_model", "#process_model"]) $(id).onchange = refreshDesign;
+for (const id of ["#alpha", "#model_type", "#lattice_degree", "#mixture_model", "#face_dimension", "#process_model"]) $(id).onchange = refreshDesign;
 $("#alpha_value").oninput = refreshDesign; // a typed distance can put every run but the center runs on one sphere
 $("#budget").oninput = () => {
   budgetEdited = $("#budget").value !== "";
@@ -11583,7 +11591,7 @@ $("#n_levels").onchange = markStale;
 for (const id of ["#n_center_points", "#n_replicates", "#n_blocks"]) $(id).addEventListener("input", markStale);
 // An option the reader sets is theirs, as a design they name is: the page's own pick from a comparison that ends later
 // would put the option back (#1355).
-const PLAN_OPTIONS = ["#n_center_points", "#alpha", "#alpha_value", "#resolution", "#n_levels", "#budget", "#n_replicates", "#n_blocks", "#model_type", "#lattice_degree", "#mixture_model", "#process_model"];
+const PLAN_OPTIONS = ["#n_center_points", "#alpha", "#alpha_value", "#resolution", "#n_levels", "#budget", "#n_replicates", "#n_blocks", "#model_type", "#lattice_degree", "#mixture_model", "#face_dimension", "#process_model"];
 for (const id of PLAN_OPTIONS) $(id).addEventListener("input", () => (designChosen = true));
 for (const id of ["#design-type", "#n_center_points", "#n_replicates"]) $(id).addEventListener("input", markLevelRuns);
 $("#generate").onclick = async () => {
