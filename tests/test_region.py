@@ -1254,6 +1254,34 @@ class TestFeasible:
         assert not passes(1.1e-9)
         assert not passes(2e-9)
 
+    @pytest.mark.parametrize("process", [False, True], ids=["mixture", "mixture with a process variable"])
+    @pytest.mark.parametrize(
+        ("fats", "rest", "inside"),
+        [
+            ((0.13333,) * 3, (0.3, 0.30001), True),  # 0.39999: each fat within 5e-6 of 0.4 / 3
+            ((0.13333,) * 3, (0.3, 0.3), True),  # and the blend sums to 1 to its rounding
+            ((0.1333,) * 3, (0.3, 0.3001), False),  # 0.3999: past what rounding to five decimals moves
+            ((0.1333299, 0.1333299, 0.1333302), (0.3, 0.3), False),  # 0.39999 in seven decimals: not rounded
+            ((0.4 / 3,) * 3, (0.3, 0.3), True),
+        ],
+    )
+    def test_a_blend_written_to_five_decimals_meets_a_limit_to_its_rounding(self, fats, rest, inside, process):
+        """Three fats of 0.4 / 3, written 0.13333, total 0.39999: inside ``>= 0.4``, as a candidate is (#1742)."""
+        factors = [Factor(name=n, type="mixture") for n in "abcde"]
+        factors += [Factor(name="T", low=10, high=20)] if process else []
+        region = DesignRegion(factors, ["a + b + c >= 0.4"])
+        point = [*fats, *rest, *([0.5] if process else [])]
+        assert bool(region.feasible(np.array([point]))[0]) is inside
+
+    def test_a_blend_written_to_five_decimals_meets_a_bound_to_its_rounding(self):
+        """A low of 1/30, written 0.03333, is inside the bound as the candidate check takes it (#1742)."""
+        factors = [Factor(name="a", type="mixture", low=1 / 30), *(Factor(name=n, type="mixture") for n in "bc")]
+        region = DesignRegion(factors)
+        assert region.feasible(np.array([[0.03333, 0.48333, 0.48334], [0.0333, 0.4833, 0.4834]])).tolist() == [
+            True,
+            False,
+        ]
+
 
 # ---------------------------------------------------------------------------
 # Vertices
