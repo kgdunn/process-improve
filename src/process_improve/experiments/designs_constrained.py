@@ -1912,7 +1912,7 @@ def _interchange_blocks(
         trial[[i, k]] = point[[i, k]] + n_points * copy[[k, i]]
         old, new = f_cand[rows[[i, k]]], f_cand[trial[[i, k]]]
         value = criterion.value(info - old.T @ old + new.T @ new)
-        if value > best_value:
+        if _improves(value, best_value, floor=_tie_floor(criterion)):  # of trades that tie, the first (#1169)
             best, best_value = trial, value
     return best
 
@@ -2017,7 +2017,7 @@ def polish_runs(
                 start, size = start + size, 2 * size
                 continue
             run = int(owner[group[improving]].min())  # the first run with a move that helps takes its best one
-            best = int(group[np.argmax(np.where(owner[group] == run, gains, -np.inf))])
+            best = int(group[_first_best(np.where(owner[group] == run, gains, -np.inf)[None, :])[0]])
             m_inv = _swapped_inverse(m_inv, x[run], rows[best])
             coded[run], x[run] = points[best], rows[best]
             moved, start, size, n_moves = True, run + 1, 1, n_moves + 1
