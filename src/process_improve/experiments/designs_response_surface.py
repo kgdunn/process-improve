@@ -12,7 +12,7 @@ import itertools
 import logging
 import math
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from scipy import optimize
@@ -889,9 +889,7 @@ def _fits_the_quadratic(runs: np.ndarray, cube_portion: int | None = None) -> bo
     """Return whether *runs* fit the full quadratic model, with a mean for the first *cube_portion* runs if given."""
     from process_improve.experiments.design_measures import model_matrix  # noqa: PLC0415
 
-    terms = model_matrix(runs, ["numeric"] * runs.shape[1], "quadratic")
-    if terms is None:  # a setting is missing
-        return False
+    terms = cast("np.ndarray", model_matrix(runs, ["numeric"] * runs.shape[1], "quadratic"))  # no gap: never None
     if cube_portion is not None:
         terms = np.column_stack([terms, np.arange(len(runs)) < cube_portion])
     return int(np.linalg.matrix_rank(terms)) == terms.shape[1]
