@@ -1205,12 +1205,12 @@ def test_on_a_phone_held_upright_the_drawing_is_as_the_book_lays_it_out(context,
 
 
 def test_a_term_s_book_link_goes_to_the_sentence_it_quotes(context, site):
-    """The link is the page with the quote, its section when the quote is from there, and a text fragment of the
-    quote's words that read the same on the page; a word with markup, or that Sphinx rewrites, is left out.
+    """The link is the page with the quote, its anchor there, and a text fragment of the quote's words that read the
+    same on the page; a word with markup, or that Sphinx rewrites, is left out.
     """
     page = _open(context, site)
     url = lambda term: page.evaluate(  # noqa: E731 - one call, three terms
-        "(t) => window.conceptMap.bookUrl({ book_file: 'a/b.rst', book_label: 'DOE_x', evidence: 'a/b.rst:3', ...t })",
+        "(t) => window.conceptMap.bookUrl({ book_anchor: 'DOE_x', evidence: 'a/b.rst:3', ...t })",
         term,
     )
     plain = url({"quote": "because one or more columns are exactly identical, also known as"})
@@ -1223,11 +1223,11 @@ def test_a_term_s_book_link_goes_to_the_sentence_it_quotes(context, site):
     assert marked.endswith(":~:text=fractional%20factorial%20with%20all%20the"), (
         "the longest run free of markup and rewrites"
     )
-    elsewhere = url({"quote": "Each row is one experimental run.", "evidence": "c/d.rst:147"})
-    assert elsewhere == "https://learnche.org/pid/c/d#:~:text=Each%20row%20is%20one%20experimental%20run.", (
-        "a quote from another page links to that page, without the section's anchor"
+    elsewhere = url({"quote": "Each row is one experimental run.", "evidence": "c/d.rst:147", "book_anchor": "kg-run"})
+    assert elsewhere == "https://learnche.org/pid/c/d#kg-run:~:text=Each%20row%20is%20one%20experimental%20run.", (
+        "the page that holds the quote, at the anchor there"
     )
-    assert url({"quote": "a :math:`b`"}) == "https://learnche.org/pid/a/b#doe-x", "no fragment: the section alone"
+    assert url({"quote": "a :math:`b`"}) == "https://learnche.org/pid/a/b#doe-x", "no fragment: the anchor alone"
 
 
 # ---------- the other textbooks compared with this one
