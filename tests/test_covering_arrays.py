@@ -1049,13 +1049,13 @@ def test_a_strength_above_the_factors_is_named_before_any_set(tool: str) -> None
     """The base strength is the error to fix first: a set's strength must be above it (#1553)."""
     from process_improve.tool_spec import execute_tool_call
 
-    arguments = {"strength": 4, "higher_strength": [{"factors": ["x0", "x1", "x2"], "strength": 3}]}
+    arguments: dict = {"strength": 3, "higher_strength": [{"factors": ["x0", "x1"], "strength": 2}]}
     if tool == "covering_array":
-        arguments["levels"] = numbered(3, 2)
+        arguments["levels"] = numbered(2, 2)
     else:
-        arguments["runs"] = [{"x0": 0, "x1": 0, "x2": 0}]
+        arguments["runs"] = [{"x0": 0, "x1": 0}]
     found = execute_tool_call(tool, arguments)
-    assert found["error"] == "strength must be a whole number from 1 to the number of factors, 3. Got 4."
+    assert found["error"] == "strength must be a whole number from 1 to the number of factors, 2. Got 3."
 
 
 def test_the_tool_counts_a_rule_as_the_combinations_it_holds_for() -> None:
