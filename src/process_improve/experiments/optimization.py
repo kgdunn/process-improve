@@ -2655,6 +2655,13 @@ def _path_starts(b: np.ndarray, eigen: tuple[np.ndarray, np.ndarray]) -> list[tu
     return starts
 
 
+#: The radii at which the ridge is first traced to find where it leaves the box, the bisections that then find
+#: the radius where it meets the bound, and how far past a bound a point is before it counts as outside.
+_BOUND_RADII = 200
+_BOUND_BISECTIONS = 60
+_BOUND_TOLERANCE = 1e-9
+
+
 def _ridge_within_bounds(
     coefficients: list[dict[str, Any]],
     factor_names: list[str],
@@ -2671,7 +2678,8 @@ def _ridge_within_bounds(
     only as far as its largest ``|bound|``. Bounds that differ between factors, or
     that are not symmetric about 0, are therefore not followed: each path entry, and each start of a pair of
     paths, carries ``inside_search_bounds`` instead, and a warning says so. Under restrictions the spheres
-    go out to the farthest point of the box that keeps them, so no warning is needed.
+    go out to the farthest point of the box that keeps them, so no warning is needed. ``first_bound`` is where
+    the ridge first leaves the box (:func:`_first_bound`).
     """
     box = _resolve_search_bounds(search_bounds, factor_names)
     max_radius = max(max(abs(low), abs(high)) for low, high in box)
@@ -2690,6 +2698,8 @@ def _ridge_within_bounds(
             low - 1e-9 <= entry["coded"][name] <= high + 1e-9
             for name, (low, high) in zip(factor_names, box, strict=True)
         )
+    if "path" in ridge:
+        ridge["first_bound"] = _first_bound(coefficients, factor_names, box, direction, (max_radius, at))
     unfollowed = farthest is None and (len(set(box)) > 1 or box[0][0] != -box[0][1])
     if at.radii is None and at.multipliers is None and unfollowed:
         warnings.warn(
@@ -2700,6 +2710,56 @@ def _ridge_within_bounds(
             stacklevel=user_stacklevel(),
         )
     return ridge
+
+
+def _first_bound(
+    coefficients: list[dict[str, Any]],
+    factor_names: list[str],
+    box: list[tuple[float, float]],
+    direction: str,
+    reach: tuple[float, _RidgeAt],
+) -> dict[str, Any] | None:
+    """Return where the ridge first meets a bound of the box, with the restriction that holds it there; else None.
+
+    *reach* is the radius the ridge is traced to, and the focus and restrictions it is traced with. The ridge's
+    points at ``_BOUND_RADII`` radii find the first one outside the box, and bisection on the radius between it and
+    the one before finds where the ridge meets the bound (Box and Draper 2007, Section 19.5). The point carries the
+    path entry's keys, the ``factor`` and the ``bound`` it meets, and the ``restriction`` that holds the factor
+    there, to add to the restrictions for the next stage of the analysis. None when the ridge stays inside the box,
+    or starts outside it.
+    """
+    max_radius, at = reach
+    low, high = np.array(box).T
+
+    def traced(radii: Sequence[float]) -> list[dict[str, Any]]:
+        at_radii = at._replace(radii=list(radii), multipliers=None)
+        return _ridge_analysis(coefficients, factor_names, direction=direction, at=at_radii)["path"]
+
+    def beyond(entry: dict[str, Any]) -> np.ndarray:
+        x = np.array([entry["coded"][name] for name in factor_names])
+        return np.maximum(low - x, x - high)
+
+    # shortcut: a ridge that leaves the box and comes back between two of the radii is not seen; use more radii if
+    # a ridge is found to do so.
+    path = traced(np.linspace(0.0, max_radius, _BOUND_RADII + 1).tolist())
+    first = next((i for i, entry in enumerate(path) if beyond(entry).max() > _BOUND_TOLERANCE), None)
+    if not first:  # inside all the way, or outside from the start
+        return None
+    inside, outside = path[first - 1]["radius"], path[first]["radius"]
+    for _ in range(_BOUND_BISECTIONS):
+        middle = (inside + outside) / 2
+        if beyond(traced([middle])[0]).max() > _BOUND_TOLERANCE:
+            outside = middle
+        else:
+            inside = middle
+    j = int(np.argmax(beyond(traced([outside])[0])))
+    value = float(low[j] if path[first]["coded"][factor_names[j]] < low[j] else high[j])
+    return {
+        **traced([inside])[0],
+        "factor": factor_names[j],
+        "bound": value,
+        "restriction": f"{factor_names[j]} == {value!r}",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -3015,16 +3075,19 @@ def _pareto_front(
 def _add_actual_units(
     result: dict[str, Any],
     factor_ranges: dict[str, dict[str, float]] | None,
-    key: str,
+    *keys: str,
 ) -> dict[str, Any]:
-    """Add an ``"actual"`` reading to every entry under *key*, in place.
+    """Add an ``"actual"`` reading to every entry under each of *keys*, a list of entries or one, in place.
 
     Coded-to-actual conversion is reporting, not optimization, so the methods
     that build these lists do not carry *factor_ranges* through their own
     signatures just to decorate their output at the end.
     """
-    if factor_ranges:
-        for entry in result.get(key, []):
+    if not factor_ranges:
+        return result
+    for key in keys:
+        entries = result.get(key) or []
+        for entry in [entries] if isinstance(entries, dict) else entries:
             entry["actual"] = _coded_to_actual(entry["coded"], factor_ranges)
     return result
 
@@ -3568,7 +3631,12 @@ def optimize_responses(  # noqa: PLR0913
         ``(-1, 1)`` on every factor. ``"ridge_analysis"`` traces spheres out to
         the largest ``|bound|`` and flags each path point, and each start of a
         pair of paths, with ``inside_search_bounds``, since a sphere cannot
-        follow bounds that differ between factors or are asymmetric.
+        follow bounds that differ between factors or are asymmetric. Its
+        ``first_bound`` is where the ridge first meets a bound (Box and Draper
+        2007, Section 19.5): the path entry there, the ``factor`` and the
+        ``bound`` it meets, and the ``restriction`` that holds the factor at it,
+        such as ``"x3 == 0.08"``, to add to *restrictions* for the next stage,
+        with the point as the *focus*. It is None when the ridge stays inside.
 
         That default suits a two-level design but understates a central
         composite design, whose axial runs sit at plus or minus alpha: leaving
@@ -3820,29 +3888,15 @@ def optimize_responses(  # noqa: PLR0913
         )
 
     elif method == "ridge_analysis":
-        result["ridge_analysis"] = _add_actual_units(
-            _add_actual_units(
-                _ridge_within_bounds(
-                    coefficients,
-                    factor_names,
-                    _blend_bounds(coefficients, factor_names, restriction_rows)
-                    if search_bounds is None
-                    else search_bounds,
-                    ridge_direction,
-                    n_steps,
-                    _RidgeAt(
-                        radii,
-                        multipliers,
-                        _coded_point(focus, factor_names, "focus"),
-                        restriction_rows,
-                    ),
-                ),
-                factor_ranges,
-                "path",
-            ),
-            factor_ranges,
-            "path_starts",
+        ridge = _ridge_within_bounds(
+            coefficients,
+            factor_names,
+            _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
+            ridge_direction,
+            n_steps,
+            _RidgeAt(radii, multipliers, _coded_point(focus, factor_names, "focus"), restriction_rows),
         )
+        result["ridge_analysis"] = _add_actual_units(ridge, factor_ranges, "path", "path_starts", "first_bound")
 
     else:  # "pareto_front", the last of _METHODS, which every call was checked against
         if goals is None:

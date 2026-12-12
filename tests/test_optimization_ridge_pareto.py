@@ -914,3 +914,65 @@ def test_a_restriction_on_a_process_model_traces_the_ridge_along_it() -> None:
         assert np.hypot(entry["coded"]["A"], entry["coded"]["B"]) == pytest.approx(entry["radius"])
         # Along (1, 1) / sqrt(2) the surface is 80 + 0.3 t / sqrt(2) + 0.75 t^2: the larger end is t > 0.
         assert entry["coded"]["A"] > 0
+
+
+SOLUBILITY_START = {"x1": 0.21, "x2": 0.21, "x3": 0.04, "x4": 0.44}
+#: The components' bounds that path A meets in Box and Draper's Section 19.5: x3 at most 0.08, then x4 at least 0.30.
+SOLUBILITY_BOUNDS = {"x1": (0.0, 0.9), "x2": (0.0, 0.9), "x3": (0.0, 0.08), "x4": (0.30, 0.9)}
+
+
+def solubility_stage(restrictions: list[str], focus: dict[str, float]) -> dict:
+    """Trace the solubility ridge of maxima inside SOLUBILITY_BOUNDS, from the focus, under the restrictions."""
+    fit = {
+        "response_name": "solubility",
+        "factor_names": COMPONENTS,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in SOLUBILITY.items()],
+    }
+    return optimize_responses(
+        [fit], method="ridge_analysis", restrictions=restrictions, focus=focus, search_bounds=SOLUBILITY_BOUNDS
+    )["ridge_analysis"]
+
+
+def test_path_a_meets_x3_at_the_point_table_19_2_prints() -> None:
+    """Path A meets x3 = 0.08 at y-hat 8.101, Table 19.2's row at lambda = 400 (Section 19.5)."""
+    met = solubility_stage(["x1 + x2 + x3 + x4 == 0.9"], SOLUBILITY_START)["first_bound"]
+    assert (met["factor"], met["bound"], met["restriction"]) == ("x3", 0.08, "x3 == 0.08")
+    assert list(met["coded"].values()) == pytest.approx([0.205, 0.196, 0.080, 0.419], abs=5e-4)
+    assert met["predicted_response"] == pytest.approx(8.101, abs=5e-4)
+    assert met["mu"] == pytest.approx(400, rel=0.01)
+    assert met["kind"] == "maximum"
+
+
+def test_the_bound_met_is_the_next_stage_s_restriction() -> None:
+    """The next stage keeps x3 = 0.08 and runs along that face until it meets x4 = 0.30, as Table 19.3 does."""
+    first = solubility_stage(["x1 + x2 + x3 + x4 == 0.9"], SOLUBILITY_START)["first_bound"]
+    second = solubility_stage(["x1 + x2 + x3 + x4 == 0.9", first["restriction"]], first["coded"])
+    for entry in [*second["path"], second["first_bound"]]:
+        assert entry["coded"]["x3"] == pytest.approx(0.08)
+    met = second["first_bound"]
+    assert (met["factor"], met["bound"], met["restriction"]) == ("x4", 0.3, "x4 == 0.3")
+    assert met["coded"]["x4"] == pytest.approx(0.30)
+    assert met["predicted_response"] > first["predicted_response"]
+
+
+def test_a_ridge_inside_its_box_meets_no_bound() -> None:
+    """The default spheres reach radius 1, which the cube from -1 to 1 holds."""
+    assert optimize_responses([model("y", HOERL)], method="ridge_analysis")["ridge_analysis"]["first_bound"] is None
+
+
+def test_the_first_bound_is_where_the_ridge_leaves_the_box() -> None:
+    """Just before the radius found, every point of the ridge is inside the box; just after, it is outside."""
+    ranges = {"A": {"low": 150.0, "high": 200.0}, "B": {"low": 2.0, "high": 4.0}}
+    bounds = {"A": (-1.0, 0.4), "B": (-1.0, 1.0)}
+    with pytest.warns(UserWarning, match="cannot follow search_bounds"):
+        ridge = optimize_responses(
+            [model("y", HOERL)], method="ridge_analysis", search_bounds=bounds, factor_ranges=ranges
+        )["ridge_analysis"]
+    met = ridge["first_bound"]
+    assert (met["factor"], met["bound"], met["restriction"]) == ("A", 0.4, "A == 0.4")
+    assert met["coded"]["A"] == pytest.approx(0.4)
+    assert met["actual"]["A"] == pytest.approx(185.0)
+    near = optimize_responses(
+        [model("y", HOERL)], method="ridge_analysis", radii=[met["radius"] - 1e-6, met["radius"] + 1e-6]
+    )["ridge_analysis"]["path"]
+    assert [entry["coded"]["A"] <= 0.4 for entry in near] == [True, False]
