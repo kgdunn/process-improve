@@ -223,6 +223,33 @@ def test_bounds_choose_extreme_vertices_and_a_process_variable_is_refused(fresh_
     assert "T runs from 150 to 200, which is no proportion" in page.text_content("#factor-problems")
 
 
+def test_extreme_vertices_take_the_centroids_of_the_faces_the_reader_picks(fresh_page):
+    """#973: up to a face dimension, the region's own the most; a blank choice leaves the blends to the model."""
+    page = fresh_page
+    set_factors(page, [{"name": name, "low": low, "high": high} for name, low, high in PARTS])
+    choose(page, design_type="extreme_vertices")
+    offered = "[...document.querySelectorAll('#face_dimension option')].filter((o) => !o.disabled).map((o) => o.value)"
+    assert page.evaluate(offered) == ["", "0", "1", "2"], "three components leave a region of two dimensions"
+    generate(page, face_dimension="1")
+    assert last_reply(page, "api_make_design")["result"]["spec"]["options"]["face_dimension"] == 1
+    said = "extreme vertices of the blends your bounds allow, with the midpoints of their 6 edges."
+    assert said in page.text_content("#design-summary")
+    assert len(run_sheet(page)) == 12
+    top = "document.querySelector('#face_dimension option[value=\"2\"]').textContent"
+    assert page.evaluate(top) == "2: and the overall centroid", "the region's own face is the whole region"
+    parts = [{"name": name, "low": low, "high": high} for name, low, high in PARTS]
+    set_factors(page, [*parts, {"name": "Pigment", "low": "0", "high": "0.2"}])
+    assert page.evaluate(offered) == ["", "0", "1", "2", "3"], "a fourth component, a third dimension"
+    assert page.evaluate(top) == "2: and the centroids of 2-dimensional faces"
+    choose(page, face_dimension="3")
+    set_factors(page, parts)
+    assert page.input_value("#face_dimension") == "", "past the region's own dimension, the model chooses again"
+    # a value edited into a workbook or a link matches no choice: the model chooses, and the page goes on
+    bad = "(s) => { const e = document.querySelector(s); e.value = '9'; e.dispatchEvent(new Event('change')); }"
+    page.evaluate(bad, "#face_dimension")
+    assert page.input_value("#face_dimension") == ""
+
+
 def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_page):
     page = fresh_page
     set_factors(page, BLEND)
