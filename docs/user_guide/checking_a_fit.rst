@@ -146,9 +146,38 @@ freedom. With fewer than ten residual degrees of freedom it cannot be beyond 3, 
 
 The externally studentized residual of that run has no such bound, which is why the plot draws it.
 
+A fit that weighs an outlying run less
+--------------------------------------
+
+A run out of line with the rest pulls a least squares fit towards itself. A robust fit weighs each
+run by its residual, so that such a run counts for less, and a comparison of the two fits shows how
+much the model depends on it. :func:`~process_improve.experiments.robust_fit` refits the model by
+iteratively reweighted least squares (Box and Draper, 2007, Section 3.13):
+
+.. code-block:: python
+
+   from process_improve.experiments import robust_fit
+
+   robust = robust_fit(delivery, "time", "cases + distance", weight="t", tuning=5)
+   print(robust["weights"].idxmin(), f"{robust['weights'].min():.2f}")                   # 8 0.25
+   print(f"{robust['estimates']['cases']:.3f}")                                          # 1.508
+
+Call 9, the run beyond the simultaneous limit, has a weight of 0.25, where most runs have a weight
+near 1. The time per case falls from 1.616 minutes in the least squares fit to 1.508.
+
+- ``weight="t"`` is the fit for errors from a t distribution on ``tuning`` degrees of freedom. Fewer
+  degrees of freedom allow more outlying runs, and ``math.inf`` is least squares.
+- ``"huber"`` and ``"bisquare"`` are the other two weights. The bisquare weight gives a run far
+  enough out no weight at all.
+
+A robust fit does not say why a run is out of line: the record of that run is still the first place
+to look.
+
 References
 ----------
 
+- Box, G. E. P. and Draper, N. R. (2007). *Response Surfaces, Mixtures, and Ridge Analyses*, 2nd
+  edition. Wiley.
 - Cook, R. D. and Weisberg, S. (1982). *Residuals and Influence in Regression*. Chapman and Hall.
 - Montgomery, D. C., Peck, E. A. and Vining, G. G. (2012). *Introduction to Linear Regression
   Analysis*, 5th edition. Wiley.
