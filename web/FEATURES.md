@@ -288,8 +288,9 @@ Also:
   - *Details:* Up to 2,000 characters. A study that has one opens with the box open, for
     whoever makes the runs. The workbook has it on a sheet of its own and reads it back. In a
     locker, a procedure written, changed or cleared in one browser reaches the others, as a
-    result does; one changed in two browsers keeps the one that reached the locker first, and
-    the page shows the words it replaced, to copy back.
+    result does; one changed in two browsers keeps the one that reached the locker first. When
+    the procedure that comes does not hold the one in a browser whole, that browser shows the
+    words it had, to copy back.
 - **Each result against its goal.** A result that misses its goal has a dagger, in red. The best
   run so far is in bold, with "best so far".
   - *Details:* The best run so far is the one What if's headline names. The dagger is said to a

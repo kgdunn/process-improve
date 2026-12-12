@@ -297,13 +297,33 @@ def test_a_procedure_written_in_either_browser_reaches_the_other(in_lockers, loc
     elsewhere.wait_for_selector("#toast", state="visible")
     assert elsewhere.text_content("#toast") == "The procedure came from the locker."
 
-    # Cleared in the second browser, it is cleared in the first: a procedure is no result, so no analysis follows.
+    # Added to in the first, folded in the second: the box stays as the reader left it, and nothing here was lost.
+    elsewhere.locator("#procedure-box").evaluate("(box) => { box.open = false; }")
+    more = steps + "\nWeigh it."
+    writes = locker.writes()
+    type_procedure(page, more)
+    until(page, lambda: locker.writes() > writes)
+    look(elsewhere)
+    elsewhere.wait_for_function(f"document.querySelector('#procedure').value === {json.dumps(more)}")
+    assert elsewhere.locator("#procedure-box").evaluate("(box) => box.open") is False, "folded, as the reader left it"
+    assert "procedure" not in elsewhere.text_content(BANNER), "the one there holds the one here whole"
+
+    # Cleared in the second browser, it is cleared in the first, which gives back the words it held, line breaks and
+    # all. A procedure is no result, so no analysis follows.
+    analyses = page.evaluate("window.__pi.count('api_analyze_runs')")
     writes = locker.writes()
     type_procedure(elsewhere, "")
     until(elsewhere, lambda: locker.writes() > writes)
     look(page)
     page.wait_for_function("document.querySelector('#procedure').value === ''")
+    cleared = "The procedure was cleared in the locker."
+    page.wait_for_function(f"document.querySelector('#toast').textContent === {json.dumps(cleared)}")
+    assert "Someone with the locker's link cleared the procedure. The one here was:" in page.text_content(BANNER)
+    kept = page.locator(f"{BANNER} .banner__kept")
+    assert kept.text_content() == more, "the words typed, to copy back"
+    assert kept.evaluate("(words) => getComputedStyle(words).whiteSpace") == "pre-wrap"
     settled(page)
+    assert page.evaluate("window.__pi.count('api_analyze_runs')") == analyses
 
 
 def test_a_procedure_changed_in_both_browsers_keeps_the_locker_s_and_gives_back_the_other(in_lockers, locker, site):
@@ -315,8 +335,8 @@ def test_a_procedure_changed_in_both_browsers_keeps_the_locker_s_and_gives_back_
     type_procedure(page, "Bake for an hour.")
     until(page, lambda: locker.writes() > writes)
     type_procedure(elsewhere, "Fry for a minute.")
-    elsewhere.wait_for_selector(f"{BANNER}:has-text('the procedure you changed here too')")
-    assert 'Yours was: "Fry for a minute."' in elsewhere.text_content(BANNER), "the words typed here, to copy back"
+    elsewhere.wait_for_selector(f"{BANNER}:has-text('changed the procedure. The one here was:')")
+    assert elsewhere.text_content(f"{BANNER} .banner__kept") == "Fry for a minute.", "the words typed, to copy back"
     assert elsewhere.input_value("#procedure") == "Bake for an hour."
 
 

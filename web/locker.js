@@ -199,13 +199,13 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
  * both sides takes the locker's, which reached it first, unless the locker's is blank: a value is never lost to a blank.
  * Every browser applies the same rule, so all come to hold the same results.
  *
- * The procedure is merged as one result is: a procedure is never lost to none.
+ * Each run's curve, and the procedure, are merged as one result is: a procedure is never lost to none.
  *
  * ``first`` names the first response's results in what is returned. Returns
- * ``{ results, took, replaced, ahead, procedure }``: the merged results; the results taken from the locker,
- * ``{ name, run }``; those here the locker's replaced, ``{ name, run, mine, theirs }``; whether the merged results hold
- * something the locker does not yet; and ``{ came, mine }``, whether the procedure came from the locker and the one
- * here it replaced, or null.
+ * ``{ results, took, replaced, curves, ahead, procedure }``: the merged results; the results taken from the locker,
+ * ``{ name, run }``; those here the locker's replaced, ``{ name, run, mine, theirs }``; the runs whose curve was taken,
+ * ``{ took, replaced }``; whether the merged results hold something the locker does not yet; and whether the procedure
+ * came from the locker.
  */
 export function mergeLocker(here, base, there, first = "") {
   const took = [];
@@ -246,15 +246,20 @@ export function mergeLocker(here, base, there, first = "") {
       );
     }
   }
-  if (here.curves || there.curves) {
-    const curves = here.curves ?? here.responses.map(() => null);
-    [out.curves] = one("curve", curves, null, base?.curves, there.curves, null);
-  }
-  // Said apart from the results, which a response named "procedure" has too.
-  const [tookSoFar, replacedSoFar] = [took.length, replaced.length];
-  const [[procedure]] = one("procedure", [here.procedure ?? null], null, [base?.procedure ?? null], [there.procedure ?? null], null);
-  if (procedure !== null) out.procedure = procedure;
-  const lost = replaced.splice(replacedSoFar);
-  const came = took.splice(tookSoFar).length + lost.length > 0;
-  return { results: out, took, replaced, ahead, procedure: { came, mine: lost[0]?.mine ?? null } };
+  // The curves and the procedure are said apart from the results, as a response can be named "curve" or "procedure".
+  const apart = (merge) => {
+    const [tookSoFar, replacedSoFar] = [took.length, replaced.length];
+    merge();
+    return { took: took.splice(tookSoFar).map(({ run }) => run), replaced: replaced.splice(replacedSoFar).map(({ run }) => run) };
+  };
+  const curves = apart(() => {
+    if (here.curves || there.curves) {
+      [out.curves] = one("curve", here.curves ?? here.responses.map(() => null), null, base?.curves, there.curves, null);
+    }
+  });
+  const procedure = apart(() => {
+    const [[words]] = one("procedure", [here.procedure ?? null], null, [base?.procedure ?? null], [there.procedure ?? null], null);
+    if (words !== null) out.procedure = words;
+  });
+  return { results: out, took, replaced, curves, ahead, procedure: procedure.took.length + procedure.replaced.length > 0 };
 }
