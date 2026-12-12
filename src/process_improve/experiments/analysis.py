@@ -25,6 +25,7 @@ from typing import Any, TypeVar, cast
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_integer_dtype
 from patsy import ModelDesc, dmatrix
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
@@ -729,7 +730,7 @@ def _safe_formula_data(formula: str, df: pd.DataFrame, factor_cols: list[str]) -
     validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True)
     if "np." not in formula:
         return df
-    return df.astype({c: float for c in factor_cols if _is_numeric(df[c]) and pd.api.types.is_integer_dtype(df[c])})
+    return df.astype({c: float for c in factor_cols if _is_numeric(df[c]) and is_integer_dtype(df[c])})
 
 
 def _check_formula(
@@ -1223,7 +1224,7 @@ def _handlers(
     """Every analysis, keyed by analysis type, each run only when requested."""
     points = None if new_points is None else _in_blocks(new_points, fit)
     if points is not None:  # as the runs are, for np.reciprocal (see analyze_experiment)
-        points = points.astype({c: float for c in fit.factor_cols if pd.api.types.is_integer_dtype(points.get(c))})
+        points = points.astype({c: float for c in fit.factor_cols if c in points and is_integer_dtype(points[c])})
     weighted = points is not None and fit.weights in points.columns
 
     def prediction() -> dict[str, Any]:
