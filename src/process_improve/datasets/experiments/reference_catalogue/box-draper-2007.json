@@ -68458,10 +68458,9 @@
        "x5",
        "x6",
        "x7"
-      ],
-      "relabel": "columns"
+      ]
      },
-     "analysis": "the library's design matches the printed one once its columns are renamed"
+     "analysis": "the library's design matches the printed one run for run, its factors in the printed order"
     },
     {
      "what": "n_runs",

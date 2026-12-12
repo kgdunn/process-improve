@@ -1554,7 +1554,8 @@ def _design_check(check: dict, printed: str, k: int) -> tuple[str, bool]:
     kind = check["kind"]
     if kind == "generator":
         found = sorted(_generator_word(g) for g in made.generators or [])
-        return ", ".join(found), _generator_word(printed) in found
+        # The library writes E = CD with C = AB as E = ABD; E = CD still holds, as CDE is in the relation.
+        return ", ".join(found), _generator_word(printed) in found + _relation_words(made)
     if kind == "resolution":
         wanted = _ROMAN.get(printed.strip())
         return str(made.resolution), wanted == made.resolution
