@@ -67,9 +67,25 @@ def test_the_design_tool_keeps_to_the_constraints() -> None:
     assert max(row["substrate"] for row in result["design"]) == pytest.approx(5.0)
 
 
+def test_the_design_tool_adds_the_prior_information() -> None:
+    prior = {
+        "v_max": {"distribution": "normal", "mean": 2.0, "sd": 0.2},
+        "k_m": {"distribution": "normal", "mean": 1.5, "sd": 0.3},
+    }
+    tool_input = {"model": MODEL, "factors": FACTORS, "parameter_priors": prior, "n_runs": 1}
+    result = execute_tool_call("nonlinear_design", tool_input | {"prior_information": True, "sigma": 0.5})
+    expected = nonlinear_design(
+        MODEL, [Factor(**FACTORS[0])], prior, 1, random_state=42, prior_information=True, sigma=0.5
+    )
+    assert result["support_points"] == expected["support_points"].to_dict("records")
+    assert "needs sigma" in execute_tool_call("nonlinear_design", tool_input | {"prior_information": True})["error"]
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
+        ({"sigma": 0}, "greater than 0"),
+        ({"sigma": float("inf")}, "finite number"),
         ({"parameter_values": [START]}, "not both"),
         ({"constraints": [f"substrate <= {i}" for i in range(11)]}, "at most 10 items"),
         ({"constraints": [""]}, "at least 1 character"),
