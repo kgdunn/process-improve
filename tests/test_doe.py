@@ -1,5 +1,6 @@
 import itertools
 import pathlib
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -209,6 +210,24 @@ def test_gather_rejects_mismatched_lengths() -> None:
     b = pd.Series([4, 5, 6, 7])
     with pytest.raises(ValueError, match="same length"):
         gather(A=a, B=b)
+
+
+def test_gather_of_many_columns_is_one_frame_that_takes_a_column_without_a_warning() -> None:
+    """A hundred and fifty columns are gathered into one frame, not one block each that pandas warns of."""
+    expt = gather(**{f"x{i}": [float(i), -1.0] for i in range(150)})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", pd.errors.PerformanceWarning)
+        expt.insert(0, "RunOrder", [1, 2])
+    assert list(expt.columns[:3]) == ["RunOrder", "x0", "x1"]
+    assert expt["x149"].tolist() == [149.0, -1.0]
+
+
+def test_gather_of_nothing_is_an_empty_frame() -> None:
+    """With no columns there is nothing to make a frame from: the frame is empty, with its metadata."""
+    expt = gather(title="empty")
+    assert expt.shape == (0, 0)
+    assert expt.pi_title == "empty"
+    assert expt.pi_source["anything"] == ""
 
 
 def test_forg_supports_arbitrary_precision() -> None:
