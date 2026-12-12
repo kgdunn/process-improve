@@ -77,12 +77,16 @@ def test_a_mixture_s_settings_are_bootstrap_s(api, bootstrap):
     assert page().values("lattice_degree") == [str(d) for d in sorted(bootstrap.LATTICE_DEGREES, reverse=True)]
     assert page().selected("lattice_degree") == str(bootstrap.DEFAULT_LATTICE_DEGREE)
     assert page().values("mixture_model") == list(bootstrap.VERTICES_MODELS)
+    # blank, the page's own pick, leaves the blends to the model; then each dimension extreme vertices may go up to
+    assert page().values("face_dimension") == ["", *map(str, bootstrap.FACE_DIMENSIONS)]
+    assert page().selected("face_dimension") == ""
     blank = [{"name": n, "low": None, "high": None} for n in "ABC"]
     lattice = api.ok("api_make_design", {"design_type": "simplex_lattice", "factors": blank})
     assert lattice["spec"]["options"]["model_type"] == bootstrap.LATTICE_DEGREES[int(page().selected("lattice_degree"))]
     bounded = [{**blank[0], "low": 0.2}, *blank[1:]]
     vertices = api.ok("api_make_design", {"design_type": "extreme_vertices", "factors": bounded})
     assert vertices["spec"]["options"]["model_type"] == page().selected("mixture_model")
+    assert "face_dimension" not in vertices["spec"]["options"]
 
 
 @pytest.mark.parametrize(

@@ -211,13 +211,15 @@ export function designCode(spec) {
     ].join("\n");
   }
   if (isMixture(spec)) {
-    // Each component a proportion between its bounds; the library's mixture design, for the model its options name.
+    // Each component a proportion between its bounds; the library's mixture design, for the model its options name,
+    // or its extreme vertices design when a face dimension names the blends (mirrors bootstrap._mixture_design).
+    const made = options.face_dimension == null ? "mixture" : "extreme_vertices";
     return [
       "from process_improve.experiments import Factor, generate_design",
       "",
       "# The components of the blend, each a proportion between its lower and upper bounds.",
       factorList(spec.factors, false, "factors", true),
-      `result = generate_design(factors, design_type="mixture", ${kwargs(options)})`,
+      `result = generate_design(factors, design_type="${made}", ${kwargs(options)})`,
       "print(result.design_actual)  # the blends, in randomized order: each run's proportions sum to 1",
     ].join("\n");
   }
