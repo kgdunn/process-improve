@@ -706,12 +706,13 @@ class PLSDA(ClassifierMixin, PLS):
             if cv is None:
                 model = self._clone_unfitted().fit(X, target)
                 return float((model.predict(X) == target).mean())
-            correct = 0
+            correct = tested = 0  # a splitter may test a row more than once, or not at all
             for train_idx, test_idx in splitter.split(np.zeros(len(target)), target):
                 x_train, x_test = rows.iloc[train_idx], rows.iloc[test_idx]
                 model = self._clone_unfitted().fit(x_train, target[train_idx])
                 correct += int((model.predict(x_test) == target[test_idx]).sum())
-            return correct / len(target)
+                tested += len(test_idx)
+            return correct / tested
 
         observed = accuracy(labels)
 
@@ -763,7 +764,7 @@ class PLSDA(ClassifierMixin, PLS):
 
     # PLS's cross-validation reads Y as a numeric response, so for class labels each of the
     # five below runs PLS's own on the class-indicator matrix: the regression this class
-    # fits. Every fold keeps each class's share: a splitter is given the labels, and an
+    # fits. Every fold keeps each class's fraction: a splitter is given the labels, and an
     # integer shuffles each class into PLS's folds on its own, as StratifiedKFold does, so
     # no training fold lacks a class (#1149). The other settings are PLS's.
 
@@ -809,9 +810,9 @@ class PLSDA(ClassifierMixin, PLS):
     ) -> Bunch:
         """Run :meth:`PLS.nested_cv` on the class-indicator matrix of the labels ``Y``."""
         labels, indicators = _indicator_matrix(X, Y)
-        return PLS.nested_cv(
-            X, indicators, outer_cv=_label_splits(outer_cv, X, labels), inner_cv=_by_class(inner_cv), **pls_kwargs
-        )
+        # PLS hands the inner splitter the indicator matrix, which a stratified splitter refuses: give it the labels.
+        inner = _SplitsByLabel(inner_cv) if hasattr(inner_cv, "split") else _by_class(inner_cv)
+        return PLS.nested_cv(X, indicators, outer_cv=_label_splits(outer_cv, X, labels), inner_cv=inner, **pls_kwargs)
 
     def cross_validate(self, X: DataMatrix, Y: DataMatrix | pd.Series, **settings) -> Bunch:
         """Run :meth:`PLS.cross_validate` for a :class:`PLS` with this model's settings and its labels ``Y``.
@@ -879,7 +880,7 @@ def _by_class(cv: _CV) -> _CV | FoldsByClass:
     """
     if isinstance(cv, int | np.integer) and not isinstance(cv, bool):
         return FoldsByClass(cv)
-    return _SplitsByLabel(cv) if isinstance(cv, BaseCrossValidator) else cv
+    return cv
 
 
 def _stratified(n_splits: int | np.integer, seed: int) -> StratifiedKFold:

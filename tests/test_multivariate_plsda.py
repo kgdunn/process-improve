@@ -22,7 +22,14 @@ from scipy.stats import norm
 from sklearn.base import clone, is_classifier, is_regressor
 from sklearn.cross_decomposition import PLSRegression
 from sklearn.exceptions import NotFittedError
-from sklearn.model_selection import KFold, StratifiedKFold, check_cv, cross_val_score
+from sklearn.model_selection import (
+    KFold,
+    RepeatedStratifiedKFold,
+    ShuffleSplit,
+    StratifiedKFold,
+    check_cv,
+    cross_val_score,
+)
 from sklearn.pipeline import Pipeline
 
 from process_improve.multivariate._common import FoldsByClass
@@ -1240,3 +1247,29 @@ def test_plsda_nested_cv_gives_a_splitter_as_inner_cv_the_class_of_each_row() ->
         np.testing.assert_array_equal(got_train, train)
         np.testing.assert_array_equal(got_test, test)
     assert _SplitsByLabel(inner).get_n_splits(rows, indicators.iloc[:18]) == 3
+    # A splitter that is not a BaseCrossValidator, such as a repeated one, is given the labels too.
+    repeated = RepeatedStratifiedKFold(n_splits=3, n_repeats=2, random_state=4)
+    nested = PLSDA.nested_cv(X, y, outer_cv=3, inner_cv=repeated, max_components=2, random_state=0)
+    assert np.isfinite(nested.q2y).all()
+
+
+def test_plsda_permutation_test_scores_the_rows_its_splitter_tests() -> None:
+    """The accuracy is over the rows a splitter tests: two repeats test each row twice, a shuffle split some once."""
+    X, y = _separable(n_per_class=12, n_features=3, separation=4.0, seed=2)
+    model = PLSDA(n_components=1).fit(X, y)
+    repeated = RepeatedStratifiedKFold(n_splits=3, n_repeats=2, random_state=0)
+    assert model.permutation_test(X, y, n_permutations=9, cv=repeated, random_state=0).observed == 1.0
+    shuffle = ShuffleSplit(n_splits=1, test_size=6, random_state=0)
+    assert model.permutation_test(X, y, n_permutations=9, cv=shuffle, random_state=0).observed == 1.0
+
+
+def test_plsda_permutation_test_reads_a_generator_of_splits_once() -> None:
+    """Splits given as a generator were used up by the observed accuracy, and every null draw scored nothing."""
+    X, y = _separable(n_per_class=12, n_features=3, separation=1.0, seed=3)
+    model = PLSDA(n_components=1).fit(X, y)
+    folds = StratifiedKFold(3, shuffle=True, random_state=1)
+    listed = model.permutation_test(X, y, n_permutations=9, cv=list(folds.split(X, y)), random_state=0)
+    generated = model.permutation_test(X, y, n_permutations=9, cv=folds.split(X, y), random_state=0)
+    np.testing.assert_array_equal(generated.null, listed.null)
+    assert generated.p_value == listed.p_value
+    assert (listed.null > 0).any()

@@ -1418,7 +1418,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             repeats = 10 if n_repeats is None else int(n_repeats)
             seed = sklearn_random_state(random_state)  # RepeatedKFold refuses a Generator (#1128)
             splitter: BaseCrossValidator = RepeatedKFold(n_splits=cv, n_repeats=repeats, random_state=seed)
-            n_splits = cv
+            n_splits = int(cv)
         else:
             splitter, n_splits = cv, cv.get_n_splits(y)
 

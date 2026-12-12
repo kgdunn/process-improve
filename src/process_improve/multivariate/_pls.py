@@ -2633,7 +2633,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         n_inner_repeats : int, default 10
             Number of inner-CV repeats per outer fold; the inner
             ``random_state`` is offset by the outer-fold index so each
-            outer fold sees a fresh inner shuffle.
+            outer fold sees a fresh inner shuffle. Ignored when ``inner_cv``
+            is a splitter.
         selection_rule : str, default "1se"
             Selection rule applied inside the inner loop. See
             :data:`~process_improve.multivariate._common.SelectionRule`.
@@ -2672,7 +2673,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Notes
         -----
         Runtime is roughly ``outer_cv * inner_cv * n_inner_repeats *
-        max_components`` PLS fits. With the defaults that is 5 * 5 * 10 *
+        max_components`` PLS fits, for integer folds. With the defaults that is 5 * 5 * 10 *
         max_components fits per call; for ``max_components=10`` and a
         moderate dataset that completes in seconds. Drop ``n_inner_repeats``
         if you need to bring it down further.

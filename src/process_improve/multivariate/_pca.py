@@ -1867,8 +1867,8 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             Maximum number of components to evaluate. Default is
             ``min(n_samples - 1, n_features)``.
         cv : int or sklearn CV splitter, default 5
-            For ``cv_scheme="ekf"``: the integer number of element-folds
-            (splitter objects are ignored). For ``cv_scheme="ek"``: the number
+            For ``cv_scheme="ekf"``: the integer number of element-folds, at
+            least 2 (splitter objects are ignored). For ``cv_scheme="ek"``: the number
             of row groups, and of column groups. Ignored by ``"sacv"`` and
             ``"gcv"``, which hold nothing out.
         cv_scheme : {"ekf", "ckf", "ek", "sacv", "gcv"}, default "ekf"
@@ -2059,6 +2059,8 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         # The number of folds of "ekf", of column groups of "ckf", and of row and column
         # groups of "ek". A splitter object is not read: the default is used.
         n_folds = int(cv) if isinstance(cv, int | np.integer) else 5
+        if n_folds < 2 and cv_scheme in ("ekf", "ckf", "ek"):  # one fold holds out all, or groups every column
+            raise ValueError(f"cv must be >= 2 when given as an int; got {cv}.")
 
         # ``press`` under ekf is the TOTAL PRESS per repeat (n_folds times the
         # mean per-fold PRESS); the per-fold SE computed further below must be
