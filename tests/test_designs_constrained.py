@@ -26,6 +26,7 @@ from process_improve.experiments.designs_constrained import (
     _candidate_cap,
     _ExchangeState,
     _first_best,
+    _first_of_best,
     _greedy_start,
     _improves,
     _n_starts,
@@ -583,6 +584,19 @@ def test_a_tie_between_candidates_is_broken_by_the_search_s_generator_not_always
 )
 def test_improves_is_a_gain_beyond_rounding(value: float, best: float, floor: float, *, expected: bool) -> None:
     assert _improves(value, best, floor=floor) is expected
+
+
+@pytest.mark.parametrize(
+    ("score", "expected"),
+    [
+        ([1.0, np.nan, 0.5], 1),  # a NaN best keeps argmax's answer
+        ([1.0, np.inf, np.inf], 1),  # so does an infinite one
+        ([0.5, 1.0, 1.0 - 1e-15], 2),  # tied to rounding: the first in ``order``
+        ([-np.inf, -np.inf, -np.inf], 2),  # every swap ruled out: still the first in ``order``
+    ],
+)
+def test_first_of_best_breaks_a_tie_by_place(score: list[float], expected: int) -> None:
+    assert _first_of_best(np.array([5, 9, 3]), np.array(score)) == expected
 
 
 def test_e_optimal_design_of_a_narrow_mixture_keeps_a_start_that_is_not_singular() -> None:
