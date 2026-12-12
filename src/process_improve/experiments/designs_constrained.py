@@ -1686,8 +1686,8 @@ def _g_polish(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, region:
             cross = region_removed @ b.T
             scale = 1.0 + np.einsum("ij,jk,ik->i", b, removed, b)
             worst = (base[:, None] - cross**2 / scale[None, :]).max(axis=0)
-            j = int(np.argmin(worst))
-            if worst[j] < best[0]:
+            j = int(_first_best(-worst[None, :])[0])  # of candidates that tie, the first (#1169)
+            if _improves(-float(worst[j]), -best[0]):
                 best = (float(worst[j]), i, int(pool[j]))
         if best[1] < 0:
             break
@@ -1720,7 +1720,7 @@ def _g_exchange(
             if np.linalg.matrix_rank(x) < x.shape[1]:
                 break
             variance = _prediction_variance(region, np.linalg.inv(x.T @ x))
-            if -variance.max() > start_value:
+            if _improves(-float(variance.max()), start_value):
                 start_rows, start_value = rows.copy(), -float(variance.max())
             weights = weights * variance
             weights /= weights.sum()
