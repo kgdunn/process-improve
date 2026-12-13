@@ -59,6 +59,7 @@ import {
   escape,
   factorType,
   failedLimitWords,
+  repeatedWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -564,6 +565,16 @@ describe("words and numbers", () => {
         "It rules out 12% of your ranges.",
     );
     assert.equal(failedLimitWords({ runs: [7], problem: "No straight limit." }), "Run 7 failed. No straight limit.");
+  });
+
+  test("why fewer runs are suggested than were asked for, one run or several", () => {
+    assert.equal(
+      repeatedWords(6, 2),
+      "6 runs of the 8 asked for would each be the same as a run above once rounded as a plant sets them, so 2 runs " +
+        "are suggested: the model put runs closer together than a plant sets them apart. Make these, then ask again " +
+        "with their results.",
+    );
+    assert.match(repeatedWords(1, 1), /^One run of the 2 asked for would be the same as a run above once rounded as a plant sets it, so 1 run is suggested: /);
   });
 
   test("text placed in HTML is escaped", () => {

@@ -990,7 +990,9 @@ Also:
     by the chance that every model's mean is inside its window there, and each run shows that
     chance. While by the models no run so far is inside the windows, the first run goes where
     they are likeliest to be met. A window of one value, or a response whose results are all
-    the same, is refused, and new results or windows take the runs shown away.
+    the same, is refused, and new results or windows take the runs shown away. The model can put
+    two runs closer together than a plant sets them apart: a run that, rounded, is a run above it
+    is left out, and the page says how many of the runs asked for were left out that way.
 - **Every move has its price.** Each way to go on says how many runs it adds and what the
   study then holds: "8 more runs: 19 in this study". A campaign says how many runs it holds
   so far.

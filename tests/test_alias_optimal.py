@@ -122,6 +122,21 @@ def test_the_reported_measures_are_those_of_the_definitions(names, budget, model
     assert found.metadata["model_type"] == model
 
 
+@pytest.mark.parametrize("budget", [6, 7, 8])
+def test_a_singular_start_is_ranked_last_not_refused(budget):
+    """A start that cannot estimate the model has a log-determinant of minus infinity, which is ranked (#1169)."""
+    factors = [Factor(name=name, low=-1, high=1) for name in "ABCDE"]
+    result = generate_design(
+        factors,
+        design_type="alias_optimal",
+        budget=budget,
+        model_type="main_effects",
+        alias_terms="interactions",
+        random_state=0,
+    )
+    assert len(result.design) == budget
+
+
 def test_evaluate_design_reports_the_same_aliasing():
     found = build("ABCDEF", 12)
     assessed = evaluate_design(found, model="main_effects", metric="alias_matrix", alias_terms="interactions")

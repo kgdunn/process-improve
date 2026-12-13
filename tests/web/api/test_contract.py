@@ -876,6 +876,7 @@ READS: dict[str, list[str]] = {
         "held: list",
         "best: number?",
         "stop: str?",
+        "repeated: int",
     ],
     "runs suggested inside windows": [
         "runs[].settings.T: number",

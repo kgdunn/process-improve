@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from process_improve._random import check_random_state
+from process_improve.experiments.designs_constrained import _improves
 from process_improve.experiments.designs_utils import categorical_design_columns, sorted_level_ranks
 from process_improve.experiments.factor import FactorType
 
@@ -222,7 +223,7 @@ def split_plot_design(
     for _ in range(options.n_starts):
         start = _estimable_start(model, lambda: _feasible_start(model, layout, rng, feasible))
         levels, score = _climb(model, start, layout, options, rng, feasible)
-        if score < best_score:
+        if _improves(-score, -best_score):  # of starts that tie to within rounding, the first (#1169)
             best_levels, best_score = levels, score
     assert best_levels is not None  # n_starts >= 1, checked above
     information = _information(model.rows(best_levels), layout.whole_plot, options.variance_ratio)
@@ -952,7 +953,7 @@ def _best_on_grid(
     for _ in range(options.n_starts):
         start = _estimable_start(model, lambda: _grid_start(model, grid, rng))
         levels, score = _climb_grid(model, start, grid, options.criterion, rng)
-        if score < best_score:
+        if _improves(-score, -best_score):  # of starts that tie to within rounding, the first (#1169)
             best_levels, best_score = levels, score
     assert best_levels is not None  # n_starts >= 1, checked before
     rows = model.rows(best_levels)
