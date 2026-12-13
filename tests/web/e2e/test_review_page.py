@@ -2045,7 +2045,7 @@ def test_runs_that_factorial_left_are_read_at_once_and_taken_out_of_the_browser_
     page.wait_for_selector("#runs-columns:not([hidden])")
     assert page.is_visible(".review__runs"), "the page was opened for the runs, so their form is on show"
     assert page.input_value("#runs-text") == sheet.replace("\r\n", "\n"), "as if the reader had pasted it"
-    assert roles(page) == ["ignore", "ignore", "factor", "factor", "response"]
+    assert roles(page) == ["ignore", "order", "factor", "factor", "response"], "the app's run order is the order"
     assert page.is_checked("#runs-ordered"), "the app lists the runs in the order to make them"
     assert page.evaluate("window.__review.runs.title") == "Yield of a reactor"
     assert page.evaluate("localStorage.getItem('second-opinion-runs')") is None, "taken out once"

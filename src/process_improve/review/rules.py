@@ -20,8 +20,10 @@ A JSON object, as the page's form leaves it::
      "rows": [[140, 16.3], [160, 19.6]],
      "in_run_order": true}
 
-A column's ``role`` is ``factor``, ``response``, ``block`` or ``ignore``. ``in_run_order`` says the rows are in
-the order the runs were made; without it the review cannot tell whether the order was randomized.
+A column's ``role`` is ``factor``, ``response``, ``block``, ``order`` or ``ignore``. The ``order`` column holds
+each run's place in the order the runs were made, and the runs are taken in that order. Without one,
+``in_run_order`` says the rows are in that order; with neither, the review cannot tell whether the order was
+randomized.
 
 Usage
 -----
@@ -35,6 +37,7 @@ writes the review and its trace, which ``check``, ``page`` and ``code`` then rea
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -150,15 +153,19 @@ def read(table: dict[str, Any]) -> Runs:
     taken: set[str] = set()
     headed = [dict(c, heading=str(c.get("name") or f"Column {at}").strip()[:120]) for at, c in enumerate(columns, 1)]
     named = [dict(c, at=at, name=_named(c["heading"], taken)) for at, c in enumerate(headed)]
-    factors, responses, blocks = (
-        [c for c in named if c.get("role") == role] for role in ("factor", "response", "block")
+    factors, responses, blocks, orders = (
+        [c for c in named if c.get("role") == role] for role in ("factor", "response", "block", "order")
     )
     if not factors:
         raise ValueError("A table needs a factor: name one of its columns as a factor.")
-    if len(blocks) > 1 or len(responses) > MOST_RESPONSES:
-        raise ValueError(f"A table has one block column at most, and at most {MOST_RESPONSES} responses.")
+    if len(blocks) > 1 or len(orders) > 1 or len(responses) > MOST_RESPONSES:
+        raise ValueError(
+            f"A table has one block column at most, one run order at most, and at most {MOST_RESPONSES} responses."
+        )
     set_up = [c["at"] for c in factors + blocks]
     kept = [(number, row) for number, row in enumerate(rows, 1) if all(row[at] not in (None, "") for at in set_up)]
+    if orders:
+        kept = _in_order(kept, orders[0]["at"], blocks[0]["at"] if blocks else None)
     runs = [
         {c["name"]: row[c["at"]] for c in factors}
         | {c["name"]: row[c["at"]] if isinstance(row[c["at"]], int | float) else None for c in responses}
@@ -169,8 +176,36 @@ def read(table: dict[str, Any]) -> Runs:
     if len(runs) < 3 or not factors:
         raise ValueError("A table needs three runs or more, and a factor with two settings or more.")
     title = str(table.get("title") or f"A table of {len(runs)} runs")[:120]
-    numbers, ordered = [number for number, _ in kept], table.get("in_run_order") is True
+    numbers, ordered = [number for number, _ in kept], bool(orders) or table.get("in_run_order") is True
     return Runs(title, factors, responses, bool(blocks), runs, numbers, ordered, len(rows) - len(kept))
+
+
+def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> list[tuple[int, list[Any]]]:
+    """Sort the runs by each one's place in the order they were made; refuse a run with no place, or two with one.
+
+    A run order that starts again in each block sorts the blocks in the order the table first gives them.
+    """
+    for number, row in kept:
+        place = row[at]
+        finite = isinstance(place, int) or (isinstance(place, float) and math.isfinite(place))
+        if isinstance(place, bool) or not finite:
+            raise ValueError(f"Row {number} of the table has no number in its run order: each run has its place.")
+    rank: dict[Any, int] = {}
+    for _, row in kept:
+        rank.setdefault(row[block] if block is not None else None, len(rank))
+    again = block is not None and len({row[at] for _, row in kept}) < len(kept)  # the places start again in each block
+
+    def key(run: tuple[int, list[Any]]) -> tuple[int, float]:
+        return (rank[run[1][block]] if again and block is not None else 0, run[1][at])
+
+    first: dict[tuple[int, float], int] = {}
+    for number, row in kept:
+        if (twice := first.setdefault(key((number, row)), number)) != number:
+            raise ValueError(
+                f"Rows {twice} and {number} of the table have the same place in the run order, {row[at]:g}: "
+                "each run has a place of its own."
+            )
+    return sorted(kept, key=key)
 
 
 def model_for(runs: Runs) -> str:
@@ -918,7 +953,8 @@ def _reading(runs: Runs, table: dict[str, Any], design: dict[str, Any], state: s
     """Describe what the rules took the table to be: its factors, its responses, its design, and the table itself."""
 
     def factor(each: dict[str, Any]) -> dict[str, Any]:
-        values = [row[each["name"]] for row in runs.rows]
+        # in the table's own order, whatever order the runs were made in: a categorical factor's first and last value
+        values = [row[each["name"]] for _, row in sorted(zip(runs.numbers, runs.rows, strict=True), key=lambda r: r[0])]
         numeric = runs.numeric(each["name"])
         low, high = (min(values), max(values)) if numeric else (values[0], values[-1])
         said = {"name": each["heading"], "column": each["heading"], "kind": "numeric" if numeric else "categorical"}

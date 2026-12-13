@@ -516,6 +516,10 @@ def _study(request: dict) -> dict:
 #: What a column of a reader's table can be to the rules; any other role the app's reader guesses is not used.
 ROLES = ("factor", "response", "block")
 
+#: The heading of a column that holds the order the runs were made in, as Minitab and others head it. "Run" alone
+#: is left to the reader: a table numbers its runs in many orders.
+_RUN_ORDER = re.compile(r"(?i)^run[ _-]?order$")
+
 
 def _app(fn: str, asked: dict) -> dict:
     """Ask the designed-experiments page's own Python, and return its result; its refusal is the refusal here."""
@@ -547,8 +551,10 @@ def _role(column: dict, set_at: int) -> str:
 def _table(request: dict) -> dict:
     asked = {key: request[key] for key in ("text", "xlsx_base64", "sheet") if isinstance(request.get(key), str)}
     read = _app("api_read_table", asked)
-    # the most settings a factor of this table is set at; a column at more than a few was measured
-    factors = [column["settings"] for column in read["columns"] if column["role"] == "factor"]
+    # the most settings a factor of this table is set at; a column at more than a few was measured. A run order the
+    # app's reader took for a factor is no factor.
+    named = [(column, _RUN_ORDER.match(column["label"] or column["heading"])) for column in read["columns"]]
+    factors = [column["settings"] for column, order in named if column["role"] == "factor" and not order]
     set_at = min(max(factors, default=0), _APP[0].FEW_SETTINGS)
     columns = [
         {
@@ -563,6 +569,9 @@ def _table(request: dict) -> dict:
     groups = [column for column in columns if column["role"] == "factor" and _GROUPS.match(column["name"])]
     if groups and not any(column["role"] == "block" for column in columns):
         groups[0]["role"] = "block"
+    # a place for each row, all different: an order that starts again in each block, or has a blank, is the reader's
+    if order := next((c for c in columns if _RUN_ORDER.match(c["name"]) and c["settings"] == len(read["rows"])), None):
+        order["role"] = "order" if order["kind"] == "number" else order["role"]
     return {"columns": columns, "rows": read["rows"], "sheets": read["sheets"], "sheet": read["sheet"]}
 
 

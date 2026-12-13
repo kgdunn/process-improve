@@ -653,6 +653,17 @@ def test_a_table_is_read_by_the_apps_own_python_and_each_column_is_guessed(
         ("Whole plot", "", "ignore"),  # the rules know no split plot: the reader is not offered one
         ("Yield", "%", "response"),
     ]
+    text = "Std order,RunOrder,Run,Temperature,Yield\n1,3,1,140,51.2\n2,1,2,160,60.5\n3,4,3,140,50.9\n4,2,4,160,61.0\n"
+    ordered = ask(glue, "api_table", {"text": text})
+    assert [column["role"] for column in ordered["columns"]] == ["ignore", "order", "ignore", "factor", "response"]
+    # A heading the app's reader takes for a factor: the run order still does not make the result a factor.
+    text = "Run_Order,Temperature,Yield\n3,140,51.2\n1,160,60.5\n4,140,50.9\n2,160,61.0\n"
+    assert [column["role"] for column in ask(glue, "api_table", {"text": text})["columns"]] == [
+        *("order", "factor", "response")
+    ]
+    # An order that starts again in each block, or has a blank, is the reader's to name.
+    text = "Day,Run order,Temperature,Yield\n1,1,140,51.2\n1,2,160,60.5\n2,1,140,50.9\n2,2,160,61.0\n"
+    assert "order" not in [column["role"] for column in ask(glue, "api_table", {"text": text})["columns"]]
     refused = ask(glue, "api_table", {"text": "   "})
     assert not refused["ok"]
     assert refused["error"] == "There is no table to read: paste one, or choose a .csv or .xlsx file."

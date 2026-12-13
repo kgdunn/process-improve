@@ -24,8 +24,8 @@ const read = {
   sheet: null,
 };
 
-test("a column is a factor, a result, the block, or not used", () => {
-  assert.deepEqual(Object.keys(ROLES), ["factor", "response", "block", "ignore"]);
+test("a column is a factor, a result, the block, the run order, or not used", () => {
+  assert.deepEqual(Object.keys(ROLES), ["factor", "response", "block", "order", "ignore"]);
   assert.ok(Object.values(ROLES).every((words) => words && !/response/i.test(words)), "in a reader's words");
 });
 
@@ -52,11 +52,13 @@ test("what was read is said in a line, with the sheet when a workbook holds seve
   assert.equal(summary({ ...read, sheets: ["Runs"], sheet: "Runs" }), summary(read), "a workbook's only sheet needs no name");
 });
 
-test("a table needs a factor, and one block at most", () => {
+test("a table needs a factor, one block at most, and one run order at most", () => {
   assert.equal(missing(["ignore", "factor", "response"]), "");
   assert.equal(missing(["ignore", "factor", "factor", "block"]), "", "a plan has no result");
   assert.equal(missing(["ignore", "response", "response"]), "Name one column or more as a factor.");
   assert.equal(missing(["block", "factor", "block"]), "Only one column can be the block.");
+  assert.equal(missing(["order", "factor", "order"]), "Only one column can be the run order.");
+  assert.equal(missing(["order", "factor", "block", "response"]), "");
 });
 
 test("the table the rules review holds each column with the role the reader chose", () => {
