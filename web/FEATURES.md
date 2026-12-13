@@ -34,7 +34,8 @@ is written for them:
   page puts it above the point. [`CONTRIBUTING.md`](../CONTRIBUTING.md#the-browser-app-is-tested)
   says how the pictures are drawn again.
 
-Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow.
+Counts marked "(Nov 2026)" come from the build of 14 November 2026, and those marked "(Dec 2026)" from the
+build of 13 December 2026. They only grow.
 
 <!-- features.html shows what follows -->
 
@@ -445,8 +446,9 @@ Also:
   [Show me](https://factori.al/?example=worked&show=answer)
   - *Details:* Each setting's line has its factor, its value with its units and, for a
     numeric factor, where the value sits in its range: a line from the low end to the high,
-    with the setting as a point on it. On a phone the line is drawn without its two ends'
-    numbers, so a setting keeps to one row. For two or three numeric factors the settings
+    with the setting as a point on it. Where the answer is narrow, as on a phone, the line is
+    drawn without its two ends' numbers. A long name or label wraps, so no line runs past the
+    answer. For two or three numeric factors the settings
     are also a filled point on a square or a cube, among a ring for each setting already
     run. A blend's answer is "Use this blend", a line for each component, and then each
     process setting. Under the answer, "Try other settings" goes to the What-if row, over
@@ -1367,7 +1369,7 @@ What a careful reader, or an organization, asks before using a tool.
 
 *The design catalog, the concept map, and more.*
 
-- **[The design catalog](catalog/).** More than 1,600 experiments and designs
+- **[The design catalog](catalog/).** More than 1,400 experiments and designs
   (Dec 2026) to search, compare and open in Factorial with one click.
   - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
@@ -1571,8 +1573,7 @@ What a careful reader, or an organization, asks before using a tool.
     skill", where the page first says it, is such a link, and in that part it opens the skill's
     code; the
     instruction ends with the name of the file you chose in the form, and with
-    "<name of your file>" until you choose one. The app does not
-    link to the page yet.
+    "<name of your file>" until you choose one.
 - **Search engines and language models find its pages.** The site lists each of its pages for
   a search engine, and says what Factorial does for a language model that is asked about it.
   - *Details:* `sitemap.xml` holds the address of each page, the page of each field and of

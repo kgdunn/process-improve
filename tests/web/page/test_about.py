@@ -124,10 +124,11 @@ def test_the_organization_s_answers_are_what_the_server_and_the_record_say():
     assert source_of("LICENSE").startswith("MIT License"), "the license the answer names"
     assert f'<a href="{REPOSITORY}blob/main/LICENSE"' in folded
 
-    # What the answer on the server repeats is said, in the same words, in the part it leads to.
-    kept = "no database, no accounts, no cookies and no tracking script"
-    assert kept in answers
-    assert kept in re.search(r'<section aria-labelledby="h-servers">(.*?)</section>', about())[1]
+    # What the answer on the server says is said, in the same words, in the part it leads to.
+    servers = " ".join(re.search(r'<section aria-labelledby="h-servers">(.*?)</section>', about())[1].split())
+    for kept in ("no accounts, no cookies and no tracking script", "kept for 366 days", '"Keep me up to date"'):
+        assert kept in answers, kept
+        assert kept in servers, kept
 
     packages = json.loads(source("checked.json"))["packages"]
     number = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][len(packages)]

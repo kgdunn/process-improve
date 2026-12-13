@@ -77,8 +77,10 @@
           it), or a report for a second opinion (as text, for a language model to read).
           <a href="#h-locker">Can I work on a study with others?</a></dd></div>
       <div><dt>What does the server keep?</dt>
-        <dd>The app's files, and the encrypted copy of each shared study. It has no database, no accounts, no cookies
-          and no tracking script. Its log cuts each address to its network.
+        <dd>The app's files, and the encrypted copy of each shared study. It has no accounts, no cookies and no
+          tracking script. Its log cuts each address to its network, and is kept for 366 days. It counts visits and
+          reviews, with nothing of a reader's work in the counts. It keeps an email address only if a reader ticks
+          "Keep me up to date".
           <a href="#h-servers">What does a server see?</a></dd></div>
       <div><dt>Which hosts does a page contact?</dt>
         <dd>Three: factori.al, jsDelivr and PyPI. A Content-Security-Policy names them, so a page can load from no
@@ -118,9 +120,10 @@
         <a href="https://github.com/kgdunn/process-improve/blob/main/deploy/factorial/factorial.caddy" target="_blank" rel="noopener">Read the server's configuration</a>.</li>
         <li><strong>The license lets a company use it.</strong> Anyone may use, copy and change the code, at no cost.
         <a href="https://github.com/kgdunn/process-improve/blob/main/LICENSE" target="_blank" rel="noopener">Read the license</a>.</li>
-        <li><strong>One file pins each version.</strong>
+        <li><strong>One file names what a page loads into Python.</strong>
         <a href="https://github.com/kgdunn/process-improve/blob/main/web/runtime.json" target="_blank" rel="noopener"><code>web/runtime.json</code></a>
-        names the version of Pyodide and of each package a page loads.
+        names the release of Pyodide, which sets the version of Python and of each package that comes with it, and
+        pins each package installed from PyPI.
         <a href="#h-stack">What is this copy built with?</a> lists the versions this copy loaded.</li>
       </ul>
     </details>
@@ -599,6 +602,7 @@ uv run python scripts/build_web_app.py --out site --serve</code></pre>
     return ["Factorial: can my organization use it?", ...rows, `More: ${part}`].join("\n\n");
   };
   const copy = async (text, done) => {
+    show("organization-copied", ""); // emptied first, so the same words are said again on a second press
     try {
       await navigator.clipboard.writeText(text);
       show("organization-copied", done);

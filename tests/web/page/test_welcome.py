@@ -34,8 +34,14 @@ def test_the_designs_and_the_factors_it_counts_are_the_app_s(bootstrap):
 
 
 def test_the_experiments_and_designs_it_counts_are_the_catalog_s_cut_to_a_hundred():
-    """Every entry the catalog lists, published or made by the library: the count the catalog's page opens on."""
-    listed = len(catalog_records()) // 100 * 100
+    """The designs to run that the catalog lists, published or made by the library: the count its page opens on.
+
+    The catalog also holds the facts a source prints about designs, and single samples, which are neither
+    (``isDesign`` in ``web/catalog-logic.js``).
+    """
+    designs = [record for record in catalog_records() if record["kind"] not in ("facts", "sample")]
+    listed = len(designs) // 100 * 100
+    assert f"Over {listed:,} experimental designs" in source("catalog/index.html"), "as the catalog's page says"
     assert OVER.format(f"{listed:,}", "experiments and designs") in WELCOME
 
 

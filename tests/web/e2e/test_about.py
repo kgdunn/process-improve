@@ -101,6 +101,19 @@ def test_the_organization_s_answers_are_copied_as_text_and_so_is_a_link_to_them(
     assert said.get_attribute("role") == "status", "said to a reader who cannot see it too"
 
 
+def test_a_second_press_of_a_copy_button_says_its_words_again(context, site):
+    """The line is emptied while the browser copies, so a screen reader says the same words a second time."""
+    page = context.new_page()
+    page.goto(f"{site}technical-details-how-factorial-works.html#h-organization")
+    page.evaluate("() => { navigator.clipboard.writeText = () => new Promise((done) => { window.copied = done; }); }")
+    said = "document.querySelector('#organization-copied').textContent.startsWith('Link copied')"
+    for _ in range(2):
+        page.click("#organization-link")
+        assert page.text_content("#organization-copied") == ""
+        page.evaluate("window.copied()")
+        page.wait_for_function(said)
+
+
 def test_a_browser_that_will_not_copy_says_what_to_do_instead(context, site):
     page = context.new_page()
     page.goto(f"{site}technical-details-how-factorial-works.html#h-organization")
