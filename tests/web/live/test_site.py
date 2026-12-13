@@ -12,7 +12,7 @@ import re
 
 
 def test_the_welcome_s_count_of_printed_numbers_is_true_of_the_record_the_build_wrote(own_context, app_url):
-    """ "Over" a number the record holds, and not a tenth behind it: the count only grows, and the words follow it."""
+    """The welcome says "over" a number the record holds, and is not a tenth behind it: the count only grows."""
     page = own_context.new_page()
     page.goto(app_url)
     reproduced = page.evaluate(
