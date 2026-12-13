@@ -22,18 +22,17 @@ made from a shell, with the package installed, needs its link, and drop the argu
 
 from __future__ import annotations
 
-import base64
 import importlib.util
 import json
 import re
 import sys
-import zlib
 from collections import Counter
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-SITE = "https://factori.al/"
+from process_improve.experiments.app_link import SITE, STUDY_KEY, packed
+
 #: The checkout this file is in, three folders up. An installed package has none there: ``link`` then answers
 #: that the study builder is absent.
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -147,10 +146,8 @@ def asked_of(
 
 
 def pack(study: dict[str, Any], site: str = SITE) -> str:
-    """Pack a study as the page's link does: raw deflate, then URL-safe base64 with its padding cut."""
-    packer = zlib.compressobj(9, zlib.DEFLATED, -15)  # as the page's CompressionStream("deflate-raw")
-    packed = packer.compress(json.dumps(study, separators=(",", ":")).encode()) + packer.flush()
-    return f"{site}#c={base64.urlsafe_b64encode(packed).rstrip(b'=').decode()}"
+    """Pack a study as the page's link does, after the address of the app."""
+    return f"{site}{STUDY_KEY}{packed(study)}"
 
 
 def link(

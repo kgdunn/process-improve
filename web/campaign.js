@@ -954,6 +954,55 @@ function simulateSettings(value) {
   };
 }
 
+// ---------------------------------------------------------------- a brief in a link
+/**
+ * What an address holds after "#" when it carries a brief: what a study will measure and change, with no design made.
+ * An assistant that plans a study with the package's tools ends with such a link (process_improve.experiments.app_link,
+ * which names the key and the format as this page does: tests/web/page/test_parity.py). The page puts the brief in its
+ * form for the reader to check, and makes the design itself.
+ */
+export const BRIEF_KEY = "#b=";
+
+/** The latest format of a brief this page reads; one of a later format is refused, not guessed at. */
+export const BRIEF_FORMAT = 1;
+
+/** One response of a brief in a link, as the form's row takes it: its name in the reader's words, as text. */
+function briefResponse(r, i) {
+  if (!isObject(r)) refuse(`response ${i + 1} is not a response`);
+  const label = text(r.name, `response ${i + 1}'s name`, LABEL_MOST);
+  const units = r.units === undefined ? "" : text(r.units, `response ${i + 1}'s units`, 32);
+  const goal = r.goal === undefined ? "learn" : r.goal;
+  if (!GOAL_VALUES.includes(goal)) refuse(`response ${i + 1}'s goal is not one this page knows`);
+  if ((goal === "target") !== isFiniteNumber(r.target)) refuse(`response ${i + 1} needs a target with the goal to hit one, and only then`);
+  return { label, units, goal, target: goal === "target" ? String(r.target) : "" };
+}
+
+/**
+ * Check the brief a link carries, and return it as the page keeps a brief not yet made into a design: the first
+ * response apart from the later ones, and each limit as its text. A link is text anyone can write, and what it
+ * holds is shown to the reader as a study to check. So a part the page cannot read refuses the whole brief, and
+ * the reader is never shown one with a factor or a limit left out.
+ */
+export function checkBrief(data) {
+  if (!isObject(data) || !Number.isInteger(data.brief) || data.brief < 1) refuse("the link holds no study");
+  if (data.brief > BRIEF_FORMAT) refuse(`it was written in a later format (${data.brief}) than this page reads (${BRIEF_FORMAT})`);
+  const factors = list(data.factors, "the list of factors", FACTORS_HELD).map(factor);
+  const [first, ...later] = list(data.responses, "the list of responses", RESPONSES_HELD).map(briefResponse);
+  if (!factors.length || !first) refuse("it names no factor, or no response");
+  const expressions = data.constraints === undefined ? [] : list(data.constraints, "the limits on the settings", LIMITS_HELD.count);
+  const limits = checkConstraints(expressions.map((expression) => ({ expression })));
+  if (data.aim !== undefined && !AIMS.includes(data.aim)) refuse("what it aims to learn is not an aim this page knows");
+  return {
+    response: { ...first, typical: "", noise: "", smallest_change: "" },
+    responses: later,
+    factors,
+    aim: data.aim ?? null,
+    limits,
+    design: null,
+    builds_on: [],
+  };
+}
+
 // ---------------------------------------------------------------- links
 export function toBase64Url(bytes) {
   let binary = "";
@@ -1002,20 +1051,33 @@ export async function packCampaign(campaign) {
   return toBase64Url(await deflateCampaign(campaign));
 }
 
-/** Unpack and check the campaign a link carries; throws an Error with a sentence for the page. */
-export async function unpackCampaign(text) {
-  let bytes;
+/** The bytes a link carries after its key; throws an Error with a sentence for the page. */
+function linkBytes(text) {
   try {
-    bytes = fromBase64Url(text);
+    return fromBase64Url(text);
   } catch (err) {
     if (err.message.startsWith("This design could not be opened")) throw err;
-    refuse("the link has been cut or changed"); // atob's own error, for text of no length base64 can have
+    return refuse("the link has been cut or changed"); // atob's own error, for text of no length base64 can have
   }
-  return inflateCampaign(bytes);
+}
+
+/** Unpack and check the campaign a link carries; throws an Error with a sentence for the page. */
+export async function unpackCampaign(text) {
+  return inflateCampaign(linkBytes(text));
+}
+
+/** Unpack and check the brief a link carries (BRIEF_KEY); throws an Error with a sentence for the page. */
+export async function unpackBrief(text) {
+  return checkBrief(await inflated(linkBytes(text)));
 }
 
 /** Inflate and check a deflated campaign, a link's or a locker's; throws an Error with a sentence for the page. */
 export async function inflateCampaign(deflated) {
+  return checkCampaign(await inflated(deflated));
+}
+
+/** What deflated bytes hold, a link's or a locker's, read as JSON and not yet checked. */
+async function inflated(deflated) {
   let json;
   try {
     const bytes = new Blob([deflated]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
@@ -1024,13 +1086,11 @@ export async function inflateCampaign(deflated) {
     if (err.message.startsWith("This design could not be opened")) throw err;
     refuse("the link has been cut or changed");
   }
-  let data;
   try {
-    data = JSON.parse(json);
+    return JSON.parse(json);
   } catch {
-    refuse("the link has been cut or changed");
+    return refuse("the link has been cut or changed");
   }
-  return checkCampaign(data);
 }
 
 /** What a link carries: the design, and its results only if asked; never this browser's own bookkeeping. */
