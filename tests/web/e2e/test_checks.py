@@ -30,6 +30,8 @@ def test_the_worked_example_has_four_checks_and_the_one_to_look_at_is_open(page)
     shown = checks(page)
     assert list(shown) == ["fit", "runs", "repeats", "reach"]
     assert shown["fit"]["heading"].startswith("Passed: The model explains ")
+    assert shown["fit"]["heading"].endswith(" of the variation in Yield"), "of what, in the verdict itself"
+    assert shown["runs"]["heading"] == "Passed: No unusual runs"
     assert shown["reach"] == {"state": "look", "heading": "To look at: Beyond the runs", "open": True}
     assert [name for name, check in shown.items() if check["open"]] == ["reach"], "the rest are a press away"
     caution = "These settings lie beyond the runs, so the prediction leans on the model there: confirm it with a run."
@@ -113,7 +115,7 @@ def test_the_report_holds_each_check_open(page):
     report.wait_for_url("blob:**")
     text = report.text_content("body")
     assert "To look at: Beyond the runs" in text
-    assert "Passed: No run stands apart" in text
+    assert "Passed: No unusual runs" in text
     assert "No run's result is far from what the model expects of it." in text, "a check's sentence, with no press"
 
 

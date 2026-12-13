@@ -1,7 +1,9 @@
 """Learn opens with the answer: the settings to run and what the model expects there, before the evidence.
 
-The answer is worded from the best settings the page already finds, so its numbers are the panel's own. With no
-goal to reach there are no settings to state, and the answer is what matters most among the factors.
+The answer is worded from the best settings the page already finds, so its numbers are the panel's own. Each
+setting has a line of its own: its factor, its value with its units, and where the value sits in the factor's
+range. With no goal to reach there are no settings to state, and the answer is what matters most among the factors.
+Under the answer, when it is asked for, is how the answer was found.
 """
 
 from __future__ import annotations
@@ -10,23 +12,32 @@ import pytest
 
 from tests.web.e2e._page import WIDE_FONT, generate, open_question, reveal, settled
 
-RUN = "Run at Temperature = 200 degC, Pressure = 1 bar and Flow = "
+RUN = "Run at these settings"
 EXPECT = "The model predicts the highest Yield there: "
+SETTINGS = "#answer-settings > div"
+
+
+def settings(page) -> list[list[str]]:
+    """Return the answer's settings, a line each: the factor, and its value with its units."""
+    return page.locator(SETTINGS).evaluate_all(
+        "(rows) => rows.map((row) => [row.querySelector('dt').textContent,"
+        " row.querySelector('.answer__value').textContent])"
+    )
 
 
 def test_learn_opens_with_where_to_run_and_what_to_expect_in_the_panel_s_own_numbers(page):
     assert page.get_attribute("#workspace", "data-phase") == "learn"
     run, expect = page.text_content("#answer-run"), page.text_content("#answer-expect")
-    assert run.startswith(RUN)
+    assert run == RUN
     assert expect.startswith(EXPECT)
 
     # Each number is the panel's, to the digit: every setting of its table, its prediction, and its interval.
-    for name, setting in (
-        page.locator("#best-out table")
-        .first.locator("tbody tr")
-        .evaluate_all("(rows) => rows.map((row) => [row.cells[0].textContent, row.cells[1].textContent])")
-    ):
-        assert f"{name} = {setting}" in run
+    listed = settings(page)
+    assert [name for name, _ in listed] == ["Temperature", "Pressure", "Flow"], "a line a factor, in the form's order"
+    assert listed[:2] == [["Temperature", "200 degC"], ["Pressure", "1 bar"]]
+    assert listed == page.locator("#best-out table").first.locator("tbody tr").evaluate_all(
+        "(rows) => rows.map((row) => [row.cells[0].textContent, row.cells[1].textContent])"
+    )
     predicted = page.text_content("#best-out .lead").rsplit(": ", 1)[1].rstrip(".")
     assert f"{EXPECT}{predicted} (" in expect
     label, interval = page.locator("#best-out .known-table tbody tr").first.evaluate(
@@ -52,7 +63,7 @@ def test_the_answer_is_at_the_top_of_learn(page, within):
     The picture of the runs follows them on a phone, where there is no room beside the words.
     """
     box = page.locator("#answer").bounding_box()
-    last = page.locator("#answer-where .tracks").bounding_box()
+    last = page.locator("#answer-settings").bounding_box()
     edge = box["y"] if within == 340 else last["y"] + last["height"]
     assert edge < within
     assert box["y"] < page.locator("#analysis").bounding_box()["y"], "before the evidence"
@@ -131,6 +142,8 @@ def test_no_answer_before_there_are_results_and_one_once_they_are_in(blank_page)
 
 def test_the_report_opens_learn_with_the_same_answer(page):
     run, expect = page.text_content("#answer-run"), page.text_content("#answer-expect")
+    listed = settings(page)
+    page.click("#answer-found-open")  # open on the page: paper still has no use for it
     with page.expect_popup() as popup:
         page.click("#learn-report-view")
     report = popup.value
@@ -139,7 +152,11 @@ def test_the_report_opens_learn_with_the_same_answer(page):
     assert run in text
     assert expect in text
     assert text.index(run) < text.index("Coefficients"), "before the tables"
+    assert report.locator(".answer__settings > div").evaluate_all(
+        "(rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent))"
+    ) == listed, "each setting on its line, without the drawing of its range"
     assert "How sure this is" not in text, "the way to the panel is a button, which paper has no use for"
+    assert "How this answer was found" not in text, "nor for what holds of every study"
 
 
 def test_the_answer_is_drawn_where_it_sits_among_the_runs_and_in_each_factor_s_range(page):
@@ -149,18 +166,74 @@ def test_the_answer_is_drawn_where_it_sits_among_the_runs_and_in_each_factor_s_r
     assert cube.locator(".space__run").count() >= 8, "the runs made"
     assert cube.locator(".space__new").count() == 1, "the answer"
     assert "Temperature, Pressure and Flow" in cube.get_attribute("aria-label")
+    assert where.locator("svg").count() == 1, "the cube alone: each factor's range is on its setting's line"
 
-    # A line a factor: the point is where the setting sits between the ends of its range.
-    rows = where.locator(".tracks li")
-    assert rows.locator(".tracks__name").all_text_contents() == ["Temperature", "Pressure", "Flow"]
-    run = page.text_content("#answer-run")
+    # A line a setting: the point is where the setting sits between the ends of its range.
+    rows = page.locator(SETTINGS)
+    assert rows.count() == 3
     for row in rows.all():
-        low, high = (float(end) for end in row.locator(".tracks__end").all_text_contents())
-        name = row.locator(".tracks__name").text_content()
-        value = float(run.split(f"{name} = ")[1].split(" ")[0])
-        share = (float(row.locator("circle").get_attribute("cx")) - 6) / 108
-        assert share == pytest.approx((value - low) / (high - low), abs=0.01), name
+        low, high = (float(end) for end in row.locator(".answer__end").all_text_contents())
+        name = row.locator("dt").text_content()
+        value = float(row.locator(".answer__value").text_content().split(" ")[0])
+        fraction = (float(row.locator("circle").get_attribute("cx").rstrip("%")) - 5) / 90
+        assert fraction == pytest.approx((value - low) / (high - low), abs=0.01), name
         assert f"{name} = " in row.locator("svg").get_attribute("aria-label"), "said to a reader who cannot see it"
+    # The lines align: every name starts at one edge, every value at another, and every range at a third.
+    for cell in ("dt", ".answer__value", ".answer__range"):
+        lefts = rows.locator(cell).evaluate_all("(all) => all.map((one) => Math.round(one.getBoundingClientRect().left))")
+        assert len(set(lefts)) == 1, cell
+
+
+@pytest.mark.parametrize("context_options", [{"viewport": {"width": 390, "height": 844}, "is_mobile": True}])
+def test_on_a_phone_a_setting_keeps_to_one_line_with_its_range_as_wide_as_the_room_left(page):
+    """The ends of the range are not written there: the line's own words say them, and the question's line has them."""
+    row = page.locator(SETTINGS).first
+    name, value, line = (row.locator(cell).bounding_box() for cell in ("dt", ".answer__value", ".track"))
+    assert name["x"] < value["x"] < line["x"], "the factor, its value, then where the value sits"
+    assert line["y"] < value["y"] + value["height"] and line["y"] + line["height"] > value["y"], "on one line"
+    assert line["width"] >= 30, "a line long enough to show an end from the middle"
+    assert row.locator(".answer__end").first.is_hidden()
+    assert "in a range from 150 to 200" in row.locator(".track").get_attribute("aria-label")
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+
+def test_how_the_answer_was_found_opens_under_it_and_leads_to_the_evidence(page):
+    """Closed until it is asked for: four points, the page on validation, and the Python code of the best settings."""
+    button, found = page.locator("#answer-found-open"), page.locator("#answer-found")
+    assert button.text_content() == "How this answer was found"
+    assert button.get_attribute("aria-expanded") == "false"
+    assert found.is_hidden()
+    button.focus()
+    page.keyboard.press("Enter")
+    assert button.get_attribute("aria-expanded") == "true"
+    assert found.locator("li b").all_text_contents() == [
+        "From the whole model",
+        "Interpreted from your numbers",
+        "Checked against the books",
+        "Yours to check",
+    ]
+    assert "No language model writes these sentences. The same results give the same words." in found.inner_text()
+    answer, box, checks = (page.locator(part).bounding_box() for part in ("#answer", "#answer-found", "#checks"))
+    assert answer["y"] + answer["height"] <= box["y"] + 1, "under the answer"
+    assert box["y"] + box["height"] <= checks["y"], "over the checks"
+    assert found.locator("a").get_attribute("href") == "validation.html"
+    found.get_by_role("button", name="Show the Python code").click()
+    page.wait_for_selector("#py-best.shown-part")
+    assert page.locator("#py-best").evaluate("(box) => box.open")
+    button.click()
+    assert found.is_hidden(), "and it closes"
+    assert button.get_attribute("aria-expanded") == "false"
+
+
+def test_with_no_settings_found_there_is_nothing_to_say_of_how_they_were_found(page):
+    page.click("#answer-found-open")
+    open_question(page)
+    page.select_option("#response-goal", "learn")
+    settled(page)
+    page.wait_for_function("document.querySelector('#answer-expect').hidden")
+    assert page.is_hidden("#answer-found-open")
+    assert page.is_hidden("#answer-found"), "open before, and gone with the settings"
+    assert page.is_hidden("#answer-settings")
 
 
 def test_the_answer_has_no_picture_with_no_settings_to_state(page):

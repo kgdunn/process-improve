@@ -4459,7 +4459,7 @@ async function downloadNotebook() {
 const REPORT_STEPS = ["design", "run", "analyse", "best", "balance"];
 
 /** What a report's copy of the page leaves out: what is there to use the page, and what the page hides. */
-const NOT_REPORTED = "[hidden], button:not(.term), input, select, textarea, details.python, .actions, .kept__do, .rounds__open, figure.chart, .simplify, .findings__more, svg.space, .answer__where";
+const NOT_REPORTED = "[hidden], button:not(.term), input, select, textarea, details.python, .actions, .kept__do, .rounds__open, figure.chart, .simplify, .findings__more, svg.space, .answer__where, .answer__range, .found";
 
 /**
  * The attributes a report's copy keeps: those that say how a cell spans, where a link goes, how a part looks, and
@@ -5383,40 +5383,58 @@ function spaceOf(made, planned, factors, words) {
 /** The runs of a design's sheet, each as its settings by the columns' names, for spacePoints. */
 const sheetRuns = (design) => design.rows.map((row) => Object.fromEntries(design.columns.map((name, j) => [name, Number(row[j])])));
 
+/** The best settings of a study's numeric factors that have a range to sit in, each with its factor. */
+function rangedSettings(best, design) {
+  const numeric = best.settings.filter((s) => s.kind === "numeric" && Number.isFinite(s.coded));
+  return numeric.map((s) => [s, design.spec.factors.find((f) => f.name === s.name)]).filter(([, f]) => f);
+}
+
 /**
- * Where the best settings sit, as pictures for Learn's answer: for a study of two or three numeric factors, the
- * settings as a filled point among the runs made (spaceOf); then a line a numeric factor, from the low end of its
- * range to the high, with the setting as a point on it. Nothing for a study with no numeric factor.
+ * Where the best settings sit among the runs made, as a picture for Learn's answer: for a study of two or three
+ * numeric factors, the settings as a filled point on a square or a cube (spaceOf). Nothing for any other study.
  */
 function answerPictures(best, design) {
   const factors = design.spec.factors;
-  const numeric = best.settings.filter((s) => s.kind === "numeric" && Number.isFinite(s.coded));
-  const ranged = numeric.map((s) => [s, factors.find((f) => f.name === s.name)]).filter(([, f]) => f);
-  if (!ranged.length) return [];
-  const parts = [];
-  if ([2, 3].includes(factors.length) && ranged.length === factors.length) {
-    const words = `Where these settings sit among the runs made, over ${listNames(factors.map((f) => f.name))}: the filled point.`;
-    const at = factors.map((f) => ranged.find(([s]) => s.name === f.name)[0].coded);
-    parts.push(spaceOf(spacePoints(sheetRuns(design), factors), [at], factors, words));
-  }
-  const tracks = el("ul", "tracks", "");
-  for (const [setting, f] of ranged) {
-    const words = `${f.name} = ${num(setting.value)}, in a range from ${num(f.low)} to ${num(f.high)}`;
-    const line = svgEl("svg", { class: "track", viewBox: "0 0 120 12", role: "img", "aria-label": words });
-    line.append(
-      svgEl("line", { class: "space__edge", x1: 6, y1: 6, x2: 114, y2: 6 }),
-      svgEl("line", { class: "space__edge", x1: 6, y1: 2, x2: 6, y2: 10 }),
-      svgEl("line", { class: "space__edge", x1: 114, y1: 2, x2: 114, y2: 10 }),
-      svgEl("circle", { class: "space__new", cx: (60 + 54 * setting.coded).toFixed(1), cy: 6, r: 4.5 }),
-    );
-    const row = el("li", "", "");
-    const ends = [f.low, f.high].map((end) => el("span", "tracks__end", num(end)));
-    for (const end of ends) end.setAttribute("aria-hidden", "true");
-    row.append(el("span", "tracks__name", f.name), ends[0], line, ends[1]);
-    tracks.append(row);
-  }
-  parts.push(tracks);
-  return parts;
+  const ranged = rangedSettings(best, design);
+  if (![2, 3].includes(factors.length) || ranged.length !== factors.length) return [];
+  const words = `Where these settings sit among the runs made, over ${listNames(factors.map((f) => f.name))}: the filled point.`;
+  const at = factors.map((f) => ranged.find(([s]) => s.name === f.name)[0].coded);
+  return [spaceOf(spacePoints(sheetRuns(design), factors), [at], factors, words)];
+}
+
+/**
+ * Where a setting sits in its factor's range, for its line of Learn's answer: the low end, a line from the low end
+ * to the high with the setting as a point on it, and the high end. The line is drawn in parts of its width, so a
+ * phone's narrower line keeps its point round.
+ */
+function rangeOf(setting, f) {
+  const words = `${f.name} = ${num(setting.value)}, in a range from ${num(f.low)} to ${num(f.high)}`;
+  const line = svgEl("svg", { class: "track", role: "img", "aria-label": words });
+  line.append(
+    svgEl("line", { class: "space__edge", x1: "5%", y1: 6, x2: "95%", y2: 6 }),
+    svgEl("line", { class: "space__edge", x1: "5%", y1: 2, x2: "5%", y2: 10 }),
+    svgEl("line", { class: "space__edge", x1: "95%", y1: 2, x2: "95%", y2: 10 }),
+    svgEl("circle", { class: "space__new", cx: `${(50 + 45 * setting.coded).toFixed(1)}%`, cy: 6, r: 4.5 }),
+  );
+  const ends = [f.low, f.high].map((end) => el("span", "answer__end", num(end)));
+  for (const end of ends) end.setAttribute("aria-hidden", "true"); // the line's own words say them
+  const range = el("dd", "answer__range", "");
+  range.append(ends[0], line, ends[1]);
+  return range;
+}
+
+/**
+ * The settings of Learn's answer, a line each: the factor, its value with its units and, for a numeric factor of a
+ * study with ranges, where the value sits in its range. ``settings`` are best.js answerWords'.
+ */
+function answerSettings(settings, best, design, blend) {
+  const ranged = new Map(blend ? [] : rangedSettings(best, design).map(([setting, f]) => [setting.name, [setting, f]]));
+  return settings.map(({ name, value }) => {
+    const row = el("div", "", "");
+    row.append(el("dt", "", name), el("dd", "answer__value", value));
+    if (ranged.has(name)) row.append(rangeOf(...ranged.get(name)));
+    return row;
+  });
 }
 
 /** Whether the numbers behind the findings are shown beside them: the reader's choice, for as long as the page is open. */
@@ -6654,9 +6672,10 @@ const fitOnly = () => withProcess(state.design?.spec?.design_type);
 const processFactors = () => (fitOnly() ? state.design.spec.factors.filter((f) => f.process) : []);
 
 /**
- * Learn's first words, over the evidence. With best settings: where to run and what the model expects there, in
- * the numbers of the panel of the best settings, with that panel's cautions. With none to state (a goal of
- * learning, a target not yet typed): what matters most among the factors, the first thing the results say.
+ * Learn's first words, over the evidence. With best settings: what to do, each setting on a line of its own, and
+ * what the model expects there, in the numbers of the panel of the best settings, with that panel's cautions. With
+ * none to state (a goal of learning, a target not yet typed): what matters most among the factors, the first thing
+ * the results say.
  */
 function renderAnswer() {
   const box = $("#answer");
@@ -6673,14 +6692,26 @@ function renderAnswer() {
     number: fmt,
     p: pval,
     share: wholeShare,
+    label: words?.label,
   };
   renderChecks(shown ? learnChecks(state.analysis, best, tell, { blend }) : []);
   $("#answer-where").replaceChildren(...(said && !blend ? answerPictures(best, state.design) : []));
+  $("#answer-settings").replaceChildren(...(said ? answerSettings(said.settings, best, state.design, blend) : []));
+  $("#answer-settings").hidden = !said;
+  // How the answer was found is said of settings that were found: with none, its button and its panel go.
+  $("#answer-found-open").hidden = !said;
+  if (!said) showFound(false);
   if (box.hidden) return;
-  $("#answer-run").textContent = said ? said.run : first;
+  $("#answer-run").textContent = said ? said.heading : first;
   $("#answer-expect").textContent = said?.expect ?? "";
   $("#answer-expect").hidden = !said;
   $("#answer-more").hidden = !said;
+}
+
+/** Show how Learn's answer was found, under the answer, or take it away: its button says which. */
+function showFound(shown) {
+  $("#answer-found").hidden = !shown;
+  $("#answer-found-open").setAttribute("aria-expanded", String(shown));
 }
 
 /** What a check's state is called, for a reader who cannot see its mark. */
@@ -11792,6 +11823,8 @@ $(".study").addEventListener("focusout", (e) => {
 });
 $("#open-library").onclick = openLibrary;
 $("#answer-more").onclick = () => showPart("best");
+$("#answer-found-open").onclick = () => showFound($("#answer-found").hidden);
+$("#answer-found-code").onclick = () => showPart("py-best");
 $("#learn-to-next").onclick = () => showPhase("next");
 $("#rounds-upto").onchange = () => renderRounds();
 $("#menu-share").onclick = () => showPart("download");

@@ -438,18 +438,27 @@ Also:
 #### What the results say
 
 - **The answer first.** Learn opens with where to run and what to expect there: "Run at
-  Temperature = 200 degC, Pressure = 1 bar and Flow = 18.04 L/min. The model predicts the
-  highest Yield there: 68.25% (95% confidence interval for the mean: 66.17 to 70.33%)." The
-  evidence follows it.
+  these settings", then a line for each setting (Temperature 200 degC, Pressure 1 bar, Flow
+  18.04 L/min), then "The model predicts the highest Yield there: 68.25% (95% confidence
+  interval for the mean: 66.17 to 70.33%)." The evidence follows it.
   [Show me](https://factori.al/?example=worked&show=answer)
-  - *Details:* Under the answer, "Try other settings" goes to the What-if row, over the runs
-    in Run. The numbers are those of the best settings further down. With no goal to
-    reach, the answer is the factor that matters most. The report opens with the same answer.
-    Beside the answer, where it sits: a line for each numeric factor, from the low end of its
-    range to the high, with the setting as a point on it. For two or three numeric factors
-    the settings are also a filled point on a square or a cube, among a ring for each setting
-    already run. On a phone the lines come first.
-- **Checks of the answer.** Under it, whether to rely on it: the fit, runs that stand apart,
+  - *Details:* Each setting's line has its factor, its value with its units and, for a
+    numeric factor, where the value sits in its range: a line from the low end to the high,
+    with the setting as a point on it. On a phone the line is drawn without its two ends'
+    numbers, so a setting keeps to one row. For two or three numeric factors the settings
+    are also a filled point on a square or a cube, among a ring for each setting already
+    run. A blend's answer is "Use this blend", a line for each component, and then each
+    process setting. Under the answer, "Try other settings" goes to the What-if row, over
+    the runs in Run. The numbers are those of the best settings further down. With no goal
+    to reach, the answer is the factor that matters most. The report opens with the same
+    answer.
+- **How the answer was found.** Under the answer, for a reader who asks why to trust it:
+  the search uses the whole fitted model and keeps to the ranges and limits set; no language
+  model writes the sentences, so the same results give the same words; the method is
+  validated against books and papers; and Python code gives the same numbers.
+  - *Details:* It is closed until it is asked for, and it leads to the page on accuracy and
+    to the Python code of the best settings. The report leaves it out.
+- **Checks of the answer.** Under it, whether to rely on it: the fit, unusual runs,
   whether the repeated runs agree with the model, and whether the settings are within reach
   of the runs. Each says its verdict and opens to a sentence and its statistic.
   [Show me](https://factori.al/?example=worked&show=checks)
@@ -546,7 +555,7 @@ Also:
 #### Checking the fit
 
 - **Each run, as the model sees it.** What the model expected of each run, and how far the
-  result was from it. A run that stands apart is marked.
+  result was from it. An unusual run is marked.
   - *Details:* Fitted value, residual, leverage and Cook's distance. A run is marked by the
     Bonferroni outlier test.
 - **Set a doubtful run aside.** The model is fitted without it. The run keeps its result,

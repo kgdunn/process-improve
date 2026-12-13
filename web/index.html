@@ -964,15 +964,37 @@
         <div id="answer" class="answer" hidden>
           <div class="answer__words">
           <p id="answer-run" class="answer__run"></p>
+          <!-- Each setting on a line of its own (app.js answerSettings): the factor, its value with its units, and
+               where the value sits in the factor's range. -->
+          <dl id="answer-settings" class="answer__settings" hidden></dl>
           <p id="answer-expect"></p>
-          <!-- Two ways on from the answer: how far to trust it, and the What-if row, over the runs in Run, to try
-               settings other than these (app.js goToWhatIf). -->
+          <!-- Three ways on from the answer: how far to trust it; the What-if row, over the runs in Run, to try
+               settings other than these (app.js goToWhatIf); and how it was found, which opens under the answer. -->
           <p class="actions"><button type="button" id="answer-more" class="link">How sure this is, and how tightly to
             hold each setting</button>
-            <button type="button" id="answer-what-if" class="link" hidden>Try other settings</button></p>
+            <button type="button" id="answer-what-if" class="link" hidden>Try other settings</button>
+            <button type="button" id="answer-found-open" class="link found__open" aria-expanded="false"
+              aria-controls="answer-found" hidden>How this answer was found</button></p>
           </div>
-          <!-- Where those settings sit (app.js answerPictures): among the runs, and in each factor's range. -->
+          <!-- Where those settings sit among the runs made (app.js answerPictures). -->
           <div id="answer-where" class="answer__where"></div>
+        </div>
+        <!-- How the answer was found, for a reader who asks why to trust it (app.js showFound): closed until it is
+             asked for. What it says holds of every study, so it is written here: the search takes the fitted model's
+             coefficients whole (bootstrap.best_settings), and the page's sentences are logic.js's and best.js's. -->
+        <div id="answer-found" class="found" role="group" aria-labelledby="h-found" hidden>
+          <h3 id="h-found">How this answer was found</h3>
+          <ul>
+            <li><b>From the whole model</b> <span>The search uses every term of the fitted model: each factor's
+              effect and, where the model has them, how factors act together and curvature. It keeps to the ranges
+              and limits you set.</span></li>
+            <li><b>Interpreted from your numbers</b> <span>No language model writes these sentences. The same results
+              give the same words.</span></li>
+            <li><b>Checked against the books</b> <span>The method is validated against all major books and
+              papers.</span> <a href="validation.html">Is it accurate?</a></li>
+            <li><b>Yours to check</b> <span>Python code gives the same numbers, and it runs as it is.</span>
+              <button type="button" id="answer-found-code" class="link">Show the Python code</button></li>
+          </ul>
         </div>
         <!-- Whether to rely on the answer (app.js renderChecks, best.js learnChecks): the fit, the runs one by one,
              the repeated runs, and the reach of the runs. Each opens to a sentence and its statistic; one to look

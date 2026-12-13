@@ -965,21 +965,41 @@ section { scroll-margin-top: max(120px, calc(var(--bar-height, 0px) + 12px)); }
 /* The answer Learn opens with: where to run and what to expect there, before the evidence. */
 .answer { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: center; margin: 4px 0 16px; padding: 0 0 14px; border-bottom: 1px solid var(--line); }
 .answer__words { flex: 1 1 22rem; min-width: 0; }
-/* Where the answer's settings sit: a point among the runs, and a point on each factor's line. */
+/* Where the answer's settings sit among the runs: a point on a square or a cube, beside the words. */
 .answer__where { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; }
 .answer__where:empty { display: none; }
 .answer__where .space { width: 130px; margin: 0; }
-.tracks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto auto 120px auto; gap: 4px 8px; align-items: center; font-size: 0.85rem; }
-.tracks li { display: contents; }
-.tracks__name { color: var(--fg); }
-.tracks__end { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tracks__name + .tracks__end { text-align: right; }
-.track { display: block; width: 120px; height: 12px; overflow: visible; }
-/* On a phone the lines come first: they say the most in the least room, and the picture of the runs follows. */
-@media (max-width: 600px) { .answer__where .space { order: 1; } }
 .answer p { margin: 0 0 4px; }
 .answer__run { font-size: 1.3rem; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+/* The answer's settings, a line each: the factor, its value with its units in the heading's letters, and where the
+   value sits in the factor's range. The columns are the widest name and the widest value, so the lines align. */
+.answer__settings { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 4px 24px; align-items: baseline; margin: 2px 0 8px; }
+.answer__settings > div { display: contents; }
+.answer__settings dt { grid-column: 1; }
+.answer__settings dd { margin: 0; }
+.answer__value { grid-column: 2; font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 1.15rem; font-weight: 600; }
+.answer__range { grid-column: 3; display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
+.answer__end { color: var(--muted); font-variant-numeric: tabular-nums; }
+.answer__end:first-child { min-width: 2.5em; text-align: right; }
+.track { display: block; flex: none; width: 120px; height: 12px; overflow: visible; }
+/* On a phone a setting's line keeps to one row, so the answer stays on the first screen: the range is the line and
+   its point, as wide as the room left, and its two ends are in the line's own words. A long name wraps. */
+@media (max-width: 600px) {
+  .answer__settings { grid-template-columns: fit-content(40%) fit-content(45%) minmax(0, 1fr); column-gap: 12px; }
+  .answer__end { display: none; }
+  .answer__range { min-width: 0; }
+  .track { flex: 1 1 0; min-width: 0; max-width: 120px; }
+}
 .answer .actions { margin: 6px 0 0; }
+/* How the answer was found: its button, with a mark that turns as it opens, and under the answer its four points,
+   side by side on a desk. */
+.found__open::after { content: ""; display: inline-block; margin-left: 6px; border: 4px solid transparent; border-top-color: currentColor; transform: translateY(3px); }
+.found__open[aria-expanded="true"]::after { transform: translateY(-2px) rotate(180deg); }
+.found { margin: -8px 0 16px; padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: var(--corner); background: var(--panel); }
+.found h3 { margin: 0 0 8px; font-family: inherit; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.found ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 28px; }
+.found li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; font-size: 0.95rem; }
+.found li span { color: var(--muted); }
 /* The checks under the answer: a row of headings, each with its mark, that open to a sentence and its statistic. */
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 28px; align-items: start; margin: 0 0 16px; }
 .learn-check { margin: 0; font-size: 0.95rem; }
