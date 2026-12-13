@@ -714,6 +714,12 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 .welcome__promise li:nth-child(3)::before { background: var(--stage-run); }
 .welcome__promise li:nth-child(4)::before { background: var(--stage-next); }
 .welcome__promise a { color: inherit; }
+/* On a desk the four stay one line in any font: the last, the longest, wraps inside itself rather than drop a line. */
+@media (min-width: 1100px) {
+  .welcome__promise { flex-wrap: nowrap; }
+  .welcome__promise li { flex-shrink: 0; }
+  .welcome__promise li:last-child { flex-shrink: 1; }
+}
 /* What stands behind an answer, under the promises: four facts side by side, one under the other on a phone. Each is
    a count in the heading's letters, what it counts, a sentence, and the page that shows it, with the links in a line. */
 .welcome__behind { grid-column: 1 / -1; margin: 0; padding: 22px 0 0; background: none; border: none; border-top: 1px solid var(--line); border-radius: 0; }
