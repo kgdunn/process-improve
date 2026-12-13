@@ -78,6 +78,9 @@ def test_the_built_worked_example_includes_the_comparison(built_example):
 #: hold.
 BUILT = {"demo.json", "wheels/manifest.json", "second-opinion/examples.json", "review/reviewer.json"}
 
+#: What the build writes for a crawler, from the pages it has just written (``write_for_crawlers``).
+FOR_CRAWLERS = {"sitemap.xml", "robots.txt", "llms.txt"}
+
 #: What ``write_catalog`` writes that the page loads: the fields of the planning panel and their list
 #: (``tests/web/page/test_field_pages.py`` checks it writes them).
 CATALOG_WRITES = {"catalog/fields.json", "catalog/fields/index.html"}
@@ -212,7 +215,8 @@ def test_assemble_lays_out_what_the_page_and_its_worker_read(build_script, tmp_p
     book = {"book/index.json", *(f"book/{entry['name']}.json" for entry in examples)}
     catalog = {"catalog/index.json", "catalog/detail/generated.json", "catalog/reproduction.json"}
     python = {f"wheels/{wheel}", f"wheels/{glue}"}
-    assert published == {*build_script.APP_FILES, *BUILT, *book, *catalog, *python}, "and nothing from before"
+    built = {*build_script.APP_FILES, *BUILT, *FOR_CRAWLERS, *book, *catalog, *python}
+    assert published == built, "and nothing from before"
     for name in build_script.APP_FILES:
         assert (out / name).read_bytes() == (WEB / name).read_bytes(), name
     manifest = json.loads((out / "wheels" / "manifest.json").read_text(encoding="utf-8"))
@@ -230,6 +234,119 @@ def test_assemble_lays_out_what_the_page_and_its_worker_read(build_script, tmp_p
         "on_demand": None,
     }
     assert json.loads((out / "demo.json").read_text(encoding="utf-8")) == {"the": "worked example"}
+
+
+@pytest.fixture
+def pages_out(build_script, tmp_path) -> Path:
+    """Copy the app's own pages as the build does, with one page the build writes for the catalog, a field's."""
+    for name in build_script.APP_FILES:
+        if name.endswith(".html"):
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(WEB / name, tmp_path / name)
+    head = build_script.page_head(
+        title="Coatings: Factorial",
+        description="Experiments on coatings.",
+        path="catalog/fields/coatings/",
+        up="../../../",
+    )
+    (tmp_path / "catalog" / "fields" / "coatings").mkdir(parents=True)
+    (tmp_path / "catalog" / "fields" / "coatings" / "index.html").write_text(head, encoding="utf-8")
+    return tmp_path
+
+
+#: The app's own pages a search engine lists, by their addresses on the site.
+LISTED = [
+    "",
+    "catalog/",
+    "catalog/reproduced/",
+    "features.html",
+    "map/",
+    "second-opinion/",
+    "technical-details-how-factorial-works.html",
+    "validation.html",
+]
+
+
+def test_the_sitemap_lists_each_page_at_the_address_it_gives_as_its_own(build_script, pages_out, monkeypatch):
+    """Not a page that forwards to another (about.html, review/), and not one that gives no address (mva/)."""
+    monkeypatch.setattr(build_script, "committed_at", lambda _sha: "2026-12-13T12:00:00+00:00")
+    build_script.write_for_crawlers(pages_out)
+    site = build_script.SITE
+    assert site == "https://factori.al/"
+    listed = re.findall(
+        r"<url><loc>([^<]+)</loc><lastmod>2026-12-13T12:00:00\+00:00</lastmod></url>",
+        source_of(pages_out, "sitemap.xml"),
+    )
+    assert listed == sorted(f"{site}{path}" for path in [*LISTED, "catalog/fields/coatings/"])
+    assert source_of(pages_out, "sitemap.xml").startswith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns=')
+    assert source_of(pages_out, "robots.txt") == f"User-agent: *\nAllow: /\n\nSitemap: {site}sitemap.xml\n"
+    html_pages = {name for name in build_script.APP_FILES if name.endswith(".html")}
+    unlisted = html_pages - {f"{path}index.html" if path.endswith("/") or not path else path for path in LISTED}
+    assert unlisted == {"about.html", "review/index.html", "mva/index.html"}
+
+    monkeypatch.setattr(build_script, "committed_at", lambda _sha: None)  # git cannot tell: no day is claimed
+    build_script.write_for_crawlers(pages_out)
+    assert "<lastmod>" not in source_of(pages_out, "sitemap.xml")
+    assert f"<url><loc>{site}</loc></url>" in source_of(pages_out, "sitemap.xml")
+
+
+def source_of(folder: Path, name: str) -> str:
+    return (folder / name).read_text(encoding="utf-8")
+
+
+def test_a_page_that_gives_its_address_without_a_description_stops_the_build(build_script, tmp_path):
+    (tmp_path / "index.html").write_text(
+        '<title>A page</title>\n<link rel="canonical" href="https://factori.al/">', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"index\.html gives its address but no title or no description"):
+        build_script.site_pages(tmp_path)
+
+
+def test_a_page_s_head_is_read_as_a_browser_reads_it(build_script, tmp_path):
+    """Whatever the order of a tag's attributes, and wherever a line ends: a page is listed for what its head says."""
+    site = build_script.SITE
+    heads = {
+        "index.html": f'<title>Home</title>\n<meta name="description"\n  content="The app,\n  in a browser.">'
+        f'\n<link href="{site}" rel="canonical">',
+        "left-out.html": f'<title>Old</title><meta name="description" content="An old page.">'
+        f'<meta content="noindex, nofollow" name="robots"><link rel="canonical" href="{site}left-out.html">',
+        "forwards.html": f'<title>Moved</title><meta name="description" content="It moved.">'
+        f'<link rel="canonical" href="{site}">',
+    }
+    for name, head in heads.items():
+        (tmp_path / name).write_text(
+            f"<!doctype html><html><head>{head}</head><body><p>Words</p></body></html>", encoding="utf-8"
+        )
+    assert build_script.site_pages(tmp_path) == [
+        {"path": "index.html", "address": site, "title": "Home", "description": "The app, in a browser."}
+    ]
+
+
+def test_llms_txt_says_what_the_feature_document_says_and_leads_to_each_page_of_the_app(build_script, pages_out):
+    """A language model asked about Factorial reads the feature document's words, which the tests hold to the app."""
+    build_script.write_for_crawlers(pages_out)
+    text = source_of(pages_out, "llms.txt")
+    features = source("FEATURES.md")
+    shape = r"# Factorial\n\n> (.+?)\n\n.+\n\n## Pages\n\n(.+)\n\n## Optional\n\n(.+)\n"
+    said, pages, more = re.fullmatch(shape, text, flags=re.DOTALL).groups()
+    assert said.startswith("Factorial is the browser app of `process-improve`, at https://factori.al/. It plans a ")
+    assert said in " ".join(features.split()).replace("<https://factori.al/>", "https://factori.al/")
+    minute = features.split("\n## In one minute\n", 1)[1].split("\n## ", 1)[0].strip()
+    assert minute.count("\n- **") >= 9
+    assert f"\n\n{minute}\n\n## Pages" in text, "what the app does in one minute, word for word"
+    assert "](" not in minute, "no link that would lead from the document's own folder"
+
+    site = build_script.SITE
+    lines = pages.split("\n")
+    assert [re.match(r"- \[[^\]]+\]\(([^)]+)\): \S", line)[1] for line in lines] == [f"{site}{path}" for path in LISTED]
+    assert "catalog/fields/" not in pages, "a field's page is in the sitemap"
+    guide = " ".join(source("features.html").split())
+    described = re.search(r'<meta name="description" content="([^"]+)">', guide)[1]
+    assert f"- [User guide: Factorial]({site}features.html): {described}" in lines, "each page in its own words"
+    elsewhere = re.findall(r"- \[[^\]]+\]\((https://[^)]+)\): \S", more)
+    assert elsewhere[0] == f"{site}FEATURES.md"
+    assert "FEATURES.md" in build_script.APP_FILES, "the document is served where llms.txt says"
+    assert len(elsewhere) == len(more.split("\n")) == len(build_script.ELSEWHERE)
 
 
 def test_plotly_js_is_pinned_to_the_digest_of_the_copy_plotly_ships(build_script):

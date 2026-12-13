@@ -1436,7 +1436,7 @@ const FINDINGS = {
   tangled: (f) =>
     `${listNames(f.factors)} moved together with other factors in these runs, so the runs cannot judge ` +
     `${f.factors.length === 1 ? "it" : "any of them"} alone.`,
-  depends: (f) => `The effect of ${f.factor} depends on ${f.on}: read the two together, not one at a time.`,
+  depends: (f) => `The effect of ${f.factor} depends on ${f.on}: interpret the two together, not one at a time.`,
   curves: (f, { label }) => `${label} curves over ${f.factor}: its best setting may lie inside the range, not at an end.`,
   fit(f, { label }) {
     const seen = `The model explains ${shareWords(f.explained)} of the variation in ${label}`;
@@ -1448,7 +1448,7 @@ const FINDINGS = {
   // The ratio is cut to a tenth, never rounded up: one just under the library's 4 must not read as 4.
   imprecise: (f, { label }) =>
     `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
-    "their uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
+    "their uncertainty: too little to trust the shape of the surface, or a best setting taken from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
   unusual(f) {
     const runs = f.runs.length === 1 ? `Run ${f.runs[0]}'s result is` : `The results of runs ${f.runs.join(", ")} are`;

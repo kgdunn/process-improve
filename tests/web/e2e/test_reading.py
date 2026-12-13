@@ -41,8 +41,10 @@ PROSE = r"""
 #: on what Factorial is and that nothing runs on a server, is on every screen; its links are lists, not text.
 BUDGET = {
     # The welcome has the first screen: what Factorial does in a sentence, a study's four steps in a line each and
-    # three promises, some 90 words. It goes once the reader starts, so no other screen here has them.
-    "a first visit": 150,  # with the footer's sentence
+    # three promises, some 90 words. It goes once the reader starts, so no other screen here has them. Under the
+    # promises, what stands behind an answer: four facts, each a sentence and the link to its page, and the day of the
+    # last check, some 95 words. They are under the ways in, so a reader who starts does not read past them.
+    "a first visit": 255,  # with the footer's sentence
     "the designs for a brief": 139,  # with the sentence on why Design picked the design it holds
     "a brief with a limit": 224,
     "a limit proposed from a corner": 254,

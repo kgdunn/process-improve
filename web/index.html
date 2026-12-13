@@ -175,7 +175,7 @@
     <div class="welcome__words">
       <p class="tagline">Sense it. Test it. Im<b>prove</b> it.</p>
       <h2 id="h-welcome">Find out what really makes the difference.</h2>
-      <p class="welcome__lede">Change a few things on purpose, measure, and Factorial reads the results back to you in
+      <p class="welcome__lede">Change a few things on purpose, measure, and Factorial interprets the results for you in
         plain words.</p>
       <p class="actions">
         <button type="button" id="welcome-start" class="primary">Start my first experiment</button>
@@ -185,7 +185,7 @@
     </div>
     <ol class="welcome__steps" aria-label="The four steps of a study">
       <li class="stage-plan"><b>Design</b> <span>Say what you want to learn. Get the fewest runs that can tell you.</span></li>
-      <li class="stage-run"><b>Run</b> <span>Make the runs and type what you measured, at the bench or on a phone.</span></li>
+      <li class="stage-run"><b>Run</b> <span>Perform the runs and type what you measured, at the bench or on a phone.</span></li>
       <li class="stage-learn"><b>Learn</b> <span>The answer in a sentence, with the evidence one press away.</span></li>
       <li class="stage-next"><b>Next</b> <span>What the results call for: confirm, move on, or stop.</span></li>
     </ol>
@@ -194,9 +194,32 @@
       <li>Your numbers stay on this device</li>
       <li>Works without internet</li>
       <!-- For a reader who would sooner ask than press: the package's tools, which this page runs, also answer an
-           assistant that speaks MCP. The link is the package's page on how. -->
-      <li><a href="https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html" target="_blank" rel="noopener">Use it from an AI assistant</a></li>
+           assistant that speaks MCP, one on the reader's own computer or their company's. The link is the package's
+           page on how. -->
+      <li><a href="https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html" target="_blank" rel="noopener">Works with your own local/corporate AI assistant</a></li>
     </ul>
+    <!-- What stands behind an answer, for a reader who asks why to trust it: four facts, each a count, what it
+         counts, a sentence, and the page that shows it. The counts are the app's own: tests/web/page/test_welcome.py
+         holds each to where it comes from, so none is left behind when the app grows. -->
+    <section class="welcome__behind" aria-labelledby="h-behind">
+      <h3 id="h-behind">Behind the answer</h3>
+      <ul>
+        <li><h4><span class="welcome__count"><small>over</small> 35,000</span> printed numbers reproduced</h4>
+          <p>Matched against numbers in books and papers published up to and including 2026.</p>
+          <a href="catalog/reproduced/">Reproduced from the books</a></li>
+        <li><h4><span class="welcome__count">17</span> designs, up to 40 factors</h4>
+          <p>From full factorials, to optimal and mixture designs with constraints. Includes modern designs.</p>
+          <a href="features.html#choose-a-design">See the designs</a></li>
+        <li><h4><span class="welcome__count"><small>over</small> 1,400</span> experiments and designs</h4>
+          <p>Across all subject matter areas, for you to compare your design against.</p>
+          <a href="catalog/">Open the design catalog</a></li>
+        <li><h4><span class="welcome__count">0</span> language models</h4>
+          <p>Used to design and analyze your data. Factorial is completely deterministic and repeatable.</p>
+          <a href="technical-details-how-factorial-works.html">How Factorial works</a></li>
+      </ul>
+      <p class="welcome__checked">Last checked on 25 November 2026. About 5,400 automated tests pass before a new
+        version is published.</p>
+    </section>
   </section>
 
   <!-- The study's name heads the page, under the bar, where it has the width to be read whole. It is a title, not
@@ -941,15 +964,37 @@
         <div id="answer" class="answer" hidden>
           <div class="answer__words">
           <p id="answer-run" class="answer__run"></p>
+          <!-- Each setting on a line of its own (app.js answerSettings): the factor, its value with its units, and
+               where the value sits in the factor's range. -->
+          <dl id="answer-settings" class="answer__settings" hidden></dl>
           <p id="answer-expect"></p>
-          <!-- Two ways on from the answer: how far to trust it, and the What-if row, over the runs in Run, to try
-               settings other than these (app.js goToWhatIf). -->
+          <!-- Three ways on from the answer: how far to trust it; the What-if row, over the runs in Run, to try
+               settings other than these (app.js goToWhatIf); and how it was found, which opens under the answer. -->
           <p class="actions"><button type="button" id="answer-more" class="link">How sure this is, and how tightly to
             hold each setting</button>
-            <button type="button" id="answer-what-if" class="link" hidden>Try other settings</button></p>
+            <button type="button" id="answer-what-if" class="link" hidden>Try other settings</button>
+            <button type="button" id="answer-found-open" class="link found__open" aria-expanded="false"
+              aria-controls="answer-found" hidden>How this answer was found</button></p>
           </div>
-          <!-- Where those settings sit (app.js answerPictures): among the runs, and in each factor's range. -->
+          <!-- Where those settings sit among the runs made (app.js answerPictures). -->
           <div id="answer-where" class="answer__where"></div>
+        </div>
+        <!-- How the answer was found, for a reader who asks why to trust it (app.js showFound): closed until it is
+             asked for. What it says holds of every study, so it is written here: the search takes the fitted model's
+             coefficients whole (bootstrap.best_settings), and the page's sentences are logic.js's and best.js's. -->
+        <div id="answer-found" class="found" role="group" aria-labelledby="h-found" hidden>
+          <h3 id="h-found">How this answer was found</h3>
+          <ul>
+            <li><b>From the whole model</b> <span>The search uses every term of the fitted model: each factor's
+              effect and, where the model has them, how factors act together and curvature. It keeps to the ranges
+              and limits you set.</span></li>
+            <li><b>Interpreted from your numbers</b> <span>No language model writes these sentences. The same results
+              give the same words.</span></li>
+            <li><b>Checked against the books</b> <span>The method is validated against all major books and
+              papers.</span> <a href="validation.html">Is it accurate?</a></li>
+            <li><b>Yours to check</b> <span>Python code gives the same numbers, and it runs as it is.</span>
+              <button type="button" id="answer-found-code" class="link">Show the Python code</button></li>
+          </ul>
         </div>
         <!-- Whether to rely on the answer (app.js renderChecks, best.js learnChecks): the fit, the runs one by one,
              the repeated runs, and the reach of the runs. Each opens to a sentence and its statistic; one to look

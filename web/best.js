@@ -103,17 +103,28 @@ export function leadSentence(best, { label, units }) {
 const withinBounds = (limits) => (limits ? "within your bounds and limits" : "within your bounds");
 
 /**
- * The answer Learn opens with, from the best settings: where to run (``run``), and what the model expects there
- * with its interval for the mean (``expect``). Each number is written as the panel of the best settings writes
- * it. Null with no settings to state: a goal of learning, a target not yet typed, or a model no term of which
- * changes the response. ``words`` is the response's {label, units}; ``blend`` words a mixture's best blend.
+ * The answer Learn opens with, from the best settings: what to do (``heading``), each setting on a line of its own
+ * (``settings``, each a factor's {name, value}, the value with its units), and what the model expects there with
+ * its interval for the mean (``expect``). Each number is written as the panel of the best settings writes it. Null
+ * with no settings to state: a goal of learning, a target not yet typed, or a model no term of which changes the
+ * response. ``words`` is the response's {label, units}; ``blend`` words a mixture's best blend.
  */
 export function answerWords(best, { label, units }, { blend = false, limits = false } = {}) {
   if (!best?.settings) return null;
-  const said = (settings) => listed(settings.map((setting) => settingWords(setting, setting.units)));
-  // A blend with process variables is blended of its components, then run at the settings of the process.
+  const these = (settings, one, several) => (settings.length === 1 ? one : several);
+  // A blend with process variables is blended of its components, then run at the settings of the process: its
+  // components come first, whatever the factors' order.
   const process = blend ? processOf(best) : [];
-  const at = process.length ? `${said(best.settings.filter((setting) => !process.includes(setting)))}, and run it at ${said(process)}` : said(best.settings);
+  const ordered = [...best.settings.filter((setting) => !process.includes(setting)), ...process];
+  const heading = !blend
+    ? `Run at ${these(ordered, "this setting", "these settings")}`
+    : process.length
+      ? `Use this blend, at ${these(process, "this process setting", "these process settings")}`
+      : "Use this blend";
+  const settings = ordered.map((setting) => ({
+    name: setting.name,
+    value: setting.kind === "categorical" ? String(setting.value) : withUnit(setting.value, setting.units),
+  }));
   const level = `${Math.round(100 * (best.level ?? 0.95))}%`;
   const mean = best.confidence ? ` (${level} confidence interval for the mean: ${rangeWords(best.confidence, units)})` : "";
   const predicted = `${withUnit(best.predicted, units)}${mean}`;
@@ -124,7 +135,7 @@ export function answerWords(best, { label, units }, { blend = false, limits = fa
         ? `The model predicts ${label} on its target there: ${withUnit(best.target, units)}${mean}.`
         : `No ${blend ? `blend ${withinBounds(limits)}` : "setting in your ranges"} reaches the target of ` +
           `${withUnit(best.target, units)}: ${blend ? "this one comes" : "these come"} closest, at ${predicted}.`;
-  return { run: `${blend ? "Blend" : "Run at"} ${at}.`, expect };
+  return { heading, settings, expect };
 }
 
 /** A leverage as the page writes it: two significant figures, enough to compare with the runs'. */
@@ -143,11 +154,12 @@ const lev = (h) => marked(String(Number(Number(h).toPrecision(2))));
  *
  * This module stands alone, so the page's other words come in as ``tell``: ``said(kind)``, the sentence Learn's
  * findings give for a kind of finding, or ""; ``number(x)`` and ``p(x)``, a statistic and a p-value as the tables
- * write them; and ``share(x)``, a fraction as a whole percentage (logic.js findingWords, fmt, pval and shareWords).
+ * write them; ``share(x)``, a fraction as a whole percentage (logic.js findingWords, fmt, pval and shareWords); and
+ * ``label``, the response's name, so the fit's verdict says what the model explains the variation of.
  */
 export function learnChecks(analysis, best, tell, { blend = false } = {}) {
   const found = (kind) => (analysis.findings ?? []).filter((finding) => finding.kind === kind);
-  const { said, number: fmt, p: pval, share: wholeShare } = tell;
+  const { said, number: fmt, p: pval, share: wholeShare, label } = tell;
   const known = (x) => x !== null && x !== undefined;
   const s = analysis.summary;
   const fits = [
@@ -170,7 +182,7 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
       const numbers = `${statistics}, adequate precision = ${fmt(imprecise.precision)}`;
       checks.push({ key: "fit", state: "look", title: "The predictions hardly change", says: said("imprecise"), numbers });
     } else {
-      const title = fit ? `The model explains ${wholeShare(fit.explained)}` : "The model's fit";
+      const title = fit ? `The model explains ${wholeShare(fit.explained)} of the variation in ${label}` : "The model's fit";
       checks.push({ key: "fit", state: "ok", title, says: said("fit"), numbers: statistics });
     }
   }
@@ -180,11 +192,11 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
     const says = "The model uses every run, so no run can be compared with what the model expects of it.";
     checks.push({ key: "runs", state: "unknown", title: "No run can be judged alone", says, numbers: "" });
   } else if (unusual) {
-    const title = unusual.runs.length === 1 ? `Run ${unusual.runs[0]} stands apart` : `${unusual.runs.length} runs stand apart`;
+    const title = unusual.runs.length === 1 ? `Run ${unusual.runs[0]} is unusual` : `${unusual.runs.length} runs are unusual`;
     checks.push({ key: "runs", state: "look", title, says: said("unusual"), numbers: "" });
   } else {
     const says = "No run's result is far from what the model expects of it.";
-    checks.push({ key: "runs", state: "ok", title: "No run stands apart", says, numbers: `${analysis.diagnostics.length} runs compared` });
+    checks.push({ key: "runs", state: "ok", title: "No unusual runs", says, numbers: `${analysis.diagnostics.length} runs compared` });
   }
 
   const lof = analysis.lack_of_fit;
