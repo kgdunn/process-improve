@@ -54,7 +54,8 @@ Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow
   to run next.
 - **Plain words.** Findings are written as sentences from the numbers alone, with no language
   model: the same results give the same words.
-- **17 charts.** Each opens large, saves as an image, and shows the Python that draws it. A
+- **17 charts.** Each opens large, saves as an image, and shows the Python code that draws
+  it. A
   run pointed at on one chart is marked on the others and in the run sheet.
 - **Charts that are accurate and good to look at.** Factorial aims for both. Surfaces and
   maps are drawn in batlow, a Scientific colour map: a step in the color is a step in the
@@ -736,7 +737,7 @@ Also:
 
 ### See it: 17 charts
 
-*Each opens large, saves as an image, and shows the Python that draws it.*
+*Each opens large, saves as an image, and shows the Python code that draws it.*
 
 #### The 17 charts
 
@@ -1572,6 +1573,12 @@ What a careful reader, or an organization, asks before using a tool.
     instruction ends with the name of the file you chose in the form, and with
     "<name of your file>" until you choose one. The app does not
     link to the page yet.
+- **Search engines and language models find its pages.** The site lists each of its pages for
+  a search engine, and says what Factorial does for a language model that is asked about it.
+  - *Details:* `sitemap.xml` holds the address of each page, the page of each field and of
+    each book in the catalog among them, and `robots.txt` names it. `llms.txt` holds the
+    opening of this document and its points "In one minute", then each page with its own
+    description. The build writes all three from the pages it has just built.
 
 ## The fine print
 

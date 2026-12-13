@@ -3,7 +3,7 @@
 Under its promises the welcome says what stands behind an answer, in four counts. Each is written into the page, so
 that a first visit shows it at once, and held here to where it comes from: a design, a source or a check that joins
 the app fails here until the welcome says so. Its count of printed numbers takes minutes to work out, so the built
-app is asked for it (``tests/web/live/test_live.py``).
+app is asked for it (``tests/web/live/test_site.py``).
 """
 
 from __future__ import annotations
@@ -63,4 +63,5 @@ def test_each_fact_leads_to_a_page_of_the_app():
         assert (WEB / path / "index.html" if path.endswith("/") else WEB / path).is_file(), link
         if place:  # a part of the page of features, which names each part by its heading (features.js slug)
             headings = re.findall(r"^#{2,4} +(.+)$", FEATURES, re.MULTILINE)
-            assert place in {re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", heading.lower()).strip()) for heading in headings}
+            slugs = {re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", heading.lower()).strip()) for heading in headings}
+            assert place in slugs

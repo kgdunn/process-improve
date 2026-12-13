@@ -113,7 +113,7 @@ def test_the_organization_s_answers_are_what_the_server_and_the_record_say():
     assert "<strong>A firewall has four names to allow.</strong>" in folded
     for host in ("factori.al", *sorted(hosts)):
         assert f"<code>{host}</code>" in folded, host
-    block = re.search(r'header \{\s*(Content-Security-Policy .+?)\n\t\}', caddy, flags=re.DOTALL)[1]
+    block = re.search(r"header \{\s*(Content-Security-Policy .+?)\n\t\}", caddy, flags=re.DOTALL)[1]
     sent = [line.split()[0] for line in block.splitlines() if not line.strip().startswith("-")]
     assert "<strong>The server sends six security headers with every page.</strong>" in folded
     assert len(sent) == 6

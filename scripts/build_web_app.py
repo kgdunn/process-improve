@@ -2325,6 +2325,96 @@ def write_books(folder: Path, data: dict[str, Any]) -> None:
         (folder / "books" / key / "index.html").write_text(page, encoding="utf-8")
 
 
+SITE = "https://factori.al/"
+
+#: Where llms.txt sends a reader beyond the site's own pages, each with what is there.
+ELSEWHERE = (
+    ("Every feature, as Markdown", f"{SITE}FEATURES.md", "What the app does, point by point, with its limits."),
+    (
+        "Use it from an AI assistant",
+        "https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html",
+        "The same methods as tools an assistant calls, on your own computer or your company's.",
+    ),
+    (
+        "The Python package",
+        "https://kgdunn.github.io/process-improve/",
+        "The documentation of process-improve, which does the app's calculations.",
+    ),
+    ("The source code", "https://github.com/kgdunn/process-improve", "Open source, under the MIT license."),
+    ("The book", BOOK, "Process Improvement using Data, the textbook the package accompanies."),
+)
+
+_TITLE = re.compile(r"<title>([^<]+)</title>")
+_DESCRIPTION = re.compile(r'<meta name="description" content="([^"]*)">')
+_CANONICAL = re.compile(r'<link rel="canonical" href="([^"]+)">')
+
+
+def site_pages(out_dir: Path) -> list[dict[str, str]]:
+    """Return every page of the built site that a search engine should list, in the order of their addresses.
+
+    A page is listed when the address it gives as its own (its canonical link) is where the site serves it, and it
+    does not ask to be left out. So a page that forwards to another is not listed, and neither is a page with no
+    canonical link. Each is its ``path`` in the site, its ``address``, its ``title`` and its ``description``.
+    """
+    pages = []
+    for file in out_dir.rglob("*.html"):
+        text = file.read_text(encoding="utf-8")
+        path = file.relative_to(out_dir).as_posix()
+        address = SITE + path.removesuffix("index.html")
+        canonical, title, description = (found.search(text) for found in (_CANONICAL, _TITLE, _DESCRIPTION))
+        if canonical is None or canonical[1] != address or '<meta name="robots" content="noindex">' in text:
+            continue
+        if title is None or description is None:
+            raise ValueError(f"{path} gives its address but no title or no description: a search engine shows both")
+        pages.append(
+            {
+                "path": path,
+                "address": address,
+                "title": html.unescape(title[1]),
+                "description": html.unescape(description[1]),
+            }
+        )
+    return sorted(pages, key=lambda page: page["address"])
+
+
+def sitemap(pages: list[dict[str, str]], changed: str | None) -> str:
+    """Return the site's sitemap: the address of each page, with the moment of the build's commit when it is known."""
+    lastmod = f"<lastmod>{changed}</lastmod>" if changed else ""
+    urls = "\n".join(f"  <url><loc>{html.escape(page['address'])}</loc>{lastmod}</url>" for page in pages)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}\n</urlset>\n'
+    )
+
+
+def llms_txt(pages: list[dict[str, str]]) -> str:
+    """Return the site's ``llms.txt`` (llmstxt.org): what Factorial is, for a language model asked about it.
+
+    Its words are those of ``web/FEATURES.md``, which the tests hold to the app: the paragraph under the title, and
+    the points of "In one minute". Under them, the pages the app's files include (the catalog's pages, a field or a
+    book each, are in the sitemap) with each page's own description, and where to read more.
+    """
+    features = (WEB_SRC / "FEATURES.md").read_text(encoding="utf-8")
+    summary = " ".join(features.split("\n\n")[1].split()).replace("<https://factori.al/>", SITE)
+    minute = features.split("\n## In one minute\n", 1)[1].split("\n## ", 1)[0].strip()
+    own = [page for page in pages if page["path"] in APP_FILES]
+    listed = [f"- [{page['title']}]({page['address']}): {page['description']}" for page in own]
+    more = [f"- [{name}]({address}): {what}" for name, address, what in ELSEWHERE]
+    parts = ["# Factorial", f"> {summary}", minute, "## Pages", "\n".join(listed), "## Optional", "\n".join(more)]
+    return "\n\n".join(parts) + "\n"
+
+
+def write_for_crawlers(out_dir: Path) -> None:
+    """Write what a crawler asks a site for: ``sitemap.xml``, ``robots.txt``, which names it, and ``llms.txt``.
+
+    They are written from the pages already in ``out_dir``, so they are written after them.
+    """
+    pages = site_pages(out_dir)
+    (out_dir / "sitemap.xml").write_text(sitemap(pages, committed_at(commit())), encoding="utf-8")
+    (out_dir / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}sitemap.xml\n", encoding="utf-8")
+    (out_dir / "llms.txt").write_text(llms_txt(pages), encoding="utf-8")
+
+
 def assemble(out_dir: Path, dist: Path = ROOT / "dist" / "web", *, service_worker: bool = True) -> str:
     """Copy the app, a wheel freshly built in ``dist``, the book's examples and the worked example into ``out_dir``.
 
@@ -2369,6 +2459,7 @@ def assemble(out_dir: Path, dist: Path = ROOT / "dist" / "web", *, service_worke
     write_catalog(out_dir)
     write_reproduction(out_dir)
     write_review(out_dir)
+    write_for_crawlers(out_dir)
     (out_dir / "demo.json").write_text(json.dumps(worked_example(), separators=(",", ":")) + "\n", encoding="utf-8")
     return wheel.name
 

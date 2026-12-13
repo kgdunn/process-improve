@@ -152,9 +152,12 @@ def test_the_report_opens_learn_with_the_same_answer(page):
     assert run in text
     assert expect in text
     assert text.index(run) < text.index("Coefficients"), "before the tables"
-    assert report.locator(".answer__settings > div").evaluate_all(
-        "(rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent))"
-    ) == listed, "each setting on its line, without the drawing of its range"
+    assert (
+        report.locator(".answer__settings > div").evaluate_all(
+            "(rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent))"
+        )
+        == listed
+    ), "each setting on its line, without the drawing of its range"
     assert "How sure this is" not in text, "the way to the panel is a button, which paper has no use for"
     assert "How this answer was found" not in text, "nor for what holds of every study"
 
@@ -180,7 +183,8 @@ def test_the_answer_is_drawn_where_it_sits_among_the_runs_and_in_each_factor_s_r
         assert f"{name} = " in row.locator("svg").get_attribute("aria-label"), "said to a reader who cannot see it"
     # The lines align: every name starts at one edge, every value at another, and every range at a third.
     for cell in ("dt", ".answer__value", ".answer__range"):
-        lefts = rows.locator(cell).evaluate_all("(all) => all.map((one) => Math.round(one.getBoundingClientRect().left))")
+        left = "(all) => all.map((one) => Math.round(one.getBoundingClientRect().left))"
+        lefts = rows.locator(cell).evaluate_all(left)
         assert len(set(lefts)) == 1, cell
 
 
@@ -190,7 +194,8 @@ def test_on_a_phone_a_setting_keeps_to_one_line_with_its_range_as_wide_as_the_ro
     row = page.locator(SETTINGS).first
     name, value, line = (row.locator(cell).bounding_box() for cell in ("dt", ".answer__value", ".track"))
     assert name["x"] < value["x"] < line["x"], "the factor, its value, then where the value sits"
-    assert line["y"] < value["y"] + value["height"] and line["y"] + line["height"] > value["y"], "on one line"
+    assert line["y"] < value["y"] + value["height"], "on one line"
+    assert line["y"] + line["height"] > value["y"]
     assert line["width"] >= 30, "a line long enough to show an end from the middle"
     assert row.locator(".answer__end").first.is_hidden()
     assert "in a range from 150 to 200" in row.locator(".track").get_attribute("aria-label")

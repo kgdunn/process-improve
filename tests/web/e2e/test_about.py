@@ -81,7 +81,8 @@ def test_the_organization_s_answers_are_copied_as_text_and_so_is_a_link_to_them(
     assert page.url == f"{here}#h-organization"
     part = page.locator("section[aria-labelledby='h-organization']")
     said = part.locator("#organization-copied")
-    assert said.text_content().split() == "To paste into an approval form, or to send to your IT department.".split()
+    hint = " ".join(said.text_content().split())
+    assert hint == "To paste into an approval form, or to send to your IT department."
     part.get_by_role("button", name="Copy these answers").click()
     page.wait_for_function("document.querySelector('#organization-copied').textContent.startsWith('Answers copied')")
     copied = page.evaluate("navigator.clipboard.readText()").split("\n\n")
@@ -92,7 +93,8 @@ def test_the_organization_s_answers_are_copied_as_text_and_so_is_a_link_to_them(
         "Where does our data go?\n"
         "Nowhere. Python runs in the browser tab, so what people type and measure stays on their own device."
     ), "the answer in one line, without the link under it"
-    assert copied[5] == "What does it cost?\nNothing, for any number of people. The code is open source, under the MIT license."
+    cost = "Nothing, for any number of people. The code is open source, under the MIT license."
+    assert copied[5] == f"What does it cost?\n{cost}"
     part.get_by_role("button", name="Copy a link to this section").click()
     page.wait_for_function("document.querySelector('#organization-copied').textContent.startsWith('Link copied')")
     assert page.evaluate("navigator.clipboard.readText()") == f"{here}#h-organization"
