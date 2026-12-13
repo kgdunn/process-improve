@@ -295,7 +295,9 @@ def source_of(folder: Path, name: str) -> str:
 
 
 def test_a_page_that_gives_its_address_without_a_description_stops_the_build(build_script, tmp_path):
-    (tmp_path / "index.html").write_text('<title>A page</title>\n<link rel="canonical" href="https://factori.al/">')
+    (tmp_path / "index.html").write_text(
+        '<title>A page</title>\n<link rel="canonical" href="https://factori.al/">', encoding="utf-8"
+    )
     with pytest.raises(ValueError, match=r"index\.html gives its address but no title or no description"):
         build_script.site_pages(tmp_path)
 
@@ -312,7 +314,9 @@ def test_a_page_s_head_is_read_as_a_browser_reads_it(build_script, tmp_path):
         f'<link rel="canonical" href="{site}">',
     }
     for name, head in heads.items():
-        (tmp_path / name).write_text(f"<!doctype html><html><head>{head}</head><body><p>Words</p></body></html>")
+        (tmp_path / name).write_text(
+            f"<!doctype html><html><head>{head}</head><body><p>Words</p></body></html>", encoding="utf-8"
+        )
     assert build_script.site_pages(tmp_path) == [
         {"path": "index.html", "address": site, "title": "Home", "description": "The app, in a browser."}
     ]
