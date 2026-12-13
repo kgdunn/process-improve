@@ -49,6 +49,7 @@ import tempfile
 import urllib.request
 import zipfile
 from collections import Counter
+from html.parser import HTMLParser
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
@@ -2344,9 +2345,39 @@ ELSEWHERE = (
     ("The book", BOOK, "Process Improvement using Data, the textbook the package accompanies."),
 )
 
-_TITLE = re.compile(r"<title>([^<]+)</title>")
-_DESCRIPTION = re.compile(r'<meta name="description" content="([^"]*)">')
-_CANONICAL = re.compile(r'<link rel="canonical" href="([^"]+)">')
+
+class _Head(HTMLParser):
+    """Read what a page says of itself in its head: its title, description and address, and whether it is listed.
+
+    A page's tags are read as a browser reads them, whatever the order of their attributes and wherever a line
+    ends, so a page is not listed, or left out, for how its head is laid out.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.title = self.description = self.canonical = None
+        self.listed = True  # until its robots tag asks for it to be left out
+        self._in_title = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        said = dict(attrs)
+        name, content = (said.get("name") or "").lower(), said.get("content") or ""
+        if tag == "title":
+            self._in_title, self.title = True, ""
+        elif tag == "meta" and name == "description":
+            self.description = " ".join(content.split())
+        elif tag == "meta" and name == "robots" and "noindex" in content.lower():
+            self.listed = False
+        elif tag == "link" and "canonical" in (said.get("rel") or "").lower().split():
+            self.canonical = said.get("href")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self.title += data
 
 
 def site_pages(out_dir: Path) -> list[dict[str, str]]:
@@ -2358,22 +2389,16 @@ def site_pages(out_dir: Path) -> list[dict[str, str]]:
     """
     pages = []
     for file in out_dir.rglob("*.html"):
-        text = file.read_text(encoding="utf-8")
         path = file.relative_to(out_dir).as_posix()
         address = SITE + path.removesuffix("index.html")
-        canonical, title, description = (found.search(text) for found in (_CANONICAL, _TITLE, _DESCRIPTION))
-        if canonical is None or canonical[1] != address or '<meta name="robots" content="noindex">' in text:
+        head = _Head()
+        head.feed(file.read_text(encoding="utf-8"))
+        if head.canonical != address or not head.listed:
             continue
-        if title is None or description is None:
+        title = " ".join((head.title or "").split())
+        if not title or not head.description:
             raise ValueError(f"{path} gives its address but no title or no description: a search engine shows both")
-        pages.append(
-            {
-                "path": path,
-                "address": address,
-                "title": html.unescape(title[1]),
-                "description": html.unescape(description[1]),
-            }
-        )
+        pages.append({"path": path, "address": address, "title": title, "description": head.description})
     return sorted(pages, key=lambda page: page["address"])
 
 

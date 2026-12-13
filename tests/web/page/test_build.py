@@ -300,6 +300,24 @@ def test_a_page_that_gives_its_address_without_a_description_stops_the_build(bui
         build_script.site_pages(tmp_path)
 
 
+def test_a_page_s_head_is_read_as_a_browser_reads_it(build_script, tmp_path):
+    """Whatever the order of a tag's attributes, and wherever a line ends: a page is listed for what its head says."""
+    site = build_script.SITE
+    heads = {
+        "index.html": f'<title>Home</title>\n<meta name="description"\n  content="The app,\n  in a browser.">'
+        f'\n<link href="{site}" rel="canonical">',
+        "left-out.html": f'<title>Old</title><meta name="description" content="An old page.">'
+        f'<meta content="noindex, nofollow" name="robots"><link rel="canonical" href="{site}left-out.html">',
+        "forwards.html": f'<title>Moved</title><meta name="description" content="It moved.">'
+        f'<link rel="canonical" href="{site}">',
+    }
+    for name, head in heads.items():
+        (tmp_path / name).write_text(f"<!doctype html><html><head>{head}</head><body><p>Words</p></body></html>")
+    assert build_script.site_pages(tmp_path) == [
+        {"path": "index.html", "address": site, "title": "Home", "description": "The app, in a browser."}
+    ]
+
+
 def test_llms_txt_says_what_the_feature_document_says_and_leads_to_each_page_of_the_app(build_script, pages_out):
     """A language model asked about Factorial reads the feature document's words, which the tests hold to the app."""
     build_script.write_for_crawlers(pages_out)
