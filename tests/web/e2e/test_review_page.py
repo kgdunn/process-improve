@@ -216,7 +216,7 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert "The text goes to our server and to Anthropic" in said
     assert "We keep no copy." in said
     assert not page.is_checked("#updates"), "nobody is kept up to date who did not tick the box"
-    assert page.is_hidden("#updates-box"), "asked only once a relay says it keeps a list of updates"
+    assert page.is_visible("#updates-box"), "asked on the form, which stays off until it opens"
 
     # Not open: every control is off, the reason is the controls' description, and nothing is sent.
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
@@ -889,7 +889,7 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
 
     signed_in(page, desk)
     assert desk.mail.sent_to == [[READER]]
-    assert page.is_visible("#updates-box"), "the relay of today keeps a list of updates: the reader is asked"
+    assert page.is_visible("#updates-box"), "the reader is asked"
     page.check("#updates")
     page.evaluate(GATE, "T2")
     page.click("#review-it")
@@ -1867,42 +1867,6 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     assert page.is_hidden("#review")
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
-
-
-@pytest.mark.slow
-def test_a_relay_from_before_12_december_2026_is_sent_what_it_takes_and_nobody_is_asked_for_updates(
-    page, desk, example
-) -> None:
-    """That relay takes a start only with ``keep`` and a result only with ``record``: the page sends both, empty."""
-    asked = []
-
-    def older(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
-        if route.request.method == "POST":
-            asked.append((route.request.url.rpartition("/")[2], route.request.post_data_json))
-            desk.forward(route)
-            return
-        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
-        said = route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review", headers=headers).json()
-        route.fulfill(json={key: value for key, value in said.items() if key != "updates"})
-
-    page.context.route(RELAY, older)
-    page.reload()
-    page.wait_for_selector("#own fieldset:enabled")
-    assert page.is_hidden("#updates-box"), "that relay keeps no list of updates"
-    call = example["calls"][0]
-    desk.model.script += [
-        desk.says(desk.use("call", tool=call["tool"], input=call["input"])),
-        desk.says({"type": "text", "text": "I cannot review this."}, stop="end_turn"),
-    ]
-    choose(page, example["document"])
-    signed_in(page, desk)
-    page.click("#review-it")
-    page.wait_for_selector("#status[data-state=error]")
-    [start] = [body for step, body in asked if step == "start"]
-    assert (sorted(start), start["keep"]) == (["code", "document", "email", "keep"], False), "the keys it takes"
-    results = [result for step, body in asked if step == "turn" for result in body["results"].values()]
-    assert len(results) == 1
-    assert results[0]["record"] is None
 
 
 # --------------------------------------------------------------------------- a table of runs, reviewed by fixed rules

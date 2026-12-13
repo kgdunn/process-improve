@@ -18,6 +18,9 @@ MAX_TOOL_FACTORS = 3
 #: The most runs a design tool call chooses.
 MAX_TOOL_NEW_RUNS = 30
 
+#: The most levels of a categorical factor in a design tool call: the search tries every level of each run.
+MAX_TOOL_LEVELS = 20
+
 #: The most n_runs x parameters^2 x factors a design tool call takes. The search's time grows about as that
 #: product: at 200 the slowest measured call (a model differenced for want of a formula for its slopes) took
 #: about 3 s, and 4 parameters in 2 factors with 30 runs (2400) took 30 s.
@@ -40,8 +43,11 @@ _MODEL = (
     "response the expected count. Example: 'v_max * substrate / (k_m + substrate)'."
 )
 _FACTORS = (
-    f"The continuous factors, at most {MAX_TOOL_FACTORS}, as for generate_design: "
-    "[{'name': 'substrate', 'low': 0, 'high': 10, 'units': 'mM'}]. Runs lie between low and high."
+    f"The factors, at most {MAX_TOOL_FACTORS}, as for generate_design: continuous "
+    "{'name': 'substrate', 'low': 0, 'high': 10, 'units': 'mM'}, whose runs lie between low and high, or "
+    "categorical {'name': 'catalyst', 'type': 'categorical', 'levels': ['A', 'B']}, which the model compares "
+    "with a level: (catalyst == 'A') is 1 at that level and 0 at the others. A categorical factor has at most "
+    f"{MAX_TOOL_LEVELS} levels."
 )
 _RESPONSE = "The distribution of the response: 'normal' (the same variance at every run), 'binomial' or 'poisson'."
 # pandas < 3 raises OverflowError for an integer beyond a float, even where it is asked to coerce
@@ -144,6 +150,14 @@ class NonlinearDesignInput(BaseModel):
             raise ValueError("Give parameter_priors or parameter_values, not both and not neither.")
         if any(len(row) > MAX_TOOL_PARAMETERS for row in self.parameter_values or []):
             raise ValueError(f"A row of parameter_values may hold at most {MAX_TOOL_PARAMETERS} parameters.")
+        crowded = next(
+            (f for f in self.factors if isinstance(f.get("levels"), list) and len(f["levels"]) > MAX_TOOL_LEVELS), None
+        )
+        if crowded is not None:
+            raise ValueError(
+                f"Factor {crowded.get('name')!r} has {len(crowded['levels'])} levels; a tool call takes at most "
+                f"{MAX_TOOL_LEVELS}, as the search tries every level of each run. Call nonlinear_design from Python."
+            )
         n_parameters = len(self.parameter_priors or {}) or max(len(row) for row in self.parameter_values or [{}])
         work = self.n_runs * n_parameters**2 * len(self.factors)
         if work > MAX_TOOL_WORK:

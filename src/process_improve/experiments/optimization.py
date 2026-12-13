@@ -57,7 +57,7 @@ from process_improve.experiments._desirability import (
 )
 from process_improve.experiments._exact_optimum import StraightRegion, exact_optimum
 from process_improve.experiments._uniform_sampling import UniformSampler, _affine_form
-from process_improve.experiments.designs_mixture_constrained import CUBIC_DIFFERENCE
+from process_improve.experiments.designs_mixture_constrained import _ROUNDING, CUBIC_DIFFERENCE, _rounded
 
 if TYPE_CHECKING:
     from process_improve.experiments._count_rules import UsedSets
@@ -1730,11 +1730,17 @@ def _within_region(region: DesignRegion | None, factor_names: list[str], x: np.n
     point = x[[factor_names.index(n) for n in region.names]][None, :]
     if region.kind == "mixture":
         return bool(region.feasible(point, tol=1e-6)[0])
-    inside = all(float(g(point)[0]) <= 1e-6 for g in region.inequalities)
+    components = [region.names.index(n) for n in region.mixture_names]
+    # a blend written with five decimals or fewer meets each limit, and the sum, to its rounding (#1742)
+    rounding = _ROUNDING if components and _rounded(point[:, components])[0] else 0.0
+    weights = region._proportion_weights()
+    inside = all(float(g(point)[0]) <= 1e-6 + rounding * w for g, w in zip(region.inequalities, weights, strict=True))
     if region._sets is not None:  # the number of factors in use is one the count rules allow
         inside = inside and bool(region._sets.allows(point)[0])
-    components = [region.names.index(n) for n in region.mixture_names]
-    return inside and abs(float(point[0, components].sum()) - 1.0) <= 1e-6 if components else inside
+    inside = inside and not any(trace[0] for _name, trace in region._traces(point, 1e-6))  # nothing in a gap
+    if not components:
+        return inside
+    return inside and abs(float(point[0, components].sum()) - 1.0) <= 1e-6 + len(components) * rounding
 
 
 def _ramp_values(y_values: Sequence[float], goals: list[dict[str, Any]]) -> np.ndarray:

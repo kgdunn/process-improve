@@ -847,6 +847,7 @@ def test_one_factor_s_runs_and_study_format_are_held_as_bootstrap_and_the_build_
         "POSSIBLE_FORMAT",
         "PROCEDURE_FORMAT",
         "SMOOTH_FORMAT",
+        "TWO_PLOTS_FORMAT",
     ]
     names = ["CAMPAIGN_VERSION", *each, "FEW_FACTORS"]
     formats = javascript(node, source("campaign.js"), [(name, []) for name in names])
@@ -858,6 +859,9 @@ def test_one_factor_s_runs_and_study_format_are_held_as_bootstrap_and_the_build_
     split = {"factors": [{"name": "S"}, lot], "options": {"hard_to_change": ["Lot"]}}
     assert build_script.study_format(split) == build_script.WHOLE_PLOT_FORMAT, "a split-plot study of the catalog"
     assert javascript(node, source("campaign.js"), [("studyFormat", [split])]) == [build_script.WHOLE_PLOT_FORMAT]
+    two = {**split, "options": {"hard_to_change": ["S"], "very_hard_to_change": ["Lot"]}}
+    assert build_script.study_format(two) == build_script.TWO_PLOTS_FORMAT
+    assert javascript(node, source("campaign.js"), [("studyFormat", [two])]) == [build_script.TWO_PLOTS_FORMAT]
     for k in (12, 13, 24, 40):
         factors = [{"name": f"X{i}"} for i in range(k)]
         expected = build_script.MANY_FACTORS_FORMAT if k > build_script.FEW_FACTORS else 1
