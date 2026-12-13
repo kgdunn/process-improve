@@ -34,7 +34,8 @@ is written for them:
   page puts it above the point. [`CONTRIBUTING.md`](../CONTRIBUTING.md#the-browser-app-is-tested)
   says how the pictures are drawn again.
 
-Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow.
+Counts marked "(Nov 2026)" come from the build of 14 November 2026, and those marked "(Dec 2026)" from the
+build of 13 December 2026. They only grow.
 
 <!-- features.html shows what follows -->
 
@@ -54,7 +55,8 @@ Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow
   to run next.
 - **Plain words.** Findings are written as sentences from the numbers alone, with no language
   model: the same results give the same words.
-- **17 charts.** Each opens large, saves as an image, and shows the Python that draws it. A
+- **17 charts.** Each opens large, saves as an image, and shows the Python code that draws
+  it. A
   run pointed at on one chart is marked on the others and in the run sheet.
 - **Charts that are accurate and good to look at.** Factorial aims for both. Surfaces and
   maps are drawn in batlow, a Scientific colour map: a step in the color is a step in the
@@ -404,7 +406,7 @@ Also:
     first two numeric ones.
     The star is drawn when the map passes through the best settings. On a phone a tap sets
     both factors, and an up or down swipe still scrolls the page. Its window shows the Python
-    that draws the same surface.
+    code that draws the same surface.
 - **Detach the map.** A press on Detach floats the map over the page. Drag it by its heading to
   where you want it, and drag its corner to the size you want. It floats over Design, Run,
   Learn and Next alike. Put back returns it to its place.
@@ -438,18 +440,28 @@ Also:
 #### What the results say
 
 - **The answer first.** Learn opens with where to run and what to expect there: "Run at
-  Temperature = 200 degC, Pressure = 1 bar and Flow = 18.04 L/min. The model predicts the
-  highest Yield there: 68.25% (95% confidence interval for the mean: 66.17 to 70.33%)." The
-  evidence follows it.
+  these settings", then a line for each setting (Temperature 200 degC, Pressure 1 bar, Flow
+  18.04 L/min), then "The model predicts the highest Yield there: 68.25% (95% confidence
+  interval for the mean: 66.17 to 70.33%)." The evidence follows it.
   [Show me](https://factori.al/?example=worked&show=answer)
-  - *Details:* Under the answer, "Try other settings" goes to the What-if row, over the runs
-    in Run. The numbers are those of the best settings further down. With no goal to
-    reach, the answer is the factor that matters most. The report opens with the same answer.
-    Beside the answer, where it sits: a line for each numeric factor, from the low end of its
-    range to the high, with the setting as a point on it. For two or three numeric factors
-    the settings are also a filled point on a square or a cube, among a ring for each setting
-    already run. On a phone the lines come first.
-- **Checks of the answer.** Under it, whether to rely on it: the fit, runs that stand apart,
+  - *Details:* Each setting's line has its factor, its value with its units and, for a
+    numeric factor, where the value sits in its range: a line from the low end to the high,
+    with the setting as a point on it. Where the answer is narrow, as on a phone, the line is
+    drawn without its two ends' numbers. A long name or label wraps, so no line runs past the
+    answer. For two or three numeric factors the settings
+    are also a filled point on a square or a cube, among a ring for each setting already
+    run. A blend's answer is "Use this blend", a line for each component, and then each
+    process setting. Under the answer, "Try other settings" goes to the What-if row, over
+    the runs in Run. The numbers are those of the best settings further down. With no goal
+    to reach, the answer is the factor that matters most. The report opens with the same
+    answer.
+- **How the answer was found.** Under the answer, for a reader who asks why to trust it:
+  the search uses the whole fitted model and keeps to the ranges and limits set; no language
+  model writes the sentences, so the same results give the same words; the method is
+  validated against books and papers; and Python code gives the same numbers.
+  - *Details:* It is closed until it is asked for, and it leads to the page on accuracy and
+    to the Python code of the best settings. The report leaves it out.
+- **Checks of the answer.** Under it, whether to rely on it: the fit, unusual runs,
   whether the repeated runs agree with the model, and whether the settings are within reach
   of the runs. Each says its verdict and opens to a sentence and its statistic.
   [Show me](https://factori.al/?example=worked&show=checks)
@@ -457,7 +469,7 @@ Also:
     model that uses every run, or a study with no repeated runs. The fit is a check to look
     at when the model's predictions change over the runs by less than 4 times their average
     standard error (the adequate precision): too little to trust the shape of the surface,
-    or a best setting read from it, even where one effect stands out. A study of a blend
+    or a best setting taken from it, even where one effect stands out. A study of a blend
     has no check of its fit yet. Each check leads to
     its evidence on the page, and the report holds them all open.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
@@ -546,7 +558,7 @@ Also:
 #### Checking the fit
 
 - **Each run, as the model sees it.** What the model expected of each run, and how far the
-  result was from it. A run that stands apart is marked.
+  result was from it. An unusual run is marked.
   - *Details:* Fitted value, residual, leverage and Cook's distance. A run is marked by the
     Bonferroni outlier test.
 - **Set a doubtful run aside.** The model is fitted without it. The run keeps its result,
@@ -727,7 +739,7 @@ Also:
 
 ### See it: 17 charts
 
-*Each opens large, saves as an image, and shows the Python that draws it.*
+*Each opens large, saves as an image, and shows the Python code that draws it.*
 
 #### The 17 charts
 
@@ -1059,6 +1071,14 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **The welcome says what stands behind an answer.** Under its promises are four facts: the
+  printed numbers Factorial reproduces, its designs, the experiments and designs of its
+  catalog, and that no language model designs or analyzes your data. Each leads to the page
+  that shows it.
+  - *Details:* A large count is cut to a round number and said as "over". Under the four are
+    the day of the last check against other software, and the number of automated tests a
+    version passes before it is published. The four are side by side on a desk, and one under
+    another on a phone.
 - **Something to read while Python starts.** Under the line that says how far the start has
   got, one thing Factorial can do, on a plum tint of its own, headed "Did you know that in
   Factorial you can:". Each is 13 words at most, read in a few seconds, and it stays as the
@@ -1075,9 +1095,9 @@ Also:
     screen reader says the line each time it changes, and does not say the fact again with it.
     The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
-  that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
-  package makes the design and every number. The welcome and the footer link to the package's
-  page on how to connect one.
+  that speaks MCP, such as Claude or Copilot, on your own computer or your company's: the
+  assistant holds the conversation, and the package makes the design and every number. The
+  welcome and the footer link to the package's page on how to connect one.
 - **A study planned with an assistant opens from a link.** The assistant ends with a link
   that opens the study in Design, with its factors, responses, limits and aim in the form. You
   check each line and make the run sheet: the app makes the design, never the assistant.
@@ -1164,7 +1184,7 @@ Also:
     The significance level is 0.05 unless you change it, and the confidence of
     every interval is one minus it: 99%, 95% or 90%. Every test, every interval, Lenth's
     margins and a design's power follow it, the page's words name it ("99% interval"), and
-    the Python shown passes it to the library. It changes what a study finds, so a study
+    the Python code shown passes it to the library. It changes what a study finds, so a study
     judged at 0.01 or 0.10 is saved in study format 13: a page from before the setting
     refuses the study, and never judges it at 0.05.
 - **Light, dark or the system's colors.** The choice is kept in the browser.
@@ -1241,6 +1261,14 @@ Also:
   to run a copy of your own.
   - *Details:* The About page: what runs where, what reaches a server, the versions loaded,
     and how to build and serve the app yourself.
+- **Answers for the person who approves software.** How Factorial works opens with the nine
+  questions an organization asks first, each with a short answer: where the data goes, what
+  the server keeps, which hosts a page contacts, what it costs and how the numbers are
+  checked.
+  - *Details:* Two buttons copy the answers as text, for an approval form or an email, and
+    a link to them. Under the answers: the four names a firewall has to allow, the security
+    headers the server sends, the license and the file that pins each version. In short,
+    the page also says that Factorial is free for everyone you work with, and why.
 - **Learn experimental design.** The book's chapter, the course, the course's videos and the
   concept map are on one page. It is under [More at factori.al](#more-at-factorial).
 - **The package's documentation.** It is at <https://kgdunn.github.io/process-improve/>.
@@ -1336,7 +1364,7 @@ What a careful reader, or an organization, asks before using a tool.
     Factorial's design measures the package's too. The packages are FrF2, DoE.base, rsm and
     daewr in R, and pydoe, dexpy, OApackage and definitive-screening-design in
     Python.
-- **Tested before you see it.** Every change is checked by about 3,500 automated tests (Nov
+- **Tested before you see it.** Every change is checked by about 5,400 automated tests (Dec
   2026), and only a version that passes is published.
   - *Details:* The tests cover the page's logic, every call into Python, the page in a real
     browser, and the app under real WebAssembly. A build is sent to factori.al after it
@@ -1351,8 +1379,8 @@ What a careful reader, or an organization, asks before using a tool.
 
 *The design catalog, the concept map, and more.*
 
-- **[The design catalog](catalog/).** More than 1,500 published experiments and designs
-  (Nov 2026) to search, compare and open in Factorial with one click.
+- **[The design catalog](catalog/).** More than 1,400 experiments and designs
+  (Dec 2026) to search, compare and open in Factorial with one click.
   - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
@@ -1555,8 +1583,13 @@ What a careful reader, or an organization, asks before using a tool.
     skill", where the page first says it, is such a link, and in that part it opens the skill's
     code; the
     instruction ends with the name of the file you chose in the form, and with
-    "<name of your file>" until you choose one. The app does not
-    link to the page yet.
+    "<name of your file>" until you choose one.
+- **Search engines and language models find its pages.** The site lists each of its pages for
+  a search engine, and says what Factorial does for a language model that is asked about it.
+  - *Details:* `sitemap.xml` holds the address of each page, the page of each field and of
+    each book in the catalog among them, and `robots.txt` names it. `llms.txt` holds the
+    opening of this document and its points "In one minute", then each page with its own
+    description. The build writes all three from the pages it has just built.
 
 ## The fine print
 

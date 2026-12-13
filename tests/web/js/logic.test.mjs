@@ -631,7 +631,7 @@ describe("words and numbers", () => {
       "T matters most: raising T from 150 to 200 degC raises Yield by 7.9 %, on average.",
       "That is more than the 2 % you said is worth finding.",
       "Also real: P (lowers it), F (raises it).",
-      "The effect of T depends on P: read the two together, not one at a time.",
+      "The effect of T depends on P: interpret the two together, not one at a time.",
       "Yield curves over F: its best setting may lie inside the range, not at an end.",
       "The model explains 99% of the variation in Yield, and about 82% in runs it has not seen.",
     ]);
@@ -662,7 +662,7 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "lack_of_fit" }), "The repeated runs agree more closely than the model fits them: a term may be missing.");
     assert.equal(
       say({ kind: "imprecise", precision: 2.3456 }),
-      "The model's predictions of y change over these runs by only 2.3 times their uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
+      "The model's predictions of y change over these runs by only 2.3 times their uncertainty: too little to trust the shape of the surface, or a best setting taken from it.",
     );
     // Cut to a tenth, not rounded: 3.97 is below the threshold of 4, and must not read as 4.
     assert.match(say({ kind: "imprecise", precision: 3.97 }), /by only 3\.9 times their uncertainty/);

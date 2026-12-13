@@ -48,9 +48,10 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
         "Free. No install, no account.",
         "Your numbers stay on this device",
         "Works without internet",
-        "Use it from an AI assistant",
+        "Works with your own local/corporate AI assistant",
     ]
-    # The last is the way to the package's tools from an assistant: its page, in a tab of its own.
+    # The last is the way to the package's tools from an assistant, on a reader's computer or their company's: its
+    # page, in a tab of its own.
     asked = page.locator("#welcome .welcome__promise a")
     assert asked.get_attribute("href") == "https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html"
     assert (asked.get_attribute("target"), asked.get_attribute("rel")) == ("_blank", "noopener")
@@ -59,6 +60,53 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
     welcome, question = page.locator("#welcome").bounding_box(), page.locator("#response-card").bounding_box()
     assert welcome["y"] + welcome["height"] <= question["y"], "over the question it says to start with"
     assert page.evaluate("document.activeElement.id") != "response", "the welcome has the first screen, not a box"
+
+
+def test_the_welcome_says_what_stands_behind_an_answer_and_leads_to_each_page_that_shows_it(fresh_page):
+    """Four facts under the promises: a count, what it counts, a sentence, and the page of the app that shows it."""
+    page = fresh_page
+    page.wait_for_selector("#welcome:not([hidden])")
+    behind = page.locator("#welcome .welcome__behind")
+    assert behind.locator("h3").text_content() == "Behind the answer"
+    assert [" ".join(words.split()) for words in behind.locator("h4").all_text_contents()] == [
+        "over 35,000 printed numbers reproduced",
+        "17 designs, up to 40 factors",
+        "over 1,400 experiments and designs",
+        "0 language models",
+    ]
+    links = behind.locator("li a")
+    assert links.all_text_contents() == [
+        "Reproduced from the books",
+        "See the designs",
+        "Open the design catalog",
+        "How Factorial works",
+    ]
+    assert links.evaluate_all("(all) => all.map((link) => link.getAttribute('href'))") == [
+        "catalog/reproduced/",
+        "features.html#choose-a-design",
+        "catalog/",
+        "technical-details-how-factorial-works.html",
+    ]
+    assert behind.locator("li p").count() == 4, "a sentence each"
+    assert "No language model" not in behind.text_content(), "the count says it: 0"
+    tops = behind.locator("li").evaluate_all("(all) => all.map((li) => li.offsetTop)")
+    assert len(set(tops)) == 1, "the four are side by side on a desk"
+    bottoms = links.evaluate_all("(all) => all.map((link) => Math.round(link.getBoundingClientRect().bottom))")
+    assert len(set(bottoms)) == 1, "and their links are in a line, whatever the length of each sentence"
+    promise, question = (page.locator(part).bounding_box() for part in ("#welcome .welcome__promise", "#response-card"))
+    box = behind.bounding_box()
+    assert promise["y"] + promise["height"] <= box["y"], "under the promises"
+    assert box["y"] + box["height"] <= question["y"], "and over the question"
+
+
+@pytest.mark.parametrize("context_options", [{"viewport": {"width": 390, "height": 844}, "is_mobile": True}])
+def test_on_a_phone_what_stands_behind_an_answer_is_one_fact_under_another(fresh_page):
+    page = fresh_page
+    page.wait_for_selector("#welcome:not([hidden])")
+    facts = page.locator("#welcome .welcome__behind li")
+    tops = facts.evaluate_all("(all) => all.map((li) => li.offsetTop)")
+    assert tops == sorted(set(tops)), "each under the one before"
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
 
 def test_the_welcome_shows_a_study_s_four_steps_each_in_its_stage_s_colour(fresh_page):

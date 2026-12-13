@@ -714,6 +714,27 @@ footer .link { padding: 0; font: inherit; text-decoration: underline; }
 .welcome__promise li:nth-child(3)::before { background: var(--stage-run); }
 .welcome__promise li:nth-child(4)::before { background: var(--stage-next); }
 .welcome__promise a { color: inherit; }
+/* On a desk the four stay one line in any font: the last, the longest, wraps inside itself rather than drop a line. */
+@media (min-width: 1100px) {
+  .welcome__promise { flex-wrap: nowrap; }
+  .welcome__promise li { flex-shrink: 0; }
+  .welcome__promise li:last-child { flex-shrink: 1; }
+}
+/* What stands behind an answer, under the promises: four facts side by side, one under the other on a phone. Each is
+   a count in the heading's letters, what it counts, a sentence, and the page that shows it, with the links in a line. */
+.welcome__behind { grid-column: 1 / -1; margin: 0; padding: 22px 0 0; background: none; border: none; border-top: 1px solid var(--line); border-radius: 0; }
+.welcome__behind h3 { margin: 0 0 10px; font-family: inherit; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.welcome__behind ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px 32px; }
+.welcome__behind li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.welcome__behind h4 { margin: 0; font-family: inherit; font-size: 1rem; }
+.welcome__count {
+  display: block; font-size: 2rem; line-height: 1.15; font-weight: 700;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "DejaVu Serif", serif;
+}
+.welcome__count small { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 0.95rem; font-weight: 400; }
+.welcome__behind p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+.welcome__behind li a { margin-top: auto; padding-top: 4px; }
+.welcome__behind .welcome__checked { margin-top: 16px; font-size: 0.88rem; }
 .banner {
   margin: 16px 0 0; padding: 10px 14px; border-radius: var(--corner); font-size: 0.92rem;
   background: var(--panel); border: 1px dashed var(--accent);
@@ -949,22 +970,43 @@ section { scroll-margin-top: max(120px, calc(var(--bar-height, 0px) + 12px)); }
 .practice-note::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; background: var(--warn); border-radius: 1px; transform: rotate(45deg); }
 /* The answer Learn opens with: where to run and what to expect there, before the evidence. */
 .answer { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: center; margin: 4px 0 16px; padding: 0 0 14px; border-bottom: 1px solid var(--line); }
-.answer__words { flex: 1 1 22rem; min-width: 0; }
-/* Where the answer's settings sit: a point among the runs, and a point on each factor's line. */
+.answer__words { flex: 1 1 22rem; min-width: 0; container: answer / inline-size; }
+/* Where the answer's settings sit among the runs: a point on a square or a cube, beside the words. */
 .answer__where { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; }
 .answer__where:empty { display: none; }
 .answer__where .space { width: 130px; margin: 0; }
-.tracks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto auto 120px auto; gap: 4px 8px; align-items: center; font-size: 0.85rem; }
-.tracks li { display: contents; }
-.tracks__name { color: var(--fg); }
-.tracks__end { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tracks__name + .tracks__end { text-align: right; }
-.track { display: block; width: 120px; height: 12px; overflow: visible; }
-/* On a phone the lines come first: they say the most in the least room, and the picture of the runs follows. */
-@media (max-width: 600px) { .answer__where .space { order: 1; } }
 .answer p { margin: 0 0 4px; }
 .answer__run { font-size: 1.3rem; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+/* The answer's settings, a line each: the factor, its value with its units in the heading's letters, and where the
+   value sits in the factor's range. The columns are the widest name and the widest value, so the lines align. */
+/* A setting is a row of three: the factor, its value, and where the value sits in the factor's range. A long name
+   or a long label wraps, at any character where it has no space, so the row never runs past the answer. */
+.answer__settings { display: grid; grid-template-columns: fit-content(35%) fit-content(35%) minmax(0, 1fr); gap: 4px 24px; align-items: baseline; margin: 2px 0 8px; }
+.answer__settings > div { display: contents; }
+.answer__settings dt { grid-column: 1; overflow-wrap: anywhere; }
+.answer__settings dd { margin: 0; }
+.answer__value { grid-column: 2; overflow-wrap: anywhere; font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 1.15rem; font-weight: 600; }
+.answer__range { grid-column: 3; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.85rem; }
+.answer__end { color: var(--muted); font-variant-numeric: tabular-nums; }
+.answer__end:first-child { min-width: 2.5em; text-align: right; }
+.track { display: block; flex: 1 1 0; min-width: 0; max-width: 120px; height: 12px; overflow: visible; }
+/* Where the answer is narrow, on a phone or beside its picture in a small window, the range is the line and its
+   point, as wide as the room left: its two ends are in the line's own words. So a setting keeps to few rows, and
+   the answer stays on the first screen. */
+@container answer (max-width: 480px) {
+  .answer__settings { column-gap: 12px; }
+  .answer__end { display: none; }
+}
 .answer .actions { margin: 6px 0 0; }
+/* How the answer was found: its button, with a mark that turns as it opens, and under the answer its four points,
+   side by side on a desk. */
+.found__open::after { content: ""; display: inline-block; margin-left: 6px; border: 4px solid transparent; border-top-color: currentColor; transform: translateY(3px); }
+.found__open[aria-expanded="true"]::after { transform: translateY(-2px) rotate(180deg); }
+.found { margin: -8px 0 16px; padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: var(--corner); background: var(--panel); }
+.found h3 { margin: 0 0 8px; font-family: inherit; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.found ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 28px; }
+.found li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; font-size: 0.95rem; }
+.found li span { color: var(--muted); }
 /* The checks under the answer: a row of headings, each with its mark, that open to a sentence and its statistic. */
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 28px; align-items: start; margin: 0 0 16px; }
 .learn-check { margin: 0; font-size: 0.95rem; }
@@ -1796,6 +1838,17 @@ details.fold[open] > summary { border-bottom: 1px solid var(--line); border-radi
 details.fold > :not(summary) { margin-left: 14px; margin-right: 14px; }
 details.fold > ul { padding-left: 20px; }
 details.fold > :last-child { margin-bottom: 12px; }
+/* The questions an organization asks first (How Factorial works): a question beside its answer, with a line over
+   each; on a phone the answer is under its question. Under them, the two buttons that copy them, and what for. */
+.asked-first { margin: 14px 0 0; }
+.asked-first > div { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr); gap: 4px 24px; padding: 12px 0; border-top: 1px solid var(--line); }
+.asked-first dt { font-weight: 600; }
+.asked-first dd { margin: 0; }
+.asked-first__copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding: 14px 0 4px; border-top: 1px solid var(--line); }
+.asked-first__copy .hint { flex: 1 1 200px; min-width: 0; }
+@media (max-width: 600px) {
+  .asked-first > div { grid-template-columns: minmax(0, 1fr); }
+}
 /* The user guide (features.html): the same column, for a list that folds. Its headline points are cards, a
    step of a study is a small heading, and each part under it is a fold that says, while closed, what it holds.
    How Factorial works opens on cards too. */

@@ -239,6 +239,10 @@ td.simulated { font-style: italic; }
 .dim { color: var(--muted); }
 td.strong { font-weight: 700; }
 td.low { color: var(--warn); }
+.answer__run { font-weight: 600; margin-bottom: 0; }
+dl.answer__settings { display: grid; grid-template-columns: max-content max-content; gap: 2px 20px; margin: 4px 0 8px; }
+dl.answer__settings > div { display: contents; }
+dl.answer__settings dd { margin: 0; font-weight: 600; }
 dl.terms { margin: 0; font-size: 0.9rem; }
 dl.terms dt { font-weight: 600; margin-top: 8px; }
 dl.terms dd { margin: 0; color: var(--muted); }

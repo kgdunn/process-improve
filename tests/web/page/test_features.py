@@ -445,6 +445,20 @@ def test_the_document_is_published_with_the_page_that_shows_it(build_script, nod
     assert FEATURES.count(mark) == 1, "the line after which the page shows the document"
 
 
+def test_the_page_tells_a_search_engine_what_the_document_counts(bootstrap):
+    """Its description and the card a shared link shows count the designs and the charts as the document does."""
+    html = " ".join(source("features.html").split())
+    designs = len(bootstrap.DESIGNS) + len(bootstrap.MIXTURES)
+    charts = int(re.search(r"\*\*(\d+) charts\.\*\*", FEATURES)[1])
+    assert f"- **{designs} designs.**" in FEATURES
+    described = re.search(r'<meta name="description" content="([^"]+)">', html)[1]
+    assert f"{designs} experimental designs, " in described
+    assert f"{charts} charts, " in described
+    shared = re.search(r'<meta property="og:description" content="([^"]+)">', html)[1]
+    assert f"{designs} designs, the analysis, {charts} charts" in shared
+    assert '<link rel="canonical" href="https://factori.al/features.html">' in html
+
+
 def test_the_app_s_footer_leads_to_the_page_with_a_button_and_names_each_group_of_its_links():
     html = " ".join(source("index.html").split())
     footer = html[html.index('<footer class="foot">') : html.index("</footer>")]
