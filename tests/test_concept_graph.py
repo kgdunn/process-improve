@@ -293,7 +293,7 @@ def test_a_real_recommendation_is_recorded_and_explained(campaign: ConceptGraph)
         {"study": "Reactor yield"},
     )
     assert [(row["found"], row["remedy"]) for row in remedies] == [("curvature", "quadratic_model")]
-    assert remedies[0]["book_line"].endswith(".rst:272")
+    assert remedies[0]["book_line"].endswith(".rst:294")
 
 
 # --- the tool ---------------------------------------------------------------------------------

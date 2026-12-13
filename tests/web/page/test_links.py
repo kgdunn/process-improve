@@ -55,13 +55,10 @@ def test_a_link_to_the_book_opens_in_the_book_s_tab_and_keeps_the_tie_that_finds
     assert 'a.rel = target === BOOK_TAB ? "opener" : "noopener";' in source("app.js")
     to_book = [tag for tag in LINK_OUT.findall(source("index.html")) if to_the_book(tag)]
     assert to_book, "the page links to the book"
-    # The concept map writes its links to the book itself: the book is in the book's tab too, and so is a term with
-    # a section of its own there. A term found by its sentence alone has a tab of its own, which a browser lets go
-    # to the sentence (tests/web/e2e/test_book_tab.py).
+    # The concept map writes its links to the book itself: the book, and each term's place in it, in the book's tab.
     written = re.findall(r'<a href="(?:\$\{bookUrl\(n\)\}|https://learnche\.org/pid)" ([^>]*)>', source("map.js"))
-    assert written == ["${bookTab(bookUrl(n))}", "${BOOK_TAB}"], "the term's line in the book, and the book itself"
+    assert written == ["${BOOK_TAB}", "${BOOK_TAB}"], "the term's place in the book, and the book itself"
     assert f"const BOOK_TAB = '{BOOK_TAB}';" in source("map.js")
-    assert 'const bookTab = url => (url.includes("#:~:text=") ? OWN_TAB : BOOK_TAB);' in source("map.js")
     assert 'target="_blank" rel="noopener"' in source("map.js"), "its other links out open a new tab"
 
 
