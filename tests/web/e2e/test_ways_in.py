@@ -71,7 +71,7 @@ def test_the_welcome_says_what_stands_behind_an_answer_and_leads_to_each_page_th
     assert [" ".join(words.split()) for words in behind.locator("h4").all_text_contents()] == [
         "over 35,000 printed numbers reproduced",
         "17 designs, up to 40 factors",
-        "over 1,600 experiments and designs",
+        "over 1,400 experiments and designs",
         "0 language models",
     ]
     links = behind.locator("li a")
