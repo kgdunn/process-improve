@@ -115,6 +115,14 @@ operator fatigue and raw-material lots. If the user cannot randomize (a
 factor is too expensive to change), say that the analysis will need to treat
 it as a split-plot, and record which factor it was.
 
+When the person who will run the study has no Python, offer a link as well:
+`open_in_factorial` returns one that opens the study's brief in Factorial
+(https://factori.al/), the library's browser app, where they make the design,
+type in the results and read the analysis. The link carries the factors, the
+responses, the limits on the settings and the aim, and no design: the app makes
+the design in their browser, and they check the brief first. So tell them which
+design to choose there, and why. Give the link exactly as the tool returns it.
+
 ### 6. Analyze
 
 ```bash
@@ -184,6 +192,7 @@ calling, rather than guessing at field names.
 | `generate_design` | Build a design matrix |
 | `write_run_sheet` | The runs as a CSV or Excel sheet for the lab or an upload: actual or coded units, columns named or X01..Xnn, empty response columns |
 | `read_run_sheet` | A filled sheet back into the factors' names and actual units, whichever units and labels it was written in |
+| `open_in_factorial` | A link that opens the study's brief (factors, responses, limits, aim) in Factorial, the browser app, for a person with no Python: they check it, and the app makes the design in their browser |
 | `create_factorial_design` | Quick 2^k full factorial |
 | `evaluate_design` | Resolution, aliasing, moment aberration, D/I/G-efficiency, VIF, power |
 | `compare_designs` | Several designs side by side for one model: A, D, E, G, I, max correlation, power |

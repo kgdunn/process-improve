@@ -7,6 +7,8 @@ import {
   AIMS,
   GOAL_SHAPES,
   BOOK_PARAM,
+  BRIEF_FORMAT,
+  BRIEF_KEY,
   CAMPAIGN_VERSION,
   CURVE_FORMAT,
   CURVE_POINTS_HELD,
@@ -25,12 +27,14 @@ import {
   BOOK_TAB,
   inBook,
   tabOf,
+  toBase64Url,
   bookName,
   campaignSoFar,
   pathVerdict,
   campaignDone,
   campaignTitle,
   checkBookExample,
+  checkBrief,
   checkCampaign,
   checkConstraints,
   designKey,
@@ -44,6 +48,7 @@ import {
   shareable,
   studyFormat,
   timeAgo,
+  unpackBrief,
   unpackCampaign,
 } from "../../../web/campaign.js";
 
@@ -1177,5 +1182,83 @@ describe("how each run is made", () => {
     assert.equal(shareable(kept, false).procedure, steps);
     assert.equal(shareable(kept, true).procedure, steps);
     assert.equal("procedure" in shareable(checkCampaign(campaign()), true), false);
+  });
+});
+
+describe("a brief in a link: what a study measures and changes, for the reader to check", () => {
+  const brief = () => ({
+    brief: BRIEF_FORMAT,
+    factors: [
+      { name: "Temperature", low: 120, high: 150, units: "degC" },
+      { name: "Catalyst", type: "categorical", levels: ["A", "B", "C"] },
+    ],
+    responses: [
+      { name: "Yield of product", units: "%", goal: "maximize" },
+      { name: "Cost", goal: "target", target: 12.5 },
+    ],
+    constraints: ["Temperature <= 140"],
+    aim: "interactions",
+  });
+  const refused = (data, why) =>
+    assert.throws(
+      () => checkBrief(data),
+      (err) => err.message.startsWith("This design could not be opened: ") && why.test(err.message),
+    );
+
+  test("its key is not a study's", () => assert.equal(BRIEF_KEY, "#b="));
+
+  test("it comes back as the page keeps a brief: the first response apart, each limit as its text", () => {
+    assert.deepEqual(checkBrief(brief()), {
+      response: { label: "Yield of product", units: "%", goal: "maximize", target: "", typical: "", noise: "", smallest_change: "" },
+      responses: [{ label: "Cost", units: "", goal: "target", target: "12.5" }],
+      factors: [
+        { name: "Temperature", low: 120, high: 150, units: "degC" },
+        { name: "Catalyst", type: "categorical", levels: ["A", "B", "C"], units: "" },
+      ],
+      aim: "interactions",
+      limits: [{ expression: "Temperature <= 140" }],
+      design: null,
+      builds_on: [],
+    });
+  });
+
+  test("the limits and the aim are its own to leave out", () => {
+    const { constraints, aim, ...plain } = brief();
+    const read = checkBrief(plain);
+    assert.deepEqual([read.limits, read.aim], [[], null]);
+    assert.equal(checkBrief({ ...plain, responses: [{ name: "y" }] }).response.goal, "learn");
+  });
+
+  test("packed as a study's link is, it unpacks to the same brief", async () => {
+    const bytes = new Blob([JSON.stringify(brief())]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    const text = toBase64Url(new Uint8Array(await new Response(bytes).arrayBuffer()));
+    assert.deepEqual(await unpackBrief(text), checkBrief(brief()));
+    await assert.rejects(unpackBrief(text.slice(0, 30)), /cut or changed/);
+  });
+
+  test("a study's link is no brief, and a brief of a later format is not guessed at", () => {
+    refused(campaign(), /the link holds no study/);
+    refused({ ...brief(), brief: "1" }, /the link holds no study/);
+    refused({ ...brief(), brief: BRIEF_FORMAT + 1 }, /a later format \(2\) than this page reads \(1\)/);
+  });
+
+  test("a part the page cannot read refuses the whole brief", () => {
+    refused({ ...brief(), factors: [] }, /names no factor, or no response/);
+    refused({ ...brief(), responses: [] }, /names no factor, or no response/);
+    refused({ ...brief(), factors: "T" }, /the list of factors is not a list/);
+    refused({ ...brief(), factors: Array.from({ length: FACTORS_HELD + 1 }, (_, i) => ({ name: `x${i}`, low: 0, high: 1 })) }, /the list of factors is too long/);
+    refused({ ...brief(), factors: [{ name: "T", low: 1 }] }, /factor 1's high level/);
+    refused({ ...brief(), factors: [{ name: "C", type: "mixture", low: 0, high: 1 }] }, /factor 1's type is unknown/);
+    refused({ ...brief(), responses: [{ units: "%" }] }, /response 1's name is not text/);
+    refused({ ...brief(), responses: [{ name: "y", goal: "best" }] }, /response 1's goal/);
+    refused({ ...brief(), responses: [{ name: "y", goal: "target" }] }, /needs a target/);
+    refused({ ...brief(), responses: [{ name: "y", goal: "maximize", target: 3 }] }, /needs a target/);
+    refused({ ...brief(), constraints: ["T <= 1\nP >= 2"] }, /limit 1 is not one line of text/);
+    refused({ ...brief(), constraints: Array(9).fill("Temperature <= 140") }, /the limits on the settings is too long/);
+    refused({ ...brief(), aim: "everything" }, /not an aim this page knows/);
+  });
+
+  test("every aim the page offers is one a brief can have", () => {
+    for (const aim of AIMS) assert.equal(checkBrief({ ...brief(), aim }).aim, aim);
   });
 });

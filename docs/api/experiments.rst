@@ -293,3 +293,6 @@ Simulated Studies
    :members:
    :undoc-members:
    :show-inheritance:
+
+.. automodule:: process_improve.experiments.app_link
+   :members: brief_link

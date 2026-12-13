@@ -136,6 +136,7 @@ ABOUT = {
     "mva_script": "Writes the Python code that rebuilds a session's multivariate models",
     "nonlinear_design": "Designs runs for a nonlinear model from guessed parameters",
     "normality_test": "Tests whether values are consistent with a normal distribution",
+    "open_in_factorial": "Returns a link that opens the planned study in Factorial",
     "optimize_responses": "Finds factor settings that best meet the response goals",
     "pca_predict": "Projects new observations into a fitted PCA model",
     "pls_predict": "Predicts Y for new observations from a fitted PLS model",

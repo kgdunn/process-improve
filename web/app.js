@@ -349,6 +349,7 @@ import {
   AIMS,
   BOOK_PARAM,
   BOOK_TAB,
+  BRIEF_KEY,
   EXAMPLE_PARAM,
   LINK_KEY,
   REF_PARAM,
@@ -382,6 +383,7 @@ import {
   OVERALL_D,
   studySettings,
   timeAgo,
+  unpackBrief,
   unpackCampaign,
   HANDED,
 } from "./campaign.js";
@@ -10100,6 +10102,21 @@ function readDraft() {
   return { response, responses, factors, aim: AIMS.includes(draft.aim) ? draft.aim : null, limits, design, builds_on: builtOn };
 }
 
+/**
+ * What the page says of a brief opened from a link: what it holds, and that the reader is to check it. Somebody
+ * else wrote it, an assistant as a rule, and no design is made until the reader asks for one.
+ */
+function briefOpened(brief) {
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    count(brief.factors.length, "factor", "factors"),
+    count(1 + brief.responses.length, "response", "responses"),
+    ...(brief.limits.length ? [count(brief.limits.length, "limit on the settings", "limits on the settings")] : []),
+  ];
+  const held = `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `Opened from a link: a study with ${held}. Nothing is made yet: check each line, then make the run sheet.`;
+}
+
 /** Put a draft brief back on the page, in Design. */
 function restoreDraft(draft) {
   const f = draft.response;
@@ -10570,6 +10587,22 @@ async function start() {
       showBanner(err.message, true);
     }
   }
+  let refused = null; // why a link could not be opened, said again over a study picked up after it
+  if (hash.startsWith(BRIEF_KEY)) {
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    try {
+      const brief = await unpackBrief(hash.slice(BRIEF_KEY.length));
+      await refreshLibrary();
+      restoreDraft(brief);
+      writeDraft(); // kept in this browser as a brief typed here is, so a reload shows it again
+      showPhase("plan");
+      showBanner(briefOpened(brief));
+      return;
+    } catch (err) {
+      refused = err.message;
+      showBanner(refused, true);
+    }
+  }
   const book = params.get(BOOK_PARAM) ?? params.get(EXAMPLE_PARAM); // the book's examples and the published ones share one index
   if (book === WORKED) {
     await refreshLibrary();
@@ -10591,7 +10624,8 @@ async function start() {
       await openCampaign(c, newCampaign(false), opened);
       return;
     } catch (err) {
-      showBanner(err.message, true);
+      refused = err.message;
+      showBanner(refused, true);
     }
   }
   await refreshLibrary();
@@ -10611,6 +10645,7 @@ async function start() {
         `Picked up where you left off: ${c.title}, saved ${timeAgo(last.updated)}.`,
         true,
       );
+      if (refused) showBanner(refused, true);
       return;
     } catch {
       /* a study this page cannot read: start a new one */

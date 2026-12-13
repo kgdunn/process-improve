@@ -55,6 +55,7 @@ from process_improve.experiments._tools.combination_coverage import combination_
 from process_improve.experiments._tools.life_test import accelerated_life_test_plan_tool, analyze_life_test_tool
 from process_improve.experiments._tools.nonlinear_design import fit_nonlinear_tool, nonlinear_design_tool
 from process_improve.experiments._tools.analyze_go_ssd import analyze_go_ssd_tool
+from process_improve.experiments._tools.open_in_factorial import open_in_factorial_tool
 
 __all__ = [
     "accelerated_life_test_plan_tool",
@@ -77,6 +78,7 @@ __all__ = [
     "interaction_components_tool",
     "multistratum_anova_tool",
     "nonlinear_design_tool",
+    "open_in_factorial_tool",
     "optimize_responses_tool",
     "query_concept_graph_tool",
     "read_run_sheet_tool",
