@@ -405,7 +405,7 @@ Also:
     first two numeric ones.
     The star is drawn when the map passes through the best settings. On a phone a tap sets
     both factors, and an up or down swipe still scrolls the page. Its window shows the Python
-    that draws the same surface.
+    code that draws the same surface.
 - **Detach the map.** A press on Detach floats the map over the page. Drag it by its heading to
   where you want it, and drag its corner to the size you want. It floats over Design, Run,
   Learn and Next alike. Put back returns it to its place.
@@ -1172,7 +1172,7 @@ Also:
     The significance level is 0.05 unless you change it, and the confidence of
     every interval is one minus it: 99%, 95% or 90%. Every test, every interval, Lenth's
     margins and a design's power follow it, the page's words name it ("99% interval"), and
-    the Python shown passes it to the library. It changes what a study finds, so a study
+    the Python code shown passes it to the library. It changes what a study finds, so a study
     judged at 0.01 or 0.10 is saved in study format 13: a page from before the setting
     refuses the study, and never judges it at 0.05.
 - **Light, dark or the system's colors.** The choice is kept in the browser.
@@ -1352,7 +1352,7 @@ What a careful reader, or an organization, asks before using a tool.
     Factorial's design measures the package's too. The packages are FrF2, DoE.base, rsm and
     daewr in R, and pydoe, dexpy, OApackage and definitive-screening-design in
     Python.
-- **Tested before you see it.** Every change is checked by about 3,500 automated tests (Nov
+- **Tested before you see it.** Every change is checked by about 5,400 automated tests (Dec
   2026), and only a version that passes is published.
   - *Details:* The tests cover the page's logic, every call into Python, the page in a real
     browser, and the app under real WebAssembly. A build is sent to factori.al after it
@@ -1367,8 +1367,8 @@ What a careful reader, or an organization, asks before using a tool.
 
 *The design catalog, the concept map, and more.*
 
-- **[The design catalog](catalog/).** More than 1,500 published experiments and designs
-  (Nov 2026) to search, compare and open in Factorial with one click.
+- **[The design catalog](catalog/).** More than 1,600 experiments and designs
+  (Dec 2026) to search, compare and open in Factorial with one click.
   - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of

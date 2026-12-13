@@ -1971,7 +1971,7 @@ async function renameRunSheet() {
 
 /**
  * Put the renamed run sheet on the page with all that shows its factors: the summary and its notes,
- * the run sheet, the true process, the ticked terms, the Python, the study's title, and the analysis
+ * the run sheet, the true process, the ticked terms, the Python code, the study's title, and the analysis
  * and its charts, fitted again under the new names.
  */
 function showRenamed({ spec, simulation, ...design }, names) {
