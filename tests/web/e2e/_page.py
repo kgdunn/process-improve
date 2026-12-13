@@ -207,9 +207,9 @@ def set_factors(page: Any, factors: list[dict]) -> None:  # noqa: ANN401
     reveal(page, "#factors")
     rows = page.locator("#factors tbody tr")
     while rows.count() > len(factors):
-        rows.last.get_by_role("button", name="Remove factor").click()
+        rows.last.locator("button.remove").click()  # "Remove factor", or "Remove component" in a recipe
     while rows.count() < len(factors):
-        page.click("#add-factor")
+        page.click("#add-factor:visible, #add-component:visible")  # a recipe has a button of its own
     for row, factor in zip(rows.all(), factors, strict=True):
         row.locator("[name=name]").fill(str(factor.get("name", "")))
         if (levels := _labels(factor)) is not None:

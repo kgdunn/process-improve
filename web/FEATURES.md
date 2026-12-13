@@ -179,7 +179,10 @@ Also:
     no bound typed, extreme vertices with a bound on a part, and the design with process
     variables when a factor's range is no proportion, such as a temperature. The list of design
     types offers the others, and the choice follows a design taken from that list. Back at
-    settings, the design the study had comes back.
+    settings, the design the study had comes back. A recipe's form speaks of components: each row
+    is a component, with no switch for a category (a row that is categorical keeps its switch, to
+    undo it), the button adds a component, and the aims of factors with ranges are not listed,
+    since a mixture's design sets its model.
 - **The ladder: start small and add runs.** For two to five numeric factors, the designs are
   steps on one line: half the corners, every corner, center points, then axial points. Each
   step says its runs, the runs it adds, and what they let you learn. Press one to plan it.
