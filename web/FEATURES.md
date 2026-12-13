@@ -1078,6 +1078,16 @@ Also:
   that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
   package makes the design and every number. The welcome and the footer link to the package's
   page on how to connect one.
+- **A study planned with an assistant opens from a link.** The assistant ends with a link
+  that opens the study in Design, with its factors, responses, limits and aim in the form. You
+  check each line and make the run sheet: the app makes the design, never the assistant.
+  - *Details:* The package's tool `open_in_factorial` writes the link. It carries the brief
+    only, packed after the address's "#", which a browser sends to no server. The page says
+    "Opened from a link", with how many factors, responses and limits the study has, and that
+    nothing is made yet. The brief is kept in this browser as one typed here is, and the link
+    leaves the address, so a reload shows the brief with your changes. A brief the page
+    cannot read is refused whole, and the page says why: you are never shown a study with a
+    factor or a limit left out. A mixture study is not carried yet.
 - **A color for each step.** Design is blue, Run is ochre, Learn is green and Next is red:
   in the bar, in the welcome, and in the app's mark and its browser icon. Every screen says
   which step it is: what you choose there and the button to press there are in the step's
@@ -1665,8 +1675,10 @@ The app does not have these, so do not describe it as having them.
   to hold them.
 - Supersaturated designs ([#1225](https://github.com/kgdunn/process-improve/issues/1225)).
   The library makes them: see [More in the Python library](#more-in-the-python-library).
-- An assistant that turns a typed description into a brief
-  ([#1224](https://github.com/kgdunn/process-improve/issues/1224)).
+- An assistant inside the app that turns a typed description into a brief
+  ([#1224](https://github.com/kgdunn/process-improve/issues/1224)). An assistant of your own
+  can do it, and end with a link that opens the brief here: see
+  [Easy to use](#easy-to-use).
 - A guided plan for a whole campaign of studies
   ([#1226](https://github.com/kgdunn/process-improve/issues/1226)).
 - A way to work with JavaScript turned off: it is what starts Python in the browser. With it off,
