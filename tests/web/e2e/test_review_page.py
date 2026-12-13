@@ -46,12 +46,15 @@ BY_RULE = "/second-opinion/by-rule.txt"
 NOT_SET_UP = {"ok": True, "open": False, "set_up": False, "trial": False, "characters": 200_000, "kinds": []}
 OPEN = NOT_SET_UP | {"open": True, "set_up": True}
 
-#: Let a test hold one call back: the page's Python is asked only once ``window.__release()`` is called.
+#: Let a test hold calls back, one id or a list: the page's Python is asked for one only once
+#: ``window.__release(id)`` is called, the first held without an id.
 GATE = """(held) => {
   const native = window.__reviewNative;
-  const wait = new Promise((release) => { window.__release = release; });
+  const ids = [held].flat(), releases = {};
+  const waits = Object.fromEntries(ids.map((id) => [id, new Promise((release) => { releases[id] = release; })]));
+  window.__release = (id = ids[0]) => releases[id]();
   window.__reviewNative = async (fn, payload) => {
-    if (["api_call", "api_answer"].includes(fn) && JSON.parse(payload).id === held) await wait;
+    if (["api_call", "api_answer"].includes(fn)) await waits[JSON.parse(payload).id];
     return native(fn, payload);
   };
 }"""
@@ -216,7 +219,7 @@ def test_the_page_opens_on_a_report_of_your_own_with_the_examples_at_its_side(pa
     assert "The text goes to our server and to Anthropic" in said
     assert "We keep no copy." in said
     assert not page.is_checked("#updates"), "nobody is kept up to date who did not tick the box"
-    assert page.is_hidden("#updates-box"), "asked only once a relay says it keeps a list of updates"
+    assert page.is_visible("#updates-box"), "asked on the form, which stays off until it opens"
 
     # Not open: every control is off, the reason is the controls' description, and nothing is sent.
     assert page.evaluate("document.querySelector('#own fieldset').disabled")
@@ -889,7 +892,7 @@ def test_a_report_of_your_own_is_reviewed_call_by_call_and_drawn_with_its_link(p
 
     signed_in(page, desk)
     assert desk.mail.sent_to == [[READER]]
-    assert page.is_visible("#updates-box"), "the relay of today keeps a list of updates: the reader is asked"
+    assert page.is_visible("#updates-box"), "the reader is asked"
     page.check("#updates")
     page.evaluate(GATE, "T2")
     page.click("#review-it")
@@ -1581,10 +1584,11 @@ def test_a_turn_whose_answer_is_slow_to_come_is_given_up_a_few_times_and_then_wa
 
 @pytest.mark.slow
 def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, desk, example) -> None:
+    """The third call is held back too: the second's result shows only until the next call arrives (#1686)."""
     desk.model.script += asks(desk, example)
     choose(page, example["document"])
     signed_in(page, desk)
-    page.evaluate(GATE, "T2")
+    page.evaluate(GATE, ["T2", "T3"])
     page.click("#review-it")
     page.wait_for_selector("#steps tr[data-id=T2][data-state=running]")
     # Something to read while the next call is awaited: what the last one was given, and what it gave.
@@ -1596,10 +1600,11 @@ def test_the_last_call_to_end_shows_its_result_while_the_next_is_awaited(page, d
     assert page.inner_text("#result-T1 .result__title >> nth=1").endswith("computed on this device")
     assert page.locator("#steps tr[data-id=T2] .steps__view").count() == 0, "a call that still runs has no result"
     # The reader opens the first call's result again once the second has taken its place: it then stays open.
-    page.evaluate("window.__release()")
+    page.evaluate("window.__release('T2')")
     page.wait_for_selector("#result-T2")
     assert page.locator("#result-T1").count() == 0, "the result the page opened is folded away for the next"
     page.click("#steps tr[data-id=T1] .steps__view")
+    page.evaluate("window.__release('T3')")
     finished(page)
     opened = [row.get_attribute("id") for row in page.locator("#steps .steps__result").all()]
     assert opened == ["result-T1"], "the wait is over: only what the reader opened is still open"
@@ -1867,42 +1872,6 @@ def test_a_reviewer_that_stops_with_no_review_says_so_under_the_table(page, desk
     assert page.is_hidden("#review")
     assert [(row["id"], row["state"]) for row in page.evaluate(ROWS)] == [("T1", "ok")], "the call it made is shown"
     assert page.evaluate("document.querySelector('#own fieldset').disabled") is False
-
-
-@pytest.mark.slow
-def test_a_relay_from_before_12_december_2026_is_sent_what_it_takes_and_nobody_is_asked_for_updates(
-    page, desk, example
-) -> None:
-    """That relay takes a start only with ``keep`` and a result only with ``record``: the page sends both, empty."""
-    asked = []
-
-    def older(route: Any) -> None:  # noqa: ANN401 - a Playwright Route
-        if route.request.method == "POST":
-            asked.append((route.request.url.rpartition("/")[2], route.request.post_data_json))
-            desk.forward(route)
-            return
-        headers = route.request.all_headers() | {"x-real-ip": "203.0.113.7"}
-        said = route.fetch(url=f"http://127.0.0.1:{desk.relay.server_port}/api/review", headers=headers).json()
-        route.fulfill(json={key: value for key, value in said.items() if key != "updates"})
-
-    page.context.route(RELAY, older)
-    page.reload()
-    page.wait_for_selector("#own fieldset:enabled")
-    assert page.is_hidden("#updates-box"), "that relay keeps no list of updates"
-    call = example["calls"][0]
-    desk.model.script += [
-        desk.says(desk.use("call", tool=call["tool"], input=call["input"])),
-        desk.says({"type": "text", "text": "I cannot review this."}, stop="end_turn"),
-    ]
-    choose(page, example["document"])
-    signed_in(page, desk)
-    page.click("#review-it")
-    page.wait_for_selector("#status[data-state=error]")
-    [start] = [body for step, body in asked if step == "start"]
-    assert (sorted(start), start["keep"]) == (["code", "document", "email", "keep"], False), "the keys it takes"
-    results = [result for step, body in asked if step == "turn" for result in body["results"].values()]
-    assert len(results) == 1
-    assert results[0]["record"] is None
 
 
 # --------------------------------------------------------------------------- a table of runs, reviewed by fixed rules

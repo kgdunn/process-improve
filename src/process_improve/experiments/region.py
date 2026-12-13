@@ -416,7 +416,16 @@ class DesignRegion:
     def _traces(self, x: np.ndarray, tol: float) -> list[tuple[str, np.ndarray]]:
         """Return, per factor with a ``min_when_used``, its name and where ``x`` sets it between 0 and that minimum."""
         low = np.array(self.bounds, dtype=float).reshape(-1, 2)[:, 0]  # where the factor is left out
-        return [(self.names[j], (x[:, j] > low[j] + tol) & (x[:, j] < minimum - tol)) for j, minimum in self._gaps]
+        below = np.full(x.shape, tol)  # how far under its minimum a factor in use may be
+        mixture = self._mixture_columns
+        if mixture:
+            from process_improve.experiments.designs_mixture_constrained import _ROUNDING, _rounded  # noqa: PLC0415
+
+            # a blend written with five decimals or fewer meets a minimum to its rounding (#1742)
+            below[:, mixture] += np.where(_rounded(x[:, mixture]), _ROUNDING, 0.0)[:, None]
+        return [
+            (self.names[j], (x[:, j] > low[j] + tol) & (x[:, j] < minimum - below[:, j])) for j, minimum in self._gaps
+        ]
 
     # -- rules on categorical factors -------------------------------------------
 

@@ -242,7 +242,6 @@ describe("a review, from the relay's first answer to its end", () => {
       seconds: 0,
       refused_parts: 0,
       passed: false,
-      record: null,
     });
   });
 });
