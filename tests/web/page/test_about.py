@@ -29,7 +29,8 @@ def source_of(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 
-#: Words for a reader who checks how it is done. Each is said in a fold, and none in an answer.
+#: Words for a reader who checks how it is done. Each is said in a fold, and none in an answer. The license's name
+#: is not one of them: it is the answer to what the person who approves software asks of the cost.
 FOR_THE_FOLDS = (
     "IndexedDB",
     "local storage",
@@ -43,7 +44,6 @@ FOR_THE_FOLDS = (
     "SHA-256",
     "User-Agent",
     "IPv4",
-    "MIT license",
     "wheel",
     ".xlsx",
     ".ipynb",
@@ -67,12 +67,73 @@ def test_each_part_answers_a_question_in_plain_words_and_folds_the_rest():
 
 
 def test_what_is_in_bold_is_a_sentence_with_its_period():
-    """A point opens with a sentence in bold: none trails a comma. The names in the drawing's boxes are no points."""
+    """A point opens with a sentence in bold: none trails a comma. The names in the drawing's boxes are no points.
+
+    One point is a question, with its mark: why Factorial is free to use.
+    """
     text = re.sub(r'<div class="flow__box[^"]*"><strong>[^<]+</strong>', "", about())
     bold = [re.sub(r"<[^>]+>", "", words) for words in re.findall(r"<strong>(.+?)</strong>", text)]
     assert len(bold) > 25
-    assert [words for words in bold if not words.endswith(".")] == []
+    assert [words for words in bold if not words.endswith(".")] == ["Why is it free to use?"]
     assert not re.search(r"</strong>[,:;]", text), "and nothing but a new sentence follows it"
+
+
+def organization() -> tuple[str, str]:
+    """Return the organization's part of the page as its answers, and what its fold holds."""
+    part = re.search(r'<section aria-labelledby="h-organization">(.*?)</section>', about())[1]
+    answers, _, folded = part.partition('<details class="fold">')
+    return answers, folded
+
+
+def test_the_organization_s_answers_each_lead_to_the_part_that_says_more():
+    """A link under an answer is named by the question of the part it leads to, so a reader knows where it goes."""
+    text = about()
+    answers, folded = organization()
+    assert '<a href="#h-organization">the answers for your organization</a>' in text, "from what the page is in short"
+    rows = re.findall(r"<div><dt>([^<]+)</dt> <dd>(.+?)</dd></div>", answers)
+    assert len(rows) == 9
+    assert all(question.endswith("?") for question, _ in rows)
+    links = re.findall(r'<a href="#(h-[\w-]+)">([^<]+)</a>', answers + folded)
+    assert len(links) >= 7
+    for name, words in links:
+        assert f'<h2 id="{name}">{words}</h2>' in text, name
+    accuracy = " ".join(source("validation.html").split())
+    assert '<a href="validation.html">Is Factorial accurate?</a>' in answers
+    assert "<h1>Is Factorial accurate?</h1>" in accuracy
+
+
+def test_the_organization_s_answers_are_what_the_server_and_the_record_say():
+    """The hosts and the headers are the server's, the license is the repository's, and the counts are the record's."""
+    answers, folded = organization()
+    caddy = source_of("deploy/factorial/factorial.caddy")
+    policy = re.search(r'Content-Security-Policy "([^"]+)"', caddy)[1]
+    hosts = set(re.findall(r"https://([\w.-]+)", policy))
+    assert hosts == {"cdn.jsdelivr.net", "pypi.org", "files.pythonhosted.org"}, "jsDelivr, and PyPI's two names"
+    assert "Three: factori.al, jsDelivr and PyPI." in answers
+    assert "<strong>A firewall has four names to allow.</strong>" in folded
+    for host in ("factori.al", *sorted(hosts)):
+        assert f"<code>{host}</code>" in folded, host
+    block = re.search(r'header \{\s*(Content-Security-Policy .+?)\n\t\}', caddy, flags=re.DOTALL)[1]
+    sent = [line.split()[0] for line in block.splitlines() if not line.strip().startswith("-")]
+    assert "<strong>The server sends six security headers with every page.</strong>" in folded
+    assert len(sent) == 6
+    for header in sent:
+        assert f"<code>{header}</code>" in folded, header
+
+    assert "The code is open source, under the MIT license." in answers
+    assert source_of("LICENSE").startswith("MIT License"), "the license the answer names"
+    assert f'<a href="{REPOSITORY}blob/main/LICENSE"' in folded
+
+    # What the answer on the server repeats is said, in the same words, in the part it leads to.
+    kept = "no database, no accounts, no cookies and no tracking script"
+    assert kept in answers
+    assert kept in re.search(r'<section aria-labelledby="h-servers">(.*?)</section>', about())[1]
+
+    packages = json.loads(source("checked.json"))["packages"]
+    number = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][len(packages)]
+    assert f"against {number} open-source packages in R and Python" in answers
+    tests = re.search(r"checked by (about [\d,]+) automated tests", " ".join(source("FEATURES.md").split()))[1]
+    assert f"{tests.capitalize()} automated tests pass before a version is published." in answers
 
 
 def test_the_answers_have_none_of_the_words_kept_for_the_folds():

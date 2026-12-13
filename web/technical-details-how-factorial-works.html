@@ -53,7 +53,78 @@
     <li><strong>It works with no network.</strong> After a first visit, the page opens from a copy kept here.</li>
     <li><strong>Anyone can check it.</strong> The code is open, and this page says where to look.</li>
     <li><strong>You can run a copy of your own.</strong> Any web server can serve it.</li>
+    <li><strong>It is free for everyone you work with.</strong> There are no seats to buy and no accounts to manage:
+      <a href="#h-organization">the answers for your organization</a>.</li>
+    <li><strong>Why is it free to use?</strong> We want designed experiments used everywhere, and used well, so that
+      people can believe their results and trust the method.</li>
   </ul>
+
+  <!-- For the person who approves software in an organization: the questions asked first, each with a short answer
+       and the part of this page that says more. An answer repeats what that part says, and
+       tests/web/page/test_about.py holds each to the server's configuration and to the record of what was checked.
+       The two buttons copy the answers as text, for an approval form, and a link to this part (the script at the
+       foot of the page). -->
+  <section aria-labelledby="h-organization">
+    <h2 id="h-organization">Can my organization use it?</h2>
+    <p>Yes, and at no cost. These are the questions that the person who approves software asks first, with a short
+      answer to each. The longer answers are further down this page.</p>
+    <dl id="organization-answers" class="asked-first">
+      <div><dt>Where does our data go?</dt>
+        <dd>Nowhere. Python runs in the browser tab, so what people type and measure stays on their own device.
+          <a href="#h-where">Where does the work happen?</a></dd></div>
+      <div><dt>What leaves the device?</dt>
+        <dd>Only what a person sends: feedback, a study shared in a locker (encrypted, and the server cannot read
+          it), or a report for a second opinion (as text, for a language model to read).
+          <a href="#h-locker">Can I work on a study with others?</a></dd></div>
+      <div><dt>What does the server keep?</dt>
+        <dd>The app's files, and the encrypted copy of each shared study. It has no database, no accounts, no cookies
+          and no tracking script. Its log cuts each address to its network.
+          <a href="#h-servers">What does a server see?</a></dd></div>
+      <div><dt>Which hosts does a page contact?</dt>
+        <dd>Three: factori.al, jsDelivr and PyPI. A Content-Security-Policy names them, so a page can load from no
+          other host and send to no other.</dd></div>
+      <div><dt>What does it cost?</dt>
+        <dd>Nothing, for any number of people. The code is open source, under the MIT license.</dd></div>
+      <div><dt>What must we install or manage?</dt>
+        <dd>Nothing. It is a web page: there is no install, and there are no accounts.</dd></div>
+      <div><dt>Does it work with no network?</dt>
+        <dd>Yes, after a first visit: in a plant, a laboratory or a plane.
+          <a href="#h-offline">Can I use it with no network?</a></dd></div>
+      <div><dt>Can we run it on our own server?</dt>
+        <dd>Yes. The app is a folder of plain files that any web server can serve, an internal one included. One
+          command builds it, and each version in it is pinned.
+          <a href="#h-yours">Can I run a copy of my own?</a></dd></div>
+      <div><dt>How do we know the numbers are right?</dt>
+        <dd>They are validated against all major books and papers, and against eight open-source packages in R and
+          Python. About 3,500 automated tests pass before a version is published.
+          <a href="validation.html">Is Factorial accurate?</a></dd></div>
+    </dl>
+    <p class="asked-first__copy"><button type="button" id="organization-copy">Copy these answers</button>
+      <button type="button" id="organization-link">Copy a link to this section</button>
+      <span id="organization-copied" class="hint" role="status">To paste into an approval form, or to send to your
+        IT department.</span></p>
+    <details class="fold">
+      <summary>The details: the names to allow, the license and the versions</summary>
+      <ul>
+        <li><strong>A firewall has four names to allow.</strong> <code>factori.al</code>,
+        <code>cdn.jsdelivr.net</code>, <code>pypi.org</code> and <code>files.pythonhosted.org</code>, each over HTTPS;
+        the last two are PyPI. The policy lists them, and a browser refuses a page's request to any other host. A copy
+        of your own can serve all of it from inside your network:
+        <a href="#h-yours">Can I run a copy of my own?</a></li>
+        <li><strong>The server sends six security headers with every page.</strong>
+        <code>Content-Security-Policy</code>, <code>Strict-Transport-Security</code>,
+        <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>, <code>Referrer-Policy</code> and
+        <code>Permissions-Policy</code>.
+        <a href="https://github.com/kgdunn/process-improve/blob/main/deploy/factorial/factorial.caddy" target="_blank" rel="noopener">Read the server's configuration</a>.</li>
+        <li><strong>The license lets a company use it.</strong> Anyone may use, copy and change the code, at no cost.
+        <a href="https://github.com/kgdunn/process-improve/blob/main/LICENSE" target="_blank" rel="noopener">Read the license</a>.</li>
+        <li><strong>One file pins each version.</strong>
+        <a href="https://github.com/kgdunn/process-improve/blob/main/web/runtime.json" target="_blank" rel="noopener"><code>web/runtime.json</code></a>
+        names the version of Pyodide and of each package a page loads.
+        <a href="#h-stack">What is this copy built with?</a> lists the versions this copy loaded.</li>
+      </ul>
+    </details>
+  </section>
 
   <section aria-labelledby="h-where">
     <h2 id="h-where">Where does the work happen?</h2>
@@ -513,6 +584,32 @@ uv run python scripts/build_web_app.py --out site --serve</code></pre>
   }
   document.getElementById("proof-again").onclick = prove;
   prove().catch(() => {}); // a browser that cannot encrypt here shows the picture alone
+
+  // The organization's answers as text, for an approval form or an email: each question, then its answer without
+  // the link to the part of this page that says more, and last the address of the answers. And that address alone.
+  // The address is this copy's own, so a copy on an internal server sends its readers to itself.
+  const part = `${location.origin}${location.pathname}#h-organization`;
+  const plain = (node) => node.textContent.replace(/\s+/g, " ").trim();
+  const answers = () => {
+    const rows = [...document.querySelectorAll("#organization-answers > div")].map((row) => {
+      const answer = row.querySelector("dd").cloneNode(true);
+      for (const link of answer.querySelectorAll("a")) link.remove();
+      return `${plain(row.querySelector("dt"))}\n${plain(answer)}`;
+    });
+    return ["Factorial: can my organization use it?", ...rows, `More: ${part}`].join("\n\n");
+  };
+  const copy = async (text, done) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      show("organization-copied", done);
+    } catch {
+      show("organization-copied", "The browser would not copy it: select the answers, and copy them yourself.");
+    }
+  };
+  document.getElementById("organization-copy").onclick = () =>
+    copy(answers(), "Answers copied: paste them into an approval form or an email.");
+  document.getElementById("organization-link").onclick = () =>
+    copy(part, "Link copied: paste it into an email or a chat.");
 
   // Fill in the versions this copy loads, from the two files the app reads them from.
   const read = async (path) => {

@@ -1831,6 +1831,17 @@ details.fold[open] > summary { border-bottom: 1px solid var(--line); border-radi
 details.fold > :not(summary) { margin-left: 14px; margin-right: 14px; }
 details.fold > ul { padding-left: 20px; }
 details.fold > :last-child { margin-bottom: 12px; }
+/* The questions an organization asks first (How Factorial works): a question beside its answer, with a line over
+   each; on a phone the answer is under its question. Under them, the two buttons that copy them, and what for. */
+.asked-first { margin: 14px 0 0; }
+.asked-first > div { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr); gap: 4px 24px; padding: 12px 0; border-top: 1px solid var(--line); }
+.asked-first dt { font-weight: 600; }
+.asked-first dd { margin: 0; }
+.asked-first__copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; padding: 14px 0 4px; border-top: 1px solid var(--line); }
+.asked-first__copy .hint { flex: 1 1 200px; min-width: 0; }
+@media (max-width: 600px) {
+  .asked-first > div { grid-template-columns: minmax(0, 1fr); }
+}
 /* The user guide (features.html): the same column, for a list that folds. Its headline points are cards, a
    step of a study is a small heading, and each part under it is a fold that says, while closed, what it holds.
    How Factorial works opens on cards too. */

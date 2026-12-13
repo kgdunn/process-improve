@@ -1248,6 +1248,14 @@ Also:
   to run a copy of your own.
   - *Details:* The About page: what runs where, what reaches a server, the versions loaded,
     and how to build and serve the app yourself.
+- **Answers for the person who approves software.** How Factorial works opens with the nine
+  questions an organization asks first, each with a short answer: where the data goes, what
+  the server keeps, which hosts a page contacts, what it costs and how the numbers are
+  checked.
+  - *Details:* Two buttons copy the answers as text, for an approval form or an email, and
+    a link to them. Under the answers: the four names a firewall has to allow, the security
+    headers the server sends, the license and the file that pins each version. In short,
+    the page also says that Factorial is free for everyone you work with, and why.
 - **Learn experimental design.** The book's chapter, the course, the course's videos and the
   concept map are on one page. It is under [More at factori.al](#more-at-factorial).
 - **The package's documentation.** It is at <https://kgdunn.github.io/process-improve/>.
