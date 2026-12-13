@@ -10,7 +10,17 @@ from __future__ import annotations
 
 import pytest
 
-from tests.web.e2e._page import WIDE_FONT, generate, open_question, reveal, settled
+from tests.web.e2e._page import (
+    WIDE_FONT,
+    candidates_done,
+    generate,
+    name_response,
+    open_question,
+    practise,
+    reveal,
+    set_factors,
+    settled,
+)
 
 RUN = "Run at these settings"
 EXPECT = "The model predicts the highest Yield there: "
@@ -248,3 +258,33 @@ def test_the_answer_has_no_picture_with_no_settings_to_state(page):
     page.wait_for_function("document.querySelector('#answer-expect').hidden")
     assert page.locator("#answer-where").evaluate("(one) => one.childElementCount") == 0
     assert not page.locator("#answer-where").is_visible()
+
+
+#: Factors named as a plant names them: a name with no space to wrap at, and a level that is a sentence.
+LONG_NAMES = [
+    {"name": "Reactor_jacket_temperature_setpoint", "low": 150, "high": 200, "units": "degC"},
+    {"name": "Supplier", "levels": ["The supplier we have used since 2019", "A new supplier from the east"]},
+    {"name": "Feed_flow_rate_of_the_monomer", "low": 10, "high": 20, "units": "L/min"},
+]
+
+
+@pytest.mark.parametrize("context_options", [{"viewport": {"width": w, "height": 900}} for w in (1280, 768, 390)])
+def test_a_long_name_and_a_long_label_wrap_inside_the_answer(fresh_page, context_options):
+    """No setting runs past the answer, at a desk, in a small window or on a phone, and each range keeps a line."""
+    page = fresh_page
+    page.click("#welcome-start")
+    name_response(page, "Yield", "%", goal="maximize")
+    set_factors(page, LONG_NAMES)
+    candidates_done(page)
+    generate(page, design_type="full_factorial", n_center_points=0)
+    practise(page)
+    page.click("#go-learn")
+    page.wait_for_selector("#answer-settings:not([hidden])")
+    edge = page.locator("#answer-settings").bounding_box()
+    for row in page.locator(SETTINGS).all():
+        for cell in row.locator("dt, dd").all():
+            box = cell.bounding_box()
+            assert box["x"] + box["width"] <= edge["x"] + edge["width"] + 1, cell.text_content()
+    lines = page.locator(f"{SETTINGS} .track")
+    assert lines.count() == 2, "a range for each numeric factor, and none for the supplier"
+    assert all(line.bounding_box()["width"] >= 30 for line in lines.all())
