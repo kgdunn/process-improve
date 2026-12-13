@@ -79,6 +79,16 @@ class SuggestNextRunsInput(BaseModel):
             "{'Purity': [98, null]}."
         ),
     )
+    setting_step: dict[str, float] | None = Field(
+        None,
+        max_length=MAX_DESIGN_FACTORS,
+        description=(
+            "How finely the plant sets a numeric factor: its name mapped to the smallest change the plant can make "
+            "in it, in its own units. No two runs of the batch are then one setting to the plant: each differs from "
+            "the others by a step or more in some factor. Example: {'Temperature': 5}. Null tells every two settings "
+            "apart."
+        ),
+    )
     random_state: int = Field(42, description="Seed for the candidate settings and the model's fit.")
 
 
@@ -138,6 +148,7 @@ def suggest_next_runs_tool(spec: SuggestNextRunsInput) -> dict[str, Any]:
             n_runs=spec.n_runs,
             noise=spec.noise,
             response_limits=spec.response_limits,
+            setting_step=spec.setting_step,
             random_state=spec.random_state,
         )
         return clean(

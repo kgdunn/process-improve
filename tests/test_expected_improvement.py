@@ -125,6 +125,12 @@ def test_where_the_region_allows_no_setting_near_the_best_the_first_draw_s_best_
         ({"response": "z"}, "The runs have no column 'z'"),
         ({"n_runs": 0}, "propose 1 to 50 runs"),
         ({"factors": [Factor(name="predicted", low=0.0, high=1.0)]}, "may not be named 'predicted'"),
+        ({"setting_step": [1.0]}, "setting_step maps a numeric factor"),
+        ({"setting_step": {"x3": 1.0}}, "'x3' is not a numeric factor"),
+        ({"setting_step": {"x1": 0.0}}, "give a positive number up to the factor's range"),
+        ({"setting_step": {"x1": 15.5}}, "give a positive number up to the factor's range"),
+        ({"setting_step": {"x1": float("nan")}}, "give a positive number up to the factor's range"),
+        ({"setting_step": {"x1": True}}, "give a positive number up to the factor's range"),
     ],
 )
 def test_what_it_cannot_work_with_is_refused_in_a_sentence(change, refusal):
@@ -447,3 +453,52 @@ def test_the_tool_takes_a_categorical_factor():
     )
     assert found["runs"][0]["catalyst"] == "b"
     assert set(found["theta"]) == {"x", "catalyst"}
+
+
+def _apart(points: pd.DataFrame, others: pd.DataFrame, step: dict[str, float]) -> bool:
+    """Say whether every point differs from every other row by a step or more in some factor."""
+    gaps = np.stack([np.abs(points[n].to_numpy()[:, None] - others[n].to_numpy()[None, :]) for n in step], axis=2)
+    apart = (gaps >= np.array(list(step.values()))).any(axis=2)
+    if points is others:
+        apart |= np.eye(len(points), dtype=bool)
+    return bool(apart.all())
+
+
+STEP = {"x1": 1.5, "x2": 1.5}
+
+
+def test_with_a_plant_s_steps_no_two_runs_of_a_batch_are_one_setting():
+    """A batch believed at its predictions packs its runs close together; each step keeps them apart (#1374)."""
+    runs = first_runs(12, seed=5)
+    packed = suggest_next_runs(FACTORS, runs, "y", goal="minimize", region=REGION, n_runs=6).runs
+    assert not _apart(packed, packed, STEP), "without steps, two runs of the batch are within a step"
+    found = suggest_next_runs(FACTORS, runs, "y", goal="minimize", region=REGION, n_runs=6, setting_step=STEP)
+    assert len(found.runs) == 6
+    assert _apart(found.runs, found.runs, STEP)
+    assert inside(found.runs)
+    assert found.runs.iloc[0].equals(packed.iloc[0]), "the first run is the same: it has no run of the batch to be near"
+
+
+def test_without_noise_a_step_keeps_a_run_off_the_runs_made():
+    runs = first_runs(12, seed=5)
+    found = suggest_next_runs(
+        FACTORS, runs, "y", goal="minimize", region=REGION, n_runs=4, noise=False, setting_step=STEP
+    )
+    assert _apart(found.runs, runs, STEP)
+    assert _apart(found.runs, found.runs, STEP)
+
+
+def test_a_batch_stops_short_once_no_setting_is_a_step_from_every_run_of_it():
+    """Steps of half the range leave room for three runs at most: 0, 0.5 and 1."""
+    runs = pd.DataFrame({"x": [0.1, 0.4, 0.6, 0.9]}).assign(y=lambda d: np.sin(3 * d["x"]))
+    found = suggest_next_runs([Factor(name="x", low=0, high=1)], runs, "y", n_runs=5, setting_step={"x": 0.5})
+    assert 1 <= len(found.runs) <= 3
+    assert _apart(found.runs, found.runs, {"x": 0.5})
+
+
+def test_the_tool_takes_the_plant_s_steps():
+    found = execute_tool_call("suggest_next_runs", _tool_input(n_runs=4, setting_step=STEP))
+    proposed = pd.DataFrame(found["runs"])
+    assert _apart(proposed, proposed, STEP)
+    refused = execute_tool_call("suggest_next_runs", _tool_input(setting_step={"x9": 1.0}))
+    assert "'x9' is not a numeric factor" in refused["error"]

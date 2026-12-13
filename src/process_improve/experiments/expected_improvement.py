@@ -118,6 +118,7 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     n_runs: int = 1,
     noise: bool = True,
     response_limits: Mapping[str, Sequence[float | None]] | None = None,
+    setting_step: Mapping[str, float] | None = None,
     random_state: int | np.random.Generator | None = 42,
 ) -> SuggestedRuns:
     """Propose the next runs: where the expected improvement over the best result so far is largest.
@@ -149,6 +150,13 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         Other responses to hold inside limits while ``response`` improves, each a column of
         ``runs`` mapped to its ``(low, high)``; None for no limit on that side. For example
         ``{"purity": (98.0, None)}``.
+    setting_step : mapping or None
+        How finely the plant sets a numeric factor: its name mapped to the smallest change the plant
+        can make in it, in its own units, such as ``{"T": 5.0}``. Two runs whose every numeric factor
+        differs by less than its step, at the same categorical levels, are one setting to the plant,
+        so no two runs of the batch are (nor, with ``noise=False``, a run and one already made). The
+        batch stops short of ``n_runs`` once the search finds no other setting. None, the default,
+        tells every two settings apart.
     random_state : int, numpy.random.Generator or None
         Seeds the draws and the model's fit.
 
@@ -166,7 +174,9 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         or the response is not a column of ``runs``, ``n_runs`` is out of range, ``response_limits`` is not
         a mapping, names the response, a factor, an output column or no column of ``runs``, names a
         column with a missing value or one value throughout, or gives a limit that is not a pair of
-        numbers with the low below the high, or ``noise=False`` and every setting the search finds
+        numbers with the low below the high, or ``setting_step`` names no numeric factor or gives a
+        step that is not a positive number up to the factor's range, or ``noise=False`` and every
+        setting the search finds
         is one already run (as once every combination of categorical levels is), or a model cannot be fitted (see
         :func:`fit_gaussian_process`), or the region cannot be sampled (a blend whose components can be left
         out).
@@ -183,6 +193,7 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     True
     """
     bounds = _check(factors, runs, response, goal, n_runs, target, response_limits)
+    steps = _steps(factors, setting_step)
     names = [f.name for f in factors]
     rng = check_random_state(random_state)
     seed = int(rng.integers(2**31))
@@ -209,15 +220,17 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         scale = (least if goal == "target" else abs(best)) or float(np.ptp(runs[response].to_numpy(dtype=float)))
     chosen, model = [], fit
     # Without a noise term a run where one was made or proposed gives its output again: no setting of these is run.
-    taken = None if noise else set(_keys(made, factors))
+    # With steps, no two runs of the batch are one setting to the plant.
+    taken = None if noise and setting_step is None else _Taken(factors, steps)
+    if not noise and taken is not None:
+        taken.add(made)
     for _ in range(n_runs):
         score = _Score(model, limits, least, aim)
         setting, best_score = _best_setting(score, factors, region, rng, taken)
         if taken is not None:
-            key = _keys(setting, factors)[0]
-            if key in taken:
+            if taken.among(setting)[0]:
                 break  # the search found no setting that is not
-            taken.add(key)
+            taken.add(setting)
         predicted = model.predict(setting)
         log_inside, outputs = limits.log_probability(setting)
         chosen.append(
@@ -244,16 +257,57 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     return SuggestedRuns(proposed, best, ratio, fit)
 
 
-def _keys(points: pd.DataFrame, factors: list[Factor]) -> list[tuple]:
-    """Return each setting as a tuple, equal for equal settings: a level as text, a number to 1e-9 of its range."""
-    columns = []
-    for f in factors:
-        if f.type == FactorType.categorical:
-            columns.append(points[f.name].astype(str).to_numpy())
-            continue
-        low, high = float(f.low or 0.0), float(f.high or 1.0)
-        columns.append(np.round((points[f.name].to_numpy(dtype=float) - low) / ((high - low) or 1.0), 9))
-    return list(zip(*columns, strict=True))
+def _range(factor: Factor) -> float:
+    """Return a numeric factor's range, 1 where it has none (a blend's component bounded by the others)."""
+    return (float(factor.high or 1.0) - float(factor.low or 0.0)) or 1.0
+
+
+def _steps(factors: list[Factor], setting_step: Mapping[str, float] | None) -> dict[str, float]:
+    """Return each numeric factor's step, 1e-9 of its range where none is given; refuse a step that cannot be one."""
+    numeric = {f.name: f for f in factors if f.type != FactorType.categorical}
+    if setting_step is not None and not isinstance(setting_step, Mapping):
+        msg = (
+            f"setting_step maps a numeric factor to the smallest change the plant can make in it. Got {setting_step!r}."
+        )
+        raise ValueError(msg)
+    given = dict(setting_step or {})
+    for name, step in given.items():
+        if name not in numeric:
+            msg = f"setting_step[{name!r}]: {name!r} is not a numeric factor, so it has no step."
+            raise ValueError(msg)
+        if not (_finite(step) and 0 < step <= _range(numeric[name])):
+            msg = f"setting_step[{name!r}] = {step!r}: give a positive number up to the factor's range."
+            raise ValueError(msg)
+    return {name: float(given.get(name, 1e-9 * _range(f))) for name, f in numeric.items()}
+
+
+class _Taken:
+    """The settings already run or proposed, and whether a point is one of them to the plant.
+
+    A point is one of them when its categorical levels are theirs and each numeric factor is less than its step
+    from theirs: by default 1e-9 of its range, so only the same setting is.
+    """
+
+    def __init__(self, factors: list[Factor], steps: dict[str, float]) -> None:
+        self.numeric, self.step = list(steps), np.array(list(steps.values()))
+        self.labels = [f.name for f in factors if f.type == FactorType.categorical]
+        self.numbers = np.empty((0, len(self.numeric)))
+        self.levels = np.empty((0, len(self.labels)), dtype=str)
+
+    def _split(self, points: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+        return points[self.numeric].to_numpy(dtype=float), points[self.labels].astype(str).to_numpy()
+
+    def add(self, points: pd.DataFrame) -> None:
+        """Count these settings as run or proposed."""
+        numbers, levels = self._split(points)
+        self.numbers, self.levels = np.vstack([self.numbers, numbers]), np.vstack([self.levels, levels])
+
+    def among(self, points: pd.DataFrame) -> np.ndarray:
+        """Return, for each point, whether it is one of the settings run or proposed."""
+        numbers, levels = self._split(points)
+        near = (np.abs(numbers[:, None, :] - self.numbers[None, :, :]) < self.step).all(axis=2)
+        same = (levels[:, None, :] == self.levels[None, :, :]).all(axis=2)
+        return (near & same).any(axis=1)
 
 
 def _labelled(column: pd.Series, factor: Factor) -> pd.Categorical:
@@ -480,20 +534,20 @@ def _actual(points: pd.DataFrame, factors: list[Factor]) -> pd.DataFrame:
 
 
 def _best_setting(
-    score: _Score, factors: list[Factor], region: DesignRegion, rng: np.random.Generator, taken: set[tuple] | None
+    score: _Score, factors: list[Factor], region: DesignRegion, rng: np.random.Generator, taken: _Taken | None
 ) -> tuple[pd.DataFrame, float]:
     """Return the setting of largest score, as one row in the factors' units, and that score.
 
     Settings are drawn from the region, and the best is then searched around: each round draws settings in a
     box about it, half as wide as the round before, and keeps those the region allows. The categorical levels
     stay as drawn, and a step along a blend's components sums to 0, so the blend still sums to 1. A setting among
-    ``taken`` (by :func:`_keys`) scores -inf, so it is returned only when every setting drawn is one.
+    ``taken`` scores -inf, so it is returned only when every setting drawn is one.
     """
 
     def scored(points: pd.DataFrame) -> np.ndarray:
         gains = score(points)
-        if taken:
-            gains = np.where([key in taken for key in _keys(points, factors)], -np.inf, gains)
+        if taken is not None:
+            gains = np.where(taken.among(points), -np.inf, gains)
         return gains
 
     drawn = region.sample_frame(N_CANDIDATES, rng)
