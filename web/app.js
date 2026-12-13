@@ -11643,6 +11643,13 @@ $("#new-study").onclick = () => {
   $("#welcome").hidden = true; // asked for by name: no longer a first look
   toFirstQuestion(); // the entry pressed has gone with its menu
 };
+// The page a first visit opens on, asked for again: a blank question under the welcome, from the top. The study that was
+// on the page stays in Your studies, as it does for a new study.
+$("#menu-welcome").onclick = () => {
+  newStudy();
+  $("#welcome").hidden = false;
+  window.scrollTo({ top: 0, behavior: "instant" });
+};
 $("#show-example").onclick = () => {
   history.replaceState(null, "", `${location.pathname}?${EXAMPLE_PARAM}=${WORKED}`);
   showBuiltExample();

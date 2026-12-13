@@ -15,6 +15,7 @@ from tests.web.e2e._page import generate, open_library, saved_studies, settled, 
 MENU = "#study-menu"
 ENTRIES = [
     "New study",
+    "Welcome page",
     "Your studies 0",
     "Open the worked example",
     "Analyze data you have",
@@ -176,6 +177,26 @@ def test_the_worked_example_from_the_menu_comes_without_the_welcome(fresh_page):
     assert page.is_hidden("#welcome"), "the welcome is a first visit's"
 
 
+def test_the_menu_opens_the_welcome_again_and_the_study_stays_in_your_studies(blank_page):
+    """A reader with a study kept here never sees a first visit's page; the menu opens it, over a blank question."""
+    page = blank_page
+    generate(page, design_type="full_factorial")
+    saved_studies(page, lambda saved: len(saved) == 1)
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    study_menu(page, "#menu-welcome")
+    assert page.is_visible("#welcome")
+    assert page.text_content("#study-title") == "A new study"
+    assert page.get_attribute("#workspace", "data-phase") == "plan"
+    assert page.input_value("#response") == ""
+    assert page.evaluate("window.scrollY") == 0, "from the top, as a first visit opens"
+    assert len(saved_studies(page, lambda saved: len(saved) == 1)) == 1, "the study is kept"
+    open_library(page)
+    page.click("#library-list >> text=Full factorial (2-level)")
+    settled(page)
+    assert page.is_hidden("#welcome"), "and opens again from Your studies"
+    assert page.text_content("#study-title") != "A new study"
+
+
 def test_a_reader_with_a_study_is_picked_up_where_they_left_off_and_not_welcomed(blank_page, context, site):
     generate(blank_page)
     saved_studies(blank_page, lambda saved: len(saved) == 1)
@@ -225,10 +246,10 @@ def test_the_keyboard_opens_the_menu_walks_it_and_leaves_it(fresh_page):
     page.keyboard.press("Enter")
     assert page.is_visible(MENU)
     walked = []
-    for _ in range(5):
+    for _ in range(6):
         page.keyboard.press("Tab")
         walked.append(page.evaluate("document.activeElement.id"))
-    assert walked == ["new-study", "open-library", "show-example", "import-data", "catalog-link"]
+    assert walked == ["new-study", "menu-welcome", "open-library", "show-example", "import-data", "catalog-link"]
     page.keyboard.press("Tab")  # past the two that are off while there is no run sheet, to the settings
     assert page.evaluate("document.activeElement.id") == "menu-settings"
     page.keyboard.press("Tab")  # and out of the list

@@ -1147,12 +1147,14 @@ Also:
   - *Details:* A mode chosen on one page is the mode of the next. The footer marks the page
     you are on. It names each page in one to three words, and no name takes a second line on
     a phone.
-- **One menu holds every way in.** "Studies", in the bar beside "New study", opens it: a new study, your
-  studies, the worked example, data you have, and the design catalog. It also shares the
-  study and shows its report.
+- **One menu holds every way in.** "Studies", in the bar beside "New study", opens it: a new study, the
+  welcome page, your studies, the worked example, data you have, and the design catalog. It also
+  shares the study and shows its report.
   - *Details:* The menu is a list of buttons under a button. Tab walks it, and a choice,
     Escape, or a press elsewhere closes it. On a wide screen the bar also links to the design
-    catalog. On a phone the list spans the screen under the bar.
+    catalog. On a phone the list spans the screen under the bar. "Welcome page" opens the page a
+    first visit sees, a blank question under the welcome, which a reader with a study kept in this
+    browser does not otherwise see. The study that was on the page stays in Your studies.
 - **Nothing is held back.** Every design, chart and option is on the page for every reader.
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
