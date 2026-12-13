@@ -165,6 +165,27 @@ limit:
 The model must still be defined over the whole of the factors' ranges, because the search tries
 settings outside the limits on its way. ``fixed_runs`` need not keep to the limits.
 
+A categorical factor
+--------------------
+
+A categorical factor, such as the catalyst, gives each of its levels a parameter of its own. In
+the model, ``catalyst == 'A'`` is 1 at level ``'A'`` and 0 at the others. For a first-order decay
+whose rate depends on the catalyst, the locally D-optimal run for each catalyst is at the time
+``1 / rate``:
+
+.. code-block:: python
+
+   decay = "exp(-(rate_a * (catalyst == 'A') + rate_b * (catalyst == 'B')) * time)"
+   reactor = [Factor(name="time", low=0, high=40), Factor(name="catalyst", type="categorical", levels=["A", "B"])]
+
+   by_catalyst = nonlinear_design(decay, reactor, {"rate_a": 0.25, "rate_b": 0.1}, n_runs=4, random_state=0)
+   print(by_catalyst["support_points"].round(3).to_dict("list"))
+   # {'time': [4.0, 10.0], 'catalyst': ['A', 'B'], 'n_runs': [2, 2]}
+
+A callable model gets the catalyst's levels by name, so ``np.where(catalyst == "A", rate_a,
+rate_b)`` writes the same model. ``fixed_runs`` give a categorical factor by its level. A constraint
+names continuous factors only.
+
 How good the design is
 ----------------------
 

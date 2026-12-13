@@ -268,3 +268,32 @@ def test_a_fit_that_runs_out_of_steps_is_refused(runs: pd.DataFrame, monkeypatch
 
     with pytest.raises(ValueError, match="did not converge in 1 steps"):
         nonlinear.fit_nonlinear(MICHAELIS_MENTEN, SUBSTRATE, runs, "rate", START)
+
+
+def test_a_categorical_factor_fits_as_its_indicator_does() -> None:
+    """``catalyst == 'A'`` in the model is the 0/1 column a continuous factor from 0 to 1 would hold."""
+    runs = pd.DataFrame(
+        {
+            "time": [2.0, 4.0, 4.0, 8.0, 5.0, 10.0, 10.0, 20.0],
+            "catalyst": ["A", "A", "A", "A", "B", "B", "B", "B"],
+            "fraction": [0.62, 0.36, 0.38, 0.13, 0.61, 0.37, 0.36, 0.14],
+        }
+    )
+    reactor = [Factor(name="time", low=0, high=40), Factor(name="catalyst", type="categorical", levels=["A", "B"])]
+    by_level = nonlinear.fit_nonlinear(
+        "exp(-(rate_a * (catalyst == 'A') + rate_b * (catalyst == 'B')) * time)",
+        reactor,
+        runs,
+        "fraction",
+        {"rate_a": 0.25, "rate_b": 0.1},
+    )
+    by_column = nonlinear.fit_nonlinear(
+        "exp(-(rate_a * is_a + rate_b * (1 - is_a)) * time)",
+        [reactor[0], Factor(name="is_a", low=0, high=1)],
+        runs.assign(is_a=(runs["catalyst"] == "A").astype(float)),
+        "fraction",
+        {"rate_a": 0.25, "rate_b": 0.1},
+    )
+
+    pd.testing.assert_series_equal(by_level["estimates"], by_column["estimates"], rtol=1e-8)
+    pd.testing.assert_frame_equal(by_level["covariance"], by_column["covariance"], rtol=1e-6)
