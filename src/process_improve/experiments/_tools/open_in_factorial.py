@@ -42,9 +42,9 @@ class OpenInFactorialInput(BaseModel):
         min_length=1,
         max_length=MAX_FACTORS,
         description=(
-            "The factors to change, as for generate_design: continuous ({'name', 'low', 'high', 'units'}) or "
-            "categorical ({'name', 'type': 'categorical', 'levels': [...]}, 2 to 8 levels). A name is letters, "
-            "digits and _, as it names a column of the run sheet. Mixture components are not taken."
+            "The factors to change: continuous ({'name', 'low', 'high', 'units'}) or categorical ({'name', "
+            "'type': 'categorical', 'levels': [...]}, 2 to 8 levels). A name is letters, digits and _, as it names "
+            "a column of the run sheet. No other key is taken: not hard_limits, not min_when_used, no mixture."
         ),
     )
     responses: list[ResponseInput] = Field(

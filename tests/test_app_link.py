@@ -86,12 +86,27 @@ def test_the_review_s_link_packs_a_study_the_same_way():
         ({"factors": [{"name": "A", "type": "mixture", "low": 0, "high": 1}]}, "does not yet carry a mixture"),
         ({"factors": [{"name": "C", "type": "categorical", "levels": list("abcdefghi")}]}, "2 to 8 levels"),
         ({"factors": [{"name": "C", "type": "categorical", "levels": ["a", "a"]}]}, "must be distinct"),
-        ({"factors": [{"name": "C", "type": "categorical", "levels": [1, "1"]}]}, "each once"),
-        ({"factors": [{"name": "C", "type": "categorical", "levels": ["a", "b" * 65]}]}, "longer than 64"),
-        ({"factors": [{"name": "T", "low": 1, "high": 2, "units": "u" * 33}]}, "units are longer than 32"),
+        ({"factors": [{"name": "C", "type": "categorical", "levels": [1, "1.0"]}]}, "read as the same number"),
+        ({"factors": [{"name": "C", "type": "categorical", "levels": ["0x10", 16]}]}, "read as the same number"),
+        ({"factors": [{"name": "C", "type": "categorical", "levels": ["A", "A "]}]}, "two of its levels are alike"),
+        ({"factors": [{"name": "C", "type": "categorical", "levels": [" ", "B"]}]}, "none blank"),
+        ({"factors": [{"name": "C", "type": "categorical", "levels": ["a", "b" * 65]}]}, "at most 64 characters"),
+        ({"factors": [{"name": "C", "type": "categorical", "levels": ["a", "\U0001f600" * 33]}]}, "at most 64"),
+        ({"factors": [{"name": "C", "type": "categorical", "levels": ["a\tb", "c"]}]}, "one line"),
+        ({"factors": [{"name": "T", "low": 1, "high": 2, "units": "u" * 33}]}, "at most 32 characters"),
+        ({"factors": [{"name": "T", "low": 1, "high": 2, "unit": "degC"}]}, "it has no 'unit'"),
+        ({"factors": [{"name": "T", "low": 1, "high": 2, "hard_limits": True}]}, "it has no 'hard_limits'"),
+        ({"factors": [Factor(name="T", low=1, high=2, hard_limits=True)]}, "carries no hard limits"),
+        ({"factors": [Factor(name="T", low=0, high=2, min_when_used=1.5)]}, "carries no hard limits"),
+        ({"factors": [{"name": f"x{i}", "low": 0, "high": 1} for i in range(13)], "aim": "quadratic"}, "Past 12"),
+        ({"factors": [FACTORS[0]], "constraints": ["Temperature <= 140"]}, "alone narrows its range"),
         ({"responses": []}, "1 to 5 responses"),
         ({"responses": ["a", "b", "c", "d", "e", "f"]}, "1 to 5 responses"),
-        ({"responses": [{"name": ""}]}, "give it a name"),
+        ({"responses": [{"name": ""}]}, "has no name"),
+        ({"responses": ["Yield", "yield"]}, "Two responses cannot share a name"),
+        ({"responses": ["\U0001f600" * 33]}, "at most 64 characters"),
+        ({"responses": [{"name": "y", "goal": "target", "target": float("nan")}]}, "a finite number"),
+        ({"responses": [{"name": "y", "goal": "target", "target": "inf"}]}, "a finite number"),
         ({"responses": [{"name": "y", "goal": "best"}]}, "its goal is one of"),
         ({"responses": [{"name": "y", "goal": "target"}]}, "give a target with the goal 'target'"),
         ({"responses": [{"name": "y", "goal": "maximize", "target": 3}]}, "and with no other goal"),
@@ -100,7 +115,9 @@ def test_the_review_s_link_packs_a_study_the_same_way():
         ({"constraints": ["Temperature + <= 3"]}, "not a valid expression"),
         ({"constraints": ["Temperature + Pressure <= 100"]}, "No setting in the factors' ranges meets every limit"),
         ({"constraints": [LIMIT] * 9}, "at most 8 limits"),
-        ({"constraints": [""]}, "each 1 to 500 characters"),
+        ({"constraints": [" "]}, "none blank"),
+        ({"constraints": ["Temperature\t+ 10*Pressure <= 190"]}, "one line"),
+        ({"constraints": ["T" * 501]}, "at most 500 characters"),
         ({"aim": "everything"}, "The aim is one of"),
     ],
 )
@@ -136,3 +153,16 @@ class TestTheTool:
         )
         assert set(out) == {"error"}
         assert "letters, digits and _" in out["error"]
+
+    @pytest.mark.parametrize(
+        ("changed", "said"),
+        [
+            ({"factors": [{"name": "T", "low": 1, "high": 2, "hard_limits": True}]}, "it has no 'hard_limits'"),
+            ({"responses": [{"name": "y", "goal": "target", "target": "nan"}]}, "a finite number"),
+            ({"responses": [{"name": "y", "goal": "target", "target": 1e400}]}, "a finite number"),
+        ],
+    )
+    def test_what_a_link_cannot_carry_is_an_error_not_dropped(self, changed, said):
+        out = execute_tool_call("open_in_factorial", {"factors": FACTORS, "responses": RESPONSES, **changed})
+        assert set(out) == {"error"}
+        assert said in out["error"]

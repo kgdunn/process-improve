@@ -12,6 +12,8 @@ from __future__ import annotations
 import base64
 import json
 import keyword
+import math
+import re
 import zlib
 from collections.abc import Sequence
 from typing import Any
@@ -39,6 +41,14 @@ EXPRESSION_MOST = 500
 #: What the reader can want of a response, and what a study can aim to learn.
 GOALS = ("maximize", "minimize", "target", "learn")
 AIMS = ("main_effects", "interactions", "main_quadratic", "quadratic")
+#: Past this many factors the app plans for the main effects alone (``web/logic.js`` MAX_INTERACTION_FACTORS).
+MAX_INTERACTION_FACTORS = 12
+#: What a link carries of a factor.
+FACTOR_FIELDS = ("name", "type", "low", "high", "units", "levels")
+#: A control character, which no line of the app's form holds (``web/campaign.js`` CONTROL).
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+#: A level the page reads as a number, as JavaScript's ``Number`` does (``web/logic.js`` levelKey).
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?Infinity|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+")
 
 
 def packed(data: dict[str, Any]) -> str:
@@ -48,13 +58,39 @@ def packed(data: dict[str, Any]) -> str:
     return base64.urlsafe_b64encode(deflated).rstrip(b"=").decode()
 
 
-def _factor(factor: Factor | dict[str, Any]) -> dict[str, Any]:
-    """Return one factor as the app's form takes it, refusing what the form cannot hold."""
+def _line(text: str, most: int, what: str) -> str:
+    """Return text as one line of the app's form holds it, counted as the page counts: an emoji is two."""
+    if _CONTROL.search(text) or len(text.encode("utf-16-le")) // 2 > most:
+        msg = f"{what} is one line of at most {most} characters."
+        raise ValueError(msg)
+    return text
+
+
+def _level_key(level: str) -> object:
+    """Return what the page tells a level by: its value, when the page reads it as a number."""
+    if not _NUMBER.fullmatch(level):
+        return level
+    return int(level, 0) if level[:1] == "0" and level[1:2].isalpha() else float(level)
+
+
+def _as_factor(factor: Factor | dict[str, Any]) -> Factor:
+    """Return a factor, refusing a field that a link does not carry rather than dropping it."""
+    if isinstance(factor, dict) and (unknown := sorted(set(factor) - set(FACTOR_FIELDS))):
+        msg = f"Factor {factor.get('name')!r}: a link carries {', '.join(FACTOR_FIELDS)}; it has no {unknown[0]!r}."
+        raise ValueError(msg)
     f = factor if isinstance(factor, Factor) else Factor(**factor)
+    if f.hard_limits or f.min_when_used is not None or (f.levels and f.type == FactorType.continuous):
+        msg = f"Factor {f.name!r}: a link carries no hard limits, smallest setting or levels of a continuous factor."
+        raise ValueError(msg)
+    return f
+
+
+def _factor(f: Factor) -> dict[str, Any]:
+    """Return one factor as the app's form takes it, refusing what the form cannot hold."""
     if not f.name.isidentifier() or keyword.iskeyword(f.name) or len(f.name) > LABEL_MOST:
         msg = (
             f"Factor {f.name!r}: the app names a column of the run sheet after each factor, so a name is at most "
-            f"{LABEL_MOST} letters, digits and _, starts with a letter, and is no Python keyword."
+            f"{LABEL_MOST} letters, digits and _, does not start with a digit, and is no Python keyword."
         )
         raise ValueError(msg)
     if f.type == FactorType.mixture:
@@ -63,17 +99,15 @@ def _factor(factor: Factor | dict[str, Any]) -> dict[str, Any]:
         msg = f"Factor {f.name!r} is a mixture component: a link does not yet carry a mixture study."
         raise ValueError(msg)
     if f.type == FactorType.categorical:
-        levels = [str(level) for level in f.levels or []]
-        if not 2 <= len(set(levels)) == len(levels) <= MAX_LEVELS:
-            msg = f"Factor {f.name!r}: the app takes 2 to {MAX_LEVELS} levels, each once; it has {len(levels)}."
+        levels = [_line(str(level).strip(), LABEL_MOST, f"Factor {f.name!r}: a level") for level in f.levels or []]
+        if not 2 <= len(levels) <= MAX_LEVELS or not all(levels):
+            msg = f"Factor {f.name!r}: the app takes 2 to {MAX_LEVELS} levels, none blank; it has {len(levels)}."
             raise ValueError(msg)
-        if long := next((level for level in levels if not 0 < len(level) <= LABEL_MOST), None):
-            msg = f"Factor {f.name!r}: the level {long[:20]!r} is blank or longer than {LABEL_MOST} characters."
+        if len({_level_key(level) for level in levels}) < len(levels):
+            msg = f"Factor {f.name!r}: two of its levels are alike, or read as the same number."
             raise ValueError(msg)
         return {"name": f.name, "type": "categorical", "levels": levels}
-    if len(f.units) > UNITS_MOST:
-        msg = f"Factor {f.name!r}: its units are longer than {UNITS_MOST} characters."
-        raise ValueError(msg)
+    _line(f.units, UNITS_MOST, f"Factor {f.name!r}: its units")
     return {"name": f.name, "low": f.low, "high": f.high, "units": f.units}
 
 
@@ -84,9 +118,11 @@ def _response(response: str | dict[str, Any]) -> dict[str, Any]:
         msg = f"A response has a name, units, a goal and a target; it has no {unknown[0]!r}."
         raise ValueError(msg)
     name, units, goal = str(r.get("name") or "").strip(), str(r.get("units") or ""), r.get("goal") or "learn"
-    if not 0 < len(name) <= LABEL_MOST or len(units) > UNITS_MOST:
-        msg = f"Response {name[:20]!r}: give it a name of at most {LABEL_MOST} characters, and units of {UNITS_MOST}."
+    if not name:
+        msg = "A response has no name."
         raise ValueError(msg)
+    _line(name, LABEL_MOST, f"Response {name[:20]!r}: its name")
+    _line(units, UNITS_MOST, f"Response {name!r}: its units")
     if goal not in GOALS:
         msg = f"Response {name!r}: its goal is one of {', '.join(GOALS)}; got {goal!r}."
         raise ValueError(msg)
@@ -97,7 +133,26 @@ def _response(response: str | dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"name": name, "units": units, "goal": goal}
     if target is not None:
         out["target"] = float(target)
+        if not math.isfinite(out["target"]):  # JSON has no NaN, and the page reads none
+            msg = f"Response {name!r}: its target is a finite number; got {target!r}."
+            raise ValueError(msg)
     return out
+
+
+def _limits(constraints: Sequence[str], factors: list[Factor]) -> list[str]:
+    """Return the limits on the settings, refusing those the app refuses."""
+    limits = [_line(text, EXPRESSION_MOST, "A limit on the settings") for text in constraints]
+    if len(limits) > MAX_CONSTRAINTS or not all(text.strip() for text in limits):
+        msg = f"The app takes at most {MAX_CONSTRAINTS} limits on the settings, none blank."
+        raise ValueError(msg)
+    if limits and len(factors) == 1:  # as the app refuses it: the optimal designs, which keep to limits, take two
+        msg = f"A limit on {factors[0].name} alone narrows its range: set its low and high to the settings you can run."
+        raise ValueError(msg)
+    # A limit is over the continuous factors, and holds at every level of a categorical one beside them.
+    if limits and DesignRegion([f for f in factors if f.type != FactorType.categorical], limits).is_empty():
+        msg = "No setting in the factors' ranges meets every limit: loosen a limit, or widen a range."
+        raise ValueError(msg)
+    return limits
 
 
 def brief_link(
@@ -161,14 +216,13 @@ def brief_link(
     if not 1 <= len(responses) <= MAX_RESPONSES:
         msg = f"The app takes 1 to {MAX_RESPONSES} responses; the brief has {len(responses)}."
         raise ValueError(msg)
-    limits = list(constraints or [])
-    if len(limits) > MAX_CONSTRAINTS or any(not 0 < len(text) <= EXPRESSION_MOST for text in limits):
-        msg = f"The app takes at most {MAX_CONSTRAINTS} limits on the settings, each 1 to {EXPRESSION_MOST} characters."
-        raise ValueError(msg)
     if aim is not None and aim not in AIMS:
         msg = f"The aim is one of {', '.join(AIMS)}; got {aim!r}."
         raise ValueError(msg)
-    asked = [f if isinstance(f, Factor) else Factor(**f) for f in factors]
+    if aim not in {None, "main_effects"} and len(factors) > MAX_INTERACTION_FACTORS:
+        msg = f"Past {MAX_INTERACTION_FACTORS} factors the app plans for main effects alone: give that aim, or none."
+        raise ValueError(msg)
+    asked = [_as_factor(f) for f in factors]
     brief: dict[str, Any] = {
         "brief": BRIEF_FORMAT,
         "factors": [_factor(f) for f in asked],
@@ -178,12 +232,11 @@ def brief_link(
     if len(set(names)) < len(names):
         msg = "Two factors cannot share a name."
         raise ValueError(msg)
-    if limits:
-        # A limit is over the continuous factors, and holds at every level of a categorical one beside them.
-        region = DesignRegion([f for f in asked if f.type != FactorType.categorical], limits)
-        if region.is_empty():
-            msg = "No setting in the factors' ranges meets every limit: loosen a limit, or widen a range."
-            raise ValueError(msg)
+    said = [r["name"].lower() for r in brief["responses"]]
+    if len(set(said)) < len(said):
+        msg = "Two responses cannot share a name, in capitals or not."
+        raise ValueError(msg)
+    if limits := _limits(constraints or [], asked):
         brief["constraints"] = limits
     if aim is not None:
         brief["aim"] = aim

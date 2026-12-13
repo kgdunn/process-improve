@@ -911,5 +911,6 @@ def test_a_brief_s_link_is_written_by_the_package_as_the_page_reads_it(bootstrap
     assert app_link.EXPRESSION_MOST == bootstrap.MAX_EXPRESSION_LENGTH
     assert app_link.GOALS == bootstrap.GOALS
     assert javascript(node, source("campaign.js"), [("AIMS", [])]) == [list(app_link.AIMS)]
+    assert javascript(node, source("logic.js"), [("MAX_INTERACTION_FACTORS", [])]) == [app_link.MAX_INTERACTION_FACTORS]
     units_box = re.search(r'<input id="response-units"[^>]*>', source("index.html"))[0]
     assert f'maxlength="{app_link.UNITS_MOST}"' in units_box, "the units a brief carries fit the form's box"
