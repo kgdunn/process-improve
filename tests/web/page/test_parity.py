@@ -890,3 +890,26 @@ def test_the_page_s_colour_maps_are_the_library_s(node):
     maps, light, dark = javascript(node, source("charts.js"), diverging)
     assert maps == DIVERGING_COLOR_MAPS
     assert (light, dark) == (diverging_colorscale(), diverging_colorscale(dark_page=True))
+
+
+def test_a_brief_s_link_is_written_by_the_package_as_the_page_reads_it(bootstrap, node):
+    """The package writes a brief's link for an assistant, and the page reads it: one key, one format, and the same
+    caps, so the package refuses a brief the form cannot hold before the reader ever sees it.
+    """
+    from process_improve.experiments import app_link
+
+    names = ["BRIEF_KEY", "BRIEF_FORMAT", "LINK_KEY", "FACTORS_HELD", "RESPONSES_HELD", "MAX_LEVELS", "LABEL_MOST"]
+    brief_key, brief_format, study_key, factors, responses, levels, label = javascript(
+        node, source("campaign.js"), [(name, []) for name in names]
+    )
+    assert (brief_key, brief_format, study_key) == (app_link.BRIEF_KEY, app_link.BRIEF_FORMAT, app_link.STUDY_KEY)
+    assert app_link.MAX_FACTORS == factors == bootstrap.MAX_FACTORS
+    assert app_link.MAX_RESPONSES == responses == bootstrap.MAX_RESPONSES
+    assert app_link.MAX_LEVELS == levels == bootstrap.MAX_LEVELS
+    assert app_link.LABEL_MOST == label == bootstrap.LABEL_MOST
+    assert app_link.MAX_CONSTRAINTS == bootstrap.MAX_CONSTRAINTS
+    assert app_link.EXPRESSION_MOST == bootstrap.MAX_EXPRESSION_LENGTH
+    assert app_link.GOALS == bootstrap.GOALS
+    assert javascript(node, source("campaign.js"), [("AIMS", [])]) == [list(app_link.AIMS)]
+    units_box = re.search(r'<input id="response-units"[^>]*>', source("index.html"))[0]
+    assert f'maxlength="{app_link.UNITS_MOST}"' in units_box, "the units a brief carries fit the form's box"
