@@ -283,8 +283,9 @@ def _blocks(node: ET.Element, levels: dict[str, str]) -> Lines:
             text = (each.text or "" if each.tag in _TEXT else _BREAKS.get(each.tag, "") for each in part.iter())
             yield heading or (ITEM if listed else PARAGRAPH), "".join(text)
         elif part.tag == f"{_WORD}tr":
+            # A row is one line, so a line break inside a cell is a space: it would end the row in the text sent.
             cells = (" ".join(text for _, text in _blocks(cell, levels)) for cell in part.findall(f"{_WORD}tc"))
-            yield ROW, " | ".join(cell.strip() for cell in cells)
+            yield ROW, " | ".join(" ".join(filter(None, (bit.strip() for bit in cell.splitlines()))) for cell in cells)
         else:
             yield from _blocks(part, levels)
 

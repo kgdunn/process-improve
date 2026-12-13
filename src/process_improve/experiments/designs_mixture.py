@@ -17,6 +17,7 @@ import numpy as np
 
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import count_rules
+from process_improve.experiments.designs_constrained import _first_of_best, _improves
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_DEGREE, scheffe_matrix, scheffe_model
 from process_improve.experiments.factor import FactorType
 
@@ -683,7 +684,7 @@ def _distinct_d_optimal(points: np.ndarray, n: int, rng: np.random.Generator) ->
             # The determinant grows by the factor 1 + gain when chosen point i gives way to point j.
             gain = leverage - (leverage[rows, None] * leverage - shared**2) - leverage[rows, None]
             gain[:, rows] = -np.inf
-            i, j = np.unravel_index(np.argmax(gain), gain.shape)
+            i, j = np.unravel_index(_first_of_best(np.arange(gain.size), gain.ravel()), gain.shape)
             swapped = rows.copy()
             swapped[i] = j
             swapped_value = float(np.linalg.slogdet(information(swapped))[1])
@@ -691,6 +692,6 @@ def _distinct_d_optimal(points: np.ndarray, n: int, rng: np.random.Generator) ->
             if not (gain[i, j] > 1e-9 and swapped_value > value):
                 break
             rows, value = swapped, swapped_value
-        if value > best_value:
+        if _improves(value, best_value):  # of starts that tie to within rounding, the first (#1169)
             best, best_value = np.sort(rows), value
     return best

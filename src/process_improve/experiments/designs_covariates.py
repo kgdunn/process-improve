@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve._random import check_random_state
+from process_improve.experiments.designs_constrained import _improves
 from process_improve.experiments.designs_split_plot import (
     _IMPROVEMENT,
     _MAX_PASSES,
@@ -150,7 +151,7 @@ def covariate_design(
     best: _State | None = None
     for _ in range(options.n_starts):
         state = _climb(problem, _start(problem, len(units), n_runs, rng), rng)
-        if best is None or state.score < best.score:
+        if best is None or _improves(-state.score, -best.score):  # of starts that tie, the first (#1169)
             best = state
     assert best is not None  # n_starts >= 1, checked above
     information = best.rows.T @ best.rows
