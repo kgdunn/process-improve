@@ -37,7 +37,10 @@ section { display: flex; flex-direction: column; gap: 12px; }
 .hint { color: var(--muted); font-size: 0.92rem; }
 
 .verdict { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 22px 24px; gap: 10px; }
-.rating { font-size: 1.25rem; font-weight: 500; color: var(--warn); }
+.rating { font-size: 1.25rem; font-weight: 500; }
+.rating.good { color: var(--good); }
+.rating.warn { color: var(--warn); }
+.rating.bad { color: var(--bad); }
 .lede { font-size: 1.02rem; }
 .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 12px; margin: 8px 0 0; }
 .counts div { border-top: 2px solid var(--line); padding-top: 8px; }

@@ -438,8 +438,8 @@ def test_the_bound_holds_in_a_constrained_region() -> None:
 
 def test_the_bound_is_below_the_efficiency_of_a_poor_design() -> None:
     """For exponential decay the efficiency of runs at ``time`` is ``(rate * time)**2 * exp(2 - 2 * rate * time)``."""
-    names, low, high = nonlinear._region([Factor(name="time", low=0, high=40)])
-    mean = nonlinear._mean("exp(-rate * time)", names, ["rate"])
+    names, low, high, levels = nonlinear._region([Factor(name="time", low=0, high=40)])
+    mean = nonlinear._mean("exp(-rate * time)", names, ["rate"], levels)
     problem = nonlinear._with_exact_slopes(
         nonlinear._Problem(names, low, high, ["rate"], np.array([[0.25]]), mean, "normal")
     )
@@ -470,8 +470,8 @@ def test_the_bound_of_runs_that_cannot_be_divided_evenly_is_their_efficiency() -
 
 
 def _linear_problem(model: str, n_factors: int, low: float = 0.0) -> nonlinear._Problem:
-    names, lows, highs = nonlinear._region([Factor(name=f"x{i}", low=low, high=1) for i in range(n_factors)])
-    mean = nonlinear._mean(model, names, ["b"])
+    names, lows, highs, levels = nonlinear._region([Factor(name=f"x{i}", low=low, high=1) for i in range(n_factors)])
+    mean = nonlinear._mean(model, names, ["b"], levels)
     return nonlinear._with_exact_slopes(
         nonlinear._Problem(names, lows, highs, ["b"], np.array([[2.0]]), mean, "normal")
     )
@@ -594,9 +594,9 @@ def test_a_callable_gives_the_design_of_the_expression() -> None:
 )
 def test_a_model_that_does_not_take_complex_numbers_is_differenced(model: object) -> None:
     """``abs`` of a complex number is its modulus, so the complex-step derivative is wrong and is not used."""
-    names, low, high = nonlinear._region(SUBSTRATE)
+    names, low, high, levels = nonlinear._region(SUBSTRATE)
     values = np.array([[2.0, 1.5]])
-    mean = nonlinear._mean(model, names, ["v_max", "k_m"])
+    mean = nonlinear._mean(model, names, ["v_max", "k_m"], levels)
     problem = nonlinear._with_exact_slopes(
         nonlinear._Problem(names, low, high, ["v_max", "k_m"], values, mean, "normal")
     )
@@ -620,11 +620,10 @@ def test_a_callable_that_refuses_complex_numbers_is_differenced() -> None:
 
 def test_the_two_derivatives_agree_with_the_analytic_one() -> None:
     """Michaelis-Menten: the derivatives are ``s / (k + s)`` and ``-v * s / (k + s)**2``; one parameter value is 0."""
-    names, low, high = nonlinear._region(SUBSTRATE)
+    names, low, high, levels = nonlinear._region(SUBSTRATE)
     values = np.array([[2.0, 1.5], [0.0, 0.3], [-1.0, 40.0]])
-    plain = nonlinear._Problem(
-        names, low, high, ["v_max", "k_m"], values, nonlinear._mean(MICHAELIS_MENTEN, names, ["v_max", "k_m"]), "normal"
-    )
+    mean = nonlinear._mean(MICHAELIS_MENTEN, names, ["v_max", "k_m"], levels)
+    plain = nonlinear._Problem(names, low, high, ["v_max", "k_m"], values, mean, "normal")
     exact = nonlinear._with_exact_slopes(plain)
     settings = np.array([[0.0], [0.7], [10.0]])
     s, v, k = settings, values[None, :, 0], values[None, :, 1]
@@ -696,10 +695,176 @@ def test_the_function_is_exported() -> None:
 def test_runs_that_end_at_one_place_are_one_support_point() -> None:
     coded = np.array([[0.2, 0.5], [0.9, 0.1], [0.2004, 0.5003], [0.2, 0.52]])
 
-    support, counts = nonlinear._merged(coded)
+    support, counts = nonlinear._merged(coded, np.array([True, True]))
 
     assert support == pytest.approx(np.array([[0.2002, 0.50015], [0.9, 0.1], [0.2, 0.52]]))
     assert counts.tolist() == [2, 1, 1]
+
+
+# ---------------------------------------------------------------------------
+# Categorical factors
+# ---------------------------------------------------------------------------
+
+REACTOR = [Factor(name="time", low=0, high=40), Factor(name="catalyst", type="categorical", levels=["A", "B"])]
+BY_CATALYST = "exp(-(rate_a * (catalyst == 'A') + rate_b * (catalyst == 'B')) * time)"
+RATES = {"rate_a": 0.25, "rate_b": 0.1}
+
+
+def _by_catalyst(time: np.ndarray, catalyst: np.ndarray, rate_a: np.ndarray, rate_b: np.ndarray) -> np.ndarray:
+    return np.exp(-np.where(catalyst == "A", rate_a, rate_b) * time)
+
+
+@pytest.mark.parametrize("model", [BY_CATALYST, _by_catalyst])
+def test_each_level_of_a_categorical_factor_has_its_own_best_run(model: object) -> None:
+    """The parameters of the two catalysts are told by their own runs, each best at the time one over its rate."""
+    result = nonlinear_design(model, REACTOR, RATES, n_runs=4)
+
+    assert result["support_points"].to_dict("list") == {
+        "time": pytest.approx([4.0, 10.0], rel=1e-5),
+        "catalyst": ["A", "B"],
+        "n_runs": [2, 2],
+    }
+    assert sorted(result["design"]["catalyst"]) == ["A", "A", "B", "B"]
+    assert result["d_efficiency_lower_bound"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_levels_that_are_numbers_and_three_of_them() -> None:
+    lines = [Factor(name="time", low=0, high=40), Factor(name="line", type="categorical", levels=[1, 2, 3])]
+    model = "exp(-(r1 * (line == 1) + r2 * (line == 2) + r3 * (line == 3)) * time)"
+
+    result = nonlinear_design(model, lines, {"r1": 0.5, "r2": 0.25, "r3": 0.1}, n_runs=3)
+
+    assert result["support_points"]["line"].tolist() == [1, 2, 3]
+    assert _support(result)[:, 0].astype(float) == pytest.approx([2.0, 4.0, 10.0], rel=1e-5)
+
+
+def test_fixed_runs_give_a_categorical_factor_by_its_level() -> None:
+    """Two runs tell about catalyst A already, so the two added runs both tell about catalyst B."""
+    made = pd.DataFrame({"time": [4.0, 4.0], "catalyst": ["A", "A"]})
+
+    result = nonlinear_design(BY_CATALYST, REACTOR, RATES, n_runs=2, fixed_runs=made)
+
+    assert result["support_points"].to_dict("list") == {
+        "time": pytest.approx([10.0], rel=1e-5),
+        "catalyst": ["B"],
+        "n_runs": [2],
+    }
+
+
+def test_a_continuous_factor_keeps_to_a_constraint_beside_a_categorical_one() -> None:
+    result = nonlinear_design(BY_CATALYST, REACTOR, RATES, n_runs=2, constraints=["time <= 8"])
+
+    assert result["support_points"].to_dict("list") == {
+        "time": pytest.approx([4.0, 8.0], rel=1e-5),
+        "catalyst": ["A", "B"],
+        "n_runs": [1, 1],
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"model": "exp(-rate_a * catalyst * time) * rate_b"}, "uses the categorical factor 'catalyst' as a number"),
+        ({"model": "exp(-(rate_a * (catalyst == 'C') + rate_b) * time)"}, "'C', which is not one of its levels"),
+        ({"model": "exp(-(rate_a * (catalyst != 'A') + rate_b) * time)"}, "write it as catalyst == 'A'"),
+        ({"model": "exp(-(rate_a * (catalyst == rate_b)) * time)"}, "write it as catalyst == 'A'"),
+        ({"fixed_runs": pd.DataFrame({"time": [4.0], "catalyst": [None]})}, "sets 'catalyst' to None, which is not"),
+        ({"fixed_runs": pd.DataFrame({"time": [4.0], "catalyst": ["Z"]})}, "sets 'catalyst' to 'Z', which is not"),
+        ({"constraints": ["catalyst <= 1"]}, "constraints may use the continuous factors"),
+        ({"model": "2 * " + BY_CATALYST, "response": "binomial"}, r"time=\d.*, catalyst='[AB]' with the parameters"),
+    ],
+)
+def test_what_a_categorical_factor_refuses(change: dict, message: str) -> None:
+    arguments = {"model": BY_CATALYST, "factors": REACTOR, "parameter_priors": RATES, "n_runs": 2} | change
+
+    with pytest.raises(ValueError, match=message):
+        nonlinear_design(**arguments)
+
+
+def test_a_design_of_categorical_factors_alone_has_a_run_at_each_level() -> None:
+    """With nothing continuous to move, each start is scored as it is: one run at each of the three levels."""
+    catalysts = [Factor(name="catalyst", type="categorical", levels=["A", "B", "C"])]
+    model = "a * (catalyst == 'A') + b * (catalyst == 'B') + c"
+
+    result = nonlinear_design(model, catalysts, {"a": 1.0, "b": 2.0, "c": 0.5}, n_runs=3)
+
+    assert result["support_points"].to_dict("list") == {"catalyst": ["A", "B", "C"], "n_runs": [1, 1, 1]}
+    assert result["d_efficiency_lower_bound"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_a_comparison_of_a_continuous_factor_beside_a_categorical_one_is_refused() -> None:
+    model = BY_CATALYST + " * (time < 30)"
+
+    with pytest.raises(ValueError, match="Unsupported syntax in the model: 'time < 30'"):
+        nonlinear_design(model, REACTOR, RATES, n_runs=2)
+
+
+def test_levels_written_either_side_and_with_a_sign_are_read_as_levels() -> None:
+    lines = [Factor(name="time", low=0, high=10), Factor(name="line", type="categorical", levels=[-1, 0, 1])]
+    model = "exp(-(k + d * (line == -1) + e * (1 == line)) * time)"
+
+    result = nonlinear_design(model, lines, {"k": 0.2, "d": 0.1, "e": 0.3}, n_runs=6, random_state=0)
+
+    assert sorted(result["support_points"]["line"]) == [-1, 0, 1]
+    assert result["design"]["line"].dtype == np.int64, "numeric levels come back as numbers"
+
+
+def test_a_callable_gets_numeric_levels_as_numbers() -> None:
+    lines = [Factor(name="time", low=0, high=10), Factor(name="line", type="categorical", levels=[1, 2])]
+
+    result = nonlinear_design(lambda time, line, r: np.exp(-r * line * time), lines, {"r": 0.2}, n_runs=2)
+
+    assert result["support_points"].to_dict("list") == {
+        "time": pytest.approx([2.5, 5.0], rel=1e-5),
+        "line": [2, 1],
+        "n_runs": [1, 1],
+    }
+
+
+def test_true_is_not_the_level_one() -> None:
+    lines = [Factor(name="time", low=0, high=10), Factor(name="line", type="categorical", levels=[1, 2, 3])]
+    made = pd.DataFrame({"time": [1.0], "line": [True]})
+
+    with pytest.raises(ValueError, match="sets 'line' to True, which is not one of its levels: 1, 2, 3"):
+        nonlinear_design("exp(-(k + d * (line == 1)) * time)", lines, {"k": 0.2, "d": 0.1}, n_runs=3, fixed_runs=made)
+
+
+def test_a_parameter_for_each_of_eight_levels_is_told_apart_from_any_start() -> None:
+    """Starts that miss a level are singular, which each level of the runs in turn avoids."""
+    levels = [f"l{i}" for i in range(8)]
+    model = "exp(-(" + " + ".join(f"r{i} * (c == '{v}')" for i, v in enumerate(levels)) + ") * time)"
+    plant = [Factor(name="time", low=0, high=40), Factor(name="c", type="categorical", levels=levels)]
+
+    result = nonlinear_design(model, plant, {f"r{i}": 0.1 * (i + 1) for i in range(8)}, n_runs=8, random_state=0)
+
+    assert sorted(result["design"]["c"]) == levels
+    assert result["d_efficiency_lower_bound"] == pytest.approx(1.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("seed", [0, 2, 4])
+def test_runs_fewer_than_the_levels_find_the_levels_the_model_needs(seed: int) -> None:
+    """Three of twelve levels have a parameter, and three runs: a start that holds one of them is singular, and
+    the exchange climbs out by a ridge that rises with the rank. These seeds were refused before.
+    """
+    plant = [
+        Factor(name="time", low=0, high=40),
+        Factor(name="c", type="categorical", levels=[f"l{i}" for i in range(12)]),
+    ]
+    model = "exp(-(a * (c == 'l3') + b * (c == 'l7') + d * (c == 'l9')) * time)"
+
+    result = nonlinear_design(model, plant, {"a": 0.05, "b": 0.2, "d": 0.1}, n_runs=3, random_state=seed)
+
+    assert sorted(result["design"]["c"]) == ["l3", "l7", "l9"]
+
+
+def test_runs_at_two_levels_are_two_support_points_however_near() -> None:
+    """A categorical factor of 2001 levels is coded in steps of 1/2000, nearer than the continuous tolerance."""
+    coded = np.array([[0.2, 0.0], [0.2, 0.0005], [0.2003, 0.0]])
+
+    support, counts = nonlinear._merged(coded, np.array([True, False]))
+
+    assert support == pytest.approx(np.array([[0.20015, 0.0], [0.2, 0.0005]]))
+    assert counts.tolist() == [2, 1]
 
 
 # ---------------------------------------------------------------------------
@@ -714,8 +879,8 @@ _GOOD = {"v_max": 2.0, "k_m": 1.5}
     [
         ({"response": "gamma"}, "response must be one of 'normal', 'binomial', 'poisson'"),
         ({"factors": []}, "at least one factor"),
-        ({"factors": [Factor(name="substrate", type="categorical", levels=["a", "b"])]}, "not a continuous factor"),
-        ({"factors": [Factor(name="substrate", low=0, high=10, levels=[0, 5, 10])]}, "not a continuous factor"),
+        ({"factors": [Factor(name="substrate", type="categorical", levels=["a", "b"])]}, "'substrate' as a number"),
+        ({"factors": [Factor(name="substrate", low=0, high=10, levels=[0, 5, 10])]}, "neither a continuous factor"),
         ({"factors": [*SUBSTRATE, *SUBSTRATE]}, "the same name"),
         ({"factors": [Factor(name="substrate", low=0, high=10, min_when_used=5)]}, "has a min_when_used, which"),
         (

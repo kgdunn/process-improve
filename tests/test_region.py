@@ -27,6 +27,7 @@ from process_improve.experiments._region_geometry import box_share, uniform_poin
 from process_improve.experiments._region_quadrature import _integral, columns_named, curved_share
 from process_improve.experiments.designs import _as_constraints
 from process_improve.experiments.factor import as_constraints
+from process_improve.experiments.optimization import _within_region
 
 # The heat limit of tests/test_designs_constrained.py: it cuts the corner (150, 60) off the box.
 HEAT_FACTORS = [Factor(name="T", low=100, high=150), Factor(name="D", low=20, high=60)]
@@ -1272,6 +1273,47 @@ class TestFeasible:
         region = DesignRegion(factors, ["a + b + c >= 0.4"])
         point = [*fats, *rest, *([0.5] if process else [])]
         assert bool(region.feasible(np.array([point]))[0]) is inside
+        # and so does the check of a setting the optimizer finds, given in the model's column order
+        names = region.names[-1:] + region.names[:-1]
+        assert _within_region(region, names, np.array(point[-1:] + point[:-1])) is inside
+
+    @pytest.mark.parametrize(
+        ("point", "inside"),
+        [
+            ((0.13333,) * 4 + (0.46668, 0.0), True),  # 0.53332: a limit on four proportions takes their rounding
+            ((0.13333,) * 3 + (0.3, 0.30001, 0.6 + 1.2e-7), False),  # T 3e-6 past 140: a blend's rounding is not T's
+        ],
+    )
+    def test_the_optimizer_widens_a_limit_by_the_rounding_of_the_proportions_in_it(self, point, inside):
+        """A rounded blend moves a limit by its rounding times the limit's proportions, and a limit on T not at all."""
+        factors = [*(Factor(name=n, type="mixture") for n in "abcde"), Factor(name="T", low=100, high=150)]
+        region = DesignRegion(factors, ["a + b + c + d >= 0.53334", "T <= 140"])
+        assert _within_region(region, region.names, np.array(point)) is inside
+
+    @pytest.mark.parametrize("process", [False, True], ids=["mixture", "mixture with a process variable"])
+    @pytest.mark.parametrize(
+        ("blend", "inside"),
+        [
+            ((0.02, 0.49, 0.49), False),  # in the gap between 0 and 1/30
+            ((0.03333, 0.48333, 0.48334), True),  # 1/30 to its rounding
+            ((0.0333, 0.4833, 0.4834), False),
+            ((0.0, 0.5, 0.5), True),
+        ],
+    )
+    def test_a_minimum_when_used_is_met_to_the_rounding_of_a_blend(self, blend, inside, process):
+        """A blend written with five decimals or fewer meets a ``min_when_used`` to its rounding (#1742).
+
+        The optimizer's check of a setting finds a component in its gap too.
+        """
+        factors = [
+            Factor(name="a", type="mixture", min_when_used=1 / 30),
+            *(Factor(name=n, type="mixture") for n in "bc"),
+        ]
+        factors += [Factor(name="T", low=10, high=20)] if process else []
+        region = DesignRegion(factors)
+        point = [*blend, *([0.0] if process else [])]
+        assert bool(region.feasible(np.array([point]))[0]) is inside
+        assert _within_region(region, region.names, np.array(point)) is inside
 
     def test_a_blend_written_to_five_decimals_meets_a_bound_to_its_rounding(self):
         """A low of 1/30, written 0.03333, is inside the bound as the candidate check takes it (#1742)."""

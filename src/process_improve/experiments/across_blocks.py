@@ -23,7 +23,7 @@ import pandas as pd
 import patsy
 from scipy import stats
 
-from process_improve.experiments._formula import validate_formula_is_safe
+from process_improve.experiments._formula import floats_for_numpy, validate_formula_is_safe
 from process_improve.univariate.metrics import _check_probability
 
 
@@ -137,7 +137,9 @@ class BlockedFit:
         if self._design is None:
             msg = "No form could be fitted, so there is nothing to predict with."
             raise ValueError(msg)
-        return np.asarray(patsy.build_design_matrices([self._design], frame, NA_action="raise")[0])
+        return np.asarray(
+            patsy.build_design_matrices([self._design], floats_for_numpy(frame, self.formula), NA_action="raise")[0]
+        )
 
     def predict(
         self,
@@ -297,7 +299,7 @@ def fit_across_blocks(
     levels = list(pd.unique(blocks))
     rows, candidates = [], {}
     for name, form in forms.items():
-        terms = patsy.dmatrix(form, data, NA_action="raise", return_type="dataframe")
+        terms = patsy.dmatrix(form, floats_for_numpy(data, form), NA_action="raise", return_type="dataframe")
         t = terms.to_numpy()
         row: dict = {"form": name, "n_parameters": t.shape[1] + len(levels) - 1}
         fits, alone = {}, set()

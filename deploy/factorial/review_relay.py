@@ -797,7 +797,7 @@ class Relay(http.server.BaseHTTPRequestHandler):
 
         ``set_up`` says the relay was given a budget, so one that is not ``open`` is full for now and not closed;
         ``trial`` says it takes reports only from the addresses it lists. ``updates`` says that ``start`` takes
-        ``updates``: the page asks a reader whether to keep them up to date only when it does.
+        ``updates``: a page cached from 12 December 2026 shows its box only when it does.
         """
         if self.path != PATH:
             self.reply(404, f"only {PATH} is answered here")
