@@ -480,12 +480,26 @@ def test_with_a_plant_s_steps_no_two_runs_of_a_batch_are_one_setting():
 
 
 def test_without_noise_a_step_keeps_a_run_off_the_runs_made():
-    runs = first_runs(12, seed=5)
-    found = suggest_next_runs(
-        FACTORS, runs, "y", goal="minimize", region=REGION, n_runs=4, noise=False, setting_step=STEP
+    """The best setting is 0.024 from a run made: a step of 0.1 says the plant cannot set the two apart."""
+    runs = pd.DataFrame({"x": [0.0, 0.3, 0.5, 0.56, 0.7, 1.0]}).assign(y=lambda d: np.sin(3 * d["x"]))
+    factors = [Factor(name="x", low=0, high=1)]
+    near = suggest_next_runs(factors, runs, "y", noise=False).runs
+    assert not _apart(near, runs, {"x": 0.1})
+    assert _apart(suggest_next_runs(factors, runs, "y", noise=False, setting_step={"x": 0.1}).runs, runs, {"x": 0.1})
+
+
+def test_no_steps_given_is_no_step():
+    """An empty mapping, as an agent may send, keeps every result: with noise, a batch may still repeat a run."""
+    assert suggest_next_runs(_BATCH, _made(4), "y", n_runs=3, setting_step={}).runs.equals(
+        suggest_next_runs(_BATCH, _made(4), "y", n_runs=3).runs
     )
-    assert _apart(found.runs, runs, STEP)
-    assert _apart(found.runs, found.runs, STEP)
+
+
+def test_a_step_is_held_to_the_range_of_a_factor_whose_high_is_zero():
+    factors = [Factor(name="x", low=-1, high=0)]
+    runs = pd.DataFrame({"x": [-1.0, -0.5, 0.0]}).assign(y=[1.0, 2.0, 1.5])
+    with pytest.raises(ValueError, match="up to the factor's range"):
+        suggest_next_runs(factors, runs, "y", setting_step={"x": 1.5})
 
 
 def test_a_batch_stops_short_once_no_setting_is_a_step_from_every_run_of_it():
@@ -497,8 +511,12 @@ def test_a_batch_stops_short_once_no_setting_is_a_step_from_every_run_of_it():
 
 
 def test_the_tool_takes_the_plant_s_steps():
-    found = execute_tool_call("suggest_next_runs", _tool_input(n_runs=4, setting_step=STEP))
-    proposed = pd.DataFrame(found["runs"])
-    assert _apart(proposed, proposed, STEP)
+    asked = _tool_input(n_runs=6, setting_step=STEP, constraints=["x1 + x2 <= 18"])
+    proposed = pd.DataFrame(execute_tool_call("suggest_next_runs", asked)["runs"])
+    runs = pd.DataFrame(asked["runs"])
+    stepped = suggest_next_runs(FACTORS, runs, "y", goal="minimize", region=REGION, n_runs=6, setting_step=STEP)
+    packed = suggest_next_runs(FACTORS, runs, "y", goal="minimize", region=REGION, n_runs=6)
+    assert np.allclose(proposed[["x1", "x2"]], stepped.runs[["x1", "x2"]]), "the steps reach the function"
+    assert not _apart(packed.runs, packed.runs, STEP)
     refused = execute_tool_call("suggest_next_runs", _tool_input(setting_step={"x9": 1.0}))
     assert "'x9' is not a numeric factor" in refused["error"]

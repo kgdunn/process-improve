@@ -221,7 +221,7 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     chosen, model = [], fit
     # Without a noise term a run where one was made or proposed gives its output again: no setting of these is run.
     # With steps, no two runs of the batch are one setting to the plant.
-    taken = None if noise and setting_step is None else _Taken(factors, steps)
+    taken = None if noise and not setting_step else _Taken(factors, steps)
     if not noise and taken is not None:
         taken.add(made)
     for _ in range(n_runs):
@@ -248,8 +248,9 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         model, limits = model.with_runs(setting, predicted["predicted"].to_numpy()), limits.with_runs(setting)
     if not chosen:
         raise ValueError(
-            "With noise=False every setting the search found is one already run, whose output is known: no run is "
-            "left to propose, as when every combination of the categorical factors' levels has been run."
+            "With noise=False every setting the search found is one already run (or within a setting_step of one), "
+            "whose output is known: no run is left to propose, as when every combination of the categorical "
+            "factors' levels has been run."
         )
     proposed = pd.concat(chosen, ignore_index=True)
     # NaN while no run meets the limits: there is no best to scale by, nor an improvement on it.
@@ -259,7 +260,8 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
 
 def _range(factor: Factor) -> float:
     """Return a numeric factor's range, 1 where it has none (a blend's component bounded by the others)."""
-    return (float(factor.high or 1.0) - float(factor.low or 0.0)) or 1.0
+    low = 0.0 if factor.low is None else float(factor.low)
+    return ((1.0 if factor.high is None else float(factor.high)) - low) or 1.0
 
 
 def _steps(factors: list[Factor], setting_step: Mapping[str, float] | None) -> dict[str, float]:
@@ -305,9 +307,16 @@ class _Taken:
     def among(self, points: pd.DataFrame) -> np.ndarray:
         """Return, for each point, whether it is one of the settings run or proposed."""
         numbers, levels = self._split(points)
-        near = (np.abs(numbers[:, None, :] - self.numbers[None, :, :]) < self.step).all(axis=2)
-        same = (levels[:, None, :] == self.levels[None, :, :]).all(axis=2)
-        return (near & same).any(axis=1)
+        found = np.zeros(len(points), dtype=bool)
+        # A setting taken at a time, and a factor at a time on the points still near it, which are soon few: every
+        # point against every setting at once needs points x taken x factors numbers, hundreds of MB at the tool's
+        # 200 runs and 50 factors.
+        for taken, labels in zip(self.numbers, self.levels, strict=True):
+            near = np.arange(len(points))
+            for j, step in enumerate(self.step):
+                near = near[np.abs(numbers[near, j] - taken[j]) < step]
+            found[near[(levels[near] == labels).all(axis=1)]] = True
+        return found
 
 
 def _labelled(column: pd.Series, factor: Factor) -> pd.Categorical:
