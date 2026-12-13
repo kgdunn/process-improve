@@ -129,6 +129,7 @@ def test_four_components_have_a_blend_for_a_target_and_a_triangle_of_three_throu
     assert set(overlay["held"]) == set(at) - set(overlay["components"])
     assert overlay["at"] == pytest.approx([at[n] for n in overlay["components"]])
     assert overlay["responses"][0]["levels"] == [24.0]
+    assert overlay["runs"] == [], "a run of four components is not on the triangle of three, nor in its order"
     sent = {**held, "responses": y.tolist(), "windows": {"y": [24.0, None]}, "triangle": ["A", "B", "D"]}
     judged = api.ok("api_specification", sent)
     assert 0 < judged["share"] < 1

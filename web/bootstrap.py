@@ -8162,8 +8162,10 @@ def _lattice(low: np.ndarray, high: np.ndarray, total: float) -> tuple[np.ndarra
     The lattice starts from the lower bounds, so an upper bound can fall between two of its steps. A blend less
     than a step past an upper bound is moved onto it, and the excess goes to the components with room, in
     proportion to how far each is above its lower bound (evenly when none is). A component on its lower bound
-    stays there, so the corners where an upper and a lower bound meet are drawn. Each blend keeps the place it
-    was moved from, so two places can hold the same blend.
+    stays there, so the corners where an upper and a lower bound meet are drawn. The one exception is a corner of
+    the lattice less than a step past an upper bound: its two corners on that bound are less than a step apart,
+    and the excess split evenly puts its one blend between them, less than half a step from each. Each blend
+    keeps the place it was moved from, so two places can hold the same blend.
     """
     n = TERNARY_STEPS
     places = [(i, j) for i in range(n + 1) for j in range(n + 1 - i)]
@@ -11383,8 +11385,10 @@ def _target_blend(request: dict, whole: dict) -> dict:
         "share": giving / len(drawn),
         "tried": len(drawn),
         "near": TARGET_NEAR,
-        # A response's reach is thinner than the grid, so nothing is shaded, as over two factors.
-        "overlay": overlay and {**overlay, "acceptable": None, "runs": _blends_run(design, names)},
+        # A response's reach is thinner than the grid, so nothing is shaded, as over two factors. A run of four
+        # components or more is not on a triangle of three of them, as _window_triangle says.
+        "overlay": overlay
+        and {**overlay, "acceptable": None, "runs": [] if "held" in overlay else _blends_run(design, names)},
         "search": {
             "held": {},
             "formulas": {n: fit.formula for n, fit in fits.items()},

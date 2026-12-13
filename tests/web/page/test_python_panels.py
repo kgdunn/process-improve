@@ -2102,21 +2102,40 @@ def test_the_cox_traces_code_moves_each_component_as_the_page_moves_it(api, node
         np.testing.assert_allclose(mine.y, theirs["fitted"], rtol=1e-5, err_msg=theirs["component"])
 
 
+#: Four components with bounds, which the three on a triangle meet, the fourth held (#1531).
+BOUNDED_FOUR = [
+    {"name": name, "low": low, "high": high, "units": ""}
+    for name, low, high in (("A", 0.1, 0.6), ("B", 0.05, 0.5), ("C", 0.0, 0.3), ("D", 0.1, 0.45))
+]
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("through", ["the reference blend", "the best blend"])
+@pytest.mark.parametrize(
+    ("through", "bounds", "picked"),
+    [
+        ("the reference blend", None, ["A", "C", "D"]),
+        ("the best blend", None, ["A", "C", "D"]),
+        ("the reference blend", BOUNDED_FOUR, ["D", "A", "C"]),
+        ("the best blend", BOUNDED_FOUR, ["D", "A", "C"]),
+    ],
+    ids=["reference", "best", "bounded, picked out of order, reference", "bounded, picked out of order, best"],
+)
 def test_the_triangle_of_three_of_four_components_is_drawn_by_its_code_as_the_page_draws_it(
-    api, node, monkeypatch, through
+    api, node, monkeypatch, through, bounds, picked
 ):
     four = [{"name": name, "low": None, "high": None, "units": ""} for name in "ABCD"]
-    made = held_of(api.ok("api_make_design", {"design_type": "simplex_lattice", "factors": four}))
+    design = {"design_type": "extreme_vertices", "factors": bounds} if bounds else {"factors": four}
+    made = held_of(api.ok("api_make_design", {"design_type": "simplex_lattice", **design}))
     held = aimed(made, "maximize")
     responses = api.ok("api_simulate", {**held, "seed": 5})["responses"]
     request = {**held, "responses": responses}
     analysis = api.ok("api_analyze_runs", request)
     best = api.ok("api_best_settings", request)["coded"] if through == "the best blend" else None
-    ternary = api.ok("api_plots", {**request, "triangle": ["A", "C", "D"], **({"best": best} if best else {})})[
-        "ternary"
-    ]
+    ternary = api.ok("api_plots", {**request, "triangle": picked, **({"best": best} if best else {})})["ternary"]
+    assert ternary["components"] == picked
+    if bounds:  # the grid reaches the upper bounds of D and C, so the code is compared where the bounds act
+        high = {f["name"]: f["high"] for f in bounds}
+        assert (max(ternary["grid"]["a"]), max(ternary["grid"]["c"])) == pytest.approx((high["D"], high["C"]))
     about = {"ternary": ternary}
     drawn = own_figure(node, monkeypatch, steps_of(held, responses, analysis), "ternary", held["spec"], about)
     (surface,) = drawn.data  # no runs: a run of four components is not on this triangle
