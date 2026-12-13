@@ -457,7 +457,7 @@ Also:
     model that uses every run, or a study with no repeated runs. The fit is a check to look
     at when the model's predictions change over the runs by less than 4 times their average
     standard error (the adequate precision): too little to trust the shape of the surface,
-    or a best setting read from it, even where one effect stands out. A study of a blend
+    or a best setting taken from it, even where one effect stands out. A study of a blend
     has no check of its fit yet. Each check leads to
     its evidence on the page, and the report holds them all open.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
@@ -1059,6 +1059,14 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **The welcome says what stands behind an answer.** Under its promises are four facts: the
+  printed numbers Factorial reproduces, its designs, the experiments and designs of its
+  catalog, and that no language model designs or analyzes your data. Each leads to the page
+  that shows it.
+  - *Details:* A large count is cut to a round number and said as "over". Under the four are
+    the day of the last check against other software, and the number of automated tests a
+    version passes before it is published. The four are side by side on a desk, and one under
+    another on a phone.
 - **Something to read while Python starts.** Under the line that says how far the start has
   got, one thing Factorial can do, on a plum tint of its own, headed "Did you know that in
   Factorial you can:". Each is 13 words at most, read in a few seconds, and it stays as the
@@ -1075,9 +1083,9 @@ Also:
     screen reader says the line each time it changes, and does not say the fact again with it.
     The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
-  that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
-  package makes the design and every number. The welcome and the footer link to the package's
-  page on how to connect one.
+  that speaks MCP, such as Claude or Copilot, on your own computer or your company's: the
+  assistant holds the conversation, and the package makes the design and every number. The
+  welcome and the footer link to the package's page on how to connect one.
 - **A color for each step.** Design is blue, Run is ochre, Learn is green and Next is red:
   in the bar, in the welcome, and in the app's mark and its browser icon. Every screen says
   which step it is: what you choose there and the button to press there are in the step's
