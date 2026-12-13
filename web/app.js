@@ -10556,6 +10556,7 @@ async function start() {
       showBanner(err.message, true);
     }
   }
+  let refused = null; // why a link could not be opened, said again over a study picked up after it
   if (hash.startsWith(BRIEF_KEY)) {
     history.replaceState(null, "", `${location.pathname}${location.search}`);
     try {
@@ -10567,7 +10568,8 @@ async function start() {
       showBanner(briefOpened(brief));
       return;
     } catch (err) {
-      showBanner(err.message, true);
+      refused = err.message;
+      showBanner(refused, true);
     }
   }
   const book = params.get(BOOK_PARAM) ?? params.get(EXAMPLE_PARAM); // the book's examples and the published ones share one index
@@ -10591,7 +10593,8 @@ async function start() {
       await openCampaign(c, newCampaign(false), opened);
       return;
     } catch (err) {
-      showBanner(err.message, true);
+      refused = err.message;
+      showBanner(refused, true);
     }
   }
   await refreshLibrary();
@@ -10611,6 +10614,7 @@ async function start() {
         `Picked up where you left off: ${c.title}, saved ${timeAgo(last.updated)}.`,
         true,
       );
+      if (refused) showBanner(refused, true);
       return;
     } catch {
       /* a study this page cannot read: start a new one */

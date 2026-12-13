@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from process_improve.experiments.app_link import BRIEF_KEY, brief_link, packed
-from tests.web.e2e._page import factor_table, generate, limits_done, run_sheet
+from tests.web.e2e._page import factor_table, generate, limits_done, run_sheet, saved_studies
 
 pytestmark = pytest.mark.e2e
 
@@ -123,3 +123,13 @@ def test_a_brief_the_page_cannot_read_is_refused_whole(context, site, brief, sai
 def test_a_cut_link_is_refused(context, site):
     page = opened(context, brief_link(FACTORS, RESPONSES, site=site)[:-20])
     assert page.text_content(BANNER) == "This design could not be opened: the link has been cut or changed."
+
+
+def test_a_refused_link_says_why_over_the_study_kept_in_this_browser(context, blank_page, site):
+    """The study kept here opens as on any visit, and the banner still says why the link did not."""
+    generate(blank_page, design_type="full_factorial")
+    saved_studies(blank_page, lambda studies: len(studies) == 1)
+    page = opened(context, f"{site}{BRIEF_KEY}{packed({'brief': 1, 'factors': [], 'responses': []})}")
+    page.wait_for_function("document.querySelector('#workspace').dataset.phase === 'run'")
+    assert page.text_content(BANNER) == "This design could not be opened: it names no factor, or no response."
+    assert page.get_attribute(BANNER, "class") == "banner error"
