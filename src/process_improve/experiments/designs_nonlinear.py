@@ -121,6 +121,8 @@ _SPREAD_STEPS = 300
 _SPREAD_CLOSE = 1e-3
 #: What a singular design scores in the joint search, in place of minus infinity.
 _SINGULAR = 1e8
+#: The ridge, relative to the information's mean diagonal, that ranks the moves of an exchange from singular runs.
+_RIDGE = 1e-9
 #: The steps of the two derivatives, as fractions of a parameter's largest value in the prior: the cube root of
 #: the machine precision for a central difference, and a step too small to round for the complex-step derivative.
 _STEP = float(np.finfo(float).eps) ** (1.0 / 3.0)
@@ -172,6 +174,39 @@ class _Problem:
     scale: np.ndarray | None = None  # the size of each parameter for its derivative's step; else its largest value
     limits: tuple[Callable[[Mapping[str, np.ndarray]], Any], ...] = ()  # each kept where it is at most 0
     sizes: np.ndarray | None = None  # each limit's largest size over the ranges, the unit its slack is read in
+    levels: tuple[tuple[Any, ...] | None, ...] = ()  # each categorical factor's levels, set at its level's index
+
+    def __post_init__(self) -> None:
+        if not self.levels:  # every factor is continuous
+            object.__setattr__(self, "levels", (None,) * len(self.factors))
+
+    @property
+    def continuous(self) -> np.ndarray:
+        """Say which factors are continuous: a categorical factor is at one of its levels, never between them."""
+        return np.array([labels is None for labels in self.levels], dtype=bool)
+
+    def at_levels(self, coded: np.ndarray, *, drawn: bool = False) -> np.ndarray:
+        """Return ``coded`` with each categorical factor at its nearest level, each level at one exact coded value.
+
+        With ``drawn``, ``coded`` is uniform between 0 and 1, and each level comes out as often as any other.
+        """
+        coded = np.array(coded, dtype=float)
+        for j, labels in enumerate(self.levels):
+            if labels is not None:
+                n = len(labels)
+                index = np.floor(coded[..., j] * n) if drawn else np.rint(coded[..., j] * (n - 1))
+                coded[..., j] = np.linspace(0.0, 1.0, n)[np.clip(index, 0, n - 1).astype(int)]
+        return coded
+
+    def frame(self, coded: np.ndarray) -> pd.DataFrame:
+        """Return the settings, coded, in the factors' own units, with each categorical factor's level by name."""
+        settings = self.low + coded * (self.high - self.low)
+        return pd.DataFrame(
+            {
+                name: settings[:, j] if labels is None else _labels(labels, settings[:, j])
+                for j, (name, labels) in enumerate(zip(self.factors, self.levels, strict=True))
+            }
+        )
 
     def limited(self, limits: Sequence[Callable[[Mapping[str, np.ndarray]], Any]]) -> _Problem:
         """Return the problem with ``limits``, each read in units of the largest size it takes over the ranges."""
@@ -244,7 +279,10 @@ class _Problem:
 
     def _at(self, settings: np.ndarray, bad: np.ndarray, problem: str, needs: str = "") -> str:
         row, column = np.argwhere(bad)[0]
-        where = ", ".join(f"{name}={value:g}" for name, value in zip(self.factors, settings[row], strict=True))
+        where = ", ".join(
+            f"{name}={value:g}" if labels is None else f"{name}={_labels(labels, value)!r}"
+            for name, value, labels in zip(self.factors, settings[row], self.levels, strict=True)
+        )
         values = ", ".join(
             f"{name}={value:g}" for name, value in zip(self.parameters, self.values[column], strict=True)
         )
@@ -252,6 +290,24 @@ class _Problem:
             f"The model {problem} at {where} with the parameters {values}.{needs} Change the factors' ranges, the "
             "priors or the model so that it is defined over the whole region and prior."
         )
+
+
+def _labels(levels: tuple[Any, ...], index: Any) -> Any:  # noqa: ANN401 - a level is whatever the factor holds
+    """Return the level at each index, which is a categorical factor's setting: numbers as numbers, so arithmetic
+    on them works in a callable model, and any other labels as objects.
+    """
+    numbers = all(isinstance(level, int | float) and not isinstance(level, bool) for level in levels)
+    return (np.asarray(levels) if numbers else np.asarray(levels, dtype=object))[np.rint(index).astype(int)]
+
+
+def _level_index(levels: tuple[Any, ...], value: Any) -> int | None:  # noqa: ANN401 - a level is whatever it holds
+    """Return the index of the level that ``value`` is, or None: ``True`` is not the level ``1``, nor a gap any."""
+    if value is None or (pd.api.types.is_scalar(value) and pd.isna(value)):
+        return None
+    for i, level in enumerate(levels):
+        if isinstance(level, bool | np.bool_) == isinstance(value, bool | np.bool_) and level == value:
+            return i
+    return None
 
 
 def _invalid_means(response: str, mean: np.ndarray) -> tuple[np.ndarray, str]:
@@ -290,14 +346,17 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     model : str or callable
         The mean of the response. A string is an expression in the factors' and parameters' names,
         such as ``"v_max * substrate / (k_m + substrate)"``, with numbers, ``+ - * / **`` and the
-        functions ``abs``, ``sqrt``, ``exp``, ``log`` and ``log10``. A callable is called with one
-        keyword argument per factor and per parameter, each a numpy array, and returns the mean as
-        an array that broadcasts against them; it must use numpy's functions. For a binomial
+        functions ``abs``, ``sqrt``, ``exp``, ``log`` and ``log10``. A categorical factor appears in
+        a comparison with one of its levels, ``catalyst == 'A'``, which is 1 at that level and 0 at
+        the others. A callable is called with one keyword argument per factor and per parameter,
+        each a numpy array (a categorical factor's holds its levels), and returns the mean as an
+        array that broadcasts against them; it must use numpy's functions. For a binomial
         response the mean is the probability of a success; for a Poisson response it is the
         expected count. A constant that is known goes in the model as a number.
     factors : sequence of Factor
-        The continuous factors, each with its ``low`` and ``high``. The runs lie between them, and
-        inside ``constraints``.
+        The continuous factors, each with its ``low`` and ``high``, and the categorical factors, each
+        with its ``levels``. The runs lie between the lows and highs, at the levels, and inside
+        ``constraints``.
     parameter_priors : mapping or pandas.DataFrame
         What is known about each parameter the runs are to estimate, by name:
 
@@ -317,7 +376,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     response : {"normal", "binomial", "poisson"}
         The distribution of the response. ``"normal"`` has the same variance at every run.
     fixed_runs : pandas.DataFrame, optional
-        Runs that are made already, with one column per factor; other columns are not read. The
+        Runs that are made already, with one column per factor, a categorical factor's holding its
+        levels; other columns are not read. The
         design adds ``n_runs`` to them, and the criterion is that of all the runs together. To
         augment a design, fit the model to its runs with :func:`fit_nonlinear`, and pass its
         ``parameter_values`` as ``parameter_priors`` and the runs as ``fixed_runs``.
@@ -326,8 +386,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     constraints : sequence of Constraint, dict or str, optional
         Inequalities between the factors, in their own units, as for
         :func:`~process_improve.experiments.generate_design`: ``"temperature + 20 * time <= 400"``,
-        or a chained ``"300 <= temperature + 20 * time <= 400"``. They take the same names, numbers
-        and functions as ``model``. The chosen runs keep to every one, to within ``1e-9`` of the
+        or a chained ``"300 <= temperature + 20 * time <= 400"``. They take the continuous factors'
+        names, and the numbers and functions of ``model``. The chosen runs keep to every one, to within ``1e-9`` of the
         largest size the constraint takes over the factors' ranges; ``fixed_runs`` need not. Where a
         constraint is not defined (a square root of a negative number), it counts as broken. The
         model must still be defined over the whole of the factors' ranges.
@@ -347,7 +407,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     -------
     dict
         ``design``
-            The ``n_runs`` chosen runs, one column per factor, in a random order.
+            The ``n_runs`` chosen runs, one column per factor, in a random order; a categorical
+            factor's column holds its levels.
         ``support_points``
             The distinct settings of ``design``, with the number of runs at each in ``n_runs``.
         ``expected_log_determinant``
@@ -371,8 +432,10 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
         If ``constraints`` is a single string rather than a sequence of them, or
         ``prior_information`` is not True or False.
     ValueError
-        For a model or a constraint that cannot be read, a name used twice, a factor that is not
-        continuous, a prior that is not one of the forms above, a mean that is not finite (or not
+        For a model or a constraint that cannot be read, a name used twice, a factor that is
+        neither continuous nor categorical, a categorical factor that the model uses other than in
+        a comparison with one of its levels, a level in ``fixed_runs`` that its factor does not
+        have, a prior that is not one of the forms above, a mean that is not finite (or not
         a valid probability or count) somewhere in the region, constraints that leave too little
         of the factors' ranges to place runs in, too few runs, or parameters that the runs cannot
         tell apart. With ``prior_information``: a parameter whose prior is one value, a table of
@@ -411,9 +474,10 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
     parameters, values = _parameter_values(parameter_priors)
     problem = _problem(model, factors, parameters, values, response)
     names, low, high = problem.factors, problem.low, problem.high
-    limits = [g for c in as_constraints(constraints) or [] for g in parse_constraint(c.expression, set(names))]
+    continuous = {name for name, labels in zip(names, problem.levels, strict=True) if labels is None}
+    limits = [g for c in as_constraints(constraints) or [] for g in parse_constraint(c.expression, continuous)]
     problem = problem.limited(limits) if limits else problem
-    fixed = _fixed_settings(fixed_runs, names)
+    fixed = _fixed_settings(fixed_runs, problem)
     prior = _prior_information(prior_information, parameter_priors, parameters, values, response, sigma)
     # The prior's information has full rank, so fewer runs than parameters can be asked for.
     n_runs = _check_n_runs(n_runs, len(fixed), 0 if prior is not None else len(parameters))
@@ -435,8 +499,8 @@ def nonlinear_design(  # noqa: PLR0913 - _pca_ekf_press gave up an argument for 
 
     support, counts = np.unique(coded, axis=0, return_counts=True)
     return {
-        "design": pd.DataFrame(low + rng.permutation(coded) * ranges, columns=names),
-        "support_points": pd.DataFrame(low + support * ranges, columns=names).assign(n_runs=counts),
+        "design": problem.frame(rng.permutation(coded)),
+        "support_points": problem.frame(support).assign(n_runs=counts),
         "expected_log_determinant": float(_expected_log_determinant(information)),
         "d_efficiency_lower_bound": _efficiency_bound(problem, coded, fixed_information, rng),
         "parameters": parameters,
@@ -463,7 +527,7 @@ def fit_nonlinear(
     model : str or callable
         The mean of the response, written as for :func:`nonlinear_design`.
     factors : sequence of Factor
-        The continuous factors, as for :func:`nonlinear_design`.
+        The continuous and categorical factors, as for :func:`nonlinear_design`.
     runs : pandas.DataFrame
         The runs that are made: one column per factor and the response in ``response_column``.
     response_column : str
@@ -541,7 +605,7 @@ def fit_nonlinear(
         raise TypeError("runs is a DataFrame of the runs that are made, with a column per factor and the response.")
     parameters = [str(name) for name in start]
     problem = _problem(model, factors, parameters, np.array([[float(v) for v in start.values()]]), response)
-    settings = _fixed_settings(runs, problem.factors, "runs")
+    settings = _fixed_settings(runs, problem, "runs")
     observed = _observed(runs, response_column, response, len(parameters))
     estimates, deviance = _scored(problem, settings, observed)
     fitted = problem.mean(settings, estimates[None, :])[:, 0]
@@ -590,22 +654,28 @@ def _problem(
     """Check the inputs that a design and a fit have in common, and return the problem they make."""
     if response not in RESPONSES:
         raise ValueError(f"response must be one of {', '.join(map(repr, RESPONSES))}; got {response!r}.")
-    names, low, high = _region(factors)
+    names, low, high, levels = _region(factors)
     clash = sorted(set(names) & set(parameters))
     if clash:
         raise ValueError(f"{', '.join(map(_shown, clash))} names both a factor and a parameter. Rename one of them.")
-    return _with_exact_slopes(_Problem(names, low, high, parameters, values, _mean(model, names, parameters), response))
+    mean = _mean(model, names, parameters, levels)
+    return _with_exact_slopes(_Problem(names, low, high, parameters, values, mean, response, levels=levels))
 
 
-def _region(factors: Sequence[Factor]) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Return the factors' names and their low and high settings."""
+def _region(factors: Sequence[Factor]) -> tuple[list[str], np.ndarray, np.ndarray, tuple[tuple[Any, ...] | None, ...]]:
+    """Return the factors' names, their low and high settings, and each categorical factor's levels.
+
+    A categorical factor is set at the index of its level, from 0 to one less than the number of levels.
+    """
     if not factors:
         raise ValueError("Give at least one factor.")
     for factor in factors:
-        if factor.type != FactorType.continuous or factor.levels is not None:
+        if factor.type not in {FactorType.continuous, FactorType.categorical} or (
+            factor.type == FactorType.continuous and factor.levels is not None
+        ):
             raise ValueError(
-                f"Factor {factor.name!r} is not a continuous factor with a low and a high; a nonlinear design "
-                "varies continuous factors only."
+                f"Factor {factor.name!r} is neither a continuous factor with a low and a high nor a categorical "
+                "factor with its levels; a nonlinear design varies those two kinds only."
             )
         if factor.min_when_used is not None:
             raise ValueError(
@@ -617,7 +687,15 @@ def _region(factors: Sequence[Factor]) -> tuple[list[str], np.ndarray, np.ndarra
         raise ValueError(f"Two factors have the same name: {names}.")
     if "n_runs" in names:
         raise ValueError("No factor may be named 'n_runs', the support points' column of the runs at each.")
-    return names, np.array([f.low for f in factors], dtype=float), np.array([f.high for f in factors], dtype=float)
+    levels = tuple(
+        tuple(v.item() if isinstance(v, np.generic) else v for v in f.levels)  # type: ignore[union-attr]
+        if f.type == FactorType.categorical
+        else None
+        for f in factors
+    )
+    low = [0.0 if labels is not None else f.low for f, labels in zip(factors, levels, strict=True)]
+    high = [len(labels) - 1.0 if labels is not None else f.high for f, labels in zip(factors, levels, strict=True)]
+    return names, np.array(low, dtype=float), np.array(high, dtype=float), levels
 
 
 def _parameter_values(priors: Mapping[str, float | Mapping[str, Any]] | pd.DataFrame) -> tuple[list[str], np.ndarray]:
@@ -685,14 +763,31 @@ def _quantiles(name: str, prior: object, probabilities: np.ndarray) -> np.ndarra
     return quantile(first, second, probabilities)
 
 
-def _mean(model: str | Callable[..., Any], factors: list[str], parameters: list[str]) -> _Mean:
-    """Return the model as a function of settings (one row each) and parameter values (one row each)."""
+def _mean(
+    model: str | Callable[..., Any],
+    factors: list[str],
+    parameters: list[str],
+    levels: tuple[tuple[Any, ...] | None, ...],
+) -> _Mean:
+    """Return the model as a function of settings (one row each) and parameter values (one row each).
+
+    A callable gets each categorical factor's levels by name; an expression gets ``1`` where its comparison of a
+    categorical factor with a level holds and ``0`` where it does not.
+    """
     if not isinstance(model, str) and not callable(model):
         raise TypeError("model is an expression in the factors and parameters, as a string, or a callable.")
-    evaluate = _parsed(model, factors, parameters) if isinstance(model, str) else lambda env: model(**env)
+    indicators: dict[str, tuple[int, int]] = {}
+    if isinstance(model, str):
+        evaluate = _parsed(model, factors, parameters, levels, indicators)
+    else:
+        evaluate = lambda env: model(**env)  # noqa: E731 - the one-line twin of the compiled expression
 
     def mean(settings: np.ndarray, values: np.ndarray) -> np.ndarray:
-        env = {name: settings[:, [j]] for j, name in enumerate(factors)}
+        env = {
+            name: settings[:, [j]] if labels is None else _labels(labels, settings[:, [j]])
+            for j, (name, labels) in enumerate(zip(factors, levels, strict=True))
+        }
+        env.update({key: (np.rint(settings[:, [j]]) == k).astype(float) for key, (j, k) in indicators.items()})
         env.update({name: values[None, :, j] for j, name in enumerate(parameters)})
         with np.errstate(all="ignore"):
             result = np.asarray(evaluate(env), dtype=values.dtype)
@@ -715,7 +810,9 @@ def _with_exact_slopes(problem: _Problem) -> _Problem:
     zero or raise for a complex parameter; it then keeps the central differences.
     """
     k = len(problem.factors)
-    probe = qmc.Sobol(k, scramble=False).random_base2(_PROBE_POWER) + 0.5 / 2**_PROBE_POWER
+    probe = problem.at_levels(
+        qmc.Sobol(k, scramble=False).random_base2(_PROBE_POWER) + 0.5 / 2**_PROBE_POWER, drawn=True
+    )
     settings = problem.low + probe * (problem.high - problem.low)
     central = problem.slopes(settings)
     if not np.isfinite(central).all():
@@ -728,8 +825,62 @@ def _with_exact_slopes(problem: _Problem) -> _Problem:
     return exact if agree else problem
 
 
-def _parsed(model: str, factors: list[str], parameters: list[str]) -> Callable[[Mapping[str, np.ndarray]], Any]:
-    """Compile a model expression, with the arithmetic and the functions a constraint may use."""
+class _Levels(ast.NodeTransformer):
+    """Replace each ``factor == level`` of a categorical factor by a name that is 1 where it holds, else 0."""
+
+    def __init__(self, lookup: Mapping[str, str], factors: list[str], levels: tuple[tuple[Any, ...] | None, ...]):
+        self.lookup, self.factors = lookup, factors
+        self.categorical = {name: labels for name, labels in zip(factors, levels, strict=True) if labels is not None}
+        self.indicators: dict[str, tuple[int, int]] = {}  # the name of each comparison, its factor and level index
+
+    def visit_Compare(self, node: ast.Compare) -> ast.AST:
+        sides = [node.left, *node.comparators]
+        names = [self.lookup.get(side.id, "") if isinstance(side, ast.Name) else "" for side in sides]
+        name = next((n for n in names if n in self.categorical), "")
+        if not name:
+            return self.generic_visit(node)  # not a categorical factor's comparison, which the compiler refuses
+        labels = self.categorical[name]
+        level = _literal(sides[1] if names[0] == name else sides[0])
+        if len(node.ops) != 1 or not isinstance(node.ops[0], ast.Eq) or level is _NO_LEVEL:
+            raise ValueError(
+                f"The model compares the categorical factor {_shown(name)} as {ast.unparse(node)!r}: write it as "
+                f"{name} == {labels[0]!r}, which is 1 at that level and 0 at the others."
+            )
+        index = _level_index(labels, level)
+        if index is None:
+            raise ValueError(
+                f"The model compares {_shown(name)} with {level!r}, which is not one of its levels: "
+                f"{', '.join(map(repr, labels))}."
+            )
+        key = f"{name} == {labels[index]!r}"
+        self.indicators[key] = (self.factors.index(name), index)
+        return ast.copy_location(ast.Name(id=key, ctx=ast.Load()), node)
+
+
+#: Stands for a part of an expression that is not a constant, and for a column that names no unknown level.
+_NO_LEVEL = object()
+
+
+def _literal(node: ast.AST) -> Any:  # noqa: ANN401 - a level is whatever the factor holds
+    """Return the constant that ``node`` writes, a signed number included, or ``_NO_LEVEL``."""
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return _NO_LEVEL
+
+
+def _parsed(
+    model: str,
+    factors: list[str],
+    parameters: list[str],
+    levels: tuple[tuple[Any, ...] | None, ...],
+    indicators: dict[str, tuple[int, int]],
+) -> Callable[[Mapping[str, np.ndarray]], Any]:
+    """Compile a model expression, with the arithmetic and the functions a constraint may use.
+
+    Each comparison of a categorical factor with one of its levels is put in ``indicators``, by the name that
+    stands for it in the compiled expression, with the factor's column and the level's index.
+    """
     if len(model) > MAX_EXPRESSION_LENGTH:
         raise ValueError(f"The model is longer than {MAX_EXPRESSION_LENGTH} characters; give it as a callable.")
     try:
@@ -737,30 +888,54 @@ def _parsed(model: str, factors: list[str], parameters: list[str]) -> Callable[[
     except SyntaxError as err:
         raise ValueError(f"The model {model!r} is not a valid expression: {err.msg}.") from err
     lookup = factor_lookup([*factors, *parameters])
-    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} - set(_FUNCTIONS)
+    levelled = _Levels(lookup, factors, levels)
+    tree = levelled.visit(tree)
+    indicators.update(levelled.indicators)
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} - set(_FUNCTIONS) - set(indicators)
     unknown = sorted(used - set(lookup))
     if unknown:
         raise ValueError(
             f"The model uses {', '.join(map(_shown, unknown))}, which is not a factor ({', '.join(factors)}), a "
             f"parameter ({', '.join(parameters)}) or one of the functions {', '.join(_FUNCTIONS)}."
         )
-    unused = sorted(name for parsed, name in lookup.items() if parsed not in used)
+    bare = sorted(lookup[parsed] for parsed in used if lookup[parsed] in levelled.categorical)
+    if bare:
+        raise ValueError(
+            f"The model uses the categorical factor {_shown(bare[0])} as a number. Compare it with a level, as in "
+            f"{bare[0]} == {levelled.categorical[bare[0]][0]!r}, which is 1 at that level and 0 at the others."
+        )
+    compared = {factors[j] for j, _ in indicators.values()}
+    unused = sorted(name for parsed, name in lookup.items() if parsed not in used and name not in compared)
     if unused:
         raise ValueError(
             f"The model does not use {', '.join(map(_shown, unused))}. Leave out a factor the model does not "
             "depend on, and a parameter it does not have."
         )
-    return _compile(tree, lookup, "the model")
+    return _compile(tree, {**lookup, **{key: key for key in indicators}}, "the model")
 
 
-def _fixed_settings(fixed_runs: pd.DataFrame | None, factors: list[str], label: str = "fixed_runs") -> np.ndarray:
-    """Return the settings of the runs that are made already, one row each."""
+def _fixed_settings(fixed_runs: pd.DataFrame | None, problem: _Problem, label: str = "fixed_runs") -> np.ndarray:
+    """Return the settings of the runs that are made already, one row each: a categorical factor at its index."""
+    factors = problem.factors
     if fixed_runs is None:
         return np.zeros((0, len(factors)))
     missing = [name for name in factors if name not in fixed_runs.columns]
     if missing:
         raise ValueError(f"{label} has no column for {', '.join(map(repr, missing))}.")
-    settings = fixed_runs[factors].to_numpy(dtype=float)
+    columns = []
+    for name, labels in zip(factors, problem.levels, strict=True):
+        column = fixed_runs[name]
+        if labels is not None:
+            index = [_level_index(labels, value) for value in column]
+            unknown = next((value for value, i in zip(column, index, strict=True) if i is None), _NO_LEVEL)
+            if unknown is not _NO_LEVEL:
+                raise ValueError(
+                    f"{label} sets {name!r} to {unknown!r}, which is not one of its levels: "
+                    f"{', '.join(map(repr, labels))}."
+                )
+            column = pd.Series(index, dtype=float)
+        columns.append(column.to_numpy(dtype=float))
+    settings = np.column_stack(columns) if columns else np.zeros((len(fixed_runs), 0))
     if not np.isfinite(settings).all():
         raise ValueError(f"{label} holds a setting that is missing or not finite.")
     return settings
@@ -1000,24 +1175,36 @@ def _exchange(problem: _Problem, coded: np.ndarray, fixed_information: np.ndarra
     """
     gradients = problem.gradients(coded)
     information = fixed_information + _information(gradients)
-    value = float(_expected_log_determinant(information))
+    p = information.shape[-1]
+    # While the runs are singular, as a start that misses levels a model gives parameters to can be, a move is
+    # judged by the criterion with a small ridge, below every finite value, which rises with the rank.
+    ridge = _RIDGE * max(float(np.einsum("qii->", information)) / information.size * p, _TINY) * np.eye(p)
+
+    def judged(info: np.ndarray, current: float) -> np.ndarray:
+        values = _expected_log_determinant(info)
+        if current >= -_SINGULAR:
+            return values
+        return np.where(np.isfinite(values), values, _expected_log_determinant(info + ridge) - 2 * _SINGULAR)
+
+    value = float(judged(information, -math.inf))
     while True:  # it ends: the criterion is bounded over the region, and each further pass raises it by a set amount
         before = value
         for i, j in itertools.product(range(coded.shape[0]), range(coded.shape[1])):
             rest = information - _information(gradients[[i]])
-            grid = np.linspace(0.0, 1.0, _GRID)
-            for _ in range(_ROUNDS):
-                trial = np.tile(coded[i], (_GRID, 1))
+            levels = problem.levels[j]
+            grid = np.linspace(0.0, 1.0, _GRID if levels is None else len(levels))
+            for _ in range(_ROUNDS if levels is None else 1):  # a categorical factor is tried at every level at once
+                trial = np.tile(coded[i], (len(grid), 1))
                 trial[:, j] = grid
                 rows = problem.gradients(trial)
-                values = _expected_log_determinant(rest[None] + rows[:, :, :, None] * rows[:, :, None, :])
+                values = judged(rest[None] + rows[:, :, :, None] * rows[:, :, None, :], value)
                 values[~problem.inside(trial)] = -np.inf  # the run stays where it is if no setting keeps to them
                 best = int(np.argmax(values))
                 if values[best] > value:
                     value, coded[i, j], gradients[i] = float(values[best]), grid[best], rows[best]
-                grid = np.linspace(grid[max(best - 1, 0)], grid[min(best + 1, _GRID - 1)], _GRID)
+                grid = np.linspace(grid[max(best - 1, 0)], grid[min(best + 1, len(grid) - 1)], _GRID)
             information = rest + _information(gradients[[i]])
-        if not value > max(before, -_SINGULAR) + _COARSE_GAIN:
+        if not value > before + _COARSE_GAIN:
             return coded
 
 
@@ -1026,11 +1213,21 @@ def _climbed(
 ) -> tuple[float, np.ndarray]:
     """Raise ``function`` from ``start`` inside the unit cube, all coordinates together; return the value and place.
 
-    With ``problem``, the settings, one row each in ``start`` (or one setting), keep to its constraints; a start
-    outside them scores minus infinity, as does a singular one.
+    With ``problem``, the settings, one row each in ``start`` (or one setting), keep to its constraints, and each
+    categorical factor stays at its level; a start outside the constraints scores minus infinity, as does a
+    singular one.
     """
     if not math.isfinite(function(start)) or (problem is not None and not problem.inside(start).all()):
         return -math.inf, start
+    free = np.broadcast_to(problem.continuous, start.shape) if problem is not None else np.ones(start.shape, bool)
+    if not free.any():
+        return function(start), start
+
+    def placed(flat: np.ndarray) -> np.ndarray:
+        place = start.copy()
+        place[free] = flat
+        return place
+
     kept = {}
     if problem is not None and problem.limits:
         # A setting the climb tries can be outside the constraints; the model is defined over the whole cube. Where
@@ -1040,20 +1237,20 @@ def _climbed(
             "constraints": [
                 {
                     "type": "ineq",
-                    "fun": lambda flat: np.nan_to_num(problem.slack(flat.reshape(start.shape)).ravel(), nan=-1.0),
+                    "fun": lambda flat: np.nan_to_num(problem.slack(placed(flat)).ravel(), nan=-1.0),
                 }
             ],
             "options": {"ftol": 1e-15, "maxiter": 500},
         }
     result = minimize(
         # A singular design counts as a very poor one, so that the line search steps back from it.
-        lambda flat: -max(function(flat.reshape(start.shape)), -_SINGULAR),
-        start.ravel(),
+        lambda flat: -max(function(placed(flat)), -_SINGULAR),
+        start[free],
         jac="3-point",
-        bounds=[(0.0, 1.0)] * start.size,
+        bounds=[(0.0, 1.0)] * int(free.sum()),
         **({"method": "L-BFGS-B", "options": {"ftol": 1e-15, "gtol": 1e-10, "maxiter": 500}} | kept),
     )
-    place = np.clip(result.x, 0.0, 1.0).reshape(start.shape)
+    place = placed(np.clip(result.x, 0.0, 1.0))
     value = function(place)
     if (problem is not None and not problem.inside(place).all()) or not value >= function(start):
         return function(start), start  # the climb left the constraints, or found nothing better
@@ -1067,10 +1264,10 @@ def _random_inside(problem: _Problem, n: int, rng: np.random.Generator, least: i
     ``least`` (``n`` by default).
     """
     if not problem.limits:
-        return rng.random((n, len(problem.factors)))
+        return problem.at_levels(rng.random((n, len(problem.factors))), drawn=True)
     found = np.empty((0, len(problem.factors)))
     for _ in range(_DRAW_ROUNDS):
-        draws = rng.random((_DRAWS, len(problem.factors)))
+        draws = problem.at_levels(rng.random((_DRAWS, len(problem.factors))), drawn=True)
         found = np.vstack([found, draws[problem.inside(draws)]])
         if len(found) >= n:
             return found[:n]
@@ -1080,6 +1277,19 @@ def _random_inside(problem: _Problem, n: int, rng: np.random.Generator, least: i
         f"The constraints keep {len(found)} of {_DRAWS * _DRAW_ROUNDS:,} random settings over the factors' ranges, "
         f"too few to place runs in: widen the constraints, or narrow the ranges to the region they leave."
     )
+
+
+def _balanced(problem: _Problem, coded: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Set each categorical factor of the runs to its levels in turn, shuffled, so the runs hold as many as they can.
+
+    A model can give each level a parameter, and runs drawn at random often miss a level; the constraints do not
+    name a categorical factor, so the runs keep to them.
+    """
+    for j, levels in enumerate(problem.levels):
+        if levels is not None:
+            index = rng.permutation(np.resize(rng.permutation(len(levels)), len(coded)))
+            coded[:, j] = np.linspace(0.0, 1.0, len(levels))[index]
+    return coded
 
 
 def _search(problem: _Problem, n_runs: int, fixed_information: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -1095,21 +1305,28 @@ def _search(problem: _Problem, n_runs: int, fixed_information: np.ndarray, rng: 
     coarse = replace(problem, values=problem.values[:_COARSE])
     one_each = np.ones(n_runs)
     starts = [
-        _exchange(coarse, _random_inside(problem, n_runs, rng), fixed_information[:_COARSE]) for _ in range(_N_STARTS)
+        _exchange(coarse, _balanced(problem, _random_inside(problem, n_runs, rng), rng), fixed_information[:_COARSE])
+        for _ in range(_N_STARTS)
     ]
     value, coded = _climbed(value_of(one_each), max(starts, key=value_of(one_each)), problem)
     # Runs that ended at one place become one support point, which is then moved as a whole.
-    support, counts = _merged(coded)
+    support, counts = _merged(coded, problem.continuous)
+    support = problem.at_levels(support)  # a mean of one level's coded value can be off it by a rounding
     merged_value, support = _climbed(value_of(counts.astype(float)), support, problem)
     return np.repeat(support, counts, axis=0) if merged_value >= value - _GAIN else coded
 
 
-def _merged(coded: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return the distinct settings and the number of runs at each; runs within ``_SAME_SETTING`` are one setting."""
+def _merged(coded: np.ndarray, continuous: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the distinct settings and the number of runs at each.
+
+    Runs within ``_SAME_SETTING`` in each continuous factor, and at the same level of each categorical one, are one
+    setting.
+    """
+    near = np.where(continuous, _SAME_SETTING, 0.0)
     group = np.full(len(coded), -1)
     for i in range(len(coded)):
         if group[i] < 0:
-            group[(group < 0) & (np.abs(coded - coded[i]) <= _SAME_SETTING).all(axis=1)] = i
+            group[(group < 0) & (np.abs(coded - coded[i]) <= near).all(axis=1)] = i
     first, counts = np.unique(group, return_counts=True)
     return np.array([coded[group == i].mean(axis=0) for i in first]), counts
 
@@ -1188,10 +1405,10 @@ def _corner_rows(problem: _Problem) -> np.ndarray:
     The best settings of a wide prior are often corners, which a random sample of the region misses. A corner where
     the model is not defined is left out, as no run can go there.
     """
-    k = len(problem.factors)
-    if k > _MOST_CORNERS:
+    sides = [(0.0, 1.0) if labels is None else np.linspace(0.0, 1.0, len(labels)) for labels in problem.levels]
+    if math.prod(map(len, sides)) > 2**_MOST_CORNERS:
         return np.empty((0, len(problem.values), len(problem.parameters)))
-    corners = np.array(list(itertools.product((0.0, 1.0), repeat=k)))
+    corners = np.array(list(itertools.product(*sides)))
     corners = corners[problem.inside(corners)]
     try:
         return problem.gradients(corners)

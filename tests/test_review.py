@@ -199,7 +199,35 @@ def test_a_document_with_no_experiment_is_told_so_and_not_that_its_plan_holds(re
     trace.write_text("", encoding="utf-8")
     html = render.page(json.dumps(nothing), trace, ROOT)
     assert '<p class="eyebrow">Review of a document</p>' in html
-    assert '<p class="rating">No designed experiment to review</p>' in html
+    assert '<p class="rating quiet">No designed experiment to review</p>' in html
+
+
+@pytest.mark.parametrize("state", ["analysis_done", "plan_only"])
+@pytest.mark.parametrize(
+    ("severity", "tone"),
+    [("changes_conclusion", "bad"), ("limits_conclusion", "warn"), ("presentation", "quiet"), (None, "good")],
+)
+def test_the_headline_takes_the_colour_of_the_finding_that_sets_it(
+    review: dict, state: str, severity: str | None, tone: str
+) -> None:
+    """Red, ochre or grey as the finding's own pill, for a finished analysis and for a plan, and green with none."""
+    review["reading"]["state"] = state
+    review["findings"] = [f | {"severity": severity} for f in review["findings"]] if severity else []
+    parsed = schema.Review.model_validate(review)  # the verdict alone: no conclusion's findings are left to cite
+    headline = schema.rating(parsed)
+    assert headline in schema.RATINGS[severity][state != "analysis_done"]
+    assert f'<p class="rating {tone}">{headline}</p>' in render.verdict(parsed)
+    if severity:
+        assert f'<span class="pill {tone}">' in render.findings(parsed), "the same colour as the finding's pill"
+    style = (ROOT / "src" / "process_improve" / "review" / "report.css").read_text(encoding="utf-8")
+    assert tone == "quiet" or f".rating.{tone} {{ color: var(--{tone}); }}" in style, "the style sheet draws it"
+
+
+def test_every_headline_has_its_colour() -> None:
+    """A headline added to the ratings and not given a colour fails here, and on the page with a KeyError."""
+    headlines = {headline for pair in schema.RATINGS.values() for headline in pair} | {schema.NO_EXPERIMENT}
+    assert set(render.HEADLINE_TONE) == headlines
+    assert len(headlines) == 2 * len(schema.RATINGS) + 1, "no two severities share a headline"
 
 
 @pytest.mark.parametrize("still", ["a number", "a check"])

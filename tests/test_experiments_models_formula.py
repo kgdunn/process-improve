@@ -147,6 +147,9 @@ class TestValidateFormulaAllowNumpy:
             "y ~ np.__class__",  # dunder via attribute
             "y ~ os.system(A)",  # non-np module
             "y ~ np.log('A')",  # string literal argument
+            "y ~ np.sqrt(A, A)",  # a ufunc's second argument is where it writes its result
+            "y ~ np.log()",
+            "y ~ np.power(A)",
         ],
     )
     def test_unsafe_numpy_rejected(self, formula: str) -> None:

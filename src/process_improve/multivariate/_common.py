@@ -327,7 +327,7 @@ class FoldsByClass(int):
 
 
 def _shuffled_folds(
-    n_splits: int,
+    n_splits: int | np.integer,
     X: pd.DataFrame,
     Y: pd.DataFrame,
     *,

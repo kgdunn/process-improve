@@ -224,3 +224,14 @@ def test_with_nothing_fittable_no_form_is_chosen_and_nothing_is_predicted() -> N
     assert fit.coefficients.empty
     with pytest.raises(ValueError, match="nothing to predict"):
         fit.predict(pd.DataFrame({"A": [0.0], "B": [0.0]}))
+
+
+@pytest.mark.parametrize("dtype", [int, float])
+def test_a_numpy_call_on_an_integer_factor_is_fitted_and_predicted_in_floats(dtype: type) -> None:
+    """A factor stored as integers was read by ``np.reciprocal`` in integers: 1 / 2 was 0 (#801)."""
+    x = np.array([1, 2, 4] * 3, dtype=dtype)
+    data = pd.DataFrame({"x": x, "day": list("aaabbbccc"), "y": 3.0 + 10.0 / x}, index=range(9))
+    fit = fit_across_blocks(data, ["y"], {"reciprocal": "np.reciprocal(x)"}, block="day")
+    assert fit.coefficients.loc["np.reciprocal(x)", "y"] == pytest.approx(10.0)
+    predicted = fit.predict(pd.DataFrame({"x": np.array([2, 4], dtype=dtype)}))
+    assert predicted.iloc[:, 0].to_numpy() == pytest.approx([8.0, 5.5])

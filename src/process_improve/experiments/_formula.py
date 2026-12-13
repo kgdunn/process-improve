@@ -347,6 +347,31 @@ def _parsed_side(side: str) -> ast.Expression | None:
         return None
 
 
+def numpy_arguments(formula: str) -> set[str]:
+    """Return the names a formula passes to a numpy function: ``x`` of ``np.reciprocal(x)`` or ``np.log(x + 1)``.
+
+    A name the formula calls, such as ``np`` of ``np.log(np.abs(x))``, is left out.
+    """
+    named: set[str] = set()
+    for tree in filter(None, map(_parsed_side, formula.split("~"))):
+        called = {id(name) for name in _called_names(tree)}
+        for call in ast.walk(tree):
+            func = getattr(call, "func", None)
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "np":
+                named |= {n.id for n in ast.walk(call) if isinstance(n, ast.Name) and id(n) not in called}
+    return named
+
+
+def floats_for_numpy(data: _Frame, formula: str) -> _Frame:
+    """Return ``data`` with each integer column that ``formula`` passes to a numpy function as floats.
+
+    numpy keeps an integer's type, so ``np.reciprocal(2)`` is 0, where the formula means 0.5.
+    """
+    names = numpy_arguments(formula)
+    integers = {c for c, dtype in data.dtypes.items() if c in names and dtype.kind in ("i", "u")}
+    return data.astype(dict.fromkeys(integers, float)) if integers else data
+
+
 def stand_ins_for(formula: str, columns: Iterable[str]) -> dict[str, str]:
     """Map each column whose name *formula* calls to a name no column has: ``I`` to ``I_``, or ``I_2`` if that is taken.
 
@@ -407,6 +432,7 @@ def _side_with_stand_ins(side: str, stand_ins: Mapping[str, str]) -> str:
 
 
 _Value = TypeVar("_Value")
+_Frame = TypeVar("_Frame", bound=pd.DataFrame)
 
 
 def real_names(value: _Value, stand_ins: Mapping[str, str]) -> _Value:
@@ -513,6 +539,11 @@ def _check_formula_call(node: ast.Call, allowed: set[str], *, allow_numpy: bool)
         if func.attr not in _NUMPY_ALLOWED_FUNCS:
             raise UnsafeFormulaError(
                 f"numpy function 'np.{func.attr}' is not in the allowed set {sorted(_NUMPY_ALLOWED_FUNCS)}."
+            )
+        # A second argument of a ufunc is where it writes its result, as np.sqrt(x, x) writes over x.
+        if len(node.args) != (2 if func.attr == "power" else 1):
+            raise UnsafeFormulaError(
+                f"np.{func.attr} takes {'two arguments' if func.attr == 'power' else 'one argument'} in a formula."
             )
     else:
         raise UnsafeFormulaError(
