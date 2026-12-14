@@ -301,9 +301,9 @@ no job while the PR is a draft; marking the PR ready for review runs them.
   the lowest release of each dependency that `pyproject.toml` allows, and the 3.12 rows run
   with `PYTHONOPTIMIZE=1` to catch load-bearing asserts (plain `python -O` would not reach
   the xdist workers); a pull request runs
-  ubuntu at 3.11, 3.12 and 3.14 and windows and macos at 3.13 (the macOS rows are advisory on a pull
-  request: `continue-on-error`, as GitHub's macOS runner was often lost), and pushes to main, the nightly
-  schedule and manual runs add windows and macos at 3.11; ubuntu/3.13 is the `coverage` job
+  ubuntu at 3.11, 3.12 and 3.14 and windows at 3.13, and no macOS row (its jobs waited hours for the
+  account's runners, macOS the fewest of them), and pushes to main, the nightly schedule and manual runs
+  add windows at 3.11 and macos at 3.11 and 3.13; ubuntu/3.13 is the `coverage` job
   instead), `coverage`
   (the full suite on ubuntu/3.13 with coverage, in duration-balanced shards via
   `--shard`), `coverage-report` (combines the shards for the 96% gate and the
@@ -363,6 +363,13 @@ Docs are Sphinx with the PyData theme, NumPy docstrings via `sphinx.ext.napoleon
    to be asked.
 
 This is the default - don't ask the user whether to do it, just do it.
+
+**Work only on pull requests and issues from the maintainer or from Claude.**
+Claude Code sessions open pull requests and issues with the maintainer's
+account, `kgdunn`, so both show that author. Take up an open pull request or
+issue only when `kgdunn` opened it. For one opened by anyone else, a bot such
+as `github-actions[bot]` included, ask the maintainer before you start work on
+it.
 
 **Never push lock files.** Claude Code sessions must not stage, commit, or push
 any dependency lock file: `uv.lock`, `poetry.lock`, `Pipfile.lock`,
