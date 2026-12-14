@@ -1052,16 +1052,20 @@ class _Fit:
                 coding[col] = how
         return coded_df, coding
 
+    def coefficient_formula(self) -> str:
+        """Return the formula of the coded coefficients: in a named model, a factor of 3 or more labels sum-coded."""
+        several = [c for c in self.factor_cols if not _is_numeric(self.df[c]) and self.df[c].nunique() > 2]
+        if several and self.model in _NAMED_MODELS:
+            return sum_coded(self.ols.model.formula, several)
+        return self.ols.model.formula
+
     def coefficient_fit(self) -> RegressionResultsWrapper:
         """Return the fit the coefficients are read from: the fit itself, or its refit on the coded scale."""
         if self.coding == "actual":
             return self.ols
         if self._coefficient_fit is None:
             coded_df, coding = self.factor_coding()
-            formula = self.ols.model.formula
-            several = [c for c in self.factor_cols if not _is_numeric(self.df[c]) and self.df[c].nunique() > 2]
-            if several and self.model in _NAMED_MODELS:
-                formula = sum_coded(formula, several)
+            formula = self.coefficient_formula()
             if not coding and formula == self.ols.model.formula:
                 self._coefficient_fit = self.ols
             else:
@@ -1119,12 +1123,15 @@ def _warn_if_not_reparametrised(fit: RegressionResultsWrapper, coded: Regression
             "before analyzing."
         )
     else:
-        message = (
-            "On the coded scale this model fits the data differently, so the coded coefficients do not describe "
-            "the fit in model_summary. A model with an interaction or a square but not the main effects below it "
-            "is not the same model once its factors are centered; add those main effects, or use coding='actual'."
-        )
+        message = _NOT_THE_SAME_MODEL
     warnings.warn(message, category=UserWarning, stacklevel=user_stacklevel())
+
+
+_NOT_THE_SAME_MODEL = (
+    "On the coded scale this model fits the data differently, so the coded coefficients do not describe "
+    "the fit in model_summary. A model with an interaction or a square but not the main effects below it "
+    "is not the same model once its factors are centered; add those main effects, or use coding='actual'."
+)
 
 
 def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
@@ -1313,9 +1320,7 @@ def _handlers(
         "prediction": prediction,
         "confirmation_test": confirmation,
         "split_plot": lambda: _split_plot(fit, points),
-        "glm": lambda: {
-            "glm": run_glm(fit.df, fit.ols.model.formula, GlmSpec(**fit.glm), alpha=fit.alpha, new_points=points)
-        },
+        "glm": lambda: {"glm": _glm(fit, points)},
     }
     if fit.mixture:
         # The usual ANOVA, significance and effects test each blending coefficient
@@ -1324,6 +1329,32 @@ def _handlers(
     elif _mixture_components(fit.df, fit.factor_cols):
         handlers.update(dict.fromkeys(("effects", "lenth_method"), _no_effects_beside_components))
     return handlers
+
+
+def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
+    """Return the GLM of the runs as given, with its coefficients on the scale ``coding`` asks for.
+
+    On the coded scale the model is refitted for its coefficients alone, coded as ``"coefficients"``
+    codes them, so the two name the same terms. The fit's means, tests and predictions are those of
+    the runs as given: the coded refit re-expresses the same model.
+    """
+    spec = GlmSpec(**fit.glm)
+    result = run_glm(fit.df, fit.ols.model.formula, spec, alpha=fit.alpha, new_points=points)
+    result["coding"] = "actual" if fit.coding == "actual" else "coded"
+    if fit.coding == "actual":
+        return result
+    coded_df, coding = fit.factor_coding()
+    formula = fit.coefficient_formula()
+    if coding or formula != fit.ols.model.formula:
+        coded = run_glm(coded_df, formula, spec, alpha=fit.alpha)
+        refit, given = ([row["predicted"] for row in found["fitted"]] for found in (coded, result))
+        if not np.allclose(refit, given, rtol=1e-6, atol=1e-10):
+            warnings.warn(_NOT_THE_SAME_MODEL, category=UserWarning, stacklevel=user_stacklevel())
+        result["coefficients_actual"] = result["coefficients"]
+        result["coefficients"] = [row | {"term": _readable(row["term"])} for row in coded["coefficients"]]
+    if coding:
+        result["factor_coding"] = coding
+    return result
 
 
 def _no_effects_beside_components() -> dict[str, Any]:
@@ -1555,11 +1586,13 @@ def analyze_experiment(  # noqa: PLR0913
         (``"gamma"``). The coefficients are found by maximum likelihood and tested by Wald's z;
         the interval for a mean is worked on the linear predictor's scale and carried through the
         inverse link, so it stays in range. The result, under ``"glm"``, has the
-        ``coefficients`` (with ``exp_coefficient``, an odds ratio or a rate ratio, under a logit
-        or log link), the ``log_likelihood``, ``deviance`` and ``pearson_chi2``, the
-        ``goodness_of_fit`` tests (Hosmer and Lemeshow's for the binomial family), and the
-        ``fitted`` mean of each run with its interval; with ``new_points``, ``predictions``
-        there as well. See :func:`~process_improve.experiments._analyses.glm.run_glm`.
+        ``coefficients`` on the scale ``coding`` asks for, named as ``"coefficients"`` names them
+        (with ``exp_coefficient``, an odds ratio or a rate ratio, under a logit or log link; on the
+        coded scale it compares a level of a factor of labels with the geometric mean over the
+        levels, and with ``coding="actual"`` with the first level, as before 2.9.0), the ``log_likelihood``,
+        ``deviance`` and ``pearson_chi2``, the ``goodness_of_fit`` tests (Hosmer and Lemeshow's
+        for the binomial family), and the ``fitted`` mean of each run with its interval; with
+        ``new_points``, ``predictions`` there as well. See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the
         model only with its main effects, and a square only with its main effect. The blocks
@@ -1598,8 +1631,8 @@ def analyze_experiment(  # noqa: PLR0913
         by the profile likelihood of the model. A response outside the transform's
         domain raises ``ValueError``, and so does a parameter that takes it past double precision.
     coding : {"auto", "actual", "coded"}, dict or None, default "auto"
-        The scale of the ``"coefficients"`` and the ``"confidence_intervals"``; the other
-        analyses do not use it.
+        The scale of the ``"coefficients"``, the ``"confidence_intervals"`` and the
+        ``"glm"``'s coefficients; the other analyses do not use it.
 
         - ``"auto"`` (default): ``"coded"``, except for a Scheffe mixture model (a keyword,
           or a formula analyzed as one), whose components are proportions, and a model with
@@ -1621,7 +1654,8 @@ def analyze_experiment(  # noqa: PLR0913
 
         Whenever the coefficients are refitted on the coded scale, the result also holds
         them on the factors' own scale, as ``coefficients_actual``: the equation to use for
-        predictions in actual units.
+        predictions in actual units. Before 2.9.0 the ``"glm"`` did not use ``coding``: its
+        coefficients were the ``"actual"`` ones, a factor of labels treatment coded.
 
         On the coded scale a coefficient is half the change in response across its factor's
         range, and in a model with interactions a main effect is tested at the center of the

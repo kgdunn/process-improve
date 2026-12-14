@@ -40,6 +40,7 @@ from patsy import build_design_matrices, dmatrices
 from scipy import optimize, stats
 
 from .prediction import refuse_lost_points
+from .split_plot import sum_coding_env
 
 #: The families offered, each with its canonical link (the default).
 FAMILIES: dict[str, tuple[type, str]] = {
@@ -222,7 +223,7 @@ def run_glm(
     family_class, canonical = FAMILIES[family]
     link_name = link or canonical
     glm_family = family_class(LINKS[link_name]())
-    response, exog = dmatrices(formula, df, return_type="dataframe")
+    response, exog = dmatrices(formula, df, eval_env=sum_coding_env(), return_type="dataframe")
     y = response.iloc[:, 0].to_numpy(dtype=float)
     n = _trials(df, trials)
     weights = np.ones(len(y)) if n is None else n
