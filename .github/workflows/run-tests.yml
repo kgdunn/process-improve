@@ -32,7 +32,9 @@ concurrency:
   # share a single concurrency group (no pull_request.number), so a blanket
   # cancel-in-progress would abort an earlier merge commit's run as soon as the
   # next commit lands, leaving it marked as canceled rather than tested.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Nor does a run of a draft, which skips every job: a push and "Ready for review" seconds apart
+  # started the ready run first, and the draft push's run then cancelled it, so nothing was tested.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
 
 jobs:
   lint:

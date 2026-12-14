@@ -20,10 +20,11 @@ on:
 # Monday `schedule` run share a single group and queue behind each other rather
 # than racing two SARIF uploads into the same category. Only pull requests
 # cancel: a main-branch or scheduled analysis always runs to completion, because
-# its results are what the security tab reports.
+# its results are what the security tab reports. A draft's run skips every job,
+# so it cancels nothing, or it would cancel the run that "Ready for review" starts.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
 
 jobs:
   analyze:
