@@ -81,7 +81,8 @@ class AnalyzeExperimentInput(BaseModel):
     coding: Literal["actual", "coded", "auto"] | dict[str, dict[str, float]] | None = Field(
         "auto",
         description=(
-            "Scale of the coefficients and confidence_intervals. 'auto' (default; null means the same): 'coded', "
+            "Scale of the coefficients, the confidence_intervals and the glm's coefficients. "
+            "'auto' (default; null means the same): 'coded', "
             "but 'actual' for a mixture model and for a term such as I(x ** 0.5) or np.log(x) that has no coded scale. "
             "'actual': the factors as given. 'coded': refitted with each factor "
             "from -1 at its lowest value to +1 at its highest. Or ranges, e.g. {'T': {'low': 150, 'high': 200}}, "

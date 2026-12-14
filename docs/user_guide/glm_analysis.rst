@@ -72,3 +72,21 @@ Packages differ in two choices, and both are offered:
 
 Montgomery's gamma model of the worsted yarn (Table 15.6) is reproduced, interval for interval,
 with ``family="gamma", link="log", dispersion="ml", information="observed"``.
+
+How the coefficients are coded
+------------------------------
+
+The coefficients are on the scale ``coding`` asks for, as the least-squares ``"coefficients"`` are,
+and carry the same names, so the two can be set side by side term by term. By default:
+
+- a numeric factor is coded from -1 at its lowest setting to +1 at its highest;
+- a factor of two labels is one column, -1 at the first label in sorted order and +1 at the
+  second, so the ratio between its two labels is the square of its ``exp_coefficient``;
+- a factor of three or more labels is effects coded, with a column such as ``M[S.x]`` for each
+  level but the last. Its ``exp_coefficient`` compares the mean at that level with the geometric
+  mean of the means over all the levels.
+
+With ``coding="actual"`` the factors are taken as given, and a factor of labels is treatment
+coded: ``M[T.y]`` compares level y with the first level, the usual reading of an odds or rate
+ratio. The fitted means, the tests of fit and the predictions are the same under either coding.
+Before release 2.9.0 the generalized linear model always used ``coding="actual"``.
