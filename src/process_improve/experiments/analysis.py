@@ -1587,9 +1587,9 @@ def analyze_experiment(  # noqa: PLR0913
         the interval for a mean is worked on the linear predictor's scale and carried through the
         inverse link, so it stays in range. The result, under ``"glm"``, has the
         ``coefficients`` on the scale ``coding`` asks for, named as ``"coefficients"`` names them
-        (with ``exp_coefficient``, an odds ratio or a rate ratio, under a logit or log link: on the
-        coded scale, a factor of labels' is against the geometric mean over its levels; with
-        ``coding="actual"``, against its first level, as before 2.9.0), the ``log_likelihood``,
+        (with ``exp_coefficient``, an odds ratio or a rate ratio, under a logit or log link; on the
+        coded scale it compares a level of a factor of labels with the geometric mean over the
+        levels, and with ``coding="actual"`` with the first level, as before 2.9.0), the ``log_likelihood``,
         ``deviance`` and ``pearson_chi2``, the ``goodness_of_fit`` tests (Hosmer and Lemeshow's
         for the binomial family), and the ``fitted`` mean of each run with its interval; with
         ``new_points``, ``predictions`` there as well. See :func:`~process_improve.experiments._analyses.glm.run_glm`.
