@@ -1305,6 +1305,7 @@ function responseChanged() {
     const titled = state.campaign && state.campaign.title === titleOf(state.design.spec);
     state.design.spec = withResponses(state.design.spec, readResponses());
     if (titled) state.campaign.title = titleOf(state.design.spec);
+    for (const r of studyResponses()) if (r.kind) setTransform(r.name, ""); // fitted on its own scale (renderGlm)
     const cleared = endPracticeForKinds();
     renderRuns();
     renderTruth();
@@ -4496,7 +4497,7 @@ async function eachAnalysis() {
     const request = analysisRequest(name);
     const analysis = await call("api_analyze_runs", request);
     if (!analysis.ok) continue;
-    const best = await call("api_best_settings", request);
+    const best = describedAs(name).kind ? { ok: false } : await call("api_best_settings", request); // see GLM_ALONE
     out.push({
       response: name,
       model: analysis.result.formula ?? analysis.result.model,
@@ -5018,7 +5019,10 @@ async function analyseRuns() {
   state.analysis = reply.ok ? reply.result : null;
   renderAnalysis(reply);
   $("#printed").hidden = true;
-  if (reply.ok) {
+  if (reply.ok && reply.result.family) {
+    clearBest(); // see GLM_ALONE
+    $("#charts").hidden = true;
+  } else if (reply.ok) {
     renderPrinted(reply.result, mine); // fetched once a study; the best settings and the charts need not wait for it
     const best = await findBest(request, mine);
     if (mine !== ticket) return;
@@ -5098,6 +5102,11 @@ function renderAnalysis(reply) {
     return;
   }
   const r = reply.result;
+  TERMS.clear.hidden = Boolean(r.family); // its search scores a measured amount's fit
+  if (r.family) {
+    renderGlm(reply);
+    return;
+  }
   const s = r.summary;
   const simulated = r.coefficients.some((c) => c.true_value !== undefined && c.true_value !== null);
   const vif = showsVif(r.coefficients); // a column only when some term is correlated enough for the note
@@ -5210,6 +5219,14 @@ function renderAnalysis(reply) {
     );
   }
   parts.push(...spreadParts(r.spread), ...diagnosticParts(r.diagnostics, r.transform));
+  showLearn(shown, parts);
+}
+
+/**
+ * Put an analysis on Learn: what the results say (``shown``), then the fold of the model, which holds the terms of the
+ * model and ``parts``, its equation, fit and tables. Learn's answer follows them.
+ */
+function showLearn(shown, parts) {
   const fold = el("details", "fold statistician", "");
   fold.id = "statistician";
   fold.open = statisticianOpen();
@@ -5218,9 +5235,78 @@ function renderAnalysis(reply) {
   const pressed = TERMS.box.contains(document.activeElement) ? document.activeElement : null;
   showTermsOfModel();
   fold.append(el("summary", "", "For the statistician: the model, its coefficients and each run"), TERMS.box, ...parts);
-  out.replaceChildren(...shown, fold);
+  $("#analysis").replaceChildren(...shown, fold);
   if (pressed?.isConnected) pressed.focus();
   renderAnswer();
+}
+
+/** What Learn says beside the fit of a pass and fail result or a count: what it does not offer for one yet. */
+const GLM_ALONE =
+  "Learn does not yet offer best settings or a simpler model for a pass and fail result or a count, nor What if or " +
+  "the balance of several responses for a study with one: they work on measured amounts.";
+
+/**
+ * A pass and fail result or a count, fitted by a generalized linear model (bootstrap._glm_analysis): what the results
+ * say, then in the fold the model's equation and fit, its coefficients with their odds or rate ratios, and each run's
+ * result beside the model's mean there. The numbers are those the Python code shown prints.
+ */
+function renderGlm(reply) {
+  const r = reply.result;
+  const chance = r.family === "binomial";
+  const { label } = responseWords(shownSpec());
+  setStatus("Analysis complete.");
+  analysisSaid = statusTicket;
+  showPython("analyse", analyseCode(r.formula, designComplete() && !asideRuns().length, shownSpec()));
+  $("#transform-choice").hidden = true; // fitted on its own scale, by its family's link
+  state.simpler = null;
+  showBoxCox(null);
+  const shown = [
+    ...asideParts(),
+    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: false }),
+    ...noteList(r.notes),
+    ...warningList(reply.warnings),
+    said("hint", GLM_ALONE),
+  ];
+  const interval = `${confidencePercent()} interval`;
+  const ratio = chance ? "Odds ratio" : "Rate ratio";
+  const pearson = r.fit.goodness_of_fit.pearson;
+  const aside = new Set(asideRuns().map(runOrderOf));
+  const pending = r.pending_runs.filter((run) => !aside.has(run));
+  const fit = [
+    `${r.n_completed} completed runs`,
+    ...(pending.length ? [`Still to run: ${pending.join(", ")}`] : []),
+    ...(r.failed_runs.length ? [`Failed: ${r.failed_runs.join(", ")}`] : []),
+    `Deviance = ${fmt(r.fit.deviance)} on ${r.fit.df_residual} degrees of freedom (null deviance = ${fmt(r.fit.null_deviance)})`,
+    // A run of one unit, pass or fail, says nothing of how well the model fits it.
+    ...((!chance || r.trials > 1) && pearson.p_value !== null ? [`Pearson's χ² = ${fmt(pearson.statistic)}, p = ${pval(pearson.p_value)}`] : []),
+  ];
+  const coded = "In coded units: -1 is a factor's low value and +1 its high value.";
+  const parts = [
+    el("p", "equation", markedEquation(r.equation)),
+    said(
+      "hint",
+      chance
+        ? `${coded} p is the chance that a unit passes, and logit(p) = ln(p / (1 − p)).`
+        : `${coded} μ is the mean of ${label} in a run.`,
+    ),
+    standardOrderLink(),
+    ...noteList(fit, "fit"),
+    el("h3", "", "Coefficients"),
+    said("hint", `Each ${ratio.toLowerCase()} is per coded unit, from a factor's middle to its high value: 1 is no effect.`),
+    table(
+      ["Term", "Coefficient", interval, ratio, `${ratio} ${interval}`, "p-value"],
+      r.coefficients.map((c) => [c.label, fmt(c.coefficient), `${fmt(c.ci_low)} to ${fmt(c.ci_high)}`, fmt(c.ratio), `${fmt(c.ratio_low)} to ${fmt(c.ratio_high)}`, pval(c.p_value)]),
+      { [interval]: "interval", "p-value": "p-value" },
+    ),
+    el("h3", "", "Each run"),
+    said("hint", chance ? "Each run's fraction of its units that passed, beside the model's chance of passing there." : `Each run's ${label}, beside the model's mean there.`),
+    table(
+      ["Run", chance ? "Fraction passing" : label, "Fitted", interval],
+      r.fitted.map((f) => [f.run, fmt(f.observed), fmt(f.predicted), `${fmt(f.ci_low)} to ${fmt(f.ci_high)}`]),
+      { [interval]: "interval" },
+    ),
+  ];
+  showLearn(shown, parts);
 }
 
 /** A number of Yates's table as a reader adds it up: a whole number whole, any other to six significant figures. */
@@ -6753,6 +6839,13 @@ const blendStudy = () => isMixture(state.design?.spec?.design_type);
  */
 const fitOnly = () => withProcess(state.design?.spec?.design_type);
 
+/**
+ * Whether Learn offers the fit alone, without What if, the settings for a target, the windows and the balance of
+ * several responses: for a mixture with process variables (fitOnly), and for a study with a pass and fail result or
+ * a count, which those tools would fit as a measured amount (GLM_ALONE).
+ */
+const fitAlone = () => fitOnly() || studyResponses().some((r) => r.kind);
+
 /** The process variables of the study on the page, a mixture with them: each a factor with a range and units. */
 const processFactors = () => (fitOnly() ? state.design.spec.factors.filter((f) => f.process) : []);
 
@@ -6779,7 +6872,7 @@ function renderAnswer() {
     share: wholeShare,
     label: words?.label,
   };
-  renderChecks(shown ? learnChecks(state.analysis, best, tell, { blend }) : []);
+  renderChecks(shown && !state.analysis.family ? learnChecks(state.analysis, best, tell, { blend }) : []);
   $("#answer-where").replaceChildren(...(said && !blend ? answerPictures(best, state.design) : []));
   $("#answer-settings").replaceChildren(...(said ? answerSettings(said.settings, best, state.design, blend) : []));
   $("#answer-settings").hidden = !said;
@@ -7468,7 +7561,7 @@ function scheduleBalance() {
  */
 async function findBalance() {
   clearTimeout(balanceTimer);
-  if (!state.design || fitOnly() || aimedResponses().length < 2 || !anyResult(state.results)) {
+  if (!state.design || fitAlone() || aimedResponses().length < 2 || !anyResult(state.results)) {
     clearBalance();
     return;
   }
@@ -7707,7 +7800,7 @@ function clearWhatIf() {
  * are found, so it can open at them. Settings the reader chose are kept while they still fit the factors.
  */
 async function findWhatIf() {
-  if (!state.design || fitOnly() || (!anyResult(state.results) && !curvesRead())) {
+  if (!state.design || fitAlone() || (!anyResult(state.results) && !curvesRead())) {
     clearWhatIf();
     return;
   }
@@ -8743,7 +8836,7 @@ function clearTarget() {
  * the settings for the targets typed so far, found again on the results as they are now.
  */
 function showTarget() {
-  const responses = state.design && !fitOnly() ? targetResponses() : [];
+  const responses = state.design && !fitAlone() ? targetResponses() : [];
   if (!responses.length || !rangedFactors().length) {
     clearTarget();
     return;
@@ -9039,7 +9132,7 @@ const sentWindows = () => Object.fromEntries(Object.entries(state.window.windows
 function showWindow() {
   // The windows are judged through the what-if panel's settings, so the section comes with that panel. A mixture
   // has no such panel, and nothing to hold: its windows are judged over every blend.
-  const responses = state.design && !fitOnly() && (state.whatIf || blendStudy()) ? targetResponses() : [];
+  const responses = state.design && !fitAlone() && (state.whatIf || blendStudy()) ? targetResponses() : [];
   if (!responses.length || !rangedFactors().length) {
     clearWindow();
     return;

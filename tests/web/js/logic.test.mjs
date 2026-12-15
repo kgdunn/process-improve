@@ -672,6 +672,18 @@ describe("words and numbers", () => {
     assert.match(say({ kind: "imprecise", precision: 3.97 }), /by only 3\.9 times their uncertainty/);
     assert.equal(say({ kind: "unusual", runs: [5] }), "Run 5's result is far from what the model expects: check before trusting the fit.");
     assert.equal(say({ kind: "unusual", runs: [3, 5] }), "The results of runs 3, 5 are far from what the model expects: check before trusting the fit.");
+    // A pass and fail result or a count: the model's mean at the factor's low and high, the others at their middle.
+    const mean = { kind: "leads_mean", factor: "T", categorical: false, low: 150, high: 200, factor_units: "degC", up: true };
+    assert.equal(
+      say({ ...mean, chance: true, from: 0.5861, to: 0.8861 }, { label: "Passed", units: "" }),
+      "T matters most: raising T from 150 to 200 degC raises the chance that a unit passes from 59% to 89%, with the other factors at their middle.",
+    );
+    assert.equal(
+      say({ ...mean, chance: false, up: false, from: 4.1234, to: 1.6 }, { label: "Defects", units: "" }),
+      "T matters most: raising T from 150 to 200 degC lowers Defects from 4.12 to 1.6 a run, with the other factors at their middle.",
+    );
+    assert.match(say({ kind: "overdispersed", chance: true }), /^The runs vary more than the model expects of units that pass or fail independently: a term may be missing/);
+    assert.match(say({ kind: "overdispersed", chance: false }), /expects of a count of independent events: /);
     assert.deepEqual(findingWords([{ kind: "of-a-later-page" }, { kind: "none" }], { label: "y", units: "" }), ["No factor's effect on y stands out from the noise."]);
     assert.deepEqual(findingWords(undefined, { label: "y", units: "" }), []);
   });

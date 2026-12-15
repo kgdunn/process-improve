@@ -647,10 +647,10 @@ RESULT_KINDS = {"pass_fail": "binomial", "count": "poisson"}
 #: The most units a run of a pass and fail response tests.
 MAX_TRIALS = 100_000
 
-#: Why a study with a pass and fail response or a count is not simulated; the page says it beside its practice buttons.
-PRACTICE_KINDS = (
-    "Practice results are simulated as measured amounts, so a study with a pass and fail result or a count has none."
-)
+#: What a generalized linear model's equation is of, by its family: the logit of the chance of passing, the log of the
+#: mean count. The page says what p and mu are under it.
+GLM_SCALE = {"binomial": "logit(p)", "poisson": "ln(μ)"}
+
 
 #: The transforms a response can be analyzed with, as ``analysis_transforms`` names them, with the scale each
 #: fits on and the least a result may be. Each is increasing, so a goal and an acceptable range mean the same on
@@ -3854,7 +3854,6 @@ def _analysis(
     name = _model_name(model)
     model = _checked_model(model, names, categorical)
     fitted, columns = _fitted_model(model, spec)
-    blocked = _blocked(spec)
     missing_cols = [c for c in [*names, *_grouping_columns(spec), response] if c not in runs.columns]
     if missing_cols:
         raise ValueError(f"The Runs sheet is missing column(s): {', '.join(missing_cols)}.")
@@ -3874,6 +3873,15 @@ def _analysis(
         )
 
     y_done = y[done].reset_index(drop=True).rename(response)
+    if "kind" in (spec.get("response_info") or {}):
+        return {
+            "spec": spec,
+            "model": model if isinstance(model, str) else CHOSEN,
+            "n_completed": int(done.sum()),
+            "pending_runs": pending,
+            "failed_runs": failed,
+            **_glm_analysis(coded, y_done, spec, (fitted, columns, categorical), runs[done]),
+        }
     fit = _fit_estimable(coded, y_done, fitted, columns, categorical)
     out, fit, split = _judged(coded.assign(**{response: y_done}), fit, runs[done], spec)
     zero = ROUND_OFF * float(y[done].abs().max())
@@ -3916,7 +3924,7 @@ def _analysis(
         spec,
         order,
         control,
-        runs.loc[done, BLOCK].tolist() if blocked else None,
+        runs.loc[done, BLOCK].tolist() if _blocked(spec) else None,
     )
     notes += _compared_as_measured(spec, transform) if comparison else []
     if comparison and comparison["difference"] and truth:  # a two-level factor's coefficient is half its difference
@@ -3954,6 +3962,166 @@ def _analysis(
         "yates": _yates(_coded(runs, factors)[done].reset_index(drop=True), y_done, spec, transform),
         **split,
     }
+
+
+def _result_takes(info: dict) -> str:
+    """Say what a pass and fail result or a count takes, in the words of the run sheet (logic.js readResult)."""
+    if info["kind"] == "count":
+        return "takes a whole number of 0 or more"
+    trials = info.get("trials", 1)
+    return (
+        "takes pass or fail, or 1 or 0"
+        if trials == 1
+        else f"takes how many of the {trials} units tested passed, from 0 to {trials}"
+    )
+
+
+def _checked_results(y: pd.Series, orders: list[int], spec: dict) -> None:
+    """Refuse a pass and fail result or a count that is not one, naming its run, and results with nothing to fit."""
+    info = spec["response_info"]
+    label = _response_words(spec)[0]
+    top = info.get("trials", 1) if info["kind"] == "pass_fail" else math.inf
+    for run, value in zip(orders, y, strict=True):
+        if not (float(value).is_integer() and 0 <= value <= top):
+            raise ValueError(f"{label}, run {run}, holds {value:g}, and {_result_takes(info)}.")
+    if (y == 0).all() or (y == top).all():
+        said = {0: "Every unit failed", top: "Every unit passed"} if top < math.inf else {0: "Every count is 0"}
+        raise ValueError(f"{said[float(y.iloc[0])]} in every run, so {label} shows no effect to fit.")
+
+
+#: How near 0, or 1 for a chance, a fitted mean is when the results separate: no finite coefficients reach it.
+SEPARATED = 1e-6
+
+
+def _glm_analysis(
+    coded: pd.DataFrame, y: pd.Series, spec: dict, model: tuple[Any, list[str], tuple[str, ...]], runs: pd.DataFrame
+) -> dict[str, Any]:
+    """Fit a pass and fail result or a count by a generalized linear model, as the Python code shown fits it.
+
+    The terms are those of the model the design can estimate, found as for a measured amount (see
+    :func:`_fit_estimable`); a pass and fail result is fitted by the binomial family with its ``trials``, a count by
+    the Poisson family, each with its canonical link, on the factors in coded units. Each coefficient carries its
+    ``ratio``: the odds ratio or the rate ratio per coded unit. ``fitted`` holds each run's result as a fraction
+    passing or a count, with the model's mean there and its interval. ``runs`` are the run sheet's runs with a result.
+    """
+    orders = runs[RUN_ORDER].astype(int).tolist() if RUN_ORDER in runs else list(range(1, len(y) + 1))
+    if _plot_columns(spec) or _mixture(spec) or _transform_of(spec) is not None:
+        raise ValueError(
+            "A pass and fail result or a count is not yet fitted for a mixture, for a design whose runs come in plots, "
+            "or with a transform."
+        )
+    _checked_results(y, orders, spec)
+    fitted, columns, categorical = model
+    fit = _fit_estimable(coded, y, fitted, columns, categorical)
+    info = spec["response_info"]
+    trials = info.get("trials", 1)
+    family = RESULT_KINDS[info["kind"]]
+    simple = [f for f in spec["factors"] if not _several(f)]
+    # Each factor of one column at its low and its high, the others at their middle (a factor of several levels's
+    # contrasts at 0, the average of its levels): a leading factor's span. shortcut: a blocked design's points are
+    # in its first run's block, as patsy takes no average block; upgrade when blocks are fitted with sum contrasts.
+    points = coded.iloc[[0] * 2 * len(simple)].reset_index(drop=True)
+    points[[name for name in columns if name in points]] = 0.0
+    for i, f in enumerate(simple):
+        points.loc[[2 * i, 2 * i + 1], f["name"]] = [-1.0, 1.0]
+    with _listening():  # an overflow on the way to a refusal (see below) is not the reader's to read
+        out = doe.analyze_experiment(
+            coded,
+            y,
+            model=fit["formula"],
+            analysis_type="glm",
+            family=family,
+            trials=trials if family == "binomial" and trials > 1 else None,
+            coding="actual",
+            significance_level=significance(),
+            new_points=points,
+        )
+    glm = out["glm"]
+    means = np.array([row["predicted"] for row in glm["fitted"]])
+    edge = (means < SEPARATED) | ((means > 1 - SEPARATED) if family == "binomial" else False)
+    if edge.any():
+        runs = [run for run, at in zip(orders, edge, strict=True) if at]
+        said = f"run {runs[0]}" if len(runs) == 1 else f"runs {_listed([str(run) for run in runs])}"
+        # Its coefficients run off to infinity: the fit stops somewhere along the way, at numbers that mean nothing.
+        raise ValueError(
+            f"The results separate: the model fits {said} with a chance of exactly 0% or 100%, so its coefficients "
+            "have no finite estimate. Choose a smaller model, or add runs where some units pass and some fail."
+            if family == "binomial"
+            else f"The results separate: the model fits {said} with a mean count of exactly 0, so its coefficients "
+            "have no finite estimate. Choose a smaller model, or add runs where the count is above 0."
+        )
+    zero = ROUND_OFF * max(abs(c["coefficient"]) for c in glm["coefficients"])
+    coefficients = [
+        {
+            **{key: c[key] for key in ("term", "std_error", "z_value", "p_value", "ci_low", "ci_high")},
+            "coefficient": _snapped(c["coefficient"], zero),
+            "label": _level_words(fit["labels"].get(c["term"], _pretty(c["term"])), spec),
+            "aliases": fit["chains"].get(c["term"], []),
+            "block": _block_contrast(c["term"], columns),
+            "ratio": c["exp_coefficient"],
+            "ratio_low": c["exp_ci_low"],
+            "ratio_high": c["exp_ci_high"],
+        }
+        for c in glm["coefficients"]
+    ]
+    observed = y / trials if family == "binomial" else y
+    spans = {f["name"]: glm["predictions"][2 * i : 2 * i + 2] for i, f in enumerate(simple)}
+    return {
+        "formula": fit["formula"],
+        "family": family,
+        "trials": trials if family == "binomial" else None,
+        "coefficients": coefficients,
+        "fit": {
+            key: glm[key] for key in ("deviance", "null_deviance", "df_residual", "pearson_chi2", "goodness_of_fit")
+        },
+        "fitted": [
+            {"run": run, "observed": float(seen), **row}
+            for run, seen, row in zip(orders, observed, glm["fitted"], strict=True)
+        ],
+        "not_estimable": [_level_words(_pretty(t), spec) for t in fit["not_estimable"]],
+        "notes": [_level_words(note, spec) for note in fit["notes"]],
+        "equation": _equation(GLM_SCALE[family], [c for c in coefficients if not c["block"]]),
+        "findings": _glm_findings(spec, coefficients, spans, glm, trials),
+    }
+
+
+def _glm_findings(
+    spec: dict, coefficients: list[dict], spans: dict[str, list[dict]], glm: dict, trials: int
+) -> list[dict[str, Any]]:
+    """Find what a generalized linear model says, for the page to write in sentences (logic.findingWords).
+
+    As for a measured amount (see :func:`_findings`), a factor is real through any term that holds it, and the factor
+    that matters most moves the linear predictor furthest. Its finding, ``leads_mean``, gives the model's mean at the
+    factor's low and high settings with the others at their middle: a chance of passing, or a count, as ``chance``
+    says. The others real are ``also``, or ``none`` is; ``overdispersed`` says the runs vary more than the family
+    allows, which a pass and fail result of one unit cannot show.
+    """
+    simple = {f["name"]: f for f in spec["factors"] if not _several(f)}
+    by_term = {c["term"]: c for c in coefficients}
+    judged = {c["term"]: c["p_value"] < significance() for c in coefficients if c["term"] != "Intercept"}
+    chance = glm["family"] == "binomial"  # the mean is a chance of passing, else a count
+    reach: dict[str, float] = {}
+    for term, is_real in judged.items():
+        for name in (n for n in _factors_of(term) if is_real and n in simple):
+            reach[name] = max(reach.get(name, 0.0), _swing(term, by_term[term]["coefficient"]))
+    found: list[dict[str, Any]] = []
+    ranked = sorted(reach, key=lambda name: -reach[name])
+    if ranked and judged.get(ranked[0]):
+        first, low, high = ranked[0], *spans[ranked[0]]
+        effect = {key: value for key, value in _effect(by_term[first], simple[first], spec).items() if key != "change"}
+        mean = {"from": low["predicted"], "to": high["predicted"], "chance": chance}
+        found.append({"kind": "leads_mean", **effect, **mean, "terms": [first]})
+    elif ranked:
+        found.append({"kind": "leads_unsteadily", "factor": ranked[0]})
+    steady = [{"name": n, "up": by_term[n]["coefficient"] > 0} for n in ranked[1:] if judged.get(n)]
+    if steady:
+        found.append({"kind": "also", "factors": steady, "terms": [one["name"] for one in steady]})
+    if not ranked and any(name in judged for name in simple):
+        found.append({"kind": "none"})
+    pearson = glm["goodness_of_fit"]["pearson"]["p_value"]
+    if (not chance or trials > 1) and pearson is not None and pearson < significance():
+        found.append({"kind": "overdispersed", "chance": chance})
+    return [{"terms": [], "picture": None, **finding} for finding in found]
 
 
 def _yates(settings: pd.DataFrame, y: pd.Series, spec: dict, transform: str | None) -> dict | None:
@@ -6229,8 +6397,11 @@ def simulate(request: dict) -> dict:
     each later response's, by its column, with its ``seed``.
     """
     spec = _checked_spec(request.get("spec") or {})
-    if any("kind" in response for response in _responses(spec)):
-        raise ValueError(PRACTICE_KINDS)
+    if any("kind" in response for response in _responses(spec)):  # the page says so beside its practice buttons
+        raise ValueError(
+            "Practice results are simulated as measured amounts, so a study with a pass and fail result or a count "
+            "has none."
+        )
     runs = _runs_frame(request, spec)
     names = [f["name"] for f in spec["factors"]]
     mixture = _mixture(spec)
@@ -7438,6 +7609,8 @@ def simpler_model(request: dict) -> dict:
     names = [f["name"] for f in spec["factors"]]
     if _mixture(spec):
         raise ValueError("A mixture's model is chosen by name, under Model: the page proposes no simpler one.")
+    if "kind" in (spec.get("response_info") or {}):
+        raise ValueError("The page proposes no simpler model for a pass and fail result or a count.")
     categorical = _categorical_names(spec)
     model = _checked_model(request.get("model") or spec["model"], names, categorical)
     fitted, columns = _fitted_model(model, spec)

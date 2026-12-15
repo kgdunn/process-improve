@@ -10,10 +10,11 @@ compared at, and names the response on the equations and the charts.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
-from tests.web._support import FACTORS, held_of
+from tests.web._support import FACTORS, WEB, held_of
 
 DESCRIBED = {
     "label": "Purity",
@@ -108,11 +109,12 @@ def test_a_kind_or_number_tested_that_is_not_one_is_refused(api, info, message):
     assert api.error("api_make_design", asked) == message
 
 
-def test_a_study_with_a_pass_and_fail_response_or_a_count_is_not_simulated(api, bootstrap):
+def test_a_study_with_a_pass_and_fail_response_or_a_count_is_not_simulated(api):
     """Practice results are measured amounts: a count's would not be whole, nor a pass and fail result's in range."""
+    beside = re.search(r'id="simulate-kinds"[^>]*>([^<]+)<', (WEB / "index.html").read_text(encoding="utf-8"))[1]
     for info in ({"kind": "pass_fail", "trials": 20}, {"kind": "count"}):
         held = held_of(_design(api, response_info=info))
-        assert api.error("api_simulate", held) == bootstrap.PRACTICE_KINDS
+        assert api.error("api_simulate", held) == beside, "Python refuses as the page says beside Simulate"
 
 
 def test_the_equation_names_the_response_as_the_reader_does(api):

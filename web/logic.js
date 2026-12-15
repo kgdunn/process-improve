@@ -1450,6 +1450,17 @@ const FINDINGS = {
           : `${f.up ? "raises" : "lowers"} ${label}`;
     return `${f.factor} matters most: ${span} ${does}, on average.`;
   },
+  // A generalized linear model's leading factor (a pass and fail result or a count): the model's mean at its low and
+  // its high, the others at their middle, as the chance a unit passes or as the count.
+  leads_mean(f, { label }) {
+    const span = f.categorical
+      ? `changing ${f.factor} from ${f.low} to ${f.high}`
+      : `raising ${f.factor} from ${amountIn(`${figures(f.low, 4)} to ${figures(f.high, 4)}`, f.factor_units)}`;
+    const does = f.chance
+      ? `the chance that a unit passes from ${shareWords(f.from)} to ${shareWords(f.to)}`
+      : `${label} from ${figures(f.from)} to ${figures(f.to)} a run`;
+    return `${f.factor} matters most: ${span} ${f.up ? "raises" : "lowers"} ${does}, with the other factors at their middle.`;
+  },
   leads_unsteadily: (f, { label }) => `${f.factor} matters most, though ${label} does not rise or fall steadily with it: see how below.`,
   worth(f, { units }) {
     const than = { more: "more than", less: "less than", same: "the same as" }[f.than];
@@ -1480,6 +1491,9 @@ const FINDINGS = {
     `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
     "their uncertainty: too little to trust the shape of the surface, or a best setting taken from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
+  overdispersed: (f) =>
+    `The runs vary more than the model expects of ${f.chance ? "units that pass or fail independently" : "a count of independent events"}: ` +
+    "a term may be missing, so the p-values look surer than they are.",
   unusual(f) {
     const runs = f.runs.length === 1 ? `Run ${f.runs[0]}'s result is` : `The results of runs ${f.runs.join(", ")} are`;
     return `${runs} far from what the model expects: check before trusting the fit.`;
