@@ -122,6 +122,11 @@ if [ ! -s /etc/factorial/review-postgres.env ]; then
     (umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" > /etc/factorial/review-postgres.env)
 fi
 
+# Its backup: a daily job copies the journal and the list of updates off the server, once its settings name
+# where (README.md, "The backup"). They hold a key, so the file is made empty, for root alone.
+install -o root -g root -m 755 "$here/review-backup-daily.sh" /etc/cron.daily/factorial-review-backup
+[ -e /etc/factorial/review-backup.env ] || install -o root -g root -m 600 /dev/null /etc/factorial/review-backup.env
+
 # The encrypted study locker and its unit. It needs no settings: systemd gives it /var/lib/factorial-study-locker,
 # where it keeps the encrypted lockers, and nothing else to write to.
 install -o root -g root -m 755 "$here/encrypted_study_locker.py" /usr/local/bin/factorial-study-locker

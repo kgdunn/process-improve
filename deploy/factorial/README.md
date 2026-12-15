@@ -439,6 +439,9 @@ What it keeps, in `/var/lib/factorial-review`:
   that holds an address, and it holds nothing of a report: it is for you to tell those readers when Second
   opinion changes ([The list of updates](#the-list-of-updates)).
 
+Each day a backup copies `reviews.jsonl` and `updates.jsonl` off the server, and keeps each older copy 30 days, so
+an address taken off the list leaves the backup 30 days later ([The backup](#the-backup)).
+
 A report's text and the conversation about it are held in memory while the review runs, and dropped when it
 ends or after 30 minutes with no word from the browser: nothing of them stays. The model's provider receives
 both.
@@ -570,6 +573,8 @@ sudo cat /var/lib/factorial-review/updates.jsonl                        # each a
 sudo sed -i '/reader@example.com/d' /var/lib/factorial-review/updates.jsonl  # take one off: sed keeps its owner
 ```
 
+The backup keeps the copies from before for 30 days, as the form says under the box.
+
 Until 12 December 2026 the relay kept the report of each reader who let it, in `cases/`. It no longer reads or
 writes that folder. To delete what is left of it:
 
@@ -620,12 +625,56 @@ job, so a change to one reaches the server with `setup.sh` and the next run.
 The page's numbers and charts are still counted by the relay, from the file. For the same tables in another
 Postgres, `sudo factorial-review-postgres --print` writes the SQL, to pipe to that Postgres's `psql`. The
 container keeps its data in the Docker volume `factorial-review-postgres`. Nothing backs that volume up: while
-the journal file is there, one run of the job fills an empty database again.
+the journal file is there, one run of the job fills an empty database again, and [the backup](#the-backup) keeps the
+journal file.
 
 To close Second opinion, set `REVIEW_DAILY_DOLLARS=0` and `sudo systemctl restart factorial-review`; a review
 that is running is dropped. The model and its prices are `MODEL` and `PRICE` in the relay. The SDK's version
 is `review_sdk` in `setup.sh`, and the tests run at the same one (`pyproject.toml`). A change to any of them
 reaches the server when `setup.sh` runs again ([Feedback](#feedback) has the commands).
+
+### The backup
+
+`/etc/cron.daily/factorial-review-backup` copies `reviews.jsonl` and `updates.jsonl` to a folder of an S3 bucket,
+once a day. It does nothing until `/etc/factorial/review-backup.env`, which `setup.sh` makes empty and for root
+alone, holds four lines (the folder, its region, and the key of a user that may only write there):
+
+```bash
+REVIEW_BACKUP=s3://<bucket>/<folder>
+AWS_DEFAULT_REGION=<region>
+AWS_ACCESS_KEY_ID=<the key's id>
+AWS_SECRET_ACCESS_KEY=<the key's secret>
+```
+
+The bucket does the rest, and factori.al's pages promise it:
+
+- **Versioning on, and a lifecycle rule on the folder** that deletes a noncurrent version 30 days after it became
+  noncurrent. Each day's copy then replaces the day before, which the bucket keeps 30 days: an address taken off
+  `updates.jsonl` leaves the backup 30 days later.
+- **The key's user may only `s3:PutObject` in the folder.** It cannot read a copy or delete one, so a key taken
+  from the server reaches nothing that is already there.
+
+The job runs `aws`; Ubuntu's snap of it is `sudo snap install aws-cli --classic`. Run it once by hand, then look
+for the two files in the bucket. Its only output is an error, which cron mails:
+
+```bash
+sudo /etc/cron.daily/factorial-review-backup && echo copied
+```
+
+To put a file back, download it from the bucket with a key that may read it, then:
+
+```bash
+sudo systemctl stop factorial-review
+sudo cp reviews.jsonl /var/lib/factorial-review/reviews.jsonl
+```
+
+```bash
+sudo chown --reference=/var/lib/factorial-review/ /var/lib/factorial-review/reviews.jsonl  # the relay's own user
+sudo systemctl start factorial-review
+```
+
+The Postgres of the journal needs no backup of its own: one run of `factorial-review-postgres` fills an empty
+database again from the journal.
 
 ## Retiring the old app
 
@@ -674,8 +723,9 @@ The last line rolls back without GitHub, as the workflow would.
 | [`review_postgres.py`](review_postgres.py) | `/usr/local/bin/factorial-review-postgres` | Copies the review relay's journal into Postgres |
 | [`review-postgres-daily.sh`](review-postgres-daily.sh) | `/etc/cron.daily/factorial-review-postgres` | Runs that copy each day |
 | [`review-postgres.compose.yml`](review-postgres.compose.yml) | `/etc/factorial/review-postgres.compose.yml` | The Postgres container, with no network |
+| [`review-backup-daily.sh`](review-backup-daily.sh) | `/etc/cron.daily/factorial-review-backup` | Copies the journal and the list of updates to the backup each day |
 | [`setup.sh`](setup.sh) | (run once) | Installs each file above |
 
 [`tests/deploy`](../../tests/deploy) tests the two commands, the feedback relay, the locker server, the review
-relay, including what a leaked key, or anyone who finds their address, could send, and the copy of the journal
-into Postgres, in a Postgres the tests start.
+relay, including what a leaked key, or anyone who finds their address, could send, the copy of the journal
+into Postgres, in a Postgres the tests start, and the daily backup, with a stand-in for `aws`.

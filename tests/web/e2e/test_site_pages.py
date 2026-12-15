@@ -28,6 +28,7 @@ LINKS = [
     "Open the app",
     "User guide",
     "Design catalog",
+    "Second opinion",
     "Is it accurate?",
     "Learn experimental design",
     "How it works",
@@ -52,12 +53,13 @@ def test_each_page_ends_in_the_same_footer_with_the_same_links_in_the_same_order
     links = page.locator(".site-foot a")
     assert links.all_text_contents() == LINKS
     hrefs = links.evaluate_all("(all) => all.map((one) => one.href)")
-    assert hrefs[:6] == [
+    assert hrefs[:7] == [
         f"{site}{path}"
         for path in (
             "",
             "features.html",
             "catalog/",
+            "second-opinion/",
             "validation.html",
             "map/",
             "technical-details-how-factorial-works.html",

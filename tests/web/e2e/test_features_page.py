@@ -66,6 +66,7 @@ def test_the_footer_says_what_factorial_is_and_names_each_group_of_its_links(pag
                 "Open the app",
                 "User guide",
                 "Design catalog",
+                "Second opinion",
                 "Is it accurate?",
                 "Learn experimental design",
             ],
