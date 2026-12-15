@@ -95,6 +95,7 @@ import {
   leftOutSentences,
   standouts,
   responseProblems,
+  chancesWords,
   runBadge,
   isBlank,
   isCategorical,
@@ -682,6 +683,15 @@ describe("words and numbers", () => {
       say({ ...mean, chance: false, up: false, from: 4.1234, to: 1.6 }, { label: "Defects", units: "" }),
       "T matters most: raising T from 150 to 200 degC lowers Defects from 4.12 to 1.6 a run, with the other factors at their middle.",
     );
+    // Chances that round alike are told to as many decimals as part them, and one near 0 or 1 is not said as 0% or 100%.
+    assert.match(say({ ...mean, chance: true, from: 0.986, to: 0.994 }, { label: "Passed", units: "" }), / from 98\.6% to 99\.4%, /);
+    assert.deepEqual(chancesWords(0.9951, 0.9992), ["99.5%", "99.9%"]);
+    assert.deepEqual(chancesWords(0.001, 0.004), ["0.1%", "0.4%"]);
+    assert.deepEqual(chancesWords(0, 1), ["0%", "100%"]);
+    assert.equal(
+      say({ kind: "leads_through", factor: "T", through: ["T·P"] }, { label: "Defects", units: "" }),
+      "T matters most, through T·P: Defects does not rise or fall steadily with T alone.",
+    );
     assert.match(say({ kind: "overdispersed", chance: true }), /^The runs vary more than the model expects of units that pass or fail independently: a term may be missing/);
     assert.match(say({ kind: "overdispersed", chance: false }), /expects of a count of independent events: /);
     assert.deepEqual(findingWords([{ kind: "of-a-later-page" }, { kind: "none" }], { label: "y", units: "" }), ["No factor's effect on y stands out from the noise."]);
@@ -1119,6 +1129,7 @@ describe("the response's description", () => {
       "The smallest change worth finding must be a number above 0.",
     ]);
     assert.deepEqual(responseProblems(fields({ noise: "", smallest_change: "3" })), []);
+    assert.deepEqual(responseProblems(fields({ kind: "count", noise: "0" })), [], "a count is not asked its noise, so its box is hidden");
   });
 
   test("a pass and fail response keeps its number tested in each run, 1 when blank, and no units or noise", () => {
@@ -1872,11 +1883,13 @@ describe("a result of each kind, typed or pasted", () => {
     assert.deepEqual(["18", "18 of 20", "18/20", "0", "20", "21", "18 of 25", "17.5", "pass", "-1"].map(read(twenty)), [
       18, 18, 18, 0, 20, why, why, why, why, why,
     ]);
+    // Commas mark thousands, as the column's heading writes the number tested ("of 100,000"): never a decimal point.
+    assert.deepEqual(["99,000", "99,000 of 100,000", "100,000/100,000"].map(read({ kind: "pass_fail", trials: 100000 })), [99000, 99000, 100000]);
   });
 
   test("a count is a whole number of 0 or more, however a spreadsheet writes it", () => {
     const why = "takes a whole number of 0 or more";
-    assert.deepEqual(["4", "1 234", "0", "2,5", "-3", "3 of 4", "fail"].map(read(count)), [4, 1234, 0, why, why, why, why]);
+    assert.deepEqual(["4", "1 234", "12,000", "0", "2,5", "-3", "3 of 4", "fail"].map(read(count)), [4, 1234, 12000, 0, why, why, why, why]);
   });
 
   test("the run sheet shows a result of one unit as pass or fail, and says what a column counts", () => {

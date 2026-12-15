@@ -7,6 +7,7 @@ fits the result by a generalized linear model, and practice results, which are m
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from tests.web._support import FACTORS
@@ -23,6 +24,7 @@ from tests.web.e2e._page import (
     settled,
     status,
 )
+from tests.web.e2e.test_responses import add_response, pick
 
 
 def pass_fail(page: Any, trials: int) -> None:  # noqa: ANN401
@@ -89,6 +91,8 @@ def test_learn_fits_a_pass_and_fail_result_by_a_generalized_linear_model(fresh_p
     assert page.is_hidden("#charts"), "the charts draw a measured amount's model"
     assert page.is_hidden("#terms-clear"), "its search scores a measured amount's fit"
     assert "Learn does not yet offer best settings" in page.text_content("#analysis")
+    shown = page.evaluate("['#next-empty', '#next-kinds'].map((id) => !document.querySelector(id).hidden)")
+    assert shown == [False, True], "Next says it does not yet plan from such a result, not that Learn has not run"
 
 
 def test_practice_results_are_not_offered_for_a_pass_and_fail_result(fresh_page):
@@ -98,3 +102,29 @@ def test_practice_results_are_not_offered_for_a_pass_and_fail_result(fresh_page)
     page.click("#tab-simulate")
     assert page.is_disabled("#simulate")
     assert page.is_visible("#simulate-kinds")
+
+
+def test_a_notebook_of_a_count_holds_no_figure_of_the_measured_amount_shown_before(fresh_page, tmp_path):
+    page = fresh_page
+    name_response(page, "Yield", "%", goal="maximize")
+    add_response(page, "Defects")
+    page.locator("#responses tbody tr").last.locator("[name=kind]").select_option("count")
+    set_factors(page, FACTORS)
+    candidates_done(page)
+    generate(page, design_type="full_factorial")
+    reveal(page, "#design-table")
+    for i in range(len(run_sheet(page))):
+        page.fill(f'#design-table input[data-response="Defects"][data-index="{i}"]', str(2 + (5 * i) % 7))
+    enter_results(page, {i: 60 + (3 * i) % 8 for i in range(len(run_sheet(page)))})
+    settled(page)
+    page.wait_for_function("document.querySelectorAll('#charts .js-plotly-plot').length >= 1")  # Yield's figures
+    pick(page, "Defects")
+    assert last_reply(page, "api_analyze_runs")["result"]["family"] == "poisson"
+    reveal(page, "#notebook")
+    with page.expect_download() as download:
+        page.click("#notebook")
+    download.value.save_as(tmp_path / "book.ipynb")
+    book = json.loads((tmp_path / "book.ipynb").read_text(encoding="utf-8"))
+    code = "\n".join("".join(cell["source"]) for cell in book["cells"] if cell["cell_type"] == "code")
+    assert 'family="poisson"' in code
+    assert "figure.show()" not in code, "the figures drawn were Yield's, fitted by least squares"

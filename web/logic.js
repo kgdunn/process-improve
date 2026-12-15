@@ -1027,6 +1027,7 @@ export function trialsProblem(fields) {
 
 /** What the response's numbers still need, a sentence each; the rules are bootstrap.py's. */
 export function responseProblems(fields) {
+  if (RESULT_KINDS[fields.kind]) return []; // what is known of a measured amount is not asked of one (describeResponse)
   const said = [];
   const given = (key) => String(fields[key] ?? "").trim() !== "";
   if (given("noise") && !(Number(fields.noise) > 0)) said.push("The run-to-run noise must be a number above 0.");
@@ -1430,6 +1431,19 @@ const figures = (value, digits = 3) => marked(String(Number(Number(value).toPrec
 /** A fraction as a whole percentage; one that would round up to 100% and is not all of it as "more than 99%". */
 export const shareWords = (share) => (share >= 0.995 && share < 1 ? "more than 99%" : `${Math.round(share * 100)}%`);
 
+/**
+ * Two chances as percentages, to as few decimals (up to 3) as tell them apart and keep a chance that is not 0 or 1
+ * off 0% and 100%: "59%" and "89%", but "98.6%" and "99.4%", and "0.1%" and "0.4%".
+ */
+export function chancesWords(from, to) {
+  const at = (p, places) => `${(p * 100).toFixed(places)}%`;
+  const blurred = (places) =>
+    at(from, places) === at(to, places) || [from, to].some((p) => p > 0 && p < 1 && [at(0, places), at(1, places)].includes(at(p, places)));
+  let places = 0;
+  while (places < 3 && blurred(places)) places += 1;
+  return [at(from, places), at(to, places)];
+}
+
 /** A quantity with its units after it, or alone. */
 const amountIn = (text, units) => (units ? `${text} ${units}` : text);
 
@@ -1457,11 +1471,14 @@ const FINDINGS = {
       ? `changing ${f.factor} from ${f.low} to ${f.high}`
       : `raising ${f.factor} from ${amountIn(`${figures(f.low, 4)} to ${figures(f.high, 4)}`, f.factor_units)}`;
     const does = f.chance
-      ? `the chance that a unit passes from ${shareWords(f.from)} to ${shareWords(f.to)}`
+      ? `the chance that a unit passes from ${chancesWords(f.from, f.to).join(" to ")}`
       : `${label} from ${figures(f.from)} to ${figures(f.to)} a run`;
     return `${f.factor} matters most: ${span} ${f.up ? "raises" : "lowers"} ${does}, with the other factors at their middle.`;
   },
   leads_unsteadily: (f, { label }) => `${f.factor} matters most, though ${label} does not rise or fall steadily with it: see how below.`,
+  // A generalized linear model's leading factor that acts only through an interaction or a square: its terms say how.
+  leads_through: (f, { label }) =>
+    `${f.factor} matters most, through ${listNames(f.through)}: ${label} does not rise or fall steadily with ${f.factor} alone.`,
   worth(f, { units }) {
     const than = { more: "more than", less: "less than", same: "the same as" }[f.than];
     return `That is ${than} the ${amountIn(figures(f.worth), units)} you said is worth finding.`;
@@ -2057,8 +2074,12 @@ export function pastedNumber(cell) {
 /** The words a pass and fail result is typed as when each run tests one unit, with the number each stands for. */
 const PASS_FAIL_WORDS = { pass: 1, fail: 0 };
 
+/** A whole number as typed, its thousands marked by commas or not: "18", "99,000". As bootstrap.WHOLE. */
+const WHOLE = String.raw`\d{1,3}(?:,\d{3})+|\d+`;
+const wholeOf = (text) => Number(text.replaceAll(",", ""));
+
 /** How many of its units a pass and fail result says passed, written as a spreadsheet would: "18 of 20" or "18/20". */
-const OUT_OF = /^(\d+)\s*(?:of|\/)\s*(\d+)$/;
+const OUT_OF = new RegExp(`^(${WHOLE})\\s*(?:of|/)\\s*(${WHOLE})$`);
 
 /** How many units each run of a pass and fail response tests; none for another kind, which has no top. */
 const unitsTested = (info) => (info?.kind === "pass_fail" ? (info.trials ?? 1) : null);
@@ -2081,9 +2102,11 @@ export function readResult(text, info = {}) {
   const value =
     tested === 1 && Object.hasOwn(PASS_FAIL_WORDS, said)
       ? PASS_FAIL_WORDS[said]
-      : tested !== null && passed !== undefined && Number(of) === tested
-        ? Number(passed)
-        : pastedNumber(said);
+      : tested !== null && passed !== undefined && wholeOf(of) === tested
+        ? wholeOf(passed)
+        : new RegExp(`^(?:${WHOLE})$`).test(said)
+          ? wholeOf(said)
+          : pastedNumber(said);
   if (Number.isInteger(value) && value >= 0 && (tested === null || value <= tested)) return { value };
   if (tested === null) return { problem: "takes a whole number of 0 or more" };
   return { problem: tested === 1 ? "takes pass or fail, or 1 or 0" : `takes how many of the ${tested} units tested passed, from 0 to ${tested}` };

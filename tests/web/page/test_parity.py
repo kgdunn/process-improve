@@ -340,17 +340,17 @@ def test_the_kinds_of_result_are_bootstrap_s_and_a_new_response_is_a_measured_am
 
 
 #: Results as a reader types them in a box or a workbook's cell: words, "18 of 20", and numbers that fit or not.
-TYPED_RESULTS = ["pass", " Fail ", "1", "0", "18 of 20", "18/20", "18 of 19", "21", "3", "2.5", "-1"]
+TYPED_RESULTS = ["pass", " Fail ", "1", "0", "18 of 20", "18/20", "18 of 19", "21", "3", "2.5", "-1", "12,000", "2,5"]
 
 
 @pytest.mark.parametrize(
-    "info", [{"kind": "pass_fail", "trials": 1}, {"kind": "pass_fail", "trials": 20}, {"kind": "count"}, {}]
+    "info", [{"kind": "pass_fail", "trials": 1}, {"kind": "pass_fail", "trials": 20}, {"kind": "count"}]
 )
 def test_a_workbook_reads_a_typed_result_as_the_run_sheet_reads_it(bootstrap, node, info):
     """A result the page takes is read from the workbook as the same number; one it refuses is not taken as a result.
 
     The workbook keeps a number the page refuses, so that the analysis names its run, and reads other text as a
-    run not yet made.
+    run not yet made. A measured amount's cell is a number, as a spreadsheet keeps one, so its text is not read here.
     """
     typed = [*TYPED_RESULTS, "maybe", "constructor"]
     said = javascript(node, source("logic.js"), [("readResult", [text, info]) for text in typed])

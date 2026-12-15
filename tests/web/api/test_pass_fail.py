@@ -125,3 +125,19 @@ def test_a_workbook_keeps_the_kind_and_reads_a_result_typed_as_the_run_sheet_tak
     assert back["spec"]["response_info"] == {**PASSED, "trials": 20}
     assert back["responses"][:5] == [18, 18, 17, None, None], "text that is no result is a run still to make"
     assert api.ok("api_analyze_runs", {**held, "responses": back["responses"]})["pending_runs"] == [4, 5]
+
+
+def test_a_fit_with_no_runs_to_spare_is_not_judged_by_lenth_s_method(api):
+    held = _held(api, PASSED, n_center_points=0)
+    reply = api.ok("api_analyze_runs", {**held, "model": "interactions", "responses": [10, 12, 15, 18]})
+    assert reply["fit"]["df_residual"] == 0
+    assert not any("Lenth" in note for note in reply["notes"]), "a binomial model fixes its dispersion"
+
+
+def test_a_factor_that_acts_only_with_another_is_said_to_act_through_their_interaction(api):
+    held = _held(api, {"kind": "count"}, n_replicates=3)
+    defects = _by(held, lambda t, p: 5 if t == 0 else 12 if t * p > 0 else 2)
+    reply = api.ok("api_analyze_runs", {**held, "model": "interactions", "responses": defects})
+    assert reply["findings"] == [
+        {"kind": "leads_through", "factor": "T", "through": ["T·P"], "terms": ["T:P"], "picture": None}
+    ]

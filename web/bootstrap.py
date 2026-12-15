@@ -650,8 +650,11 @@ MAX_TRIALS = 100_000
 #: A pass and fail result of one unit, as typed: as ``PASS_FAIL_WORDS`` in web/logic.js reads it.
 PASS_FAIL_WORDS = {"pass": 1, "fail": 0}
 
+#: A whole number as typed, its thousands marked by commas or not: "18", "99,000". As ``WHOLE`` in web/logic.js.
+WHOLE = r"\d{1,3}(?:,\d{3})+|\d+"
+
 #: How many of its units a pass and fail result says passed, as a spreadsheet writes it: "18 of 20" or "18/20".
-OUT_OF = re.compile(r"(\d+)\s*(?:of|/)\s*(\d+)")
+OUT_OF = re.compile(rf"({WHOLE})\s*(?:of|/)\s*({WHOLE})")
 
 #: What a generalized linear model's equation is of, by its family: the logit of the chance of passing, the log of the
 #: mean count. The page says what p and mu are under it.
@@ -3974,19 +3977,25 @@ def _typed_results(values: pd.Series, info: dict) -> pd.Series:
     """Read a workbook's results as the run sheet reads them (logic.js readResult), else as numbers.
 
     A pass and fail result may be typed "pass" or "fail" where each run tests one unit, or "18 of 20" with the
-    number tested. Text that is no result is a run not yet made, as for a measured amount. A number a result
-    cannot be is kept, so that the analysis names its run (:func:`_checked_results`).
+    number tested; it and a count may mark thousands with commas, "99,000". Text that is no result is a run not
+    yet made, as for a measured amount. A number a result cannot be is kept, so that the analysis names its run
+    (:func:`_checked_results`).
     """
     tested = info.get("trials") if info.get("kind") == "pass_fail" else None
 
+    def whole(text: str) -> int:
+        return int(text.replace(",", ""))
+
     def one(value: object) -> object:
         said = value.strip().lower() if isinstance(value, str) else None
-        if said is None or tested is None:
+        if said is None or "kind" not in info:
             return value
         if tested == 1 and said in PASS_FAIL_WORDS:
             return PASS_FAIL_WORDS[said]
         out_of = OUT_OF.fullmatch(said)
-        return int(out_of[1]) if out_of and int(out_of[2]) == tested else value
+        if tested is not None and out_of and whole(out_of[2]) == tested:
+            return whole(out_of[1])
+        return whole(said) if re.fullmatch(WHOLE, said) else value
 
     return pd.to_numeric(values.map(one), errors="coerce")
 
@@ -4032,7 +4041,7 @@ def _glm_analysis(
     passing or a count, with the model's mean there and its interval. ``runs`` are the run sheet's runs with a result.
     """
     orders = runs[RUN_ORDER].astype(int).tolist() if RUN_ORDER in runs else list(range(1, len(y) + 1))
-    if _plot_columns(spec) or _mixture(spec) or _transform_of(spec) is not None:
+    if _plot_columns(spec) or _transform_of(spec) is not None:  # a mixture's is refused in _mixture_analysis
         raise ValueError(
             "A pass and fail result or a count is not yet fitted for a mixture, for a design whose runs come in plots, "
             "or with a transform."
@@ -4067,7 +4076,7 @@ def _glm_analysis(
     means = np.array([row["predicted"] for row in glm["fitted"]])
     edge = (means < SEPARATED) | ((means > 1 - SEPARATED) if family == "binomial" else False)
     if edge.any():
-        runs = [run for run, at in zip(orders, edge, strict=True) if at]
+        runs = sorted(run for run, at in zip(orders, edge, strict=True) if at)
         said = f"run {runs[0]}" if len(runs) == 1 else f"runs {_listed([str(run) for run in runs])}"
         # Its coefficients run off to infinity: the fit stops somewhere along the way, at numbers that mean nothing.
         raise ValueError(
@@ -4106,7 +4115,9 @@ def _glm_analysis(
             for run, seen, row in zip(orders, observed, glm["fitted"], strict=True)
         ],
         "not_estimable": [_level_words(_pretty(t), spec) for t in fit["not_estimable"]],
-        "notes": [_level_words(note, spec) for note in fit["notes"]],
+        # A fit with no runs to spare is judged by Lenth's method under least squares; a binomial or Poisson model
+        # fixes its dispersion, so its own tests stand without spare runs.
+        "notes": [_level_words(note, spec) for note in fit["notes"] if note not in fit["saturated_notes"]],
         "equation": _equation(GLM_SCALE[family], [c for c in coefficients if not c["block"]]),
         "findings": _glm_findings(spec, coefficients, spans, glm, trials),
     }
@@ -4138,8 +4149,10 @@ def _glm_findings(
         effect = {key: value for key, value in _effect(by_term[first], simple[first], spec).items() if key != "change"}
         mean = {"from": low["predicted"], "to": high["predicted"], "chance": chance}
         found.append({"kind": "leads_mean", **effect, **mean, "terms": [first]})
-    elif ranked:
-        found.append({"kind": "leads_unsteadily", "factor": ranked[0]})
+    elif ranked:  # through an interaction or a square alone: no chart or finding here shows how, so its terms say
+        terms = [t for t, is_real in judged.items() if is_real and ranked[0] in _factors_of(t)]
+        through = [by_term[t]["label"] for t in terms]
+        found.append({"kind": "leads_through", "factor": ranked[0], "through": through, "terms": terms})
     steady = [{"name": n, "up": by_term[n]["coefficient"] > 0} for n in ranked[1:] if judged.get(n)]
     if steady:
         found.append({"kind": "also", "factors": steady, "terms": [one["name"] for one in steady]})
@@ -5312,6 +5325,11 @@ def _mixture_analysis(
     :func:`_cox_effects`). A model the design cannot fit is refused, saying how many of its
     coefficients the runs can estimate.
     """
+    if "kind" in (spec.get("response_info") or {}):
+        raise ValueError(
+            "A pass and fail result or a count is not yet fitted for a mixture, for a design whose runs come in plots, "
+            "or with a transform."
+        )
     if _with_process(spec):
         return _blend_process_analysis(runs, spec, model, truth, aside, failed)
     response = spec["response"]
@@ -5624,7 +5642,7 @@ def _fit_estimable(
     labels.update(_block_labels(out, names))
     vifs = _vifs(coded, out, names)
     notes += _correlated_sentences(vifs, labels, names)
-    lenth = None
+    lenth, said = None, []
     if summary["df_residual"] == 0:
         lenth, said = _saturated(coded, y, formula, _fitted_terms(out, names), labels, names)
         notes += said
@@ -5636,6 +5654,7 @@ def _fit_estimable(
         "not_estimable": not_estimable,
         "lenth": lenth,
         "notes": notes,
+        "saturated_notes": said,
         "vifs": vifs,
     }
 

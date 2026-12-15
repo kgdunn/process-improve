@@ -303,8 +303,8 @@ Also:
   "18 of 20" or "18/20", or "pass" and "fail" where each run tests one unit. A count takes a
   whole number of 0 or more. A result that cannot be one is marked, and the status line says
   what its box takes.
-  - *Details:* Pasted results are read the same way. A line that holds one that cannot be is
-    named, and nothing is pasted.
+  - *Details:* A comma marks thousands: "99,000". Pasted results are read the same way. A line
+    that holds one that cannot be is named, and nothing is pasted.
 - **How each run is made, in your words.** An optional box over the run sheet takes the
   procedure for a run. It is kept with the study, goes with its file and its link, and is
   printed over the run sheet in the report.
@@ -494,8 +494,8 @@ Also:
     Pearson's χ², which says when the runs vary more than the model expects. Results that
     separate, so that the model fits a chance of exactly 0% or 100% or a mean count of 0, are
     refused and the runs named. Not yet offered for such a response: best settings, a simpler
-    model, What if, the balance of several responses, the charts, a transform, a mixture, or a
-    design whose runs come in plots.
+    model, What if, the balance of several responses, the charts, the next step, a transform, a
+    mixture, or a design whose runs come in plots.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
   how much in its own units, which effects are real, which terms show no sign of an effect,
   which effects depend on another factor, where the response curves, how well the model

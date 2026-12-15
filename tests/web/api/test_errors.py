@@ -1195,6 +1195,18 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _mixed(),
         "A mixture's model is chosen by name, under Model: the page proposes no simpler one.",
     ),
+    "a mixture's count": (
+        "api_analyze_runs",
+        lambda ex: {
+            **ex["mixture"],
+            "spec": {**ex["mixture"]["spec"], "response_info": {"kind": "count"}},
+            "responses": [4] * len(ex["mixture"]["rows"]),
+        },
+        (
+            "A pass and fail result or a count is not yet fitted for a mixture, for a design whose runs come in "
+            "plots, or with a transform."
+        ),
+    ),
     "a count's model to simplify": (
         "api_simpler_model",
         lambda ex: {**_spec(response_info={"kind": "count"})(ex), "responses": [4] * len(_orders(ex))},

@@ -5022,6 +5022,7 @@ async function analyseRuns() {
   if (reply.ok && reply.result.family) {
     clearBest(); // see GLM_ALONE
     $("#charts").hidden = true;
+    state.charted = null; // so a notebook holds no figure of a measured amount's fit
   } else if (reply.ok) {
     renderPrinted(reply.result, mine); // fetched once a study; the best settings and the charts need not wait for it
     const best = await findBest(request, mine);
@@ -6812,7 +6813,9 @@ function clearBest() {
   $("#best").hidden = true;
   $("#next").hidden = true; // the next step follows the analysis; findNext shows it again with the next one
   $("#to-next").hidden = true;
-  $("#next-empty").hidden = false;
+  const glm = Boolean(state.analysis?.family); // Next plans from a measured amount's fit alone, so says so
+  $("#next-empty").hidden = glm;
+  $("#next-kinds").hidden = !glm;
   renderRounds(); // the rounds are the study's, analyzed or not: with no study on the page they go too
   hidePython("best");
 }
@@ -9347,6 +9350,7 @@ function renderNext() {
   $("#next").hidden = !design || !state.analysis || !shown;
   $("#to-next").hidden = $("#next").hidden;
   $("#next-empty").hidden = !$("#next").hidden;
+  $("#next-kinds").hidden = true;
   renderRounds();
   if ($("#next").hidden) return;
   $("#next-out").replaceChildren(
