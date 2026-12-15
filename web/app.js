@@ -314,6 +314,11 @@ import {
   responseLabelProblems,
   responseName,
   responseProblems,
+  trialsProblem,
+  RESULT_KINDS,
+  readResult,
+  resultUnits,
+  shownResult,
   DEFAULT_RESPONSE,
   responseTitle,
   questionLine,
@@ -906,6 +911,18 @@ function processOf(name) {
   return name === resultNames()[0] ? state.simulation : (state.simulation.more?.[name] ?? null);
 }
 
+/** A response's description by its column (describeResponse): its kind says how its results are typed and fitted. */
+const describedAs = (name) => infoOf(studyResponses().find((one) => one.name === name) ?? { name });
+
+/**
+ * How a box takes a response's result: a number box for a measured amount; for a pass and fail result or a count,
+ * a text box that logic.js readResult reads, with a keyboard of digits unless the result is the word pass or fail.
+ */
+function resultBox(info) {
+  if (!info.kind) return { type: "number", step: "any", inputmode: "decimal" };
+  return { type: "text", inputmode: info.kind === "pass_fail" && (info.trials ?? 1) === 1 ? "text" : "numeric", autocomplete: "off", spellcheck: "false" };
+}
+
 /** A response's name and units as the run sheet, the equations and the charts show them, by its column. */
 function wordsOf(name) {
   const r = studyResponses().find((one) => one.name === name) ?? studyResponses()[0] ?? { name: "y" };
@@ -1130,7 +1147,14 @@ const responseRows = () => [...document.querySelectorAll("#responses tbody tr")]
 
 /** One response row's boxes as the reader left them, as text; the first's also what the reader knows of it. */
 function rowFields(tr, first = false) {
-  const fields = { label: box(tr, "label").value, units: box(tr, "units").value, goal: box(tr, "goal").value, target: box(tr, "target").value };
+  const fields = {
+    label: box(tr, "label").value,
+    units: box(tr, "units").value,
+    goal: box(tr, "goal").value,
+    target: box(tr, "target").value,
+    kind: box(tr, "kind").value,
+    trials: box(tr, "trials").value,
+  };
   if (!first) return fields;
   return { ...fields, typical: $("#response-typical").value, noise: $("#response-noise").value, smallest_change: $("#response-change").value };
 }
@@ -1200,6 +1224,8 @@ function fillResponse(tr, r, column = null) {
   box(tr, "units").value = r.units ?? "";
   box(tr, "goal").value = GOALS[r.goal] ? r.goal : "learn";
   box(tr, "target").value = r.target ?? "";
+  box(tr, "kind").value = RESULT_KINDS[r.kind] ? r.kind : "";
+  box(tr, "trials").value = r.kind === "pass_fail" && r.trials > 1 ? r.trials : "";
   if (column) tr.dataset.column = column;
   else delete tr.dataset.column;
 }
@@ -1236,15 +1262,24 @@ function showResponse() {
     const aimed = box(tr, "goal").value === "target";
     box(tr, "target").disabled = !aimed;
     box(tr, "target").placeholder = aimed ? "" : "none";
+    // A pass and fail result has no units: the box says how many units each run tests instead.
+    const passFail = box(tr, "kind").value === "pass_fail";
+    box(tr, "units").hidden = passFail;
+    tr.querySelector(".out-of").hidden = !passFail;
+    box(tr, "units").closest("td").dataset.label = passFail ? "Tested" : "Units";
   }
   const fields = responseFields();
+  // What the reader knows of the first response sizes the design for a measured amount (logic.js describeResponse).
+  $("#response-known").hidden = Boolean(RESULT_KINDS[fields.kind]);
   for (const unit of document.querySelectorAll(".with-unit .unit")) unit.textContent = fields.units.trim();
   $("#first-sizes").hidden = rows.length < 2;
   $("#known-name").textContent = rows.length < 2 ? "it" : fields.label.trim() || "the first response";
   $("#add-response").disabled = rows.length >= MAX_RESPONSES;
   $("#responses-full").hidden = rows.length < MAX_RESPONSES;
   const named = responseLabelProblems(rows.map((tr) => box(tr, "label").value));
-  const said = [...responseProblems(fields), ...named];
+  const tested = rows.map((tr, i) => trialsProblem(rowFields(tr, i === 0)));
+  rows.forEach((tr, i) => box(tr, "trials").toggleAttribute("aria-invalid", Boolean(tested[i])));
+  const said = [...responseProblems(fields), ...named, ...tested.filter(Boolean)];
   $("#response-problems").textContent = said.join(" ");
   $("#response-problems").hidden = said.length === 0;
   for (const [id, key] of [["#response-noise", "noise"], ["#response-change", "smallest_change"]]) {
@@ -1252,7 +1287,7 @@ function showResponse() {
   }
   const shared = new Set(named.map((sentence) => sentence.split(":")[0].toLowerCase()));
   for (const tr of rows) box(tr, "label").toggleAttribute("aria-invalid", shared.has(box(tr, "label").value.trim().toLowerCase()));
-  responsesUnready = named.length > 0;
+  responsesUnready = named.length > 0 || tested.some(Boolean);
 }
 
 /**
@@ -1270,15 +1305,18 @@ function responseChanged() {
     const titled = state.campaign && state.campaign.title === titleOf(state.design.spec);
     state.design.spec = withResponses(state.design.spec, readResponses());
     if (titled) state.campaign.title = titleOf(state.design.spec);
+    for (const r of studyResponses()) if (r.kind) setTransform(r.name, ""); // fitted on its own scale (renderGlm)
+    const cleared = endPracticeForKinds();
     renderRuns();
     renderTruth();
     renderPicker();
     showResultsCode();
     const after = studyResponses();
     const changed = (keys, which = after) => which.some((r) => keys.some((key) => before[r.name]?.[key] !== r[key]));
-    if (someSimulated() && changed(["typical", "noise"], after.slice(0, 1))) scheduleSimulation();
+    if (cleared) resultsChanged();
+    else if (someSimulated() && changed(["typical", "noise"], after.slice(0, 1))) scheduleSimulation();
     // The best settings and the balance follow the goals, and each effect's verdict the change worth finding.
-    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target", "smallest_change"])) scheduleAnalysis();
+    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target", "smallest_change", "kind", "trials"])) scheduleAnalysis();
     scheduleSave();
   }
   scheduleCandidates();
@@ -2468,7 +2506,32 @@ function pickCell(runs) {
 function showMakeable(unready) {
   const fits = !$("#design-type").selectedOptions[0].disabled; // the design takes this many factors, of these kinds
   $("#generate").disabled = !pythonReady || !fits || unready || factorCount() < 1 || limitsUnready() || responsesUnready;
-  $("#practice-round").disabled = $("#generate").disabled;
+  const counted = readResponses().some((r) => r.kind);
+  $("#practice-round").disabled = $("#generate").disabled || counted;
+  $("#practice-kinds").hidden = !counted;
+}
+
+/** Practice results are simulated as measured amounts: a study with a pass and fail result or a count has none. */
+function showPractice() {
+  const counted = studyResponses().some((r) => r.kind);
+  $("#simulate").disabled = !pythonReady || counted;
+  $("#simulate-kinds").hidden = !counted;
+}
+
+/**
+ * A response that becomes pass and fail or a count ends the practice: its simulated results, and every other
+ * response's, are cleared, and the reader's own kept. Returns whether any was cleared.
+ */
+function endPracticeForKinds() {
+  if (!studyResponses().some((r) => r.kind) || !someSimulated()) return false;
+  const kept = (name) => (v, i) => (state.marks[name][i] === "simulated" ? null : v);
+  for (const name of resultNames()) {
+    state.results[name] = state.results[name].map(kept(name));
+    state.marks[name] = state.marks[name].map(kept(name));
+  }
+  state.simulation = null;
+  state.practiceRound = false;
+  return true;
 }
 
 /**
@@ -3581,11 +3644,13 @@ function leaveOut(name, place) {
 function renderRuns() {
   const d = state.design;
   showChoicesFor(d);
+  showPractice();
   renderProcedure();
   $("#run-empty").hidden = true;
   $("#run-out").hidden = false;
   const t = $("#design-table");
   const words = Object.fromEntries(resultNames().map((name) => [name, wordsOf(name)]));
+  const infos = Object.fromEntries(resultNames().map((name) => [name, describedAs(name)]));
   const at = new Map(resultNames().map((name) => [d.columns.indexOf(name), name]));
   const failed = new Set(failedRows(d));
   // A run that failed holds no result, whatever filled the sheet: results simulated for every run, or pasted.
@@ -3622,12 +3687,16 @@ function renderRuns() {
     const cls = state.marks[name]?.[i] === "simulated" ? "sim" : "";
     const label = escape(words[name].label);
     const out = failed.has(i) ? ' disabled placeholder="failed"' : ""; // a run that failed has no result
-    return `<input class="${cls}" type="number" step="any" inputmode="decimal" data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${value ?? ""}"${out}>${failed.has(i) ? "" : asideToggle(name, i, `${label}, run ${i + 1}`)}`;
+    // A pass and fail result or a count is typed as words or a whole number (logic.js readResult), not in a number box.
+    const info = infos[name];
+    const box = Object.entries(resultBox(info)).map(([key, said]) => `${key}="${said}"`).join(" ");
+    const misfit = info.kind && value != null && readResult(String(value), info).problem ? ' aria-invalid="true"' : "";
+    return `<input class="${cls}" ${box} data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${escape(shownResult(value, info))}"${misfit}${out}>${failed.has(i) ? "" : asideToggle(name, i, `${label}, run ${i + 1}`)}`;
   };
   t._key = (row, col) => (at.has(col) ? state.results[at.get(col)]?.[row.index] : row[col]); // a result sorts by its value
   const factorUnits = Object.fromEntries(d.spec.factors.map((f) => [f.name, f.units ?? ""]));
   const headings = d.columns.map((c) => words[c]?.label ?? c);
-  const colUnits = d.columns.map((c) => words[c]?.units ?? factorUnits[c] ?? "");
+  const colUnits = d.columns.map((c) => (infos[c] ? resultUnits(infos[c]) : (factorUnits[c] ?? "")));
   const terms = {
     "Std order": "std-order",
     "Run order": "run-order",
@@ -3655,11 +3724,22 @@ function renderRuns() {
     if (!input) return;
     const i = Number(input.dataset.index);
     const name = input.dataset.response;
-    state.results[name][i] = input.value === "" ? null : Number(input.value);
-    state.marks[name][i] = input.value === "" ? null : "entered";
+    // A result that does not read as its kind is held as none, and its box marked, until it does (see onchange).
+    const { value = null, problem } = infos[name].kind ? readResult(input.value, infos[name]) : { value: input.value === "" ? null : Number(input.value) };
+    input.toggleAttribute("aria-invalid", Boolean(problem));
+    state.results[name][i] = value;
+    state.marks[name][i] = value === null ? null : "entered";
     backInTheFit(name, i);
     input.classList.remove("sim");
     resultsChanged();
+  };
+  // Said once the box is left, not at each key: "18 o" is on its way to "18 of 20".
+  t.onchange = (e) => {
+    const input = e.target.closest("input[data-response][aria-invalid]");
+    if (!input) return;
+    const i = Number(input.dataset.index);
+    const { problem } = readResult(input.value, infos[input.dataset.response]);
+    if (problem) setStatus(`${words[input.dataset.response].label}, run ${t._run(Object.assign([...d.rows[i]], { index: i }))}, ${problem}.`, "todo");
   };
   t.onpaste = pasteResults;
   renderOffPlan();
@@ -3949,15 +4029,17 @@ function renderBench() {
   $("#bench-settings").replaceChildren(
     ...d.spec.factors.flatMap((f) => [el("dt", "", f.name), el("dd", "", stepSetting(f, d.rows[i][d.columns.indexOf(f.name)]))]),
   );
-  const key = `${i}|${names.join("|")}|${failed.has(i)}`;
+  const infos = names.map((name) => describedAs(name));
+  const key = `${i}|${names.join("|")}|${failed.has(i)}|${JSON.stringify(infos)}`;
   const boxes = $("#bench-results");
   if (benchDrawn !== key) {
     benchDrawn = key;
     boxes.replaceChildren(
-      ...names.map((name) => {
-        const label = el("label", "", withUnits(wordsOf(name).label, wordsOf(name).units ?? ""));
+      ...names.map((name, j) => {
+        const label = el("label", "", withUnits(wordsOf(name).label, resultUnits(infos[j])));
         const box = el("input", "", "");
-        Object.assign(box, { type: "number", step: "any", inputMode: "decimal", disabled: failed.has(i) });
+        for (const [attribute, said] of Object.entries(resultBox(infos[j]))) box.setAttribute(attribute, said);
+        box.disabled = failed.has(i);
         box.dataset.bench = name;
         if (failed.has(i)) box.placeholder = "failed";
         label.append(box);
@@ -3965,8 +4047,8 @@ function renderBench() {
       }),
     );
   }
-  for (const box of boxes.querySelectorAll("input")) {
-    if (box !== document.activeElement) box.value = state.results[box.dataset.bench]?.[i] ?? "";
+  for (const [j, box] of [...boxes.querySelectorAll("input")].entries()) {
+    if (box !== document.activeElement) box.value = shownResult(state.results[box.dataset.bench]?.[i], infos[j]);
   }
   const apart = new Set(apartRows(d));
   Object.assign($("#bench-failed"), { checked: failed.has(i), disabled: apart.has(i) });
@@ -4106,6 +4188,7 @@ function pasteSheet() {
     order: shown.filter(Boolean).map((input) => Number(input.dataset.index)),
     names: resultNames(),
     labels: Object.fromEntries(resultNames().map((name) => [name, wordsOf(name).label])),
+    infos: Object.fromEntries(resultNames().map((name) => [name, describedAs(name)])),
   };
 }
 
@@ -4129,7 +4212,8 @@ function pasteResults(e) {
     state.marks[name][index] = "entered";
     backInTheFit(name, index);
     const box = $("#design-table").querySelector(`input[data-index="${index}"][data-response="${CSS.escape(name)}"]`);
-    box.value = String(value);
+    box.value = shownResult(value, describedAs(name));
+    box.removeAttribute("aria-invalid");
     box.classList.remove("sim");
   }
   if (placed.values.length) resultsChanged();
@@ -4246,7 +4330,7 @@ function scheduleSimulation() {
 async function simulateResults() {
   clearTimeout(simulationTimer);
   const asked = state.design;
-  if (!asked) return;
+  if (!asked || studyResponses().some((r) => r.kind)) return; // see showPractice
   setStatus("Simulating the results...", "busy");
   const simulating = statusTicket;
   const reply = await call("api_simulate", {
@@ -4413,7 +4497,7 @@ async function eachAnalysis() {
     const request = analysisRequest(name);
     const analysis = await call("api_analyze_runs", request);
     if (!analysis.ok) continue;
-    const best = await call("api_best_settings", request);
+    const best = describedAs(name).kind ? { ok: false } : await call("api_best_settings", request); // see GLM_ALONE
     out.push({
       response: name,
       model: analysis.result.formula ?? analysis.result.model,
@@ -4935,7 +5019,11 @@ async function analyseRuns() {
   state.analysis = reply.ok ? reply.result : null;
   renderAnalysis(reply);
   $("#printed").hidden = true;
-  if (reply.ok) {
+  if (reply.ok && reply.result.family) {
+    clearBest(); // see GLM_ALONE
+    $("#charts").hidden = true;
+    state.charted = null; // so a notebook holds no figure of a measured amount's fit
+  } else if (reply.ok) {
     renderPrinted(reply.result, mine); // fetched once a study; the best settings and the charts need not wait for it
     const best = await findBest(request, mine);
     if (mine !== ticket) return;
@@ -5015,6 +5103,11 @@ function renderAnalysis(reply) {
     return;
   }
   const r = reply.result;
+  TERMS.clear.hidden = Boolean(r.family); // its search scores a measured amount's fit
+  if (r.family) {
+    renderGlm(reply);
+    return;
+  }
   const s = r.summary;
   const simulated = r.coefficients.some((c) => c.true_value !== undefined && c.true_value !== null);
   const vif = showsVif(r.coefficients); // a column only when some term is correlated enough for the note
@@ -5127,6 +5220,14 @@ function renderAnalysis(reply) {
     );
   }
   parts.push(...spreadParts(r.spread), ...diagnosticParts(r.diagnostics, r.transform));
+  showLearn(shown, parts);
+}
+
+/**
+ * Put an analysis on Learn: what the results say (``shown``), then the fold of the model, which holds the terms of the
+ * model and ``parts``, its equation, fit and tables. Learn's answer follows them.
+ */
+function showLearn(shown, parts) {
   const fold = el("details", "fold statistician", "");
   fold.id = "statistician";
   fold.open = statisticianOpen();
@@ -5135,9 +5236,78 @@ function renderAnalysis(reply) {
   const pressed = TERMS.box.contains(document.activeElement) ? document.activeElement : null;
   showTermsOfModel();
   fold.append(el("summary", "", "For the statistician: the model, its coefficients and each run"), TERMS.box, ...parts);
-  out.replaceChildren(...shown, fold);
+  $("#analysis").replaceChildren(...shown, fold);
   if (pressed?.isConnected) pressed.focus();
   renderAnswer();
+}
+
+/** What Learn says beside the fit of a pass and fail result or a count: what it does not offer for one yet. */
+const GLM_ALONE =
+  "Learn does not yet offer best settings or a simpler model for a pass and fail result or a count, nor What if or " +
+  "the balance of several responses for a study with one: they work on measured amounts.";
+
+/**
+ * A pass and fail result or a count, fitted by a generalized linear model (bootstrap._glm_analysis): what the results
+ * say, then in the fold the model's equation and fit, its coefficients with their odds or rate ratios, and each run's
+ * result beside the model's mean there. The numbers are those the Python code shown prints.
+ */
+function renderGlm(reply) {
+  const r = reply.result;
+  const chance = r.family === "binomial";
+  const { label } = responseWords(shownSpec());
+  setStatus("Analysis complete.");
+  analysisSaid = statusTicket;
+  showPython("analyse", analyseCode(r.formula, designComplete() && !asideRuns().length, shownSpec()));
+  $("#transform-choice").hidden = true; // fitted on its own scale, by its family's link
+  state.simpler = null;
+  showBoxCox(null);
+  const shown = [
+    ...asideParts(),
+    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: false }),
+    ...noteList(r.notes),
+    ...warningList(reply.warnings),
+    said("hint", GLM_ALONE),
+  ];
+  const interval = `${confidencePercent()} interval`;
+  const ratio = chance ? "Odds ratio" : "Rate ratio";
+  const pearson = r.fit.goodness_of_fit.pearson;
+  const aside = new Set(asideRuns().map(runOrderOf));
+  const pending = r.pending_runs.filter((run) => !aside.has(run));
+  const fit = [
+    `${r.n_completed} completed runs`,
+    ...(pending.length ? [`Still to run: ${pending.join(", ")}`] : []),
+    ...(r.failed_runs.length ? [`Failed: ${r.failed_runs.join(", ")}`] : []),
+    `Deviance = ${fmt(r.fit.deviance)} on ${r.fit.df_residual} degrees of freedom (null deviance = ${fmt(r.fit.null_deviance)})`,
+    // A run of one unit, pass or fail, says nothing of how well the model fits it.
+    ...((!chance || r.trials > 1) && pearson.p_value !== null ? [`Pearson's χ² = ${fmt(pearson.statistic)}, p = ${pval(pearson.p_value)}`] : []),
+  ];
+  const coded = "In coded units: -1 is a factor's low value and +1 its high value.";
+  const parts = [
+    el("p", "equation", markedEquation(r.equation)),
+    said(
+      "hint",
+      chance
+        ? `${coded} p is the chance that a unit passes, and logit(p) = ln(p / (1 − p)).`
+        : `${coded} μ is the mean of ${label} in a run.`,
+    ),
+    standardOrderLink(),
+    ...noteList(fit, "fit"),
+    el("h3", "", "Coefficients"),
+    said("hint", `Each ${ratio.toLowerCase()} is per coded unit, from a factor's middle to its high value: 1 is no effect.`),
+    table(
+      ["Term", "Coefficient", interval, ratio, `${ratio} ${interval}`, "p-value"],
+      r.coefficients.map((c) => [c.label, fmt(c.coefficient), `${fmt(c.ci_low)} to ${fmt(c.ci_high)}`, fmt(c.ratio), `${fmt(c.ratio_low)} to ${fmt(c.ratio_high)}`, pval(c.p_value)]),
+      { [interval]: "interval", "p-value": "p-value" },
+    ),
+    el("h3", "", "Each run"),
+    said("hint", chance ? "Each run's fraction of its units that passed, beside the model's chance of passing there." : `Each run's ${label}, beside the model's mean there.`),
+    table(
+      ["Run", chance ? "Fraction passing" : label, "Fitted", interval],
+      r.fitted.map((f) => [f.run, fmt(f.observed), fmt(f.predicted), `${fmt(f.ci_low)} to ${fmt(f.ci_high)}`]),
+      { [interval]: "interval" },
+    ),
+  ];
+  showLearn(shown, parts);
 }
 
 /** A number of Yates's table as a reader adds it up: a whole number whole, any other to six significant figures. */
@@ -6643,7 +6813,9 @@ function clearBest() {
   $("#best").hidden = true;
   $("#next").hidden = true; // the next step follows the analysis; findNext shows it again with the next one
   $("#to-next").hidden = true;
-  $("#next-empty").hidden = false;
+  const glm = Boolean(state.analysis?.family); // Next plans from a measured amount's fit alone, so says so
+  $("#next-empty").hidden = glm;
+  $("#next-kinds").hidden = !glm;
   renderRounds(); // the rounds are the study's, analyzed or not: with no study on the page they go too
   hidePython("best");
 }
@@ -6669,6 +6841,13 @@ const blendStudy = () => isMixture(state.design?.spec?.design_type);
  * for one yet (bootstrap._not_with_process).
  */
 const fitOnly = () => withProcess(state.design?.spec?.design_type);
+
+/**
+ * Whether Learn offers the fit alone, without What if, the settings for a target, the windows and the balance of
+ * several responses: for a mixture with process variables (fitOnly), and for a study with a pass and fail result or
+ * a count, which those tools would fit as a measured amount (GLM_ALONE).
+ */
+const fitAlone = () => fitOnly() || studyResponses().some((r) => r.kind);
 
 /** The process variables of the study on the page, a mixture with them: each a factor with a range and units. */
 const processFactors = () => (fitOnly() ? state.design.spec.factors.filter((f) => f.process) : []);
@@ -6696,7 +6875,7 @@ function renderAnswer() {
     share: wholeShare,
     label: words?.label,
   };
-  renderChecks(shown ? learnChecks(state.analysis, best, tell, { blend }) : []);
+  renderChecks(shown && !state.analysis.family ? learnChecks(state.analysis, best, tell, { blend }) : []);
   $("#answer-where").replaceChildren(...(said && !blend ? answerPictures(best, state.design) : []));
   $("#answer-settings").replaceChildren(...(said ? answerSettings(said.settings, best, state.design, blend) : []));
   $("#answer-settings").hidden = !said;
@@ -7385,7 +7564,7 @@ function scheduleBalance() {
  */
 async function findBalance() {
   clearTimeout(balanceTimer);
-  if (!state.design || fitOnly() || aimedResponses().length < 2 || !anyResult(state.results)) {
+  if (!state.design || fitAlone() || aimedResponses().length < 2 || !anyResult(state.results)) {
     clearBalance();
     return;
   }
@@ -7624,7 +7803,7 @@ function clearWhatIf() {
  * are found, so it can open at them. Settings the reader chose are kept while they still fit the factors.
  */
 async function findWhatIf() {
-  if (!state.design || fitOnly() || (!anyResult(state.results) && !curvesRead())) {
+  if (!state.design || fitAlone() || (!anyResult(state.results) && !curvesRead())) {
     clearWhatIf();
     return;
   }
@@ -8660,7 +8839,7 @@ function clearTarget() {
  * the settings for the targets typed so far, found again on the results as they are now.
  */
 function showTarget() {
-  const responses = state.design && !fitOnly() ? targetResponses() : [];
+  const responses = state.design && !fitAlone() ? targetResponses() : [];
   if (!responses.length || !rangedFactors().length) {
     clearTarget();
     return;
@@ -8956,7 +9135,7 @@ const sentWindows = () => Object.fromEntries(Object.entries(state.window.windows
 function showWindow() {
   // The windows are judged through the what-if panel's settings, so the section comes with that panel. A mixture
   // has no such panel, and nothing to hold: its windows are judged over every blend.
-  const responses = state.design && !fitOnly() && (state.whatIf || blendStudy()) ? targetResponses() : [];
+  const responses = state.design && !fitAlone() && (state.whatIf || blendStudy()) ? targetResponses() : [];
   if (!responses.length || !rangedFactors().length) {
     clearWindow();
     return;
@@ -9171,6 +9350,7 @@ function renderNext() {
   $("#next").hidden = !design || !state.analysis || !shown;
   $("#to-next").hidden = $("#next").hidden;
   $("#next-empty").hidden = !$("#next").hidden;
+  $("#next-kinds").hidden = true;
   renderRounds();
   if ($("#next").hidden) return;
   $("#next-out").replaceChildren(
@@ -11781,12 +11961,16 @@ $("#replace-dialog").addEventListener("close", () => answerReplace?.(false));
 $("#remake").onclick = $("#generate").onclick;
 $("#practice-round").onclick = practiceRound;
 // The card's boxes are the run sheet's: a result typed in one is typed in the sheet's box for that run.
-$("#bench-results").oninput = (e) => {
-  const sheet = $("#design-table").querySelector(`input[data-index="${benchAt}"][data-response="${CSS.escape(e.target.dataset.bench)}"]`);
-  if (!sheet) return;
-  sheet.value = e.target.value;
-  sheet.dispatchEvent(new Event("input", { bubbles: true }));
-};
+// So is a result left that does not read as its kind: the sheet marks its box and says what it takes.
+for (const type of ["input", "change"]) {
+  $("#bench-results").addEventListener(type, (e) => {
+    const sheet = $("#design-table").querySelector(`input[data-index="${benchAt}"][data-response="${CSS.escape(e.target.dataset.bench)}"]`);
+    if (!sheet) return;
+    sheet.value = e.target.value;
+    sheet.dispatchEvent(new Event(type, { bubbles: true }));
+    e.target.toggleAttribute("aria-invalid", sheet.hasAttribute("aria-invalid"));
+  });
+}
 $("#bench-prev").onclick = () => benchStep(-1);
 $("#bench-next").onclick = () => benchStep(1);
 $("#bench-failed").onchange = (e) => setFailed(benchAt, e.target.checked);
@@ -12220,7 +12404,8 @@ call("api_catalogue").then((reply) => {
   state.runtime = catalogue.runtime ?? null;
   pythonReady = true;
   startedFact();
-  for (const id of ["#upload", "#simulate"]) $(id).disabled = false;
+  $("#upload").disabled = false;
+  showPractice();
   refreshDesign();
   scheduleCandidates();
   resolveReady();

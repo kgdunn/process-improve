@@ -279,11 +279,17 @@
              always there; app.js adds the others from it. Its goals mirror bootstrap.GOALS; tests/web/page/test_parity.py
              keeps them in step. -->
         <table class="factors responses" id="responses">
-          <thead><tr><th><button type="button" class="term" data-term="response">Response</button></th><th>Units</th><th>Goal</th><th>Target</th><th><span class="sr">Remove</span></th></tr></thead>
+          <thead><tr><th><button type="button" class="term" data-term="response">Response</button></th><th><button type="button" class="term" data-term="result-kind">Kind</button></th><th>Units</th><th>Goal</th><th>Target</th><th><span class="sr">Remove</span></th></tr></thead>
           <tbody>
             <tr>
               <td data-label="Response"><input id="response" name="label" aria-label="Response" maxlength="64" placeholder="Yield" autocomplete="off" spellcheck="false"></td>
-              <td data-label="Units"><input id="response-units" name="units" aria-label="Units" maxlength="32" size="5" placeholder="%" autocomplete="off" spellcheck="false"></td>
+              <!-- A result that is pass and fail, or a count, is fitted by a generalized linear model in Learn (app.js showResponse). -->
+              <td data-label="Kind"><select id="response-kind" name="kind" aria-label="Kind of result" autocomplete="off">
+                <option value="" selected>Measured amount</option>
+                <option value="pass_fail">Pass or fail</option>
+                <option value="count">Count</option>
+              </select></td>
+              <td data-label="Units"><input id="response-units" name="units" aria-label="Units" maxlength="32" size="5" placeholder="%" autocomplete="off" spellcheck="false"><span class="out-of" hidden>of <input id="response-trials" name="trials" type="number" min="1" max="100000" step="1" inputmode="numeric" size="5" placeholder="1" aria-label="Units tested in each run"></span></td>
               <td data-label="Goal"><select id="response-goal" name="goal" aria-label="Goal" autocomplete="off">
                 <option value="maximize">Maximize</option>
                 <option value="minimize">Minimize</option>
@@ -652,6 +658,7 @@
                  process, and Learn opened on them, so the reader sees what the plan can tell before a run is spent. -->
             <button type="button" id="practice-round" class="button" disabled>Do a practice round</button>
             <span id="plan-note" class="hint" hidden></span>
+            <span id="practice-kinds" class="hint" hidden>Practice results are simulated as measured amounts, so a study with a pass and fail result or a count has none.</span>
           </p>
         </div>
 
@@ -777,6 +784,7 @@
                    (app.js). Beside it, the true process behind them, shown and hidden by its own button. -->
               <div class="actions">
                 <button type="button" id="simulate" class="primary" disabled>Simulate the results</button>
+                <span id="simulate-kinds" class="hint" hidden>Practice results are simulated as measured amounts, so a study with a pass and fail result or a count has none.</span>
                 <button type="button" id="truth-toggle" class="link reveal" aria-expanded="false" aria-controls="truth" hidden>Show the true process</button>
               </div>
               <div id="truth" class="truth" hidden>
@@ -1272,6 +1280,7 @@
       <section id="step-next" class="pane" data-pane="next" role="tabpanel" aria-labelledby="h-next-stage" hidden>
         <h2 id="h-next-stage">What comes next</h2>
         <p id="next-empty" class="hint">What the results call for is here once <button type="button" class="link stage-link stage-learn" data-go="learn">Learn</button> has analyzed them.</p>
+        <p id="next-kinds" class="hint" hidden>Next does not yet plan from a pass and fail result or a count: it works on measured amounts.</p>
         <!-- The rounds of the campaign (campaign.js roundsOf), from the studies this browser keeps: each one's runs
              and its best result so far, and whether a round it was built on has changed since. -->
         <section id="rounds" class="best rounds" aria-labelledby="h-rounds" hidden>

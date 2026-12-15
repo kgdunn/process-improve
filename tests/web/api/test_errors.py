@@ -65,6 +65,23 @@ def _spec(**change: object) -> Callable[[Example], dict]:
     return lambda ex: {**ex["held"], "spec": {**ex["held"]["spec"], **change}}
 
 
+#: A pass and fail response of 20 units a run, as the response card describes it.
+PASSED = {"label": "Passed", "kind": "pass_fail", "trials": 20}
+
+
+def _orders(ex: Example) -> list[int]:
+    """Return the run order of each of the worked example's runs, in the order the page holds them."""
+    at = ex["held"]["columns"].index("Run order")
+    return [row[at] for row in ex["held"]["rows"]]
+
+
+def _by_temperature(ex: Example, low: float, middle: float, high: float) -> list[float]:
+    """Return a result for each run by its first factor's setting: at its low value, its middle, or its high."""
+    at = ex["held"]["columns"].index("T")
+    ends = {FACTORS[0]["low"]: low, FACTORS[0]["high"]: high}
+    return [ends.get(row[at], middle) for row in ex["held"]["rows"]]
+
+
 def _measured(ex: Example) -> list[str]:
     """Name the response the worked example measures, as the specification it holds names it."""
     return [ex["held"]["spec"]["response"]]
@@ -788,6 +805,76 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda _: {"model": "main_effects", "designs": [], "noise": 1.5, "smallest_change": -2},
         "The smallest change worth finding must be a number above 0.",
     ),
+    # A pass and fail result or a count (``kind`` in the response's description).
+    "a kind of response this page does not know": (
+        "api_make_design",
+        _make(response_info={"kind": "rate"}),
+        "The page sent a kind of response this page does not know.",
+    ),
+    "a number tested in each run for a count": (
+        "api_make_design",
+        _make(response_info={"kind": "count", "trials": 20}),
+        "The page sent a number tested in each run for a response that is not pass and fail.",
+    ),
+    "a number tested in each run that is not whole": (
+        "api_make_design",
+        _make(response_info={"kind": "pass_fail", "trials": 2.5}),
+        "The number tested in each run must be a whole number from 1 to 100,000.",
+    ),
+    "practice results for a count": (
+        "api_simulate",
+        _spec(response_info={"kind": "count"}),
+        (
+            "Practice results are simulated as measured amounts, so a study with a pass and fail result or a count "
+            "has none."
+        ),
+    ),
+    "a pass and fail result that is not a whole number of units": (
+        "api_analyze_runs",
+        lambda ex: {**_spec(response_info=PASSED)(ex), "responses": [2.5 if run == 1 else 10 for run in _orders(ex)]},
+        "Passed, run 1, holds 2.5, and takes how many of the 20 units tested passed, from 0 to 20.",
+    ),
+    "a count below 0": (
+        "api_analyze_runs",
+        lambda ex: {
+            **_spec(response_info={"kind": "count"})(ex),
+            "responses": [-1 if run == 1 else 3 for run in _orders(ex)],
+        },
+        "Yield, run 1, holds -1, and takes a whole number of 0 or more.",
+    ),
+    "every unit failed in every run": (
+        "api_analyze_runs",
+        lambda ex: {**_spec(response_info=PASSED)(ex), "responses": [0] * len(_orders(ex))},
+        "Every unit failed in every run, so Passed shows no effect to fit.",
+    ),
+    "results a pass and fail model separates": (
+        "api_analyze_runs",
+        lambda ex: {**_spec(response_info=PASSED)(ex), "responses": _by_temperature(ex, 0, 10, 20)},
+        (
+            "The results separate: the model fits runs 1, 2, 4, 5, 9, 10, 11 and 13 with a chance of exactly 0% or "
+            "100%, so its coefficients have no finite estimate. Choose a smaller model, or add runs where some units "
+            "pass and some fail."
+        ),
+    ),
+    "counts a Poisson model separates": (
+        "api_analyze_runs",
+        lambda ex: {**_spec(response_info={"kind": "count"})(ex), "responses": _by_temperature(ex, 0, 4, 9)},
+        (
+            "The results separate: the model fits runs 5, 9, 11 and 13 with a mean count of exactly 0, so its "
+            "coefficients have no finite estimate. Choose a smaller model, or add runs where the count is above 0."
+        ),
+    ),
+    "a count with a transform": (
+        "api_analyze_runs",
+        lambda ex: {
+            **_spec(response_info={"kind": "count"}, analysis_transforms={ex["held"]["spec"]["response"]: "sqrt"})(ex),
+            "responses": [4] * len(_orders(ex)),
+        },
+        (
+            "A pass and fail result or a count is not yet fitted for a mixture, for a design whose runs come in "
+            "plots, or with a transform."
+        ),
+    ),
     "a blocked workbook without its blocks": (
         "api_analyze",
         _workbook(_stored(options={"random_state": 42, "n_center_points": 3, "n_blocks": 2})),
@@ -1107,6 +1194,23 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_simpler_model",
         _mixed(),
         "A mixture's model is chosen by name, under Model: the page proposes no simpler one.",
+    ),
+    "a mixture's count": (
+        "api_analyze_runs",
+        lambda ex: {
+            **ex["mixture"],
+            "spec": {**ex["mixture"]["spec"], "response_info": {"kind": "count"}},
+            "responses": [4] * len(ex["mixture"]["rows"]),
+        },
+        (
+            "A pass and fail result or a count is not yet fitted for a mixture, for a design whose runs come in "
+            "plots, or with a transform."
+        ),
+    ),
+    "a count's model to simplify": (
+        "api_simpler_model",
+        lambda ex: {**_spec(response_info={"kind": "count"})(ex), "responses": [4] * len(_orders(ex))},
+        "The page proposes no simpler model for a pass and fail result or a count.",
     ),
     "a model with one factor nested in another, to simplify": (
         "api_simpler_model",

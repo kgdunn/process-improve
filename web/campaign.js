@@ -34,8 +34,10 @@ import { SIGNIFICANCE_LEVELS } from "./numbers.js";
  * page does not know: it would refuse the study as one it cannot read, and not say that a later page can.
  * Format 18 holds a design whose runs come in two kinds of plot (``options.very_hard_to_change``), whose second
  * column of plots an earlier page would not read, and whose factors set once for each plot it would judge wrongly.
+ * Format 19 holds a response that is pass and fail, or a count (``kind`` in its description), whose results an
+ * earlier page would fit as measured amounts.
  */
-export const CAMPAIGN_VERSION = 18;
+export const CAMPAIGN_VERSION = 19;
 
 /** The format of a study of one factor; a study of more factors keeps format 1. */
 export const ONE_FACTOR_FORMAT = 2;
@@ -92,6 +94,9 @@ export const SMOOTH_FORMAT = 17;
 /** The format of a study whose runs come in two kinds of plot (``options.very_hard_to_change``). */
 export const TWO_PLOTS_FORMAT = 18;
 
+/** The format of a study with a response that is pass and fail, or a count. */
+export const KINDS_FORMAT = 19;
+
 /** What a study's trade-off chart colors its points by when it is the overall desirability, as app.js names it. */
 export const OVERALL_D = "(D)";
 
@@ -111,6 +116,7 @@ export const CURVE_POINTS_HELD = 1000;
  */
 export function studyFormat(spec, study = {}) {
   const { what_if: kept = [], set_aside: setAside = {}, targets = {}, windows = {}, builds_on: builtOn = [], planned = {} } = study;
+  if ([spec.response_info, ...(spec.responses ?? [])].some((info) => info?.kind)) return KINDS_FORMAT;
   if (spec.options?.very_hard_to_change?.length) return TWO_PLOTS_FORMAT;
   if (Object.values(study.goals ?? {}).some((goal) => goal.shape === "smooth")) return SMOOTH_FORMAT;
   if (study.procedure) return PROCEDURE_FORMAT;
@@ -157,6 +163,12 @@ export const AIMS = ["main_effects", "interactions", "main_quadratic", "quadrati
 
 /** What the reader can want of the response; mirrors bootstrap.GOALS. */
 const GOAL_VALUES = ["maximize", "minimize", "target", "learn"];
+
+/** What a response can be besides a measured amount; mirrors bootstrap.RESULT_KINDS. */
+const KIND_VALUES = ["pass_fail", "count"];
+
+/** The most units a run of a pass and fail response tests; mirrors bootstrap.MAX_TRIALS. */
+export const TRIALS_HELD = 100000;
 
 const SOURCES = ["simulated", "entered", null];
 
@@ -268,6 +280,16 @@ function responseInfo(value) {
   if (value.label !== undefined) out.label = text(value.label, "the response's name", 64);
   if (value.units !== undefined) out.units = text(value.units, "the response's units", 32);
   if (GOAL_VALUES.includes(value.goal)) out.goal = value.goal;
+  // A kind this page does not know is refused, not dropped: dropped, its results would be fitted as measured amounts.
+  if (value.kind !== undefined && value.kind !== null) {
+    if (!KIND_VALUES.includes(value.kind)) refuse("the response's kind is not one this page knows");
+    out.kind = value.kind;
+  }
+  if (value.trials !== undefined && value.trials !== null) {
+    const whole = Number.isInteger(value.trials) && value.trials >= 1 && value.trials <= TRIALS_HELD;
+    if (out.kind !== "pass_fail" || !whole) refuse("the response's number tested in each run is not one");
+    out.trials = value.trials;
+  }
   for (const key of ["target", "typical", "noise", "smallest_change"]) {
     if (value[key] === undefined || value[key] === null) continue;
     const positive = key === "noise" || key === "smallest_change";

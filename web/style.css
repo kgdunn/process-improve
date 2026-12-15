@@ -1419,6 +1419,8 @@ table.runs input {
   width: 6.5em; padding: 2px 6px; text-align: right; font: inherit; font-variant-numeric: tabular-nums;
 }
 table.runs input.sim { font-style: italic; color: var(--muted); }
+/* A result that does not read as its response's kind, pass or fail or a count (app.js renderRuns): to put right. */
+table.runs input[aria-invalid], #bench-results input[aria-invalid] { border-color: var(--warn); }
 /* A result left out of its response's fit (app.js markAside): kept on the sheet, struck through. The button beside each
    result shows under the pointer or the keyboard, and always on a touch screen and when it is pressed. */
 table.runs input.aside { text-decoration: line-through; color: var(--muted); }

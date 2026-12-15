@@ -75,6 +75,7 @@ import {
   changeWords,
   defaultAim,
   describeResponse,
+  trialsProblem,
   holds,
   nameProblem,
   planVerdict,
@@ -88,9 +89,13 @@ import {
   pastedTarget,
   pastedNumber,
   placePasted,
+  readResult,
+  resultUnits,
+  shownResult,
   leftOutSentences,
   standouts,
   responseProblems,
+  chancesWords,
   runBadge,
   isBlank,
   isCategorical,
@@ -668,6 +673,27 @@ describe("words and numbers", () => {
     assert.match(say({ kind: "imprecise", precision: 3.97 }), /by only 3\.9 times their uncertainty/);
     assert.equal(say({ kind: "unusual", runs: [5] }), "Run 5's result is far from what the model expects: check before trusting the fit.");
     assert.equal(say({ kind: "unusual", runs: [3, 5] }), "The results of runs 3, 5 are far from what the model expects: check before trusting the fit.");
+    // A pass and fail result or a count: the model's mean at the factor's low and high, the others at their middle.
+    const mean = { kind: "leads_mean", factor: "T", categorical: false, low: 150, high: 200, factor_units: "degC", up: true };
+    assert.equal(
+      say({ ...mean, chance: true, from: 0.5861, to: 0.8861 }, { label: "Passed", units: "" }),
+      "T matters most: raising T from 150 to 200 degC raises the chance that a unit passes from 59% to 89%, with the other factors at their middle.",
+    );
+    assert.equal(
+      say({ ...mean, chance: false, up: false, from: 4.1234, to: 1.6 }, { label: "Defects", units: "" }),
+      "T matters most: raising T from 150 to 200 degC lowers Defects from 4.12 to 1.6 a run, with the other factors at their middle.",
+    );
+    // Chances that round alike are told to as many decimals as part them, and one near 0 or 1 is not said as 0% or 100%.
+    assert.match(say({ ...mean, chance: true, from: 0.986, to: 0.994 }, { label: "Passed", units: "" }), / from 98\.6% to 99\.4%, /);
+    assert.deepEqual(chancesWords(0.9951, 0.9992), ["99.5%", "99.9%"]);
+    assert.deepEqual(chancesWords(0.001, 0.004), ["0.1%", "0.4%"]);
+    assert.deepEqual(chancesWords(0, 1), ["0%", "100%"]);
+    assert.equal(
+      say({ kind: "leads_through", factor: "T", through: ["T·P"] }, { label: "Defects", units: "" }),
+      "T matters most, through T·P: Defects does not rise or fall steadily with T alone.",
+    );
+    assert.match(say({ kind: "overdispersed", chance: true }), /^The runs vary more than the model expects of units that pass or fail independently: a term may be missing/);
+    assert.match(say({ kind: "overdispersed", chance: false }), /expects of a count of independent events: /);
     assert.deepEqual(findingWords([{ kind: "of-a-later-page" }, { kind: "none" }], { label: "y", units: "" }), ["No factor's effect on y stands out from the noise."]);
     assert.deepEqual(findingWords(undefined, { label: "y", units: "" }), []);
   });
@@ -1103,6 +1129,31 @@ describe("the response's description", () => {
       "The smallest change worth finding must be a number above 0.",
     ]);
     assert.deepEqual(responseProblems(fields({ noise: "", smallest_change: "3" })), []);
+    assert.deepEqual(responseProblems(fields({ kind: "count", noise: "0" })), [], "a count is not asked its noise, so its box is hidden");
+  });
+
+  test("a pass and fail response keeps its number tested in each run, 1 when blank, and no units or noise", () => {
+    const passFail = (trials) => describeResponse(fields({ label: "Passed", units: "%", kind: "pass_fail", trials, noise: "1" }));
+    assert.deepEqual(passFail(""), { label: "Passed", goal: "learn", kind: "pass_fail", trials: 1 });
+    assert.equal(passFail(" 20 ").trials, 20);
+    assert.equal(passFail("2.5").trials, undefined, "a number that is not whole is not kept");
+  });
+
+  test("a count keeps its units and drops what sizes a measured amount", () => {
+    assert.deepEqual(describeResponse(fields({ units: "defects", kind: "count", typical: "4", noise: "1", trials: "20" })), {
+      units: "defects",
+      goal: "learn",
+      kind: "count",
+    });
+    assert.equal(describeResponse(fields({ kind: "rate" })).kind, undefined, "a kind the page does not know is a measured amount");
+  });
+
+  test("says when the number tested in each run is not a whole number from 1 to 100,000", () => {
+    const why = "Passed: the number tested in each run must be a whole number from 1 to 100,000.";
+    for (const trials of ["2.5", "0", "100001", "many"]) assert.equal(trialsProblem(fields({ label: "Passed", kind: "pass_fail", trials })), why, trials);
+    assert.equal(trialsProblem(fields({ kind: "pass_fail", trials: "0" })), why.replace("Passed", "A pass and fail response"));
+    for (const trials of ["", "1", "100000"]) assert.equal(trialsProblem(fields({ kind: "pass_fail", trials })), "", trials);
+    assert.equal(trialsProblem(fields({ kind: "count", trials: "0" })), "", "only a pass and fail response tests a number of units");
   });
 });
 
@@ -1808,6 +1859,56 @@ describe("results pasted from a spreadsheet", () => {
   test("a block of blanks pastes nothing, and says so", () => {
     assert.deepEqual(paste("\t\n\t"), { values: [], said: "Nothing to paste: every cell was blank." });
     assert.deepEqual(paste(""), { values: [], said: "Nothing to paste: every cell was blank." });
+  });
+});
+
+describe("a result of each kind, typed or pasted", () => {
+  const single = { kind: "pass_fail", trials: 1 };
+  const twenty = { kind: "pass_fail", trials: 20 };
+  const count = { kind: "count", units: "defects" };
+  const read = (info) => (text) => {
+    const { value, problem } = readResult(text, info);
+    return problem ?? value;
+  };
+
+  test("a pass and fail result of one unit is pass or fail, or 1 or 0, in any case", () => {
+    assert.deepEqual([" Pass ", "FAIL", "1", "0", "", "2", "yes", "1 of 1"].map(read(single)), [
+      1, 0, 1, 0, null, "takes pass or fail, or 1 or 0", "takes pass or fail, or 1 or 0", 1,
+    ]);
+    assert.equal(readResult("pass", {}).problem, "takes a number", "a measured amount takes no words");
+  });
+
+  test("a pass and fail result of many units is how many passed, alone or out of the number tested", () => {
+    const why = "takes how many of the 20 units tested passed, from 0 to 20";
+    assert.deepEqual(["18", "18 of 20", "18/20", "0", "20", "21", "18 of 25", "17.5", "pass", "-1"].map(read(twenty)), [
+      18, 18, 18, 0, 20, why, why, why, why, why,
+    ]);
+    // Commas mark thousands, as the column's heading writes the number tested ("of 100,000"): never a decimal point.
+    assert.deepEqual(["99,000", "99,000 of 100,000", "100,000/100,000"].map(read({ kind: "pass_fail", trials: 100000 })), [99000, 99000, 100000]);
+  });
+
+  test("a count is a whole number of 0 or more, however a spreadsheet writes it", () => {
+    const why = "takes a whole number of 0 or more";
+    assert.deepEqual(["4", "1 234", "12,000", "0", "2,5", "-3", "3 of 4", "fail"].map(read(count)), [4, 1234, 12000, 0, why, why, why, why]);
+  });
+
+  test("the run sheet shows a result of one unit as pass or fail, and says what a column counts", () => {
+    assert.deepEqual([1, 0, null].map((v) => shownResult(v, single)), ["pass", "fail", ""]);
+    assert.deepEqual([18, 0].map((v) => shownResult(v, twenty)), ["18", "0"]);
+    assert.equal(shownResult(2.5, single), "2.5", "a result that does not fit is shown as it is, to be put right");
+    assert.deepEqual([single, twenty, { ...twenty, trials: 1500 }, count, {}].map(resultUnits), ["pass or fail", "of 20", "of 1,500", "defects", ""]);
+  });
+
+  test("a paste reads each column as its response's kind, and refuses a cell that does not fit, naming it", () => {
+    const sheet = { runs: [1, 2, 3], order: [0, 1, 2], names: ["ok", "n"], labels: { ok: "Passed", n: "Defects" }, infos: { ok: single, n: count } };
+    const placed = placePasted(pastedCells("pass\t3\nfail\t0\nPASS\t"), sheet, { index: 0, name: "ok" });
+    assert.deepEqual(placed.values.map(({ index, name, value }) => `${name}[${index}]=${value}`), ["ok[0]=1", "n[0]=3", "ok[1]=0", "n[1]=0", "ok[2]=1"]);
+    assert.equal(
+      placePasted(pastedCells("pass\t2.5"), sheet, { index: 0, name: "ok" }).problem,
+      'Line 1 of what you pasted holds "2.5": Defects takes a whole number of 0 or more. Nothing was pasted.',
+    );
+    const headed = placePasted(pastedCells("Run order\tPassed\n2\tfail"), sheet, { index: 0, name: "ok" });
+    assert.deepEqual(headed.values, [{ index: 1, name: "ok", value: 0 }], "a heading row is still read as headings");
   });
 });
 

@@ -203,6 +203,12 @@ Also:
   design is to find that change.
   - *Details:* They give each design's power.
 - **Up to 5 responses.** Each has its own units and goal.
+- **A measured amount, pass and fail, or a count.** Each response says what kind of result
+  it is. A pass and fail result asks how many units each run tests, in place of units; a
+  count is of events such as defects.
+  - *Details:* From 1 to 100,000 units tested in each run. What you know already is asked
+    of a measured amount only. Practice results are simulated as measured amounts, so a
+    study with a pass and fail result or a count has none.
 - **Numbers and categories.** A factor can be a number, such as a temperature, or a
   category, such as a supplier. A categorical factor has 2 to 8 levels of any text, shown as
   chips to type, paste, remove and reorder.
@@ -293,6 +299,12 @@ Also:
   - *Details:* The order is the randomized one. A response's goal is the window typed for it,
     else its acceptable range in the balance, else the way its goal points: highest, lowest, or
     a target.
+- **A result of each kind.** A pass and fail result takes how many of the units passed: "18",
+  "18 of 20" or "18/20", or "pass" and "fail" where each run tests one unit. A count takes a
+  whole number of 0 or more. A result that cannot be one is marked, and the status line says
+  what its box takes.
+  - *Details:* A comma marks thousands: "99,000". Pasted results are read the same way. A line
+    that holds one that cannot be is named, and nothing is pasted.
 - **How each run is made, in your words.** An optional box over the run sheet takes the
   procedure for a run. It is kept with the study, goes with its file and its link, and is
   printed over the run sheet in the report.
@@ -472,6 +484,18 @@ Also:
     or a best setting taken from it, even where one effect stands out. A study of a blend
     has no check of its fit yet. Each check leads to
     its evidence on the page, and the report holds them all open.
+- **A model for pass and fail results and counts.** Learn fits a pass and fail result by a
+  binomial generalized linear model, and a count by a Poisson one, on the factors in coded
+  units. It says which factor matters most, in the chance that a unit passes or in the mean
+  count: "T matters most: raising T from 150 to 200 degC raises the chance that a unit passes
+  from 59% to 89%, with the other factors at their middle." It shows each coefficient with
+  its odds ratio or rate ratio, and each run's fitted chance or mean.
+  - *Details:* The fold gives the model on the logit or log scale, the deviance, and
+    Pearson's χ², which says when the runs vary more than the model expects. Results that
+    separate, so that the model fits a chance of exactly 0% or 100% or a mean count of 0, are
+    refused and the runs named. Not yet offered for such a response: best settings, a simpler
+    model, What if, the balance of several responses, the charts, the next step, a transform, a
+    mixture, or a design whose runs come in plots.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
   how much in its own units, which effects are real, which terms show no sign of an effect,
   which effects depend on another factor, where the response curves, how well the model
@@ -1159,12 +1183,12 @@ Also:
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
   opens its definition, in the book's words.
-  - *Details:* The glossary holds 85 terms. A definition opens on a hover, a press or the
+  - *Details:* The glossary holds 86 terms. A definition opens on a hover, a press or the
     keyboard. A touch screen is told once that a press and hold opens it: when the reader
     first scrolls, so the tip lies over no part of the first screen.
 - **A definition leads to its idea.** Under most definitions, "See it in context" opens the
   concept map at that idea, with the ideas around it and the way into the book.
-  - *Details:* 68 of the 85 terms have the link, and so do a design's name in the list of
+  - *Details:* 68 of the 86 terms have the link, and so do a design's name in the list of
     designs, the words over that list, Spare runs and Power, and each measure of "Compare them
     in detail" the map has a term for, all but the runs and whether a design fits the model. It opens in a tab of its own,
     so the study stays as it is. A finger, a mouse and the keyboard each reach it. Without a
@@ -1618,6 +1642,7 @@ What a careful reader, or an organization, asks before using a tool.
 | Points along a curve | 1,000 |
 | Components of a mixture | 6 |
 | Factors of a mixture with process variables | 8 |
+| Units tested in each run of a pass and fail result | 100,000 |
 
 The first visit takes longest, as Python and its packages are fetched. In Chromium the app
 was ready in about 11 seconds on a first visit and about 8 seconds after (Nov 2026).
@@ -1682,10 +1707,11 @@ runs can estimate.
 
 The library also does what the app leaves out:
 
-- **Results that are counts, or pass and fail.** A model made for such results. The app
-  treats every result as a measured amount.
-  - *Details:* A generalized linear model: `analysis_type="glm"`, for a Poisson, binomial or
-    gamma response.
+- **Results of other kinds.** An amount that is always positive and whose spread grows with
+  its size, and a pass and fail result whose number tested differs from run to run. The app
+  fits a pass and fail result with the same number tested in each run, and a count.
+  - *Details:* A generalized linear model: `analysis_type="glm"` with `family="gamma"`, or
+    with `trials` as one number for each run.
 - **Recipes with process settings.** The parts of a recipe beside factors such as a
   temperature, in one design, and a recipe of more than 6 parts.
   - *Details:* Mixture components and process factors given to `generate_design` together.

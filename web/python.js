@@ -526,6 +526,7 @@ export function analyseCode(
   vifModel = null,
   { compared = false, control = null, spread = false, yates = false } = {},
 ) {
+  if (spec?.response_info?.kind) return glmCode(model, complete, spec);
   const transform = transformOf(spec);
   const fitted = complete ? `X, ${onScale("y", transform)}` : `X[done], ${onScale("y[done]", transform)}`;
   const own = Boolean(spec?.response) && spec.response !== responseNames(spec)[0];
@@ -556,6 +557,39 @@ export function analyseCode(
     ...(compared ? comparedCode(spec, complete, control) : []),
     ...(spread ? spreadCode(spec) : []),
     ...(yates ? yatesCode(spec, transform) : []),
+  ].join("\n");
+}
+
+/**
+ * Step 3 for a pass and fail result or a count: the generalized linear model Learn fits it with (bootstrap.py
+ * _glm_analysis), binomial with the number of units each run tests, or Poisson, on X in coded units.
+ */
+function glmCode(model, complete, spec) {
+  const { kind, trials = 1 } = spec.response_info;
+  const own = spec.response !== responseNames(spec)[0];
+  const family =
+    kind === "count"
+      ? 'family="poisson",  # y is a count in each run'
+      : trials > 1
+        ? `family="binomial", trials=${trials},  # y is how many of the ${trials} units tested in each run passed`
+        : 'family="binomial",  # y is 1 for a pass, 0 for a fail';
+  return [
+    "from process_improve.experiments import analyze_experiment",
+    "",
+    ...(own ? [`y = runs[${repr(spec.response)}]${responseComment(spec)}`] : []),
+    ...indicatorLines(spec, model),
+    ...(complete ? [] : ["done = y.notna()  # leave out the runs still to do, as the page does"]),
+    "analysis = analyze_experiment(",
+    `    ${complete ? "X, y" : "X[done], y[done]"}, model=${repr(model)}, analysis_type="glm",`,
+    `    ${family}`,
+    '    coding="actual",  # the coefficients of X as it is, as the page shows them',
+    ...argLine(levelArg(), 4),
+    ")",
+    'glm = analysis["glm"]',
+    "# Each coefficient with its exp_coefficient: the odds ratio, or the rate ratio, per coded unit.",
+    'print(glm["coefficients"])',
+    `# Each run's fitted ${kind === "count" ? "mean count" : "chance of passing"}, with its interval.`,
+    'print(glm["fitted"])',
   ].join("\n");
 }
 

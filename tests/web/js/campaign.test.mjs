@@ -14,6 +14,7 @@ import {
   CURVE_POINTS_HELD,
   FACTORS_HELD,
   FEW_FACTORS,
+  KINDS_FORMAT,
   LEVELS_FORMAT,
   MANY_FACTORS_FORMAT,
   ONE_FACTOR_FORMAT,
@@ -21,6 +22,7 @@ import {
   SMOOTH_FORMAT,
   PROCEDURE_HELD,
   SCENARIOS_HELD,
+  TRIALS_HELD,
   REF_PARAM,
   SHOW_PARAM,
   WHAT_IF_FORMAT,
@@ -263,6 +265,31 @@ describe("a campaign read back keeps only what the page uses", () => {
       [{ noise: 0 }, /response's noise is not a number/],
       [{ smallest_change: -1 }, /smallest change is not a number/],
       [{ typical: "62" }, /typical is not a number/],
+    ]) {
+      const data = campaign();
+      data.design.spec.response_info = info;
+      assert.throws(() => checkCampaign(data), why, JSON.stringify(info));
+    }
+  });
+
+  test("a pass and fail response or a count keeps its kind, and raises the study's format", () => {
+    const data = campaign();
+    data.design.spec.response_info = { label: "Passed", goal: "maximize", kind: "pass_fail", trials: TRIALS_HELD };
+    const back = checkCampaign(data).design.spec;
+    assert.deepEqual(back.response_info, data.design.spec.response_info);
+    assert.equal(studyFormat(back), KINDS_FORMAT);
+    assert.equal(studyFormat({ ...back, response_info: undefined, responses: [{ name: "y" }, { name: "Defects", kind: "count" }] }), KINDS_FORMAT);
+    assert.equal(studyFormat(campaign().design.spec), 1, "a measured amount keeps the study's format");
+  });
+
+  test("a kind this page does not know, or a number tested that is not one, is refused", () => {
+    for (const [info, why] of [
+      [{ kind: "rate" }, /kind is not one this page knows/],
+      [{ trials: 20 }, /number tested in each run is not one/],
+      [{ kind: "count", trials: 20 }, /number tested in each run is not one/],
+      [{ kind: "pass_fail", trials: 2.5 }, /number tested in each run is not one/],
+      [{ kind: "pass_fail", trials: 0 }, /number tested in each run is not one/],
+      [{ kind: "pass_fail", trials: TRIALS_HELD + 1 }, /number tested in each run is not one/],
     ]) {
       const data = campaign();
       data.design.spec.response_info = info;

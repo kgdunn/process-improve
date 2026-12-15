@@ -181,6 +181,19 @@ describe("the analysis and the comparison", () => {
     assert.doesNotMatch(partial, /evaluate_design/, "no VIFs unless the page shows them");
   });
 
+  test("a pass and fail result or a count is fitted by the generalized linear model Learn fits", () => {
+    const spec = (info) => ({ design_type: "full_factorial", factors: FACTORS, response: "Passed", response_info: info });
+    const twenty = analyseCode("T + P", true, spec({ label: "Passed", kind: "pass_fail", trials: 20 }));
+    assert.match(twenty, /X, y, model="T \+ P", analysis_type="glm",\n {4}family="binomial", trials=20, {2}# y is how many of the 20 units/);
+    assert.match(twenty, /coding="actual"/);
+    assert.match(twenty, /\nglm = analysis\["glm"\]\n/);
+    assert.doesNotMatch(twenty, /lack_of_fit|anova/, "a least-squares fit's tables are not the model's");
+    assert.match(analyseCode("T", true, spec({ kind: "pass_fail", trials: 1 })), /family="binomial", {2}# y is 1 for a pass, 0 for a fail/);
+    const counted = analyseCode("T", false, spec({ kind: "count" }));
+    assert.match(counted, /X\[done\], y\[done\], model="T", analysis_type="glm",\n {4}family="poisson",/);
+    assert.match(counted, /fitted mean count/);
+  });
+
   test("the VIFs the page shows, from the same runs and terms the analysis fitted", () => {
     const code = analyseCode("main_effects", true, null, "A + B + C");
     assert.match(code, /^from process_improve\.experiments import analyze_experiment, evaluate_design$/m);

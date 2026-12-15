@@ -10,10 +10,11 @@ compared at, and names the response on the equations and the charts.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
-from tests.web._support import FACTORS, held_of
+from tests.web._support import FACTORS, WEB, held_of
 
 DESCRIBED = {
     "label": "Purity",
@@ -71,6 +72,49 @@ def test_a_description_sent_back_changed_is_checked_again(api):
     spec = {**held["spec"], "response_info": {"label": "Purity", "noise": -1}}
     message = api.error("api_simulate", {**held, "spec": spec})
     assert message == "The run-to-run noise must be a number above 0."
+
+
+def test_a_pass_and_fail_response_keeps_its_number_tested_and_drops_what_sizes_a_measured_amount(api):
+    passed = {"label": "Passed", "units": "%", "goal": "maximize", "kind": "pass_fail", "noise": 1.0}
+    assert _design(api, response_info=passed)["spec"]["response_info"] == {
+        "label": "Passed",
+        "goal": "maximize",
+        "kind": "pass_fail",
+        "trials": 1,
+    }, "a run tests one unit when the page does not say"
+    assert _design(api, response_info={**passed, "trials": 20.0})["spec"]["response_info"]["trials"] == 20
+    counted = {"units": "defects", "kind": "count", "typical": 4.0, "smallest_change": 2.0}
+    assert _design(api, response_info=counted)["spec"]["response_info"] == {"units": "defects", "kind": "count"}
+
+
+NO_UNITS_TESTED = "The page sent a number tested in each run for a response that is not pass and fail."
+NOT_WHOLE = "The number tested in each run must be a whole number from 1 to 100,000."
+
+
+@pytest.mark.parametrize(
+    ("info", "message"),
+    [
+        ({"kind": "rate"}, "The page sent a kind of response this page does not know."),
+        ({"trials": 20}, NO_UNITS_TESTED),
+        ({"kind": "count", "trials": 20}, NO_UNITS_TESTED),
+        ({"kind": "pass_fail", "trials": 2.5}, NOT_WHOLE),
+        ({"kind": "pass_fail", "trials": 0}, NOT_WHOLE),
+        ({"kind": "pass_fail", "trials": True}, NOT_WHOLE),
+        ({"kind": "pass_fail", "trials": "20"}, NOT_WHOLE),
+    ],
+)
+def test_a_kind_or_number_tested_that_is_not_one_is_refused(api, info, message):
+    """An unknown kind is refused, not dropped: dropped, its results would be fitted as measured amounts."""
+    asked = {"design_type": "box_behnken", "factors": FACTORS, "response_info": info}
+    assert api.error("api_make_design", asked) == message
+
+
+def test_a_study_with_a_pass_and_fail_response_or_a_count_is_not_simulated(api):
+    """Practice results are measured amounts: a count's would not be whole, nor a pass and fail result's in range."""
+    beside = re.search(r'id="simulate-kinds"[^>]*>([^<]+)<', (WEB / "index.html").read_text(encoding="utf-8"))[1]
+    for info in ({"kind": "pass_fail", "trials": 20}, {"kind": "count"}):
+        held = held_of(_design(api, response_info=info))
+        assert api.error("api_simulate", held) == beside, "Python refuses as the page says beside Simulate"
 
 
 def test_the_equation_names_the_response_as_the_reader_does(api):

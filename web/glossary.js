@@ -6,6 +6,9 @@
 export const GLOSSARY = {
   // The brief
   response: "The result of each run, which you measure, such as a yield, a strength or a time.",
+  "result-kind":
+    "Pass or fail is how many of a run's units pass, such as 18 of 20. A count is a whole number, such as defects. " +
+    "Learn fits both by a generalized linear model, which keeps predictions in range.",
   typical: "Where the response sits now, at the usual settings. Practice results are simulated around it.",
   noise:
     "How much the response varies when one run is repeated at the same settings: the standard deviation of those " +

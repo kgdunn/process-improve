@@ -621,6 +621,18 @@ export function responseName(label, factorNames = []) {
 /** What the reader can want of the response, as the response card words it; the keys are bootstrap.GOALS. */
 export const GOALS = { maximize: "Maximize", minimize: "Minimize", target: "Hit a target", learn: "Just learn" };
 
+/**
+ * What a response can be besides a measured amount, which has no kind: the keys are bootstrap.RESULT_KINDS. A pass and fail
+ * result is the number of the units tested in a run that passed; a count is a whole number of events in a run.
+ */
+export const RESULT_KINDS = { pass_fail: "Pass or fail", count: "Count" };
+
+/** The most units a run of a pass and fail response tests; mirrors bootstrap.MAX_TRIALS. */
+export const MAX_TRIALS = 100000;
+
+/** Whether ``trials``, as typed, is a number of units a run can test: a whole number from 1 to MAX_TRIALS. */
+const wholeTrials = (trials) => Number.isInteger(trials) && trials >= 1 && trials <= MAX_TRIALS;
+
 // ---------------------------------------------------------------- several responses
 /** The most responses a study measures; mirrors bootstrap.MAX_RESPONSES. */
 export const MAX_RESPONSES = 5;
@@ -984,19 +996,38 @@ export function describeResponse(fields) {
     if (text) info[key] = text;
   }
   info.goal = GOALS[fields.goal] ? fields.goal : "learn";
+  if (RESULT_KINDS[fields.kind]) info.kind = fields.kind;
   const number = (key) => {
     const text = String(fields[key] ?? "").trim();
     const value = text === "" ? null : Number(text);
     return value !== null && Number.isFinite(value) ? value : null;
   };
   if (info.goal === "target" && number("target") !== null) info.target = number("target");
+  if (info.kind === "pass_fail") {
+    delete info.units; // its result is a number of units passing, out of the number each run tests
+    const trials = String(fields.trials ?? "").trim() === "" ? 1 : number("trials");
+    if (wholeTrials(trials)) info.trials = trials;
+  }
+  // What the reader knows of a response sizes the design for a measured amount; a pass and fail result or a count
+  // has no run-to-run noise of its own to size it by.
+  if (info.kind) return info;
   if (number("typical") !== null) info.typical = number("typical");
   for (const key of ["noise", "smallest_change"]) if (number(key) > 0) info[key] = number(key);
   return info;
 }
 
+/** What a pass and fail response's number of units tested in each run still needs: a sentence, or "" for none. */
+export function trialsProblem(fields) {
+  if (fields.kind !== "pass_fail") return "";
+  const text = String(fields.trials ?? "").trim();
+  if (text === "" || wholeTrials(Number(text))) return "";
+  const name = String(fields.label ?? "").trim() || "A pass and fail response";
+  return `${name}: the number tested in each run must be a whole number from 1 to ${MAX_TRIALS.toLocaleString("en-GB")}.`;
+}
+
 /** What the response's numbers still need, a sentence each; the rules are bootstrap.py's. */
 export function responseProblems(fields) {
+  if (RESULT_KINDS[fields.kind]) return []; // what is known of a measured amount is not asked of one (describeResponse)
   const said = [];
   const given = (key) => String(fields[key] ?? "").trim() !== "";
   if (given("noise") && !(Number(fields.noise) > 0)) said.push("The run-to-run noise must be a number above 0.");
@@ -1400,6 +1431,19 @@ const figures = (value, digits = 3) => marked(String(Number(Number(value).toPrec
 /** A fraction as a whole percentage; one that would round up to 100% and is not all of it as "more than 99%". */
 export const shareWords = (share) => (share >= 0.995 && share < 1 ? "more than 99%" : `${Math.round(share * 100)}%`);
 
+/**
+ * Two chances as percentages, to as few decimals (up to 3) as tell them apart and keep a chance that is not 0 or 1
+ * off 0% and 100%: "59%" and "89%", but "98.6%" and "99.4%", and "0.1%" and "0.4%".
+ */
+export function chancesWords(from, to) {
+  const at = (p, places) => `${(p * 100).toFixed(places)}%`;
+  const blurred = (places) =>
+    at(from, places) === at(to, places) || [from, to].some((p) => p > 0 && p < 1 && [at(0, places), at(1, places)].includes(at(p, places)));
+  let places = 0;
+  while (places < 3 && blurred(places)) places += 1;
+  return [at(from, places), at(to, places)];
+}
+
 /** A quantity with its units after it, or alone. */
 const amountIn = (text, units) => (units ? `${text} ${units}` : text);
 
@@ -1420,7 +1464,21 @@ const FINDINGS = {
           : `${f.up ? "raises" : "lowers"} ${label}`;
     return `${f.factor} matters most: ${span} ${does}, on average.`;
   },
+  // A generalized linear model's leading factor (a pass and fail result or a count): the model's mean at its low and
+  // its high, the others at their middle, as the chance a unit passes or as the count.
+  leads_mean(f, { label }) {
+    const span = f.categorical
+      ? `changing ${f.factor} from ${f.low} to ${f.high}`
+      : `raising ${f.factor} from ${amountIn(`${figures(f.low, 4)} to ${figures(f.high, 4)}`, f.factor_units)}`;
+    const does = f.chance
+      ? `the chance that a unit passes from ${chancesWords(f.from, f.to).join(" to ")}`
+      : `${label} from ${figures(f.from)} to ${figures(f.to)} a run`;
+    return `${f.factor} matters most: ${span} ${f.up ? "raises" : "lowers"} ${does}, with the other factors at their middle.`;
+  },
   leads_unsteadily: (f, { label }) => `${f.factor} matters most, though ${label} does not rise or fall steadily with it: see how below.`,
+  // A generalized linear model's leading factor that acts only through an interaction or a square: its terms say how.
+  leads_through: (f, { label }) =>
+    `${f.factor} matters most, through ${listNames(f.through)}: ${label} does not rise or fall steadily with ${f.factor} alone.`,
   worth(f, { units }) {
     const than = { more: "more than", less: "less than", same: "the same as" }[f.than];
     return `That is ${than} the ${amountIn(figures(f.worth), units)} you said is worth finding.`;
@@ -1450,6 +1508,9 @@ const FINDINGS = {
     `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
     "their uncertainty: too little to trust the shape of the surface, or a best setting taken from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
+  overdispersed: (f) =>
+    `The runs vary more than the model expects of ${f.chance ? "units that pass or fail independently" : "a count of independent events"}: ` +
+    "a term may be missing, so the p-values look surer than they are.",
   unusual(f) {
     const runs = f.runs.length === 1 ? `Run ${f.runs[0]}'s result is` : `The results of runs ${f.runs.join(", ")} are`;
     return `${runs} far from what the model expects: check before trusting the fit.`;
@@ -2010,6 +2071,64 @@ export function pastedNumber(cell) {
   return Number.isFinite(value) ? value : undefined;
 }
 
+/** The words a pass and fail result is typed as when each run tests one unit, with the number each stands for. */
+const PASS_FAIL_WORDS = { pass: 1, fail: 0 };
+
+/** A whole number as typed, its thousands marked by commas or not: "18", "99,000". As bootstrap.WHOLE. */
+const WHOLE = String.raw`\d{1,3}(?:,\d{3})+|\d+`;
+const wholeOf = (text) => Number(text.replaceAll(",", ""));
+
+/** How many of its units a pass and fail result says passed, written as a spreadsheet would: "18 of 20" or "18/20". */
+const OUT_OF = new RegExp(`^(${WHOLE})\\s*(?:of|/)\\s*(${WHOLE})$`);
+
+/** How many units each run of a pass and fail response tests; none for another kind, which has no top. */
+const unitsTested = (info) => (info?.kind === "pass_fail" ? (info.trials ?? 1) : null);
+
+/**
+ * A result typed or pasted for a response, by its description (describeResponse): ``{value}``, null for a blank, or
+ * ``{problem}``, the words "takes ..." saying what the box takes. A measured amount takes any number. A pass and fail
+ * result is how many of the units a run tests passed: pass or fail when it tests one, else a whole number up to the
+ * number tested, or "18 of 20" with that number. A count takes a whole number of 0 or more.
+ */
+export function readResult(text, info = {}) {
+  const said = String(text).trim().toLowerCase();
+  if (said === "") return { value: null };
+  if (!info.kind) {
+    const value = pastedNumber(said);
+    return value === undefined ? { problem: "takes a number" } : { value };
+  }
+  const tested = unitsTested(info);
+  const [, passed, of] = said.match(OUT_OF) ?? [];
+  const value =
+    tested === 1 && Object.hasOwn(PASS_FAIL_WORDS, said)
+      ? PASS_FAIL_WORDS[said]
+      : tested !== null && passed !== undefined && wholeOf(of) === tested
+        ? wholeOf(passed)
+        : new RegExp(`^(?:${WHOLE})$`).test(said)
+          ? wholeOf(said)
+          : pastedNumber(said);
+  if (Number.isInteger(value) && value >= 0 && (tested === null || value <= tested)) return { value };
+  if (tested === null) return { problem: "takes a whole number of 0 or more" };
+  return { problem: tested === 1 ? "takes pass or fail, or 1 or 0" : `takes how many of the ${tested} units tested passed, from 0 to ${tested}` };
+}
+
+/** A response's result as its run sheet box shows it: pass or fail when each run tests one unit; "" for none. */
+export function shownResult(value, info = {}) {
+  if (value === null || value === undefined) return "";
+  if (unitsTested(info) === 1 && (value === 0 || value === 1)) return value ? "pass" : "fail";
+  return String(value);
+}
+
+/** What a response's run sheet column says of its results, under its name: its units, or what a pass and fail result counts. */
+export function resultUnits(info = {}) {
+  const tested = unitsTested(info);
+  if (tested === null) return info.units ?? "";
+  return tested === 1 ? "pass or fail" : `of ${tested.toLocaleString("en-GB")}`;
+}
+
+/** Whether a pasted cell reads as a result of some kind, so a first line of them is not taken for headings. */
+const resultLike = (cell) => pastedNumber(cell) !== undefined || /^(pass|fail)$/i.test(cell) || OUT_OF.test(cell.toLowerCase());
+
 /** A heading as it names a column, in lower case and without the units after it: "Yield (%)" names yield. */
 const headingKey = (text) => text.replace(/\s*[([].*$/, "").trim().toLowerCase();
 
@@ -2060,7 +2179,7 @@ function columnsInPlace(width, sheet, at) {
  * sheet once, matches the lines to their runs; else the block goes in place.
  */
 function pastedPlan(cells, sheet, at) {
-  const heading = cells[0].some((cell) => cell !== "" && pastedNumber(cell) === undefined);
+  const heading = cells[0].some((cell) => cell !== "" && !resultLike(cell));
   if (heading) {
     const [head, ...lines] = cells;
     const label = (name) => (sheet.labels[name] ?? name).toLowerCase();
@@ -2089,8 +2208,9 @@ function pastedPlan(cells, sheet, at) {
 
 /**
  * Where the results of a block pasted into the run sheet go, as a spreadsheet copies it (see pastedPlan). ``sheet``
- * is {runs, order, names, labels}: each row's run number, the row indices in the order the sheet shows them, the
- * response columns, and each response's name as the reader gave it. ``at`` is the box pasted into, {index, name}.
+ * is {runs, order, names, labels, infos}: each row's run number, the row indices in the order the sheet shows them,
+ * the response columns, each response's name as the reader gave it, and its description, which says the kind of
+ * result each cell is read as (readResult). ``at`` is the box pasted into, {index, name}.
  * Returns {values: [{index, name, value}], said}, or {problem} for a block that does not fit, of which nothing is
  * pasted. A blank cell leaves the result there as it is.
  */
@@ -2102,9 +2222,11 @@ export function placePasted(cells, sheet, at) {
   for (const [j, line] of plan.lines.entries()) {
     for (const [c, name] of plan.names.entries()) {
       if (!name) continue;
-      const value = pastedNumber(line[c] ?? "");
-      if (value === undefined) {
-        return { problem: `Line ${plan.first + j} of what you pasted holds "${line[c]}", which is not a number. Nothing was pasted.` };
+      const info = sheet.infos?.[name] ?? {};
+      const { value, problem } = readResult(line[c] ?? "", info);
+      if (problem) {
+        const why = info.kind ? `: ${sheet.labels[name] ?? name} ${problem}` : ", which is not a number";
+        return { problem: `Line ${plan.first + j} of what you pasted holds "${line[c]}"${why}. Nothing was pasted.` };
       }
       if (value !== null) values.push({ index: plan.rows[j], name, value });
     }

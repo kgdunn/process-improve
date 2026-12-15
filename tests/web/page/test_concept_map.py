@@ -21,7 +21,7 @@ APART = 0.15  # in OKLab: closer than this, two colors start to read as one
 
 #: The page's words the map has no term for, and none near: their definitions end without "See it in context".
 NO_CONTEXT = {
-    *("typical", "true-process", "true-value", "model-terms"),  # the page's own
+    *("typical", "true-process", "true-value", "model-terms", "result-kind"),  # the page's own
     *("tukey", "dunnett", "bartlett", "kruskal-wallis", "rank-sum", "signed-rank"),  # tests of a study of one factor
     *("r2", "r2-adjusted", "r2-predicted"),
     *("signal-to-noise", "response-table", "adjustment-factor"),  # Taguchi's
