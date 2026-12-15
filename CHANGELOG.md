@@ -11,6 +11,793 @@ those changes.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-15
+
+### Added
+
+- `process_improve.sensory.choice_latent_class` fits the latent class logit model to a choice experiment: the respondents fall into a given number of classes, each with a fraction of the respondents and part-worths of its own, with standard errors. Each respondent's probability of each class and their own part-worths are estimated from their answers, and the Bayesian information criterion compares fits with different numbers of classes (#1649).
+- factori.al: a run marked as failed is named apart in Learn's fit, beside the runs still to make. Learn proposes
+  the straight limit on the settings that rules out the runs that failed and keeps every run that gave a result;
+  "Add this limit" adds it to the study's limits, and the optimal runs Learn adds keep to the study's limits and
+  leave the runs that failed out ([#814](https://github.com/kgdunn/process-improve/issues/814)).
+- `recommend_next_step` has a new action, `add_runs_by_expected_improvement`. The action applies when the model
+  does not fit the repeats, and neither does the full quadratic model in every factor with some evidence of an
+  effect. In that case no polynomial describes the response, so the action proposes three runs where a Gaussian
+  process of every run expects the most improvement (`suggest_next_runs`), inside the ranges. It does so each
+  round until the process expects less than 1% of the range of the results more; the study then stops at the run
+  it rates best. Such studies were previously told to confirm at the polynomial's optimum. In factori.al the Next
+  stage adds these runs to the run sheet like any other runs the results call for. (#1374 N6)
+- `nonlinear_design` and its agent tool take `constraints`, inequalities between the factors in their own units
+  as for `generate_design`. Every chosen run keeps to them; `fixed_runs` need not, and the model must still be
+  defined over the whole of the factors' ranges. `d_efficiency_lower_bound` is computed over the region the
+  constraints leave ([#1555](https://github.com/kgdunn/process-improve/issues/1555)).
+- `optimize_responses(method="ridge_analysis", restrictions=[...])` traces the ridge under linear equality
+  restrictions on the settings, such as a mixture's `"x1 + x2 + x3 + x4 == 0.9"` or a component held at
+  `"x3 == 0.08"` (Box and Draper 2007, Chapter 19). The ridge runs about the focus, moved onto the
+  restrictions with a warning when it is off them, in the directions that keep them; it reproduces Box and
+  Draper's Tables 19.2 and 19.4. A Scheffé mixture model now takes `ridge_analysis` when the restrictions
+  hold the components' total. The result adds `basis`, the directions the ridge moves in.
+- `restriction_basis(rows)` returns that orthonormal basis: for the mixture restriction alone, the
+  normalized orthogonal polynomials of Box and Draper's Appendix 19A.
+- **Two classical mixture designs by name** (#973). `generate_design(..., design_type="simplex_centroid")` gives Scheffé's simplex-centroid design, all `2^q - 1` blends of equal proportions (31 for five components, where `design_type="mixture"` keeps the 26 a special cubic model needs), in L-pseudocomponents under lower bounds. `design_type="extreme_vertices"` gives McLean and Anderson's design for a constrained region: its vertices, the centroid of each facet and the overall centroid, as in Box and Draper's flare example (Table 17.3, 15 blends).
+- `analyze_experiment` returns three numbers that reports of an experiment print: `model_summary.press` (the prediction sum of squares) and `model_summary.std_dev_residual` (the residual standard deviation), and `percent_of_total` on each row of `anova_table` (its sum of squares as a percent of the total). With the effects comes `effect_limits`: the t limit and the Bonferroni limit of each effect at `significance_level`, with the degrees of freedom they use, or the normal distribution with a known `sigma` (#1679).
+- `analyze_experiment`'s `residual_diagnostics` gives `run_labels`, each run's label in the data, in the order of its
+  per-run lists (residuals, leverage, Cook's distance and the rest): a run left out for a missing response no longer
+  moves the runs after it. Through the tool a run's label is its row in the list of runs, from 0. A label that
+  JSON cannot write (a `Timestamp`, a tuple of a `MultiIndex`, NaN) is given as its text, and the `note` says when
+  the data's index repeats a label (#1679).
+- With `"anova"` and `"coefficients"` both asked for, `anova_note` names each term of one degree of freedom whose
+  ANOVA p-value differs from the t-test in the coefficients table (in a design that is not orthogonal, or with
+  `coding="actual"`), with both p-values, and says what each adjusts for (#1679).
+- The `analyze_experiment` tool says how a `Block` column enters the model (#1679).
+- `optimize_responses(method="canonical_analysis", restrictions=[...])` reduces a fitted second-order
+  surface to canonical form subject to linear equality restrictions on the settings, such as a mixture's
+  `"x1 + x2 + x3 == 1"` (Box and Draper 2007, Chapter 20). The eigenvalues and eigenvectors are those of
+  `T B T'`, in the directions `T` that keep the restrictions; `restricted_form` gives `T`, the
+  restrictions' point nearest the design center and the response there, the slope along each row of `T`
+  and the stationary point in `v = T x`. Each canonical axis gives its equation in the factors (for the
+  mixture restriction its coefficients sum to zero) and where it meets each factor's zero, the edges of
+  a mixture. A Scheffé mixture model takes `canonical_analysis` when the restrictions hold the
+  components' total, and the stationary point is found on the restrictions; a mixture `region` still
+  decides `inside_design_space`. Restrictions on a blend must hold a positive total, and a total of 1
+  with a mixture region, for `ridge_analysis` too. It reproduces Box and Draper's Sections 20.5 and
+  20.6, and the reference catalogue now checks the rows of `T` of Chapter 19 and Appendix 19A against
+  `restriction_basis`. The `optimize_responses` tool takes `restrictions` too.
+- `compare_designs`, its tool and the `"power_curve"` plot take `sigma_known`, as `evaluate_design` does: with the
+  noise given from past records, each test of the power reads the normal, so a saturated design has a power and a
+  curve too. The `power` metric records the choice as `power_sigma_known`, and `screening_power` as its
+  `sigma_known` (#1679).
+- `move_doehlert` and `add_doehlert_factor` record `metadata["runs_made"]`: every run made once the
+  design they return is run. Given to the next move as `move_doehlert(..., runs_made=)`, it compares the
+  new design with every earlier design of the study, not only the one just before, so a move back onto the
+  first design finds all of its runs. A first move takes the design moved to have made as many center
+  runs as the new design; give its `design_actual` as `runs_made` if it made another number. A run made
+  within a thousandth of each factor's half-range of a run of the new design is taken as that run, so
+  settings rounded on a run sheet still match (#1373).
+- Montgomery's hexagon (Problem 11.10) is now checked in the reference catalog against the library's
+  Doehlert design in two factors, and agrees. A `same_runs` check takes a `scale` for each of the
+  library's columns, as the book prints the hexagon's second column at ±√0.75 where the library stretches
+  it to ±1 (#1373).
+- The browser app reads each effect's interval against the smallest change worth finding, when the brief gives one, and
+  gives it a verdict: Matters, Too small to matter, or Cannot tell yet. The findings name the effects with each
+  verdict, the table of coefficients has a column for it, the Effects view says it on each bar, and the Python code
+  of that view computes it (#1804).
+- **The reference catalog holds Errore, Jones, Li and Nachtsheim (2017), and checks each stage of Jones and
+  Nachtsheim (2017).** Errore et al., a simulation study, adds the run sizes and the properties of definitive
+  screening designs it states. The supplementary material of Jones and Nachtsheim prints each stage of the
+  timing study's analysis (Figure S3). Least squares on the printed runs, with each stage's model as the figure
+  states it, gives every number of stage 1, stage 2 and the combined model. `analyze_omars` itself gives stage
+  1's error (RMSE 2.0208 on 4 degrees of freedom), but tests the four main effects on the 2 degrees of freedom
+  before pooling, so its p-values differ from the figure's: the four are recorded as a difference of method.
+  It reports no stage-2 error to check. The three coefficients of the paper's prediction equation that the runs
+  did not give (B, E and AC) are misprints: Figure S3 prints them as the runs give them. The catalog now has
+  24 sources.
+- **Group-orthogonal supersaturated designs: `generate_design(design_type="go_ssd")` and `analyze_go_ssd`.**
+  The design is the Kronecker product of a Hadamard matrix of order `m` and the first `w` rows of a Hadamard matrix
+  of order `q` (Jones, Lekivetz, Majumdar, Nachtsheim and Stallrich 2020): `m w` runs, the factors in groups of `q`
+  columns that are orthogonal to every other group, and a first group of fake factors that estimates the error.
+  Without a budget the fewest runs are used; `budget` asks for an exact number of runs and `n_groups` for `m`,
+  and a size with no design is refused with the nearest run counts that have one. `analyze_go_ssd` tests each group
+  against that error, pools the inactive groups, finds the fewest active factors in each active group, and names
+  a group that holds more active factors than it can resolve. The `analyze_go_ssd` tool takes the runs as rows.
+  The reference catalog holds the paper's 12-run design, its correlation matrix and its table of 33 designs,
+  each reproduced; the catalog now has 24 sources. (#1557)
+- The `accelerated_life_test_plan` tool takes a prior for a planning value (normal, lognormal or uniform), as the
+  Python function does: it evaluates a plan over the prior, and chooses one for a single stress, as a choice for
+  more takes too long for a tool call (#1554).
+- A prior too wide for a float to hold its values is refused, naming the parameter, in `nonlinear_design` and
+  `accelerated_life_test_plan`; a planning value that is not positive is named with its smallest value (#1554).
+- `evaluate_design` takes `sigma_known`: when the analysis will be given sigma from past records, the test of each coefficient in `power`, `screening_power` and the new `replicates_for_power` reads the normal, not the t, and a saturated design has a power too; a term of several columns is still tested whole on the residual. The new metric `replicates_for_power` gives, for each tested coefficient and each term of several columns, the copies of the design (each copy every run, its center runs too, in blocks and whole plots of its own) and the runs its test needs for its power at `effect_size` to reach `target_power` (default 0.8). The `evaluate_design` tool takes both inputs ([#1679](https://github.com/kgdunn/process-improve/issues/1679), item 10).
+- `project_mixture` also returns `"lattices"`: for each total amount of a projected mixture design, the {q, m} simplex lattice that its blends repeat and how many times, as in Box and Draper's Table 18.11 (the {4, 3} lattice without two components is {2, 3} + 2 x {2, 2} + 3 x {2, 1} + 4 x {2, 0}). Each kept amount may be off by 1% of the total, as the check of a blend's sum allows. An amount whose blends are not equal copies of one lattice has no degree (#973).
+- **Second opinion takes feedback on the page.** https://factori.al/second-opinion/ has the Feedback button in its top
+  line, as the app and the concept map have, and a review ends with a ninth section, "Tell us what you think of
+  this review", whose button opens the Feedback dialog on the topic "A result". A report sent from the page
+  names the build and which review is on show (an example by its name, or "your report") and holds no word of
+  a reader's report; the screenshot, shown before it is sent, can be left out.
+- **Second opinion: addresses you trust can have more reviews a day.** The relay on factori.al reads a new
+  setting, `REVIEW_TRUSTED`: a list of email addresses that each have 20 reviews and 20 codes a day, while the
+  form stays open to everyone else at one review a day. Until now only a trial (`REVIEW_ONLY`) gave an address
+  more, and a trial closes the form to every address it does not list. The day's budget holds for a trusted
+  address too.
+- **Second opinion says how many reviews were made in the past week.** A shaded box between the two lists and the
+  form of https://factori.al/second-opinion/, folded to one line, gives the number of reviews that passed their
+  check in the seven days before today (UTC); opened, it holds the four numbers of what the reviewer skill has
+  done so far, which stood open over the form before. The relay counts the week once a day from its journal and
+  gives it as `week`, from the first review on: it is one number, which tells nothing of any review. The line
+  shows once the relay on the server is the new one (`setup.sh`).
+- `optimize_responses(method="steepest_ascent")` and `"steepest_descent"`, and the `optimize_responses` tool, take a `base`: the coded point the path starts from, by factor name, in place of the design center. A path whose center breaks one of the region's limits can start inside them, or go on from a step of an earlier path, without going to `steepest_path` (#798).
+- The browser app's runs from a model of every run (Next) take the windows typed in Learn for the other
+  responses: each run's expected gain is weighted by the chance that every model's mean is inside its window
+  there, and the chance is shown for each run. While by the models no run so far is inside the windows, the
+  first run goes where they are likeliest to be met (#1374).
+- `all_bias_levels(n_runs, degree, true_degree)` returns a design in one factor that meets the all-bias condition over [-1, 1]: its moments up to order `degree + true_degree` equal the line's, so the fitted polynomial's squared bias, averaged over the line, is the smallest any design gives. The runs come in pairs about the center with the rest at the center, as in Box and Draper's answer to Exercise 13.1 (#972).
+- **factori.al says when a fitted surface is not known well enough to read.** When the model's predictions
+  change over the runs by less than 4 times their average standard error (the library's adequate precision,
+  Box and Wetz's check), Learn says so in its findings, and the check of the fit under the answer is one to
+  look at, with the number beside it. An effect that stands out is not enough: the shape of the surface, and
+  a best setting read from it, need more. A study of a blend has no such check yet. (#797)
+- **More of the reference catalog's numbers are checked (#791).** A `library_value` check can call
+  `mixture_candidates` and `from_pseudocomponents`, so the vertices and centroids of Box and Draper's
+  constrained mixture regions, and the run counts of their simplex designs, are built by the library; a
+  `steepest_path` check takes `"goal": "minimize"` for a path of steepest descent; and a `residual` check
+  takes `"plus_mean"`, for a source that prints each residual with the mean added back. 116 numbers that
+  were recorded as `check_gap` are now recomputed, by these and by check kinds the catalog already had: the
+  NIST handbook's factor counts, the corrected times of Anderson and Whitcomb's dice study, Box and
+  Draper's mixture designs and regions, and steps and stationary points of the course quizzes and the
+  book. 107 agree; 9 differ for a recorded cause (rounding in the source, or a quiz option its answer key
+  marks incorrect). 4 more are recorded as `not_a_result`: a change of variables to pseudocomponents, and a
+  caption that prints no count.
+- `covering_array` takes `higher_strength`, sets of factors that need a higher strength than the others: `higher_strength=[(["system", "browser", "database"], 3)]` holds every combination of the levels of those three factors, and every pair of all the factors. This is a covering array of variable strength. The `covering_array` tool takes it too (#1553).
+- `add_doehlert_factor` takes `runs_made`, the `metadata["runs_made"]` of the design the factor is added
+  to. It carries the runs of every earlier design of the study into the design with the new factor, held
+  at the middle of its range, so a move after the factor is added still finds the runs of the first
+  design. Before, only the design just before was carried. `move_doehlert` and `add_doehlert_factor` now
+  refuse a `runs_made` with a run that has no setting of a factor (a missing key or NaN), which was
+  carried into every later `runs_made`; an empty list is taken as no runs made (#1373).
+- `generate_design(..., design_type="extreme_vertices", face_dimension=d)` builds the
+  extreme-vertices design of Piepel (1988): the vertices of the constrained mixture region and the
+  centroid of every face of dimension 1 to `d`, from 0 (the vertices alone) to `q - 1` (which adds
+  the overall centroid). Commercial software calls `d + 1` the design's degree. The default stays
+  McLean and Anderson's vertices, facet centroids and centroid. The `generate_design` tool takes
+  `face_dimension` too (#973).
+- **The browser app gives you something to read while Python starts.** Under the line that says how far the
+  start has got, https://factori.al/ now shows one thing it can do, headed "Did you know that in Factorial you
+  can:": 25 of them, 13 words at most each, the next one at each visit. The fact stays as the line over it
+  changes, and goes with the line once Python is ready. The line and the fact are part of the page while they
+  show, so they lie over nothing.
+- **A fraction's generators may name a factor that another generator derives (#788).** Box and Draper write
+  E = CD with C = AB; `generate_design(..., design_type="fractional_factorial", generators=["C=AB", "E=CD"])`
+  now builds that fraction instead of raising `ValueError`. Each derived factor's own generator takes its place
+  (E = CD = C·D = AB·D = ABD), the signs multiply, and the design reports that generator in the base factors
+  (`["C=AB", "E=ABD"]`); a generator written in the base factors is reported as before. A set of generators is
+  refused, with a message that names the generators, when they derive factors from one another in a cycle, or
+  when a right-hand side, written in the base factors, cancels out, is one factor, or is another generator's.
+- A desirability goal of `optimize_responses` to maximize, minimize or reach a target may leave `low` or `high`
+  out: the limit is then the least or the greatest response the model was fitted to (with a `target` given, as
+  far from the target as the result farthest from it), and a `target` left out is the midpoint of the limits. The result of `analyze_experiment`
+  holds that range in `model_summary` as `response_min` and `response_max`, and the result's `responses` list the
+  limits used. (#1570)
+- factori.al: in the balance of several responses, a response can be counted "Smoothly", on Harrington's curve,
+  which never reaches 0. Outside its acceptable range it lowers the overall desirability and does not rule the
+  settings out. A study with such a goal is saved in study format 17, which an earlier page refuses by its
+  format. (#1570)
+- `generate_design(..., n_blocks=...)` now builds blocked fractions that it refused before for having more
+  than 500,000 generator sets to score, such as 13 or 16 factors in 64 runs and 32 blocks, and 12 factors
+  in 128 runs and 64 blocks (#1593). When the least aberrant fraction of all does not split into the
+  blocks, a branch and bound over the fractions that do finds the same generators that scoring every set
+  would, up to 128 runs. It bounds the word-length pattern of every completion of a partial set, and it
+  skips a set that a relabeling of the base factors maps to one earlier in order.
+- A blocked request that the branch and bound cannot finish within its work limit (about 2.5 s) is still
+  refused with a `SearchLimitError`; the refusal is cached. Past 128 runs it is refused at once, as before.
+  The unblocked search (`minimum_aberration_generators`) is unchanged.
+- **A mixture component's effect along Piepel's direction.** `analyze_experiment(..., analysis_type="effects",
+  effect_direction="piepel")` reads each component's effect on the line where the other components keep the
+  proportions of what each holds above its lower bound: Cox's direction in the L-pseudocomponents (Piepel 1982).
+  Under lower bounds that line covers the component's whole range, between the screening design's own blends,
+  where Cox's line in the proportions leaves the region part of the way. The default stays `"cox"`, so no number
+  changes; the two are the same with no lower bounds. The `analyze_experiment` tool takes `effect_direction` too
+  (#1563).
+- **A mixture screening design for a region that upper bounds or constraints cut.**
+  `generate_design(design_type="mixture_screening")` refused such a region. It now gives Snee and
+  Marquardt's (1976) design for it: vertices of the region, chosen for the linear Scheffé model with
+  no vertex twice, and the centroid of the chosen vertices. The design has `q + 10` runs for `q`
+  components, or `budget` runs, and its metadata gives `n_vertices`, `max_prediction_variance` and
+  `g_efficiency`. A region in pieces (a `min_when_used`, a limit on the number of components) is
+  still refused. A region that lower bounds alone leave keeps the `3q + 1` blends, and a cut region
+  that is a simplex itself (upper bounds can leave an inverted one) takes them in its own coordinates
+  (#1563).
+- `analyze_experiment(..., error=(variance, df))` takes an error variance estimated from other runs or
+  another fit, and `error="pure_error"` the mean square of the replicated runs (#789 B11). The
+  coefficients, effects, confidence intervals, significance, predictions and confirmation tests then
+  use it instead of the residual, with their t tests and intervals on its degrees of freedom; a
+  saturated design gets standard errors too. The ANOVA and the lack-of-fit test keep the residual.
+  `model_summary` reports `error_variance` and `error_df`, and `optimize_responses`, `feasible_region`
+  and `steepest_ascent_cone` read them, as do the Pareto chart's limits.
+- The `"power_curve"`, `"fds_plot"` and `"prediction_variance"` plots take `random_effects`, as `evaluate_design` does: for a split-plot design, `random_effects={"WholePlot": ratio}` draws them from `X' V^-1 X`, so the power curve gives the power that `evaluate_design` reports with the same ratio, and `compare_designs` with the ratio the design records (`metadata["whole_plot_variance_ratio"]`). The `visualize_doe` tool takes it too (#1679).
+- `ratios_to_proportions` and `proportions_to_ratios` take a ratio of sums of components, such as baking powder
+  to the rest of a batter, `("x1", ["x2", "x3", "x4", "x5"])` (Box and Draper 2007, Eq. 18.2.7). The reference
+  catalogue now recomputes the blends of Kenworthy's enamel ratios and the centre of Kissell and Marshall's cakes
+  (#973).
+- The canonical analysis of `optimize_responses` gives the limiting forms of a response surface when `flat_tolerance` reads small eigenvalues as zero. `n_flat_axes` counts the axes read as flat, and `ridge_form` adds `slopes`, the slope at its origin R along the ridge's axis and each flat axis, and `origin_distance`, the distance OR from the design centre to R (under restrictions, from their point nearest the design centre). With the classification and `ridge_of`, these name each form of a ridge in one or more flat axes (#971).
+- **A smooth desirability for `optimize_responses`.** A goal takes `shape="smooth"` to score its response on Harrington's (1965) curve in place of the linear ramp of Derringer and Suich: `exp(-exp(-(b0 + b1 y)))` to maximize or minimize, and `exp(-|z| ** exponent)` to a target. The curve has no corner and never reaches 0, so a response that misses a limit lowers the composite desirability and does not set it to 0: where no setting meets every limit, the settings are still ranked. With this shape `low` and `high` are specification limits, where the desirability is `exp(-1)`, about 0.37; to maximize or minimize, the other limit scores 0.99. `desirability_at_low` and `desirability_at_high` replace those two values, and `exponent` (default 2) sets how flat a target's curve is at its top. A smooth goal takes no `weight`. Its best setting is proven as a linear goal's is, from tangents to the logarithm of its curve; only a target with an `exponent` below 1 is searched for from starting points and not reported as proven. The default shape, `"linear"`, is unchanged, and the desirability contour plot and the profiler score a smooth goal as the optimizer does (#1570).
+- **The reference catalog holds Snee and Marquardt (1976) and Piepel (1982).** Snee and Marquardt's
+  eight-component screening example (16 extreme vertices and four center runs) is fitted from its runs: the
+  linear blending model's coefficients and standard errors, each component's total effect, and the lack-of-fit
+  test reproduce. Seven of the eight printed standard errors of the total effects and two of the eight effects
+  do not, and each records why. Two more differences are stated in words, as no check kind reads them yet: the
+  eighth root of the determinant of the inverse of X'X (printed 26.291, computed 8.314), and Piepel's effect
+  along Cox's direction (printed -.45 over the component's whole range; the library keeps the line inside the
+  region and gives -0.30). Piepel's total effect along his own direction is the library's (-0.825, printed
+  -.82), verified by hand as no check kind reads it yet; his partial effect, over a part of the component's
+  range, is worked by hand. The printed numbers are those issue 1563 records from the check against the two articles on
+  11 December 2026. The catalog now has 27 sources. (#1563)
+- **A path of steepest ascent for several responses.** `steepest_path` takes a dict of fitted models by response
+  name, with a goal for each and optional `weights`, and steps along a compromise of their paths: each response
+  pulls along its own steepest path, a vector of length 1 in coded units times its weight, and the path follows
+  the sum. Each step holds every response's prediction, and `responses` says how fast the first leg improves
+  each response as a fraction of its own steepest path's rate, which is negative for a response the path makes
+  worse. Limits, a lead factor, `next_design` and `locate_on_path` work as for one response, and the
+  `steepest_ascent_path` plot draws a predicted line for each response. (#798)
+- The studentized residual chart of `visualize_doe` now also names the runs beyond its limits by the
+  analysis's `run_labels` (`run_labels_beyond_individual`, `run_labels_beyond_simultaneous`). Its
+  `rows_beyond_*` count from 1 among the fitted runs, so a run left out for a missing response
+  shifted every number after it away from the run it named (#1679).
+- factori.al: an extreme vertices design takes the centroids of the faces up to a dimension the reader picks, under
+  "Blends": the vertices alone, or with the edges' midpoints, the centroids of the 2-dimensional faces and so on to
+  the overall centroid, as `generate_design(..., design_type="extreme_vertices", face_dimension=d)` makes it. Its note
+  counts each kind of blend, and its Python code makes the same design (#973).
+- `analyze_experiment(analysis_type="box_cox", box_cox_shifts=[...])` chooses the power and the shift of the shifted Box-Cox family together, as Box and Draper (2007, Section 8.4) do. S, the residual sum of squares of the scaled power, is computed over a grid of powers from -3 to 3 and the shifts given, then minimised over the shift around each of its least values on the grid, the power free. The likelihood has no maximum as the shift nears minus the least response, so the pair is the least minimum inside the range of shifts; with none, `at_end` names the end it is at. The result's `shifted` gives the pair, and for each convention the joint region's `critical_sse`, on a chi-square or F of 2 degrees of freedom, and `unshifted_inside`, whether a power with no shift lies in the region; the Python result also carries the grid, to draw the regions' contours. On Box and Draper's textile runs the pair is (-0.04, -7.2) and no shift is needed, as they find from their Figure 8.10. The `analyze_experiment` agent tool takes `box_cox_shifts`, and a transform with its parameters as a list, such as `["power", 0.5]` or `["box_cox", 0, 3]` (#801 F7).
+- `combination_coverage` and its agent tool take `higher_strength`, the sets of factors of
+  `covering_array`, and count each set's combinations at its strength beside those of any
+  `strength` factors: an array of variable strength is checked in one call. `failing_combinations`
+  takes it too, so a failure caused by a combination of more factors of a set is listed (#1553).
+- factori.al: the limit Learn proposes from the runs that failed has its "Show Python code": the
+  process-improve code that proposes the same limit with `separating_constraint`, after the code of
+  the design and the results ([#814](https://github.com/kgdunn/process-improve/issues/814)).
+- factori.al takes limits on a mixture's components, straight in the proportions, such as `A + B <= 0.6` or `A <= 2 * B` ([#815](https://github.com/kgdunn/process-improve/issues/815)). The limits panel says what each rules out of the blends the bounds allow, and how far each component's range is narrowed. Extreme vertices keep their blends inside the limits, with or without bounds, and the study, its workbook and its Python code carry them. Learn's best blend, balance, target, specification and trade-offs are searched only among the blends the limits allow. The simplex designs, which cover every blend, and a mixture with process variables take no limits yet.
+- `nonlinear_design` and `fit_nonlinear` take categorical factors beside continuous ones (#1555). In a model
+  written as text, `catalyst == 'A'` is 1 at that level and 0 at the others, so each level can have parameters
+  of its own; a callable model gets the levels by name. The search tries each level of a categorical factor and
+  never a setting between two, `design` and `support_points` give the levels by name, and `fixed_runs` and the
+  runs of a fit give them the same way. The `nonlinear_design` agent tool takes them too.
+- `nonlinear_design` (and its agent tool) takes `prior_information=True`: the criterion adds the prior's own information, the inverse of each prior's variance (of the covariance, for a table of parameter values), to that of the runs, with `sigma` to weigh the two for a normal response. The runs then go where they tell what the prior does not, and fewer runs than parameters can be asked for ([#1555](https://github.com/kgdunn/process-improve/issues/1555) item 3).
+- `analyze_experiment` accepts element-wise numpy transforms of the factors in a model formula, such as
+  `np.log(x)`, `np.log10(x)`, `np.sqrt(x)` and `np.reciprocal(x)`: the same curated list that `lm`
+  allows, in every analysis including `"split_plot"` (#801 F6). Box and Draper's power law
+  (Eq. 8.3.15), ln Y on the logs of the three inputs, now fits. Such a term has no coded scale, so
+  its coefficients are in the factors' own units, as for `I(x ** 0.5)`. A formula whose left-hand
+  side transforms the response, such as `np.log(y) ~ x`, is pointed to `transform=`.
+- Two saturated designs, with as many runs as the model has coefficients (#788). `regular_simplex(k, scale)`
+  builds Box's (1952) regular simplex first-order design in `k + 1` runs, and `koshal_design(k, order)`
+  builds Koshal's one-factor-at-a-time design for a polynomial of any order. `generate_design` takes
+  `design_type="regular_simplex"` (inside the factors' ranges, with center runs) and `design_type="koshal"`
+  (a run per coefficient of `model_type`, from each factor's low). The reference catalogue now checks
+  Box and Draper's Koshal designs of Section 15.6 (Tables 15.14a and 15.15 among them) run for run, and
+  the radius, edges and angle of their regular simplex designs (Section 15.2 and Exercise 15.9).
+- **Second opinion: a review by rule takes a column of the run order.** A column can now be "The run order": each
+  run's place in the order the runs were made. The runs are taken in that order, so a table sorted by its factors
+  is still checked for a drift over time that could pass for a factor's effect. A column headed "Run order" is
+  guessed as one when each row has a number of its own. A run order that starts again in each block is taken a
+  block at a time. An empty cell, a cell that is no number, or two runs at one place is refused in a sentence that
+  names the rows. In `process_improve.review.rules`, the role is `order`.
+- `optimize_responses(method="ridge_analysis")` reports `first_bound`: where the ridge first meets a bound of
+  `search_bounds`, with the factor, the bound, and the restriction that holds the factor there, such as
+  `"x3 == 0.08"`, ready to add to `restrictions` for the next stage of the analysis (Box and Draper 2007, Section
+  19.5). The ridge is followed past its largest radius, out to the box's farthest corner, so a bound is found even
+  when the path ends inside the box; the point reported lies on the bound, so the next stage starts there. Path A
+  of the solubility example meets x3 = 0.08 at a predicted 8.101, as Table 19.2 prints. The agent tool
+  `optimize_responses` takes the `focus` of the next stage.
+- `optimize_responses(method="ridge_analysis")` tells the stationary points on each sphere apart. Each point of the path names its `kind`: `maximum` or `minimum` for the absolute optimum on its sphere, `local maximum`, `local minimum` or `saddle` for a point between two eigenvalues, and `degenerate` where the second-order test cannot decide. The new `path_starts` lists, for each gap between adjacent eigenvalues, the multiplier and the point where the two paths of that gap begin, at the smallest radius they reach (#970).
+- `experiments.robust_fit` fits any linear model by iteratively reweighted least squares, so that an outlying run counts for less: the t weight of Box and Draper (2007, Section 3.13) on a chosen number of degrees of freedom, Huber's weight, or the bisquare. It returns the estimates, their standard errors at the final weights, each run's weight, and whether the weights converged. The model is built from the runs as `analyze_experiment` builds it: `RunOrder` is not a factor, and a `Block` column enters as sum-coded contrasts. The Huber and bisquare scale allows for the runs of high leverage that a model near saturation fits closely, and a model the runs cannot estimate is refused ([#801](https://github.com/kgdunn/process-improve/issues/801) F5).
+- **Small composite designs on Plackett-Burman columns, and Hartley's design for two factors** (#788). `generate_design(..., design_type="ccd", cube="plackett_burman")` takes the cube from `k` columns of the smallest Plackett-Burman design whose composite design fits the full quadratic model (Draper, 1985; Draper and Lin, 1990), in one block or two. For five factors that is 12 cube runs and 10 axial runs, 22 runs before the center runs, against Hartley's 26; for seven or more it also has fewer runs, and for six as many; `metadata["columns"]` names the columns. `cube="fractional"` now builds Hartley's half fraction `I = AB` for two factors, six runs with the axial runs, where it raised `ValueError` before; it warns, and `metadata["full_quadratic_estimable"]` is `False`, when it has no center run to fit the full quadratic model.
+- `generate_design(..., design_type="three_level_screening")` builds Xu, Cheng and Wu's (2004) 27-run
+  screening design in up to 13 three-level factors, as Box and Draper print it in Table 15.10 (#788).
+  Every pair of its columns is balanced, and any five of its factors fit the full quadratic model; the
+  design's metadata gives that number as `quadratic_projection`. In blocks it is counted again with a
+  mean for each block, with a `UserWarning` when the blocks lower it. It takes no center runs. The
+  reference catalogue checks the design run for run.
+- `analyze_experiment(transform=...)` takes a transform with a chosen parameter, as a tuple: `("power", p)` fits `y**p`; `("box_cox", lambda)` is Box-Cox at the `lambda` given, not chosen from the runs, so it may go with `weights`; `("box_cox", lambda, shift)` is Box-Cox of `y + shift`, the shifted family of Box and Draper Eq. (8.4.7); and `("angular", n)` is, for counts out of `n` trials, the angle whose squared sine is the fraction, in degrees, with Bartlett's end values (a count of 0 taken as 1/4 and one of `n` as `n - 1/4`, so 8.30 and 81.70 degrees for 12 trials). Each is checked against the response's domain, reported in `model_summary` with its parameters (`power_exponent`, `box_cox_lambda`, `box_cox_shift`, `angular_trials`), named with them on a plot's axis (`power(y, p=0.5)`), and put back in the response's units with the predictions (#801 F7).
+- **factori.al opens and analyzes runs made in two kinds of plot.** A table of a split-split-plot experiment
+  (whole plots, and sub-plots inside them) or of a strip-plot experiment (plot rows crossed by plot columns)
+  opens as a study: mark its two columns of plots on import. Learn fits the spread between the plots of each
+  kind and from run to run (REML), and tests each term against the spread it meets. The shown Python code
+  fits it the same way. Goos and Jones's 48 battery cells, in 16 lots and six curing cycles, give the book's
+  three variances. Such a study is saved in study format 18. (#1511)
+- `suggest_next_runs(..., setting_step={...})` takes how finely the plant sets each numeric factor: the smallest
+  change it can make, in the factor's own units. No two runs of a batch are then one setting to the plant: each
+  differs from the others by a step or more in some factor, and with `noise=False` from the runs made too. A batch
+  believed at its predictions otherwise packs its runs close together. The `suggest_next_runs` tool takes it too.
+  The default, None, keeps every result as before.
+- `open_in_factorial`, a tool for an assistant over the MCP server, returns a link that opens a planned study in
+  factori.al: its factors, responses, limits on the settings and aim, put in the app's form for a person to check.
+  The app makes the design in their browser. The brief is packed after the link's `#`, so no server receives it.
+  From Python, `process_improve.experiments.app_link.brief_link` gives the same link.
+- The browser app's Studies menu has a "Welcome page" entry. It opens the page a first visit sees, a blank question
+  under the welcome, which a reader with a study kept in the browser did not otherwise see. The study on the page
+  stays in Your studies.
+- The browser app takes a response that is a pass and fail result or a count, beside a measured amount. A pass and
+  fail result says how many units each run tests; the run sheet and a workbook take "18", "18 of 20", or "pass" and
+  "fail" for one unit. Learn fits it by a generalized linear model, binomial or Poisson, as the Python code shown
+  fits it: the factor that matters most, in the chance that a unit passes or the mean count, each odds or rate
+  ratio, each run's fitted value, and a warning when the runs vary more than the model expects. Best settings,
+  What if and practice results stay with measured amounts for now. A study with such a response is saved in study
+  format 19, which an earlier page refuses. (#1803)
+
+### Changed
+
+- The reviewer (`process_improve.review`): a computed value takes a `key`, the keys and
+  list positions of the value in its call's output (`["effects", "Temperature"]`). The
+  checker reads the value there, and the reproduction code compares that number. Without a
+  key, the checker now refuses a number the output holds at more than one place, and lists
+  the places: before, it took the number from anywhere in the output, so a 1 matched 59
+  numbers of one call. The three worked examples give the key of every number. A review written
+  before this change is refused where it gives such a number without its key.
+- The page of a review (`python -m process_improve.review page`, and factori.al/second-opinion): for a
+  plan with no results, the card of the link says it opens the runs of the plan, not "the runs and
+  results of the main fit", and each factor's line names the column it has in the tool calls.
+- `evaluate_design(metric="screening_power")` adds a note when no test of the study has a power, as
+  for a resolution III fraction, whose every main effect is aliased with two-factor interactions; the
+  note points to the `power` metric for the coefficients of the model to be fitted. The tool's
+  description now says what the study returns (#1679 item 11).
+- `space_filling_design` with `"maximin"`, `"audze_eglais"`, `"maximum_entropy"` and `"maxpro"` now follows its
+  exchanges with a continuous search in a constrained region, a mixture and beside a `min_when_used` gap, as it
+  did on the plain box: the runs move off the sample's points and spread further (for example, a larger
+  smallest distance between ten blends of three components: 0.47 against 0.38). In a constrained or mixture
+  region the search is made once, on the best runs the exchanges found, and for designs of up to 200
+  coordinates (runs times factors); a larger design, and one in a region with a count rule, keeps the sample's
+  points. `augment_design`'s `"add_runs_space_filling"` searches the same way with `"maximin"` and `"maxpro"`.
+  Designs in these regions change for the same seed.
+- **Second opinion: the maintainer is mailed every review that ends.** The relay on factori.al mailed
+  `REVIEW_ALERT_EMAIL` only the reviews that ended with no review that passed. It now mails each review that ends,
+  passed or not: the subject says which review of the day it is and how it ended, and the email says what the day
+  has cost of its budget. It holds numbers and fixed words, as the journal does: nothing of the report, and no
+  address of its reader.
+- **Second opinion asks for a report, and for nothing else.** The page showed two forms, "Your runs" and "Your
+  report", and read as if a review needed both. It now opens on "Your report" alone. "Your runs", the review of a
+  table of runs by fixed rules on your device, is off the page for now: its form is on show only when "Get a
+  second opinion", beside a study's run sheet in Factorial, opens the page. There a line over the two forms says
+  to use one of them, and each form begins with which it is and where what you give it goes: "Either: stays on
+  your device", or "Or: sent to a language model".
+- **The Python code that reproduces a review installs what it needs.** The script that
+  `python -m process_improve.review code` writes, and that every review carries, now begins with its own list
+  of what it needs (inline script metadata, PEP 723): the release of `process-improve` that made the review and
+  the Python versions that release runs on. `uv run reproduce_review.py` then makes an environment with that
+  release and runs the script, in one command. `pip install` and `python reproduce_review.py` work as before.
+- **Second opinion tells an address that has had its review when it asks for its code.** A reader whose
+  address had its review of the day learned it only after a code was mailed, typed in, and the report sent.
+  The relay now says so when the code is asked for, under the address, and mails no code. This also tells
+  anyone who asks whether an address had its review that day; the ask counts for its network, which has six
+  an hour at most.
+- A region's constraint that is not linear, or a `count_nonzero` rule, no longer makes the whole path of steepest ascent or descent in `optimize_responses` raise: the path turns along the region's linear limits, and follows a chain such as `A <= B <= 0.8` or an `and` of linear comparisons piece by piece. It leaves out the others, and the gap below a factor's `min_when_used`, with a warning that names them (#798).
+- `steepest_path(..., base=...)` and `locate_on_path` refuse a setting of a factor whose coding has equal ends, or one that is not finite, with a `ValueError`: it has no coded value (#798).
+- A Taguchi design in the L18 (`L18(6^1 3^6)`) with a two-level factor now takes the least aliased columns with
+  the six-level column split into its two-level and three-level digits, where before the factors took the
+  columns in order. One two-level and three three-level factors alias main effects with two-factor
+  interactions about a quarter as much (`A3` from 1.83 to 0.5; `A4` rises from 0.17 to 1.5, as `A3` comes
+  first). Factors may now share the six-level column where none did before: one two-level and four three-level
+  factors take columns 0, 1, 4, 5 and 0. The design for such factors changes; Taguchi's L18 for one two-level
+  and seven three-level factors keeps its columns (#1594).
+- **The seven-factor Box-Behnken design is now the published one factor for factor (#788).** Its seven blocks
+  of three are the lines of Box and Draper's Table 15.9 (x4 x5 x6, x1 x6 x7, x2 x5 x7, ...), so its 62 runs
+  match the printed table without renaming a factor. Before, the blocks were the same design written
+  cyclically, equal to the table only up to a relabeling of the factors: a seven-factor design made before
+  this release can assign a different pair of factors to a block. The number of runs and every property of
+  the design are unchanged.
+- The design tools now refuse inputs that multiply the size of a design (#1819):
+  - `generate_design`, `write_run_sheet`, `read_run_sheet`, `recommend_strategy`,
+    `recommend_next_step`, `suggest_next_runs` and `create_simulator` take at most 1,000 factors, the
+    most columns `analyze_go_ssd` takes. A group-orthogonal supersaturated design for 1,001 to 39,800
+    factors is no longer built through a tool; one for about 10,000 factors took some 415 MB.
+  - `generate_design` takes a `budget` of at most 10,000 runs and at most 50 center points and 50
+    replicates; `recommend_next_step` at most 50 confirmation runs.
+  - A run sheet and a simulated process take at most 50 responses.
+  - A full factorial whose runs times factors number more than `settings.max_cells` (1,000,000 by
+    default) is refused, as the tools' results are: two factors of 1,000 levels each made a million runs.
+    A textbook factorial of 80,640 runs in 7 factors is still built.
+  - A `hard_to_change`, `very_hard_to_change` or `hard_limits` name that is not a factor is refused
+    with the first ten unknown names and the first ten factors, and how many more of each: the
+    message listed every name, so a long list gave a long message.
+- **A definitive screening design in 3 or 4 factors has 13 runs.** Without a `budget`, `generate_design(..., design_type="dsd")` builds the design from the conference matrix of order 6 for 3 or 4 factors, with 3 or 2 fake factors, instead of the minimal 9 runs. The 9-run design cannot fit a full quadratic model in any 3 of its factors (10 coefficients); the 13-run design fits one in every 3 of them, and its fake factors leave error degrees of freedom, so the 4-factor design no longer warns that it has none. `budget=9` gives the 9-run design as before, and the metadata's `note` says so. `dsd_run_count` and the strategy's run estimates follow; `definitive_screening_runs`, the anchor of the OMARS trade-off table, stays the minimal design.
+- **factori.al: the fact shown while Python starts has a tint of its own, and stays to the end of the first
+  analysis.** It is on a plum tint, apart from the line over it, in a light and a dark page. It used to go with
+  the first line after Python was ready; it now stays under each line that follows, the packages for fitting
+  models and the analysis a reopened study begins included, and goes with the last of them. A reader scrolled
+  down to the charts keeps their place as it goes. A line that stays, such as an error, still takes its place
+  at once.
+- `analyze_omars` searches a model size exhaustively only while the subsets of it and of every smaller size number
+  at most 200,000; before, each size was checked on its own. With 18 or more candidate terms the beam search can
+  take over at a smaller size (after size 7 with 20 candidates, after size 4 with 31), and it no longer returns to
+  an exhaustive search at a larger size. Such an analysis can choose other terms: an 8-factor definitive screening
+  design analysed with `quadratic_heredity="strong"` has 31 candidates and searches size 5 by the beam. With 17
+  candidates or fewer nothing changes. `details["subset_search"]` no longer says "exhaustive" for a search that
+  used the beam at some sizes (#1819).
+- **Second opinion's status line is shaded ochre while a review runs**, so a reader sees at a glance that the
+  review is still at work; it is plain again once the review has ended.
+- **Second opinion has its own address.** The page moved from https://factori.al/review/ to
+  https://factori.al/second-opinion/, a name that says what it does. A link to the old address still opens it, with
+  its query and the example it names: the server answers it with a permanent redirect, and the build keeps a page
+  at the old address that forwards the browser where the server has no redirect.
+- `recommend_strategy` screens four or more mixture components with Snee and Marquardt's mixture screening
+  design (`design_type="mixture_screening"`, `3q + 1` blends) when they span the simplex, or the smaller simplex
+  that lower bounds leave. It gives each component's effect over its whole range with a standard error, where the
+  `q + 1` blends of before left about one degree of freedom; a plan with no budget grows by up to `2q` runs. Three
+  components, a region that upper bounds, a `min_when_used` or constraints cut, and a budget the screening
+  design does not fit keep the blends for the linear Scheffe model of before (#1563).
+- When one cut makes a plan fit its budget, `recommend_strategy` now takes the cut that keeps the most runs,
+  so a large stage is no longer given up where a smaller cut to another stage fits. Three factors with a budget
+  of 30 runs now keep the screening design's three center points and drop one of the central composite design's:
+  11, 16 and 3 runs, where the plan was 8, 17 and 3.
+- A Taguchi design, or a `main_effects_plan` of 16, 32 or 64 runs, whose 2-level factors can take the digits
+  of 4-level columns (in `L16(4^5)`, `L32(2^1 4^9)` or `L64(4^21)`) now takes the least aliased digits and whole
+  columns, not the first ones in order. Each 4-level column counts as two 2-level digits, as the 6-level column
+  of the L18 counts as a 2-level and a 3-level digit. Two 4-level and four 2-level factors in `L16(4^5)` go from
+  `A3` = 7 to 6, and one 4-level and seven 2-level factors from 9 to 7; `A4` can rise, as `A3` comes first. The
+  design's runs and `metadata["columns"]` change for such factors. The search is made only when every set of
+  columns and digits can be tried, which depends on the array and on how many factors of each level count it
+  holds: eight 4-level and six 2-level factors in `L64(4^21)` keep the columns in order (#1594).
+- **`factorial-usage` times every start of Python on factori.al, whole.** The report timed a start only
+  where the browser downloaded the app's own Python, on a first visit and after a deploy, and left out the
+  time to unpack and import it. As Python starts, the app's worker now asks the site for one small file
+  (`start.txt`), past every cache, at two steps: once Pyodide and its packages are loaded, and as Python is
+  ready. A request names its step and holds nothing of the reader. The report times each start to the second
+  request, apart for a first visit, the first visit after a deploy, and any other, and splits it in three:
+  the page, Pyodide, and process-improve. A start is timed where the log holds it whole, so two that overlap
+  from one network and browser are left out. Starts of a build before this change are no longer timed. Run
+  `setup.sh` on the server to install the new report (#1846).
+- factori.al: limits on the settings take as many factors as a study, 40, in place of 14. Checking the limits and
+  drawing their picture took up to 6 s here, at 16 factors (the most whose corners the region lists one by one) with
+  two limits through corners of the box. The table of corners to mark still lists up to 8 numeric factors.
+- `DesignRegion` lists the vertices of a region cut by straight limits in many factors over ten times faster (15
+  factors with two limits: 5.1 s to 0.4 s; with three limits through corners of the box: 37 s to 1.9 s). The edges
+  between vertices on exactly as many boundaries as there are factors are matched by sorting their sets of
+  boundaries, not tested pair by pair. Where the search for a third vertex on the boundaries two vertices share
+  would take long, the two are joined when those boundaries have rank one less than the number of factors. A cut
+  that must leave more vertices than are listed stops at once.
+- `nonlinear_design`: `d_efficiency_lower_bound` is also taken from fractions spread over the runs' settings, the
+  corners of the region (up to ten factors) and a random sample of it, moved towards the best ones. A wide prior can
+  need more settings than the runs have, and the bound from the runs' own settings could then read far below the
+  efficiency: for eight runs of a logistic model in four factors it read 0.37 against an efficiency of 0.90, and now
+  reads 0.90. It can still be below the efficiency where the best settings are neither corners nor near the sample.
+  The bound can only rise.
+- **An optimal design is now the same on every processor for the same `random_state`.** Where two starts,
+  two candidates for a run or two swaps were equally good, which one the search kept depended on the last bits
+  of a sum, and so on the processor's linear-algebra kernel. The search now treats values within a relative
+  1e-9 as a tie: of two starts or two swaps that tie it keeps the first, and of two candidates for a run that
+  tie it draws one with a generator seeded by the start, so that replicates do not pile up on the first
+  candidate. On 45 designs of each criterion under four kernels, D-, A-, I-, E- and K-optimal designs now agree
+  on every kernel; before, up to 31 D-, A- or I-optimal designs, 17 E-optimal and 4 K-optimal ones differed.
+  Some designs change for the same `random_state`, each to a design with the same criterion value. G-optimal
+  designs still differ in one case of nine. (#1169)
+- In factori.al, a recipe's form speaks of components (#1531). Its table is headed "Component name" and each row is
+  a component, with no switch for a category, which a mixture refuses; a row that is categorical, from before or from
+  two labels typed as its levels, keeps its switch, to undo it. The button adds a component, the one for a categorical
+  factor is not offered, and the card "What do you want to learn?" no longer lists the aims of factors with ranges.
+- **Second opinion: the review's headline takes the colour of its most serious finding's pill.** "Do not rely on
+  the conclusions as written" and "Do not go on as planned" are drawn red, a headline that holds with limits ochre,
+  one that holds with errors to fix in the document in the text's colour, as a presentation finding's grey pill, and
+  one with no finding green. "No designed experiment to review" keeps the text's colour. Each was drawn ochre before,
+  whatever it said.
+- `optimize_responses(method="ridge_analysis")` gives the multiplier `mu` at radius 0 as plus infinity when maximising and minus infinity when minimising, the limit the multiplier reaches as the radius shrinks, in place of NaN. A tool call sends it as null, as before (#970).
+- `recommend_next_step`: after a second confirmation miss, when the full quadratic model misses
+  the runs as well, the step (`investigate`, or the confirmation of a moved optimum) now offers
+  `add_runs_by_expected_improvement` among its `alternatives`, with a reason: if the process has
+  not changed, no polynomial describes the response, and a Gaussian process of every run proposes
+  the runs. The step itself is unchanged.
+  ([#1374](https://github.com/kgdunn/process-improve/issues/1374))
+- **Second opinion keeps no copy of a report.** The box "You may keep my upload to improve this tool", ticked
+  until a reader unticked it, is gone, and the relay no longer writes `cases/`. In its place a box, "Keep me up
+  to date", is not ticked until the reader ticks it: the relay then keeps that reader's email address, and
+  nothing else, in `updates.jsonl`, to tell them when Second opinion changes. The page asks only once the server
+  runs a relay that keeps that list.
+- **The reference catalog recomputes what it left unchecked of Snee and Marquardt (1976) and Piepel (1982),
+  read now from the articles themselves.** Snee and Marquardt's eight-component example checks 82 numbers, up
+  from 49: the effect of each component over its range, both pooled models of Table 6, and the design's
+  statistics over the region's 182 vertices (its eighth roots, largest prediction variance and G-efficiency).
+  Piepel's example checks 12 numbers, up from none: each effect along Cox's and along Piepel's direction, and
+  the blends Piepel prints on his line. Each number that differs records its cause, the determinant statistic
+  (printed √10 times larger) and the effect of component 8 (printed from its coefficient) among them. A
+  contrast's standard error now uses the covariance of the coefficients, which a Scheffé model's are correlated
+  by, so the total effects' standard errors are read directly. (#1563)
+- factori.al: whole plots numbered afresh in each block of an imported table are taken as different whole plots, as books number them in each replicate. Before, such a table was refused with "A whole plot lies in two blocks". (#1511)
+- factori.al says what stands behind its answers. The welcome has four counts, each with the page that shows it:
+  the printed numbers reproduced, the designs, the experiments and designs of the catalog, and that no language
+  model designs or analyzes. Learn's answer is a heading and a line for each setting, with where the value sits in
+  the factor's range, and "How this answer was found" opens under it. How Factorial works opens with "Can my
+  organization use it?": nine questions with a short answer each, which a button copies for an approval form.
+- factori.al's build writes `sitemap.xml`, `robots.txt` and `llms.txt` from the pages it builds, and the user guide
+  gives its address to a search engine.
+- `analyze_experiment(..., analysis_type="glm")` now reads its coefficients on the scale `coding` asks for, as `"coefficients"` does, and names them the same way. By default a numeric factor is coded from -1 to +1, a factor of two labels is one -1/+1 column named for the factor, and a factor of three or more labels is effects coded (`M[S.x]`), so the `exp_coefficient` of a level compares it with the geometric mean over the levels. `coding="actual"` gives the 2.8.0 coefficients: factors as given, labels treatment coded against the first level. The fitted means, tests and predictions do not change, and the result also holds `coefficients_actual`, `coding` and `factor_coding`.
+- **factori.al's footer links to Second opinion**, on every page, after "Design catalog". The pages that say
+  what Second opinion keeps now also say that a backup stored in the EU keeps an address 30 days after it comes
+  off the list of updates. The server's daily job for it is `deploy/factorial/review-backup-daily.sh`, which
+  `setup.sh` installs and which does nothing until its settings name the backup's folder.
+
+### Fixed
+
+- A split-split-plot or strip-plot design from `generate_design` now searches for a place for each fixed run where its whole plot and subplot, or its row and column, hold no fixed run with other settings. Before, the fixed runs took the first places of the layout in their given order and were often refused, so a design's own runs, given as `fixed_runs`, could seldom be grown to a larger budget. The fixed runs take the plots of the new layout, not those they were run in. Fixed runs for which no place is found are refused with the layout's counts of plots, rows or columns, and the advice to choose another budget (#1571).
+- `recommend_next_step` refuses a target that is not a finite number. `suggest_next_runs` refuses a factor named
+  `predicted`, `std_error`, `expected_improvement` or `within_limits`: the runs it proposes give those columns to
+  the model's output.
+- `analyze_experiment` gives `model_summary.r_squared_pred` and `r_squared_pred_without_blocks` as NaN, not a large
+  number made of rounding, when a run has a leverage of 1 (a saturated fit in the factors' own units, or a run alone
+  at a level): the fit without that run cannot predict it. The refit that keeps one term per alias chain now keeps
+  the constant of blends that sum to 1 only after rounding.
+- **factori.al colors a mixture's triangle up to each upper bound and into each corner** (#1531). Its blends are
+  a lattice of 40 steps a side from the lower bounds, and an upper bound between two steps left the last step
+  uncolored, so a best blend on that bound was starred just past the colored blends. A blend less than a step past
+  an upper bound is now moved onto it, and the excess goes to the components above their lower bounds, so the
+  corners of the region are drawn too. The page and its Python code do the same.
+- The alias-optimal search (`design_type="alias_optimal"`) now reaches the least aliased design in small cases where it stopped short (#1653). A design that the search reaches under the D-efficiency floor is moved back above it and searched again. A design folded over from a Hadamard matrix of half the runs is now one of the starts. Six factors in 24 runs now give the folded 12-run Plackett-Burman design, with no main effect aliased with a two-factor interaction; in two blocks, the fold is the block.
+- A Box-Behnken or Doehlert design in blocks that cannot hold the quadratic model warns. Its blocks are
+  chosen for a smaller model; before, that happened without a word. The warning says which model the blocks
+  keep and why (too few runs for the model's terms and a mean for each block, or no center run at all), and
+  the center runs that would keep the quadratic model (#1373).
+- `accelerated_life_test_plan` keeps every setting the model needs. When a stress is used at the lowest level of
+  its range, the quantile in use hardly depends on that stress's coefficient, so the search gave the one setting
+  that estimates it almost no units, or moved it next to another setting; leaving it out or joining it then
+  refused the plan as unable to estimate every coefficient. Such a setting now stays in the plan; one that was
+  next to another setting moves to the far end of the stress's range, where it estimates the coefficient. A plan
+  the search found before is unchanged (#1554).
+- The MCP server over HTTP with a key reads a refused request's body, up to 4 MiB, before it answers 401, and the
+  401 closes the connection. It closed the connection with the body unread, which reset it: the caller saw a
+  dropped connection in place of the 401, on Windows even for a small request. A caller that sends
+  `Expect: 100-continue` is refused before it sends its body.
+- Searches that hold BLAS to one thread (the maximin, maximum-entropy and IMSE space-filling searches, Gaussian-process fits, the sensory mixed assessor model and life-test plans) no longer leave the process at one BLAS thread when two of them overlap in the MCP server's worker threads: overlapping searches share one limit, and the process gets its own thread count back when the last ends ([#1780](https://github.com/kgdunn/process-improve/issues/1780)).
+- **Second opinion, "Your runs": a fit that uses every run is no longer told that it fits well.** With as many
+  terms as runs the model fits the results exactly and leaves no residual, and the review by rule
+  (`process_improve.review.rules`) still said "no sign that the model lacks a term. It explains 100% of the
+  variation" and "the residuals raise no doubt". Both checks now answer `cannot_tell`, with the reason. A full
+  two-level factorial, with centre runs or without, is now called one: the review said "The runs are no regular
+  fraction of a two-level factorial".
+- **Second opinion: a document with no designed experiment in it is told so.** A review of such a document (a
+  production schedule, a letter) was headed "The plan holds, with limits" when it held one finding, and on
+  factori.al the table of calculations went on saying "Waiting for the first step." after the review was drawn.
+  A review that gives no number and answers every check `not_applicable` is now headed "No designed experiment to
+  review" (`process_improve.review.schema.NO_EXPERIMENT`), its page is titled "Review of a document", the
+  reviewer's instructions say what to write for such a document, and the page says "No tool was run: the review
+  needed no calculation."
+- **A tag in a review on factori.al goes to what it names.** Pressing a tag such as T1 or aliasing in the review
+  on the Second opinion page made the review go blank: the review is shown in a frame, and the frame read the tag's
+  link as the page's own address, which the site lets no frame show. The tag now goes to the calculation, the
+  table or the check that it names, which is ringed, and a line above the review says what a tag is.
+- In the browser app, with a factor that is hard to change, the Python code of the coefficients, Effects and Pareto
+  views drew the ordinary fit's intervals while the page drew the split-plot fit's. The code now reads the split-plot
+  fit, as the page does.
+- `generate_design(design_type="alias_optimal")` scores every design of the candidates when
+  they are few enough to score in about a second, and the design is not in blocks, so the least
+  aliased design it returns is exact. Three factors on three levels in five runs at
+  `min_d_efficiency=0.5` stopped at `tr(A'A)` = 0.47 at 7 seeds of 10, where 6 designs reach 0
+  (#1653).
+- At a floor near zero (`min_d_efficiency=1e-6`), a design that cannot estimate the model could
+  pass the floor, as `slogdet` can give a singular matrix a positive sign and a log det near -35.
+  Its meaningless `tr(A'A)` was then returned as the least, and the exchange of two runs at once
+  never stopped. Such designs are now left out.
+- `metadata["alias_sum_of_squares_of_d_optimal"]` is the least `tr(A'A)` of the D-optimal
+  designs found, as a D-optimal design is seldom unique; it was that of the first one found, and
+  can now be lower.
+- `generate_design(design_type="alias_optimal")` on a grid too large to list (past 100,000 points, such as
+  17 or more two-level factors) no longer keeps its runs to a sample of the grid, once one row exchange over
+  the sample would cost five times what all the starts are allowed. A run then moves along one factor at a time,
+  and the points it moves to are made as the search reaches them. The points of the orthogonal designs of
+  that many runs are held beside the sample, so `min_d_efficiency` is a fraction of an orthogonal design's
+  D-efficiency where one exists. Twenty two-level factors in 28 runs take 27 s in place of 404 s, and the
+  design is less aliased (`tr(A'A)` 136.9 in place of 153.8). A design in blocks still keeps to the
+  sample (#1653).
+- The alias-optimal search (`design_type="alias_optimal"`) on a small grid now also exchanges the least aliased designs it finds two runs at a time, which reaches designs that one run at a time cannot (#1653). Two factors on five levels with `A + B <= 1` in 7 runs missed the least aliased design at 15 of 20 seeds at floors of 0.8 and 0.7, and now miss it at none; such a design takes about 0.35 s in place of 0.2 s. The pair exchange runs only where its work is small (here two factors in up to about 10 runs), so larger designs take the same time as before.
+- `evaluate_design` gives the `alias_structure`, `clear_effects`, `minimum_aberration` and `resolution` of a
+  two-level fraction past 24 generators, which it refused before because the defining relation is too large
+  to list. 45 factors in 64 runs (2^39 - 1 words) take under a second. Each effect is reduced against the
+  generators to a coset, and effects in the same coset are aliased, so no word is listed; this is used at
+  every size where the effects of up to `max_alias_order` factors are at most 2,000,000, and 20 factors in
+  32 runs now take under a second where they took 103 s and 5.6 GB. Where the words outnumber the runs, the
+  word-length pattern is counted from the design's columns by the MacWilliams identities. The chains are
+  refused only when the effects are more than 2,000,000 and the relation has more than 2^24 - 1 words (#1593).
+- A letter repeated in a generator cancels: `E=AABC` is the word `BCE`, which `evaluate_design` read as `ABCE`.
+- `design_type="audze_eglais"` is faster for large designs (#1819): five factors in 500 runs take 32 s in
+  place of 87 s, with the same runs. The exchanges keep a table of each sample point's energy against the
+  runs a block of the sample at a time, and the continuous search builds its gradient a factor at a time. In
+  one factor the gradient is summed in another order, and a design can differ from before in the seventh
+  significant digit.
+- **factori.al: an error in the bar no longer covers what is kept under the bar.** An error has rows of its
+  own in the bar, which is taller while it shows. The map beside the run sheet was held 62 px from the top of
+  the window, and a section scrolled to 120 px, whatever the bar's height: both went under a tall error. The
+  page now measures the bar, and the map beside the run sheet, a floating map and a section scrolled to follow
+  it. While Python starts on a phone, the status line has room for two rows, so a line of two rows no longer
+  moves the page under it by a row (#1849).
+- The exchange that splits a design into blocks (`generate_design(..., n_blocks=...)` when the blocks cannot
+  come from the design's own generators, and `augment_design(..., "add_blocks")`) screens the swaps of a run
+  with every other run from one inverse, and scores afresh only those that may gain, where it re-centred the
+  design and took a fresh determinant for every swap. The swaps kept are those it kept before, so the blocks
+  are the same, and 50 factors in 128 runs in 32 blocks take about 1 s in place of 27 s. While the centred
+  design is singular or nearly so, every swap is still scored afresh (#1593).
+- `trade_off.blocked_minimum_aberration_generators` no longer refuses a design whose search has too many generator sets to score when the least aberrant fraction of all splits into the blocks: that fraction is then also the least aberrant of those that split, and it is returned (#1593). Of the fractions of 16 to 256 runs in 2 to 64 blocks, 278 are refused in place of 704. `generate_design` is unchanged, as its own fraction is that same least aberrant one; this serves direct calls.
+- A rule of `covering_array` or `combination_coverage` whose arithmetic on integer levels passes what 64-bit
+  numbers hold, such as `a * b < 0` with levels near 3.04e9, is refused. Before, the product wrapped round to a
+  negative number without an error, and the rule disallowed a combination it does not name. The check works
+  the rule again in Python's integers, which do not wrap, so levels past 2**53 are compared exactly; integer
+  levels of a narrower type are worked in 64 bits (#1553).
+- `generate_design(..., design_type="fractional_factorial")` no longer runs out of memory for a fraction of many
+  generators, such as 45 factors in 64 runs (2**39 defining words), with or without blocks. The resolution is
+  now worked out from the design's runs by the MacWilliams identities, not by listing every defining word, so
+  30 factors in 64 runs also take 0.3 s instead of 3.5 s (#1593).
+- `defining_relation(design)`, and `evaluate_design`'s `defining_relation` and `alias_structure` metrics and
+  `augment_design`'s foldover, which list every word, now refuse a relation of more than 24 generators
+  (16,777,215 words) with a `ValueError`, where they ran out of memory before: the list doubles with each
+  generator, and 25 would take about 14 GB. `defining_relation` gives the design's resolution in its message.
+- A design of a hundred factors or more no longer prints pandas' `PerformanceWarning` that the frame is
+  highly fragmented (#1819). `gather`, which builds every design's frame, now makes the frame in one step
+  instead of inserting the columns one at a time. The columns of one type are then held together, so under
+  pandas 3 `design[columns].to_numpy()` can return a read-only view: pass `copy=True` to change the array
+  in place.
+- `accelerated_life_test_plan`'s `efficiency_lower_bound` for `criterion="quantile_variance"`, with planning
+  values and not a prior, is also taken at Elfving's direction, solved over the candidate settings and again
+  with the settings where its gain is largest added. The plan's own direction gave limits that moved with the
+  last digits of `life_at_use`: in a four-stress case from 0.39 to 0.985 for plans whose variances differ by
+  about 1%. They are now 0.990 to 0.9999 (#1554).
+- With linear stresses alike in every way, the climbs to the largest gain missed its top by up to 2.5%, so
+  `efficiency_lower_bound` could report up to 0.99999 for a plan another plan beat by 0.3%. With one set of
+  planning values the top is on an edge of the test region, and the climbs now also start from the edges'
+  best points. A plan takes about twice as long, 0.9 s in place of 0.5 s on average for four stresses (#1554).
+- `accelerated_life_test_plan` adds the test region's setting of largest gain to its best fractions and chooses
+  and polishes them again, while that lowers the loss. The polish could stop at a plan of efficiency 0.83 when
+  `life_at_use` changed in its last digits, and a test of 100,000 units, which the rounding moves at most 20 units
+  of, kept a plan of efficiency 0.970. Such a test now gets a plan of efficiency above 0.999. The whole units are
+  rounded from both sets of fractions, and the better plan is kept.
+- `accelerated_life_test_plan` reports a tighter `efficiency_lower_bound` for a prior and for
+  `criterion="d_optimal"`, and a correct one where a prior's bound was too high. With four sets of planning
+  values a millionth apart and four stresses, the bound was 0.37 and 0.65 for two such priors, and is now
+  0.999; it takes Elfving's direction, one for all the sets. With a prior, the search for the setting of the
+  largest gain missed it by up to 3.4%, which made the bound pass the efficiency of a known plan (0.99995
+  against 0.9972 over four equal stresses). The D-optimal bound is Atwood's, `p * log(largest gain)` in
+  place of `p * (largest gain - 1)`. (#1554)
+- `accelerated_life_test_plan` and `evaluate_life_test_plan` no longer raise `RuntimeWarning: overflow encountered in exp` for a Weibull life when the censoring time is far past the life at a setting. The failure probability there was, and is, 1. A failure probability that underflows is now 0, not -0.0.
+- `analyze_life_test` no longer raises `RuntimeWarning: invalid value encountered in scalar multiply` before it refuses use conditions too far from the stresses tested.
+- `design_type="maximin_lhs"` is faster for large designs, with the same runs: its swap search summed the whole run-by-run table of the Morris-Mitchell criterion at every swap it tried. It now keeps that sum as it goes. Five factors in 500 runs take 4.7 s in place of 15.8 s, and in 2,000 runs 43 s in place of more than 10 minutes (#1819).
+- `optimal_measure` no longer refuses candidates whose categorical column declares a category that no
+  candidate has. Such a category made the model's columns linearly dependent, and the error said that the
+  candidates could not estimate the model. It is now dropped, as it holds no setting, so a categorical column
+  with one category in use drops out of the model, as a column of text did already, and the column in
+  `support_points` holds the categories in use. A design's categorical column is read as its values, so a
+  design whose categories are in another order than the candidates' is no longer refused (#972).
+- The residuals-vs-order plot draws a fit with a missing response in its run order. Given every run in
+  `design_data`, the one left out of the fit among them, it read the design's `RunOrder` for one run more than
+  the residuals, so it drew the residuals at their positions 1, 2, ... among the fitted runs on an axis titled
+  "Run Order", with no message. It now picks the fitted runs' rows by the analysis's `run_labels` when they
+  are positions in `design_data`, as through the tools: each picked row's response, on the fit's scale after
+  any `transform`, must be its run's response in the fit. A frame's own index (a generated design's, from 1)
+  fails that check, and the rows' order is drawn as before (#1679).
+- The Box-Cox plot leaves a run without a response out of the profile. Given `design_data` with one, it drew
+  no log-likelihood and reported the grid's end, -3, as the optimal lambda.
+- Second opinion: a press on a step's "View result" opens its result, though the next call
+  starts or ends during the press. Each row of the table was made anew, and the page scrolled to
+  keep its status line on the screen, so the press ended on another button and the browser sent
+  no click: on a phone, and in WebKit, Safari's engine (#1686). A row that has not changed is now
+  kept, and the page is not scrolled while a pointer is down.
+- `design_type="maxpro"`, `"maximin"` and `"maximum_entropy"` are faster for large designs (#1819). In two or
+  more factors the runs are the same as before. Five factors in 500 runs take 55 s in place of 20 minutes
+  (`maxpro`), 18 s in place of 263 s (`maximin`) and 164 s in place of 540 s (`maximum_entropy`). `maxpro`
+  judges a swap by the terms of the two runs swapped, not by the whole criterion; `maximin` keeps each
+  sample point's distances to its two nearest runs; `maximum_entropy` updates its weights in place. In one
+  factor, `maxpro` no longer takes a swap that only reorders the runs, which rounding sometimes took
+  before: a few one-factor designs hold the same runs in another order, or differ in the sixth decimal.
+- **`steepest_path` takes limits with a coding that runs from high to low.** A model whose `factor_coding`
+  gives a factor's low above its high (a factor that falls as its coded setting rises) raised a validation error
+  as soon as the path had any `constraints`. (#798)
+- **`steepest_path` takes an equality of up to 500 characters.** An equality was rewritten about 14 characters
+  longer before it was read, and more where it was written without spaces, so one within the 500 characters a
+  limit may have was refused as longer than that. (#798)
+- **`factorial-usage` counts a page when a browser opens it.** Once a browser, the app fetches its own pages
+  for the copy it keeps for use without a network: the report counted each as a view of Home, Features, About
+  and Other. It now counts a page the browser asked for to show, so those four columns are lower by about one
+  a new browser. An address in the log that cannot be split, as one with an unclosed bracket, no longer stops
+  the report or the jobs that keep its counts.
+- The workbench's `AddColumn`, `FilterRows` and `Transform` steps refuse an expression whose integer arithmetic
+  goes past what the column's type holds (2**63 for 64-bit integers, or below zero for unsigned ones), naming
+  the part that does, instead of wrapping it round to a wrong number without a warning. A sum, difference,
+  product, power, negation or `abs` is checked. Signed and unsigned 64-bit columns worked together past 2**53,
+  which numpy does in floats that round them, are refused too, and so is a constant past 64 bits, such as
+  `9 ** 9 ** 8`, which raised an `OverflowError` or took minutes before. Integers that the type holds are
+  still compared and worked exactly (#1842).
+- The disallowed rules of `covering_array` and `combination_coverage` use the same check, step by step. A rule
+  whose arithmetic wraps is now refused even where the wrapped number did not change which combinations it
+  disallows, and the arithmetic in a rule that also uses `&`, `|` or `~` on integers is now checked too.
+  Unsigned levels that signed 64-bit numbers hold are worked as signed, so a difference below zero is no
+  longer refused.
+- The `covering_array` and `combination_coverage` agent tools name a `strength` above the number of factors before any set of `higher_strength`, whose strength must be above it. They named the set first, so the message sent the caller to change the set ([#1553](https://github.com/kgdunn/process-improve/issues/1553)).
+- factori.al: the Python code shown beside the Cox lines of a mixture with process variables, drawn through the centroid of the design's blends, holds the centroid itself, as the page's lines do. It left it out, so its lines had one point fewer than the page's when the centroid fell between two of the 41 points.
+- `lm`, `predict` and `fit_across_blocks` (and its `predict`) now read an integer column that the formula passes
+  to a numpy function, such as `x` in `np.reciprocal(x)`, as floats. numpy keeps an integer's type, so
+  `np.reciprocal(2)` was 0: the model was fitted on the wrong values and predicted them. The column is a float
+  for the whole formula, so `C(x)` then names its levels `2.0`, and `I(x ^ 2)`, a bitwise XOR of integers that
+  `I(x ** 2)` was meant to be, now fails.
+- In Factorial, a procedure written, changed or cleared after a study is shared in a locker now reaches the other
+  browsers of the locker, merged as a result is. Before, each browser kept the procedure it had, and the locker held
+  whichever browser wrote last. A procedure changed in two browsers keeps the one that reached the locker first, and
+  the page shows the words it replaced, to copy back. Closes the locker half of
+  [#1544](https://github.com/kgdunn/process-improve/issues/1544).
+- **The concept map's 40 terms with no anchor of their own in the book open the book's one tab.** They are the
+  terms with no section of their own in the book, or quoted on another page than their section's, and each press
+  of their link opened one more tab, as only there does a browser scroll to a quoted sentence. The book now has a
+  label before each of their sentences (kgdunn/pid-book), and their links go to it in the book's tab, as the other
+  terms' links go to their section.
+- A constrained mixture region whose vertices all lie within 1e-9 of one blend, in every component, is one blend.
+  Its vertices were kept apart if they differed by more than 1e-10, while a constraint counts as active within
+  1e-9, so `A + B <= 3e-10` gave three vertices with no edges and an extreme-vertices design of blends equal to 9
+  decimals. A vertex, or a candidate blend between vertices, within 1e-9 of an earlier one in every component is
+  now dropped. `design_type="mixture"` now refuses a region of one blend too, as the extreme-vertices and
+  screening designs do, where it gave runs that were all that blend (#973).
+- `suggest_next_runs` with `noise=False` no longer proposes a run already made or already in the
+  batch, whose output a computer experiment would only give again. The batch stops short of
+  `n_runs` instead, as once every combination of categorical levels is made or proposed, and a
+  study with nothing left to propose raises `ValueError`.
+  ([#1374](https://github.com/kgdunn/process-improve/issues/1374))
+- `analyze_experiment` refuses a model term that is infinite at a run, such as `np.log(x)` or `I(1 / x)`
+  where `x` is 0, and names the runs. Before, the fit failed in the SVD with no word of the term. A run
+  where a term is NaN, such as a Becker term at a vertex, is still left out of the fit.
+- `analyze_experiment` refuses a new point where the model has no value, such as `I(x ** 0.5)` where `x`
+  is below 0, in a prediction, a confirmation test, a GLM or a split-plot analysis, and names it. Before,
+  the point was left out and each prediction after it was reported for the point before.
+- **More of the optimal-design searches pick the same design on every processor.** Where a search scores
+  only a pool of the most promising swaps, or keeps the best of several starts or trades, a value that tied
+  to within rounding could fall on either side of the cut, so the processor's linear-algebra kernel decided
+  which one it kept. The pools of the E-, K- and G-optimal searches, the K-optimal estimate of a swap when the
+  extreme eigenvalue repeats, and the best-of loops of the blocked, mixture, split-plot, covariate and
+  alias-optimal searches now keep the first of values that tie to within a relative 1e-9. The designs
+  measured on four kernels did not change. (#1169)
+- **Cross-validation folds: a NumPy integer, PLS-DA's permutation test, and a splitter as PLS-DA's `inner_cv`.**
+  - A `cv` given as a NumPy integer, such as `np.int64(5)`, is a number of shuffled folds in `PLS`, `MBPLS`, `PCA`
+    and `PLSDA`, as the same Python integer is. scikit-learn read it as unshuffled folds in the row order,
+    `MBPLS.select_n_components` and `nested_cv`'s `outer_cv` refused it with an `AttributeError`, and
+    `PCA.select_n_components` used 5 folds whatever the number.
+  - `PCA.select_n_components` refuses a `cv` below 2 for `cv_scheme` `"ekf"`, `"ckf"` and `"ek"`, as `PLS` does. One
+    fold held out every element, and `"ekf"` then gave a Q2 of 0 for every count and chose one component.
+  - `PLSDA.permutation_test` with an integer `cv` takes each class's rows into the folds in a shuffled order, seeded
+    by `random_state`, as PLS-DA's other cross-validation shuffles them. The folds followed the rows' order, so data
+    sorted by time or batch was scored on folds unlike their training rows. Its p-values for a given `random_state`
+    change.
+  - `PLSDA.permutation_test` reads splits given as a generator once. The observed accuracy used them up, so every
+    null draw scored 0 and the p-value was the smallest possible. Its accuracies are over the rows the splitter
+    tests: a splitter that tests a row twice, or not at all, gave an accuracy over 1 or under the true one.
+  - `PLSDA.nested_cv` takes a splitter as `inner_cv`, and gives it each row's class. A stratified splitter refused
+    the class-indicator matrix as a multilabel target.
+- The residuals-vs-run-order plot draws each residual at the place in the run order that the
+  analysis used, which `residual_diagnostics["run_order"]["positions"]` now holds, also for a
+  saturated fit. Before, it read the order from `design_data`: with no response column there it drew
+  the residuals in the rows' order, with no message, and with the rows in another order than the data
+  that was analyzed it gave each residual another run's number (#1679). A `RunOrder` with an infinite
+  value is no longer taken as a run order.
+- **Second opinion: a line break inside a cell of a Word table no longer splits the table's row.** Each break
+  started a new line in the text sent, so the page drew every piece after a break as a row of its own. Each run of
+  line breaks in a cell is now one space, and the row stays one line.
+- A blend written with five decimals or fewer meets a limit, and sums to 1, to its rounding in
+  `DesignRegion.feasible` and in `orthogonal_mixture_blocks`, as a candidate blend or a run already made
+  does in a constrained mixture design: three fats of 0.4 / 3 written as 0.13333 are inside
+  `a + b + c >= 0.4`, and a common run of 0.33333 three times is the centroid (#1742). A blend written with
+  more decimals is judged as before.
+- **factori.al: runs from a model of every run are each suggested once.** The model can put a batch of runs closer
+  together than a plant sets them apart, so rounded as a plant sets them some were the same run: in the worked example,
+  the 4 runs asked for were 2 runs, one of them three times, and "Add these 4 runs" added it three times. A run that a
+  plant would set as it sets a run above it is now left out, also where a limit keeps a run unrounded, and the page says
+  how many of the runs asked for were left out that way (`repeated` in `api_suggest_runs`).
+- The Python code shown for the triangle of three components of a mixture of four or more now takes each
+  component's lower and upper proportions in the order the reader picked the three, as the page draws them. With
+  bounds and a pick in another order than the study's, the code drew the triangle over a different grid of blends
+  (#1531).
+- The chart of the blend that gives a target, for a mixture of four components or more, no longer marks the design's
+  runs on its triangle of three: their proportions were drawn on the first three axes whatever the three shown, as
+  the chart of a specification already left them out (#1531).
+- A warning raised in a function that the library itself hands to scipy, numpy, pandas, statsmodels or patsy,
+  which call it back (an objective the library minimises, a function it passes to `Series.apply`), now names the
+  caller's line, not the numerical package's. The agent tools and the browser app leave out what those packages
+  raise, so they would have dropped such a warning; they now pass it on.
+- `optimize_responses` over a mixture-process region judges a setting whose proportions are written with five decimals or fewer to its rounding, on each limit and on the sum of 1, as `DesignRegion.feasible` does: three parts of 0.13333 meet `a + b + c >= 0.4` in the setting's `within_region` as they do in the region (#1742).
+- A blend written with five decimals or fewer meets a component's `min_when_used` to its rounding, in `DesignRegion.feasible` and in the check of fixed runs of `constrained_mixture_design`: a fixed run with 0.03333 of a component whose minimum is 1/30 is no longer counted outside the region (#1742).
+- `optimize_responses` over a box or mixture-process region no longer reports a setting inside the region (`within_region`) when a factor lies between 0 and its `min_when_used`.
+
+### Documentation
+
+- `PLS.cross_validate`'s `conf_level` parameter docstring said "in (0, 1)" but the code requires `0.5 < conf_level < 1.0`; the docstring now matches the runtime check and the sibling `PLS.prediction_interval`.
+
 ## [2.8.0] - 2026-12-10
 
 ### Added
@@ -15678,7 +16465,8 @@ this entry records them together.
 - Reworked the README with a sharper value proposition and a
   "Why not scikit-learn?" comparison table.
 
-[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.8.0...HEAD
+[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.9.0...HEAD
+[2.9.0]: https://github.com/kgdunn/process-improve/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/kgdunn/process-improve/compare/v2.7.5...v2.8.0
 [2.7.5]: https://github.com/kgdunn/process-improve/compare/v2.7.1...v2.7.5
 [2.7.1]: https://github.com/kgdunn/process-improve/compare/v2.7.0...v2.7.1
