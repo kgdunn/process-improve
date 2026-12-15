@@ -137,6 +137,35 @@ def test_runs_still_to_do_are_left_out_of_the_analysis_as_the_page_leaves_them_o
     assert_same_fit(namespace, analysis)
 
 
+@pytest.mark.parametrize(
+    ("info", "result"),
+    [
+        ({"kind": "pass_fail", "trials": 20}, lambda i: 8 + (7 * i) % 9),
+        ({"kind": "pass_fail"}, lambda i: int(i % 3 != 1 and i % 5 != 2)),
+        ({"kind": "count"}, lambda i: 2 + (5 * i) % 7),
+    ],
+    ids=["of 20", "pass or fail", "count"],
+)
+def test_the_code_for_a_pass_and_fail_result_or_a_count_gives_learn_s_fit(api, node, info, result):
+    """The code fits the family and the number tested Learn fits, to the same coefficients, with a run still to do."""
+    plan = {"design_type": "full_factorial", "factors": FACTORS[:2], "response_info": info, "n_replicates": 3}
+    held = held_of(api.ok("api_make_design", plan))
+    responses = [None, *(result(i) for i in range(1, len(held["rows"])))]
+    analysis = api.ok("api_analyze_runs", {**held, "responses": responses, "model": "main_effects"})
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, responses]),
+        ("analyseCode", [analysis["formula"], False, held["spec"]]),
+    )
+    shown = {c["term"]: c for c in run(code)["glm"]["coefficients"]}
+    assert set(shown) == {c["term"] for c in analysis["coefficients"]}
+    for c in analysis["coefficients"]:
+        assert (shown[c["term"]]["coefficient"], shown[c["term"]]["p_value"]) == pytest.approx(
+            (c["coefficient"], c["p_value"]), abs=1e-9
+        ), c["term"]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("name", sorted(catalogue()))
 def test_the_code_for_a_book_example_gives_the_book_s_analysis(api, node, build_script, name):
