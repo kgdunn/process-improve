@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from process_improve import experiments as doe
+from tests.web._support import fill_workbook
 
 #: Two factors, each at two levels: the runs of a 2^2 factorial, with center points.
 FACTORS = [{"name": "T", "low": 150, "high": 200, "units": "degC"}, {"name": "P", "low": 1, "high": 3, "units": "bar"}]
@@ -114,3 +115,13 @@ def test_each_response_is_fitted_by_its_own_kind(api):
     }
     assert "family" not in api.ok("api_analyze_runs", sent), "a measured amount keeps its least-squares fit"
     assert api.ok("api_analyze_runs", {**sent, "response": "Defects"})["family"] == "poisson"
+
+
+def test_a_workbook_keeps_the_kind_and_reads_a_result_typed_as_the_run_sheet_takes_it(api):
+    held = _held(api, PASSED)
+    blank = api.ok("api_workbook", held)["xlsx_base64"]
+    typed = ["18 of 20", "18/20", 17, "", "maybe", *[10] * (len(held["rows"]) - 5)]
+    back = api.ok("api_read_workbook", {"xlsx_base64": fill_workbook(blank, lambda _: typed)})
+    assert back["spec"]["response_info"] == {**PASSED, "trials": 20}
+    assert back["responses"][:5] == [18, 18, 17, None, None], "text that is no result is a run still to make"
+    assert api.ok("api_analyze_runs", {**held, "responses": back["responses"]})["pending_runs"] == [4, 5]

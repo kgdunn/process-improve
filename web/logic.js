@@ -2079,7 +2079,7 @@ export function readResult(text, info = {}) {
   const tested = unitsTested(info);
   const [, passed, of] = said.match(OUT_OF) ?? [];
   const value =
-    tested === 1 && said in PASS_FAIL_WORDS
+    tested === 1 && Object.hasOwn(PASS_FAIL_WORDS, said)
       ? PASS_FAIL_WORDS[said]
       : tested !== null && passed !== undefined && Number(of) === tested
         ? Number(passed)

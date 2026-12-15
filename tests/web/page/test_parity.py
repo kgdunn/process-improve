@@ -339,6 +339,29 @@ def test_the_kinds_of_result_are_bootstrap_s_and_a_new_response_is_a_measured_am
     assert design == run, "Design's practice round and Run's Simulate say the same"
 
 
+#: Results as a reader types them in a box or a workbook's cell: words, "18 of 20", and numbers that fit or not.
+TYPED_RESULTS = ["pass", " Fail ", "1", "0", "18 of 20", "18/20", "18 of 19", "21", "3", "2.5", "-1"]
+
+
+@pytest.mark.parametrize(
+    "info", [{"kind": "pass_fail", "trials": 1}, {"kind": "pass_fail", "trials": 20}, {"kind": "count"}, {}]
+)
+def test_a_workbook_reads_a_typed_result_as_the_run_sheet_reads_it(bootstrap, node, info):
+    """A result the page takes is read from the workbook as the same number; one it refuses is not taken as a result.
+
+    The workbook keeps a number the page refuses, so that the analysis names its run, and reads other text as a
+    run not yet made.
+    """
+    typed = [*TYPED_RESULTS, "maybe", "constructor"]
+    said = javascript(node, source("logic.js"), [("readResult", [text, info]) for text in typed])
+    read = list(bootstrap._typed_results(pd.Series(typed, dtype=object), info))
+    taken = {text: reads["value"] for text, reads in zip(typed, said, strict=True) if "value" in reads}
+    assert {text: read[typed.index(text)] for text in taken} == taken
+    kept = {text: value for text, value in zip(typed, read, strict=True) if text not in taken and not pd.isna(value)}
+    again = javascript(node, source("logic.js"), [("readResult", [str(value), info]) for value in kept.values()])
+    assert all("problem" in reads for reads in again), f"kept, for the analysis to refuse: {kept}"
+
+
 def test_the_most_responses_a_study_measures_is_bootstrap_s(bootstrap, node):
     """The page, the campaigns it reads and its words all hold as many responses as bootstrap.py takes."""
     (page_most,) = javascript(node, source("logic.js"), [("MAX_RESPONSES", [])])

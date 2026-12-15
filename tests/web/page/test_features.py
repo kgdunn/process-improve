@@ -45,6 +45,7 @@ LIMITS = {
         info["max_factors"] for design, info in app.MIXTURES.items() if design != app.BLEND_PROCESS
     ),
     "Factors of a mixture with process variables": lambda app: app.MIXTURES[app.BLEND_PROCESS]["max_factors"],
+    "Units tested in each run of a pass and fail result": lambda app: app.MAX_TRIALS,
 }
 
 
@@ -56,7 +57,7 @@ LIBRARY = "### More in the Python library"
 #: without it while ``web/bootstrap.py`` never writes it. The app's refusal of a process factor beside a
 #: mixture's components, which has no name of its own, is in ``tests/web/api/test_errors.py``.
 ONLY_IN_THE_LIBRARY = {
-    "Results that are counts, or pass and fail.": ("glm",),
+    "Results of other kinds.": ("gamma",),
     "Recipes with process settings.": (),
     "Sources of variation.": ("variance_components", "multistratum_anova"),
     "Experiments on a computer model.": ("fit_gaussian_process",),

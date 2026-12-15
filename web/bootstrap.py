@@ -647,6 +647,12 @@ RESULT_KINDS = {"pass_fail": "binomial", "count": "poisson"}
 #: The most units a run of a pass and fail response tests.
 MAX_TRIALS = 100_000
 
+#: A pass and fail result of one unit, as typed: as ``PASS_FAIL_WORDS`` in web/logic.js reads it.
+PASS_FAIL_WORDS = {"pass": 1, "fail": 0}
+
+#: How many of its units a pass and fail result says passed, as a spreadsheet writes it: "18 of 20" or "18/20".
+OUT_OF = re.compile(r"(\d+)\s*(?:of|/)\s*(\d+)")
+
 #: What a generalized linear model's equation is of, by its family: the logit of the chance of passing, the log of the
 #: mean count. The page says what p and mu are under it.
 GLM_SCALE = {"binomial": "logit(p)", "poisson": "ln(μ)"}
@@ -3964,6 +3970,27 @@ def _analysis(
     }
 
 
+def _typed_results(values: pd.Series, info: dict) -> pd.Series:
+    """Read a workbook's results as the run sheet reads them (logic.js readResult), else as numbers.
+
+    A pass and fail result may be typed "pass" or "fail" where each run tests one unit, or "18 of 20" with the
+    number tested. Text that is no result is a run not yet made, as for a measured amount. A number a result
+    cannot be is kept, so that the analysis names its run (:func:`_checked_results`).
+    """
+    tested = info.get("trials") if info.get("kind") == "pass_fail" else None
+
+    def one(value: object) -> object:
+        said = value.strip().lower() if isinstance(value, str) else None
+        if said is None or tested is None:
+            return value
+        if tested == 1 and said in PASS_FAIL_WORDS:
+            return PASS_FAIL_WORDS[said]
+        out_of = OUT_OF.fullmatch(said)
+        return int(out_of[1]) if out_of and int(out_of[2]) == tested else value
+
+    return pd.to_numeric(values.map(one), errors="coerce")
+
+
 def _result_takes(info: dict) -> str:
     """Say what a pass and fail result or a count takes, in the words of the run sheet (logic.js readResult)."""
     if info["kind"] == "count":
@@ -7043,8 +7070,9 @@ def read_workbook(request: dict) -> dict:
     marks = runs[column].fillna("").astype(str) if column else pd.Series("", index=runs.index)
     sheet = runs.drop(columns=[column] if column else [])
     results = {}
+    infos = {r["name"]: r for r in _responses(spec)}
     for name in names:
-        values = pd.to_numeric(runs[name], errors="coerce")
+        values = _typed_results(runs[name], infos[name])
         sheet[name] = np.nan
         results[name] = (
             [None if pd.isna(v) else float(v) for v in values],
