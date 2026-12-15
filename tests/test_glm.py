@@ -218,3 +218,50 @@ def test_the_tool_returns_the_refusal_of_a_saturated_model():
         family="gamma",
     )
     assert "remove a term, add runs" in analyze_experiment_tool(spec)["error"]
+
+
+@pytest.fixture(scope="module")
+def mixed_factors() -> pd.DataFrame:
+    """Return Poisson counts over a temperature in its own units, a factor of two labels and one of three."""
+    rows = [(t, s, m) for t in (150.0, 200.0) for s in ("hi", "lo") for m in ("x", "y", "z")] * 2
+    runs = pd.DataFrame(rows, columns=["T", "S", "M"])
+    mean = np.exp(1.5 + 0.004 * (runs["T"] - 150) + 0.2 * (runs["S"] == "hi") + 0.4 * (runs["M"] == "z"))
+    return runs.assign(y=np.random.default_rng(1).poisson(mean).astype(float))
+
+
+def _glm(runs: pd.DataFrame, **options: object) -> dict:
+    return analyze_experiment(
+        runs, response_column="y", model="main_effects", analysis_type="glm", family="poisson", **options
+    )["glm"]
+
+
+def test_the_glm_names_its_terms_as_the_least_squares_coefficients_do(mixed_factors):
+    """Coded by default: T from -1 to +1, S one -1/+1 column, M effects coded; 'actual' gives the 2.8.0 fit."""
+    least_squares = analyze_experiment(
+        mixed_factors, response_column="y", model="main_effects", analysis_type="coefficients"
+    )
+    coded, actual = _glm(mixed_factors), _glm(mixed_factors, coding="actual")
+    assert [r["term"] for r in coded["coefficients"]] == [r["term"] for r in least_squares["coefficients"]]
+    assert [r["term"] for r in actual["coefficients"]] == ["Intercept", "S[T.lo]", "M[T.y]", "M[T.z]", "T"]
+    assert (coded["coding"], actual["coding"]) == ("coded", "actual")
+    assert coded["factor_coding"] == {"T": {"low": 150.0, "high": 200.0}, "S": {"low": "hi", "high": "lo"}}
+    assert coded["coefficients_actual"] == actual["coefficients"]
+    same = ("fitted", "deviance", "aic", "goodness_of_fit")
+    assert {key: coded[key] for key in same} == {key: actual[key] for key in same}
+
+
+def test_an_effects_coded_ratio_is_against_the_geometric_mean_over_the_levels(mixed_factors):
+    """The exp of M[S.x] is the mean at x over the geometric mean of the means at x, y and z, other factors held."""
+    points = pd.DataFrame({"T": 175.0, "S": "hi", "M": ["x", "y", "z"]})
+    found = _glm(mixed_factors, new_points=points)
+    means = np.array([p["predicted"] for p in found["predictions"]])
+    ratio = next(r["exp_coefficient"] for r in found["coefficients"] if r["term"] == "M[S.x]")
+    assert ratio == pytest.approx(means[0] / np.exp(np.log(means).mean()), rel=1e-6)
+
+
+def test_a_model_that_coding_changes_is_named(mixed_factors):
+    """T:S without T is another model once T is centered: the warning says so, as for least squares."""
+    with pytest.warns(UserWarning, match="fits the data differently"):
+        analyze_experiment(
+            mixed_factors, response_column="y", model="y ~ S + T:S", analysis_type="glm", family="poisson"
+        )

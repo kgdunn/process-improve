@@ -172,11 +172,12 @@ def test_learn_shows_the_fit_the_best_settings_and_the_blends(learned):
         "True response over the blends",
         "Residuals against fitted values",
     ]
-    # Where to run: the blend, and the thickness in its own units.
-    run = page.text_content("#answer-run")
-    assert re.fullmatch(
-        r"Blend Zinc = [\d.]+, Binder = [\d.]+ and Filler = [\d.]+, and run it at Thickness = \d+ um\.", run
+    # Where to run: the blend, a component a line, then the thickness in its own units.
+    assert page.text_content("#answer-run") == "Use this blend, at this process setting"
+    lines = page.locator("#answer-settings > div").evaluate_all(
+        "(rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent).join(' = '))"
     )
+    assert re.fullmatch(r"Zinc = [\d.]+; Binder = [\d.]+; Filler = [\d.]+; Thickness = \d+ um", "; ".join(lines))
     assert page.text_content("#answer-expect").startswith("The model predicts the highest Gloss there: ")
     assert page.text_content("#h-best") == "The best blend and process settings for your goal"
     best = page.locator("#best-out table").first

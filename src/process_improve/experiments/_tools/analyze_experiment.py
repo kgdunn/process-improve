@@ -3,13 +3,16 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
 
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
+
+# The grid of S costs about 4 s at this many shifts for 2000 runs and 10 terms, and the tool does not return it.
+_MAX_SHIFTS = 200
 
 
 class AnalyzeExperimentInput(BaseModel):
@@ -62,14 +65,24 @@ class AnalyzeExperimentInput(BaseModel):
         0.05,
         description="Significance level (default 0.05).",
     )
-    transform: Literal["log", "log10", "sqrt", "inverse", "box_cox"] | None = Field(
+    transform: (
+        Literal["log", "log10", "sqrt", "inverse", "box_cox"]
+        | Annotated[list[StrictStr | StrictInt | StrictFloat], Field(min_length=2, max_length=3)]
+        | None
+    ) = Field(
         None,
-        description="Optional response transform before fitting.",
+        description=(
+            "Optional response transform before fitting: a name, or a list of a name and its parameters. "
+            "['power', p]: y ** p (p not 0). ['box_cox', lambda]: Box-Cox at the lambda given, not chosen from "
+            "the runs. ['box_cox', lambda, shift]: Box-Cox of y + shift, the shifted family. ['angular', n]: "
+            "arcsin(sqrt(y / n)) for counts out of n trials. 'box_cox' alone chooses lambda from the runs."
+        ),
     )
     coding: Literal["actual", "coded", "auto"] | dict[str, dict[str, float]] | None = Field(
         "auto",
         description=(
-            "Scale of the coefficients and confidence_intervals. 'auto' (default; null means the same): 'coded', "
+            "Scale of the coefficients, the confidence_intervals and the glm's coefficients. "
+            "'auto' (default; null means the same): 'coded', "
             "but 'actual' for a mixture model and for a term such as I(x ** 0.5) or np.log(x) that has no coded scale. "
             "'actual': the factors as given. 'coded': refitted with each factor "
             "from -1 at its lowest value to +1 at its highest. Or ranges, e.g. {'T': {'low': 150, 'high': 200}}, "
@@ -116,6 +129,20 @@ class AnalyzeExperimentInput(BaseModel):
             "For a binomial glm: the column holding each run's number of trials, or one number for every run; "
             "the response is then the number of successes. Omitted: the response is 0 or 1."
         ),
+    )
+    box_cox_shifts: Annotated[list[StrictInt | StrictFloat], Field(min_length=2, max_length=_MAX_SHIFTS)] | None = (
+        Field(
+            None,
+            description=(
+                f"For analysis_type='box_cox': 2 to {_MAX_SHIFTS} shifts, increasing, each above minus the least "
+                "response, to choose together with the power, as the shifted family ((y + shift) ** lambda - 1) / "
+                "lambda. box_cox then also returns 'shifted': the power and the shift chosen, and for each convention "
+                "the joint region's critical_sse and unshifted_inside, whether a power with no shift lies in it. "
+                "The pair is the least minimum inside the range of shifts, as the likelihood has no maximum as the "
+                "shift nears minus the least response; with none inside, at_end names the end and there are no "
+                "regions: widen the range."
+            ),
+        )
     )
     weights: str | None = Field(
         None,
@@ -265,7 +292,7 @@ def analyze_experiment_tool(spec: AnalyzeExperimentInput) -> dict[str, Any]:
             model=spec.model,
             analysis_type=spec.analysis_type,
             significance_level=spec.significance_level,
-            transform=spec.transform,
+            transform=tuple(spec.transform) if isinstance(spec.transform, list) else spec.transform,
             coding=spec.coding,
             new_points=np_df,
             observed_at_new=spec.observed_at_new,
@@ -282,10 +309,14 @@ def analyze_experiment_tool(spec: AnalyzeExperimentInput) -> dict[str, Any]:
             p_leave=spec.p_leave,
             weights=spec.weights,
             effect_direction=spec.effect_direction,
+            box_cox_shifts=spec.box_cox_shifts,
         )
         # The inverse of X'X is for feasible_region, which no tool calls: a term's worth of numbers squared that
         # an agent would only have to read past.
         result.pop("unscaled_covariance", None)
+        # The S grid, a value for each of about 600 powers at each shift, is for drawing the regions' contours.
+        for key in ("lambdas", "shifts", "sse_grid"):
+            result.get("box_cox", {}).get("shifted", {}).pop(key, None)
         return clean(result)
     except _TOOL_EXPECTED_EXCEPTIONS as e:
         logger.exception("Tool analyze_experiment failed")

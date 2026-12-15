@@ -91,6 +91,8 @@ def test_every_term_cites_the_book_and_has_a_place_on_the_map():
         assert re.fullmatch(r"[\w/-]+\.rst:\d+", n["evidence"]), n["id"]
         assert n["quote"].strip(), n["id"]
         assert n["book_file"].endswith(".rst"), n["id"]
+        # Sphinx's id for a label is the label in lower case with a hyphen for each underscore, only for such a label.
+        assert re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*", n["book_anchor"]), f"{n['id']}: its anchor"
         assert n["definition"].strip(), n["id"]
         assert n["cluster"] in topics, n["id"]
         assert n["sub"] is None or n["sub"] in subtopics, n["id"]

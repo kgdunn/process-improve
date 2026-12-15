@@ -15,6 +15,7 @@ from tests.web.e2e._page import generate, open_library, saved_studies, settled, 
 MENU = "#study-menu"
 ENTRIES = [
     "New study",
+    "Welcome page",
     "Your studies 0",
     "Open the worked example",
     "Analyze data you have",
@@ -48,9 +49,10 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
         "Free. No install, no account.",
         "Your numbers stay on this device",
         "Works without internet",
-        "Use it from an AI assistant",
+        "Works with your own local/corporate AI assistant",
     ]
-    # The last is the way to the package's tools from an assistant: its page, in a tab of its own.
+    # The last is the way to the package's tools from an assistant, on a reader's computer or their company's: its
+    # page, in a tab of its own.
     asked = page.locator("#welcome .welcome__promise a")
     assert asked.get_attribute("href") == "https://kgdunn.github.io/process-improve/user_guide/ai_assistants.html"
     assert (asked.get_attribute("target"), asked.get_attribute("rel")) == ("_blank", "noopener")
@@ -59,6 +61,53 @@ def test_a_first_visit_is_welcomed_over_a_blank_question(fresh_page):
     welcome, question = page.locator("#welcome").bounding_box(), page.locator("#response-card").bounding_box()
     assert welcome["y"] + welcome["height"] <= question["y"], "over the question it says to start with"
     assert page.evaluate("document.activeElement.id") != "response", "the welcome has the first screen, not a box"
+
+
+def test_the_welcome_says_what_stands_behind_an_answer_and_leads_to_each_page_that_shows_it(fresh_page):
+    """Four facts under the promises: a count, what it counts, a sentence, and the page of the app that shows it."""
+    page = fresh_page
+    page.wait_for_selector("#welcome:not([hidden])")
+    behind = page.locator("#welcome .welcome__behind")
+    assert behind.locator("h3").text_content() == "Behind the answer"
+    assert [" ".join(words.split()) for words in behind.locator("h4").all_text_contents()] == [
+        "over 35,000 printed numbers reproduced",
+        "17 designs, up to 40 factors",
+        "over 1,400 experiments and designs",
+        "0 language models",
+    ]
+    links = behind.locator("li a")
+    assert links.all_text_contents() == [
+        "Reproduced from the books",
+        "See the designs",
+        "Open the design catalog",
+        "How Factorial works",
+    ]
+    assert links.evaluate_all("(all) => all.map((link) => link.getAttribute('href'))") == [
+        "catalog/reproduced/",
+        "features.html#choose-a-design",
+        "catalog/",
+        "technical-details-how-factorial-works.html",
+    ]
+    assert behind.locator("li p").count() == 4, "a sentence each"
+    assert "No language model" not in behind.text_content(), "the count says it: 0"
+    tops = behind.locator("li").evaluate_all("(all) => all.map((li) => li.offsetTop)")
+    assert len(set(tops)) == 1, "the four are side by side on a desk"
+    bottoms = links.evaluate_all("(all) => all.map((link) => Math.round(link.getBoundingClientRect().bottom))")
+    assert len(set(bottoms)) == 1, "and their links are in a line, whatever the length of each sentence"
+    promise, question = (page.locator(part).bounding_box() for part in ("#welcome .welcome__promise", "#response-card"))
+    box = behind.bounding_box()
+    assert promise["y"] + promise["height"] <= box["y"], "under the promises"
+    assert box["y"] + box["height"] <= question["y"], "and over the question"
+
+
+@pytest.mark.parametrize("context_options", [{"viewport": {"width": 390, "height": 844}, "is_mobile": True}])
+def test_on_a_phone_what_stands_behind_an_answer_is_one_fact_under_another(fresh_page):
+    page = fresh_page
+    page.wait_for_selector("#welcome:not([hidden])")
+    facts = page.locator("#welcome .welcome__behind li")
+    tops = facts.evaluate_all("(all) => all.map((li) => li.offsetTop)")
+    assert tops == sorted(set(tops)), "each under the one before"
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
 
 def test_the_welcome_shows_a_study_s_four_steps_each_in_its_stage_s_colour(fresh_page):
@@ -128,6 +177,26 @@ def test_the_worked_example_from_the_menu_comes_without_the_welcome(fresh_page):
     assert page.is_hidden("#welcome"), "the welcome is a first visit's"
 
 
+def test_the_menu_opens_the_welcome_again_and_the_study_stays_in_your_studies(blank_page):
+    """A reader with a study kept here never sees a first visit's page; the menu opens it, over a blank question."""
+    page = blank_page
+    generate(page, design_type="full_factorial")
+    saved_studies(page, lambda saved: len(saved) == 1)
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    study_menu(page, "#menu-welcome")
+    assert page.is_visible("#welcome")
+    assert page.text_content("#study-title") == "A new study"
+    assert page.get_attribute("#workspace", "data-phase") == "plan"
+    assert page.input_value("#response") == ""
+    assert page.evaluate("window.scrollY") == 0, "from the top, as a first visit opens"
+    assert len(saved_studies(page, lambda saved: len(saved) == 1)) == 1, "the study is kept"
+    open_library(page)
+    page.click("#library-list >> text=Full factorial (2-level)")
+    settled(page)
+    assert page.is_hidden("#welcome"), "and opens again from Your studies"
+    assert page.text_content("#study-title") != "A new study"
+
+
 def test_a_reader_with_a_study_is_picked_up_where_they_left_off_and_not_welcomed(blank_page, context, site):
     generate(blank_page)
     saved_studies(blank_page, lambda saved: len(saved) == 1)
@@ -177,10 +246,10 @@ def test_the_keyboard_opens_the_menu_walks_it_and_leaves_it(fresh_page):
     page.keyboard.press("Enter")
     assert page.is_visible(MENU)
     walked = []
-    for _ in range(5):
+    for _ in range(6):
         page.keyboard.press("Tab")
         walked.append(page.evaluate("document.activeElement.id"))
-    assert walked == ["new-study", "open-library", "show-example", "import-data", "catalog-link"]
+    assert walked == ["new-study", "menu-welcome", "open-library", "show-example", "import-data", "catalog-link"]
     page.keyboard.press("Tab")  # past the two that are off while there is no run sheet, to the settings
     assert page.evaluate("document.activeElement.id") == "menu-settings"
     page.keyboard.press("Tab")  # and out of the list

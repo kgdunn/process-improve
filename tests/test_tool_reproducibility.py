@@ -302,6 +302,11 @@ SAMPLE_INPUTS: dict[str, dict[str, Any] | Callable[[], dict[str, Any]]] = {
     "sensory_analyze_descriptive": {"panel": _PANEL, "covariates": _PRODUCT_COVARIATES, "mode": "observational"},
     "sensory_panel_check": {"panel": _PANEL, "align": True},
     "query_concept_graph": {"cypher": "MATCH (term:DesignType) RETURN term.name AS design ORDER BY design"},
+    "open_in_factorial": {
+        "factors": [*_FACTORS, {"name": "Catalyst", "type": "categorical", "levels": ["A", "B"]}],
+        "responses": [{"name": "Yield", "units": "%", "goal": "maximize"}],
+        "aim": "interactions",
+    },
 }
 
 #: Tools that by design give a different output on each call, and why.

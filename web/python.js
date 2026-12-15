@@ -832,7 +832,8 @@ const OWN_FIGURES = {
     const set = processAt?.length ? Object.fromEntries(processAt.map((p) => [p.name, p.coded])) : null;
     const names = held ? ternary.components : spec.factors.filter((f) => !f.process).map((f) => f.name);
     const [a, b, c] = names.map(repr);
-    const bound = (side) => spec.factors.filter((f) => names.includes(f.name)).map((f) => f[side]);
+    // In the order of ``names``: the reader can pick the three in any order (bootstrap._triangle_picked).
+    const bound = (side) => names.map((name) => spec.factors.find((f) => f.name === name)[side]);
     const model = values === "fitted";
     if (!model && !process) return null;
     return [

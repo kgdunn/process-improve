@@ -249,6 +249,7 @@ import {
   boxWithin,
   bySignificance,
   failedLimitWords,
+  repeatedWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -348,6 +349,7 @@ import {
   AIMS,
   BOOK_PARAM,
   BOOK_TAB,
+  BRIEF_KEY,
   EXAMPLE_PARAM,
   LINK_KEY,
   REF_PARAM,
@@ -381,6 +383,7 @@ import {
   OVERALL_D,
   studySettings,
   timeAgo,
+  unpackBrief,
   unpackCampaign,
   HANDED,
 } from "./campaign.js";
@@ -429,8 +432,7 @@ const BOOK_PAGES = {
   simplex_lattice: `${BOOK}/mixture-experiments#doe-mixture-designs`,
   simplex_centroid: `${BOOK}/mixture-experiments#doe-mixture-designs`,
   extreme_vertices: `${BOOK}/mixture-experiments#doe-mixture-designs`,
-  // The section's own heading, which the book gives no label of its own.
-  mixture_process: `${BOOK}/mixture-experiments#mixture-experiments-with-process-variables`,
+  mixture_process: `${BOOK}/mixture-experiments#doe-mixture-process`,
   lenth: `${BOOK}/full-factorial-designs/assessing-significance-of-main-effects-and-interactions#doe-lenth-method`,
   measures: `${BOOK}/omars-designs#doe-omars-metric-choice`,
   fds: `${BOOK}/judging-and-comparing-designs#doe-fds-plot`,
@@ -1376,7 +1378,7 @@ function addFactor(f = { name: "", low: "", high: "", units: "" }) {
         autocomplete="off" spellcheck="false" maxlength="${LABEL_MOST}"></div></td>
     <td data-label="High"><input name="high" aria-label="High"></td>
     <td data-label="Units"><input name="units" aria-label="Units" size="6"></td>
-    <td><button type="button" class="link" aria-label="Remove factor">✕</button></td>`;
+    <td><button type="button" class="link remove" aria-label="Remove factor">✕</button></td>`;
   for (const key of ["name", "units"]) box(tr, key).value = f[key] ?? "";
   box(tr, "process").checked = f.process === true; // of a mixture with process variables
   box(tr, "process").addEventListener("input", () => showType(tr, typeOf(tr)));
@@ -1408,7 +1410,7 @@ function addFactor(f = { name: "", low: "", high: "", units: "" }) {
       showFactorProblems();
     });
   }
-  tr.querySelector('button[aria-label="Remove factor"]').onclick = () => {
+  tr.querySelector("button.remove").onclick = () => {
     tr.remove();
     factorsChanged();
   };
@@ -1605,12 +1607,20 @@ function showType(tr, type) {
   const process = processPlanned();
   const [ofKind, ofType] = [tr.querySelector(".kind"), tr.querySelector(".switch")];
   ofKind.hidden = !process;
-  ofType.hidden = process;
+  // A recipe's part is a component, never a category: a row made categorical before keeps its switch, to undo it.
+  ofType.hidden = process || (mixturePlanned() && !categorical);
   const wordsOfKind = isProcess(tr) ? "Process" : "Component"; // the column is as wide as "Categorical"
   if (ofKind.querySelector(".kind__text").textContent !== wordsOfKind) ofKind.querySelector(".kind__text").textContent = wordsOfKind;
   tr.classList.toggle("process", isProcess(tr));
+  tr.classList.toggle("component", mixturePlanned() && !process && !categorical); // a recipe's part, titled so
   // A mixture's component has a lower and an upper proportion, 0 and 1 when its boxes are left blank.
   const component = !categorical && mixturePlanned() && !isProcess(tr);
+  const named = component ? "Component name" : "Factor name";
+  if (box(tr, "name").getAttribute("aria-label") !== named) {
+    box(tr, "name").setAttribute("aria-label", named); // written when it changes, as the switch's words are
+    box(tr, "name").parentElement.dataset.label = named;
+    tr.querySelector("button.remove").setAttribute("aria-label", component ? "Remove component" : "Remove factor");
+  }
   const [lower, upper] = component ? ["Lower", "Upper"] : ["Low", "High"];
   for (const [name, label, blank] of [["low", lower, "0"], ["high", upper, "1"]]) {
     box(tr, name).setAttribute("aria-label", component ? `${label} proportion` : label);
@@ -1628,6 +1638,7 @@ function showComponents() {
   const mixture = mixturePlanned();
   const process = processPlanned();
   // A column that holds both kinds of row is headed for both.
+  $("#h-name").textContent = process ? "Name" : mixture ? "Component name" : "Factor name";
   $("#h-low").textContent = process ? "Lower or low" : mixture ? "Lower" : "Low";
   $("#h-high").textContent = process ? "Upper or high" : mixture ? "Upper" : "High";
   // On the way into the design, a factor whose range is no proportion is taken as a process variable: the reader
@@ -1641,6 +1652,11 @@ function showComponents() {
   }
   processShown = process;
   for (const tr of factorRows()) showType(tr, typeOf(tr));
+  // A recipe is its components: no column for a type, unless a row made categorical before needs its switch back.
+  $("#factors").classList.toggle("recipe", mixture && !process && !factorRows().some((tr) => typeOf(tr) === CATEGORICAL));
+  $("#add-factor").hidden = mixture && !process;
+  $("#add-component").hidden = !(mixture && !process);
+  $("#add-categorical").hidden = mixture; // a mixture takes no categorical factor, a component nor a process variable
   $("#limits-mixture").hidden = !mixture;
   $("#possible").hidden = mixture; // a component's bounds are its lower and upper proportions
 }
@@ -1663,6 +1679,9 @@ function switchType(tr, type) {
   // After the press is over: Safari gives the keyboard to the switch as the press ends, and would take it back from
   // the box for the next level.
   if (type === CATEGORICAL) setTimeout(() => box(tr, "level").focus());
+  // A recipe's row made numeric again loses its switch (showType), and the keyboard with it: it goes to the row's
+  // lower proportion.
+  else if (tr.querySelector(".switch").hidden) setTimeout(() => box(tr, "low").focus());
 }
 
 /** Whether a factor still needs something before Python can take it, said or not yet said. */
@@ -1954,7 +1973,7 @@ async function renameRunSheet() {
 
 /**
  * Put the renamed run sheet on the page with all that shows its factors: the summary and its notes,
- * the run sheet, the true process, the ticked terms, the Python, the study's title, and the analysis
+ * the run sheet, the true process, the ticked terms, the Python code, the study's title, and the analysis
  * and its charts, fitted again under the new names.
  */
 function showRenamed({ spec, simulation, ...design }, names) {
@@ -2018,10 +2037,9 @@ function showAim() {
   // A mixture's model is a Scheffé model of its blends, which its design sets: the aims are for factors with ranges.
   const mixture = mixturePlanned();
   for (const radio of document.querySelectorAll('input[name="aim"]')) radio.disabled = mixture || (many && radio.value !== "main_effects");
+  $("#aim-card .aims").hidden = mixture;
   if (mixture) {
-    box.append(
-      "A mixture is analyzed with a Scheffé model of its blends, which its design sets: these aims are for factors with ranges.",
-    );
+    box.append("A mixture is analyzed with a Scheffé model of its blends, which its design sets.");
     return;
   }
   if (!factors.length) return;
@@ -2174,7 +2192,7 @@ function refreshDesign() {
   const k = factorCount();
   const factors = readFactors();
   const full = factorRows().length >= MAX_FACTORS; // the add buttons stop at the most factors a study has, and say so
-  for (const id of ["#add-factor", "#add-categorical"]) $(id).disabled = full;
+  for (const id of ["#add-factor", "#add-component", "#add-categorical"]) $(id).disabled = full;
   $("#factors-full").hidden = !full;
   const select = $("#design-type");
   const labelled = readFactors().filter(isCategorical).map((f) => f.name);
@@ -4443,7 +4461,7 @@ async function downloadNotebook() {
 const REPORT_STEPS = ["design", "run", "analyse", "best", "balance"];
 
 /** What a report's copy of the page leaves out: what is there to use the page, and what the page hides. */
-const NOT_REPORTED = "[hidden], button:not(.term), input, select, textarea, details.python, .actions, .kept__do, .rounds__open, figure.chart, .simplify, .findings__more, svg.space, .answer__where";
+const NOT_REPORTED = "[hidden], button:not(.term), input, select, textarea, details.python, .actions, .kept__do, .rounds__open, figure.chart, .simplify, .findings__more, svg.space, .answer__where, .answer__range, .found";
 
 /**
  * The attributes a report's copy keeps: those that say how a cell spans, where a link goes, how a part looks, and
@@ -5367,40 +5385,58 @@ function spaceOf(made, planned, factors, words) {
 /** The runs of a design's sheet, each as its settings by the columns' names, for spacePoints. */
 const sheetRuns = (design) => design.rows.map((row) => Object.fromEntries(design.columns.map((name, j) => [name, Number(row[j])])));
 
+/** The best settings of a study's numeric factors that have a range to sit in, each with its factor. */
+function rangedSettings(best, design) {
+  const numeric = best.settings.filter((s) => s.kind === "numeric" && Number.isFinite(s.coded));
+  return numeric.map((s) => [s, design.spec.factors.find((f) => f.name === s.name)]).filter(([, f]) => f);
+}
+
 /**
- * Where the best settings sit, as pictures for Learn's answer: for a study of two or three numeric factors, the
- * settings as a filled point among the runs made (spaceOf); then a line a numeric factor, from the low end of its
- * range to the high, with the setting as a point on it. Nothing for a study with no numeric factor.
+ * Where the best settings sit among the runs made, as a picture for Learn's answer: for a study of two or three
+ * numeric factors, the settings as a filled point on a square or a cube (spaceOf). Nothing for any other study.
  */
 function answerPictures(best, design) {
   const factors = design.spec.factors;
-  const numeric = best.settings.filter((s) => s.kind === "numeric" && Number.isFinite(s.coded));
-  const ranged = numeric.map((s) => [s, factors.find((f) => f.name === s.name)]).filter(([, f]) => f);
-  if (!ranged.length) return [];
-  const parts = [];
-  if ([2, 3].includes(factors.length) && ranged.length === factors.length) {
-    const words = `Where these settings sit among the runs made, over ${listNames(factors.map((f) => f.name))}: the filled point.`;
-    const at = factors.map((f) => ranged.find(([s]) => s.name === f.name)[0].coded);
-    parts.push(spaceOf(spacePoints(sheetRuns(design), factors), [at], factors, words));
-  }
-  const tracks = el("ul", "tracks", "");
-  for (const [setting, f] of ranged) {
-    const words = `${f.name} = ${num(setting.value)}, in a range from ${num(f.low)} to ${num(f.high)}`;
-    const line = svgEl("svg", { class: "track", viewBox: "0 0 120 12", role: "img", "aria-label": words });
-    line.append(
-      svgEl("line", { class: "space__edge", x1: 6, y1: 6, x2: 114, y2: 6 }),
-      svgEl("line", { class: "space__edge", x1: 6, y1: 2, x2: 6, y2: 10 }),
-      svgEl("line", { class: "space__edge", x1: 114, y1: 2, x2: 114, y2: 10 }),
-      svgEl("circle", { class: "space__new", cx: (60 + 54 * setting.coded).toFixed(1), cy: 6, r: 4.5 }),
-    );
-    const row = el("li", "", "");
-    const ends = [f.low, f.high].map((end) => el("span", "tracks__end", num(end)));
-    for (const end of ends) end.setAttribute("aria-hidden", "true");
-    row.append(el("span", "tracks__name", f.name), ends[0], line, ends[1]);
-    tracks.append(row);
-  }
-  parts.push(tracks);
-  return parts;
+  const ranged = rangedSettings(best, design);
+  if (![2, 3].includes(factors.length) || ranged.length !== factors.length) return [];
+  const words = `Where these settings sit among the runs made, over ${listNames(factors.map((f) => f.name))}: the filled point.`;
+  const at = factors.map((f) => ranged.find(([s]) => s.name === f.name)[0].coded);
+  return [spaceOf(spacePoints(sheetRuns(design), factors), [at], factors, words)];
+}
+
+/**
+ * Where a setting sits in its factor's range, for its line of Learn's answer: the low end, a line from the low end
+ * to the high with the setting as a point on it, and the high end. The line is drawn in parts of its width, so a
+ * phone's narrower line keeps its point round.
+ */
+function rangeOf(setting, f) {
+  const words = `${f.name} = ${num(setting.value)}, in a range from ${num(f.low)} to ${num(f.high)}`;
+  const line = svgEl("svg", { class: "track", role: "img", "aria-label": words });
+  line.append(
+    svgEl("line", { class: "space__edge", x1: "5%", y1: 6, x2: "95%", y2: 6 }),
+    svgEl("line", { class: "space__edge", x1: "5%", y1: 2, x2: "5%", y2: 10 }),
+    svgEl("line", { class: "space__edge", x1: "95%", y1: 2, x2: "95%", y2: 10 }),
+    svgEl("circle", { class: "space__new", cx: `${(50 + 45 * setting.coded).toFixed(1)}%`, cy: 6, r: 4.5 }),
+  );
+  const ends = [f.low, f.high].map((end) => el("span", "answer__end", num(end)));
+  for (const end of ends) end.setAttribute("aria-hidden", "true"); // the line's own words say them
+  const range = el("dd", "answer__range", "");
+  range.append(ends[0], line, ends[1]);
+  return range;
+}
+
+/**
+ * The settings of Learn's answer, a line each: the factor, its value with its units and, for a numeric factor of a
+ * study with ranges, where the value sits in its range. ``settings`` are best.js answerWords'.
+ */
+function answerSettings(settings, best, design, blend) {
+  const ranged = new Map(blend ? [] : rangedSettings(best, design).map(([setting, f]) => [setting.name, [setting, f]]));
+  return settings.map(({ name, value }) => {
+    const row = el("div", "", "");
+    row.append(el("dt", "", name), el("dd", "answer__value", value));
+    if (ranged.has(name)) row.append(rangeOf(...ranged.get(name)));
+    return row;
+  });
 }
 
 /** Whether the numbers behind the findings are shown beside them: the reader's choice, for as long as the page is open. */
@@ -6638,9 +6674,10 @@ const fitOnly = () => withProcess(state.design?.spec?.design_type);
 const processFactors = () => (fitOnly() ? state.design.spec.factors.filter((f) => f.process) : []);
 
 /**
- * Learn's first words, over the evidence. With best settings: where to run and what the model expects there, in
- * the numbers of the panel of the best settings, with that panel's cautions. With none to state (a goal of
- * learning, a target not yet typed): what matters most among the factors, the first thing the results say.
+ * Learn's first words, over the evidence. With best settings: what to do, each setting on a line of its own, and
+ * what the model expects there, in the numbers of the panel of the best settings, with that panel's cautions. With
+ * none to state (a goal of learning, a target not yet typed): what matters most among the factors, the first thing
+ * the results say.
  */
 function renderAnswer() {
   const box = $("#answer");
@@ -6657,14 +6694,26 @@ function renderAnswer() {
     number: fmt,
     p: pval,
     share: wholeShare,
+    label: words?.label,
   };
   renderChecks(shown ? learnChecks(state.analysis, best, tell, { blend }) : []);
   $("#answer-where").replaceChildren(...(said && !blend ? answerPictures(best, state.design) : []));
+  $("#answer-settings").replaceChildren(...(said ? answerSettings(said.settings, best, state.design, blend) : []));
+  $("#answer-settings").hidden = !said;
+  // How the answer was found is said of settings that were found: with none, its button and its panel go.
+  $("#answer-found-open").hidden = !said;
+  if (!said) showFound(false);
   if (box.hidden) return;
-  $("#answer-run").textContent = said ? said.run : first;
+  $("#answer-run").textContent = said ? said.heading : first;
   $("#answer-expect").textContent = said?.expect ?? "";
   $("#answer-expect").hidden = !said;
   $("#answer-more").hidden = !said;
+}
+
+/** Show how Learn's answer was found, under the answer, or take it away: its button says which. */
+function showFound(shown) {
+  $("#answer-found").hidden = !shown;
+  $("#answer-found-open").setAttribute("aria-expanded", String(shown));
 }
 
 /** What a check's state is called, for a reader who cannot see its mark. */
@@ -9279,6 +9328,7 @@ function suggestedPart(design) {
     ...(held.length ? [said("hint", windowsHeldWords(held))] : []),
     ...(found.best === null ? [said("hint", "By the models, no run so far is inside the windows, so the first run goes where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),
+    ...(found.repeated ? [said("hint", repeatedWords(found.repeated, found.runs.length))] : []),
     go,
   );
   return [part];
@@ -10052,6 +10102,21 @@ function readDraft() {
   return { response, responses, factors, aim: AIMS.includes(draft.aim) ? draft.aim : null, limits, design, builds_on: builtOn };
 }
 
+/**
+ * What the page says of a brief opened from a link: what it holds, and that the reader is to check it. Somebody
+ * else wrote it, an assistant as a rule, and no design is made until the reader asks for one.
+ */
+function briefOpened(brief) {
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    count(brief.factors.length, "factor", "factors"),
+    count(1 + brief.responses.length, "response", "responses"),
+    ...(brief.limits.length ? [count(brief.limits.length, "limit on the settings", "limits on the settings")] : []),
+  ];
+  const held = `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `Opened from a link: a study with ${held}. Nothing is made yet: check each line, then make the run sheet.`;
+}
+
 /** Put a draft brief back on the page, in Design. */
 function restoreDraft(draft) {
   const f = draft.response;
@@ -10522,6 +10587,22 @@ async function start() {
       showBanner(err.message, true);
     }
   }
+  let refused = null; // why a link could not be opened, said again over a study picked up after it
+  if (hash.startsWith(BRIEF_KEY)) {
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    try {
+      const brief = await unpackBrief(hash.slice(BRIEF_KEY.length));
+      await refreshLibrary();
+      restoreDraft(brief);
+      writeDraft(); // kept in this browser as a brief typed here is, so a reload shows it again
+      showPhase("plan");
+      showBanner(briefOpened(brief));
+      return;
+    } catch (err) {
+      refused = err.message;
+      showBanner(refused, true);
+    }
+  }
   const book = params.get(BOOK_PARAM) ?? params.get(EXAMPLE_PARAM); // the book's examples and the published ones share one index
   if (book === WORKED) {
     await refreshLibrary();
@@ -10543,7 +10624,8 @@ async function start() {
       await openCampaign(c, newCampaign(false), opened);
       return;
     } catch (err) {
-      showBanner(err.message, true);
+      refused = err.message;
+      showBanner(refused, true);
     }
   }
   await refreshLibrary();
@@ -10563,6 +10645,7 @@ async function start() {
         `Picked up where you left off: ${c.title}, saved ${timeAgo(last.updated)}.`,
         true,
       );
+      if (refused) showBanner(refused, true);
       return;
     } catch {
       /* a study this page cannot read: start a new one */
@@ -11560,6 +11643,13 @@ $("#new-study").onclick = () => {
   $("#welcome").hidden = true; // asked for by name: no longer a first look
   toFirstQuestion(); // the entry pressed has gone with its menu
 };
+// The page a first visit opens on, asked for again: a blank question under the welcome, from the top. The study that was
+// on the page stays in Your studies, as it does for a new study.
+$("#menu-welcome").onclick = () => {
+  newStudy();
+  $("#welcome").hidden = false;
+  window.scrollTo({ top: 0, behavior: "instant" });
+};
 $("#show-example").onclick = () => {
   history.replaceState(null, "", `${location.pathname}?${EXAMPLE_PARAM}=${WORKED}`);
   showBuiltExample();
@@ -11594,7 +11684,7 @@ $("#factors").addEventListener("input", (e) => {
 $("#factors").addEventListener("change", (e) => {
   if (labelBox(e.target)) factorRenamed(e.target.closest("tr"));
 });
-$("#add-factor").onclick = () => {
+$("#add-factor").onclick = $("#add-component").onclick = () => {
   box(addFactor(), "name").focus();
   factorsChanged();
 };
@@ -11775,6 +11865,8 @@ $(".study").addEventListener("focusout", (e) => {
 });
 $("#open-library").onclick = openLibrary;
 $("#answer-more").onclick = () => showPart("best");
+$("#answer-found-open").onclick = () => showFound($("#answer-found").hidden);
+$("#answer-found-code").onclick = () => showPart("py-best");
 $("#learn-to-next").onclick = () => showPhase("next");
 $("#rounds-upto").onchange = () => renderRounds();
 $("#menu-share").onclick = () => showPart("download");

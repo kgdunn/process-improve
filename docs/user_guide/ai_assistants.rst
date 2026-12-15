@@ -75,6 +75,40 @@ An assistant on your machine
 For Claude, the ``doe-designer`` skill in the repository's ``skills/`` folder adds the method on top
 of the tools: which design to reach for, and what to do with the answer.
 
+Carry the plan on in the browser
+--------------------------------
+
+The person who plans a study with an assistant is often not the person who runs it, and may have no
+Python. The tool ``open_in_factorial`` ends the planning with a link: it opens the study's brief in
+`Factorial <https://factori.al/>`_, the package's browser app, where a person makes the design, types
+in the results and reads the analysis with nothing to install.
+
+- The link carries the brief only: the factors, the responses, the limits on the settings and the
+  aim. It carries no design. The app puts the brief in its form, the person checks each line, and the
+  app makes the design in their browser.
+- The brief is packed after the ``#`` of the link, which a browser sends to no server. Nothing is
+  stored anywhere, and there is no account.
+- The tool refuses a brief the app's form cannot hold, such as a factor's name with a space in it, and
+  says what to change.
+
+Ask for it in words, "give me a link that opens this study in Factorial", or call it from Python:
+
+.. code-block:: python
+
+   from process_improve.experiments.app_link import brief_link
+
+   link = brief_link(
+       factors=[
+           {"name": "Temperature", "low": 120, "high": 150, "units": "degC"},
+           {"name": "Pressure", "low": 1, "high": 5, "units": "bar"},
+           {"name": "Catalyst", "type": "categorical", "levels": ["A", "B"]},
+       ],
+       responses=[{"name": "Yield", "units": "%", "goal": "maximize"}],
+       constraints=["Temperature + 10*Pressure <= 190"],
+       aim="interactions",
+   )
+   print(link)  # https://factori.al/#b=...
+
 Have an assistant review a report
 ---------------------------------
 
@@ -118,7 +152,9 @@ conclusion follow) are marked as not checked.
    python -m process_improve.review rules table.json review.json trace.jsonl [report.md]
    python -m process_improve.review page review.json trace.jsonl report.html
 
-``table.json`` says what each column is: a ``factor``, a ``response``, the ``block``, or ``ignore``.
+``table.json`` says what each column is: a ``factor``, a ``response``, the ``block``, the run ``order``, or
+``ignore``. A column of the run ``order`` holds each run's place in the order the runs were made; without one,
+``in_run_order`` says that the rows are in that order.
 
 .. code-block:: json
 

@@ -196,6 +196,10 @@ WORD_XML = """<?xml version="1.0" encoding="UTF-8"?>
   <w:tbl>
    <w:tr><w:tc><w:p><w:r><w:t>Temperature</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Strength</w:t></w:r></w:p></w:tc></w:tr>
    <w:tr><w:tc><w:p><w:r><w:t>150</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>21.4</w:t></w:r></w:p></w:tc></w:tr>
+   <w:tr><w:tc><w:p><w:r><w:t>160</w:t><w:br/><w:t>(high)</w:t></w:r></w:p></w:tc>
+    <w:tc><w:p><w:r><w:t xml:space="preserve">23.1 </w:t><w:cr/><w:t>(N)</w:t></w:r></w:p></w:tc></w:tr>
+   <w:tr><w:tc><w:p><w:r><w:t>170</w:t><w:br/><w:br/><w:t>(a&#13;b)</w:t></w:r></w:p></w:tc>
+    <w:tc><w:p><w:r><w:br/><w:cr/></w:r></w:p></w:tc></w:tr>
   </w:tbl>
   <w:p><m:oMath><m:r><m:t>y = 21.4 + 3.2x</m:t></m:r></m:oMath><w:r><w:delText>struck out</w:delText></w:r></w:p>
  </w:body>
@@ -261,9 +265,10 @@ def test_a_word_document_is_read_as_its_paragraphs_and_the_rows_of_its_tables(gl
     assert lines[1].startswith(WORDS)
     assert lines[2] == "A second line.", "a line break in a paragraph"
     assert lines[3] == "Run\tStrength", "a tab, and a paragraph inside a content control"
-    assert lines[4:6] == ["Temperature | Strength", "150 | 21.4"], "a table's row is one line"
-    assert lines[6] == "y = 21.4 + 3.2x", "an equation's text, and nothing that was struck out"
-    assert report["shape"] == "pppprrp", "one character for each line: a paragraph, or a row of the table"
+    rows = ["Temperature | Strength", "150 | 21.4", "160 (high) | 23.1 (N)", "170 (a b) |"]
+    assert lines[4:8] == rows, "a table's row is one line: each run of line breaks in a cell is one space"
+    assert lines[8] == "y = 21.4 + 3.2x", "an equation's text, and nothing that was struck out"
+    assert report["shape"] == "pppprrrrp", "one character for each line: a paragraph, or a row of the table"
 
 
 def styled_word_document(styles: bool = True, padding: int = 0) -> bytes:
@@ -648,6 +653,17 @@ def test_a_table_is_read_by_the_apps_own_python_and_each_column_is_guessed(
         ("Whole plot", "", "ignore"),  # the rules know no split plot: the reader is not offered one
         ("Yield", "%", "response"),
     ]
+    text = "Std order,RunOrder,Run,Temperature,Yield\n1,3,1,140,51.2\n2,1,2,160,60.5\n3,4,3,140,50.9\n4,2,4,160,61.0\n"
+    ordered = ask(glue, "api_table", {"text": text})
+    assert [column["role"] for column in ordered["columns"]] == ["ignore", "order", "ignore", "factor", "response"]
+    # A heading the app's reader takes for a factor: the run order still does not make the result a factor.
+    text = "Run_Order,Temperature,Yield\n3,140,51.2\n1,160,60.5\n4,140,50.9\n2,160,61.0\n"
+    assert [column["role"] for column in ask(glue, "api_table", {"text": text})["columns"]] == [
+        *("order", "factor", "response")
+    ]
+    # An order that starts again in each block, or has a blank, is the reader's to name.
+    text = "Day,Run order,Temperature,Yield\n1,1,140,51.2\n1,2,160,60.5\n2,1,140,50.9\n2,2,160,61.0\n"
+    assert "order" not in [column["role"] for column in ask(glue, "api_table", {"text": text})["columns"]]
     refused = ask(glue, "api_table", {"text": "   "})
     assert not refused["ok"]
     assert refused["error"] == "There is no table to read: paste one, or choose a .csv or .xlsx file."

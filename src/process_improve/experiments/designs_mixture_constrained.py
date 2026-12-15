@@ -654,11 +654,12 @@ def _usable_blends(
 
 
 def _traces(factors: list[Factor], blends: np.ndarray) -> np.ndarray:
-    """Return, per blend, whether a component lies between 0 and its ``min_when_used``."""
+    """Return, per blend, whether a component lies between 0 and its ``min_when_used``: to its rounding, if rounded."""
     out = np.zeros(len(blends), dtype=bool)
+    below = _TOL + np.where(_rounded(blends), _ROUNDING, 0.0)
     for j, f in enumerate(factors):
         if f.min_when_used is not None:
-            out |= (blends[:, j] > _TOL) & (blends[:, j] < f.min_when_used - _TOL)
+            out |= (blends[:, j] > _TOL) & (blends[:, j] < f.min_when_used - below)
     return out
 
 

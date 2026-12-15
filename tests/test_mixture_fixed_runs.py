@@ -170,3 +170,14 @@ def test_a_run_given_to_five_decimals_on_a_limit_is_inside(
         _, meta = constrained_mixture_design(COMPONENTS, 8, [Constraint(expression="a + b + c >= 0.4")], options, 1)
     assert meta.get("n_fixed_runs_outside_region", 0) == outside
     assert ("lie outside the constrained region" in caplog.text) == bool(outside)
+
+
+@pytest.mark.parametrize(("fat", "outside"), [(0.03333, 0), (0.0333, 1)])
+def test_a_run_given_to_five_decimals_at_a_minimum_when_used_is_inside(fat: float, outside: int) -> None:
+    """A fat of 1/30 given as 0.03333 meets its ``min_when_used`` of 1/30 to its rounding (#1742); 0.0333 does not."""
+    parts = [Factor(name="a", type="mixture", high=0.5, min_when_used=1 / 30), *COMPONENTS[1:]]
+    rest = round((1 - fat) / (len(parts) - 1), 5)
+    made = pd.DataFrame([[fat, *[rest] * (len(parts) - 2), round(1 - fat - rest * (len(parts) - 2), 5)]], columns=NAMES)
+    options = ConstrainedOptions(model_type="scheffe_linear", fixed_runs=made)
+    _, meta = constrained_mixture_design(parts, 8, None, options, 1)
+    assert meta.get("n_fixed_runs_outside_region", 0) == outside

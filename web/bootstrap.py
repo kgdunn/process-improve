@@ -8162,8 +8162,10 @@ def _lattice(low: np.ndarray, high: np.ndarray, total: float) -> tuple[np.ndarra
     The lattice starts from the lower bounds, so an upper bound can fall between two of its steps. A blend less
     than a step past an upper bound is moved onto it, and the excess goes to the components with room, in
     proportion to how far each is above its lower bound (evenly when none is). A component on its lower bound
-    stays there, so the corners where an upper and a lower bound meet are drawn. Each blend keeps the place it
-    was moved from, so two places can hold the same blend.
+    stays there, so the corners where an upper and a lower bound meet are drawn. The one exception is a corner of
+    the lattice less than a step past an upper bound: its two corners on that bound are less than a step apart,
+    and the excess split evenly puts its one blend between them, less than half a step from each. Each blend
+    keeps the place it was moved from, so two places can hold the same blend.
     """
     n = TERNARY_STEPS
     places = [(i, j) for i in range(n + 1) for j in range(n + 1 - i)]
@@ -11383,8 +11385,10 @@ def _target_blend(request: dict, whole: dict) -> dict:
         "share": giving / len(drawn),
         "tried": len(drawn),
         "near": TARGET_NEAR,
-        # A response's reach is thinner than the grid, so nothing is shaded, as over two factors.
-        "overlay": overlay and {**overlay, "acceptable": None, "runs": _blends_run(design, names)},
+        # A response's reach is thinner than the grid, so nothing is shaded, as over two factors. A run of four
+        # components or more is not on a triangle of three of them, as _window_triangle says.
+        "overlay": overlay
+        and {**overlay, "acceptable": None, "runs": [] if "held" in overlay else _blends_run(design, names)},
         "search": {
             "held": {},
             "formulas": {n: fit.formula for n, fit in fits.items()},
@@ -13465,8 +13469,10 @@ def suggest_runs(request: dict) -> dict:
     range as a plant sets them (unrounded where rounding would break a limit), what the model ``predicted`` there,
     its ``std_error``, the ``expected_improvement``, ``within_windows``, the chance just named (None with no window
     held), and ``why``, in words; the ``best`` so far, None while by the models no run is inside the windows; the
-    ``improvement_ratio`` (None then too); ``held``, the responses held inside their windows; and ``stop``, a
-    sentence when the model expects little more to gain, else None.
+    ``improvement_ratio`` (None then too); ``held``, the responses held inside their windows; ``stop``, a
+    sentence when the model expects little more to gain, else None; and ``repeated``, how many of the runs asked for
+    are left out because, rounded, each is a run above it. The model can put two runs closer together than a plant
+    sets them apart, and two such runs are one run on the run sheet.
     """
     whole = _checked_spec(request.get("spec") or {})
     spec = _for_response(whole, request.get("response"))
@@ -13510,10 +13516,16 @@ def suggest_runs(request: dict) -> dict:
         """How far a result is from the goal: the less, the better."""
         return {"maximize": -value, "minimize": value}.get(goal, abs(value - (target or 0.0)))
 
-    suggested = []
+    suggested, kept = [], set()
     for _, run in found.runs.iterrows():
-        settings = {f["name"]: _plant_setting(f, float(run[f["name"]])) for f in spec["factors"]}
-        if not _runnable(spec, _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float)):
+        rounded = {f["name"]: _plant_setting(f, float(run[f["name"]])) for f in spec["factors"]}
+        # Two runs the plant sets alike are one run, even where one is kept unrounded at the edge of a limit:
+        # the batch gathers its runs near the best, closer together than a plant sets them apart.
+        if (same := tuple(rounded.values())) in kept:
+            continue
+        kept.add(same)
+        settings = rounded
+        if not _runnable(spec, _coded(pd.DataFrame([rounded]), spec["factors"]).to_numpy(dtype=float)):
             settings = {name: float(run[name]) for name in names}  # rounded, it would break a limit
         predicted = float(run["predicted"])
         nearer = loss(predicted) < loss(found.best)
@@ -13539,6 +13551,7 @@ def suggest_runs(request: dict) -> dict:
         "improvement_ratio": None if none_inside else found.improvement_ratio,
         "held": list(held),
         "stop": stop,
+        "repeated": len(found.runs) - len(suggested),
     }
 
 

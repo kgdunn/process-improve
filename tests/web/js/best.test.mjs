@@ -176,7 +176,12 @@ describe("numbers and settings in a sentence", () => {
 describe("the answer Learn opens with", () => {
   test("where to run, and what the model expects there, in the panel's own numbers", () => {
     assert.deepEqual(answerWords(WORKED, WORDS), {
-      run: "Run at T = 200 degC, P = 1 bar and F = 18.04 L/min.",
+      heading: "Run at these settings",
+      settings: [
+        { name: "T", value: "200 degC" },
+        { name: "P", value: "1 bar" },
+        { name: "F", value: "18.04 L/min" },
+      ],
       expect: "The model predicts the highest Yield there: 68.25% (95% confidence interval for the mean: 66.17 to 70.33%).",
     });
     const [interval] = intervalRows(WORKED, WORDS);
@@ -201,14 +206,27 @@ describe("the answer Learn opens with", () => {
   test("a categorical factor is at its level, and a fit with no runs to spare gives no interval", () => {
     const supplier = { name: "Supplier", kind: "categorical", value: "B", in_model: true };
     const said = answerWords({ ...WORKED, settings: [WORKED.settings[0], supplier], confidence: null }, WORDS);
-    assert.deepEqual(said, { run: "Run at T = 200 degC and Supplier at B.", expect: "The model predicts the highest Yield there: 68.25%." });
+    assert.deepEqual(said, {
+      heading: "Run at these settings",
+      settings: [
+        { name: "T", value: "200 degC" },
+        { name: "Supplier", value: "B" },
+      ],
+      expect: "The model predicts the highest Yield there: 68.25%.",
+    });
+    assert.equal(answerWords({ ...WORKED, settings: [supplier] }, WORDS).heading, "Run at this setting", "one factor, one setting");
   });
 
   test("a mixture's answer is its blend", () => {
     const share = (name, value) => ({ name, kind: "component", value, in_model: true });
     const blend = { ...WORKED, settings: [share("A", 0.5), share("B", 0.25), share("C", 0.25)], goal: "target", target: 90, reached: false };
     const said = answerWords(blend, { label: "Hardness", units: "" }, { blend: true });
-    assert.equal(said.run, "Blend A = 0.5, B = 0.25 and C = 0.25.");
+    assert.equal(said.heading, "Use this blend");
+    assert.deepEqual(said.settings, [
+      { name: "A", value: "0.5" },
+      { name: "B", value: "0.25" },
+      { name: "C", value: "0.25" },
+    ]);
     assert.match(said.expect, /^No blend within your bounds reaches the target of 90: this one comes closest, at 68\.25 /);
     const limited = answerWords(blend, { label: "Hardness", units: "" }, { blend: true, limits: true });
     assert.match(limited.expect, /^No blend within your bounds and limits reaches the target of 90/);
@@ -219,10 +237,19 @@ describe("the answer Learn opens with", () => {
     const thickness = { name: "Thickness", kind: "numeric", value: 80, units: "um", in_model: true };
     const blend = { ...WORKED, settings: [share("Zinc", 0.4), share("Binder", 0.6), thickness] };
     const said = answerWords(blend, { label: "Gloss", units: "GU" }, { blend: true });
-    assert.equal(said.run, "Blend Zinc = 0.4 and Binder = 0.6, and run it at Thickness = 80 um.");
-    // In the factors' own order, where a process variable is listed among the components.
+    const lines = [
+      { name: "Zinc", value: "0.4" },
+      { name: "Binder", value: "0.6" },
+      { name: "Thickness", value: "80 um" },
+    ];
+    assert.equal(said.heading, "Use this blend, at this process setting");
+    assert.deepEqual(said.settings, lines);
+    // The components first, where a process variable is listed among them.
     const mixed = answerWords({ ...blend, settings: [blend.settings[0], thickness, blend.settings[1]] }, { label: "Gloss", units: "GU" }, { blend: true });
-    assert.equal(mixed.run, "Blend Zinc = 0.4 and Binder = 0.6, and run it at Thickness = 80 um.");
+    assert.deepEqual(mixed.settings, lines);
+    const speed = { name: "Speed", kind: "numeric", value: 3, units: "m/s", in_model: true };
+    const two = answerWords({ ...blend, settings: [...blend.settings, speed] }, { label: "Gloss", units: "GU" }, { blend: true });
+    assert.equal(two.heading, "Use this blend, at these process settings");
   });
 
   test("nothing to state without settings: a goal of learning, a target not typed, a flat model", () => {
@@ -246,6 +273,7 @@ describe("the checks under the answer", () => {
     number: fmt,
     p: pval,
     share: wholeShare,
+    label: WORDS.label,
   });
   const learnChecks = (analysis, best, _words, options) => checksOf(analysis, best, told(analysis), options);
 
@@ -253,10 +281,10 @@ describe("the checks under the answer", () => {
     const checks = learnChecks(ANALYSIS, { ...WORKED, extrapolating: false }, WORDS);
     assert.deepEqual(checks.map((check) => [check.key, check.state]), [["fit", "ok"], ["runs", "ok"], ["repeats", "ok"], ["reach", "ok"]]);
     const { fit, runs, repeats, reach } = by(checks);
-    assert.equal(fit.title, "The model explains 99%");
+    assert.equal(fit.title, "The model explains 99% of the variation in Yield", "of what, in the verdict itself");
     assert.equal(fit.says, "The model explains 99% of the variation in Yield, and about 97% in runs it has not seen.");
     assert.equal(fit.numbers, "R² = 0.9927, Adjusted R² = 0.9862, Predicted R² = 0.9705");
-    assert.deepEqual([runs.title, runs.numbers], ["No run stands apart", "15 runs compared"]);
+    assert.deepEqual([runs.title, runs.numbers], ["No unusual runs", "15 runs compared"]);
     assert.equal(repeats.title, "The repeats agree with the model");
     assert.equal(repeats.numbers, "Lack of fit: F = 0.8124, p = 0.6012; pure error from the repeated runs, 2 degrees of freedom");
     assert.deepEqual([reach.title, reach.numbers], ["Within the runs' reach", "Leverage 0.93; the runs' is 0.75 at most"]);
@@ -270,12 +298,12 @@ describe("the checks under the answer", () => {
     };
     const { fit, runs, repeats, reach } = by(learnChecks(analysis, WORKED, WORDS));
     assert.equal(fit.state, "ok");
-    assert.deepEqual([runs.state, runs.title], ["look", "Run 7 stands apart"]);
+    assert.deepEqual([runs.state, runs.title], ["look", "Run 7 is unusual"]);
     assert.equal(runs.says, "Run 7's result is far from what the model expects: check before trusting the fit.");
     assert.deepEqual([repeats.state, repeats.title], ["look", "A term may be missing"]);
     assert.deepEqual([reach.state, reach.title, reach.says], ["look", "Beyond the runs", extrapolationSentence(WORKED)]);
     const several = { ...analysis, findings: [{ kind: "unusual", runs: [2, 7] }] };
-    assert.equal(by(learnChecks(several, WORKED, WORDS)).runs.title, "2 runs stand apart");
+    assert.equal(by(learnChecks(several, WORKED, WORDS)).runs.title, "2 runs are unusual");
   });
 
   test("predictions that hardly change over the runs are said of the fit, before its best settings are relied on", () => {

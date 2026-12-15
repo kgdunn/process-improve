@@ -22,8 +22,10 @@ concurrency:
   # on its head commit, so an older commit's build is dead weight the moment the
   # next push arrives. Pushes to main are never canceled: they share one group
   # (no pull_request.number) and each one deploys, so canceling would drop a
-  # published docs update rather than merely discard a stale check.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # published docs update rather than merely discard a stale check. A draft's run skips
+  # every job, so it cancels nothing: else a push and "Ready for review" seconds apart
+  # let the draft run cancel the ready one.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
 
 jobs:
   build:

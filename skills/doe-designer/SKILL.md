@@ -115,6 +115,14 @@ operator fatigue and raw-material lots. If the user cannot randomize (a
 factor is too expensive to change), say that the analysis will need to treat
 it as a split-plot, and record which factor it was.
 
+When the person who will run the study has no Python, offer a link as well:
+`open_in_factorial` returns one that opens the study's brief in Factorial
+(https://factori.al/), the library's browser app, where they make the design,
+type in the results and read the analysis. The link carries the factors, the
+responses, the limits on the settings and the aim, and no design: the app makes
+the design in their browser, and they check the brief first. So tell them which
+design to choose there, and why. Give the link exactly as the tool returns it.
+
 ### 6. Analyze
 
 ```bash
@@ -184,6 +192,7 @@ calling, rather than guessing at field names.
 | `generate_design` | Build a design matrix |
 | `write_run_sheet` | The runs as a CSV or Excel sheet for the lab or an upload: actual or coded units, columns named or X01..Xnn, empty response columns |
 | `read_run_sheet` | A filled sheet back into the factors' names and actual units, whichever units and labels it was written in |
+| `open_in_factorial` | A link that opens the study's brief (factors, responses, limits, aim) in Factorial, the browser app, for a person with no Python: they check it, and the app makes the design in their browser |
 | `create_factorial_design` | Quick 2^k full factorial |
 | `evaluate_design` | Resolution, aliasing, moment aberration, D/I/G-efficiency, VIF, power |
 | `compare_designs` | Several designs side by side for one model: A, D, E, G, I, max correlation, power |
@@ -197,10 +206,10 @@ calling, rather than guessing at field names.
 | `combination_coverage` | The fraction of the combinations of any `strength` factors that a set of runs holds (in at least `times` runs), with the combinations of each `higher_strength` set counted too; with `passed`, the combinations found only in failing runs (of a set's strength in a set), the candidates for the cause |
 | `accelerated_life_test_plan` | The stress levels of an accelerated life test and the units at each, for the most precise life in use, from numbers or priors of the planning values; with `plan`, the precision of a plan of your own |
 | `analyze_life_test` | Fit the results of a life test, units still running counted as survivors: the life in use, each stress's effect, and the planning values of a further test |
-| `nonlinear_design` | Runs for a model nonlinear in its parameters (a rate law, a decay curve, a dose-response curve), from a best guess or a prior of each parameter: the Bayesian D-optimal design. With `fixed_runs` and a fit's `parameter_values`, the runs to add; with `constraints`, runs inside limits between the factors; with `prior_information` and `sigma`, the prior counts as information beside the runs' |
+| `nonlinear_design` | Runs for a model nonlinear in its parameters (a rate law, a decay curve, a dose-response curve), from a best guess or a prior of each parameter: the Bayesian D-optimal design. With `fixed_runs` and a fit's `parameter_values`, the runs to add; with `constraints`, runs inside limits between the factors; with `prior_information` and `sigma`, the prior counts as information beside the runs'; a categorical factor (a catalyst, a line) gives its `levels`, which the model compares as `catalyst == 'A'` |
 | `fit_nonlinear` | Fit a nonlinear model to its runs by maximum likelihood: the estimates, their standard errors, and `parameter_values` for `nonlinear_design` |
 | `recommend_next_step` | "What do I run next?" After every round: confirm, axial runs, fold-over, the path of steepest ascent, runs by expected improvement when no quadratic fits, or stop, with the runs in real units |
-| `suggest_next_runs` | "Where do I run next?" when no quadratic fits, for a computer experiment, or for runs made one at a time: the runs (1 to 50) where a Gaussian process of every run expects the most improvement, inside the limits, to raise or lower a response or to bring it to a `target`, holding other responses inside `response_limits`; `little_to_gain` says when to confirm instead |
+| `suggest_next_runs` | "Where do I run next?" when no quadratic fits, for a computer experiment, or for runs made one at a time: the runs (1 to 50) where a Gaussian process of every run expects the most improvement, inside the limits, to raise or lower a response or to bring it to a `target`, holding other responses inside `response_limits`; `setting_step` (the smallest change the plant makes in each factor) keeps the runs of a batch a step apart; `little_to_gain` says when to confirm instead |
 | `fit_gaussian_process` | A model of a computer experiment (passes through every run), or with `noise` of runs no quadratic fits: each input's correlation parameter and its fraction of the variance (`sensitivity`), and predictions with standard errors |
 | `variance_components` | "How much of the spread comes from the batch, the operator, the test?" REML variance components of random factors, crossed or nested, with intervals and each fixed term's test |
 | `multistratum_anova` | Runs made in groups of several sizes (split-plot, strip-plot, blocks): each term tested against its own stratum's error; without a response, the skeleton's degrees of freedom, to judge a design before it is run |

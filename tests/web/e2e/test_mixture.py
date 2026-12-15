@@ -114,6 +114,35 @@ PLANNED = """() => [
 ]"""
 
 
+#: What the factor table says of its rows: its heading, the first row's name and remove button, whether the row's
+#: type cell, its switch and the aims are shown, the add buttons' words and whether the one for a category is shown.
+RECIPE_WORDS = """() => {
+  const row = document.querySelector('#factors tbody tr');
+  const shown = (el) => el.checkVisibility();
+  return [
+    document.querySelector('#h-name').textContent,
+    row.querySelector('[name=name]').getAttribute('aria-label'),
+    row.querySelector('button.remove').getAttribute('aria-label'),
+    shown(row.querySelector('td:nth-child(2)')),
+    shown(row.querySelector('.switch')),
+    [...document.querySelectorAll('#add-factor, #add-component')].filter(shown).map((b) => b.innerText).join(),
+    shown(document.querySelector('#add-categorical')),
+    shown(document.querySelector('#aim-card .aims')),
+  ];
+}"""
+RECIPE_SAYS = [
+    "Component name",
+    "Component name",
+    "Remove component",
+    False,
+    False,
+    "+ Add another component",
+    False,
+    False,
+]
+SETTINGS_SAY = ["Factor name", "Factor name", "Remove factor", True, True, "+ Add another factor", True, True]
+
+
 def test_the_factors_are_said_to_be_the_parts_of_a_recipe_where_they_are_typed(fresh_page):
     """A formulator did not find the mixture designs in the list of design types (a tester's report)."""
     page = fresh_page
@@ -131,6 +160,7 @@ def test_the_factors_are_said_to_be_the_parts_of_a_recipe_where_they_are_typed(f
     assert page.evaluate(PLANNED) == ["extreme_vertices", "· 3 components", "recipe"], "bounds are typed"
     assert page.text_content("#recipe-hint").startswith("Type each part as a fraction: 0.2 for 20%.")
     assert [page.text_content(h) for h in ("#h-low", "#h-high")] == ["Lower", "Upper"]
+    assert page.evaluate(RECIPE_WORDS) == RECIPE_SAYS, "a recipe's form speaks of components (#1531)"
     assert page.is_hidden("#factor-problems")
     assert page.is_enabled("#generate")
     # Settings again: the design the page had picked comes back, and its comparison with it.
@@ -139,6 +169,7 @@ def test_the_factors_are_said_to_be_the_parts_of_a_recipe_where_they_are_typed(f
     assert page.evaluate(PLANNED) == [design, "· 3 factors", "settings"]
     assert page.is_hidden("#recipe-hint")
     assert [page.text_content(h) for h in ("#h-low", "#h-high")] == ["Low", "High"]
+    assert page.evaluate(RECIPE_WORDS) == SETTINGS_SAY
 
 
 def test_a_recipe_takes_the_design_that_fits_what_is_typed(fresh_page):
@@ -252,9 +283,13 @@ def test_extreme_vertices_take_the_centroids_of_the_faces_the_reader_picks(fresh
 
 def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_page):
     page = fresh_page
-    set_factors(page, BLEND)
-    choose(page, design_type="simplex_lattice")
-    set_factors(page, [*BLEND[:2], {"name": "Supplier", "low": "old", "high": "new"}])
+    # A recipe's rows offer no switch for a category (#1531): a factor made categorical before keeps one, to undo it.
+    set_factors(page, [*BLEND, {"name": "Supplier", "low": "old", "high": "new"}])
+    page.check("#factors-are input[value=recipe]")
+    assert page.is_visible("#factors tbody tr:nth-child(4) .switch")
+    assert page.is_hidden("#factors tbody tr:nth-child(1) .switch")
+    titled = "[...document.querySelectorAll('#factors tbody tr')].map((tr) => tr.classList.contains('component'))"
+    assert page.evaluate(titled) == [True, True, True, False], "a phone titles each row Component, or Factor"
     disabled = "[...document.querySelectorAll('#design-type option')].filter((o) => o.disabled).map((o) => o.value)"
     assert {"simplex_lattice", "simplex_centroid", "extreme_vertices"} <= set(page.evaluate(disabled))
     assert page.text_content("#design-hint") == (
@@ -262,7 +297,11 @@ def test_a_categorical_factor_or_a_limit_rules_out_a_mixture_saying_why(fresh_pa
         "choose a design for factors with ranges."
     )
     assert page.is_disabled("#generate")
-    page.locator("#factors tbody tr").nth(2).locator(".switch").click()  # numeric again: a component
+    page.locator("#factors tbody tr").nth(3).locator("[name=categorical]").focus()
+    page.keyboard.press("Space")  # numeric again: a component, whose switch goes, and the keyboard to its lower box
+    lower = "#factors tbody tr:nth-child(4) [name=low]"
+    page.wait_for_function(f"() => document.activeElement === document.querySelector('{lower}')")
+    assert page.evaluate(titled) == [True, True, True, True]
     set_factors(page, BLEND)
     assert page.is_enabled("#generate")
     type_limit(page, "Water + Oil <= 0.8")

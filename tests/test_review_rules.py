@@ -185,6 +185,55 @@ def test_a_row_with_no_setting_is_left_out_and_the_runs_keep_their_rows_of_the_t
     assert [run["Yield"] for run in runs.rows] == [1.0, 2.0, None, 5.0], "a response that was not measured"
 
 
+def test_a_column_of_the_run_order_takes_the_runs_in_that_order_and_they_keep_their_rows_of_the_table() -> None:
+    order = [{"name": "Run order", "role": "order"}]
+    rows = [[10, "a", 1.0, 3], [None, "a", 2.0, None], [20, "a", 2.0, 1], [10, "b", "", 4.0], [20, "b", 5.0, 2]]
+    runs = rules.read(small(columns=small()["columns"] + order, rows=rows))
+    assert (runs.ordered, runs.left_out, runs.numbers) == (True, 1, [3, 5, 1, 4]), "with no tick: the column says it"
+    assert [run["Yield"] for run in runs.rows] == [2.0, 5.0, 1.0, None]
+    assert "Run_order" not in runs.rows[0], "the order is no factor and no response"
+
+
+def test_a_run_order_that_starts_again_in_each_block_takes_the_blocks_in_the_order_the_table_gives_them() -> None:
+    table = {
+        "columns": columns(A="factor", Day="block", Order="order", y="response"),
+        "rows": [[-1, "Mon", 2, 1.0], [1, "Mon", 1, 2.0], [-1, "Tue", 2, 3.0], [1, "Tue", 1, 4.0], [0, "Tue", 3, 5.0]],
+    }
+    assert rules.read(table).numbers == [2, 1, 4, 3, 5], "Monday's runs first, each day in its own order"
+    table["rows"][3][2] = 2
+    with pytest.raises(ValueError, match="Rows 3 and 4 of the table have the same place in the run order, 2"):
+        rules.read(table)
+    table["rows"] = [[-1, "Mon", 3, 1.0], [1, "Tue", 1, 2.0], [-1, "Mon", 2, 3.0], [1, "Tue", 4, 4.0]]
+    assert rules.read(table).numbers == [2, 3, 1, 4], "a place for each run: the order over the blocks"
+
+
+def test_a_categorical_factor_is_read_from_its_first_value_to_its_last_in_the_table_not_in_the_run_order() -> None:
+    table = {
+        "columns": columns(A="factor", Colour="factor", y="response", Order="order"),
+        "rows": [[-1, "red", 1.0, 1], [1, "red", 2.0, 4], [-1, "blue", 3.0, 2], [1, "blue", 4.0, 3]],
+    }
+    colour = rules._reading(rules.read(table), table, {}, "reviewed")["factors"][1]
+    assert (colour["kind"], colour["low"], colour["high"]) == ("categorical", "red", "blue")
+
+
+@pytest.mark.parametrize(
+    ("places", "said"),
+    [
+        ([1, 2, None, 4], "Row 3 of the table has no number in its run order"),
+        ([1, "second", 3, 4], "Row 2 of the table has no number in its run order"),
+        ([1, 2, True, 4], "Row 3 of the table has no number in its run order"),
+        ([1, 2, float("nan"), 4], "Row 3 of the table has no number in its run order"),
+        ([1, 2, 2.0, 4], "Rows 2 and 3 of the table have the same place in the run order, 2"),
+        ([1, 2, float("inf"), 4], "Row 3 of the table has no number in its run order"),
+    ],
+    ids=["empty", "words", "a tick", "not a number", "one place twice", "no end"],
+)
+def test_a_run_order_that_is_no_order_is_refused_in_words(places: list[Any], said: str) -> None:
+    rows = [[*row, place] for row, place in zip(small()["rows"], places, strict=True)]
+    with pytest.raises(ValueError, match=said):
+        rules.read(small(columns=[*small()["columns"], {"name": "Order", "role": "order"}], rows=rows))
+
+
 @pytest.mark.parametrize(
     ("table", "error"),
     [
@@ -194,8 +243,12 @@ def test_a_row_with_no_setting_is_left_out_and_the_runs_keep_their_rows_of_the_t
         (small(rows=[[10, "a", 1.0], [20, "a", 2.0]]), ValueError),
         (small(rows=[[10, "a", 1.0]] * 4), ValueError),
         (small(columns=columns(A="factor", Day="block", Shift="block")), ValueError),
+        (small(columns=columns(A="factor", Run="order", Order="order")), ValueError),
     ],
-    ids=["no columns", "a ragged row", "no factor", "two runs", "no factor that changes", "two block columns"],
+    ids=[
+        *("no columns", "a ragged row", "no factor", "two runs", "no factor that changes", "two block columns"),
+        "two run orders",
+    ],
 )
 def test_a_table_that_is_none_is_refused_in_words(table: dict[str, Any], error: type[Exception]) -> None:
     with pytest.raises(error, match="table"):
@@ -287,6 +340,13 @@ def test_settings_that_fall_as_the_runs_go_on_are_cited_with_the_sign_the_tool_g
     order = reviewed(falling)["randomization"]
     assert (order["status"], order["evidence"][0]["value"]) == ("problem", -0.89)
     assert order["reason"].endswith("The largest correlation of a factor with the run order is -0.89.")
+
+
+@pytest.mark.slow
+def test_a_table_sorted_by_its_factors_is_checked_for_a_drift_in_the_order_its_column_gives() -> None:
+    ordered = {"columns": [*CENTRED["columns"], {"name": "Run order", "role": "order"}]}
+    order = reviewed(ordered | {"rows": [[*row, 5 - at] for at, row in enumerate(CORNERS, 1)]})["randomization"]
+    assert (order["status"], order["evidence"][0]["value"]) == ("problem", -0.89), "as the rows in falling order"
 
 
 @pytest.mark.slow

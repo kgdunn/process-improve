@@ -59,6 +59,7 @@ import {
   escape,
   factorType,
   failedLimitWords,
+  repeatedWords,
   fitStatistics,
   fittedFormula,
   fmt,
@@ -566,6 +567,16 @@ describe("words and numbers", () => {
     assert.equal(failedLimitWords({ runs: [7], problem: "No straight limit." }), "Run 7 failed. No straight limit.");
   });
 
+  test("why fewer runs are suggested than were asked for, one run or several", () => {
+    assert.equal(
+      repeatedWords(6, 2),
+      "6 runs of the 8 asked for would each be the same as a run above once rounded as a plant sets them, so 2 runs " +
+        "are suggested: the model put runs closer together than a plant sets them apart. Make these, then ask again " +
+        "with their results.",
+    );
+    assert.match(repeatedWords(1, 1), /^One run of the 2 asked for would be the same as a run above once rounded as a plant sets it, so 1 run is suggested: /);
+  });
+
   test("text placed in HTML is escaped", () => {
     assert.equal(escape('<b a="1">&</b>'), "&lt;b a=&quot;1&quot;&gt;&amp;&lt;/b&gt;");
     assert.equal(escape(12), "12");
@@ -620,7 +631,7 @@ describe("words and numbers", () => {
       "T matters most: raising T from 150 to 200 degC raises Yield by 7.9 %, on average.",
       "That is more than the 2 % you said is worth finding.",
       "Also real: P (lowers it), F (raises it).",
-      "The effect of T depends on P: read the two together, not one at a time.",
+      "The effect of T depends on P: interpret the two together, not one at a time.",
       "Yield curves over F: its best setting may lie inside the range, not at an end.",
       "The model explains 99% of the variation in Yield, and about 82% in runs it has not seen.",
     ]);
@@ -651,7 +662,7 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "lack_of_fit" }), "The repeated runs agree more closely than the model fits them: a term may be missing.");
     assert.equal(
       say({ kind: "imprecise", precision: 2.3456 }),
-      "The model's predictions of y change over these runs by only 2.3 times their uncertainty: too little to trust the shape of the surface, or a best setting read from it.",
+      "The model's predictions of y change over these runs by only 2.3 times their uncertainty: too little to trust the shape of the surface, or a best setting taken from it.",
     );
     // Cut to a tenth, not rounded: 3.97 is below the threshold of 4, and must not read as 4.
     assert.match(say({ kind: "imprecise", precision: 3.97 }), /by only 3\.9 times their uncertainty/);

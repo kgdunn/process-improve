@@ -34,7 +34,8 @@ is written for them:
   page puts it above the point. [`CONTRIBUTING.md`](../CONTRIBUTING.md#the-browser-app-is-tested)
   says how the pictures are drawn again.
 
-Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow.
+Counts marked "(Nov 2026)" come from the build of 14 November 2026, and those marked "(Dec 2026)" from the
+build of 13 December 2026. They only grow.
 
 <!-- features.html shows what follows -->
 
@@ -54,7 +55,8 @@ Counts marked "(Nov 2026)" come from the build of 14 November 2026 and only grow
   to run next.
 - **Plain words.** Findings are written as sentences from the numbers alone, with no language
   model: the same results give the same words.
-- **17 charts.** Each opens large, saves as an image, and shows the Python that draws it. A
+- **17 charts.** Each opens large, saves as an image, and shows the Python code that draws
+  it. A
   run pointed at on one chart is marked on the others and in the run sheet.
 - **Charts that are accurate and good to look at.** Factorial aims for both. Surfaces and
   maps are drawn in batlow, a Scientific colour map: a step in the color is a step in the
@@ -179,7 +181,10 @@ Also:
     no bound typed, extreme vertices with a bound on a part, and the design with process
     variables when a factor's range is no proportion, such as a temperature. The list of design
     types offers the others, and the choice follows a design taken from that list. Back at
-    settings, the design the study had comes back.
+    settings, the design the study had comes back. A recipe's form speaks of components: each row
+    is a component, with no switch for a category (a row that is categorical keeps its switch, to
+    undo it), the button adds a component, and the aims of factors with ranges are not listed,
+    since a mixture's design sets its model.
 - **The ladder: start small and add runs.** For two to five numeric factors, the designs are
   steps on one line: half the corners, every corner, center points, then axial points. Each
   step says its runs, the runs it adds, and what they let you learn. Press one to plan it.
@@ -401,7 +406,7 @@ Also:
     first two numeric ones.
     The star is drawn when the map passes through the best settings. On a phone a tap sets
     both factors, and an up or down swipe still scrolls the page. Its window shows the Python
-    that draws the same surface.
+    code that draws the same surface.
 - **Detach the map.** A press on Detach floats the map over the page. Drag it by its heading to
   where you want it, and drag its corner to the size you want. It floats over Design, Run,
   Learn and Next alike. Put back returns it to its place.
@@ -435,18 +440,28 @@ Also:
 #### What the results say
 
 - **The answer first.** Learn opens with where to run and what to expect there: "Run at
-  Temperature = 200 degC, Pressure = 1 bar and Flow = 18.04 L/min. The model predicts the
-  highest Yield there: 68.25% (95% confidence interval for the mean: 66.17 to 70.33%)." The
-  evidence follows it.
+  these settings", then a line for each setting (Temperature 200 degC, Pressure 1 bar, Flow
+  18.04 L/min), then "The model predicts the highest Yield there: 68.25% (95% confidence
+  interval for the mean: 66.17 to 70.33%)." The evidence follows it.
   [Show me](https://factori.al/?example=worked&show=answer)
-  - *Details:* Under the answer, "Try other settings" goes to the What-if row, over the runs
-    in Run. The numbers are those of the best settings further down. With no goal to
-    reach, the answer is the factor that matters most. The report opens with the same answer.
-    Beside the answer, where it sits: a line for each numeric factor, from the low end of its
-    range to the high, with the setting as a point on it. For two or three numeric factors
-    the settings are also a filled point on a square or a cube, among a ring for each setting
-    already run. On a phone the lines come first.
-- **Checks of the answer.** Under it, whether to rely on it: the fit, runs that stand apart,
+  - *Details:* Each setting's line has its factor, its value with its units and, for a
+    numeric factor, where the value sits in its range: a line from the low end to the high,
+    with the setting as a point on it. Where the answer is narrow, as on a phone, the line is
+    drawn without its two ends' numbers. A long name or label wraps, so no line runs past the
+    answer. For two or three numeric factors the settings
+    are also a filled point on a square or a cube, among a ring for each setting already
+    run. A blend's answer is "Use this blend", a line for each component, and then each
+    process setting. Under the answer, "Try other settings" goes to the What-if row, over
+    the runs in Run. The numbers are those of the best settings further down. With no goal
+    to reach, the answer is the factor that matters most. The report opens with the same
+    answer.
+- **How the answer was found.** Under the answer, for a reader who asks why to trust it:
+  the search uses the whole fitted model and keeps to the ranges and limits set; no language
+  model writes the sentences, so the same results give the same words; the method is
+  validated against books and papers; and Python code gives the same numbers.
+  - *Details:* It is closed until it is asked for, and it leads to the page on accuracy and
+    to the Python code of the best settings. The report leaves it out.
+- **Checks of the answer.** Under it, whether to rely on it: the fit, unusual runs,
   whether the repeated runs agree with the model, and whether the settings are within reach
   of the runs. Each says its verdict and opens to a sentence and its statistic.
   [Show me](https://factori.al/?example=worked&show=checks)
@@ -454,7 +469,7 @@ Also:
     model that uses every run, or a study with no repeated runs. The fit is a check to look
     at when the model's predictions change over the runs by less than 4 times their average
     standard error (the adequate precision): too little to trust the shape of the surface,
-    or a best setting read from it, even where one effect stands out. A study of a blend
+    or a best setting taken from it, even where one effect stands out. A study of a blend
     has no check of its fit yet. Each check leads to
     its evidence on the page, and the report holds them all open.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
@@ -543,7 +558,7 @@ Also:
 #### Checking the fit
 
 - **Each run, as the model sees it.** What the model expected of each run, and how far the
-  result was from it. A run that stands apart is marked.
+  result was from it. An unusual run is marked.
   - *Details:* Fitted value, residual, leverage and Cook's distance. A run is marked by the
     Bonferroni outlier test.
 - **Set a doubtful run aside.** The model is fitted without it. The run keeps its result,
@@ -724,7 +739,7 @@ Also:
 
 ### See it: 17 charts
 
-*Each opens large, saves as an image, and shows the Python that draws it.*
+*Each opens large, saves as an image, and shows the Python code that draws it.*
 
 #### The 17 charts
 
@@ -987,7 +1002,9 @@ Also:
     by the chance that every model's mean is inside its window there, and each run shows that
     chance. While by the models no run so far is inside the windows, the first run goes where
     they are likeliest to be met. A window of one value, or a response whose results are all
-    the same, is refused, and new results or windows take the runs shown away.
+    the same, is refused, and new results or windows take the runs shown away. The model can put
+    two runs closer together than a plant sets them apart: a run that, rounded, is a run above it
+    is left out, and the page says how many of the runs asked for were left out that way.
 - **Every move has its price.** Each way to go on says how many runs it adds and what the
   study then holds: "8 more runs: 19 in this study". A campaign says how many runs it holds
   so far.
@@ -1054,6 +1071,14 @@ Also:
     begun there is kept as a draft. A reader with a study kept in the browser is picked up
     where they left off, with no welcome: the study opens on the stage it was left on. A
     study from a link or a file opens on the stage its results call for.
+- **The welcome says what stands behind an answer.** Under its promises are four facts: the
+  printed numbers Factorial reproduces, its designs, the experiments and designs of its
+  catalog, and that no language model designs or analyzes your data. Each leads to the page
+  that shows it.
+  - *Details:* A large count is cut to a round number and said as "over". Under the four are
+    the day of the last check against other software, and the number of automated tests a
+    version passes before it is published. The four are side by side on a desk, and one under
+    another on a phone.
 - **Something to read while Python starts.** Under the line that says how far the start has
   got, one thing Factorial can do, on a plum tint of its own, headed "Did you know that in
   Factorial you can:". Each is 13 words at most, read in a few seconds, and it stays as the
@@ -1070,9 +1095,19 @@ Also:
     screen reader says the line each time it changes, and does not say the fact again with it.
     The browser keeps which fact is next, and no more.
 - **Use it from an AI assistant.** The tools this app runs also answer an assistant
-  that speaks MCP, such as Claude or Copilot: the assistant holds the conversation, and the
-  package makes the design and every number. The welcome and the footer link to the package's
-  page on how to connect one.
+  that speaks MCP, such as Claude or Copilot, on your own computer or your company's: the
+  assistant holds the conversation, and the package makes the design and every number. The
+  welcome and the footer link to the package's page on how to connect one.
+- **A study planned with an assistant opens from a link.** The assistant ends with a link
+  that opens the study in Design, with its factors, responses, limits and aim in the form. You
+  check each line and make the run sheet: the app makes the design, never the assistant.
+  - *Details:* The package's tool `open_in_factorial` writes the link. It carries the brief
+    only, packed after the address's "#", which a browser sends to no server. The page says
+    "Opened from a link", with how many factors, responses and limits the study has, and that
+    nothing is made yet. The brief is kept in this browser as one typed here is, and the link
+    leaves the address, so a reload shows the brief with your changes. A brief the page
+    cannot read is refused whole, and the page says why: you are never shown a study with a
+    factor or a limit left out. A mixture study is not carried yet.
 - **A color for each step.** Design is blue, Run is ochre, Learn is green and Next is red:
   in the bar, in the welcome, and in the app's mark and its browser icon. Every screen says
   which step it is: what you choose there and the button to press there are in the step's
@@ -1112,12 +1147,14 @@ Also:
   - *Details:* A mode chosen on one page is the mode of the next. The footer marks the page
     you are on. It names each page in one to three words, and no name takes a second line on
     a phone.
-- **One menu holds every way in.** "Studies", in the bar beside "New study", opens it: a new study, your
-  studies, the worked example, data you have, and the design catalog. It also shares the
-  study and shows its report.
+- **One menu holds every way in.** "Studies", in the bar beside "New study", opens it: a new study, the
+  welcome page, your studies, the worked example, data you have, and the design catalog. It also
+  shares the study and shows its report.
   - *Details:* The menu is a list of buttons under a button. Tab walks it, and a choice,
     Escape, or a press elsewhere closes it. On a wide screen the bar also links to the design
-    catalog. On a phone the list spans the screen under the bar.
+    catalog. On a phone the list spans the screen under the bar. "Welcome page" opens the page a
+    first visit sees, a blank question under the welcome, which a reader with a study kept in this
+    browser does not otherwise see. The study that was on the page stays in Your studies.
 - **Nothing is held back.** Every design, chart and option is on the page for every reader.
   No setting takes a part of the page away.
 - **Words explained where you meet them.** A term on the page has a dotted underline and
@@ -1149,7 +1186,7 @@ Also:
     The significance level is 0.05 unless you change it, and the confidence of
     every interval is one minus it: 99%, 95% or 90%. Every test, every interval, Lenth's
     margins and a design's power follow it, the page's words name it ("99% interval"), and
-    the Python shown passes it to the library. It changes what a study finds, so a study
+    the Python code shown passes it to the library. It changes what a study finds, so a study
     judged at 0.01 or 0.10 is saved in study format 13: a page from before the setting
     refuses the study, and never judges it at 0.05.
 - **Light, dark or the system's colors.** The choice is kept in the browser.
@@ -1192,10 +1229,8 @@ Also:
   Improvement using Data* (<https://learnche.org/pid>). A defined word leads there by way of
   its idea in the concept map. The book opens in one tab beside the app, and a later link goes
   to that tab.
-  - *Details:* A term of the concept map links to the sentence of the book it quotes. A term
-    with a section of its own in the book goes to that section, in the book's tab. A term with
-    none is found by its sentence alone, which a browser goes to only in a tab of its own: its
-    link opens one.
+  - *Details:* A term of the concept map links to the page of the book it quotes, at the term's
+    own label there or, without one, its section's, in the book's tab.
 - **The worked example.** It opens at once, and can be run again in the tab. Its banner says
   what the example is about and has a button, "Start my own study", for a reader sent a link
   to it.
@@ -1228,6 +1263,14 @@ Also:
   to run a copy of your own.
   - *Details:* The About page: what runs where, what reaches a server, the versions loaded,
     and how to build and serve the app yourself.
+- **Answers for the person who approves software.** How Factorial works opens with the nine
+  questions an organization asks first, each with a short answer: where the data goes, what
+  the server keeps, which hosts a page contacts, what it costs and how the numbers are
+  checked.
+  - *Details:* Two buttons copy the answers as text, for an approval form or an email, and
+    a link to them. Under the answers: the four names a firewall has to allow, the security
+    headers the server sends, the license and the file that pins each version. In short,
+    the page also says that Factorial is free for everyone you work with, and why.
 - **Learn experimental design.** The book's chapter, the course, the course's videos and the
   concept map are on one page. It is under [More at factori.al](#more-at-factorial).
 - **The package's documentation.** It is at <https://kgdunn.github.io/process-improve/>.
@@ -1323,7 +1366,7 @@ What a careful reader, or an organization, asks before using a tool.
     Factorial's design measures the package's too. The packages are FrF2, DoE.base, rsm and
     daewr in R, and pydoe, dexpy, OApackage and definitive-screening-design in
     Python.
-- **Tested before you see it.** Every change is checked by about 3,500 automated tests (Nov
+- **Tested before you see it.** Every change is checked by about 5,400 automated tests (Dec
   2026), and only a version that passes is published.
   - *Details:* The tests cover the page's logic, every call into Python, the page in a real
     browser, and the app under real WebAssembly. A build is sent to factori.al after it
@@ -1338,8 +1381,8 @@ What a careful reader, or an organization, asks before using a tool.
 
 *The design catalog, the concept map, and more.*
 
-- **[The design catalog](catalog/).** More than 1,500 published experiments and designs
-  (Nov 2026) to search, compare and open in Factorial with one click.
+- **[The design catalog](catalog/).** More than 1,400 experiments and designs
+  (Dec 2026) to search, compare and open in Factorial with one click.
   - *Details:* Published experiments and designs from 27 sources, 1956 to 2026, and designs
     the library makes. The page opens on the search and on searches to try. Under them is a
     table of the designs by size: a row for each number of factors, a column for each band of
@@ -1437,8 +1480,11 @@ What a careful reader, or an organization, asks before using a tool.
     stays on your device" over "Your runs", and "Or: sent to a language model" over "Your
     report". In "Your runs", paste the table of an experiment's runs from a
     spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
-    into a study, and guesses what each column is: a factor, a result, the block, or not used.
-    You correct the guesses, and say whether the rows are in the order the runs were made.
+    into a study, and guesses what each column is: a factor, a result, the block, the run
+    order, or not used. You correct the guesses, and say whether the rows are in the order the
+    runs were made. A column named as the run order says it for each run, and the runs are
+    taken in that order, a block at a time when the order starts again in each block: a table
+    sorted by its factors is then checked for a drift too.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,
     degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
@@ -1483,7 +1529,9 @@ What a careful reader, or an organization, asks before using a tool.
     review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every number, and the record of the calls to keep. A document with no designed
     experiment in it, a production schedule for one, gets a short review headed "No designed
-    experiment to review": no tool is run, and the table of calculations says so. An address has one review a
+    experiment to review": no tool is run, and the table of calculations says so. The review's headline is drawn in
+    the colour of its most serious finding: red when the conclusions or the plan do not hold, ochre when they hold with
+    limits, plain ink when only the document has errors to fix, and green when nothing was found. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
     that you can ask for a new code and send the report again. Nothing of the report is kept. A box, "Keep
@@ -1537,8 +1585,13 @@ What a careful reader, or an organization, asks before using a tool.
     skill", where the page first says it, is such a link, and in that part it opens the skill's
     code; the
     instruction ends with the name of the file you chose in the form, and with
-    "<name of your file>" until you choose one. The app does not
-    link to the page yet.
+    "<name of your file>" until you choose one.
+- **Search engines and language models find its pages.** The site lists each of its pages for
+  a search engine, and says what Factorial does for a language model that is asked about it.
+  - *Details:* `sitemap.xml` holds the address of each page, the page of each field and of
+    each book in the catalog among them, and `robots.txt` names it. `llms.txt` holds the
+    opening of this document and its points "In one minute", then each page with its own
+    description. The build writes all three from the pages it has just built.
 
 ## The fine print
 
@@ -1657,8 +1710,10 @@ The app does not have these, so do not describe it as having them.
   to hold them.
 - Supersaturated designs ([#1225](https://github.com/kgdunn/process-improve/issues/1225)).
   The library makes them: see [More in the Python library](#more-in-the-python-library).
-- An assistant that turns a typed description into a brief
-  ([#1224](https://github.com/kgdunn/process-improve/issues/1224)).
+- An assistant inside the app that turns a typed description into a brief
+  ([#1224](https://github.com/kgdunn/process-improve/issues/1224)). An assistant of your own
+  can do it, and end with a link that opens the brief here: see
+  [Easy to use](#easy-to-use).
 - A guided plan for a whole campaign of studies
   ([#1226](https://github.com/kgdunn/process-improve/issues/1226)).
 - A way to work with JavaScript turned off: it is what starts Python in the browser. With it off,
