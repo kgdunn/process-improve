@@ -108,6 +108,13 @@ def test_a_kind_or_number_tested_that_is_not_one_is_refused(api, info, message):
     assert api.error("api_make_design", asked) == message
 
 
+def test_a_study_with_a_pass_and_fail_response_or_a_count_is_not_simulated(api, bootstrap):
+    """Practice results are measured amounts: a count's would not be whole, nor a pass and fail result's in range."""
+    for info in ({"kind": "pass_fail", "trials": 20}, {"kind": "count"}):
+        held = held_of(_design(api, response_info=info))
+        assert api.error("api_simulate", held) == bootstrap.PRACTICE_KINDS
+
+
 def test_the_equation_names_the_response_as_the_reader_does(api):
     design = _design(api, response="Purity_pct", response_info={"label": "Purity of the product"})
     simulated = api.ok("api_simulate", {**held_of(design), "seed": 1})

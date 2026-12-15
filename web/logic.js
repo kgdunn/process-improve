@@ -2040,6 +2040,58 @@ export function pastedNumber(cell) {
   return Number.isFinite(value) ? value : undefined;
 }
 
+/** The words a pass and fail result is typed as when each run tests one unit, with the number each stands for. */
+const PASS_FAIL_WORDS = { pass: 1, fail: 0 };
+
+/** How many of its units a pass and fail result says passed, written as a spreadsheet would: "18 of 20" or "18/20". */
+const OUT_OF = /^(\d+)\s*(?:of|\/)\s*(\d+)$/;
+
+/** How many units each run of a pass and fail response tests; none for another kind, which has no top. */
+const unitsTested = (info) => (info?.kind === "pass_fail" ? (info.trials ?? 1) : null);
+
+/**
+ * A result typed or pasted for a response, by its description (describeResponse): ``{value}``, null for a blank, or
+ * ``{problem}``, the words "takes ..." saying what the box takes. A measured amount takes any number. A pass and fail
+ * result is how many of the units a run tests passed: pass or fail when it tests one, else a whole number up to the
+ * number tested, or "18 of 20" with that number. A count takes a whole number of 0 or more.
+ */
+export function readResult(text, info = {}) {
+  const said = String(text).trim().toLowerCase();
+  if (said === "") return { value: null };
+  if (!info.kind) {
+    const value = pastedNumber(said);
+    return value === undefined ? { problem: "takes a number" } : { value };
+  }
+  const tested = unitsTested(info);
+  const [, passed, of] = said.match(OUT_OF) ?? [];
+  const value =
+    tested === 1 && said in PASS_FAIL_WORDS
+      ? PASS_FAIL_WORDS[said]
+      : tested !== null && passed !== undefined && Number(of) === tested
+        ? Number(passed)
+        : pastedNumber(said);
+  if (Number.isInteger(value) && value >= 0 && (tested === null || value <= tested)) return { value };
+  if (tested === null) return { problem: "takes a whole number of 0 or more" };
+  return { problem: tested === 1 ? "takes pass or fail, or 1 or 0" : `takes how many of the ${tested} units tested passed, from 0 to ${tested}` };
+}
+
+/** A response's result as its run sheet box shows it: pass or fail when each run tests one unit; "" for none. */
+export function shownResult(value, info = {}) {
+  if (value === null || value === undefined) return "";
+  if (unitsTested(info) === 1 && (value === 0 || value === 1)) return value ? "pass" : "fail";
+  return String(value);
+}
+
+/** What a response's run sheet column says of its results, under its name: its units, or what a pass and fail result counts. */
+export function resultUnits(info = {}) {
+  const tested = unitsTested(info);
+  if (tested === null) return info.units ?? "";
+  return tested === 1 ? "pass or fail" : `of ${tested.toLocaleString("en-GB")}`;
+}
+
+/** Whether a pasted cell reads as a result of some kind, so a first line of them is not taken for headings. */
+const resultLike = (cell) => pastedNumber(cell) !== undefined || /^(pass|fail)$/i.test(cell) || OUT_OF.test(cell.toLowerCase());
+
 /** A heading as it names a column, in lower case and without the units after it: "Yield (%)" names yield. */
 const headingKey = (text) => text.replace(/\s*[([].*$/, "").trim().toLowerCase();
 
@@ -2090,7 +2142,7 @@ function columnsInPlace(width, sheet, at) {
  * sheet once, matches the lines to their runs; else the block goes in place.
  */
 function pastedPlan(cells, sheet, at) {
-  const heading = cells[0].some((cell) => cell !== "" && pastedNumber(cell) === undefined);
+  const heading = cells[0].some((cell) => cell !== "" && !resultLike(cell));
   if (heading) {
     const [head, ...lines] = cells;
     const label = (name) => (sheet.labels[name] ?? name).toLowerCase();
@@ -2119,8 +2171,9 @@ function pastedPlan(cells, sheet, at) {
 
 /**
  * Where the results of a block pasted into the run sheet go, as a spreadsheet copies it (see pastedPlan). ``sheet``
- * is {runs, order, names, labels}: each row's run number, the row indices in the order the sheet shows them, the
- * response columns, and each response's name as the reader gave it. ``at`` is the box pasted into, {index, name}.
+ * is {runs, order, names, labels, infos}: each row's run number, the row indices in the order the sheet shows them,
+ * the response columns, each response's name as the reader gave it, and its description, which says the kind of
+ * result each cell is read as (readResult). ``at`` is the box pasted into, {index, name}.
  * Returns {values: [{index, name, value}], said}, or {problem} for a block that does not fit, of which nothing is
  * pasted. A blank cell leaves the result there as it is.
  */
@@ -2132,9 +2185,11 @@ export function placePasted(cells, sheet, at) {
   for (const [j, line] of plan.lines.entries()) {
     for (const [c, name] of plan.names.entries()) {
       if (!name) continue;
-      const value = pastedNumber(line[c] ?? "");
-      if (value === undefined) {
-        return { problem: `Line ${plan.first + j} of what you pasted holds "${line[c]}", which is not a number. Nothing was pasted.` };
+      const info = sheet.infos?.[name] ?? {};
+      const { value, problem } = readResult(line[c] ?? "", info);
+      if (problem) {
+        const why = info.kind ? `: ${sheet.labels[name] ?? name} ${problem}` : ", which is not a number";
+        return { problem: `Line ${plan.first + j} of what you pasted holds "${line[c]}"${why}. Nothing was pasted.` };
       }
       if (value !== null) values.push({ index: plan.rows[j], name, value });
     }

@@ -647,6 +647,11 @@ RESULT_KINDS = {"pass_fail": "binomial", "count": "poisson"}
 #: The most units a run of a pass and fail response tests.
 MAX_TRIALS = 100_000
 
+#: Why a study with a pass and fail response or a count is not simulated; the page says it beside its practice buttons.
+PRACTICE_KINDS = (
+    "Practice results are simulated as measured amounts, so a study with a pass and fail result or a count has none."
+)
+
 #: The transforms a response can be analyzed with, as ``analysis_transforms`` names them, with the scale each
 #: fits on and the least a result may be. Each is increasing, so a goal and an acceptable range mean the same on
 #: the model's scale as on the response's, and the search for the best settings is unchanged. That is why
@@ -6224,6 +6229,8 @@ def simulate(request: dict) -> dict:
     each later response's, by its column, with its ``seed``.
     """
     spec = _checked_spec(request.get("spec") or {})
+    if any("kind" in response for response in _responses(spec)):
+        raise ValueError(PRACTICE_KINDS)
     runs = _runs_frame(request, spec)
     names = [f["name"] for f in spec["factors"]]
     mixture = _mixture(spec)

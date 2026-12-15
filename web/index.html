@@ -658,6 +658,7 @@
                  process, and Learn opened on them, so the reader sees what the plan can tell before a run is spent. -->
             <button type="button" id="practice-round" class="button" disabled>Do a practice round</button>
             <span id="plan-note" class="hint" hidden></span>
+            <span id="practice-kinds" class="hint" hidden>Practice results are simulated as measured amounts, so a study with a pass and fail result or a count has none.</span>
           </p>
         </div>
 
@@ -783,6 +784,7 @@
                    (app.js). Beside it, the true process behind them, shown and hidden by its own button. -->
               <div class="actions">
                 <button type="button" id="simulate" class="primary" disabled>Simulate the results</button>
+                <span id="simulate-kinds" class="hint" hidden>Practice results are simulated as measured amounts, so a study with a pass and fail result or a count has none.</span>
                 <button type="button" id="truth-toggle" class="link reveal" aria-expanded="false" aria-controls="truth" hidden>Show the true process</button>
               </div>
               <div id="truth" class="truth" hidden>

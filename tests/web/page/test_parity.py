@@ -333,6 +333,8 @@ def test_the_kinds_of_result_are_bootstrap_s_and_a_new_response_is_a_measured_am
     assert page().values("response-kind") == ["", *bootstrap.RESULT_KINDS]
     assert page().selected("response-kind") == ""
     assert most == held == bootstrap.MAX_TRIALS == int(page().ids["response-trials"]["max"])
+    said = f">{bootstrap.PRACTICE_KINDS}</span>"
+    assert source("index.html").count(said) == 2, "beside Design's practice round and Run's Simulate, as Python says"
 
 
 def test_the_most_responses_a_study_measures_is_bootstrap_s(bootstrap, node):

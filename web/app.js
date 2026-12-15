@@ -316,6 +316,9 @@ import {
   responseProblems,
   trialsProblem,
   RESULT_KINDS,
+  readResult,
+  resultUnits,
+  shownResult,
   DEFAULT_RESPONSE,
   responseTitle,
   questionLine,
@@ -908,6 +911,18 @@ function processOf(name) {
   return name === resultNames()[0] ? state.simulation : (state.simulation.more?.[name] ?? null);
 }
 
+/** A response's description by its column (describeResponse): its kind says how its results are typed and fitted. */
+const describedAs = (name) => infoOf(studyResponses().find((one) => one.name === name) ?? { name });
+
+/**
+ * How a box takes a response's result: a number box for a measured amount; for a pass and fail result or a count,
+ * a text box that logic.js readResult reads, with a keyboard of digits unless the result is the word pass or fail.
+ */
+function resultBox(info) {
+  if (!info.kind) return { type: "number", step: "any", inputmode: "decimal" };
+  return { type: "text", inputmode: info.kind === "pass_fail" && (info.trials ?? 1) === 1 ? "text" : "numeric", autocomplete: "off", spellcheck: "false" };
+}
+
 /** A response's name and units as the run sheet, the equations and the charts show them, by its column. */
 function wordsOf(name) {
   const r = studyResponses().find((one) => one.name === name) ?? studyResponses()[0] ?? { name: "y" };
@@ -1290,13 +1305,15 @@ function responseChanged() {
     const titled = state.campaign && state.campaign.title === titleOf(state.design.spec);
     state.design.spec = withResponses(state.design.spec, readResponses());
     if (titled) state.campaign.title = titleOf(state.design.spec);
+    const cleared = endPracticeForKinds();
     renderRuns();
     renderTruth();
     renderPicker();
     showResultsCode();
     const after = studyResponses();
     const changed = (keys, which = after) => which.some((r) => keys.some((key) => before[r.name]?.[key] !== r[key]));
-    if (someSimulated() && changed(["typical", "noise"], after.slice(0, 1))) scheduleSimulation();
+    if (cleared) resultsChanged();
+    else if (someSimulated() && changed(["typical", "noise"], after.slice(0, 1))) scheduleSimulation();
     // The best settings and the balance follow the goals, and each effect's verdict the change worth finding.
     else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target", "smallest_change", "kind", "trials"])) scheduleAnalysis();
     scheduleSave();
@@ -2488,7 +2505,32 @@ function pickCell(runs) {
 function showMakeable(unready) {
   const fits = !$("#design-type").selectedOptions[0].disabled; // the design takes this many factors, of these kinds
   $("#generate").disabled = !pythonReady || !fits || unready || factorCount() < 1 || limitsUnready() || responsesUnready;
-  $("#practice-round").disabled = $("#generate").disabled;
+  const counted = readResponses().some((r) => r.kind);
+  $("#practice-round").disabled = $("#generate").disabled || counted;
+  $("#practice-kinds").hidden = !counted;
+}
+
+/** Practice results are simulated as measured amounts: a study with a pass and fail result or a count has none. */
+function showPractice() {
+  const counted = studyResponses().some((r) => r.kind);
+  $("#simulate").disabled = !pythonReady || counted;
+  $("#simulate-kinds").hidden = !counted;
+}
+
+/**
+ * A response that becomes pass and fail or a count ends the practice: its simulated results, and every other
+ * response's, are cleared, and the reader's own kept. Returns whether any was cleared.
+ */
+function endPracticeForKinds() {
+  if (!studyResponses().some((r) => r.kind) || !someSimulated()) return false;
+  const kept = (name) => (v, i) => (state.marks[name][i] === "simulated" ? null : v);
+  for (const name of resultNames()) {
+    state.results[name] = state.results[name].map(kept(name));
+    state.marks[name] = state.marks[name].map(kept(name));
+  }
+  state.simulation = null;
+  state.practiceRound = false;
+  return true;
 }
 
 /**
@@ -3601,11 +3643,13 @@ function leaveOut(name, place) {
 function renderRuns() {
   const d = state.design;
   showChoicesFor(d);
+  showPractice();
   renderProcedure();
   $("#run-empty").hidden = true;
   $("#run-out").hidden = false;
   const t = $("#design-table");
   const words = Object.fromEntries(resultNames().map((name) => [name, wordsOf(name)]));
+  const infos = Object.fromEntries(resultNames().map((name) => [name, describedAs(name)]));
   const at = new Map(resultNames().map((name) => [d.columns.indexOf(name), name]));
   const failed = new Set(failedRows(d));
   // A run that failed holds no result, whatever filled the sheet: results simulated for every run, or pasted.
@@ -3642,12 +3686,16 @@ function renderRuns() {
     const cls = state.marks[name]?.[i] === "simulated" ? "sim" : "";
     const label = escape(words[name].label);
     const out = failed.has(i) ? ' disabled placeholder="failed"' : ""; // a run that failed has no result
-    return `<input class="${cls}" type="number" step="any" inputmode="decimal" data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${value ?? ""}"${out}>${failed.has(i) ? "" : asideToggle(name, i, `${label}, run ${i + 1}`)}`;
+    // A pass and fail result or a count is typed as words or a whole number (logic.js readResult), not in a number box.
+    const info = infos[name];
+    const box = Object.entries(resultBox(info)).map(([key, said]) => `${key}="${said}"`).join(" ");
+    const misfit = info.kind && value != null && readResult(String(value), info).problem ? ' aria-invalid="true"' : "";
+    return `<input class="${cls}" ${box} data-index="${i}" data-response="${escape(name)}" aria-label="${label}, run ${i + 1}" value="${escape(shownResult(value, info))}"${misfit}${out}>${failed.has(i) ? "" : asideToggle(name, i, `${label}, run ${i + 1}`)}`;
   };
   t._key = (row, col) => (at.has(col) ? state.results[at.get(col)]?.[row.index] : row[col]); // a result sorts by its value
   const factorUnits = Object.fromEntries(d.spec.factors.map((f) => [f.name, f.units ?? ""]));
   const headings = d.columns.map((c) => words[c]?.label ?? c);
-  const colUnits = d.columns.map((c) => words[c]?.units ?? factorUnits[c] ?? "");
+  const colUnits = d.columns.map((c) => (infos[c] ? resultUnits(infos[c]) : (factorUnits[c] ?? "")));
   const terms = {
     "Std order": "std-order",
     "Run order": "run-order",
@@ -3675,11 +3723,22 @@ function renderRuns() {
     if (!input) return;
     const i = Number(input.dataset.index);
     const name = input.dataset.response;
-    state.results[name][i] = input.value === "" ? null : Number(input.value);
-    state.marks[name][i] = input.value === "" ? null : "entered";
+    // A result that does not read as its kind is held as none, and its box marked, until it does (see onchange).
+    const { value = null, problem } = infos[name].kind ? readResult(input.value, infos[name]) : { value: input.value === "" ? null : Number(input.value) };
+    input.toggleAttribute("aria-invalid", Boolean(problem));
+    state.results[name][i] = value;
+    state.marks[name][i] = value === null ? null : "entered";
     backInTheFit(name, i);
     input.classList.remove("sim");
     resultsChanged();
+  };
+  // Said once the box is left, not at each key: "18 o" is on its way to "18 of 20".
+  t.onchange = (e) => {
+    const input = e.target.closest("input[data-response][aria-invalid]");
+    if (!input) return;
+    const i = Number(input.dataset.index);
+    const { problem } = readResult(input.value, infos[input.dataset.response]);
+    if (problem) setStatus(`${words[input.dataset.response].label}, run ${t._run(Object.assign([...d.rows[i]], { index: i }))}, ${problem}.`, "todo");
   };
   t.onpaste = pasteResults;
   renderOffPlan();
@@ -3969,15 +4028,17 @@ function renderBench() {
   $("#bench-settings").replaceChildren(
     ...d.spec.factors.flatMap((f) => [el("dt", "", f.name), el("dd", "", stepSetting(f, d.rows[i][d.columns.indexOf(f.name)]))]),
   );
-  const key = `${i}|${names.join("|")}|${failed.has(i)}`;
+  const infos = names.map((name) => describedAs(name));
+  const key = `${i}|${names.join("|")}|${failed.has(i)}|${JSON.stringify(infos)}`;
   const boxes = $("#bench-results");
   if (benchDrawn !== key) {
     benchDrawn = key;
     boxes.replaceChildren(
-      ...names.map((name) => {
-        const label = el("label", "", withUnits(wordsOf(name).label, wordsOf(name).units ?? ""));
+      ...names.map((name, j) => {
+        const label = el("label", "", withUnits(wordsOf(name).label, resultUnits(infos[j])));
         const box = el("input", "", "");
-        Object.assign(box, { type: "number", step: "any", inputMode: "decimal", disabled: failed.has(i) });
+        for (const [attribute, said] of Object.entries(resultBox(infos[j]))) box.setAttribute(attribute, said);
+        box.disabled = failed.has(i);
         box.dataset.bench = name;
         if (failed.has(i)) box.placeholder = "failed";
         label.append(box);
@@ -3985,8 +4046,8 @@ function renderBench() {
       }),
     );
   }
-  for (const box of boxes.querySelectorAll("input")) {
-    if (box !== document.activeElement) box.value = state.results[box.dataset.bench]?.[i] ?? "";
+  for (const [j, box] of [...boxes.querySelectorAll("input")].entries()) {
+    if (box !== document.activeElement) box.value = shownResult(state.results[box.dataset.bench]?.[i], infos[j]);
   }
   const apart = new Set(apartRows(d));
   Object.assign($("#bench-failed"), { checked: failed.has(i), disabled: apart.has(i) });
@@ -4126,6 +4187,7 @@ function pasteSheet() {
     order: shown.filter(Boolean).map((input) => Number(input.dataset.index)),
     names: resultNames(),
     labels: Object.fromEntries(resultNames().map((name) => [name, wordsOf(name).label])),
+    infos: Object.fromEntries(resultNames().map((name) => [name, describedAs(name)])),
   };
 }
 
@@ -4149,7 +4211,8 @@ function pasteResults(e) {
     state.marks[name][index] = "entered";
     backInTheFit(name, index);
     const box = $("#design-table").querySelector(`input[data-index="${index}"][data-response="${CSS.escape(name)}"]`);
-    box.value = String(value);
+    box.value = shownResult(value, describedAs(name));
+    box.removeAttribute("aria-invalid");
     box.classList.remove("sim");
   }
   if (placed.values.length) resultsChanged();
@@ -4266,7 +4329,7 @@ function scheduleSimulation() {
 async function simulateResults() {
   clearTimeout(simulationTimer);
   const asked = state.design;
-  if (!asked) return;
+  if (!asked || studyResponses().some((r) => r.kind)) return; // see showPractice
   setStatus("Simulating the results...", "busy");
   const simulating = statusTicket;
   const reply = await call("api_simulate", {
@@ -11801,12 +11864,16 @@ $("#replace-dialog").addEventListener("close", () => answerReplace?.(false));
 $("#remake").onclick = $("#generate").onclick;
 $("#practice-round").onclick = practiceRound;
 // The card's boxes are the run sheet's: a result typed in one is typed in the sheet's box for that run.
-$("#bench-results").oninput = (e) => {
-  const sheet = $("#design-table").querySelector(`input[data-index="${benchAt}"][data-response="${CSS.escape(e.target.dataset.bench)}"]`);
-  if (!sheet) return;
-  sheet.value = e.target.value;
-  sheet.dispatchEvent(new Event("input", { bubbles: true }));
-};
+// So is a result left that does not read as its kind: the sheet marks its box and says what it takes.
+for (const type of ["input", "change"]) {
+  $("#bench-results").addEventListener(type, (e) => {
+    const sheet = $("#design-table").querySelector(`input[data-index="${benchAt}"][data-response="${CSS.escape(e.target.dataset.bench)}"]`);
+    if (!sheet) return;
+    sheet.value = e.target.value;
+    sheet.dispatchEvent(new Event(type, { bubbles: true }));
+    e.target.toggleAttribute("aria-invalid", sheet.hasAttribute("aria-invalid"));
+  });
+}
 $("#bench-prev").onclick = () => benchStep(-1);
 $("#bench-next").onclick = () => benchStep(1);
 $("#bench-failed").onchange = (e) => setFailed(benchAt, e.target.checked);
@@ -12240,7 +12307,8 @@ call("api_catalogue").then((reply) => {
   state.runtime = catalogue.runtime ?? null;
   pythonReady = true;
   startedFact();
-  for (const id of ["#upload", "#simulate"]) $(id).disabled = false;
+  $("#upload").disabled = false;
+  showPractice();
   refreshDesign();
   scheduleCandidates();
   resolveReady();

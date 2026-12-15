@@ -89,6 +89,9 @@ import {
   pastedTarget,
   pastedNumber,
   placePasted,
+  readResult,
+  resultUnits,
+  shownResult,
   leftOutSentences,
   standouts,
   responseProblems,
@@ -1833,6 +1836,54 @@ describe("results pasted from a spreadsheet", () => {
   test("a block of blanks pastes nothing, and says so", () => {
     assert.deepEqual(paste("\t\n\t"), { values: [], said: "Nothing to paste: every cell was blank." });
     assert.deepEqual(paste(""), { values: [], said: "Nothing to paste: every cell was blank." });
+  });
+});
+
+describe("a result of each kind, typed or pasted", () => {
+  const single = { kind: "pass_fail", trials: 1 };
+  const twenty = { kind: "pass_fail", trials: 20 };
+  const count = { kind: "count", units: "defects" };
+  const read = (info) => (text) => {
+    const { value, problem } = readResult(text, info);
+    return problem ?? value;
+  };
+
+  test("a pass and fail result of one unit is pass or fail, or 1 or 0, in any case", () => {
+    assert.deepEqual([" Pass ", "FAIL", "1", "0", "", "2", "yes", "1 of 1"].map(read(single)), [
+      1, 0, 1, 0, null, "takes pass or fail, or 1 or 0", "takes pass or fail, or 1 or 0", 1,
+    ]);
+    assert.equal(readResult("pass", {}).problem, "takes a number", "a measured amount takes no words");
+  });
+
+  test("a pass and fail result of many units is how many passed, alone or out of the number tested", () => {
+    const why = "takes how many of the 20 units tested passed, from 0 to 20";
+    assert.deepEqual(["18", "18 of 20", "18/20", "0", "20", "21", "18 of 25", "17.5", "pass", "-1"].map(read(twenty)), [
+      18, 18, 18, 0, 20, why, why, why, why, why,
+    ]);
+  });
+
+  test("a count is a whole number of 0 or more, however a spreadsheet writes it", () => {
+    const why = "takes a whole number of 0 or more";
+    assert.deepEqual(["4", "1 234", "0", "2,5", "-3", "3 of 4", "fail"].map(read(count)), [4, 1234, 0, why, why, why, why]);
+  });
+
+  test("the run sheet shows a result of one unit as pass or fail, and says what a column counts", () => {
+    assert.deepEqual([1, 0, null].map((v) => shownResult(v, single)), ["pass", "fail", ""]);
+    assert.deepEqual([18, 0].map((v) => shownResult(v, twenty)), ["18", "0"]);
+    assert.equal(shownResult(2.5, single), "2.5", "a result that does not fit is shown as it is, to be put right");
+    assert.deepEqual([single, twenty, { ...twenty, trials: 1500 }, count, {}].map(resultUnits), ["pass or fail", "of 20", "of 1,500", "defects", ""]);
+  });
+
+  test("a paste reads each column as its response's kind, and refuses a cell that does not fit, naming it", () => {
+    const sheet = { runs: [1, 2, 3], order: [0, 1, 2], names: ["ok", "n"], labels: { ok: "Passed", n: "Defects" }, infos: { ok: single, n: count } };
+    const placed = placePasted(pastedCells("pass\t3\nfail\t0\nPASS\t"), sheet, { index: 0, name: "ok" });
+    assert.deepEqual(placed.values.map(({ index, name, value }) => `${name}[${index}]=${value}`), ["ok[0]=1", "n[0]=3", "ok[1]=0", "n[1]=0", "ok[2]=1"]);
+    assert.equal(
+      placePasted(pastedCells("pass\t2.5"), sheet, { index: 0, name: "ok" }).problem,
+      'Line 1 of what you pasted holds "2.5": Defects takes a whole number of 0 or more. Nothing was pasted.',
+    );
+    const headed = placePasted(pastedCells("Run order\tPassed\n2\tfail"), sheet, { index: 0, name: "ok" });
+    assert.deepEqual(headed.values, [{ index: 1, name: "ok", value: 0 }], "a heading row is still read as headings");
   });
 });
 
