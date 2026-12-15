@@ -314,6 +314,8 @@ import {
   responseLabelProblems,
   responseName,
   responseProblems,
+  trialsProblem,
+  RESULT_KINDS,
   DEFAULT_RESPONSE,
   responseTitle,
   questionLine,
@@ -1130,7 +1132,14 @@ const responseRows = () => [...document.querySelectorAll("#responses tbody tr")]
 
 /** One response row's boxes as the reader left them, as text; the first's also what the reader knows of it. */
 function rowFields(tr, first = false) {
-  const fields = { label: box(tr, "label").value, units: box(tr, "units").value, goal: box(tr, "goal").value, target: box(tr, "target").value };
+  const fields = {
+    label: box(tr, "label").value,
+    units: box(tr, "units").value,
+    goal: box(tr, "goal").value,
+    target: box(tr, "target").value,
+    kind: box(tr, "kind").value,
+    trials: box(tr, "trials").value,
+  };
   if (!first) return fields;
   return { ...fields, typical: $("#response-typical").value, noise: $("#response-noise").value, smallest_change: $("#response-change").value };
 }
@@ -1200,6 +1209,8 @@ function fillResponse(tr, r, column = null) {
   box(tr, "units").value = r.units ?? "";
   box(tr, "goal").value = GOALS[r.goal] ? r.goal : "learn";
   box(tr, "target").value = r.target ?? "";
+  box(tr, "kind").value = RESULT_KINDS[r.kind] ? r.kind : "";
+  box(tr, "trials").value = r.kind === "pass_fail" && r.trials > 1 ? r.trials : "";
   if (column) tr.dataset.column = column;
   else delete tr.dataset.column;
 }
@@ -1236,15 +1247,24 @@ function showResponse() {
     const aimed = box(tr, "goal").value === "target";
     box(tr, "target").disabled = !aimed;
     box(tr, "target").placeholder = aimed ? "" : "none";
+    // A pass and fail result has no units: the box says how many units each run tests instead.
+    const passFail = box(tr, "kind").value === "pass_fail";
+    box(tr, "units").hidden = passFail;
+    tr.querySelector(".out-of").hidden = !passFail;
+    box(tr, "units").closest("td").dataset.label = passFail ? "Tested" : "Units";
   }
   const fields = responseFields();
+  // What the reader knows of the first response sizes the design for a measured amount (logic.js describeResponse).
+  $("#response-known").hidden = Boolean(RESULT_KINDS[fields.kind]);
   for (const unit of document.querySelectorAll(".with-unit .unit")) unit.textContent = fields.units.trim();
   $("#first-sizes").hidden = rows.length < 2;
   $("#known-name").textContent = rows.length < 2 ? "it" : fields.label.trim() || "the first response";
   $("#add-response").disabled = rows.length >= MAX_RESPONSES;
   $("#responses-full").hidden = rows.length < MAX_RESPONSES;
   const named = responseLabelProblems(rows.map((tr) => box(tr, "label").value));
-  const said = [...responseProblems(fields), ...named];
+  const tested = rows.map((tr, i) => trialsProblem(rowFields(tr, i === 0)));
+  rows.forEach((tr, i) => box(tr, "trials").toggleAttribute("aria-invalid", Boolean(tested[i])));
+  const said = [...responseProblems(fields), ...named, ...tested.filter(Boolean)];
   $("#response-problems").textContent = said.join(" ");
   $("#response-problems").hidden = said.length === 0;
   for (const [id, key] of [["#response-noise", "noise"], ["#response-change", "smallest_change"]]) {
@@ -1252,7 +1272,7 @@ function showResponse() {
   }
   const shared = new Set(named.map((sentence) => sentence.split(":")[0].toLowerCase()));
   for (const tr of rows) box(tr, "label").toggleAttribute("aria-invalid", shared.has(box(tr, "label").value.trim().toLowerCase()));
-  responsesUnready = named.length > 0;
+  responsesUnready = named.length > 0 || tested.some(Boolean);
 }
 
 /**
@@ -1278,7 +1298,7 @@ function responseChanged() {
     const changed = (keys, which = after) => which.some((r) => keys.some((key) => before[r.name]?.[key] !== r[key]));
     if (someSimulated() && changed(["typical", "noise"], after.slice(0, 1))) scheduleSimulation();
     // The best settings and the balance follow the goals, and each effect's verdict the change worth finding.
-    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target", "smallest_change"])) scheduleAnalysis();
+    else if ((state.analysis || state.balance) && changed(["label", "units", "goal", "target", "smallest_change", "kind", "trials"])) scheduleAnalysis();
     scheduleSave();
   }
   scheduleCandidates();

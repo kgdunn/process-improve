@@ -639,6 +639,14 @@ INTERACTION_MODELS = ("interactions", "quadratic")
 #: to see how the factors act on it, with no setting to aim for.
 GOALS = ("maximize", "minimize", "target", "learn")
 
+#: What a response can be besides a measured amount, which has no kind, with the family of the generalized linear
+#: model Learn fits it with: a pass and fail result is the number of the units tested in a run that passed, out of
+#: its ``trials``; a count is a whole number of events in a run.
+RESULT_KINDS = {"pass_fail": "binomial", "count": "poisson"}
+
+#: The most units a run of a pass and fail response tests.
+MAX_TRIALS = 100_000
+
 #: The transforms a response can be analyzed with, as ``analysis_transforms`` names them, with the scale each
 #: fits on and the least a result may be. Each is increasing, so a goal and an acceptable range mean the same on
 #: the model's scale as on the response's, and the search for the best settings is unchanged. That is why
@@ -2767,6 +2775,7 @@ def _response_info(raw: object) -> dict[str, Any]:
             info[key] = text
     if raw.get("goal") in GOALS:
         info["goal"] = raw["goal"]
+    info |= _kind_of(raw)
     numbers = (
         ("target", "target", False),
         ("typical", "typical value", False),
@@ -2776,7 +2785,37 @@ def _response_info(raw: object) -> dict[str, Any]:
     for key, what, positive in numbers:
         if (number := _described_number(raw.get(key), what, positive=positive)) is not None:
             info[key] = number
+    for key in _NOT_KEPT_FOR.get(info.get("kind"), ()):
+        info.pop(key, None)
     return info
+
+
+#: What a response's description leaves out for each kind. What the reader knows of a measured amount sizes a design,
+#: and a pass rate or a count has no run-to-run noise of its own to size it by; a pass and fail result has no units, as
+#: it is a number of units passing, out of its trials.
+_NOT_KEPT_FOR = {
+    "pass_fail": ("units", "typical", "noise", "smallest_change"),
+    "count": ("typical", "noise", "smallest_change"),
+}
+
+
+def _kind_of(raw: dict) -> dict[str, Any]:
+    """Return a response's kind and, for pass and fail, the number of units each run tests (1 when not given).
+
+    A kind this page does not know is refused, not dropped: dropped, its results would be fitted as measured amounts.
+    """
+    kind, trials = raw.get("kind"), raw.get("trials")
+    if kind is not None and kind not in RESULT_KINDS:
+        raise ValueError("The page sent a kind of response this page does not know.")
+    if trials is not None and kind != "pass_fail":
+        raise ValueError("The page sent a number tested in each run for a response that is not pass and fail.")
+    if kind != "pass_fail":
+        return {} if kind is None else {"kind": kind}
+    trials = 1 if trials is None else trials
+    whole = isinstance(trials, int | float) and not isinstance(trials, bool) and float(trials).is_integer()
+    if not whole or not 1 <= trials <= MAX_TRIALS:
+        raise ValueError(f"The number tested in each run must be a whole number from 1 to {MAX_TRIALS:,}.")
+    return {"kind": kind, "trials": int(trials)}
 
 
 def _described_text(text: object, most: int) -> str:

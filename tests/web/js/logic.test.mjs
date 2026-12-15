@@ -75,6 +75,7 @@ import {
   changeWords,
   defaultAim,
   describeResponse,
+  trialsProblem,
   holds,
   nameProblem,
   planVerdict,
@@ -1103,6 +1104,30 @@ describe("the response's description", () => {
       "The smallest change worth finding must be a number above 0.",
     ]);
     assert.deepEqual(responseProblems(fields({ noise: "", smallest_change: "3" })), []);
+  });
+
+  test("a pass and fail response keeps its number tested in each run, 1 when blank, and no units or noise", () => {
+    const passFail = (trials) => describeResponse(fields({ label: "Passed", units: "%", kind: "pass_fail", trials, noise: "1" }));
+    assert.deepEqual(passFail(""), { label: "Passed", goal: "learn", kind: "pass_fail", trials: 1 });
+    assert.equal(passFail(" 20 ").trials, 20);
+    assert.equal(passFail("2.5").trials, undefined, "a number that is not whole is not kept");
+  });
+
+  test("a count keeps its units and drops what sizes a measured amount", () => {
+    assert.deepEqual(describeResponse(fields({ units: "defects", kind: "count", typical: "4", noise: "1", trials: "20" })), {
+      units: "defects",
+      goal: "learn",
+      kind: "count",
+    });
+    assert.equal(describeResponse(fields({ kind: "rate" })).kind, undefined, "a kind the page does not know is a measured amount");
+  });
+
+  test("says when the number tested in each run is not a whole number from 1 to 100,000", () => {
+    const why = "Passed: the number tested in each run must be a whole number from 1 to 100,000.";
+    for (const trials of ["2.5", "0", "100001", "many"]) assert.equal(trialsProblem(fields({ label: "Passed", kind: "pass_fail", trials })), why, trials);
+    assert.equal(trialsProblem(fields({ kind: "pass_fail", trials: "0" })), why.replace("Passed", "A pass and fail response"));
+    for (const trials of ["", "1", "100000"]) assert.equal(trialsProblem(fields({ kind: "pass_fail", trials })), "", trials);
+    assert.equal(trialsProblem(fields({ kind: "count", trials: "0" })), "", "only a pass and fail response tests a number of units");
   });
 });
 

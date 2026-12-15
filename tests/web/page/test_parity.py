@@ -325,6 +325,16 @@ def test_the_goals_are_bootstrap_s_and_a_new_study_just_learns(bootstrap):
     assert page().selected("response-goal") == "learn"
 
 
+def test_the_kinds_of_result_are_bootstrap_s_and_a_new_response_is_a_measured_amount(bootstrap, node):
+    """Design offers each kind bootstrap.py fits; the page, its studies and Python hold as many units tested."""
+    kinds, most = javascript(node, source("logic.js"), [("RESULT_KINDS", []), ("MAX_TRIALS", [])])
+    (held,) = javascript(node, source("campaign.js"), [("TRIALS_HELD", [])])
+    assert list(kinds) == list(bootstrap.RESULT_KINDS)
+    assert page().values("response-kind") == ["", *bootstrap.RESULT_KINDS]
+    assert page().selected("response-kind") == ""
+    assert most == held == bootstrap.MAX_TRIALS == int(page().ids["response-trials"]["max"])
+
+
 def test_the_most_responses_a_study_measures_is_bootstrap_s(bootstrap, node):
     """The page, the campaigns it reads and its words all hold as many responses as bootstrap.py takes."""
     (page_most,) = javascript(node, source("logic.js"), [("MAX_RESPONSES", [])])
@@ -848,6 +858,7 @@ def test_one_factor_s_runs_and_study_format_are_held_as_bootstrap_and_the_build_
         "PROCEDURE_FORMAT",
         "SMOOTH_FORMAT",
         "TWO_PLOTS_FORMAT",
+        "KINDS_FORMAT",
     ]
     names = ["CAMPAIGN_VERSION", *each, "FEW_FACTORS"]
     formats = javascript(node, source("campaign.js"), [(name, []) for name in names])
@@ -862,6 +873,9 @@ def test_one_factor_s_runs_and_study_format_are_held_as_bootstrap_and_the_build_
     two = {**split, "options": {"hard_to_change": ["S"], "very_hard_to_change": ["Lot"]}}
     assert build_script.study_format(two) == build_script.TWO_PLOTS_FORMAT
     assert javascript(node, source("campaign.js"), [("studyFormat", [two])]) == [build_script.TWO_PLOTS_FORMAT]
+    counted = {**two, "responses": [{"name": "y"}, {"name": "defects", "kind": "count"}]}
+    assert build_script.study_format(counted) == build_script.KINDS_FORMAT
+    assert javascript(node, source("campaign.js"), [("studyFormat", [counted])]) == [build_script.KINDS_FORMAT]
     for k in (12, 13, 24, 40):
         factors = [{"name": f"X{i}"} for i in range(k)]
         expected = build_script.MANY_FACTORS_FORMAT if k > build_script.FEW_FACTORS else 1

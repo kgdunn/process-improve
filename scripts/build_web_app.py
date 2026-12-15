@@ -566,7 +566,7 @@ BOOK = "https://learnche.org/pid/"
 #: The name ``?example=`` gives the worked example (``WORKED`` in ``web/campaign.js``), which no other may take.
 WORKED = "worked"
 #: The latest campaign format the page reads (``CAMPAIGN_VERSION`` in ``web/campaign.js``).
-CAMPAIGN_VERSION = 18
+CAMPAIGN_VERSION = 19
 #: The format of a study of one factor (``ONE_FACTOR_FORMAT`` in ``web/campaign.js``): a page from before it could
 #: not analyze one, and refuses it in a sentence. A study of more factors keeps format 1.
 ONE_FACTOR_FORMAT = 2
@@ -618,12 +618,16 @@ SMOOTH_FORMAT = 17
 #: The format of a study whose runs come in two kinds of plot (``TWO_PLOTS_FORMAT`` in ``web/campaign.js``).
 #: No example the build makes has one.
 TWO_PLOTS_FORMAT = 18
+#: The format of a study with a response that is pass and fail, or a count (``KINDS_FORMAT`` in ``web/campaign.js``).
+KINDS_FORMAT = 19
 #: The most factors a study of format 3 or earlier holds (``FEW_FACTORS`` in ``web/campaign.js``).
 FEW_FACTORS = 12
 
 
 def study_format(spec: dict[str, Any]) -> int:
     """Return the lowest campaign format that holds a study of this specification (``studyFormat`` in campaign.js)."""
+    if any((info or {}).get("kind") for info in [spec.get("response_info"), *(spec.get("responses") or [])]):
+        return KINDS_FORMAT
     if (spec.get("options") or {}).get("very_hard_to_change"):
         return TWO_PLOTS_FORMAT
     if (spec.get("options") or {}).get("hard_to_change"):

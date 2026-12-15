@@ -621,6 +621,18 @@ export function responseName(label, factorNames = []) {
 /** What the reader can want of the response, as the response card words it; the keys are bootstrap.GOALS. */
 export const GOALS = { maximize: "Maximize", minimize: "Minimize", target: "Hit a target", learn: "Just learn" };
 
+/**
+ * What a response can be besides a measured amount, which has no kind: the keys are bootstrap.RESULT_KINDS. A pass and fail
+ * result is the number of the units tested in a run that passed; a count is a whole number of events in a run.
+ */
+export const RESULT_KINDS = { pass_fail: "Pass or fail", count: "Count" };
+
+/** The most units a run of a pass and fail response tests; mirrors bootstrap.MAX_TRIALS. */
+export const MAX_TRIALS = 100000;
+
+/** Whether ``trials``, as typed, is a number of units a run can test: a whole number from 1 to MAX_TRIALS. */
+const wholeTrials = (trials) => Number.isInteger(trials) && trials >= 1 && trials <= MAX_TRIALS;
+
 // ---------------------------------------------------------------- several responses
 /** The most responses a study measures; mirrors bootstrap.MAX_RESPONSES. */
 export const MAX_RESPONSES = 5;
@@ -984,15 +996,33 @@ export function describeResponse(fields) {
     if (text) info[key] = text;
   }
   info.goal = GOALS[fields.goal] ? fields.goal : "learn";
+  if (RESULT_KINDS[fields.kind]) info.kind = fields.kind;
   const number = (key) => {
     const text = String(fields[key] ?? "").trim();
     const value = text === "" ? null : Number(text);
     return value !== null && Number.isFinite(value) ? value : null;
   };
   if (info.goal === "target" && number("target") !== null) info.target = number("target");
+  if (info.kind === "pass_fail") {
+    delete info.units; // its result is a number of units passing, out of the number each run tests
+    const trials = String(fields.trials ?? "").trim() === "" ? 1 : number("trials");
+    if (wholeTrials(trials)) info.trials = trials;
+  }
+  // What the reader knows of a response sizes the design for a measured amount; a pass and fail result or a count
+  // has no run-to-run noise of its own to size it by.
+  if (info.kind) return info;
   if (number("typical") !== null) info.typical = number("typical");
   for (const key of ["noise", "smallest_change"]) if (number(key) > 0) info[key] = number(key);
   return info;
+}
+
+/** What a pass and fail response's number of units tested in each run still needs: a sentence, or "" for none. */
+export function trialsProblem(fields) {
+  if (fields.kind !== "pass_fail") return "";
+  const text = String(fields.trials ?? "").trim();
+  if (text === "" || wholeTrials(Number(text))) return "";
+  const name = String(fields.label ?? "").trim() || "A pass and fail response";
+  return `${name}: the number tested in each run must be a whole number from 1 to ${MAX_TRIALS.toLocaleString("en-GB")}.`;
 }
 
 /** What the response's numbers still need, a sentence each; the rules are bootstrap.py's. */
