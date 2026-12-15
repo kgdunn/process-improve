@@ -20,7 +20,8 @@ In short
   text out of the file and shows it; on "Review my report" the text goes through the site's server
   to Anthropic, which runs the model. The calculations still run in the browser. The server keeps
   no copy of the text. It keeps the user's email address only if they tick the form's box "Keep me
-  up to date", which is not ticked until they tick it, to tell them when Second opinion changes. A
+  up to date", which is not ticked until they tick it, to tell them when Second opinion changes; a
+  backup stored in the EU keeps an address 30 days after it comes off that list. A
   table of runs given to the same page ("Your runs") is reviewed by fixed rules in the browser, and
   is sent nowhere: the site counts only that a review was made, from one request
   that holds nothing of the table. Nothing else on the site calls an AI service.

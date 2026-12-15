@@ -439,6 +439,10 @@ What it keeps, in `/var/lib/factorial-review`:
   that holds an address, and it holds nothing of a report: it is for you to tell those readers when Second
   opinion changes ([The list of updates](#the-list-of-updates)).
 
+Each day the server's backup copies `reviews.jsonl` and `updates.jsonl` off the server, and keeps each older copy
+30 days, so an address taken off the list leaves the backup 30 days later. The backup's script and its runbook are
+kept with the server's other backups, not in this repository.
+
 A report's text and the conversation about it are held in memory while the review runs, and dropped when it
 ends or after 30 minutes with no word from the browser: nothing of them stays. The model's provider receives
 both.
@@ -570,6 +574,8 @@ sudo cat /var/lib/factorial-review/updates.jsonl                        # each a
 sudo sed -i '/reader@example.com/d' /var/lib/factorial-review/updates.jsonl  # take one off: sed keeps its owner
 ```
 
+The backup keeps the copies from before for 30 days, as the form says under the box.
+
 Until 12 December 2026 the relay kept the report of each reader who let it, in `cases/`. It no longer reads or
 writes that folder. To delete what is left of it:
 
@@ -620,7 +626,8 @@ job, so a change to one reaches the server with `setup.sh` and the next run.
 The page's numbers and charts are still counted by the relay, from the file. For the same tables in another
 Postgres, `sudo factorial-review-postgres --print` writes the SQL, to pipe to that Postgres's `psql`. The
 container keeps its data in the Docker volume `factorial-review-postgres`. Nothing backs that volume up: while
-the journal file is there, one run of the job fills an empty database again.
+the journal file is there, one run of the job fills an empty database again, and the server's backup keeps the
+journal file.
 
 To close Second opinion, set `REVIEW_DAILY_DOLLARS=0` and `sudo systemctl restart factorial-review`; a review
 that is running is dropped. The model and its prices are `MODEL` and `PRICE` in the relay. The SDK's version

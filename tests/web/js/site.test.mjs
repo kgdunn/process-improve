@@ -18,7 +18,7 @@ describe("one footer on every page", () => {
   });
   test("each page a reader looks for is in it once, and the textbooks' answers are reached from validation", () => {
     const paths = SITE_LINKS.flatMap((group) => group.links).map(([path]) => path).filter((path) => !path.startsWith("https:"));
-    assert.deepEqual(paths, ["./", "features.html", "catalog/", "validation.html", "map/", "technical-details-how-factorial-works.html"]);
+    assert.deepEqual(paths, ["./", "features.html", "catalog/", "second-opinion/", "validation.html", "map/", "technical-details-how-factorial-works.html"]);
     const validation = readFileSync(new URL("../../../web/validation.html", import.meta.url), "utf8");
     assert.ok(validation.includes('href="catalog/reproduced/"'), "the page the footer no longer names");
   });

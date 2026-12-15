@@ -18,6 +18,7 @@ export const SITE_LINKS = [
       ["./", "Open the app"],
       ["features.html", "User guide"],
       ["catalog/", "Design catalog"],
+      ["second-opinion/", "Second opinion"],
       ["validation.html", "Is it accurate?"],
       ["map/", "Learn experimental design"],
     ],

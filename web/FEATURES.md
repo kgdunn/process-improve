@@ -1216,7 +1216,7 @@ Also:
     or "No thanks", and then not again in that browser; the worked example does not ask.
 - **A footer to scan.** What Factorial is in a sentence, a button to this list, links in named
   groups, what is kept on the device, and which version of the app you have. The links are
-  Open the app, User guide, Design catalog, Is it accurate? and Learn experimental design,
+  Open the app, User guide, Design catalog, Second opinion, Is it accurate? and Learn experimental design,
   then How it works, Python package and AI assistants.
   - *Details:* The version is the commit the app was built from, as a link to it, and the day and
     time of that commit, in your own time zone on a 24-hour clock. A report sent from Feedback ends with the same version.
@@ -1536,7 +1536,7 @@ What a careful reader, or an organization, asks before using a tool.
     language model never answered: the page then says
     that you can ask for a new code and send the report again. Nothing of the report is kept. A box, "Keep
     me up to date", is not ticked until you tick it: we then keep your email address, and nothing else, to
-    tell you when Second opinion changes. An address that has had its review of the day is told so when it asks for its code, under the
+    tell you when Second opinion changes; a backup keeps it 30 days after you come off the list. An address that has had its review of the day is told so when it asks for its code, under the
     address, and is mailed no code. Between the two lists and the form, a shaded box folded to one line says how many reviews were
     made in the past week: the reviews that passed their check in the seven days before today. It appears
     from the first review on. Opened, it gives "What the reviewer skill has done so far" in four numbers: the
