@@ -37,9 +37,7 @@ Most experimental programs follow a three-stage sequence:
    fractional factorial. Four or more mixture components get Snee and
    Marquardt's mixture screening design (``"mixture_screening"``), also in a
    region that upper bounds or constraints cut; a region in pieces, which a
-   ``min_when_used`` makes, gets a D-optimal mixture design. Under a budget
-   the screening design of a cut region takes the runs the budget holds, down
-   to four more than the components. Component bounds
+   ``min_when_used`` makes, gets a D-optimal mixture design. Component bounds
    or constraints that no blend meets, or that one blend only meets, are
    refused.
 2. **Optimization** - Fit a response surface model for the significant
@@ -91,6 +89,12 @@ When a budget is specified, runs are allocated across stages using the
 Domain templates can shift these weights.  For example, fermentation
 allocates more to optimization (50%) because biological variability demands
 extra center points for reliable error estimation.
+
+When the plan does not fit the budget, its stages take smaller designs until
+it does. Runs that this leaves over go back to the stages, the stage that lost
+the most runs first: it has its larger design back when the runs hold it, and
+otherwise a design of any size (an optimal design, or a mixture design of a
+region that bounds or constraints cut) takes them.
 
 Quick Start
 -----------

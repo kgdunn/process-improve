@@ -995,19 +995,40 @@ def _lost_curvature_test(ideal: list[ExperimentalStage], fitted: list[Experiment
     return any(_curvature_gate(before, spec) and not _curvature_gate(after, spec) for before, after in screening)
 
 
-def _spend_spare_runs(options: list[list[tuple[str, dict[str, Any], int]]], level: list[int], spare: int) -> None:
-    """Give the runs a shrunk plan leaves unspent to the screening design of a cut mixture region.
+def _sized_by_budget(factors: list[Factor], design_type: str, params: dict[str, Any]) -> bool:
+    """Whether a design has the size its ``budget`` gives it: an optimal design, and a mixture design of a cut region.
 
-    That design takes any size from its smallest up, where the other variants come in fixed sizes: so it takes
-    the runs the budget still holds, up to the size it had before it was shrunk.
+    On the full simplex a mixture design has its own size, whatever the budget.
     """
-    for i, variants in enumerate(options):
-        design_type, params, runs = variants[level[i]]
-        if spare > 0 and level[i] and design_type == "mixture_screening" and "budget" in params:
-            grown = min(runs + spare, variants[0][2])
-            variants[level[i]] = (design_type, {**params, "budget": grown}, grown)
-            if grown == variants[0][2]:
-                level[i] = 0  # the runs left over hold the design it had
+    cut = not _on_full_simplex(factors, params.get("constraints"))
+    return "budget" in params and (design_type in _OPTIMAL_TYPES or (design_type.startswith("mixture") and cut))
+
+
+def _spend_spare_runs(
+    options: list[list[tuple[str, dict[str, Any], int]]], level: list[int], spare: int, factors: list[list[Factor]]
+) -> None:
+    """Give the runs a shrunk plan leaves unspent back to its stages, the stage that lost the most runs first.
+
+    A stage steps back to the variant before its own when the spare runs hold it. Otherwise a design that has the
+    size its ``budget`` gives it takes them; the other variants come in fixed sizes. ``factors`` holds each
+    stage's factors.
+    """
+
+    def lost(i: int) -> int:
+        return options[i][0][2] - options[i][level[i]][2]
+
+    for i in sorted(range(len(options)), key=lost, reverse=True):
+        while spare > 0 and level[i]:
+            design_type, params, runs = options[i][level[i]]
+            before = options[i][level[i] - 1][2]
+            if runs + spare >= before:
+                level[i] -= 1
+                spare -= before - runs
+                continue
+            if _sized_by_budget(factors[i], design_type, params):
+                options[i][level[i]] = (design_type, {**params, "budget": runs + spare}, runs + spare)
+                spare = 0
+            break
 
 
 def _shrink_to_budget(
@@ -1035,7 +1056,8 @@ def _shrink_to_budget(
             break
         level[max(shrinkable, key=lambda i: runs(i) - allocated[i])] += 1
 
-    _spend_spare_runs(options, level, budget - sum(runs(i) for i in range(len(stages))))
+    spare = budget - sum(runs(i) for i in range(len(stages)))
+    _spend_spare_runs(options, level, spare, [_factors_named(spec, stage.factors) for stage in stages])
     fitted: list[ExperimentalStage] = []
     changes: list[str] = []
     for i, stage in enumerate(stages):
