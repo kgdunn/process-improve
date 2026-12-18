@@ -16,6 +16,7 @@ from tests.web.e2e._page import (
     generate,
     name_response,
     open_question,
+    open_statistician,
     practise,
     reveal,
     set_factors,
@@ -288,3 +289,33 @@ def test_a_long_name_and_a_long_label_wrap_inside_the_answer(fresh_page, context
     lines = page.locator(f"{SETTINGS} .track")
     assert lines.count() == 2, "a range for each numeric factor, and none for the supplier"
     assert all(line.bounding_box()["width"] >= 30 for line in lines.all())
+
+
+@pytest.mark.parametrize("goal", ["maximize", "learn"])
+@pytest.mark.parametrize("context_options", [{"viewport": {"width": w, "height": 844}} for w in (390, 320)])
+def test_learn_does_not_scroll_sideways_on_a_phone_when_names_are_long(fresh_page, context_options, goal):
+    """A factor's name has no place to wrap, so the answer must break it (#1932).
+
+    With a goal there are best settings; with none, the headline is the first finding, which names a factor.
+    """
+    page = fresh_page
+    page.click("#welcome-start")
+    name_response(page, "Yield", "%", goal=goal)
+    set_factors(page, LONG_NAMES)
+    candidates_done(page)
+    generate(page, design_type="full_factorial", n_center_points=0)
+    practise(page)
+    page.click("#go-learn")
+    page.wait_for_selector("#answer-run:not(:empty)")
+    open_statistician(page)
+    page.wait_for_selector(".terms label")
+    width = context_options["viewport"]["width"]
+    past = page.evaluate(
+        """(width) => [...document.querySelectorAll('main *')]
+            .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > width + 1)
+            .filter((el) => !el.closest('.js-plotly-plot, .table-wrap, table, svg'))
+            .map((el) => `${el.tagName.toLowerCase()}.${el.className} ${Math.round(el.getBoundingClientRect().right)}`)
+            .slice(0, 12)""",
+        width,
+    )
+    assert page.evaluate("document.documentElement.scrollWidth") <= width, past

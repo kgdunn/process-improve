@@ -460,7 +460,8 @@ Also:
     numeric factor, where the value sits in its range: a line from the low end to the high,
     with the setting as a point on it. Where the answer is narrow, as on a phone, the line is
     drawn without its two ends' numbers. A long name or label wraps, so no line runs past the
-    answer. For two or three numeric factors the settings
+    answer; the findings and the list of terms under it break a long name too, so Learn does not
+    scroll sideways on a phone. For two or three numeric factors the settings
     are also a filled point on a square or a cube, among a ring for each setting already
     run. A blend's answer is "Use this blend", a line for each component, and then each
     process setting. Under the answer, "Try other settings" goes to the What-if row, over

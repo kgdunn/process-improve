@@ -393,7 +393,8 @@ table.trade-limits td, table.trade-limits th { white-space: nowrap; padding-righ
 .range-mark { width: 6em; height: 0.7em; }
 .target-solve { margin-top: 16px; }
 /* The terms a reader ticks for the model: one group per kind of term, wrapping on a phone. */
-.terms { border: none; padding: 0; margin: 0 0 12px; max-width: 100%; }
+/* min-width: a fieldset is as wide as its longest word unless told otherwise, and a factor's name is one word. */
+.terms { border: none; padding: 0; margin: 0 0 12px; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .terms legend { font-size: 0.9rem; padding: 0; }
 .terms h4 { margin: 8px 0 4px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
 .terms .group { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -976,7 +977,7 @@ section { scroll-margin-top: max(120px, calc(var(--bar-height, 0px) + 12px)); }
 .answer__where:empty { display: none; }
 .answer__where .space { width: 130px; margin: 0; }
 .answer p { margin: 0 0 4px; }
-.answer__run { font-size: 1.3rem; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+.answer__run { font-size: 1.3rem; line-height: 1.3; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
 /* The answer's settings, a line each: the factor, its value with its units in the heading's letters, and where the
    value sits in the factor's range. The columns are the widest name and the widest value, so the lines align. */
 /* A setting is a row of three: the factor, its value, and where the value sits in the factor's range. A long name
@@ -2817,7 +2818,9 @@ div.contour-picker { container-type: inline-size; }
 }
 
 /* What the analysis found, in sentences; and each run as the model sees it. */
-.findings { margin: 4px 0 12px; padding-left: 1.2em; display: grid; gap: 4px; max-width: 72ch; }
+/* A factor's name is letters, digits and "_", with no place to wrap: break it, so a phone does not scroll sideways. */
+.findings { margin: 4px 0 12px; padding-left: 1.2em; display: grid; gap: 4px; max-width: 72ch; overflow-wrap: anywhere; }
+.findings > li { min-width: 0; }
 /* A finding's word-sized picture, before the words it shows: every picture of the list is drawn to one scale. */
 .spark { display: inline-block; width: 2.8em; height: 1.4em; margin-right: 0.4em; vertical-align: -0.35em; overflow: visible; }
 .spark polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
