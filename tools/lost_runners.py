@@ -75,9 +75,14 @@ def show(run: int | str, kinds: dict[str, str]) -> None:
         print(f"run {run}, {how}: {job}")
 
 
+def head(run: dict) -> int | None:
+    """Return the id of the repository a run's commit is in; none for a fork that was deleted since."""
+    return (run["head_repository"] or {}).get("id")
+
+
 def from_fork(this: dict) -> bool:
-    """Whether a run tests a pull request from a fork; a fork that was deleted since counts as one."""
-    return (this["head_repository"] or {}).get("id") != this["repository"]["id"]
+    """Whether a run tests a pull request from a fork."""
+    return head(this) != this["repository"]["id"]
 
 
 def superseded(this: dict) -> bool:
@@ -89,7 +94,7 @@ def superseded(this: dict) -> bool:
     """
 
     def group(one: dict) -> tuple:
-        return one["head_repository"]["id"], one["head_branch"], one["event"] == "pull_request"
+        return head(one), one["head_branch"], one["event"] == "pull_request"
 
     others = gh(
         f"{RUNS}?branch={quote(this['head_branch'], safe='')}&per_page=30", ".workflow_runs[]", every_page=False

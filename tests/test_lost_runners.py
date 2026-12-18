@@ -174,6 +174,13 @@ def test_a_run_that_a_newer_run_has_followed_is_left_as_it_is(tool, github, newe
     assert tool.rerun("50") == code, why
 
 
+def test_a_run_of_a_fork_that_was_deleted_since_is_no_newer_run_of_this_repository(tool, github):
+    this, gone = run(5, "failure"), run(6, None, event="pull_request")
+    gone["head_repository"] = None
+    github[f"{RUNS}?branch=main&per_page=30"] = [gone, this]
+    assert not tool.superseded(this)
+
+
 def test_a_branch_s_name_is_quoted_in_the_request(tool, github):
     this = run(5, "failure", event="pull_request", branch="claude/a&b")
     github["actions/runs/50"] = [this]
