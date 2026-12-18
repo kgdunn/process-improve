@@ -1,15 +1,16 @@
-# A run of the tests whose only failures are runners GitHub lost is run again, once.
+# A run of the tests whose only failures are runners GitHub lost is run again.
 #
-# GitHub's hosted runners are now and then lost in the middle of a job ("The hosted runner
-# lost communication with the server"), most often the macOS ones: the job fails with no
-# test failing and no log, and on main that turns the README's badge red. This workflow
-# reads why each failed job failed. When every one was a lost runner, it runs the failed
-# jobs again, once (the first attempt only), and the run, the checks and the badge go
-# green on their own. A run with any other failure is left as it is, so a test that fails
-# is never re-run to make it pass.
+# GitHub's hosted runners are now and then lost, most often the macOS ones: a job waits for a
+# runner and never gets one (it is cancelled, with no runner at all, #1466), or its runner
+# stops answering in the middle of the job ("The hosted runner lost communication with the
+# server"). No test failed, and the run is red. This workflow asks tools/lost_runners.py why
+# each failed job failed. When every one was a lost runner, it runs the failed jobs again, and
+# the run and its checks go green on their own. A run with any other failure is left as it
+# is, so a test that fails is never re-run to make it pass. So is a run that a newer run of
+# the tests has followed on the same branch: the re-run would get in the newer run's way.
 #
-# A job that waits for a runner and never gets one is lost in the same way, but it is
-# cancelled, not failed, and has no annotation to read: it has no runner at all (#1466).
+# Three re-runs at most. One re-run mended 7 of 10 runs up to 17 December 2026; on 16 and 17
+# December it lost the runner again, and main was red for two days with no test failing.
 name: Re-run jobs whose runner was lost
 
 on:
@@ -17,43 +18,32 @@ on:
     workflows: [Unit tests]
     types: [completed]
 
-# It reads the run's jobs and their annotations, and starts a re-run; it checks out no code.
+# It reads the run's jobs and their annotations, and starts a re-run. The script it checks out
+# is the default branch's, never a pull request's.
 permissions:
   actions: write
   checks: read
+  contents: read
 
 jobs:
   rerun:
     name: Re-run the jobs whose runner was lost
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt <= 3
     runs-on: ubuntu-latest
     steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: tools
     - name: Re-run the failed jobs if every failure was a lost runner
       env:
         GH_TOKEN: ${{ github.token }}
-        REPO: ${{ github.repository }}
+        GH_REPO: ${{ github.repository }}
         RUN: ${{ github.event.workflow_run.id }}
       run: |
-        # `CI passed` only gathers the others, so it fails whenever one of them does. A job that
-        # was cancelled with no runner never started: `CI passed` reads it as abandoned. Any other
-        # cancelled job is left out, as it always was.
-        failed=0
-        lost=0
-        while read -r job never_started; do
-          failed=$((failed + 1))
-          if [ "$never_started" = true ] || gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' |
-              grep -qE 'lost communication with the server|runner has received a shutdown signal|was not acquired by Runner'; then
-            lost=$((lost + 1))
-          fi
-        done < <(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --paginate --jq '
-          .jobs[] | select(.name != "CI passed")
-          | (.conclusion == "cancelled" and (.runner_id // 0) == 0) as $never_started
-          | select(.conclusion == "failure" or $never_started)
-          | "\(.id) \($never_started)"')
-        echo "Failed jobs: $failed; of them, lost runners: $lost."
-        if [ "$failed" -gt 0 ] && [ "$lost" -eq "$failed" ]; then
-          gh run rerun "$RUN" --failed --repo "$REPO"
-          echo "Every failure was a lost runner: the failed jobs run again."
+        # The script prints how each job that did not pass ended, and passes when they should run again.
+        if python3 tools/lost_runners.py rerun "$RUN"; then
+          gh run rerun "$RUN" --failed
+          echo "The failed jobs run again."
         else
-          echo "Not every failure was a lost runner: the run is left as it is."
+          echo "The run is left as it is."
         fi
