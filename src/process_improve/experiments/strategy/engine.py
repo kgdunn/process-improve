@@ -255,11 +255,11 @@ def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
     """Screening stage when all factors are mixture components.
 
     From four components up, Snee and Marquardt's screening design (``design_type="mixture_screening"``) gives each
-    component's effect over its whole range, with a standard error and degrees of freedom to spare: ``3q + 1``
-    blends on a simplex (the whole one, or the smaller one that bounds leave), and a D-optimal choice of the
-    vertices with their centroid in any other region that upper bounds or constraints cut. A region that design refuses (a ``min_when_used`` makes one in
-    pieces) takes the blends of :func:`_linear_blends`; so do three components, as their ten screening blends hold
-    every blend of the optimization stage.
+    component's effect over its whole range, with a standard error and degrees of freedom to spare. On a simplex
+    (the whole one, or the smaller one that bounds leave) it is ``3q + 1`` blends; in any other region that upper
+    bounds or constraints cut, a D-optimal choice of the vertices with their centroid. A region that design
+    refuses (a ``min_when_used`` makes one in pieces) takes the blends of :func:`_linear_blends`; so do three
+    components, as their ten screening blends hold every blend of the optimization stage.
     """
     design_type, params = "mixture_screening", _constraint_params(spec)
     runs = _screening_blends(spec, params) if n >= 4 else None
@@ -1300,7 +1300,7 @@ def _refuse_region_without_blends(factors: list[Factor], constraints: list[Const
             f"The component bounds leave one blend only: the lower bounds sum to {low:.4g} and the upper bounds "
             f"to {high:.4g}, and proportions must sum to 1. Widen the bounds so that the blend can vary."
         )
-    if constraints and len(extreme_vertices(a_mat, b_vec)) < 2:  # noqa: PLR2004 - two vertices make a line
+    if constraints and len(extreme_vertices(a_mat, b_vec)) < 2:  # two vertices make a line of blends
         raise ValueError(
             "The constraints leave no blend, or one blend only, inside the component bounds. Loosen a constraint "
             "or widen the bounds so that the blend can vary."
