@@ -46,7 +46,12 @@ from process_improve.multivariate._common import _align_to_fit_features, _nz
 from process_improve.multivariate._cv_criteria import _CompareSettings, _PseudoValidationSettings
 from process_improve.multivariate._diagnostics import cumulative_block_t2, t2_precision
 from process_improve.multivariate._impute import impute_low_rank
-from process_improve.multivariate._pca import _leverage_corrected_press, _low_rank_reconstruction, _pca_ekf_press
+from process_improve.multivariate._pca import (
+    _leverage_corrected_press,
+    _low_rank_reconstruction,
+    _pca_ckf_press,
+    _pca_ekf_press,
+)
 from process_improve.multivariate._pls import (
     MAX_BOOTSTRAP_DRAWS,
     _bootstrap_rows,
@@ -1830,6 +1835,21 @@ def test_pca_select_n_components_ckf_does_not_score_a_count_some_folds_skip() ->
     assert sorted(result.q2_per_variable.loc[6].notna().to_numpy().tolist()) == [False] * 4 + [True] * 3
     assert result.per_fold_press.loc[6].isna().sum() == 2
     assert result.n_components <= 5
+
+
+def test_pca_ckf_gives_a_block_of_one_column_one_fold() -> None:
+    """A fold is never empty: one column is one fold, however many folds were asked for.
+
+    Nothing is left in to predict the column from, so it has no PRESS. A second fold, with no
+    column in it, would be scored a PRESS of 0 for predicting nothing.
+    """
+    column = np.random.default_rng(0).standard_normal((12, 1))
+    press, per_fold_press, per_column_press, null_model_ss, _ = _pca_ckf_press(column, 1, n_folds=5, random_state=0)
+    assert per_fold_press.shape == (1, 1)
+    assert np.isnan(press).all()
+    assert np.isnan(per_fold_press).all()
+    assert np.isnan(per_column_press).all()
+    assert null_model_ss == pytest.approx(float((column**2).sum()))
 
 
 def test_pca_select_n_components_refuses_data_too_small_for_any_component() -> None:
