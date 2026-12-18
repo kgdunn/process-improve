@@ -3121,8 +3121,8 @@ def _normal_equations(experiment: dict, check: dict) -> float:
         z = settings[check["covariates"]].to_numpy(dtype=float)
         information = matrix.T @ matrix
         adjusted = information - matrix.T @ z @ np.linalg.solve(z.T @ z, z.T @ matrix)
-        share = float((np.linalg.det(adjusted) / np.linalg.det(information)) ** (1 / matrix.shape[1]))
-        return 100 * share if check.get("percent") else share
+        efficiency = float((np.linalg.det(adjusted) / np.linalg.det(information)) ** (1 / matrix.shape[1]))
+        return 100 * efficiency if check.get("percent") else efficiency
     if kind == "relative_d":
         other = dmatrix(check["model"], _coded_runs(experiment, check["versus"])[0], return_type="dataframe").to_numpy()
         ratio = np.linalg.det(np.linalg.inv(other.T @ other)) / np.linalg.det(np.linalg.inv(matrix.T @ matrix))

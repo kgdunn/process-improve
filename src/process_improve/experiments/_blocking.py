@@ -527,8 +527,8 @@ def squares_orthogonal_to_blocks(design: np.ndarray, labels: np.ndarray, tol: fl
     totals = squares.sum(axis=0)
     for block in np.unique(labels):
         inside = labels == block
-        share = inside.sum() / len(labels)
-        if not np.allclose(squares[inside].sum(axis=0), share * totals, rtol=tol, atol=tol):
+        fraction = inside.sum() / len(labels)
+        if not np.allclose(squares[inside].sum(axis=0), fraction * totals, rtol=tol, atol=tol):
             return False
     return True
 

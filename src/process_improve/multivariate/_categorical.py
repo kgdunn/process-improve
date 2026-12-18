@@ -412,15 +412,15 @@ def _map_plot(model: CA | FAMD | MFA, axis_x: int, axis_y: int, settings: dict |
                 hovertemplate="%{text}: (%{x:.3f}, %{y:.3f})<extra>" + name + "</extra>",
             )
         )
-    share = 100 * model.explained_inertia_
+    percent = 100 * model.explained_inertia_
     fig.update_layout(
         template=setdict["template"],
         title_text=setdict["title"],
-        xaxis={"title_text": f"Axis {axis_x} ({share[axis_x - 1]:.1f}% of inertia)", "zeroline": True},
+        xaxis={"title_text": f"Axis {axis_x} ({percent[axis_x - 1]:.1f}% of inertia)", "zeroline": True},
         # Equal scaling: distances on this map are the point of it, so neither axis may
         # be stretched relative to the other.
         yaxis={
-            "title_text": f"Axis {axis_y} ({share[axis_y - 1]:.1f}% of inertia)",
+            "title_text": f"Axis {axis_y} ({percent[axis_y - 1]:.1f}% of inertia)",
             "zeroline": True,
             "scaleanchor": "x",
             "scaleratio": 1,
@@ -577,7 +577,7 @@ class MCA(CA):
             total = n_vars / (n_vars - 1) * (burt_inertia - (n_levels - n_vars) / n_vars**2)
         # No eigenvalue above 1/Q means the variables are unassociated beyond what the
         # coding forces: every corrected eigenvalue is zero, and so is its total. That is
-        # a finding, reported as zero shares. Rounding leaves an eigenvalue of exactly 1/Q
+        # a finding, reported as zero fractions. Rounding leaves an eigenvalue of exactly 1/Q
         # a few 1e-16 either side of it, so the total is then noise near 1e-32 (or 1e-16
         # for Greenacre's difference), never above an axis's null inertia: its fractions would
         # be noise over noise, 100% on one axis.

@@ -282,10 +282,10 @@ class UniformSampler:
         if not len(self._gap_columns):
             return points
         low, high = self.bounds[0][self._gap_columns], self.bounds[1][self._gap_columns]
-        share = (points[:, self._gap_columns] - low) / (high - low)
-        used = self._gap_minimums + (high - self._gap_minimums) * (2.0 * share - 1.0)
+        fraction = (points[:, self._gap_columns] - low) / (high - low)
+        used = self._gap_minimums + (high - self._gap_minimums) * (2.0 * fraction - 1.0)
         points = points.copy()
-        points[:, self._gap_columns] = np.where(share < 0.5, low, used)
+        points[:, self._gap_columns] = np.where(fraction < 0.5, low, used)
         return points
 
     def draw(self, n: int, rng: np.random.Generator) -> np.ndarray:

@@ -250,11 +250,11 @@ def allocate_budget(  # noqa: C901, PLR0913, PLR0915
     # Allocate proportionally, respecting minimums
     if needs_screening and needs_rsm:
         # Full multi-stage allocation
-        screening_share = weights.get("screening", 0.30)
-        rsm_share = weights.get("optimization", 0.50)
-        conf_share = weights.get("confirmation", 0.10)
+        screening_fraction = weights.get("screening", 0.30)
+        rsm_fraction = weights.get("optimization", 0.50)
+        conf_fraction = weights.get("confirmation", 0.10)
 
-        alloc_confirmation = max(min_confirmation, int(total_budget * conf_share))
+        alloc_confirmation = max(min_confirmation, int(total_budget * conf_fraction))
         remaining = total_budget - alloc_confirmation
 
         if remaining <= 0:
@@ -262,8 +262,8 @@ def allocate_budget(  # noqa: C901, PLR0913, PLR0915
             remaining = total_budget - alloc_confirmation
 
         # Split remaining between screening and RSM
-        total_share = screening_share + rsm_share
-        alloc_screening = max(n_factors + 1, int(remaining * screening_share / total_share))
+        total_fraction = screening_fraction + rsm_fraction
+        alloc_screening = max(n_factors + 1, int(remaining * screening_fraction / total_fraction))
         alloc_rsm = remaining - alloc_screening
 
         # Ensure RSM has minimum runs

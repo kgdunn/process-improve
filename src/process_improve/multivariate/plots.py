@@ -1756,17 +1756,17 @@ def effect_summary_plot(
         fig = go.Figure()
 
     terms = [*model.terms_, "residual"] if setdict["include_residual"] else list(model.terms_)
-    shares = [float(model.ssq_percent_[name]) for name in terms]
+    percents = [float(model.ssq_percent_[name]) for name in terms]
     pvalues = getattr(model, "pvalues_", None)
     labels = [
-        f"{share:.1f}%" if pvalues is None or name not in pvalues else f"{share:.1f}%<br>p={pvalues[name]:.3f}"
-        for name, share in zip(terms, shares, strict=True)
+        f"{percent:.1f}%" if pvalues is None or name not in pvalues else f"{percent:.1f}%<br>p={pvalues[name]:.3f}"
+        for name, percent in zip(terms, percents, strict=True)
     ]
 
     fig.add_trace(
         go.Bar(
             x=terms,
-            y=shares,
+            y=percents,
             marker_color=setdict["bar_color"],
             text=labels,
             textposition="outside",
