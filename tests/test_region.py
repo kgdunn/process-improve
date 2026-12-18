@@ -23,8 +23,8 @@ from scipy.spatial import ConvexHull, QhullError
 from process_improve.experiments import Constraint, DesignRegion, Factor, rename_factors
 from process_improve.experiments import _region_geometry as geometry
 from process_improve.experiments import _region_quadrature as quadrature
-from process_improve.experiments._region_geometry import box_share, uniform_points_inside
-from process_improve.experiments._region_quadrature import _integral, columns_named, curved_share
+from process_improve.experiments._region_geometry import box_fraction, uniform_points_inside
+from process_improve.experiments._region_quadrature import _integral, columns_named, curved_fraction
 from process_improve.experiments.designs import _as_constraints
 from process_improve.experiments.factor import as_constraints
 from process_improve.experiments.optimization import _within_region
@@ -419,16 +419,16 @@ class TestExactShare:
 
     def test_up_to_five_factors_under_several_limits_it_is_the_hull_volume(self):
         region = DesignRegion(UNITS[:5], ["A + B + C <= 1", "C - D + E >= -1", "A - E <= 1.5"])
-        assert region._exact_share() is not None
+        assert region._exact_fraction() is not None
         assert region.volume_fraction() == pytest.approx(hull_share(region), abs=1e-9)
 
     def test_six_factors_under_several_limits_are_sampled(self):
         region = DesignRegion(UNITS[:6], ["A + B + C <= 1", "C - D + E >= -1", "A - F <= 1.5"])
-        assert region._exact_share() is None, "the hull would take tenths of a second"
+        assert region._exact_fraction() is None, "the hull would take tenths of a second"
         assert region.volume_fraction() == pytest.approx(hull_share(region), abs=0.005)
 
     def test_a_curved_limit_is_sampled(self):
-        assert DesignRegion(UNIT_SQUARE, ["A**2 + B**2 <= 1"])._exact_share() is None
+        assert DesignRegion(UNIT_SQUARE, ["A**2 + B**2 <= 1"])._exact_fraction() is None
 
     @pytest.mark.parametrize(
         ("ceiling", "exact"),
@@ -450,7 +450,7 @@ class TestExactShare:
             Factor(name="F", low=10, high=20),
         ]
         region = DesignRegion(factors, ["T + 25*P <= 250", f"T*F <= {ceiling}"])
-        assert region._exact_share() is None
+        assert region._exact_fraction() is None
         assert region.volume_fraction() == pytest.approx(exact, abs=1e-9)
 
     def test_beside_a_straight_limit_a_curved_one_on_three_factors_is_sampled(self):
@@ -468,7 +468,7 @@ class TestExactShare:
         exact = integrate.dblquad(
             lambda p, t: max(0.0, min(20.0, 6000 / (t * p)) - 10.0), 150, 200, 1.0, lambda t: min(3.0, (250 - t) / 25)
         )[0]
-        assert region._integrated_share() is None
+        assert region._integrated_fraction() is None
         assert region.volume_fraction() == pytest.approx(exact / 1000, abs=1e-3)
 
     @pytest.mark.parametrize(
@@ -484,13 +484,13 @@ class TestExactShare:
 
         The curved limit names three factors, so the fraction is not integrated (see the
         ``TestCurvedShareByQuadrature`` cases). Points uniform on that slab count what the
-        curved limit takes from it. Counted over the box's points, every share here read 0.
+        curved limit takes from it. Counted over the box's points, every fraction here read 0.
         """
         factors = [*HEAT_FACTORS, Factor(name="P", low=1, high=3)]
         region = DesignRegion(factors, ["T >= 149.9999", f"T * D * P <= {ceiling}"])
-        assert region._integrated_share() is None
+        assert region._integrated_fraction() is None
         assert not region._sample_allowed().any()
-        straight = region._straight_share()
+        straight = region._straight_fraction()
         assert straight == pytest.approx(2e-6, rel=1e-6)
         assert region.volume_fraction() / straight == pytest.approx(fraction, abs=2e-3)
 
@@ -502,7 +502,7 @@ class TestExactShare:
         """
         factors = [Factor(name=name, low=-1, high=1) for name in "ABCDEF"]
         region = DesignRegion(factors, ["A + B <= 0.0001", "A + B >= -0.0001", "A*B*C <= 0"])
-        assert region._straight_share() == pytest.approx(1e-4, rel=1e-4), "the band |A + B| <= 0.0001"
+        assert region._straight_fraction() == pytest.approx(1e-4, rel=1e-4), "the band |A + B| <= 0.0001"
         assert region.volume_fraction() == 0.0
 
     def test_a_region_with_no_volume_keeps_nothing(self):
@@ -524,21 +524,21 @@ def _uniform(n: int, k: int) -> np.ndarray:
 
 class TestBoxShare:
     def test_rows_no_point_meets_and_rows_naming_no_factor(self):
-        assert box_share(np.zeros((1, 2)), np.array([-1.0])) == 0.0
-        assert box_share(np.zeros((1, 2)), np.array([0.5])) == 1.0, "0 <= 0.5 holds everywhere"
-        assert box_share(np.zeros((0, 2)), np.zeros(0)) == 1.0
+        assert box_fraction(np.zeros((1, 2)), np.array([-1.0])) == 0.0
+        assert box_fraction(np.zeros((1, 2)), np.array([0.5])) == 1.0, "0 <= 0.5 holds everywhere"
+        assert box_fraction(np.zeros((0, 2)), np.zeros(0)) == 1.0
 
     def test_a_half_space_that_misses_the_box_or_holds_all_of_it(self):
         row = np.array([[1.0, 0.0]])
-        assert box_share(row, np.array([-2.0])) == 0.0
-        assert box_share(row, np.array([2.0])) == 1.0
-        assert box_share(row, np.array([0.0])) == 0.5
+        assert box_fraction(row, np.array([-2.0])) == 0.0
+        assert box_fraction(row, np.array([2.0])) == 1.0
+        assert box_fraction(row, np.array([0.0])) == 0.5
 
     def test_a_band_between_parallel_rows_and_one_with_no_width(self):
         row = np.array([[1.0, 0.0], [-1.0, 0.0]])
-        assert box_share(row, np.array([0.5, 0.5])) == 0.5, "-0.5 <= x <= 0.5"
-        assert box_share(row, np.array([0.5, -0.5])) == 0.0, "0.5 <= x <= 0.5 has no width"
-        assert box_share(row[:1].repeat(2, axis=0), np.array([0.5, 0.0])) == 0.5, "the lower of two upper bounds"
+        assert box_fraction(row, np.array([0.5, 0.5])) == 0.5, "-0.5 <= x <= 0.5"
+        assert box_fraction(row, np.array([0.5, -0.5])) == 0.0, "0.5 <= x <= 0.5 has no width"
+        assert box_fraction(row[:1].repeat(2, axis=0), np.array([0.5, 0.0])) == 0.5, "the lower of two upper bounds"
 
     @pytest.mark.parametrize(
         ("name", "failure"),
@@ -551,7 +551,7 @@ class TestBoxShare:
         monkeypatch.setattr(geometry, name, fail)
         # Two rows that share the middle factor: the fraction would come from the polytope's volume.
         a = np.array([[1.0, 1.0, 0.0], [0.0, 1.0, 1.0]]) / np.sqrt(2)
-        assert box_share(a, np.array([0.5, 0.5])) is None
+        assert box_fraction(a, np.array([0.5, 0.5])) is None
 
 
 class TestUniformPointsInside:
@@ -608,7 +608,7 @@ class TestUniformPointsInside:
 
 
 class TestCurvedShareByQuadrature:
-    """A curved limit's share is integrated over a factor every limit of its group names, the hub (#810 item 1).
+    """A curved limit's fraction is integrated over a factor every limit of its group names, the hub (#810 item 1).
 
     Each case has its fraction in closed form, and a fixed sample of 16384 points was within
     about 0.005 of it.
@@ -641,7 +641,7 @@ class TestCurvedShareByQuadrature:
     )
     def test_shares_in_closed_form(self, limits, exact):
         region = DesignRegion(self._square(), limits)
-        assert region._integrated_share() is not None
+        assert region._integrated_fraction() is not None
         assert region.volume_fraction() == pytest.approx(exact, abs=1e-9)
 
     def test_groups_of_factors_the_limits_do_not_tie_multiply(self):
@@ -661,7 +661,7 @@ class TestCurvedShareByQuadrature:
         """``T`` within 0.0001 of its top: the slab is an interval of the hub, and the curved limit is read in it."""
         region = DesignRegion(HEAT_FACTORS, ["T >= 149.9999", f"T * D <= {ceiling}"])
         assert not region._sample_allowed().any()
-        assert region.volume_fraction() / region._straight_share() == pytest.approx(exact, rel=1e-8)
+        assert region.volume_fraction() / region._straight_fraction() == pytest.approx(exact, rel=1e-8)
 
     def test_a_band_narrower_than_the_grid_is_read_exactly(self):
         """``|A + B| <= e`` is a straight interval of B at each A, kinked where it meets the edge of the box.
@@ -675,13 +675,13 @@ class TestCurvedShareByQuadrature:
 
     def test_a_curved_limit_on_three_factors_is_sampled(self):
         region = DesignRegion(self._square(names="ABC"), ["A*B*C <= 0"])
-        assert region._integrated_share() is None
+        assert region._integrated_fraction() is None
         assert region.volume_fraction() == pytest.approx(0.5, abs=0.005)
 
     def test_a_chain_of_limits_with_no_factor_in_common_is_sampled(self):
         """A and B, B and C, C and D: no factor is in every pair. Each sign fixes the next, so 1/8 is left."""
         region = DesignRegion(self._square(names="ABCD"), ["A*B <= 0", "B*C <= 0", "C*D <= 0"])
-        assert region._integrated_share() is None
+        assert region._integrated_fraction() is None
         assert region.volume_fraction() == pytest.approx(0.125, abs=0.005)
 
     def test_after_the_last_halving_the_panels_are_taken_as_they_are(self, monkeypatch):
@@ -705,9 +705,8 @@ class TestCurvedShareByQuadrature:
         assert [columns_named(g, probe).tolist() for g in region._linear().nonlinear] == [[0, 2]]
 
     def test_a_curved_limit_that_names_no_factor_is_not_integrated(self):
-        assert (
-            curved_share(np.zeros((0, 2)), np.zeros(0), [(lambda x: np.zeros(len(x)), np.array([], dtype=int))]) is None
-        )
+        no_factor = (lambda x: np.zeros(len(x)), np.array([], dtype=int))
+        assert curved_fraction(np.zeros((0, 2)), np.zeros(0), [no_factor]) is None
 
 
 class TestIsEmpty:
@@ -1637,9 +1636,9 @@ class TestSlicePolygon:
         factors, expressions, lows, highs, coefficients, rhs = case
         pair = data.draw(st.lists(st.integers(0, len(factors) - 1), min_size=2, max_size=2, unique=True))
         others = [j for j in range(len(factors)) if j not in pair]
-        share = eighths / 8
+        fraction = eighths / 8
         region = DesignRegion(factors, expressions)
-        held = lows[others] + share * (highs[others] - lows[others])
+        held = lows[others] + fraction * (highs[others] - lows[others])
         at = {f"X{j}": float(v) for j, v in zip(others, held, strict=True)}
         points = np.array(region.slice_polygon(f"X{pair[0]}", f"X{pair[1]}", at)["points"]).reshape(-1, 2)
         # The slice is {low <= p <= high, c[pair] @ p <= rhs - c[others] @ held}: try every pair of boundaries.
@@ -1784,7 +1783,7 @@ def test_box_diagnostics_refuse_a_mixture(method, args):
 
 
 @pytest.mark.parametrize(
-    ("factors", "constraints", "share"),
+    ("factors", "constraints", "fraction"),
     [
         pytest.param(MIXTURE, ["x0 <= 0.5"], 0.75, id="a-corner-cut-off"),
         pytest.param(MIXTURE, ["x0 + x1 <= 0.6"], 0.6**2, id="a-smaller-simplex"),
@@ -1798,9 +1797,9 @@ def test_box_diagnostics_refuse_a_mixture(method, args):
         pytest.param(MIXTURE, ["x0 >= 0.5", "x0 <= 0.5"], 0.0, id="flat"),
     ],
 )
-def test_a_mixture_s_share_is_the_volume_its_limits_leave_of_the_simplex(factors, constraints, share):
+def test_a_mixture_s_fraction_is_the_volume_its_limits_leave_of_the_simplex(factors, constraints, fraction):
     """#810 item 3: exact, from the polytopes' hulls; a mixture region used to raise."""
-    assert DesignRegion(factors, constraints).volume_fraction() == pytest.approx(share, abs=1e-12)
+    assert DesignRegion(factors, constraints).volume_fraction() == pytest.approx(fraction, abs=1e-12)
 
 
 def test_a_mixture_s_share_is_of_the_blends_its_ranges_allow():
@@ -1812,7 +1811,7 @@ def test_a_mixture_s_share_is_of_the_blends_its_ranges_allow():
 def test_a_share_of_mixtures_with_no_volume_is_refused():
     one_blend = np.array([[1.0, 0.0, 0.0]])
     with pytest.raises(ValueError, match="no volume"):
-        geometry.simplex_share(one_blend, one_blend)
+        geometry.simplex_fraction(one_blend, one_blend)
 
 
 @pytest.mark.parametrize("module", ["_region_geometry", "region", "compare", "separating", "designs_constrained"])

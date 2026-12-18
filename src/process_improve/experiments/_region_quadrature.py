@@ -3,7 +3,7 @@
 """The fraction of the coded box ``[-1, 1]^k`` that curved limits leave, by quadrature (#810 item 1).
 
 The factors are split into the groups the limits tie together. A group with no curved limit
-has its exact share (see :func:`~process_improve.experiments._region_geometry.box_share`).
+has its exact fraction (see :func:`~process_improve.experiments._region_geometry.box_fraction`).
 A group with one has its fraction as an integral over one of its factors, the hub, when every
 limit of the group that names two factors names the hub, and none names three:
 
@@ -30,7 +30,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from process_improve.experiments._region_geometry import _groups, box_share, round_significant
+from process_improve.experiments._region_geometry import _groups, box_fraction, round_significant
 
 #: A function of coded points ``(n, k)``; a point meets it where it is at most 0.
 Inequality = Callable[[np.ndarray], np.ndarray]
@@ -76,7 +76,7 @@ def columns_named(g: Inequality, points: np.ndarray) -> np.ndarray:
     return np.array(moved, dtype=int)
 
 
-def curved_share(a: np.ndarray, b: np.ndarray, curved: list[Curved]) -> float | None:
+def curved_fraction(a: np.ndarray, b: np.ndarray, curved: list[Curved]) -> float | None:
     """Return the fraction of the box where ``a @ x <= b`` and every curved ``g(x) <= 0``, or None when not had here.
 
     Parameters
@@ -89,7 +89,7 @@ def curved_share(a: np.ndarray, b: np.ndarray, curved: list[Curved]) -> float | 
     Returns
     -------
     float or None
-        The share, to 10 significant figures. None when a group of factors with a curved limit
+        The fraction, to 10 significant figures. None when a group of factors with a curved limit
         has no hub, a curved limit names no column, or the other groups have no exact fraction.
     """
     named = a.any(axis=1)
@@ -99,21 +99,21 @@ def curved_share(a: np.ndarray, b: np.ndarray, curved: list[Curved]) -> float | 
         return None
     a, b = a[named], b[named]
     pattern = np.vstack([a != 0, *(np.isin(np.arange(a.shape[1]), columns) for _, columns in curved)])
-    share, straight = 1.0, np.zeros(len(a), dtype=bool)
+    fraction, straight = 1.0, np.zeros(len(a), dtype=bool)
     for columns, members in _groups(pattern.astype(float)):
         rows = members[members < len(a)]
         if rows.size == members.size:
             straight[rows] = True
             continue
-        part = _hub_share(a[rows], b[rows], [curved[m - len(a)] for m in members[members >= len(a)]], columns)
+        part = _hub_fraction(a[rows], b[rows], [curved[m - len(a)] for m in members[members >= len(a)]], columns)
         if part is None:
             return None
-        share *= part
-    rest = box_share(a[straight], b[straight]) if straight.any() else 1.0
-    return None if rest is None else float(round_significant(np.array([share * rest]), _DIGITS)[0])
+        fraction *= part
+    rest = box_fraction(a[straight], b[straight]) if straight.any() else 1.0
+    return None if rest is None else float(round_significant(np.array([fraction * rest]), _DIGITS)[0])
 
 
-def _hub_share(a: np.ndarray, b: np.ndarray, curved: list[Curved], columns: np.ndarray) -> float | None:
+def _hub_fraction(a: np.ndarray, b: np.ndarray, curved: list[Curved], columns: np.ndarray) -> float | None:
     """Return one group's fraction of its columns' box, as an integral over its hub; None when it has none."""
     row_names = [np.flatnonzero(row) for row in a]
     names = row_names + [named for _, named in curved]
@@ -143,10 +143,10 @@ def _hub_share(a: np.ndarray, b: np.ndarray, curved: list[Curved], columns: np.n
     kinks = sorted({x for column, (rows, limits) in others.items() for x in _kinks(rows, limits, k, hub, column)})
 
     def product(at: np.ndarray) -> np.ndarray:
-        share = np.ones(at.size)
+        fraction = np.ones(at.size)
         for column, (rows, limits) in others.items():
-            share *= _lengths(limits, _placed(k, hub, column, at), *_bounds(rows, column, hub, at)) / 2
-        return share
+            fraction *= _lengths(limits, _placed(k, hub, column, at), *_bounds(rows, column, hub, at)) / 2
+        return fraction
 
     pieces = [
         (start, end)

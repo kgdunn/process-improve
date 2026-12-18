@@ -8,7 +8,7 @@ so one tolerance (a distance) serves every row. They are kept free of other
 they run unchanged under Pyodide.
 
 - :func:`box_vertices`: every vertex of the cut box, by the double-description method;
-- :func:`box_share`: the fraction of the box the rows leave, exactly, when it can be had fast;
+- :func:`box_fraction`: the fraction of the box the rows leave, exactly, when it can be had fast;
 - :func:`clip_square`: the square ``[-1, 1]^2`` clipped by half-planes (Sutherland-Hodgman);
 - :func:`convex_polygon`: the counter-clockwise hull of points in the plane, or the one
   or two points a degenerate hull reduces to;
@@ -303,11 +303,11 @@ HULL_FACTORS = 5
 CLOSED_FORM_FACTORS = 12
 
 
-def box_share(a: np.ndarray, b: np.ndarray) -> float | None:
+def box_fraction(a: np.ndarray, b: np.ndarray) -> float | None:
     """Return the fraction of the box ``[-1, 1]^k`` where ``a @ x <= b``, exactly, or None when it is not had fast.
 
     The factors are split into the groups the rows tie together: a factor no row names
-    keeps its whole range, and the fraction is the product of the groups' shares. A group
+    keeps its whole range, and the fraction is the product of the groups' fractions. A group
     under one row, or two parallel ones (a chained limit such as ``400 <= 3*T + 5*D <=
     600``), has its fraction in closed form: the volume of a box cut by a half-space (Barrow
     and Smith 1979), summed in exact rational arithmetic so that no term cancels another's
@@ -337,16 +337,16 @@ def box_share(a: np.ndarray, b: np.ndarray) -> float | None:
     if np.any(~named & (b < 0)):  # a row no point meets
         return 0.0
     a, b = a[named], b[named]
-    share = 1.0
+    fraction = 1.0
     for columns, rows in _groups(a):
-        part = _group_share(a[np.ix_(rows, columns)], b[rows])
+        part = _group_fraction(a[np.ix_(rows, columns)], b[rows])
         if part is None:
             return None
-        share *= part
-    return float(round_significant(np.array([share]))[0])
+        fraction *= part
+    return float(round_significant(np.array([fraction]))[0])
 
 
-def simplex_share(vertices: np.ndarray, whole: np.ndarray) -> float:
+def simplex_fraction(vertices: np.ndarray, whole: np.ndarray) -> float:
     """Return the volume of the hull of ``vertices`` over that of ``whole``: blends on the plane where they sum to 1.
 
     Each is a convex polytope of mixtures, given by its vertices (one blend a row). Dropping the
@@ -398,7 +398,7 @@ def _groups(a: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(np.flatnonzero(a[members].any(axis=0)), np.array(members)) for members in rows.values()]
 
 
-def _group_share(a: np.ndarray, b: np.ndarray) -> float | None:
+def _group_fraction(a: np.ndarray, b: np.ndarray) -> float | None:
     """Return the fraction of ``[-1, 1]^d`` where one group's rows hold over its ``d`` columns; None if not had fast."""
     d = a.shape[1]
     normal = a[0]
@@ -411,7 +411,7 @@ def _group_share(a: np.ndarray, b: np.ndarray) -> float | None:
         for row in a
     ]
     if all(sides) and d <= CLOSED_FORM_FACTORS:
-        return _band_share(normal, b, sides)
+        return _band_fraction(normal, b, sides)
     if d > HULL_FACTORS:
         return None
     try:
@@ -426,7 +426,7 @@ def _group_share(a: np.ndarray, b: np.ndarray) -> float | None:
         return None
 
 
-def _band_share(normal: np.ndarray, b: np.ndarray, sides: list[int]) -> float:
+def _band_fraction(normal: np.ndarray, b: np.ndarray, sides: list[int]) -> float:
     """Return the fraction of ``[-1, 1]^d`` between parallel rows, each along ``normal`` (side 1) or against it (-1)."""
     # The first row is the normal, so there is always a high side; a low one only from an opposite row.
     high = min(bi for bi, side in zip(b, sides, strict=True) if side > 0)

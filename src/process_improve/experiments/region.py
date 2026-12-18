@@ -65,17 +65,17 @@ from process_improve.experiments._count_rules import count_rules, is_count_rule,
 from process_improve.experiments._polytope_quadrature import box_rule, polytope_rule
 from process_improve.experiments._region_geometry import (
     MAX_VERTICES,
-    box_share,
+    box_fraction,
     box_vertices,
     cells_meeting,
     clip_square,
     convex_polygon,
     points_inside,
     round_significant,
-    simplex_share,
+    simplex_fraction,
     uniform_points_inside,
 )
-from process_improve.experiments._region_quadrature import columns_named, curved_share
+from process_improve.experiments._region_quadrature import columns_named, curved_fraction
 from process_improve.experiments._rules import Rules, compile_rules, text_labels
 from process_improve.experiments._uniform_sampling import (
     _TOL,
@@ -1174,7 +1174,7 @@ class DesignRegion:
         closed form for a group under one constraint, a chained one such as ``"400 <= 3*T +
         5*D <= 600"`` included, and from the volume of the polytope's convex hull for a group
         of up to five factors under several (see
-        :func:`~process_improve.experiments._region_geometry.box_share`).
+        :func:`~process_improve.experiments._region_geometry.box_fraction`).
 
         With a curved constraint, the fraction is integrated when, in each group of factors a
         curved constraint ties, one factor is named by every constraint that names two, and
@@ -1182,7 +1182,7 @@ class DesignRegion:
         shares a factor with it, as ``"T*F <= 3600"`` beside ``"T + 25*P <= 250"``. At each
         value of that factor, each other one's allowed length is found along a line across the
         box, and their product is integrated by adaptive quadrature, to about 1e-10 (see
-        :func:`~process_improve.experiments._region_quadrature.curved_share`). A stretch a
+        :func:`~process_improve.experiments._region_quadrature.curved_fraction`). A stretch a
         curved constraint allows, or removes, narrower than 1/128 of such a line can be missed.
 
         Otherwise (a curved constraint on three factors, a chain of them that no one factor
@@ -1243,16 +1243,16 @@ class DesignRegion:
         if self.rules is not None or self.counts:
             self._require_box("volume_fraction")
         if self.kind != "box":
-            return self._mixture_share(n_samples)
-        share = self._exact_share()
-        if share is None:
-            share = self._integrated_share()
-        if share is not None:
-            return share
+            return self._mixture_fraction(n_samples)
+        fraction = self._exact_fraction()
+        if fraction is None:
+            fraction = self._integrated_fraction()
+        if fraction is not None:
+            return fraction
         sample = self._unit_sample(n_samples)
         allowed = self._sample_allowed() if n_samples == _N_SAMPLES else self.feasible(sample)
-        a, b = self._share_rows()
-        straight = self._straight_share()
+        a, b = self._fraction_rows()
+        straight = self._straight_fraction()
         inside = np.all(sample @ a.T <= b + _TOL, axis=1)
         if straight is None:
             return float(np.mean(allowed))
@@ -1271,7 +1271,7 @@ class DesignRegion:
         vertices are too many to list, it has no volume, or the region has more than five
         factors.
         """
-        a, b = self._share_rows()
+        a, b = self._fraction_rows()
         try:
             vertices = box_vertices(a, b) if self._gaps else self._vertices_coded()
         except ValueError:  # too many to list
@@ -1279,11 +1279,11 @@ class DesignRegion:
         points = None if vertices is None else uniform_points_inside(vertices, n_samples)
         return None if points is None else float(np.mean(self.feasible(points)))
 
-    def _mixture_share(self, n_samples: int) -> float:
+    def _mixture_fraction(self, n_samples: int) -> float:
         """Return the fraction of the blends the components' ranges allow that the constraints leave, exactly (#810).
 
         A mixture's constraints are straight, so both are polytopes, each the hull of its extreme vertices.
-        A mixture-process region's share is the product of its parts' shares.
+        A mixture-process region's fraction is the product of its parts' fractions.
         """
         if self.kind == "mixture_process":
             return float(np.prod([part.volume_fraction(n_samples) for part in self._parts]))
@@ -1292,33 +1292,33 @@ class DesignRegion:
             mixture_inequalities,
         )
 
-        return simplex_share(
-            extreme_vertices(*self._share_rows()), extreme_vertices(*mixture_inequalities(self.factors, []))
+        return simplex_fraction(
+            extreme_vertices(*self._fraction_rows()), extreme_vertices(*mixture_inequalities(self.factors, []))
         )
 
-    def _exact_share(self) -> float | None:
+    def _exact_fraction(self) -> float | None:
         """Return the exact fraction of the box with straight constraints only, or None when it is sampled."""
-        return None if self._linear().nonlinear else self._straight_share()
+        return None if self._linear().nonlinear else self._straight_fraction()
 
-    def _integrated_share(self) -> float | None:
+    def _integrated_fraction(self) -> float | None:
         """Return the fraction by quadrature, when each curved limit's group of factors has a hub (#810 item 1; cached).
 
-        See :func:`~process_improve.experiments._region_quadrature.curved_share`. None when a
+        See :func:`~process_improve.experiments._region_quadrature.curved_fraction`. None when a
         group has none, and the fraction is sampled.
         """
-        if "integrated_share" not in self._cache:
+        if "integrated_fraction" not in self._cache:
             rows, probe = self._linear(), self._unit_sample(_PROBE_POINTS)
             curved = [(g, columns_named(g, probe)) for g in rows.nonlinear]
-            self._cache["integrated_share"] = curved_share(*self._share_rows(), curved)
-        return self._cache["integrated_share"]
+            self._cache["integrated_fraction"] = curved_fraction(*self._fraction_rows(), curved)
+        return self._cache["integrated_fraction"]
 
-    def _straight_share(self) -> float | None:
+    def _straight_fraction(self) -> float | None:
         """Return the exact fraction of the box its straight constraints leave, or None when not had fast (cached)."""
-        if "straight_share" not in self._cache:
-            self._cache["straight_share"] = box_share(*self._share_rows())
-        return self._cache["straight_share"]
+        if "straight_fraction" not in self._cache:
+            self._cache["straight_fraction"] = box_fraction(*self._fraction_rows())
+        return self._cache["straight_fraction"]
 
-    def _share_rows(self) -> tuple[np.ndarray, np.ndarray]:
+    def _fraction_rows(self) -> tuple[np.ndarray, np.ndarray]:
         """Return the affine rows whose region has the volume of the region: every gap's factor in use.
 
         A piece that leaves a factor out holds it at its zero, so it has no volume: the region's volume is that of
