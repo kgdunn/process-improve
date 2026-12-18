@@ -26,6 +26,7 @@ from process_improve.experiments.strategy.domain_templates import (
 from process_improve.experiments.strategy.engine import (
     _parse_prior_knowledge,
     _screening_design_params,
+    _spend_spare_runs,
     recommend_strategy,
 )
 from process_improve.experiments.strategy.models import (
@@ -984,7 +985,7 @@ def test_a_tight_budget_screens_mixture_components_with_fewer_blends() -> None:
     ("bounds", "budget", "design_type", "runs", "distinct"),
     [
         ({}, 20, "mixture", 14, 7),  # the vertices and the centroid, each run twice
-        ({"high": 0.5}, 18, "mixture_screening", 10, 10),  # nine of the region's vertices and their centroid
+        ({"high": 0.5}, 18, "mixture_screening", 15, 15),  # the 15 blends the budget holds beside 3 replicates
     ],
 )
 def test_a_budget_between_the_two_keeps_a_design_with_a_blend_inside(
@@ -997,6 +998,52 @@ def test_a_budget_between_the_two_keeps_a_design_with_a_blend_inside(
     blends = _build(factors, screening).design[[f.name for f in factors]].round(6)
     assert (len(blends), len(blends.drop_duplicates())) == (runs, distinct)
     assert (blends.min(axis=1) > 1e-6).any(), "a blend inside the region, to judge the linear model by"
+
+
+@pytest.mark.parametrize(("budget", "screening_runs"), [(20, 17), (16, 13), (15, 12)])
+def test_a_cut_region_s_screening_design_takes_the_runs_the_budget_holds(budget: int, screening_runs: int) -> None:
+    """Eight components under an upper bound: the 18 blends do not fit, and 12 would leave runs unspent (#1945)."""
+    factors = [Factor(name=f"M{i}", type="mixture", high=0.6) for i in range(8)]
+    plan = recommend_strategy(factors=factors, budget=budget)
+    screening = plan["stages"][0]
+    assert (screening["design_type"], screening["estimated_runs"]) == ("mixture_screening", screening_runs)
+    assert plan["total_estimated_runs"] == budget
+    blends = _build(factors, screening).design[[f.name for f in factors]].round(6)
+    assert (len(blends), len(blends.drop_duplicates())) == (screening_runs, screening_runs)
+    assert (blends.max(axis=1) <= 0.6 + 1e-9).all()
+
+
+@pytest.mark.parametrize(
+    ("spare", "levels", "runs", "why"),
+    [
+        (0, [1, 1, 1], [12, 39, 18], "no run is left over"),
+        (4, [1, 1, 1], [12, 43, 18], "the stage that lost the most runs takes them"),
+        (17, [1, 0, 1], [14, 54, 18], "it has its first design back, and the next stage takes the rest"),
+        (22, [0, 0, 1], [18, 54, 18], "one run is left, and a design of a fixed size cannot take it"),
+        (24, [0, 0, 0], [18, 54, 20], "every stage has its first design back"),
+    ],
+)
+def test_spare_runs_go_back_to_the_stages_a_budget_shrank(
+    spare: int, levels: list[int], runs: list[int], why: str
+) -> None:
+    cut = [Factor(name=f"M{i}", type="mixture", high=0.6) for i in range(8)]
+    options = [
+        [("mixture_screening", {}, 18), ("mixture_screening", {"budget": 12}, 12)],
+        [("mixture", {"budget": 54}, 54), ("mixture", {"budget": 39}, 39)],
+        [("ccd", {}, 20), ("ccd", {"n_center_points": 2}, 18)],
+    ]
+    level = [1, 1, 1]
+    _spend_spare_runs(options, level, spare, [cut, cut, _continuous(3)])
+    chosen = [options[i][level[i]] for i in range(3)]
+    assert (level, [size for _, _, size in chosen]) == (levels, runs), why
+    assert all(params.get("budget", size) == size for _, params, size in chosen)
+
+
+def test_a_design_of_the_full_simplex_does_not_take_spare_runs() -> None:
+    """Its size is its own, whatever the budget: 6 components give 7 linear blends, and a budget of 12 leaves 2."""
+    factors = [Factor(name=f"M{i}", type="mixture") for i in range(6)]
+    screening = recommend_strategy(factors=factors, budget=12)["stages"][0]
+    assert (screening["estimated_runs"], _build(factors, screening).n_runs) == (7, 7)
 
 
 def test_a_cut_region_keeps_its_constraints_when_a_budget_shrinks_the_screening() -> None:
@@ -1049,10 +1096,10 @@ def test_constraints_that_no_mixture_design_can_meet_are_refused(expression: str
 
 
 def test_a_min_when_used_plan_shrinks_its_optimization_stage_to_a_budget() -> None:
-    """A region in pieces is not the full simplex: its quadratic design takes a budget, so 6 + 13 + 3 fit 23."""
+    """A region in pieces is not the full simplex: its quadratic design takes a budget, so 6 + 14 + 3 fit 23."""
     factors = [Factor(name=f"M{i}", type="mixture", min_when_used=0.1) for i in range(4)]
     strategy = recommend_strategy(factors=factors, responses=_maximise(), budget=23)
-    assert [s["estimated_runs"] for s in strategy["stages"]] == [6, 13, 3]
+    assert [s["estimated_runs"] for s in strategy["stages"]] == [6, 14, 3]
     for stage in strategy["stages"][:2]:
         assert _build(factors, stage).n_runs == stage["estimated_runs"]
 
@@ -1071,9 +1118,12 @@ def test_the_text_of_a_mixture_plan_fits_mixtures(q: int) -> None:
     assert any("Every component stays" in line for line in strategy["assumptions"])
 
 
-@pytest.mark.parametrize(("budget", "runs"), [(30, [13, 13, 3]), (29, [13, 13, 3]), (20, [6, 13, 3])])
+@pytest.mark.parametrize(("budget", "runs"), [(30, [13, 14, 3]), (29, [13, 13, 3]), (20, [6, 13, 3])])
 def test_the_last_cut_to_a_budget_keeps_the_most_runs(budget: int, runs: list[int]) -> None:
-    """13 + 15 + 3 runs fit 29 when the optimization stage gives up two runs, not the screening design seven."""
+    """13 + 15 + 3 runs fit 29 when the optimization stage gives up two runs, not the screening design seven.
+
+    A budget of 30 gives the optimization stage one of the two back.
+    """
     factors = [Factor(name=f"M{i}", type="mixture", low=0.05) for i in range(4)]
     strategy = recommend_strategy(factors=factors, responses=_maximise(), budget=budget)
     assert [s["estimated_runs"] for s in strategy["stages"]] == runs

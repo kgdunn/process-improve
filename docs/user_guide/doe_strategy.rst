@@ -90,6 +90,12 @@ Domain templates can shift these weights.  For example, fermentation
 allocates more to optimization (50%) because biological variability demands
 extra center points for reliable error estimation.
 
+When the plan does not fit the budget, its stages take smaller designs until
+it does. Runs that this leaves over go back to the stages, the stage that lost
+the most runs first: it has its larger design back when the runs hold it, and
+otherwise a design of any size (an optimal design, or a mixture design of a
+region that bounds or constraints cut) takes them.
+
 Quick Start
 -----------
 
