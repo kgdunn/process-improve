@@ -317,8 +317,10 @@ no job while the PR is a draft; marking the PR ready for review runs them.
   `coverage-report` succeeded. All jobs install with `uv sync --dev --all-extras`.
 - **mutation.yml**: nightly; mutmut on the modules in `[tool.mutmut]`; fails on any surviving
   mutant and opens an issue. See CONTRIBUTING.md "Mutation testing".
-- **main-status.yml**: the README badge; passes or fails as the latest run of
-  the tests on main that was not cancelled. Merges to main share one
+- **main-status.yml**: the README badge; judges the latest run of the tests on
+  main that was not cancelled, and fails only when a job of it ran and failed: a
+  job whose runner GitHub lost is not a failure (`tools/lost_runners.py`, which
+  `rerun-lost-runners.yml` also asks before it runs such jobs again). Merges to main share one
   concurrency group, so a merge that lands while one run goes and another waits
   cancels the waiting run; the next run tests every merge before it.
 - **docs.yml**: strict Sphinx build (`-W`, notebooks executed) and GitHub Pages deploy on main.
