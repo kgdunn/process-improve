@@ -608,14 +608,14 @@ def optimum_spread(weight: str = "uniform", variance_share: float = 0.5) -> floa
     if variance_share == 0:
         return 1.0
 
-    def share_above_wanted(t: float) -> float:  # rises from 0 at t = 1 towards 1 as t grows
+    def fraction_above_wanted(t: float) -> float:  # rises from 0 at t = 1 towards 1 as t grows
         variance, bias = 1 + 1 / t, (excess + (t - 1) ** 2) / (2 * t**2 * (t - 1))
         return variance / (variance + bias) - variance_share
 
     high = 2.0
-    while share_above_wanted(high) < 0:
+    while fraction_above_wanted(high) < 0:
         high *= 2
-    return float(np.sqrt(optimize.brentq(share_above_wanted, 1 + 1e-12, high, xtol=1e-14)))
+    return float(np.sqrt(optimize.brentq(fraction_above_wanted, 1 + 1e-12, high, xtol=1e-14)))
 
 
 #: Accepted spellings of each named axial distance.

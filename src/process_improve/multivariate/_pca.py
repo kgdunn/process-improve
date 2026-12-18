@@ -453,10 +453,10 @@ def _preprocess_for_cell_schemes(X: np.ndarray, scheme: str) -> np.ndarray:
         # gaps are one column's is repaired by dropping that column, keeping every
         # row; one whose gaps are scattered is not.
         worst = int(np.argmax(per_column))
-        share = int(per_column[worst])
+        in_worst = int(per_column[worst])
         where = (
-            f"{share} of them in column {worst}"
-            if share > n_missing / 2
+            f"{in_worst} of them in column {worst}"
+            if in_worst > n_missing / 2
             else f"spread over {int((per_column > 0).sum())} columns"
         )
         raise ValueError(

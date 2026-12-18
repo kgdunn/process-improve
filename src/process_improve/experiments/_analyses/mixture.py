@@ -72,15 +72,15 @@ def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
     finite = values[np.isfinite(values).all(axis=1)]
     if finite.size == 0:
         return []
-    shares = [
+    fractions = [
         c for c, column in zip(numeric, finite.T, strict=True) if np.all((column >= -1e-9) & (column <= 1 + 1e-9))
     ]
-    if len(shares) < 2 or len(shares) == len(factor_cols):
+    if len(fractions) < 2 or len(fractions) == len(factor_cols):
         return []
-    settings = finite[:, [numeric.index(c) for c in shares]]
+    settings = finite[:, [numeric.index(c) for c in fractions]]
     if np.isin(settings, (0.0, 1.0)).all():
         return []
-    return shares if np.allclose(settings.sum(axis=1), 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE) else []
+    return fractions if np.allclose(settings.sum(axis=1), 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE) else []
 
 
 def spans_constant(ols_result: RegressionResultsWrapper) -> bool:

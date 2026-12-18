@@ -63,7 +63,7 @@ def _projection(matrix: np.ndarray) -> _Projection:
 
 @dataclass(frozen=True)
 class _Components:
-    """A functional PCA as B-spline coefficients: the mean's, each eigenfunction's, the scores and variance shares."""
+    """A functional PCA as B-spline coefficients (mean, eigenfunctions), with the scores and fractions of variance."""
 
     mean_coef: np.ndarray
     eigen_coef: np.ndarray
@@ -359,9 +359,9 @@ class FunctionalFit:
                 (optimize.minimize(distance, x0, bounds=box, method="L-BFGS-B") for x0 in starts), key=lambda r: r.fun
             )
         else:  # mixture components stay a blend: their proportions, with any held, sum to one
-            share, total = blend
-            starts[:, share] = rng.dirichlet(np.ones(len(share)), size=int(n_starts)) * total
-            constraint = {"type": "eq", "fun": lambda x: x[share].sum() - total}
+            blended, total = blend
+            starts[:, blended] = rng.dirichlet(np.ones(len(blended)), size=int(n_starts)) * total
+            constraint = {"type": "eq", "fun": lambda x: x[blended].sum() - total}
             best = min(
                 (
                     optimize.minimize(distance, x0, bounds=box, method="SLSQP", constraints=[constraint])
@@ -389,8 +389,8 @@ class FunctionalFit:
         if not components:
             return None
         names = list(searched)
-        share = [names.index(c) for c in components if c in searched]
-        return share, 1.0 - sum(float(held[c]) for c in components if c in held)
+        blended = [names.index(c) for c in components if c in searched]
+        return blended, 1.0 - sum(float(held[c]) for c in components if c in held)
 
     def _search_space(
         self, bounds: Mapping[str, tuple[float, float] | float | str] | None

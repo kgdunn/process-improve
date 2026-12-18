@@ -495,13 +495,13 @@ class GPA(BaseEstimator):
                 marker={"size": 10, "color": "black"},
             )
         )
-        share = 100 * self.explained_variance_ratio_
+        percent = 100 * self.explained_variance_ratio_
         fig.update_layout(
             template=setdict["template"],
             title_text=setdict["title"],
-            xaxis={"title_text": f"Axis {axis_x} ({share[axis_x - 1]:.1f}% of the consensus)", "zeroline": True},
+            xaxis={"title_text": f"Axis {axis_x} ({percent[axis_x - 1]:.1f}% of the consensus)", "zeroline": True},
             yaxis={
-                "title_text": f"Axis {axis_y} ({share[axis_y - 1]:.1f}% of the consensus)",
+                "title_text": f"Axis {axis_y} ({percent[axis_y - 1]:.1f}% of the consensus)",
                 "zeroline": True,
                 "scaleanchor": "x",
                 "scaleratio": 1,
