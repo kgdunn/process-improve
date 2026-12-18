@@ -6,5 +6,5 @@
   "packages": ["micropip", "numpy", "pandas", "scipy", "patsy", "packaging", "pydantic", "pyyaml", "tqdm"],
   "fitting": ["statsmodels", "scikit-learn"],
   "micropip": ["openpyxl==3.1.5", "et-xmlfile==2.0.0"],
-  "reading": ["pypdf==7.3.1"]
+  "reading": ["pypdf==7.4.1"]
 }
