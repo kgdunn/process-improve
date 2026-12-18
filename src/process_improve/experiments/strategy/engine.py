@@ -206,7 +206,10 @@ def _optimal_runs(factors: list[Factor], model_type: str) -> int:
 
 def _on_full_simplex(factors: list[Factor], constraints: list[Any] | None) -> bool:
     """Whether mixture components span the whole simplex (no bound inside (0, 1), no constraint)."""
-    bounded = any((f.low or 0.0) > 0.0 or (f.high if f.high is not None else 1.0) < 1.0 for f in factors)
+    bounded = any(
+        (f.low or 0.0) > 0.0 or (f.high if f.high is not None else 1.0) < 1.0 or f.min_when_used is not None
+        for f in factors
+    )
     return not bounded and not constraints
 
 
@@ -253,8 +256,8 @@ def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
 
     From four components up, Snee and Marquardt's screening design (``design_type="mixture_screening"``) gives each
     component's effect over its whole range, with a standard error and degrees of freedom to spare: ``3q + 1``
-    blends on the simplex or the smaller simplex that lower bounds leave, and vertices with their centroid in a
-    region that upper bounds or constraints cut. A region that design refuses (a ``min_when_used`` makes one in
+    blends on a simplex (the whole one, or the smaller one that bounds leave), and a D-optimal choice of the
+    vertices with their centroid in any other region that upper bounds or constraints cut. A region that design refuses (a ``min_when_used`` makes one in
     pieces) takes the blends of :func:`_linear_blends`; so do three components, as their ten screening blends hold
     every blend of the optimization stage.
     """
@@ -297,18 +300,6 @@ def _linear_blends(n: int) -> dict[str, Any]:
     simplex, the ``n`` vertices and the centroid.
     """
     return {"model_type": "scheffe_linear", "budget": max(n + 1, 6)}
-
-
-def _linear_blends_twice(factors: list[Factor], constraints: list[Any] | None) -> dict[str, Any]:
-    """Return the parameters of twice the blends of :func:`_linear_blends`, which leaves an estimate of the error.
-
-    On the full simplex the vertices and the centroid are each run twice (a ``budget`` does not change those
-    blends); in a region that bounds or constraints cut, the D-optimal choice takes twice the runs.
-    """
-    blends = _linear_blends(len(factors))
-    if _on_full_simplex(factors, constraints):
-        return {"model_type": blends["model_type"], "n_replicates": 2}
-    return {**blends, "budget": 2 * blends["budget"]}
 
 
 def _optimal_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
@@ -893,8 +884,9 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
     Screening drops its center points, then becomes a Plackett-Burman design. Optimization
     keeps two center points (one degree of freedom for pure error), then becomes a D-optimal
     quadratic design with three runs more than the model has coefficients, as does any
-    optimal design. A mixture screening design becomes twice the blends of :func:`_linear_blends`, then those
-    blends once. Confirmation drops to three replicates.
+    optimal design. A mixture screening design of a cut region takes fewer vertices; on the full simplex it becomes
+    the vertices and the centroid, each run twice; then the blends of :func:`_linear_blends`. Confirmation drops
+    to three replicates.
     """
     design_type, params = stage.design_type, stage.design_params
     variants: list[tuple[str, dict[str, Any]]] = [(design_type, params)]
@@ -904,8 +896,10 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
         smallest = _n_parameters(factors, params.get("model_type", "interactions")) + _MIN_RESIDUAL_RUNS
         variants.append((design_type, {**params, "budget": smallest}))
     elif design_type == "mixture_screening":
-        twice = _linear_blends_twice(factors, params.get("constraints"))
-        variants.append(("mixture", {**twice, **params}))
+        # A simplex refuses a budget for this design, and _variant_runs then leaves the variant out.
+        variants.append((design_type, {**params, "budget": len(factors) + 1 + _MIN_RESIDUAL_RUNS}))
+        if _on_full_simplex(factors, params.get("constraints")):
+            variants.append(("mixture", {"model_type": "scheffe_linear", "n_replicates": 2}))
         variants.append(("mixture", {**_linear_blends(len(factors)), **params}))
     elif stage.stage_name == "Screening" and design_type in _SHRINKABLE_SCREENING:
         if params.get("n_center_points"):
@@ -920,14 +914,17 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
 
 
 def _variant_runs(stage: ExperimentalStage, spec: DOEProblemSpec) -> list[tuple[str, dict[str, Any], int]]:
-    """Each variant of ``stage`` with its run count, keeping only those that save runs."""
+    """Each variant of ``stage`` with its run count, keeping only those that save runs and that can be built."""
     factors = _factors_named(spec, stage.factors)
     out: list[tuple[str, dict[str, Any], int]] = []
     for design_type, params in _stage_variants(stage, factors):
         if design_type == "replicates_at_optimum":
             runs = int(params["n_replicates"])
         else:
-            runs = _built_runs(factors, design_type, params)
+            try:
+                runs = _built_runs(factors, design_type, params)
+            except ValueError:  # a smaller variant that generate_design refuses is not offered
+                continue
         if not out or runs < out[-1][2]:
             out.append((design_type, params, runs))
     return out
@@ -1182,7 +1179,7 @@ def _build_risks(
         )
     if spec.has_mixture:
         risks.append("Mixture constraints require specialized designs and Scheffe polynomial models.")
-    if classification["n_factors"] >= 8:
+    if classification["n_factors"] >= 8 and not spec.has_mixture:
         risks.append("With 8+ factors, screening may miss important interactions (resolution III/IV limitation).")
     risks.extend(template.get("special_considerations", []))
     if not any(f.hard_limits for f in spec.factors):
@@ -1200,6 +1197,13 @@ def _build_alternatives(
     n = classification["n_factors"]
     planned = {s.design_type for s in stages}
 
+    if spec.has_mixture:
+        if _on_full_simplex(spec.factors, spec.constraints):
+            alternatives.append(
+                "D-optimal mixture design (design_type='mixture' with a budget and constraints) if some blends of "
+                "the simplex cannot be run."
+            )
+        return alternatives
     if n >= 6 and "dsd" not in planned:
         alternatives.append(
             f"Definitive Screening Design ({dsd_run_count(n)} runs) to combine screening and curvature detection."
@@ -1210,13 +1214,6 @@ def _build_alternatives(
             "than the DSD allows: each two-factor interaction then biases the main effects of the factors "
             "outside it, so analyze it with a stepwise search that can take interactions in."
         )
-    if spec.has_mixture:
-        if _on_full_simplex(spec.factors, spec.constraints):
-            alternatives.append(
-                "D-optimal mixture design (design_type='mixture' with a budget and constraints) if some blends of "
-                "the simplex cannot be run."
-            )
-        return alternatives
     if n <= 5:
         alternatives.append(f"Full factorial 2^{n} ({2**n} runs) if budget allows complete information.")
     if n >= 4:
@@ -1283,11 +1280,19 @@ def _build_reasoning(
 # ---------------------------------------------------------------------------
 
 
-def _refuse_bounds_without_blends(factors: list[Factor]) -> None:
-    """Raise when no blend meets the components' bounds, or one blend only does."""
-    from process_improve.experiments.designs_mixture_constrained import mixture_inequalities  # noqa: PLC0415
+def _refuse_region_without_blends(factors: list[Factor], constraints: list[Constraint] | None) -> None:
+    """Raise when no blend, or one blend only, meets the components' bounds and the constraints.
 
-    mixture_inequalities(factors, None)  # raises when the bounds cannot sum to 1
+    A constraint that ``generate_design`` refuses for a mixture (not linear in the proportions, a name that is
+    not a component) is refused here with the same reason, so no stage is planned that cannot be built.
+    """
+    from process_improve.experiments._count_rules import without_count_rules  # noqa: PLC0415
+    from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
+        extreme_vertices,
+        mixture_inequalities,
+    )
+
+    a_mat, b_vec = mixture_inequalities(factors, without_count_rules(constraints))
     low = sum(f.low or 0.0 for f in factors)
     high = sum(1.0 if f.high is None else f.high for f in factors)
     if min(1.0 - low, high - 1.0) <= _ONE_BLEND_TOL:
@@ -1295,20 +1300,27 @@ def _refuse_bounds_without_blends(factors: list[Factor]) -> None:
             f"The component bounds leave one blend only: the lower bounds sum to {low:.4g} and the upper bounds "
             f"to {high:.4g}, and proportions must sum to 1. Widen the bounds so that the blend can vary."
         )
+    if constraints and len(extreme_vertices(a_mat, b_vec)) < 2:  # noqa: PLR2004 - two vertices make a line
+        raise ValueError(
+            "The constraints leave no blend, or one blend only, inside the component bounds. Loosen a constraint "
+            "or widen the bounds so that the blend can vary."
+        )
 
 
-def _refuse_unplannable(factors: list[Factor], hard_to_change_factors: list[str] | None) -> None:
+def _refuse_unplannable(
+    factors: list[Factor], hard_to_change_factors: list[str] | None, constraints: list[Constraint] | None
+) -> None:
     """Raise for inputs no stage can be built for, naming what to change.
 
     No staged plan is made for mixture components with process factors (``generate_design``
-    builds one optimal design for them), nor for components whose bounds no blend meets or
-    leave one blend only; a split plot cannot hold mixture components, and a hard-to-change
+    builds one optimal design for them), nor for components whose bounds and constraints no blend
+    meets, or one blend only; a split plot cannot hold mixture components, and a hard-to-change
     name must be a factor.
     """
     names = [f.name for f in factors]
     is_mixture = [f.type.value == "mixture" for f in factors]
     if is_mixture and all(is_mixture):
-        _refuse_bounds_without_blends(factors)
+        _refuse_region_without_blends(factors, constraints)
     if any(is_mixture) and not all(is_mixture):
         process = [name for name, mixture in zip(names, is_mixture, strict=True) if not mixture]
         raise ValueError(
@@ -1382,7 +1394,7 @@ def recommend_strategy(  # noqa: C901, PLR0913
         raise ValueError(f"Budget must be a positive integer, got {budget}.")
     if detail_level not in ("novice", "intermediate"):
         raise ValueError(f"detail_level must be 'novice' or 'intermediate', got {detail_level!r}.")
-    _refuse_unplannable(factors, hard_to_change_factors)
+    _refuse_unplannable(factors, hard_to_change_factors, constraints)
 
     domain_enum = DomainType.general
     if domain:

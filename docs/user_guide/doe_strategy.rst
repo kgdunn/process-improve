@@ -38,7 +38,8 @@ Most experimental programs follow a three-stage sequence:
    Marquardt's mixture screening design (``"mixture_screening"``), also in a
    region that upper bounds or constraints cut; a region in pieces, which a
    ``min_when_used`` makes, gets a D-optimal mixture design. Component bounds
-   that no blend meets, or that one blend only meets, are refused.
+   or constraints that no blend meets, or that one blend only meets, are
+   refused.
 2. **Optimization** - Fit a response surface model for the significant
    factors.  Typical designs: face-centered Central Composite Design (CCD),
    Box-Behnken, or D-optimal.
