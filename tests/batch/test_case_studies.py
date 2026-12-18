@@ -107,10 +107,10 @@ class TestDuPont:
         self, dupont_script, dupont_model_a, dupont_batches
     ) -> None:
         """The raw view blames Flow-1; the SPE contributions do not."""
-        _spe_share, by_tag, by_time = dupont_script.diagnose_spe_outlier(dupont_model_a, dupont_batches)
-        share = by_tag / by_tag.sum()
-        assert share.idxmax() == "TempC-1"
-        assert share["Flow-1"] < 0.05
+        _spe_squared, by_tag, by_time = dupont_script.diagnose_spe_outlier(dupont_model_a, dupont_batches)
+        fraction = by_tag / by_tag.sum()
+        assert fraction.idxmax() == "TempC-1"
+        assert fraction["Flow-1"] < 0.05
         assert set(by_time.nlargest(7).index) <= set(range(55, 65))
 
     def test_rebuilt_models_match_the_narrative(self, dupont_script, dupont_batches) -> None:

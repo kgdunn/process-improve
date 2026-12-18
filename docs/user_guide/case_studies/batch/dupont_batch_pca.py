@@ -112,19 +112,19 @@ def diagnose_spe_outlier(
     fraction of it. Summing the fractions per tag ranks the variables; summing them
     per time sample locates the event.
     """
-    spe_share = model.spe_contributions(model.unfold_and_scale(batches)) ** 2
-    by_tag = spe_share.loc[batch_id].groupby(level="tag", sort=False).sum()
-    by_time = spe_share.loc[batch_id].groupby(level="sequence").sum()
+    spe_squared = model.spe_contributions(model.unfold_and_scale(batches)) ** 2
+    by_tag = spe_squared.loc[batch_id].groupby(level="tag", sort=False).sum()
+    by_time = spe_squared.loc[batch_id].groupby(level="sequence").sum()
     print(
         f"Batch {batch_id}: fraction of the SPE per tag = "
-        + ", ".join(f"{tag} {share:.0%}" for tag, share in (by_tag / by_tag.sum()).items())
+        + ", ".join(f"{tag} {fraction:.0%}" for tag, fraction in (by_tag / by_tag.sum()).items())
     )
     peak = by_time.nlargest(7).index
     print(f"Batch {batch_id}: the seven largest per-sample fractions sit at samples {sorted(int(k) for k in peak)}")
-    return spe_share, by_tag, by_time
+    return spe_squared, by_tag, by_time
 
 
-def plot_share_over_time(by_time: pd.Series, batch_id: int) -> go.Figure:
+def plot_fraction_over_time(by_time: pd.Series, batch_id: int) -> go.Figure:
     """Bar chart of a batch's fraction of the SPE per time sample."""
     fig = go.Figure(go.Bar(x=list(by_time.index), y=by_time.to_numpy()))
     fig.update_layout(
@@ -259,10 +259,10 @@ def main(argv: list[str] | None = None) -> int:
 
     save(plot_raw(batches, "Flow-1", [SPE_OUTLIER]), "raw-Flow-1-batch-49")
     save(plot_raw(batches, "TempC-1", [SPE_OUTLIER]), "raw-TempC-1-batch-49")
-    spe_share, _by_tag, by_time = diagnose_spe_outlier(model_a, batches)
-    save(unfolded_contribution_plot(spe_share, SPE_OUTLIER), "spe-contributions-49")
-    save(unfolded_contribution_plot(spe_share, SPE_OUTLIER, by_tag=True), "spe-contributions-49-by-tag")
-    save(plot_share_over_time(by_time, SPE_OUTLIER), "spe-contributions-49-by-time")
+    spe_squared, _by_tag, by_time = diagnose_spe_outlier(model_a, batches)
+    save(unfolded_contribution_plot(spe_squared, SPE_OUTLIER), "spe-contributions-49")
+    save(unfolded_contribution_plot(spe_squared, SPE_OUTLIER, by_tag=True), "spe-contributions-49-by-tag")
+    save(plot_fraction_over_time(by_time, SPE_OUTLIER), "spe-contributions-49-by-time")
 
     save(time_varying_loading_plot(model_a, component=1), "model-a-loadings-p1")
     contributions = diagnose_score_outliers(model_a, batches)

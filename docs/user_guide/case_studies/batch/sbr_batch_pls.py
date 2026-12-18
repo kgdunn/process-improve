@@ -158,7 +158,9 @@ def diagnose_batch_37(model: BatchPLS, trajectories: dict) -> pd.DataFrame:
     row = contributions.loc[FAULT_FROM_START]
     by_tag = row.groupby(level="tag", sort=False).sum()
     print(f"batch {FAULT_FROM_START}: t1 contributions per tag = " + describe(by_tag))
-    print(f"batch {FAULT_FROM_START}: fraction of the t1 contribution per fifth of the batch = {share_per_fifth(row)}")
+    print(
+        f"batch {FAULT_FROM_START}: fraction of the t1 contribution per fifth of the batch = {fraction_per_fifth(row)}"
+    )
     print(
         f"batch {FAULT_FROM_START}: first sustained departure from the other batches: {sustained_departure(trajectories, FAULT_FROM_START)}"
     )
@@ -170,11 +172,11 @@ def describe(by_tag: pd.Series) -> str:
     return ", ".join(f"{tag} {value:+.1f}" for tag, value in by_tag.items())
 
 
-def share_per_fifth(row: pd.Series) -> str:
+def fraction_per_fifth(row: pd.Series) -> str:
     """Split a batch's contribution vector into five equal time blocks and give each block's fraction."""
     by_time = row.groupby(level="sequence").sum()
     fifths = by_time.groupby(np.arange(len(by_time)) * 5 // len(by_time)).sum()
-    return ", ".join(f"{share:.0%}" for share in fifths / fifths.sum())
+    return ", ".join(f"{fraction:.0%}" for fraction in fifths / fifths.sum())
 
 
 def sustained_departure(trajectories: dict, batch_id: int, n_sd: float = 2.0, run: int = 20) -> dict[str, int | None]:
@@ -207,7 +209,9 @@ def diagnose_batch_34(model: BatchPLS, trajectories: dict) -> pd.DataFrame:
     row = contributions.loc[FAULT_MID_BATCH]
     by_tag = row.groupby(level="tag", sort=False).sum()
     print(f"batch {FAULT_MID_BATCH}: t2 contributions per tag = " + describe(by_tag))
-    print(f"batch {FAULT_MID_BATCH}: fraction of the t2 contribution per fifth of the batch = {share_per_fifth(row)}")
+    print(
+        f"batch {FAULT_MID_BATCH}: fraction of the t2 contribution per fifth of the batch = {fraction_per_fifth(row)}"
+    )
     print(
         f"batch {FAULT_MID_BATCH}: first sustained departure from the other batches: {sustained_departure(trajectories, FAULT_MID_BATCH)}"
     )
@@ -356,8 +360,10 @@ def online_monitoring(trajectories: dict, quality: pd.DataFrame) -> tuple[BatchM
             f"batch {FAULT_MID_BATCH} raised no sustained SPE alarm; the residual fractions below need one."
         )
     for k in (spe_alarm, spe_alarm + 4):
-        shares = residual_shares(reference, trajectories[FAULT_MID_BATCH], k)
-        print(f"batch {FAULT_MID_BATCH}: fraction of the SPE after {k} samples per tag = " + describe_shares(shares))
+        fractions = residual_fractions(reference, trajectories[FAULT_MID_BATCH], k)
+        print(
+            f"batch {FAULT_MID_BATCH}: fraction of the SPE after {k} samples per tag = " + describe_fractions(fractions)
+        )
     for batch_id, (tag, sample_points) in FORECAST_FROM.items():
         for k in sample_points:
             forecast = reference.predict_online(trajectories[batch_id], k).forecast
@@ -383,15 +389,15 @@ def alarm_rates(monitor: BatchMonitor, batches: dict) -> tuple[float, float]:
     return t2_rate, spe_rate
 
 
-def residual_shares(model: BatchPLS, batch: pd.DataFrame, k: int) -> pd.Series:
+def residual_fractions(model: BatchPLS, batch: pd.DataFrame, k: int) -> pd.Series:
     """Fraction of the squared instantaneous SPE after ``k`` samples carried by each tag."""
     squared = model.predict_online(batch, k).residuals.xs(k - 1, level="sequence") ** 2
     return squared / squared.sum()
 
 
-def describe_shares(shares: pd.Series) -> str:
+def describe_fractions(fractions: pd.Series) -> str:
     """Format per-tag fractions as one line, largest first."""
-    return ", ".join(f"{tag} {share:.0%}" for tag, share in shares.sort_values(ascending=False).items())
+    return ", ".join(f"{tag} {fraction:.0%}" for tag, fraction in fractions.sort_values(ascending=False).items())
 
 
 def plot_forecasts(reference: BatchPLS, trajectories: dict) -> go.Figure:
