@@ -934,18 +934,19 @@ def test_mixture_stages_build_their_estimated_runs(q: int, bounds: tuple[float, 
 
 
 @pytest.mark.parametrize(
-    ("bounds", "constraints", "design_type"),
+    ("bounds", "constraints", "design_type", "runs"),
     [
-        ({}, None, "mixture_screening"),
-        ({"low": 0.1, "high": 0.8}, None, "mixture_screening"),  # 0.8 does not cut the simplex of the lower bounds
-        ({"low": 0.05, "high": 0.8}, None, "mixture"),  # 0.8 cuts it: 0.05 + 0.8 is the most a component can take
-        ({}, [Constraint(expression="M0 + M1 <= 0.6")], "mixture"),
+        ({}, None, "mixture_screening", 13),
+        ({"low": 0.1, "high": 0.8}, None, "mixture_screening", 13),  # 0.8 does not cut the simplex of the lower bounds
+        ({"low": 0.05, "high": 0.8}, None, "mixture_screening", 13),  # 0.8 cuts it: 12 vertices and their centroid
+        ({}, [Constraint(expression="M0 + M1 <= 0.6")], "mixture_screening", 7),  # 6 vertices and their centroid
+        ({"min_when_used": 0.1}, None, "mixture", 6),  # a region in pieces, which the screening design refuses
     ],
 )
-def test_mixture_components_are_screened_with_the_screening_design_on_a_simplex(
-    bounds: dict, constraints: list | None, design_type: str
+def test_mixture_components_are_screened_with_the_screening_design(
+    bounds: dict, constraints: list | None, design_type: str, runs: int
 ) -> None:
-    """Snee and Marquardt's design gives each component's effect with its standard error; it covers a simplex only."""
+    """Snee and Marquardt's design gives each component's effect with its standard error, in a cut region too."""
     from process_improve.experiments import generate_design
 
     factors = [Factor(name=f"M{i}", type="mixture", **bounds) for i in range(4)]
@@ -954,7 +955,8 @@ def test_mixture_components_are_screened_with_the_screening_design_on_a_simplex(
     assert screening["design_type"] == design_type
     params = {"constraints": constraints, **screening["design_params"]}
     built = generate_design(factors, design_type=screening["design_type"], **params)
-    assert built.n_runs == screening["estimated_runs"] == (13 if design_type == "mixture_screening" else 6)
+    assert built.n_runs == screening["estimated_runs"] == runs
+    assert "analysis_type='effects'" in screening["purpose"]
 
 
 def test_three_mixture_components_keep_the_linear_blends() -> None:
@@ -972,10 +974,68 @@ def test_a_tight_budget_screens_mixture_components_with_fewer_blends() -> None:
     """The 19 blends of the screening design for six components do not fit 20 runs with a confirmation stage."""
     factors = [Factor(name=f"M{i}", type="mixture") for i in range(6)]
     roomy = recommend_strategy(factors=factors, budget=30)
-    tight = recommend_strategy(factors=factors, budget=20)
+    tight = recommend_strategy(factors=factors, budget=12)
     assert (roomy["stages"][0]["design_type"], roomy["stages"][0]["estimated_runs"]) == ("mixture_screening", 19)
     assert (tight["stages"][0]["design_type"], tight["stages"][0]["estimated_runs"]) == ("mixture", 7)
-    assert sum(s["estimated_runs"] for s in tight["stages"]) <= 20
+    assert sum(s["estimated_runs"] for s in tight["stages"]) <= 12
+
+
+@pytest.mark.parametrize(("bounds", "budget", "runs"), [({}, 20, 14), ({"high": 0.5}, 18, 14)])
+def test_a_budget_between_the_two_keeps_twice_the_linear_blends(bounds: dict, budget: int, runs: int) -> None:
+    """Six components and a budget that the screening design does not fit: 14 blends, not 7 with runs unspent."""
+    factors = [Factor(name=f"M{i}", type="mixture", **bounds) for i in range(6)]
+    screening = recommend_strategy(factors=factors, budget=budget)["stages"][0]
+    assert (screening["design_type"], screening["estimated_runs"]) == ("mixture", runs)
+    built = _build(factors, screening)
+    assert built.n_runs == runs
+    distinct = built.design[[f.name for f in factors]].round(6).drop_duplicates()
+    assert len(distinct) == 7 or bounds  # on the full simplex the vertices and the centroid are each run twice
+
+
+def test_a_cut_region_keeps_its_constraints_when_a_budget_shrinks_the_screening() -> None:
+    """The smaller blends are chosen inside the region the constraint leaves, not on the whole simplex."""
+    constraints = [Constraint(expression="M0 + M1 <= 0.6")]
+    factors = [Factor(name=f"M{i}", type="mixture", high=0.7) for i in range(6)]
+    roomy = recommend_strategy(factors=factors, constraints=constraints)["stages"][0]
+    tight = recommend_strategy(factors=factors, constraints=constraints, budget=11)["stages"][0]
+    assert roomy["design_type"] == "mixture_screening"
+    assert tight["design_type"] == "mixture"
+    assert tight["estimated_runs"] < roomy["estimated_runs"]
+    assert tight["design_params"]["constraints"] == roomy["design_params"]["constraints"]
+    from process_improve.experiments import generate_design
+
+    built = generate_design(factors, design_type="mixture", **tight["design_params"]).design
+    assert built.shape[0] == tight["estimated_runs"]
+    assert ((built["M0"] + built["M1"]) <= 0.6 + 1e-9).all()
+
+
+@pytest.mark.parametrize(
+    ("bounds", "message"),
+    [
+        ({"low": 0.3}, "No mixture satisfies the component bounds"),
+        ({"high": 0.2}, "No mixture satisfies the component bounds"),
+        ({"low": 0.25}, "leave one blend only"),
+        ({"high": 0.25}, "leave one blend only"),
+    ],
+)
+def test_component_bounds_that_no_blend_or_one_blend_meets_are_refused(bounds: dict, message: str) -> None:
+    """The plan's first stage could not be built: generate_design refuses these bounds."""
+    factors = [Factor(name=f"M{i}", type="mixture", **bounds) for i in range(4)]
+    with pytest.raises(ValueError, match=message):
+        recommend_strategy(factors=factors)
+
+
+@pytest.mark.parametrize("q", [3, 4, 6])
+def test_the_text_of_a_mixture_plan_fits_mixtures(q: int) -> None:
+    """No composite design, factorial or dropped factor: every component stays, and blends are not factor levels."""
+    factors = [Factor(name=f"M{i}", type="mixture") for i in range(q)]
+    strategy = recommend_strategy(factors=factors, responses=_maximise())
+    screening = strategy["stages"][0]
+    rules = " ".join(f"{r['condition']} {r['action']} {r['fallback']}" for r in screening["transition_rules"])
+    said = " ".join([rules, *strategy["assumptions"], *strategy["alternative_strategies"]])
+    for wrong in ("ccd", "center points", "factorial", "2-4 significant factors", "simplex lattice", "I-optimal"):
+        assert wrong not in said
+    assert any("Every component stays" in line for line in strategy["assumptions"])
 
 
 @pytest.mark.parametrize(("budget", "runs"), [(29, [13, 13, 3]), (20, [6, 13, 3])])

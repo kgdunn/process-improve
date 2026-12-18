@@ -172,6 +172,9 @@ _OPTIMAL_TYPES = frozenset({"d_optimal", "i_optimal", "a_optimal", "e_optimal"})
 #: proposes, so the fitted model keeps some residual degrees of freedom.
 _MIN_RESIDUAL_RUNS = 3
 
+#: Room the component bounds must leave on each side of a sum of 1 for the blend to vary.
+_ONE_BLEND_TOL = 1e-9
+
 #: Multiple of the model's coefficient count an optimal design is given when the budget allows.
 _OPTIMAL_RUNS_PER_TERM = 1.5
 
@@ -248,27 +251,43 @@ def _constraint_params(spec: DOEProblemSpec) -> dict[str, Any]:
 def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
     """Screening stage when all factors are mixture components.
 
-    From four components up, on the simplex or the smaller simplex that lower bounds leave, Snee and Marquardt's
-    screening design (``design_type="mixture_screening"``, ``3q + 1`` blends) gives each component's effect over
-    its whole range, with a standard error and degrees of freedom to spare. Upper bounds that cut that simplex, a
-    ``min_when_used`` or constraints make another region, which takes the blends of :func:`_linear_blends`; so do
-    three components, as their ten screening blends hold every blend of the optimization stage.
+    From four components up, Snee and Marquardt's screening design (``design_type="mixture_screening"``) gives each
+    component's effect over its whole range, with a standard error and degrees of freedom to spare: ``3q + 1``
+    blends on the simplex or the smaller simplex that lower bounds leave, and vertices with their centroid in a
+    region that upper bounds or constraints cut. A region that design refuses (a ``min_when_used`` makes one in
+    pieces) takes the blends of :func:`_linear_blends`; so do three components, as their ten screening blends hold
+    every blend of the optimization stage.
     """
-    if n >= 4 and _is_simplex(spec):
-        design_type, params = "mixture_screening", {}
-    else:
-        design_type, params = "mixture", {**_linear_blends(n), **_constraint_params(spec)}
+    design_type, params = "mixture_screening", _constraint_params(spec)
+    runs = _screening_blends(spec, params) if n >= 4 else None
+    if runs is None:
+        design_type, params = "mixture", {**_linear_blends(n), **params}
+        runs = _built_runs(spec.factors, design_type, params)
     return ExperimentalStage(
         stage_number=1,
         stage_name="Screening",
         design_type=design_type,
         design_params=params,
         factors=spec.factor_names,
-        estimated_runs=_built_runs(spec.factors, design_type, params),
-        purpose="Screen mixture components to identify significant proportions.",
+        estimated_runs=runs,
+        purpose=(
+            "Screen the mixture components: fit the linear Scheffe model, and read each component's effect over "
+            "its range, with its standard error, from analyze_experiment(..., analysis_type='effects')."
+        ),
         success_criteria={"min_significant_factors": 1},
-        transition_rules=_screening_transition_rules(),
+        transition_rules=_mixture_screening_transition_rules(),
     )
+
+
+def _screening_blends(spec: DOEProblemSpec, params: dict[str, Any]) -> int | None:
+    """Return the runs of the mixture screening design for the region, or None when the design refuses the region.
+
+    The design is built, so the strategy never recommends a screening design that ``generate_design`` refuses.
+    """
+    try:
+        return _built_runs(spec.factors, "mixture_screening", params)
+    except ValueError:
+        return None
 
 
 def _linear_blends(n: int) -> dict[str, Any]:
@@ -280,15 +299,16 @@ def _linear_blends(n: int) -> dict[str, Any]:
     return {"model_type": "scheffe_linear", "budget": max(n + 1, 6)}
 
 
-def _is_simplex(spec: DOEProblemSpec) -> bool:
-    """Whether the components' region is the simplex, or the smaller simplex that lower bounds leave."""
-    from process_improve.experiments.designs_mixture import _simplex_of_lower_bounds  # noqa: PLC0415
+def _linear_blends_twice(factors: list[Factor], constraints: list[Any] | None) -> dict[str, Any]:
+    """Return the parameters of twice the blends of :func:`_linear_blends`, which leaves an estimate of the error.
 
-    try:
-        _simplex_of_lower_bounds(spec.factors, spec.constraints, "A mixture screening design")
-    except ValueError:
-        return False
-    return True
+    On the full simplex the vertices and the centroid are each run twice (a ``budget`` does not change those
+    blends); in a region that bounds or constraints cut, the D-optimal choice takes twice the runs.
+    """
+    blends = _linear_blends(len(factors))
+    if _on_full_simplex(factors, constraints):
+        return {"model_type": blends["model_type"], "n_replicates": 2}
+    return {**blends, "budget": 2 * blends["budget"]}
 
 
 def _optimal_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
@@ -494,6 +514,31 @@ def _screening_transition_rules() -> list[TransitionRule]:
         TransitionRule(
             condition="Curvature detected via center points",
             action="augment_to_ccd",
+            fallback="proceed_to_optimization",
+        ),
+    ]
+
+
+def _mixture_screening_transition_rules() -> list[TransitionRule]:
+    """Return the transition rules after a screening stage of mixture components.
+
+    Components are not dropped the way process factors are (the proportions must still sum to 1), and curvature
+    is read from the blends inside the region, not from center points that a composite design then augments.
+    """
+    return [
+        TransitionRule(
+            condition="No component's effect is larger than its standard error supports",
+            action="widen_component_ranges",
+            fallback="check_measurement_system",
+        ),
+        TransitionRule(
+            condition="One or more components have an effect",
+            action="proceed_to_optimization",
+            fallback="proceed_to_optimization",
+        ),
+        TransitionRule(
+            condition="The linear blending model does not fit the blends inside the region",
+            action="fit_quadratic_blending_model",
             fallback="proceed_to_optimization",
         ),
     ]
@@ -848,8 +893,8 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
     Screening drops its center points, then becomes a Plackett-Burman design. Optimization
     keeps two center points (one degree of freedom for pure error), then becomes a D-optimal
     quadratic design with three runs more than the model has coefficients, as does any
-    optimal design. A mixture screening design becomes the blends of :func:`_linear_blends`.
-    Confirmation drops to three replicates.
+    optimal design. A mixture screening design becomes twice the blends of :func:`_linear_blends`, then those
+    blends once. Confirmation drops to three replicates.
     """
     design_type, params = stage.design_type, stage.design_params
     variants: list[tuple[str, dict[str, Any]]] = [(design_type, params)]
@@ -859,7 +904,9 @@ def _stage_variants(stage: ExperimentalStage, factors: list[Factor]) -> list[tup
         smallest = _n_parameters(factors, params.get("model_type", "interactions")) + _MIN_RESIDUAL_RUNS
         variants.append((design_type, {**params, "budget": smallest}))
     elif design_type == "mixture_screening":
-        variants.append(("mixture", _linear_blends(len(factors))))
+        twice = _linear_blends_twice(factors, params.get("constraints"))
+        variants.append(("mixture", {**twice, **params}))
+        variants.append(("mixture", {**_linear_blends(len(factors)), **params}))
     elif stage.stage_name == "Screening" and design_type in _SHRINKABLE_SCREENING:
         if params.get("n_center_points"):
             variants.append((design_type, {**params, "n_center_points": 0}))
@@ -1104,7 +1151,12 @@ def _build_assumptions(spec: DOEProblemSpec, has_screening: bool) -> list[str]:
             f"The ranges of {', '.join(hard)} are hard limits: every stage keeps them inside, and a later round "
             "does not move or widen them."
         )
-    if has_screening:
+    if has_screening and spec.has_mixture:
+        assumptions.append(
+            "Every component stays in the plan: the proportions must sum to 1, so screening ranks the components' "
+            "effects and does not drop a component the way it drops a process factor."
+        )
+    elif has_screening:
         assumptions.append("Screening will identify 2-4 significant factors for optimization.")
         assumptions.append("Effect sparsity: only a few factors dominate the response.")
         assumptions.append("Effect heredity: interactions are only important if parent main effects are active.")
@@ -1158,12 +1210,17 @@ def _build_alternatives(
             "than the DSD allows: each two-factor interaction then biases the main effects of the factors "
             "outside it, so analyze it with a stepwise search that can take interactions in."
         )
+    if spec.has_mixture:
+        if _on_full_simplex(spec.factors, spec.constraints):
+            alternatives.append(
+                "D-optimal mixture design (design_type='mixture' with a budget and constraints) if some blends of "
+                "the simplex cannot be run."
+            )
+        return alternatives
     if n <= 5:
         alternatives.append(f"Full factorial 2^{n} ({2**n} runs) if budget allows complete information.")
     if n >= 4:
         alternatives.append("I-optimal design for better prediction variance at the cost of simpler interpretation.")
-    if spec.has_mixture:
-        alternatives.append("D-optimal mixture design if simplex lattice is too restrictive.")
 
     return alternatives
 
@@ -1226,15 +1283,32 @@ def _build_reasoning(
 # ---------------------------------------------------------------------------
 
 
+def _refuse_bounds_without_blends(factors: list[Factor]) -> None:
+    """Raise when no blend meets the components' bounds, or one blend only does."""
+    from process_improve.experiments.designs_mixture_constrained import mixture_inequalities  # noqa: PLC0415
+
+    mixture_inequalities(factors, None)  # raises when the bounds cannot sum to 1
+    low = sum(f.low or 0.0 for f in factors)
+    high = sum(1.0 if f.high is None else f.high for f in factors)
+    if min(1.0 - low, high - 1.0) <= _ONE_BLEND_TOL:
+        raise ValueError(
+            f"The component bounds leave one blend only: the lower bounds sum to {low:.4g} and the upper bounds "
+            f"to {high:.4g}, and proportions must sum to 1. Widen the bounds so that the blend can vary."
+        )
+
+
 def _refuse_unplannable(factors: list[Factor], hard_to_change_factors: list[str] | None) -> None:
     """Raise for inputs no stage can be built for, naming what to change.
 
     No staged plan is made for mixture components with process factors (``generate_design``
-    builds one optimal design for them), a split plot cannot hold mixture components, and a
-    hard-to-change name must be a factor.
+    builds one optimal design for them), nor for components whose bounds no blend meets or
+    leave one blend only; a split plot cannot hold mixture components, and a hard-to-change
+    name must be a factor.
     """
     names = [f.name for f in factors]
     is_mixture = [f.type.value == "mixture" for f in factors]
+    if is_mixture and all(is_mixture):
+        _refuse_bounds_without_blends(factors)
     if any(is_mixture) and not all(is_mixture):
         process = [name for name, mixture in zip(names, is_mixture, strict=True) if not mixture]
         raise ValueError(
