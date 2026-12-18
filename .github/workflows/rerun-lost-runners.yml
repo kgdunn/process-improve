@@ -1,18 +1,16 @@
 # A run of the tests whose only failures are runners GitHub lost is run again.
 #
-# GitHub's hosted runners are now and then lost in the middle of a job ("The hosted runner
-# lost communication with the server"), most often the macOS ones: the job fails with no
-# test failing and no log, and on main that turns the README's badge red. This workflow
-# asks tools/lost_runners.py why each failed job failed. When every one was a lost runner, it
-# runs the failed jobs again, and the run, the checks and the badge go green on their own. A
-# run with any other failure is left as it is, so a test that fails is never re-run to make
-# it pass.
+# GitHub's hosted runners are now and then lost, most often the macOS ones: a job waits for a
+# runner and never gets one (it is cancelled, with no runner at all, #1466), or its runner
+# stops answering in the middle of the job ("The hosted runner lost communication with the
+# server"). No test failed, and the run is red. This workflow asks tools/lost_runners.py why
+# each failed job failed. When every one was a lost runner, it runs the failed jobs again, and
+# the run and its checks go green on their own. A run with any other failure is left as it
+# is, so a test that fails is never re-run to make it pass. So is a run that a newer run of
+# the tests has followed on the same branch: the re-run would get in the newer run's way.
 #
-# A job that waits for a runner and never gets one is lost in the same way, but it is
-# cancelled, not failed, and has no runner at all (#1466).
-#
-# Three re-runs at most. A shortage of runners lasts hours: on 16 and 17 December 2026 the one
-# re-run there was then met it again, and main was red for two days with no test failing.
+# Three re-runs at most. One re-run mended 7 of 10 runs up to 17 December 2026; on 16 and 17
+# December it lost the runner again, and main was red for two days with no test failing.
 name: Re-run jobs whose runner was lost
 
 on:
@@ -42,11 +40,10 @@ jobs:
         GH_REPO: ${{ github.repository }}
         RUN: ${{ github.event.workflow_run.id }}
       run: |
-        # The script prints a line for each job that did not pass, and passes when every one of
-        # them lost its runner.
-        if python3 tools/lost_runners.py "$RUN"; then
+        # The script prints how each job that did not pass ended, and passes when they should run again.
+        if python3 tools/lost_runners.py rerun "$RUN"; then
           gh run rerun "$RUN" --failed
-          echo "Every failure was a lost runner: the failed jobs run again."
+          echo "The failed jobs run again."
         else
-          echo "Not every failure was a lost runner: the run is left as it is."
+          echo "The run is left as it is."
         fi

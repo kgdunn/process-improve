@@ -1,22 +1,24 @@
-"""``tools/lost_runners.py``: a job GitHub lost is told from a job that failed, so only a failure is red."""
+"""``tools/lost_runners.py``: a runner GitHub lost is told from a job that failed, so only a failure is red."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
+RUNS = "actions/workflows/run-tests.yml/runs"
 
 # What GitHub wrote on the macOS job of 17 December 2026 that waited for a runner and got none,
 # and what it writes on a job whose test failed.
 NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
 EXIT_CODE = "Process completed with exit code 1."
+MACOS = "test (3.13, macos-latest, false, 1)"
 
 
 @pytest.fixture(scope="module")
@@ -30,62 +32,188 @@ def tool():
     return module
 
 
-def job(name: str, conclusion: str, runner_id: int = 7, note: str = EXIT_CODE) -> dict:
+def job(name: str, conclusion: str = "failure", *, runner_id: int | None = 7, note: str = EXIT_CODE) -> dict:
     """One job of a run, as GitHub lists it, with the message of its annotation."""
-    return {"id": name, "name": name, "conclusion": conclusion, "runner_id": runner_id, "note": note}
+    return {"id": f"id of {name}", "name": name, "conclusion": conclusion, "runner_id": runner_id, "note": note}
+
+
+def no_runner(name: str = MACOS) -> dict:
+    return job(name, "cancelled", runner_id=0, note=NOT_ACQUIRED)
+
+
+def run(number: int, conclusion: str, *, event: str = "push", branch: str = "main", repository: int = 1) -> dict:
+    """One run of the tests, as GitHub lists it; its id is ten times its number."""
+    return {
+        "id": number * 10,
+        "run_number": number,
+        "conclusion": conclusion,
+        "event": event,
+        "head_branch": branch,
+        "head_repository": {"id": repository},
+    }
 
 
 @pytest.fixture
-def run_of(tool, monkeypatch):
-    """Make GitHub answer with the given jobs, and return what the script prints and its exit code."""
-
-    def answer(*jobs: dict) -> tuple[list[str], int]:
-        notes = {f"check-runs/{each['id']}/annotations": [{"message": each["note"]}] for each in jobs}
-        monkeypatch.setattr(tool, "gh", lambda path, _items: notes.get(path, list(jobs)))
-        monkeypatch.setattr(sys, "argv", ["lost_runners.py", "50036955742"])
-        printed: list[str] = []
-        monkeypatch.setattr("builtins.print", printed.append)
-        return printed, tool.main()
-
-    return answer
+def github(tool, monkeypatch):
+    """Answer the script's requests from a dict, by the exact path asked for; return the dict."""
+    pages: dict[str, list] = {}
+    monkeypatch.setattr(tool, "gh", lambda path, _items, **_: pages[path])
+    return pages
 
 
-@pytest.mark.parametrize(
-    ("lost_job", "why"),
-    [
-        (job("macos", "cancelled", runner_id=0), "it waited for a runner and never got one"),
-        (job("macos", "cancelled", runner_id=None), "GitHub lists no runner at all"),  # type: ignore[arg-type]
-        (job("macos", "failure", note=NOT_ACQUIRED), "GitHub says so on the job"),
-        (job("macos", "failure", note="The hosted runner lost communication with the server."), "the runner went"),
-        (job("macos", "failure", note="The runner has received a shutdown signal."), "the runner was stopped"),
-    ],
-)
-def test_a_job_whose_runner_was_lost_is_not_a_failure(run_of, lost_job, why):
-    printed, code = run_of(job("lint", "success"), lost_job)
-    assert printed == ["lost: macos"], why
-    assert code == 0, why
+def jobs_of(github: dict, a_run: dict, *jobs: dict) -> None:
+    """Give a run its jobs, and each job its annotation."""
+    github[f"actions/runs/{a_run['id']}/jobs?per_page=100"] = list(jobs)
+    for each in jobs:
+        github[f"check-runs/{each['id']}/annotations?per_page=100"] = [{"message": each["note"]}]
 
 
 @pytest.mark.parametrize(
-    ("failed_job", "why"),
+    ("a_job", "how", "why"),
     [
-        (job("coverage (1)", "failure"), "a test failed"),
-        (job("coverage (1)", "cancelled"), "it had a runner, and was stopped at its time limit"),
-        (job("coverage (1)", "timed_out"), "it ran out of time"),
+        (no_runner(), "no runner", "it waited for a runner and never got one"),
+        (job(MACOS, "cancelled", runner_id=None), "no runner", "GitHub lists no runner at all"),
+        (job(MACOS, note=NOT_ACQUIRED), "runner lost", "GitHub says so on the job"),
+        (job(MACOS, note="The hosted runner lost communication with the server."), "runner lost", "the runner went"),
+        (job(MACOS, "cancelled", note="The runner has received a shutdown signal."), "runner lost", "it was stopped"),
+        (job(MACOS), "failed", "a test failed"),
+        (job(MACOS, "cancelled", note="The job has exceeded the maximum execution time"), "failed", "its time limit"),
+        (job(MACOS, "timed_out"), "failed", "it ran out of time"),
     ],
 )
-def test_a_job_that_ran_and_did_not_pass_is_a_failure(run_of, failed_job, why):
-    printed, code = run_of(failed_job, job("macos", "cancelled", runner_id=0))
-    assert printed == ["failed: coverage (1)", "lost: macos"], why
-    assert code == 1, why
+def test_how_a_job_that_did_not_pass_ended(tool, github, a_job, how, why):
+    jobs_of(github, run(1, "failure"), a_job)
+    assert tool.sort(10) == {MACOS: how}, why
 
 
-def test_a_run_no_job_accounts_for_is_a_failure(run_of):
-    # `CI passed` fails whenever another job does, so on its own it says nothing. A run that
-    # failed with no job lost, one GitHub could not start for one, is not a run that lost its runners.
-    printed, code = run_of(job("lint", "success"), job("coverage-report", "skipped"), job("CI passed", "failure"))
-    assert printed == []
-    assert code == 1
+def test_the_gate_and_the_jobs_that_passed_or_were_skipped_are_left_out(tool, github):
+    # `CI passed` fails whenever another job does, so on its own it says nothing.
+    jobs_of(github, run(1, "failure"), job("lint", "success"), job("coverage-report", "skipped"), job("CI passed"))
+    assert tool.sort(10) == {}
+
+
+def test_a_job_s_name_is_printed_on_one_line(tool, github):
+    # A pull request names its own jobs, and a line that starts with `::` is a command to the runner.
+    jobs_of(github, run(1, "failure"), job("test\n::error::not a command"))
+    assert list(tool.sort(10)) == ["test ::error::not a command"]
+
+
+# --- rerun: should the run's failed jobs run again? ---
+
+
+def test_jobs_that_lost_their_runner_run_again(tool, github):
+    this = run(5, "failure", event="schedule")
+    jobs_of(
+        github, this, no_runner(), job("coverage (1)", note="The hosted runner lost communication with the server.")
+    )
+    github["actions/runs/50"] = [this]
+    github[f"{RUNS}?branch=main&per_page=30"] = [this, run(4, "success")]
+    assert tool.rerun("50") == 0
+
+
+@pytest.mark.parametrize("jobs", [(no_runner(), job("lint")), (job("CI passed"),)], ids=["a job failed", "no job"])
+def test_a_run_with_a_failure_or_with_no_job_to_account_for_it_is_left_as_it_is(tool, github, jobs):
+    jobs_of(github, run(5, "failure"), *jobs)
+    assert tool.rerun("50") == 1
+
+
+@pytest.mark.parametrize(
+    ("newer", "code", "why"),
+    [
+        (run(6, None), 1, "a newer run goes or waits on the branch: the re-run would get in its way"),
+        (run(6, "success", event="schedule"), 1, "a push and the nightly run share main's group"),
+        (run(6, "cancelled"), 0, "a newer run that was cancelled tests nothing"),
+        (run(6, None, event="pull_request"), 0, "a pull request has a group of its own"),
+        (run(6, None, repository=2), 0, "a fork's main branch is not this repository's"),
+    ],
+)
+def test_a_run_that_a_newer_run_has_followed_is_left_as_it_is(tool, github, newer, code, why):
+    this = run(5, "failure")
+    jobs_of(github, this, no_runner())
+    github["actions/runs/50"] = [this]
+    github[f"{RUNS}?branch=main&per_page=30"] = [newer, this]
+    assert tool.rerun("50") == code, why
+
+
+def test_a_branch_s_name_is_quoted_in_the_request(tool, github):
+    this = run(5, "failure", event="pull_request", branch="claude/a&b")
+    github["actions/runs/50"] = [this]
+    github[f"{RUNS}?branch=claude%2Fa%26b&per_page=30"] = [run(6, None, event="pull_request", branch="claude/a&b")]
+    assert tool.superseded("50")
+
+
+# --- badge: does a job fail on main? ---
+
+
+def on_main(github: dict, *runs: tuple[dict, tuple[dict, ...]]) -> None:
+    """Give main its runs of the tests, newest first, each with the jobs that did not pass."""
+    github[f"{RUNS}?branch=main&status=completed&per_page=50"] = [a_run for a_run, _jobs in runs]
+    for a_run, jobs in runs:
+        jobs_of(github, a_run, *jobs)
+
+
+def test_the_badge_is_green_when_the_latest_run_passed(tool, github):
+    on_main(github, (run(9, "success"), ()), (run(8, "failure"), (job("lint"),)))
+    assert tool.badge() == 0
+
+
+def test_the_badge_is_red_when_a_job_of_the_latest_run_failed(tool, github):
+    on_main(github, (run(9, "failure"), (no_runner(), job("lint"))), (run(8, "success"), ()))
+    assert tool.badge() == 1
+
+
+def test_a_job_with_no_runner_does_not_turn_the_badge_red(tool, github, capsys):
+    # 17 December 2026: one macOS job waited for a runner and got none, and every other job passed.
+    on_main(github, (run(9, "failure", event="schedule"), (no_runner(),)), (run(8, "success"), ()))
+    assert tool.badge() == 0
+    assert capsys.readouterr().out == f"run 90, no runner: {MACOS}\n"
+
+
+def test_a_job_with_no_runner_does_not_hide_its_failure_in_the_run_before(tool, github, capsys):
+    on_main(github, (run(9, "failure"), (no_runner(),)), (run(8, "failure"), (job(MACOS), job("lint"))))
+    assert tool.badge() == 1
+    # `lint` failed in the run before and passed in the latest run: it is not asked about again.
+    assert capsys.readouterr().out == f"run 90, no runner: {MACOS}\nrun 80, failed: {MACOS}\n"
+
+
+def test_a_job_with_no_runner_is_judged_by_the_latest_run_in_which_it_had_one(tool, github):
+    older = (run(7, "failure"), (job(MACOS),))
+    on_main(github, (run(9, "failure"), (no_runner(),)), (run(8, "failure"), (no_runner(), job("lint"))), older)
+    assert tool.badge() == 1
+
+
+def test_another_job_s_failure_in_the_run_before_is_not_this_job_s(tool, github):
+    on_main(github, (run(9, "failure"), (no_runner(),)), (run(8, "failure"), (job("lint"),)))
+    assert tool.badge() == 0
+
+
+def test_a_runner_lost_in_the_middle_of_a_job_turns_the_badge_red(tool, github):
+    # The job's own code can stop a runner, by using up its memory, so only a job that ran no code is let off.
+    lost = job("coverage (1)", note="The hosted runner lost communication with the server.")
+    on_main(github, (run(9, "failure"), (lost,)), (run(8, "success"), ()))
+    assert tool.badge() == 1
+
+
+def test_a_run_no_job_accounts_for_turns_the_badge_red(tool, github):
+    # A run GitHub could not start has no job; `CI passed` alone says nothing.
+    on_main(github, (run(9, "failure"), (job("CI passed"),)), (run(8, "success"), ()))
+    assert tool.badge() == 1
+
+
+def test_the_badge_skips_cancelled_runs_and_the_runs_of_pull_requests(tool, github):
+    cancelled = (run(9, "cancelled"), (job("lint"),))
+    of_a_fork = (run(8, "failure", event="pull_request"), (job("lint"),))
+    on_main(github, cancelled, of_a_fork, (run(7, "success"), ()))
+    assert tool.badge() == 0
+
+
+@pytest.mark.parametrize("runs", [(), ((run(9, "failure"), (no_runner(),)),)], ids=["no run", "no run with a runner"])
+def test_the_badge_is_red_when_no_run_says_whether_the_jobs_pass(tool, github, runs):
+    on_main(github, *runs)
+    assert tool.badge() == 1
+
+
+# --- gh: the requests to GitHub ---
 
 
 def test_a_request_github_refuses_is_made_again(tool, monkeypatch):
@@ -113,16 +241,65 @@ def test_a_request_github_keeps_refusing_stops_with_its_error(tool, monkeypatch)
     assert waits == list(tool.PAUSES)
 
 
-def test_the_annotations_of_a_job_are_read_as_json_lines(tool, monkeypatch):
-    # A message can hold a line break; `gh --jq '.[]'` writes each annotation on one line all the same.
-    line = json.dumps({"message": f"first line\n{NOT_ACQUIRED}"})
-    monkeypatch.setattr(tool.subprocess, "run", lambda *_a, **_k: SimpleNamespace(returncode=0, stdout=line + "\n"))
-    assert tool.lost({"id": 154280674320, "conclusion": "failure", "runner_id": 7})
+def test_the_list_of_runs_is_asked_for_one_page_only(tool, monkeypatch):
+    # Every page of main's runs is thousands of runs.
+    commands: list[list[str]] = []
+    done = SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(tool.subprocess, "run", lambda command, **_: commands.append(command) or done)
+    assert tool.badge() == 1
+    assert commands == [
+        [
+            "gh",
+            "api",
+            f"repos/{{owner}}/{{repo}}/{RUNS}?branch=main&status=completed&per_page=50",
+            "--jq",
+            ".workflow_runs[]",
+        ]
+    ]
 
 
-@pytest.mark.parametrize("workflow", ["rerun-lost-runners.yml", "main-status.yml"])
-def test_both_workflows_ask_the_script(workflow):
-    # One rule in one place: a second copy in a workflow's shell is how the two drift apart.
-    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
-    assert "python3 tools/lost_runners.py" in text
-    assert "sparse-checkout: tools" in text
+def test_an_answer_is_one_json_value_for_each_line(tool, monkeypatch):
+    # gh writes U+0085 as it is inside a text, and `str.splitlines` would split the line there.
+    note = {"message": f"first line\n\u0085{NOT_ACQUIRED}"}
+    done = SimpleNamespace(returncode=0, stdout=json.dumps(note, ensure_ascii=False) + "\n", stderr="")
+    monkeypatch.setattr(tool.subprocess, "run", lambda *_args, **_kwargs: done)
+    assert tool.gh("check-runs/1/annotations?per_page=100", ".[]") == [note]
+
+
+# --- the two workflows ---
+
+
+def workflow(name: str) -> dict:
+    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("name", "command"),
+    [
+        (
+            "rerun-lost-runners.yml",
+            'if python3 tools/lost_runners.py rerun "$RUN"; then\n  gh run rerun "$RUN" --failed\n',
+        ),
+        ("main-status.yml", "python3 tools/lost_runners.py badge"),
+    ],
+)
+def test_both_workflows_ask_the_default_branch_s_script(name, command):
+    (job_,) = workflow(name)["jobs"].values()
+    checkout, ask = job_["steps"]
+    # No `ref`: a run of a pull request must never choose the script that may start runs.
+    assert checkout == {"uses": "actions/checkout@v7", "with": {"sparse-checkout": "tools"}}
+    assert command in ask["run"]
+    assert "||" not in ask["run"]
+    assert ask["env"]["GH_REPO"] == "${{ github.repository }}"
+
+
+def test_a_run_is_run_again_three_times_at_most_and_only_when_it_failed():
+    # Without the limit, a shortage of runners re-runs a run for as long as it lasts.
+    (job_,) = workflow("rerun-lost-runners.yml")["jobs"].values()
+    assert (
+        job_["if"] == "github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt <= 3"
+    )
+
+
+def test_the_gate_s_name_is_the_one_the_tests_workflow_gives_it(tool):
+    assert workflow("run-tests.yml")["jobs"]["ci-passed"]["name"] == tool.GATE

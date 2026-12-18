@@ -8,10 +8,12 @@
 # and GitHub draws a canceled run as failing. This workflow runs after each run of
 # the tests on main, canceled or not, and judges the latest run that was not canceled.
 #
-# It fails only when a job of that run ran and failed. A job whose runner GitHub lost tested
-# nothing, so it says nothing about the code (tools/lost_runners.py): the run of the tests
-# stays red in the list of runs, where the job that was not tested is named, and the badge
-# stays green. Before, main was red on 16 and 17 December 2026 with no test failing.
+# It fails only when a job ran and did not pass (tools/lost_runners.py). A job that waited
+# for a runner and got none ran no code, so it says nothing about the code: such a job is
+# judged by the latest run in which it had a runner. It then neither turns the badge red nor
+# hides a failure of the run before. The run of the tests itself stays red in the list of
+# runs, where the job that was not tested is named. Before, main was red on 16 and 17
+# December 2026 with no test failing.
 name: Tests on main
 
 on:
@@ -35,18 +37,8 @@ jobs:
     - uses: actions/checkout@v7
       with:
         sparse-checkout: tools
-    - name: Fail if a job of the latest run of the tests on main ran and failed
+    - name: Fail if a job of the tests on main ran and did not pass
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
-      run: |
-        # A pull request from a fork's own main branch also reports a head branch of
-        # main, so only the runs of pushes, the nightly schedule and manual runs count.
-        latest=$(gh api "repos/$GH_REPO/actions/workflows/run-tests.yml/runs?branch=main&status=completed&per_page=50" \
-          --jq '[.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")][0]
-                | "\(.id) \(.conclusion) \(.html_url)"')
-        echo "The latest run of the tests on main that was not canceled: $latest"
-        read -r run conclusion _ <<< "$latest"
-        # The script prints a line for each job that did not pass, and passes when every one of
-        # them lost its runner.
-        [ "$conclusion" = success ] || python3 tools/lost_runners.py "$run"
+      run: python3 tools/lost_runners.py badge
