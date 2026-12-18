@@ -1233,6 +1233,41 @@ def test_a_numpy_integer_cv_gives_the_folds_its_python_integer_gives() -> None:
     )
 
 
+class _RecordingSplitter:
+    """A splitter that keeps what it is handed, and makes no split."""
+
+    def split(self, X, y=None, groups=None):
+        self.handed = (X, y, groups)
+        return iter(())
+
+    def get_n_splits(self, X=None, y=None, groups=None):
+        self.handed = (X, y, groups)
+        return 7
+
+
+def test_splits_by_label_hands_the_splitter_the_rows_each_row_s_class_and_the_groups() -> None:
+    """Both methods pass on all three arguments, the indicator matrix as the class of each row (#1149)."""
+    rows = np.arange(8.0).reshape(4, 2)
+    indicators = np.array([[0, 0, 1], [1, 0, 0], [0, 0, 1], [0, 1, 0]])  # classes 2, 0, 2 and 1
+    groups = np.array([5, 5, 6, 6])
+    splitter = _RecordingSplitter()
+    by_label = _SplitsByLabel(splitter)
+
+    for ask in (by_label.split, by_label.get_n_splits):
+        ask(rows, indicators, groups)
+        got_rows, got_classes, got_groups = splitter.handed
+        assert got_rows is rows
+        np.testing.assert_array_equal(got_classes, [2, 0, 2, 1])
+        assert got_groups is groups
+        # With no target there is no class to read, and the splitter is handed none.
+        ask(rows)
+        assert splitter.handed[0] is rows
+        assert splitter.handed[1:] == (None, None)
+    assert by_label.get_n_splits(rows, indicators, groups) == 7
+    assert by_label.get_n_splits() == 7
+    assert splitter.handed == (None, None, None)
+
+
 def test_plsda_nested_cv_gives_a_splitter_as_inner_cv_the_class_of_each_row() -> None:
     """A stratified splitter refused the class-indicator matrix PLS hands it as a multilabel target (#1149)."""
     X, y = _separable(n_per_class=9, n_features=3, separation=1.5, seed=8)
