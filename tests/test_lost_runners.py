@@ -50,6 +50,7 @@ def run(number: int, conclusion: str, *, event: str = "push", branch: str = "mai
         "event": event,
         "head_branch": branch,
         "head_repository": {"id": repository},
+        "repository": {"id": 1},
     }
 
 
@@ -87,9 +88,15 @@ def test_how_a_job_that_did_not_pass_ended(tool, github, a_job, how, why):
 
 
 def test_the_gate_and_the_jobs_that_passed_or_were_skipped_are_left_out(tool, github):
-    # `CI passed` fails whenever another job does, so on its own it says nothing.
-    jobs_of(github, run(1, "failure"), job("lint", "success"), job("coverage-report", "skipped"), job("CI passed"))
-    assert tool.sort(10) == {}
+    # `CI passed` fails whenever another job does, so beside that job it says nothing.
+    jobs_of(github, run(1, "failure"), job("lint", "success"), job("docs", "skipped"), job(MACOS), job("CI passed"))
+    assert tool.sort(10) == {MACOS: "failed"}
+
+
+def test_the_gate_is_judged_when_it_alone_did_not_pass(tool, github):
+    lost = job("CI passed", note="The hosted runner lost communication with the server.")
+    jobs_of(github, run(1, "failure"), job("lint", "success"), job("coverage-report", "skipped"), lost)
+    assert tool.sort(10) == {"CI passed": "runner lost"}
 
 
 def test_a_job_s_name_is_printed_on_one_line(tool, github):
@@ -111,7 +118,39 @@ def test_jobs_that_lost_their_runner_run_again(tool, github):
     assert tool.rerun("50") == 0
 
 
-@pytest.mark.parametrize("jobs", [(no_runner(), job("lint")), (job("CI passed"),)], ids=["a job failed", "no job"])
+def test_a_gate_that_alone_lost_its_runner_runs_again(tool, github):
+    this = run(5, "failure")
+    jobs_of(github, this, job("lint", "success"), job("CI passed", note="lost communication with the server"))
+    github["actions/runs/50"] = [this]
+    github[f"{RUNS}?branch=main&per_page=30"] = [this]
+    assert tool.rerun("50") == 0
+
+
+@pytest.mark.parametrize(
+    ("a_job", "repository", "code", "why"),
+    [
+        (job(MACOS, note="lost communication with the server"), 2, 1, "a step of the fork can write those words"),
+        (job(MACOS, note="lost communication with the server"), None, 1, "the fork was deleted since"),
+        (no_runner(), 2, 0, "a job with no runner ran no step of the fork"),
+        (job(MACOS, note="lost communication with the server"), 1, 0, "a pull request of this repository"),
+    ],
+)
+def test_a_pull_request_from_a_fork_runs_again_only_for_a_job_with_no_runner(
+    tool, github, capsys, a_job, repository, code, why
+):
+    this = run(5, "failure", event="pull_request", branch="patch-1", repository=repository)
+    if repository is None:
+        this["head_repository"] = None
+    jobs_of(github, this, a_job)
+    github["actions/runs/50"] = [this]
+    github[f"{RUNS}?branch=patch-1&per_page=30"] = [this]
+    assert tool.rerun("50") == code, why
+    assert ("only for a job with no runner" in capsys.readouterr().out) == bool(code)
+
+
+@pytest.mark.parametrize(
+    "jobs", [(no_runner(), job("lint")), (job("CI passed"),), ()], ids=["a job", "the gate", "none"]
+)
 def test_a_run_with_a_failure_or_with_no_job_to_account_for_it_is_left_as_it_is(tool, github, jobs):
     jobs_of(github, run(5, "failure"), *jobs)
     assert tool.rerun("50") == 1
@@ -139,7 +178,7 @@ def test_a_branch_s_name_is_quoted_in_the_request(tool, github):
     this = run(5, "failure", event="pull_request", branch="claude/a&b")
     github["actions/runs/50"] = [this]
     github[f"{RUNS}?branch=claude%2Fa%26b&per_page=30"] = [run(6, None, event="pull_request", branch="claude/a&b")]
-    assert tool.superseded("50")
+    assert tool.superseded(this)
 
 
 # --- badge: does a job fail on main? ---
@@ -194,10 +233,15 @@ def test_a_runner_lost_in_the_middle_of_a_job_turns_the_badge_red(tool, github):
     assert tool.badge() == 1
 
 
-def test_a_run_no_job_accounts_for_turns_the_badge_red(tool, github):
-    # A run GitHub could not start has no job; `CI passed` alone says nothing.
-    on_main(github, (run(9, "failure"), (job("CI passed"),)), (run(8, "success"), ()))
+@pytest.mark.parametrize(
+    ("jobs", "says"),
+    [((), "no job accounts for its failure"), ((job("CI passed"),), "run 90, failed: CI passed")],
+    ids=["a run GitHub could not start has no job", "the gate alone failed: a job it needs was skipped"],
+)
+def test_a_run_no_other_job_accounts_for_turns_the_badge_red(tool, github, capsys, jobs, says):
+    on_main(github, (run(9, "failure"), jobs), (run(8, "success"), ()))
     assert tool.badge() == 1
+    assert says in capsys.readouterr().out
 
 
 def test_the_badge_skips_cancelled_runs_and_the_runs_of_pull_requests(tool, github):
