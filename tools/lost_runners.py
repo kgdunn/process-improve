@@ -9,7 +9,8 @@ up the memory. No test failed in either case. Two workflows ask this script:
     python tools/lost_runners.py badge            # main-status.yml, the README's badge
 
 ``rerun`` exits 0 when the run's failed jobs should run again: each one lost its runner in one
-of the two ways, and no newer run of the tests exists for the branch. ``badge`` exits 1 when a
+of the two ways, and no newer run of the tests exists for the branch. On a pull request from a
+fork, only a job that got no runner is let off. ``badge`` exits 1 when a
 job fails on main. It judges each job by the latest run in which the job had a runner, so a job
 that got none neither turns the badge red nor hides a failure of the run before.
 
@@ -28,7 +29,8 @@ from urllib.parse import quote
 
 #: What GitHub writes on a job whose runner it lost.
 LOST = re.compile("lost communication with the server|runner has received a shutdown signal|was not acquired by Runner")
-#: `CI passed` only gathers the other jobs, so it fails whenever one of them does.
+#: `CI passed` only gathers the other jobs, so it fails whenever one of them does: it is judged
+#: only when it alone did not pass.
 GATE = "CI passed"
 #: Seconds to wait after each try of a request to GitHub; the last try is not followed by another.
 PAUSES = (10, 30, 0)
@@ -61,11 +63,11 @@ def kind(job: dict) -> str:
 
 def sort(run: int | str) -> dict[str, str]:
     """Return how each job of a run that did not pass ended, by the job's name."""
-    return {
-        " ".join(job["name"].split()): kind(job)  # on one line: a pull request names its own jobs
-        for job in gh(f"actions/runs/{run}/jobs?per_page=100", ".jobs[]")
-        if job["name"] != GATE and job["conclusion"] not in ("success", "skipped")
-    }
+    jobs = gh(f"actions/runs/{run}/jobs?per_page=100", ".jobs[]")
+    unpassed = [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
+    others = [job for job in unpassed if job["name"] != GATE]
+    # On one line: a pull request names its own jobs.
+    return {" ".join(job["name"].split()): kind(job) for job in others or unpassed}
 
 
 def show(run: int | str, kinds: dict[str, str]) -> None:
@@ -73,7 +75,17 @@ def show(run: int | str, kinds: dict[str, str]) -> None:
         print(f"run {run}, {how}: {job}")
 
 
-def superseded(run: str) -> bool:
+def head(run: dict) -> int | None:
+    """Return the id of the repository a run's commit is in; none for a fork that was deleted since."""
+    return (run["head_repository"] or {}).get("id")
+
+
+def from_fork(this: dict) -> bool:
+    """Whether a run tests a pull request from a fork."""
+    return head(this) != this["repository"]["id"]
+
+
+def superseded(this: dict) -> bool:
     """Whether a newer run of the tests, not cancelled, exists for the run's branch.
 
     It tests the same jobs on a later commit. A re-run of the older run would wait in the same
@@ -82,9 +94,8 @@ def superseded(run: str) -> bool:
     """
 
     def group(one: dict) -> tuple:
-        return one["head_repository"]["id"], one["head_branch"], one["event"] == "pull_request"
+        return head(one), one["head_branch"], one["event"] == "pull_request"
 
-    (this,) = gh(f"actions/runs/{run}", ".", every_page=False)
     others = gh(
         f"{RUNS}?branch={quote(this['head_branch'], safe='')}&per_page=30", ".workflow_runs[]", every_page=False
     )
@@ -101,7 +112,13 @@ def rerun(run: str) -> int:
     if not kinds or FAILED in kinds.values():
         print(f"run {run}: not every failure was a lost runner.")
         return 1
-    if superseded(run):
+    (this,) = gh(f"actions/runs/{run}", ".", every_page=False)
+    # A step of the fork's own code can write GitHub's words for a lost runner as an annotation,
+    # and so earn three re-runs. A job with no runner ran no step.
+    if RUNNER_LOST in kinds.values() and from_fork(this):
+        print(f"run {run}: a pull request from a fork is run again only for a job with no runner.")
+        return 1
+    if superseded(this):
         print(f"run {run}: a newer run of the tests exists for its branch.")
         return 1
     return 0
