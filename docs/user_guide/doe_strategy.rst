@@ -37,7 +37,9 @@ Most experimental programs follow a three-stage sequence:
    fractional factorial. Four or more mixture components get Snee and
    Marquardt's mixture screening design (``"mixture_screening"``), also in a
    region that upper bounds or constraints cut; a region in pieces, which a
-   ``min_when_used`` makes, gets a D-optimal mixture design. Component bounds
+   ``min_when_used`` makes, gets a D-optimal mixture design. Under a budget
+   the screening design of a cut region takes the runs the budget holds, down
+   to four more than the components. Component bounds
    or constraints that no blend meets, or that one blend only meets, are
    refused.
 2. **Optimization** - Fit a response surface model for the significant

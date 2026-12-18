@@ -995,6 +995,21 @@ def _lost_curvature_test(ideal: list[ExperimentalStage], fitted: list[Experiment
     return any(_curvature_gate(before, spec) and not _curvature_gate(after, spec) for before, after in screening)
 
 
+def _spend_spare_runs(options: list[list[tuple[str, dict[str, Any], int]]], level: list[int], spare: int) -> None:
+    """Give the runs a shrunk plan leaves unspent to the screening design of a cut mixture region.
+
+    That design takes any size from its smallest up, where the other variants come in fixed sizes: so it takes
+    the runs the budget still holds, up to the size it had before it was shrunk.
+    """
+    for i, variants in enumerate(options):
+        design_type, params, runs = variants[level[i]]
+        if spare > 0 and level[i] and design_type == "mixture_screening" and "budget" in params:
+            grown = min(runs + spare, variants[0][2])
+            variants[level[i]] = (design_type, {**params, "budget": grown}, grown)
+            if grown == variants[0][2]:
+                level[i] = 0  # the runs left over hold the design it had
+
+
 def _shrink_to_budget(
     stages: list[ExperimentalStage], spec: DOEProblemSpec, budget_alloc: dict[str, Any], budget: int
 ) -> tuple[list[ExperimentalStage], list[str]]:
@@ -1020,6 +1035,7 @@ def _shrink_to_budget(
             break
         level[max(shrinkable, key=lambda i: runs(i) - allocated[i])] += 1
 
+    _spend_spare_runs(options, level, budget - sum(runs(i) for i in range(len(stages))))
     fitted: list[ExperimentalStage] = []
     changes: list[str] = []
     for i, stage in enumerate(stages):

@@ -26,6 +26,7 @@ from process_improve.experiments.strategy.domain_templates import (
 from process_improve.experiments.strategy.engine import (
     _parse_prior_knowledge,
     _screening_design_params,
+    _spend_spare_runs,
     recommend_strategy,
 )
 from process_improve.experiments.strategy.models import (
@@ -984,7 +985,7 @@ def test_a_tight_budget_screens_mixture_components_with_fewer_blends() -> None:
     ("bounds", "budget", "design_type", "runs", "distinct"),
     [
         ({}, 20, "mixture", 14, 7),  # the vertices and the centroid, each run twice
-        ({"high": 0.5}, 18, "mixture_screening", 10, 10),  # nine of the region's vertices and their centroid
+        ({"high": 0.5}, 18, "mixture_screening", 15, 15),  # the 15 blends the budget holds beside 3 replicates
     ],
 )
 def test_a_budget_between_the_two_keeps_a_design_with_a_blend_inside(
@@ -997,6 +998,41 @@ def test_a_budget_between_the_two_keeps_a_design_with_a_blend_inside(
     blends = _build(factors, screening).design[[f.name for f in factors]].round(6)
     assert (len(blends), len(blends.drop_duplicates())) == (runs, distinct)
     assert (blends.min(axis=1) > 1e-6).any(), "a blend inside the region, to judge the linear model by"
+
+
+@pytest.mark.parametrize(("budget", "screening_runs"), [(20, 17), (16, 13), (15, 12)])
+def test_a_cut_region_s_screening_design_takes_the_runs_the_budget_holds(budget: int, screening_runs: int) -> None:
+    """Eight components under an upper bound: the 18 blends do not fit, and 12 would leave runs unspent (#1945)."""
+    factors = [Factor(name=f"M{i}", type="mixture", high=0.6) for i in range(8)]
+    plan = recommend_strategy(factors=factors, budget=budget)
+    screening = plan["stages"][0]
+    assert (screening["design_type"], screening["estimated_runs"]) == ("mixture_screening", screening_runs)
+    assert plan["total_estimated_runs"] == budget
+    blends = _build(factors, screening).design[[f.name for f in factors]].round(6)
+    assert (len(blends), len(blends.drop_duplicates())) == (screening_runs, screening_runs)
+    assert (blends.max(axis=1) <= 0.6 + 1e-9).all()
+
+
+@pytest.mark.parametrize(
+    ("spare", "level", "runs", "why"),
+    [
+        (4, 1, 16, "the runs left over go to the design"),
+        (9, 0, 18, "runs enough for the design it had: that design is back"),
+        (0, 1, 12, "no run is left over"),
+    ],
+)
+def test_spare_runs_go_to_a_shrunk_screening_design_of_a_cut_region(
+    spare: int, level: int, runs: int, why: str
+) -> None:
+    options = [
+        [("mixture_screening", {}, 18), ("mixture_screening", {"budget": 12}, 12)],
+        [("mixture", {"budget": 54}, 54), ("mixture", {"budget": 39}, 39)],  # comes in the sizes it is given
+    ]
+    levels = [1, 1]
+    _spend_spare_runs(options, levels, spare)
+    assert (levels, options[0][levels[0]][2]) == ([level, 1], runs), why
+    assert options[0][levels[0]][1].get("budget", 18) == runs
+    assert options[1][1] == ("mixture", {"budget": 39}, 39)
 
 
 def test_a_cut_region_keeps_its_constraints_when_a_budget_shrinks_the_screening() -> None:
