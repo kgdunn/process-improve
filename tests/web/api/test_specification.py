@@ -57,7 +57,7 @@ def test_the_share_and_the_region_are_those_of_the_known_surface(api):
     found = judged(api, design_of(api, TWO), {"Cost": [19.31, 21.69]})
     t, p = drawn()
     inside = (SURFACES["Cost"](t, p) >= 19.31) & (SURFACES["Cost"](t, p) <= 21.69)
-    assert found["share"] == pytest.approx(inside.mean(), abs=1e-12)
+    assert found["fraction"] == pytest.approx(inside.mean(), abs=1e-12)
     assert found["tried"] == 20_000
     overlay = found["overlay"]
     grid = np.asarray(overlay["grid"])
@@ -82,7 +82,7 @@ def test_a_window_open_at_one_end_is_bounded_on_the_other_alone(api):
     found = judged(api, held, {"Yield": [59.0, None], "Cost": [None, 21.0]})
     t, p = drawn()
     inside = (SURFACES["Yield"](t, p) >= 59.0) & (SURFACES["Cost"](t, p) <= 21.0)
-    assert found["share"] == pytest.approx(inside.mean(), abs=1e-12)
+    assert found["fraction"] == pytest.approx(inside.mean(), abs=1e-12)
     assert [s["levels"] for s in found["overlay"]["responses"]] == [[59.0], [21.0]]
     assert [(r["low"], r["high"]) for r in found["responses"]] == [(59.0, None), (None, 21.0)]
 
@@ -106,7 +106,7 @@ def test_the_chance_is_the_share_of_a_new_run_s_distribution_inside_the_window(a
     np.testing.assert_allclose(np.asarray(found["overlay"]["probability"]).ravel(), chance, atol=2e-6)
     assert found["overlay"]["chances"] == [0.5, 0.9]
     # The settings tried at which the chance is each of those or more, and the one at which it is highest.
-    assert 0 < found["likely"]["0.9"] < found["likely"]["0.5"] < found["share"]
+    assert 0 < found["likely"]["0.9"] < found["likely"]["0.5"] < found["fraction"]
     surest = found["surest"]
     assert surest["probability"] == pytest.approx(chance.max(), abs=0.01)
     assert 58.5 < surest["responses"]["Yield"] < 61.5
@@ -126,8 +126,8 @@ def test_more_runs_widen_the_settings_that_meet_the_window_nine_times_in_ten(api
     doubled = {**once, "responses": [*once["responses"], *once["responses"]]}
     few = judged(api, held, {"Yield": [58.5, 61.5]}, once)
     many = judged(api, twice, {"Yield": [58.5, 61.5]}, doubled)
-    assert few["share"] == pytest.approx(many["share"]), "the same coefficients, so the same region"
-    assert few["likely"]["0.9"] < many["likely"]["0.9"] < many["share"]
+    assert few["fraction"] == pytest.approx(many["fraction"]), "the same coefficients, so the same region"
+    assert few["likely"]["0.9"] < many["likely"]["0.9"] < many["fraction"]
 
 
 def together(held: dict) -> dict:
@@ -156,7 +156,7 @@ def test_two_responses_errors_are_taken_as_correlated_as_their_fits_residuals_ar
     monkeypatch.setattr(bootstrap, "CORRELATED_FROM", 100)  # the same study, its errors taken as independent
     apart = judged(api, held, windows, results)
     assert apart["search"]["correlation"] is None
-    assert apart["share"] == found["share"], "where the predictions lie is the same"
+    assert apart["fraction"] == found["fraction"], "where the predictions lie is the same"
     assert found["surest"]["probability"] < apart["surest"]["probability"]
     assert found["likely"]["0.5"] < apart["likely"]["0.5"]
 
@@ -177,7 +177,7 @@ def test_a_fit_with_no_run_left_for_the_noise_gives_the_region_and_no_chance(api
     assert found["likely"] is None
     assert found["surest"] is None
     assert found["overlay"]["probability"] is None
-    assert 0 < found["share"] < 1
+    assert 0 < found["fraction"] < 1
 
 
 def test_the_settings_judged_keep_to_the_limits_on_the_settings(api):
@@ -207,9 +207,9 @@ def test_a_categorical_factor_is_held_at_the_level_the_reader_has_it_at(api):
     request = {**held, "responses": yields, "models": {"Yield": "main_effects"}, "windows": {"Yield": [64.0, None]}}
     with_b = api.ok("api_specification", {**request, "at": {**CENTER, "S": "B"}})
     with_a = api.ok("api_specification", {**request, "at": {**CENTER, "S": "A"}})
-    assert with_a["share"] == 0, "no setting reaches 64 with A"
+    assert with_a["fraction"] == 0, "no setting reaches 64 with A"
     t, p = drawn()
-    assert with_b["share"] == pytest.approx((63 + 4 * t - 2 * p >= 64).mean(), abs=1e-12)
+    assert with_b["fraction"] == pytest.approx((63 + 4 * t - 2 * p >= 64).mean(), abs=1e-12)
     assert with_b["held"] == [{"name": "S", "value": "B"}]
     assert with_b["overlay"]["held"] == [{"name": "S", "value": "B"}]
     assert with_b["search"]["at"] == {"T": 0.0, "P": 0.0, "S": 1.0}, "as the columns the model is fitted on"
@@ -218,8 +218,10 @@ def test_a_categorical_factor_is_held_at_the_level_the_reader_has_it_at(api):
         rows = {row["levels"][0]["value"]: row for row in reply["levels"]}
         assert [row["levels"] for row in reply["levels"]] == [[{"name": "S", "value": level}] for level in "AB"]
         assert {level: row["here"] for level, row in rows.items()} == {"A": here == "A", "B": here == "B"}
-        assert rows["A"]["share"] == 0
-        assert rows["B"]["share"] == with_b["share"], "the fraction where What if has the level is the reply's own"
+        assert rows["A"]["fraction"] == 0
+        assert rows["B"]["fraction"] == with_b["fraction"], (
+            "the fraction where What if has the level is the reply's own"
+        )
         assert rows["B"]["surest"] == with_b["surest"]["probability"]
         assert rows["A"]["surest"] < rows["B"]["surest"]
 
@@ -250,7 +252,7 @@ def test_a_transformed_response_s_window_is_typed_and_drawn_in_its_own_units(api
     assert found["responses"][0]["high"] == pytest.approx(61.0)
     assert found["search"]["windows"]["Yield"] == pytest.approx([np.log(59.0), np.log(61.0)])
     assert found["overlay"]["responses"][0]["levels"] == pytest.approx([59.0, 61.0])
-    assert 0 < found["share"] < 1
+    assert 0 < found["fraction"] < 1
 
 
 def test_the_chart_is_drawn_over_the_two_factors_chosen_through_the_reader_s_settings(api):
@@ -280,5 +282,5 @@ def test_a_study_with_one_factor_with_a_range_has_its_share_and_no_chart(api):
     found = api.ok("api_specification", {**request, "windows": {"Yield": [62.0, None]}, "at": {"T": 175, "S": "B"}})
     assert found["overlay"] is None, "a chart is over two factors with ranges"
     t = np.random.default_rng(1).uniform(-1.0, 1.0, size=(20_000, 1))[:, 0]
-    assert found["share"] == pytest.approx((63 + 4 * t >= 62).mean(), abs=1e-12), "with B, from t = -0.25 up"
+    assert found["fraction"] == pytest.approx((63 + 4 * t >= 62).mean(), abs=1e-12), "with B, from t = -0.25 up"
     assert found["held"] == [{"name": "S", "value": "B"}]

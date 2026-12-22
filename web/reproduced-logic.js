@@ -122,7 +122,7 @@ export function tallyWords(states) {
 
 /**
  * The reasons a tally has numbers for, as a cascade: each with its count (``n``), where its bar starts
- * (``from``) and how long it is (``share``), as fractions of all of them (``whole``), so a bar starts where
+ * (``from``) and how long it is (``fraction``), as fractions of all of them (``whole``), so a bar starts where
  * the one before it ended. ``differ`` counts those that differ, which leaves out those not in the library yet.
  */
 export function cascade(counts) {
@@ -130,7 +130,7 @@ export function cascade(counts) {
   let before = 0;
   const steps = REASONS.filter((reason) => counts.causes[reason.cause]).map((reason) => {
     const n = counts.causes[reason.cause];
-    const step = { ...reason, n, from: before / whole, share: n / whole };
+    const step = { ...reason, n, from: before / whole, fraction: n / whole };
     before += n;
     return step;
   });

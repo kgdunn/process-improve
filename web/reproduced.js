@@ -160,9 +160,9 @@ function drawReasons() {
   const rows = steps.map((step, i) => {
     const bar = element("span", { class: "reason__bar", "data-state": step.state });
     bar.style.left = `${100 * step.from}%`;
-    bar.style.width = `${100 * step.share}%`;
+    bar.style.width = `${100 * step.fraction}%`;
     const link = element("span", { class: "reason__link" });
-    link.style.left = `${100 * (step.from + step.share)}%`;
+    link.style.left = `${100 * (step.from + step.fraction)}%`;
     return element(
       "div",
       { class: "reason", "data-state": step.state, "data-cause": step.cause },

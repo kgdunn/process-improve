@@ -5285,8 +5285,8 @@ def _adjustment(factors: list[dict]) -> str | None:
     the one; none when that is not above 0.
     """
     deltas = pd.DataFrame([f["delta"] for f in factors], index=[f["name"] for f in factors])[["mean", "ln_std_dev"]]
-    shares = (deltas / deltas.max()).fillna(0.0)  # a delta of 0 over a largest of 0 is no share
-    score = shares["mean"] - shares["ln_std_dev"]
+    relative = (deltas / deltas.max()).fillna(0.0)  # a delta of 0 over a largest of 0 is none
+    score = relative["mean"] - relative["ln_std_dev"]
     return str(score.idxmax()) if score.max() > 0 else None
 
 
@@ -8477,14 +8477,14 @@ def _cox_traces(names: list[str], out: dict, fitted: dict[str, float], true: dic
     traces = []
     for i, name in enumerate(names):
         start, stop = out["effect_range"][name]
-        share = np.linspace(start, stop, COX_POINTS)
-        points = reference[None, :] * ((1.0 - share) / (1.0 - reference[i]))[:, None]
-        points[:, i] = share
+        fraction = np.linspace(start, stop, COX_POINTS)
+        points = reference[None, :] * ((1.0 - fraction) / (1.0 - reference[i]))[:, None]
+        points[:, i] = fraction
         frame = pd.DataFrame(points, columns=names)
         traces.append(
             {
                 "component": name,
-                "change": [float(f"{v:.6g}") for v in share - reference[i]],
+                "change": [float(f"{v:.6g}") for v in fraction - reference[i]],
                 "fitted": _blended(fitted, frame),
                 "true": None if true is None else _blended(true, frame),
             }
@@ -9888,11 +9888,11 @@ def _trace(runnable: Callable[[np.ndarray, np.ndarray], np.ndarray], numeric: li
         from_first = first[rows, cols]
         for _ in range(TRACE_HALVINGS):
             middle = (lo + hi) / 2
-            share = np.where(from_first, middle, 1.0 - middle)
-            ok = runnable(grid[cols] + share * step * dj, grid[rows] + share * step * di)
+            fraction = np.where(from_first, middle, 1.0 - middle)
+            ok = runnable(grid[cols] + fraction * step * dj, grid[rows] + fraction * step * di)
             lo, hi = np.where(ok, middle, lo), np.where(ok, hi, middle)
-        share = np.where(from_first, (lo + hi) / 2, 1.0 - (lo + hi) / 2)
-        crossings += [[int(i), int(j), along, round(float(t), 6)] for i, j, t in zip(rows, cols, share, strict=True)]
+        fraction = np.where(from_first, (lo + hi) / 2, 1.0 - (lo + hi) / 2)
+        crossings += [[int(i), int(j), along, round(float(t), 6)] for i, j, t in zip(rows, cols, fraction, strict=True)]
     ends = {f.name: f for f in numeric}
 
     def actual(factor: Factor) -> list[float]:
@@ -10155,8 +10155,8 @@ class _FittedModel:
         self.df = int(summary["df_residual"])
         self.mse = float(summary["mse_residual"]) if self.df > 0 else None
         self.t = float(stats.t.ppf(1 - (1 - confidence_level()) / 2, self.df)) if self.df > 0 else None
-        shares = (np.arange(predicted_runs()) + 0.5) / predicted_runs()
-        self.run_quantiles = stats.t.ppf(shares, self.df).tolist() if self.df > 0 else None
+        fractions = (np.arange(predicted_runs()) + 0.5) / predicted_runs()
+        self.run_quantiles = stats.t.ppf(fractions, self.df).tolist() if self.df > 0 else None
         leverages = np.einsum("ij,jk,ik->i", x, self.inverse, x)
         self.max_leverage = float(leverages.max())
         self.residuals: pd.Series | None = None  # by the run each belongs to, once with_residuals has them
@@ -10685,8 +10685,8 @@ def _stationary(
 def _ascent(numeric: list[dict], ascent: np.ndarray, tiny: float) -> dict[str, float] | None:
     """Return the way the prediction improves fastest from the best settings, a fraction per factor; None when flat.
 
-    Each factor's share is its slope over the largest slope, in coded units: a factor with share 1
-    moves half its range while another with share -0.5 moves a quarter of its range down.
+    Each factor's fraction is its slope over the largest slope, in coded units: a factor with fraction 1
+    moves half its range while another with fraction -0.5 moves a quarter of its range down.
     """
     if not len(ascent) or np.abs(ascent).max() <= tiny:
         return None
@@ -11474,7 +11474,7 @@ def target_settings(request: dict) -> dict:
     The reply lists each response's target, its prediction at the answer with its 95% intervals and
     whether it is within reach of its target (``given``); whether every one is (``reached``); the settings,
     coded and in their own units, with ``confirm_at`` rounded for the plant; the leverage there against the
-    runs' for the model that leans furthest; ``share``, the part of the settings tried that give the targets;
+    runs' for the model that leans furthest; ``fraction``, the part of the settings tried that give the targets;
     the ``overlay`` over two factors (``pair``, when the reader chose them) of the line along which each
     response is predicted at its target, the others at the answer, with the design's runs marked (see
     :func:`_target_overlay`); and ``search``, what the code the page shows needs.
@@ -11538,7 +11538,7 @@ def target_settings(request: dict) -> dict:
         "max_leverage": leaning["max_leverage"],
         "leverage_of": leaning["name"],
         "extrapolating": any(r["extrapolating"] for r in responses),
-        "share": giving / tried[0],
+        "fraction": giving / tried[0],
         "tried": tried[0],
         "near": TARGET_NEAR,
         "overlay": _target_overlay(whole, surfaces, goals, region, _pair_sent(request.get("pair"), names), design),
@@ -11648,7 +11648,7 @@ def _target_blend(request: dict, whole: dict) -> dict:
         "max_leverage": leaning["max_leverage"],
         "leverage_of": leaning["name"],
         "extrapolating": any(r["extrapolating"] for r in responses),
-        "share": giving / len(drawn),
+        "fraction": giving / len(drawn),
         "tried": len(drawn),
         "near": TARGET_NEAR,
         # A response's reach is thinner than the grid, so nothing is shaded, as over two factors. A run of four
@@ -12023,7 +12023,7 @@ def specification(request: dict) -> dict:
     (see :func:`_windows_by_level`), since a level is chosen, not moved to.
 
     :data:`SPECIFICATION_DRAWN` settings of the numeric factors are drawn evenly from their ranges, without
-    those the limits on the settings rule out, and judged with the library's ``feasible_region``: ``share`` is
+    those the limits on the settings rule out, and judged with the library's ``feasible_region``: ``fraction`` is
     the part of them at which every prediction is inside its window, and ``likely`` the part at which one new
     run meets every window with each of :data:`CHANCES` or more. ``surest`` is the setting tried at which that
     chance is highest. Both are None when a model has no runs left to estimate the noise from. With several
@@ -12095,7 +12095,7 @@ def specification(request: dict) -> dict:
         }
     reply = {
         "responses": _window_responses(whole, windows, transforms),
-        "share": float(tried["feasible"].mean()),
+        "fraction": float(tried["feasible"].mean()),
         "likely": {f"{c:g}": float((chance >= c).mean()) for c in CHANCES} if known else None,
         "surest": surest,
         "tried": len(drawn),
@@ -12157,7 +12157,7 @@ def _blend_specification(request: dict, whole: dict) -> dict:
 
     It is :func:`specification` for a mixture. :data:`SPECIFICATION_DRAWN` blends are drawn evenly from the
     region of blends and judged with the library's ``feasible_region`` on the responses' Scheffé models:
-    ``share``, ``likely`` and ``surest`` are :func:`specification`'s, of blends. A mixture has no what-if
+    ``fraction``, ``likely`` and ``surest`` are :func:`specification`'s, of blends. A mixture has no what-if
     panel to judge through and no level to hold, so ``held`` and ``levels`` are empty; ``surest`` gives the
     blend as each component's proportion, and as it is weighed out in ``confirm_at`` (see :func:`_weighed`).
     ``overlay`` is drawn over the triangle of three components (see :func:`_window_triangle`), None for more.
@@ -12193,7 +12193,7 @@ def _blend_specification(request: dict, whole: dict) -> dict:
         }
     reply = {
         "responses": _window_responses(whole, windows, transforms),
-        "share": float(tried["feasible"].mean()),
+        "fraction": float(tried["feasible"].mean()),
         "likely": {f"{c:g}": float((chance >= c).mean()) for c in CHANCES} if known else None,
         "surest": surest,
         "tried": len(drawn),
@@ -12298,10 +12298,10 @@ def _windows_by_level(
 ) -> list[dict[str, Any]]:
     """Return what the windows give at each combination of the categorical factors' levels; none without such a factor.
 
-    For each combination: its ``levels``, by their factors; ``share``, the part of the settings tried at which
+    For each combination: its ``levels``, by their factors; ``fraction``, the part of the settings tried at which
     every prediction is inside its window there; ``surest``, the highest chance that one new run meets every
     window there, None when no chance can be given; and ``here``, whether it is the combination ``point`` holds,
-    whose share is the reply's own. ``judged`` judges the settings tried with every factor as at a point.
+    whose fraction is the reply's own. ``judged`` judges the settings tried with every factor as at a point.
 
     shortcut: the first :data:`SPECIFICATION_LEVELS` combinations are judged, each a row of a table, since each
     costs a judging of every setting tried; the reply's ``levels_in_all`` says how many there are, so the page says
@@ -12317,7 +12317,7 @@ def _windows_by_level(
         out.append(
             {
                 "levels": [{"name": f["name"], "value": _in_units(f, levels[f["name"]])} for f in categorical],
-                "share": float(tried["feasible"].mean()),
+                "fraction": float(tried["feasible"].mean()),
                 "surest": None if np.isnan(chance).any() else float(chance.max()),
                 "here": all(math.isclose(levels[f["name"]], point[f["name"]], abs_tol=1e-9) for f in categorical),
             }
@@ -12515,14 +12515,14 @@ def _balanced_at(
     """
     responses = _balanced_responses(aimed, goals, fits, point)
     weights = [g["importance"] for g in goals]
-    share = [r["d"] ** (w / sum(weights)) for r, w in zip(responses, weights, strict=True)]
+    parts = [r["d"] ** (w / sum(weights)) for r, w in zip(responses, weights, strict=True)]
     leaning = max(responses, key=lambda r: r["leverage"] / r["max_leverage"] if r["max_leverage"] else 0.0)
     return {
         "balanced": True,
         "aimed": [r["name"] for r in aimed],
         "responses": responses,
         "composite": float(composite_desirability([r["d"] for r in responses], weights)),
-        "limiting": responses[int(np.argmin(share))]["name"],
+        "limiting": responses[int(np.argmin(parts))]["name"],
         "coded": point,
         "leverage": leaning["leverage"],
         "max_leverage": leaning["max_leverage"],
@@ -13680,7 +13680,7 @@ def _moved(spec: dict, found: dict[str, Any]) -> list[dict[str, Any]]:
     others, and every categorical factor, keep theirs.
     """
     widened = found.get("new_ranges") or {}
-    shares = found.get("direction") or {}
+    slopes = found.get("direction") or {}
     moved = []
     for f in spec["factors"]:
         if _categorical(f):
@@ -13688,8 +13688,8 @@ def _moved(spec: dict, found: dict[str, Any]) -> list[dict[str, Any]]:
         elif f["name"] in widened:
             low, high = _inside_possible(spec, f["name"], *widened[f["name"]], keep_width=False)
             moved.append({**f, "low": float(f"{low:.12g}"), "high": float(f"{high:.12g}")})
-        elif f["name"] in shares:
-            step = float(f"{shares[f['name']] * (f['high'] - f['low']) / 2:.2g}")
+        elif f["name"] in slopes:
+            step = float(f"{slopes[f['name']] * (f['high'] - f['low']) / 2:.2g}")
             low, high = _inside_possible(spec, f["name"], f["low"] + step, f["high"] + step, keep_width=True)
             moved.append({**f, "low": float(f"{low:.12g}"), "high": float(f"{high:.12g}")})
         else:

@@ -138,7 +138,9 @@ def test_a_specification_is_judged_at_each_level_in_its_own_region(api, study):
     rows = {row["levels"][0]["value"]: row for row in judged["levels"]}
     assert set(rows) == {"A", "B"}
     assert rows["A"]["here"]
-    assert rows["A"]["share"] == pytest.approx(judged["share"]), "the reply's own share is that of the level it is at"
+    assert rows["A"]["fraction"] == pytest.approx(judged["fraction"]), (
+        "the reply's own fraction is that of the level it is at"
+    )
 
 
 def test_the_charts_are_drawn_and_the_next_runs_keep_the_limit(api, study):

@@ -98,7 +98,7 @@ import {
   whatIfSentences,
   whatIfStart,
 } from "../../../web/best.js";
-import { findingWords, fmt, pval, shareWords as wholeShare } from "../../../web/logic.js";
+import { findingWords, fmt, pval, percentWords as wholePercent } from "../../../web/logic.js";
 import { CONFIRMATION as PYTHON_CONFIRMATION, fittedRuns } from "../../../web/python.js";
 
 const WORDS = { label: "Yield", units: "%" };
@@ -272,7 +272,7 @@ describe("the checks under the answer", () => {
     said: (kind) => findingWords((analysis.findings ?? []).filter((finding) => finding.kind === kind), WORDS)[0] ?? "",
     number: fmt,
     p: pval,
-    share: wholeShare,
+    percent: wholePercent,
     label: WORDS.label,
   });
   const learnChecks = (analysis, best, _words, options) => checksOf(analysis, best, told(analysis), options);
@@ -760,7 +760,7 @@ describe("a mixture's best blend", () => {
     ]);
     assert.equal(whereWords(thickness, both, HARDNESS), "high end; a higher Hardness may lie above");
     assert.match(BLEND_PROCESS_SENSITIVITY, /so the blend still sums to 1\. Each process variable is moved alone\.$/);
-    const tell = { said: () => "", number: fmt, p: pval, share: wholeShare };
+    const tell = { said: () => "", number: fmt, p: pval, percent: wholePercent };
     const checks = checksOf({ summary: {}, findings: [] }, { ...both, leverage: 0.5, max_leverage: 0.8 }, tell, { blend: true });
     assert.equal(checks.at(-1).says, "This blend, at these process settings, lies where the runs can speak for the prediction.");
   });
@@ -1342,9 +1342,9 @@ describe("the trade-offs between the responses", async () => {
 });
 
 describe("the settings that give a target", async () => {
-  const { solveSentences, targetCaption, targetLead, targetRows, targetShare } = await import("../../../web/best.js");
+  const { solveSentences, targetCaption, targetLead, targetRows, targetFraction } = await import("../../../web/best.js");
   const yieldAt = { name: "Yield", label: "Yield", units: "%", target: 62, predicted: 62, prediction: [59.5, 64.5] };
-  const found = { reached: true, share: 0.0698, tried: 20000, near: 0.02, responses: [yieldAt] };
+  const found = { reached: true, fraction: 0.0698, tried: 20000, near: 0.02, responses: [yieldAt] };
 
   test("the lead says whether the models give the targets inside the ranges", () => {
     assert.equal(targetLead(found), "These settings give the target, by the models.");
@@ -1357,12 +1357,12 @@ describe("the settings that give a target", async () => {
     assert.equal(targetLead(found, { blend: true }), "This blend gives the target, by the models.");
     assert.equal(targetLead({ ...found, reached: false }, { blend: true }), "No blend within your bounds gives the target, by the models. This one comes closest.");
     assert.equal(
-      targetShare(found, { blend: true }),
+      targetFraction(found, { blend: true }),
       "About 7% of the 20,000 blends tried give the target to within 2% of the range of the response's results: " +
         "more than one blend does. This is the one nearest the middle of the blends your bounds allow.",
     );
     assert.match(targetLead({ ...found, reached: false }, { blend: true, limits: true }), /^No blend within your bounds and limits gives/);
-    assert.match(targetShare(found, { blend: true, limits: true }), /the middle of the blends your bounds and limits allow\.$/);
+    assert.match(targetFraction(found, { blend: true, limits: true }), /the middle of the blends your bounds and limits allow\.$/);
     const triangle = { kind: "ternary", components: ["A", "B", "C"], responses: [{ name: "Yield", z: [60, 64], levels: [62] }] };
     assert.equal(
       targetCaption(triangle, [], [yieldAt]),
@@ -1377,12 +1377,12 @@ describe("the settings that give a target", async () => {
 
   test("the fraction of the settings tried that give the targets is said when some do", () => {
     assert.equal(
-      targetShare(found),
+      targetFraction(found),
       "About 7% of the 20,000 settings tried give the target to within 2% of the range of the response's results: " +
         "more than one setting does. These are the ones nearest the center of your ranges, where your runs are gathered.",
     );
-    assert.match(targetShare({ ...found, share: 0.0004 }), /^Fewer than 1 in 1,000 of the 20,000 settings tried/);
-    assert.equal(targetShare({ ...found, reached: false, share: 0 }), "");
+    assert.match(targetFraction({ ...found, fraction: 0.0004 }), /^Fewer than 1 in 1,000 of the 20,000 settings tried/);
+    assert.equal(targetFraction({ ...found, reached: false, fraction: 0 }), "");
   });
 
   test("each response is listed with its target, its prediction and its interval", () => {
@@ -1426,12 +1426,12 @@ describe("the settings that give a target", async () => {
 });
 
 describe("the settings that meet a specification", async () => {
-  const { shareWords, surestSentence, windowCaption, windowChance, windowLead, windowLevels } = await import("../../../web/best.js");
-  const one = { responses: [{ name: "Yield" }], held: [], share: 0.17325, likely: { 0.5: 0.1702, 0.9: 0.08655 } };
+  const { fractionWords, surestSentence, windowCaption, windowChance, windowLead, windowLevels } = await import("../../../web/best.js");
+  const one = { responses: [{ name: "Yield" }], held: [], fraction: 0.17325, likely: { 0.5: 0.1702, 0.9: 0.08655 } };
   const two = { ...one, responses: [{ name: "Yield" }, { name: "Cost" }], held: [{ name: "S", value: "B" }] };
 
   test("a share is written to a whole percent, to a tenth below ten, and as less than a tenth", () => {
-    assert.deepEqual([0.17325, 0.0344, 0.0004, 0, 1].map(shareWords), ["17%", "3.4%", "less than 0.1%", "0%", "100%"]);
+    assert.deepEqual([0.17325, 0.0344, 0.0004, 0, 1].map(fractionWords), ["17%", "3.4%", "less than 0.1%", "0%", "100%"]);
   });
 
   test("the lead says over what fraction of the settings the predictions are inside the windows", () => {
@@ -1440,7 +1440,7 @@ describe("the settings that meet a specification", async () => {
       windowLead(two, { limits: true }),
       "By the models, 17% of the settings inside your ranges and limits give every response inside every window, with S at B.",
     );
-    assert.equal(windowLead({ ...one, share: 0 }), "By the models, no setting inside your ranges gives the response inside its window.");
+    assert.equal(windowLead({ ...one, fraction: 0 }), "By the models, no setting inside your ranges gives the response inside its window.");
   });
 
   test("the chance is said for each line drawn, or why none can be given", () => {
@@ -1448,12 +1448,12 @@ describe("the settings that meet a specification", async () => {
     assert.match(windowChance({ ...two, likely: { 0.5: 0.03, 0.9: 0 } }), /^At no setting does one new run meet every window with a chance of 90% or more; it does with 50% or more at 3% of them\./);
     assert.match(windowChance({ ...one, likely: { 0.5: 0, 0.9: 0 } }), /with a chance of 90% or more, nor of 50%\. The noise is wide/);
     assert.equal(windowChance({ ...one, likely: null }), "No runs are left to estimate the noise, so the chance that a new run meets its window cannot be given.");
-    assert.equal(windowChance({ ...one, share: 0 }), "");
+    assert.equal(windowChance({ ...one, fraction: 0 }), "");
   });
 
   test("a mixture's windows are met by blends, and its chart is its triangle", () => {
     assert.equal(windowLead(one, { blend: true }), "By the models, 17% of the blends within your bounds give the response inside its window.");
-    assert.equal(windowLead({ ...one, share: 0 }, { blend: true }), "By the models, no blend within your bounds gives the response inside its window.");
+    assert.equal(windowLead({ ...one, fraction: 0 }, { blend: true }), "By the models, no blend within your bounds gives the response inside its window.");
     assert.match(windowLead(one, { blend: true, limits: true }), /of the blends within your bounds and limits give/);
     assert.match(windowChance(one, { blend: true }), /^One new run meets its window with a chance of 90% or more at 8\.7% of the blends, and of 50% or more at 17%\./);
     assert.match(windowChance({ ...one, likely: { 0.5: 0.03, 0.9: 0 } }, { blend: true }), /^At no blend does one new run meet its window with a chance of 90% or more/);
@@ -1483,8 +1483,8 @@ describe("the settings that meet a specification", async () => {
   test("each combination of levels has a row: its share, its highest chance, and whether What if has it", () => {
     const at = (supplier, lot) => [{ name: "S", value: supplier }, { name: "Lot", value: lot }];
     const levels = [
-      { levels: at("A", 1), share: 0, surest: 0.0312, here: false },
-      { levels: at("B", 2), share: 0.17325, surest: 0.9925, here: true },
+      { levels: at("A", 1), fraction: 0, surest: 0.0312, here: false },
+      { levels: at("B", 2), fraction: 0.17325, surest: 0.9925, here: true },
     ];
     assert.deepEqual(windowLevels({ ...two, levels }), {
       columns: ["S", "Lot", "Settings that meet it", "Highest chance", "Under What if"],
@@ -1544,7 +1544,7 @@ describe("what if: a blend", () => {
 
   test("moving one component shares the rest among the others as they were, so the blend still sums to 1", () => {
     const moved = blendMoved(parts, { A: 0.2, B: 0.6, C: 0.2 }, "A", 0.6);
-    assert.deepEqual(moved, { A: 0.6, B: 0.3, C: 0.1 }, "B keeps three times C's share: its Cox direction");
+    assert.deepEqual(moved, { A: 0.6, B: 0.3, C: 0.1 }, "B keeps three times C's fraction: its Cox direction");
     assert.ok(Math.abs(sum(moved) - 1) < 1e-12);
   });
 

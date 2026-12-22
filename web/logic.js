@@ -1429,7 +1429,7 @@ export function runSheetCsv(design, results) {
 const figures = (value, digits = 3) => marked(String(Number(Number(value).toPrecision(digits))));
 
 /** A fraction as a whole percentage; one that would round up to 100% and is not all of it as "more than 99%". */
-export const shareWords = (share) => (share >= 0.995 && share < 1 ? "more than 99%" : `${Math.round(share * 100)}%`);
+export const percentWords = (fraction) => (fraction >= 0.995 && fraction < 1 ? "more than 99%" : `${Math.round(fraction * 100)}%`);
 
 /**
  * Two chances as percentages, to as few decimals (up to 3) as tell them apart and keep a chance that is not 0 or 1
@@ -1497,8 +1497,8 @@ const FINDINGS = {
   depends: (f) => `The effect of ${f.factor} depends on ${f.on}: interpret the two together, not one at a time.`,
   curves: (f, { label }) => `${label} curves over ${f.factor}: its best setting may lie inside the range, not at an end.`,
   fit(f, { label }) {
-    const seen = `The model explains ${shareWords(f.explained)} of the variation in ${label}`;
-    return f.unseen === null ? `${seen}.` : `${seen}, and about ${shareWords(f.unseen)} in runs it has not seen.`;
+    const seen = `The model explains ${percentWords(f.explained)} of the variation in ${label}`;
+    return f.unseen === null ? `${seen}.` : `${seen}, and about ${percentWords(f.unseen)} in runs it has not seen.`;
   },
   saturated: (f) =>
     "The model uses every run, so none is left to measure the noise with: " +
@@ -2450,12 +2450,12 @@ function evenPercent(percent, digits) {
  * all, and never a false 0% or 100%. A fraction and what it leaves sum to 100%, so a lone limit's "rules out"
  * agrees with the "leave" written beside it.
  */
-export function shareText(share) {
-  if (share <= 0) return "none";
-  if (share < 0.001) return "less than 0.1%";
-  if (share > 0.999 && share < 1) return "more than 99.9%";
-  const digits = share < 0.01 || (share > 0.99 && share < 1) ? 1 : 0;
-  return `${marked(evenPercent(100 * share, digits).toFixed(digits))}%`;
+export function fractionText(fraction) {
+  if (fraction <= 0) return "none";
+  if (fraction < 0.001) return "less than 0.1%";
+  if (fraction > 0.999 && fraction < 1) return "more than 99.9%";
+  const digits = fraction < 0.01 || (fraction > 0.99 && fraction < 1) ? 1 : 0;
+  return `${marked(evenPercent(100 * fraction, digits).toFixed(digits))}%`;
 }
 
 /**
@@ -2483,7 +2483,7 @@ export function failedLimitWords(proposed) {
   if (proposed.problem) return `${named}. ${proposed.problem}`;
   return (
     `${named}. The limit ${proposed.expression} rules out their settings and keeps every run that gave a result. ` +
-    `It rules out ${shareText(proposed.removed)} of your ranges.`
+    `It rules out ${fractionText(proposed.removed)} of your ranges.`
   );
 }
 
@@ -2510,7 +2510,7 @@ export function limitEffect(entry, probes, mixture = false) {
   if (entry.redundant === "alone") return mixture ? "Rules out no blend your bounds allow." : "Rules out nothing within your ranges.";
   if (entry.redundant === "others") return "Rules out nothing the other limits do not.";
   // From here the limit rules out a part of the ranges, even one too thin for the sample or the rounding to see.
-  const part = entry.removed > 0 ? shareText(entry.removed) : "less than 0.1%";
+  const part = entry.removed > 0 ? fractionText(entry.removed) : "less than 0.1%";
   const said = `Rules out ${part} of ${mixture ? "the blends your bounds allow" : "your ranges"}`;
   if (!probes || !entry.removes) return `${said}.`;
   const corners = entry.removes.filter((row) => row !== probes.center).length;
@@ -2535,7 +2535,7 @@ export function limitsSummary(reply, factors) {
   // Some setting can be run, and a limit that rules out anything leaves less than all, however thin either part.
   const cuts = read.some((c) => c.redundant !== "alone");
   const kept =
-    reply.kept <= 0 ? "less than 0.1%" : cuts && reply.kept >= 1 ? "more than 99.9%" : shareText(reply.kept);
+    reply.kept <= 0 ? "less than 0.1%" : cuts && reply.kept >= 1 ? "more than 99.9%" : fractionText(reply.kept);
   const whole = reply.mixture ? "the blends your bounds allow to make" : "your ranges to run";
   said.push({ text: `The limits leave ${kept} of ${whole}.`, error: false });
   if (!reply.center_allowed) said.push({ text: "The center of the ranges cannot be run.", error: false });

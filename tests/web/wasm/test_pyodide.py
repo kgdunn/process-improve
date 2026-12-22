@@ -223,7 +223,7 @@ def test_the_settings_for_a_target_under_pyodide_are_native_python_s(pyodide, ap
         python.ok("api_target_settings", {**request, "targets": {name: target}}) for python in (pyodide, api)
     )
     assert (under["reached"], native["reached"]) == (True, True)
-    assert under["share"] == native["share"], "the same settings are drawn, and the same of them give the target"
+    assert under["fraction"] == native["fraction"], "the same settings are drawn, and the same of them give the target"
     assert [s["value"] for s in under["settings"]] == pytest.approx([s["value"] for s in native["settings"]], rel=1e-6)
     assert under["responses"][0]["predicted"] == pytest.approx(native["responses"][0]["predicted"], rel=1e-9)
     solve = {**request, "response": name, "target": target, "factor": "T", "settings": {"P": 2, "F": 15}}
@@ -243,7 +243,7 @@ def test_a_specification_judged_under_pyodide_is_native_python_s(pyodide, api, h
         "at": {"T": 175, "P": 2, "F": 15},
     }
     under, native = (python.ok("api_specification", request) for python in (pyodide, api))
-    assert under["share"] == native["share"], "the same settings are drawn, and the same of them meet the window"
+    assert under["fraction"] == native["fraction"], "the same settings are drawn, and the same of them meet the window"
     assert under["likely"] == pytest.approx(
         native["likely"], abs=1e-3
     )  # a setting on a chance's edge may fall either way
@@ -278,7 +278,7 @@ def test_two_windows_joined_by_their_residuals_under_pyodide_are_native_python_s
     native = api.ok("api_specification", {**request, **windows})
     np.testing.assert_allclose(under["search"]["correlation"], native["search"]["correlation"], atol=1e-9)
     assert abs(native["search"]["correlation"][0][1]) > 0.5, "the two responses share their noise"
-    assert under["share"] == native["share"]
+    assert under["fraction"] == native["fraction"]
     assert under["surest"]["probability"] == pytest.approx(native["surest"]["probability"], abs=1e-9)
     np.testing.assert_allclose(under["overlay"]["probability"], native["overlay"]["probability"], atol=2e-6)
     start = time.perf_counter()
@@ -302,14 +302,14 @@ def test_a_mixture_s_target_and_specification_under_pyodide_are_native_python_s(
     aimed = time.perf_counter() - start
     native = api.ok("api_target_settings", {**study, "targets": {"y": 28.0}})
     assert (under["reached"], native["reached"]) == (True, True)
-    assert under["share"] == native["share"], "the same blends are drawn, and the same of them give the target"
+    assert under["fraction"] == native["fraction"], "the same blends are drawn, and the same of them give the target"
     assert [s["value"] for s in under["settings"]] == pytest.approx([s["value"] for s in native["settings"]], abs=1e-6)
     assert under["confirm_at"] == native["confirm_at"]
     start = time.perf_counter()
     under = pyodide.ok("api_specification", {**study, "windows": {"y": [27.0, 29.5]}})
     judged = time.perf_counter() - start
     native = api.ok("api_specification", {**study, "windows": {"y": [27.0, 29.5]}})
-    assert under["share"] == native["share"]
+    assert under["fraction"] == native["fraction"]
     assert under["surest"]["probability"] == pytest.approx(native["surest"]["probability"], abs=1e-9)
     assert under["overlay"]["acceptable"] == native["overlay"]["acceptable"]
     assert max(aimed, judged) < SEARCH_CEILING, f"aimed in {aimed:.1f} s and judged in {judged:.1f} s under Pyodide"

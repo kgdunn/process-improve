@@ -74,7 +74,7 @@ def test_windows_on_two_responses_are_met_together_and_cleared(studied):
     page = studied
     alone = window(page, "Yield", "low", "58")
     both = window(page, "Cost", "high", "62")
-    assert both["share"] < alone["share"], "a second window leaves fewer settings"
+    assert both["fraction"] < alone["fraction"], "a second window leaves fewer settings"
     assert [r["name"] for r in both["responses"]] == ["Yield", "Cost"]
     assert page.text_content("#window-out .lead").endswith("give every response inside every window.")
     assert names(page)[1:3] == ["Yield: 58% and above", "Cost: 62 $/kg and below"]
@@ -98,7 +98,9 @@ def test_the_chart_is_drawn_through_the_what_if_settings_and_follows_them(studie
     reveal(page, "#window-chart")
     moved = last_reply(page, "api_specification")["result"]
     assert moved["overlay"]["held"] == [{"name": "F", "value": 12}]
-    assert moved["share"] == pytest.approx(found["share"]), "the fraction is over every setting, wherever What if is"
+    assert moved["fraction"] == pytest.approx(found["fraction"]), (
+        "the fraction is over every setting, wherever What if is"
+    )
     page.wait_for_function("document.querySelector('#window-chart figcaption').textContent.includes('F at 12 L/min')")
     page.select_option("#window-up", "F")
     page.wait_for_function(f"{PLOT}.layout.yaxis.title.text.startsWith('F')")
@@ -159,4 +161,4 @@ def test_a_study_with_a_categorical_factor_says_what_the_window_gives_at_each_le
     assert [row[0] for row in rows] == ["A", "B"]
     here = found["held"][0]["value"]
     assert {row[0]: row[3] for row in rows} == {here: "yes", "B" if here == "A" else "A": ""}
-    assert [row["share"] for row in found["levels"] if row["here"]] == [found["share"]]
+    assert [row["fraction"] for row in found["levels"] if row["here"]] == [found["fraction"]]

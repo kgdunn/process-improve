@@ -155,8 +155,8 @@ const ringSvg = (filled, inks, track, width) => {
   const r = 50 - width * 50, turn = Math.PI / 180;
   const at = a => `${(50 + r * Math.sin(a * turn)).toFixed(2)} ${(50 - r * Math.cos(a * turn)).toFixed(2)}`;
   const arc = (a, b, ink) => (b - a < 0.4 ? "" : `<path d="M${at(a)} A${r.toFixed(2)} ${r.toFixed(2)} 0 ${b - a > 180 ? 1 : 0} 1 ${at(b)}" style="stroke:${ink}"/>`);
-  const sectors = filled.map((share, i) => { const a = (i * 360) / filled.length + RING_GAP / 2, b = ((i + 1) * 360) / filled.length - RING_GAP / 2,
-    full = a + (b - a) * share; return arc(a, full, inks[i]) + arc(full, b, track); }).join("");
+  const sectors = filled.map((fraction, i) => { const a = (i * 360) / filled.length + RING_GAP / 2, b = ((i + 1) * 360) / filled.length - RING_GAP / 2,
+    full = a + (b - a) * fraction; return arc(a, full, inks[i]) + arc(full, b, track); }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke-width="${(width * 100).toFixed(2)}">${sectors}</g></svg>`;
 };
 const asImage = svg => "data:image/svg+xml;utf8," + encodeURIComponent(svg);
@@ -325,7 +325,7 @@ function ringRules(z, px, overview, dot) {
   const disc = ink => asImage(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="${ink}"/></svg>`);
   const discs = [disc(css("--panel")), disc(css("--map-bubble"))];
   // A topic's sector is filled as far as the fraction of the topic's terms, of those drawn, that the book has.
-  const share = id => { const all = DATA.nodes.filter(n => n.cluster === id && onMap.has(n.id));
+  const fractions = id => { const all = DATA.nodes.filter(n => n.cluster === id && onMap.has(n.id));
     return BOOKS.map(b => (all.length ? all.filter(n => termBooks.get(n.id).includes(b)).length / all.length : 0)); };
   const taken = [];
   return [
@@ -337,7 +337,7 @@ function ringRules(z, px, overview, dot) {
       const words = c.short.split(" "), room = d - 2 * rim - 8;
       const fits = Math.min(13 * room / Math.max(...words.map(w => textWidth(w, 13, "600"))), room / (1.2 * (words.length + 1)));
       const side = overview && fits < BESIDE.font ? besideTopic(c, z, taken) : null;   // too wide to be inside at any size
-      return { selector: `#${c.id}`, style: { "background-image": [asImage(ringSvg([1, ...share(c.id)], inks, track, RIM_MOST)), ...discs],
+      return { selector: `#${c.id}`, style: { "background-image": [asImage(ringSvg([1, ...fractions(c.id)], inks, track, RIM_MOST)), ...discs],
         "background-width": ["100%", inner, inner], "background-height": ["100%", inner, inner],
         "background-image-opacity": [1, 1, overview ? 0.9 : 0.55],   // the last as the topic's own fill is
         ...(overview ? { "font-size": px(Math.min(13, Math.max(BESIDE.font, fits))), "text-max-width": px(room), "text-background-opacity": 0,

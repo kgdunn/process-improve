@@ -206,7 +206,7 @@ def test_the_specification_is_judged_over_the_blends_the_limits_allow(api):
     a, b = (grid.ravel() for grid in np.meshgrid(step, step))
     inside = (a + b <= 1) & (a <= 0.4)
     meets = 10 * a + 2 * b + (1 - a - b) >= 5
-    assert judged["share"] == pytest.approx(meets[inside].mean(), abs=0.03)
+    assert judged["fraction"] == pytest.approx(meets[inside].mean(), abs=0.03)
     assert judged["surest"]["settings"]["A"] <= 0.4 + 1e-9
 
 

@@ -2514,7 +2514,7 @@ def assert_same_target_settings(namespace: dict, found: dict, spec: dict) -> Non
     for r in found["responses"]:
         assert namespace["reached"][r["name"]] == pytest.approx(r["predicted"], rel=1e-5), r["name"]
     if not found["search"]["held"]:  # the page's share is over every level it tried; the code's at the level found
-        assert float(namespace["giving"].mean()) == pytest.approx(found["share"], abs=1e-12)
+        assert float(namespace["giving"].mean()) == pytest.approx(found["fraction"], abs=1e-12)
 
 
 @pytest.mark.slow
@@ -2573,7 +2573,7 @@ def test_the_target_code_finds_the_page_s_blend(api, node, request_, targets):
         assert namespace["settings"][name] == pytest.approx(share, abs=1e-5), name
     for r in found["responses"]:
         assert namespace["reached"][r["name"]] == pytest.approx(r["predicted"], rel=1e-5), r["name"]
-    assert float(namespace["giving"].mean()) == pytest.approx(found["share"], abs=1e-12)
+    assert float(namespace["giving"].mean()) == pytest.approx(found["fraction"], abs=1e-12)
 
 
 @pytest.mark.slow
@@ -2689,7 +2689,7 @@ def assert_same_specification(namespace: dict, found: dict) -> None:
     """Assert that the code judges the page's settings: the same fraction, chances and surest settings."""
     judged = namespace["judged"]
     assert len(judged) == found["tried"]
-    assert float(judged["feasible"].mean()) == pytest.approx(found["share"], abs=1e-12)
+    assert float(judged["feasible"].mean()) == pytest.approx(found["fraction"], abs=1e-12)
     if found["likely"] is None:
         assert judged["probability"].isna().all()
         return
@@ -2710,7 +2710,7 @@ def test_the_specification_s_code_judges_the_page_s_settings_and_draws_its_chart
     request = {**held, **sent_of(by_name(simulation)), "models": {"Cost": "interactions"}}
     windows = {"Yield": [58.0, None], "Cost": [None, 62.0]}
     found = api.ok("api_specification", {**request, "windows": windows, "at": {**CENTER, "P": 2.5}, "pair": ["T", "F"]})
-    assert 0 < found["likely"]["0.9"] < found["share"] < 1
+    assert 0 < found["likely"]["0.9"] < found["fraction"] < 1
     overlay = found["overlay"]
     correlation = found["search"]["correlation"]
     assert correlation is not None, "the runs leave enough to take the responses' errors as correlated"

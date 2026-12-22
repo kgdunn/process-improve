@@ -532,7 +532,7 @@ def test_a_mixture_has_the_blend_for_a_target_and_the_blends_that_meet_a_specifi
     lead = page.text_content("#window-out .lead")
     assert lead.startswith("By the models, ")
     assert lead.endswith(" of the blends within your bounds give the response inside its window.")
-    assert 0 < judged["share"] < 1
+    assert 0 < judged["fraction"] < 1
     page.wait_for_selector("#window-chart .js-plotly-plot")
     plot = page.locator("#window-chart .plot")
     assert plot.evaluate(KINDS) == ["scatterternary"]
