@@ -1126,6 +1126,14 @@ def test_a_region_that_constraints_make_flat_is_screened_without_the_promise_of_
     assert _build(factors, screening).metadata["inestimable_columns"] == ["M3"]
 
 
+def test_one_component_that_constraints_hold_fixed_is_named_as_a_factor_to_leave_out() -> None:
+    factors = [Factor(name=f"M{i}", type="mixture") for i in range(3)]
+    limits = [Constraint(expression="M0 <= 0.3"), Constraint(expression="M0 >= 0.3")]
+    screening = recommend_strategy(factors=factors, responses=_maximise(), constraints=limits)["stages"][0]
+    assert "cannot estimate M2 beside the others" in screening["purpose"]
+    assert "held fixed is not a factor of this study: leave it out" in screening["purpose"]
+
+
 @pytest.mark.parametrize("bounds", [{}, {"low": 0.1}, {"min_when_used": 0.1}])
 def test_three_components_in_a_region_that_is_not_flat_keep_the_effects_with_their_standard_errors(
     bounds: dict,

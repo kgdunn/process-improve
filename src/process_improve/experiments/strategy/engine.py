@@ -273,12 +273,13 @@ def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
         lost = _columns_a_flat_region_loses(spec, params)
         if lost:
             purpose = (
-                "Screen the mixture components with the linear Scheffe model. The limits hold a total of some "
-                f"components fixed, so the model cannot estimate {', '.join(lost)} beside the others, and a "
-                "component's effect over its range has no standard error: its direction leaves the region. "
-                "Components whose total is fixed are a blend of their own: name each such group with "
-                "Factor(group=...), and generate_design builds a mixture-of-mixtures design for a crossed model "
-                "such as model_type='scheffe_linear * scheffe_linear'."
+                "Screen the mixture components with the linear Scheffe model. The limits hold a component, or a "
+                f"total of components, fixed, so the model cannot estimate {', '.join(lost)} beside the others, "
+                "and a component's effect over its range has no standard error: its direction leaves the region. "
+                "A component that is held fixed is not a factor of this study: leave it out. Components whose "
+                "total is fixed are a blend of their own: name each such group with Factor(group=...), and "
+                "generate_design builds a mixture-of-mixtures design for a crossed model such as "
+                "model_type='scheffe_linear * scheffe_linear'."
             )
     return ExperimentalStage(
         stage_number=1,

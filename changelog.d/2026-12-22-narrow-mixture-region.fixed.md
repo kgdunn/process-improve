@@ -18,5 +18,6 @@
 - **`recommend_strategy`: a plan for a narrow or a flat mixture region (#1945).** Every stage of the plan for a
   narrow region builds; before, `generate_design` refused its optimization stage. In a region that constraints
   make flat (`A + B <= 0.5` with `A + B >= 0.5`) the screening stage no longer promises each component's effect
-  with a standard error, which such a region cannot give: it names the column the model loses, and points to a
-  mixture-of-mixtures design, with the components whose total is fixed named as a group.
+  with a standard error, which such a region cannot give: it names the column the model loses, says to leave out
+  a component that is held fixed, and points to a mixture-of-mixtures design for components whose total is
+  fixed.
