@@ -766,7 +766,9 @@ def _blends(
         raise ValueError(_NO_USABLE_BLEND)
     columns = np.arange(n_parameters)
     lost: list[str] = []
-    if labels is None and np.linalg.matrix_rank(scheffe_matrix(pool, model)) < n_parameters:
+    if labels is None:
+        # one judge of a column the region cannot estimate, the exchange's own (#1945): a region a few parts in
+        # 100 000 wide keeps its columns by numpy's rank and loses them here, as a flat one does
         columns, lost = _estimable_columns(factors, pool, model)
     return _Blends(pool, labels, columns, lost, n_parameters, isinstance(candidates, _SampledCandidates))
 

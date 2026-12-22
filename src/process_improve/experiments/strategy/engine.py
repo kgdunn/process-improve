@@ -263,9 +263,24 @@ def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
     """
     design_type, params = "mixture_screening", _constraint_params(spec)
     runs = _screening_blends(spec, params) if n >= 4 else None
+    purpose = (
+        "Screen the mixture components: fit the linear Scheffe model, and read each component's effect over "
+        "its range, with its standard error, from analyze_experiment(..., analysis_type='effects')."
+    )
     if runs is None:
         design_type, params = "mixture", {**_linear_blends(n), **params}
         runs = _built_runs(spec.factors, design_type, params)
+        lost = _columns_a_flat_region_loses(spec, params)
+        if lost:
+            purpose = (
+                "Screen the mixture components with the linear Scheffe model. The limits hold a component, or a "
+                f"total of components, fixed, so the model cannot estimate {', '.join(lost)} beside the others, "
+                "and a component's effect over its range has no standard error: its direction leaves the region. "
+                "A component that is held fixed is not a factor of this study: leave it out. Components whose "
+                "total is fixed are a blend of their own: name each such group with Factor(group=...), and "
+                "generate_design builds a mixture-of-mixtures design for a crossed model such as "
+                "model_type='scheffe_linear * scheffe_linear'."
+            )
     return ExperimentalStage(
         stage_number=1,
         stage_name="Screening",
@@ -273,13 +288,27 @@ def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
         design_params=params,
         factors=spec.factor_names,
         estimated_runs=runs,
-        purpose=(
-            "Screen the mixture components: fit the linear Scheffe model, and read each component's effect over "
-            "its range, with its standard error, from analyze_experiment(..., analysis_type='effects')."
-        ),
+        purpose=purpose,
         success_criteria={"min_significant_factors": 1},
         transition_rules=_mixture_screening_transition_rules(),
     )
+
+
+def _columns_a_flat_region_loses(spec: DOEProblemSpec, params: dict[str, Any]) -> list[str]:
+    """Return the columns of the linear blends' model that the region cannot estimate; none in most regions.
+
+    Limits that hold a total of some components fixed (``A + B <= 0.5`` with ``A + B >= 0.5``) leave a region
+    of fewer dimensions than the components have, and the blends in it estimate the linear model less a column
+    for each total. The blends are built to know, as :func:`_screening_blends` builds the screening design.
+    """
+    if _on_full_simplex(spec.factors, spec.constraints):
+        return []
+    from process_improve.experiments.designs import generate_design  # noqa: PLC0415
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        design = generate_design(spec.factors, design_type="mixture", **params)
+    return list(design.metadata.get("inestimable_columns") or [])
 
 
 def _screening_blends(spec: DOEProblemSpec, params: dict[str, Any]) -> int | None:
