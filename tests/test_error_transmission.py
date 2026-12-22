@@ -25,7 +25,7 @@ def test_the_volume_of_a_sphere_carries_its_diameter_s_error_through_the_slope()
     assert found["slopes"]["d"] == pytest.approx(math.pi * 2, rel=1e-8)
     assert found["std_dev"] == pytest.approx(math.pi * 2 * 0.01, rel=1e-8)
     assert found["variance"] == pytest.approx(found["std_dev"] ** 2)
-    assert found["shares"] == {"d": 1.0}
+    assert found["fractions"] == found["shares"] == {"d": 1.0}, "shares is the former key, until 3.0"
 
 
 def test_a_sum_adds_the_variances_and_a_product_weights_each_by_the_other_input():
@@ -34,7 +34,7 @@ def test_a_sum_adds_the_variances_and_a_product_weights_each_by_the_other_input(
     assert total["slopes"] == pytest.approx({"a": 1.0, "b": 1.0})
     product = error_transmission(lambda a, b: a * b, means={"a": 3.0, "b": 4.0}, std_devs={"a": 0.1, "b": 0.2})
     assert product["contributions"] == pytest.approx({"a": 4.0**2 * 0.1**2, "b": 3.0**2 * 0.2**2})
-    assert product["shares"]["b"] == pytest.approx(0.36 / 0.52), "b's error matters most"
+    assert product["fractions"]["b"] == pytest.approx(0.36 / 0.52), "b's error matters most"
 
 
 def test_an_input_known_exactly_transmits_nothing_and_has_no_linearity_check():

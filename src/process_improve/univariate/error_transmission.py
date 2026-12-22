@@ -68,7 +68,8 @@ def error_transmission(
         - ``variance`` and ``std_dev``: the transmitted variance, and its square root.
         - ``slopes``: each input's partial derivative at the means.
         - ``contributions``: the variance each input transmits, :math:`(\partial f/\partial x_i)^2 \sigma_i^2`.
-        - ``shares``: each contribution as a fraction of the variance; empty when the variance is 0.
+        - ``fractions``: each contribution as a fraction of the variance; empty when the variance is 0.
+          ``shares`` holds the same, under its former name, until 3.0.
         - ``linearity``: for each input with a standard deviation above 0, the function at
           :math:`\mu_i - 3\sigma_i` and :math:`\mu_i + 3\sigma_i` (``low`` and ``high``), the
           changes from ``value`` there (``down`` and ``up``), and the straight line's change,
@@ -131,12 +132,14 @@ def error_transmission(
             "up": high - value,
             "linear": CHECK_SDS * sigma[name] * slopes[name],
         }
+    fractions = {name: part / variance for name, part in contributions.items()} if variance > 0 else {}
     return {
         "value": value,
         "variance": variance,
         "std_dev": math.sqrt(variance),
         "slopes": slopes,
         "contributions": contributions,
-        "shares": {name: part / variance for name, part in contributions.items()} if variance > 0 else {},
+        "fractions": fractions,
+        "shares": fractions,  # the former key, deprecated since 2.10.0: removed in 3.0
         "linearity": linearity,
     }

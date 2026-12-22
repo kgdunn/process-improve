@@ -391,8 +391,9 @@ class DesignComparison:
               the reference's;
             - ``fds_crossings``: the fractions of the design space, to the nearest
               0.001, at which the two FDS curves cross (empty when one lies below the
-              other everywhere), and ``fds_lower_share``, the fraction of those design-space
-              fractions at which the design's curve is the lower;
+              other everywhere), and ``fds_lower_fraction``, the fraction of those design-space
+              fractions at which the design's curve is the lower (also under its former
+              name, ``fds_lower_share``, until 3.0);
             - ``design``, ``reference`` and ``n_points``.
 
         Raises
@@ -415,6 +416,7 @@ class DesignComparison:
         kept = np.flatnonzero(sign)
         changes = kept[1:][sign[kept[1:]] != sign[kept[:-1]]]
         ours, other = self.values[mine], self.values[theirs]
+        lower = float(np.mean(difference < 0))
         return {
             "design": mine,
             "reference": theirs,
@@ -426,7 +428,8 @@ class DesignComparison:
                 zip(self.terms, (np.diag(self._inverses[mine]) / np.diag(self._inverses[theirs])).tolist(), strict=True)
             ),
             "fds_crossings": [round(float(f), 3) for f in _FDS_FRACTIONS[changes]],
-            "fds_lower_share": float(np.mean(difference < 0)),
+            "fds_lower_fraction": lower,
+            "fds_lower_share": lower,  # the former key, deprecated since 2.10.0: removed in 3.0
             "n_points": n_points,
         }
 
