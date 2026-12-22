@@ -80,7 +80,7 @@ def test_a_region_a_part_in_100_000_wide_loses_its_curvature_as_a_flat_one_does(
     assert np.linalg.matrix_rank(blends) == 4
 
 
-@pytest.mark.parametrize("criterion", list(REPORTED))
+@pytest.mark.parametrize("criterion", ["d_optimal", "i_optimal", "g_optimal"])
 @pytest.mark.parametrize("width", [0.02, 0.004, 0.0004])
 def test_a_narrow_region_takes_the_design_of_the_whole_simplex(criterion: str, width: float) -> None:
     """Lower bounds that leave ``width`` of room make a small simplex, whose L-pseudocomponents are the whole one.
@@ -91,26 +91,50 @@ def test_a_narrow_region_takes_the_design_of_the_whole_simplex(criterion: str, w
     low = (1 - width) / 4
     narrow, narrow_meta = _design(low, criterion)
     whole, whole_meta = _design(0.0, criterion)
-    in_pseudocomponents = scheffe_matrix((narrow - low) / width, MODEL)
-    whole_rows = scheffe_matrix(whole, MODEL)
     if criterion == "d_optimal":
-        assert _log_det(in_pseudocomponents) == pytest.approx(_log_det(whole_rows), abs=1e-6)
-    elif criterion == "a_optimal":
-        # by the simplex's symmetry the design that is A-optimal for the components' own coefficients is the
-        # one that is A-optimal for the pseudocomponents'
-        assert _trace_of_inverse(in_pseudocomponents) == pytest.approx(_trace_of_inverse(whole_rows), rel=1e-6)
+        in_pseudocomponents = scheffe_matrix((narrow - low) / width, MODEL)
+        assert _log_det(in_pseudocomponents) == pytest.approx(_log_det(scheffe_matrix(whole, MODEL)), abs=1e-6)
+        # the search's basis is its own business: the value reported is of the components' own model rows
+        assert narrow_meta["log_det_information"] == pytest.approx(_log_det(scheffe_matrix(narrow, MODEL)), abs=1e-5)
     else:  # a prediction variance, which no basis changes
         assert narrow_meta[REPORTED[criterion]] == pytest.approx(whole_meta[REPORTED[criterion]], rel=1e-6)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("width", [0.02, 0.0004])
-def test_the_value_reported_is_in_the_components_own_basis(width: float) -> None:
-    """The search's basis is its own business: ``log det(X'X)`` and ``trace((X'X)^-1)`` are of the model's rows."""
+def test_a_narrow_region_takes_a_design_that_is_a_optimal_for_the_components_own_coefficients(width: float) -> None:
+    """A-optimality is of a basis: the design is the best for the components' coefficients, and its value is theirs.
+
+    The pseudocomponents' coefficients are other coefficients, so the whole simplex's design, moved into the
+    region, is one more design to beat, not the answer.
+    """
     low = (1 - width) / 4
-    d_design, d_meta = _design(low, "d_optimal")
-    assert d_meta["log_det_information"] == pytest.approx(_log_det(scheffe_matrix(d_design, MODEL)), abs=1e-5)
-    a_design, a_meta = _design(low, "a_optimal")
-    assert a_meta["trace_criterion"] == pytest.approx(_trace_of_inverse(scheffe_matrix(a_design, MODEL)), rel=1e-5)
+    narrow, narrow_meta = _design(low, "a_optimal")
+    whole, _ = _design(0.0, "a_optimal")
+    trace = _trace_of_inverse(scheffe_matrix(narrow, MODEL))
+    assert narrow_meta["trace_criterion"] == pytest.approx(trace, rel=1e-5)
+    assert trace <= _trace_of_inverse(scheffe_matrix(low + width * whole, MODEL)) * (1 + 1e-9)
+
+
+@pytest.mark.parametrize("width", [0.011, 0.01, 0.001])
+def test_a_trace_component_beside_a_process_factor_takes_a_design_whose_value_is_its_own(width: float) -> None:
+    """Before, at a width of 0.01, -62.6 was reported for a design of -94.8, with the trace component at two levels."""
+    factors = [
+        Factor(name="M0", type="mixture", low=0.0, high=width),
+        Factor(name="M1", type="mixture"),
+        Factor(name="M2", type="mixture"),
+        Factor(name="T", type="continuous", low=20, high=80),
+    ]
+    result = generate_design(factors, design_type="d_optimal", model_type="interactions", budget=16, random_state=0)
+    blends = result.design_actual[["M0", "M1", "M2"]].to_numpy(float)
+    setting = (result.design_actual["T"].to_numpy(float) - 50.0) / 30.0
+    pairs = np.column_stack([blends[:, i] * blends[:, j] for i, j in ((0, 1), (0, 2), (1, 2))])
+    log_det = _log_det(np.column_stack([blends, pairs, blends * setting[:, None]]))
+    assert result.metadata["log_det_information"] == pytest.approx(log_det, abs=1e-6)
+    # Five directions of the model shrink with the width: M0, M0*T, M0*M1 - M0*M2, and M0*M1 + M0*M2 - M0, which
+    # is -M0**2 and so counts twice. The best design's value therefore falls by 10 log(width), and by no more.
+    assert log_det - 10.0 * np.log(width) == pytest.approx(5.88, abs=0.05)
+    assert len(np.unique(blends[:, 0].round(9))) == 3
 
 
 class TestSearchBasis:
