@@ -1182,7 +1182,7 @@ class TestRegionShading:
         np.testing.assert_array_equal(slack <= 0, allowed)
         np.testing.assert_array_equal(slack > 0, ~allowed, err_msg="the side a constraint contour shades")
         assert 0 < allowed.mean() < 1
-        assert spec.metadata["cannot_run_share"] == pytest.approx(1 - allowed.mean())
+        assert spec.metadata["cannot_run_fraction"] == pytest.approx(1 - allowed.mean())
 
     @pytest.mark.parametrize("plot_type", ["contour", "prediction_variance", "surface_3d"])
     @pytest.mark.parametrize(
@@ -1219,7 +1219,7 @@ class TestRegionShading:
             assert edge.sum() == len(layer.style["y_grid"])
             assert allowed[edge].all(), "log(0) is minus infinity, so the limit holds all along A = 100"
         assert 0.3 < 1 - allowed.mean() < 0.5
-        assert spec.metadata["cannot_run_share"] == pytest.approx(1 - allowed.mean())
+        assert spec.metadata["cannot_run_fraction"] == pytest.approx(1 - allowed.mean())
         z = np.asarray(layer.style["z_matrix"], dtype=float).ravel()
         if plot_type == "surface_3d":
             np.testing.assert_array_equal(np.isnan(z), ~allowed)
@@ -1259,7 +1259,7 @@ class TestRegionShading:
             np.testing.assert_array_equal(np.isnan(z), ~allowed)
         else:
             np.testing.assert_array_equal(z > 0, ~allowed)
-        assert spec.metadata["cannot_run_share"] == pytest.approx(1 - allowed.mean())
+        assert spec.metadata["cannot_run_fraction"] == pytest.approx(1 - allowed.mean())
 
     def test_a_straight_limit_has_a_linear_slack_so_its_edge_is_drawn_straight(
         self, quadratic_coefficients: list
@@ -1275,7 +1275,8 @@ class TestRegionShading:
         slack = np.asarray(style["z_matrix"]).ravel()
         fit, *_ = np.linalg.lstsq(np.column_stack([np.ones_like(x), x, y]), slack, rcond=None)
         np.testing.assert_allclose(fit[0] + fit[1] * x + fit[2] * y, slack, atol=1e-9)
-        assert spec.metadata["cannot_run_share"] == pytest.approx(0.375, abs=0.02)
+        assert spec.metadata["cannot_run_fraction"] == pytest.approx(0.375, abs=0.02)
+        assert spec.metadata["cannot_run_share"] == spec.metadata["cannot_run_fraction"], "the former key, until 3.0"
 
     def test_the_held_factors_move_the_slice(self, quadratic_coefficients: list) -> None:
         region = DesignRegion(REGION_FACTORS, ["A + 10*C <= 150"])
@@ -1288,7 +1289,7 @@ class TestRegionShading:
                 region=region,
             )
             .to_spec()
-            .metadata["cannot_run_share"]
+            .metadata["cannot_run_fraction"]
             for c in (-1.0, 0.0, 1.0)
         ]
         assert shares[0] == 0.0, "with C at its low end every A can be run"
@@ -1314,7 +1315,7 @@ class TestRegionShading:
         allowed = region.feasible(np.column_stack([x, y, np.zeros(x.size)])).reshape(limited.shape)
         np.testing.assert_array_equal(np.isnan(limited), ~allowed)
         np.testing.assert_array_equal(limited[allowed], everywhere[allowed])
-        assert spec.metadata["cannot_run_share"] == pytest.approx(1 - allowed.mean())
+        assert spec.metadata["cannot_run_fraction"] == pytest.approx(1 - allowed.mean())
         assert len(spec.panels[0].layers) == 1
         # JSON has no NaN: the settings left out are null in both figures (#1749).
         plot = create_plot(
@@ -1358,7 +1359,7 @@ class TestRegionShading:
             for extra in ({}, {"region": None}, {"region": DesignRegion(REGION_FACTORS)})
         ]
         assert figures[0] == figures[1] == figures[2]
-        assert "cannot_run_share" not in figures[0]
+        assert "cannot_run_fraction" not in figures[0]
         assert "Cannot be run" not in figures[0]
 
     def test_echarts_draws_the_settings_that_cannot_be_run_as_a_masked_heatmap(

@@ -71,7 +71,7 @@ def _residual_ss(aligned: np.ndarray) -> float:
     return float(sum(np.sum((config - consensus) ** 2) for config in aligned))
 
 
-def _consensus_share(aligned: np.ndarray) -> float:
+def _consensus_fraction(aligned: np.ndarray) -> float:
     """Return the fraction of the aligned configurations' total sum of squares that their mean accounts for."""
     consensus = sum(aligned) / len(aligned)
     return float(len(aligned) * np.sum(consensus**2) / sum(np.sum(config**2) for config in aligned))
@@ -144,7 +144,7 @@ class GPA(BaseEstimator):
 
     GPA always finds a consensus, even among unrelated configurations: four of pure
     noise typically share around half their variation after alignment. Judge the
-    consensus with :meth:`consensus_test`, not with :attr:`consensus_share_` alone.
+    consensus with :meth:`consensus_test`, not with :attr:`consensus_fraction_` alone.
 
     Parameters
     ----------
@@ -177,9 +177,10 @@ class GPA(BaseEstimator):
         Squared distance of each object from the consensus, in each configuration.
         Summed down a column, how far a configuration disagrees; along a row, how
         contested an object is.
-    consensus_share_ : float
+    consensus_fraction_ : float
         The fraction of the aligned configurations' total sum of squares that the
-        consensus accounts for: one when all agree exactly.
+        consensus accounts for: one when all agree exactly. Its former name,
+        ``consensus_share_``, is deprecated since 2.10.0 and removed in 3.0.
     explained_variance_ratio_ : np.ndarray of shape (n_dimensions,)
         The fraction of the consensus's own variation on each of its axes.
     n_dimensions_ : int
@@ -354,7 +355,7 @@ class GPA(BaseEstimator):
         }
         self.consensus_ = pd.DataFrame(consensus, index=objects, columns=dimensions)
         self.residuals_ = pd.DataFrame(((aligned - consensus) ** 2).sum(axis=2).T, index=objects, columns=names)
-        self.consensus_share_ = _consensus_share(aligned)
+        self.consensus_fraction_ = _consensus_fraction(aligned)
         spread = np.zeros(self.n_dimensions_)
         spread[: len(singular)] = singular**2
         self.explained_variance_ratio_ = spread / spread.sum()
@@ -393,6 +394,18 @@ class GPA(BaseEstimator):
         objects = next(iter(frames.values())).index
         return pd.DataFrame(sum(positions) / len(positions), index=objects, columns=self.consensus_.columns)
 
+    @property
+    def consensus_share_(self) -> float:
+        """Return :attr:`consensus_fraction_`; this, its former name, is deprecated since 2.10.0 and removed in 3.0."""
+        fraction = self.consensus_fraction_  # an AttributeError before fit, as for any fitted attribute
+        warnings.warn(
+            "process_improve.multivariate.GPA.consensus_share_ is deprecated since 2.10.0 and will be removed in 3.0; "
+            "use consensus_fraction_ instead.",
+            DeprecationWarning,
+            stacklevel=user_stacklevel(),
+        )
+        return fraction
+
     def consensus_test(
         self, n_permutations: int = 199, *, random_state: int | np.random.Generator | None = None
     ) -> Bunch:
@@ -415,8 +428,9 @@ class GPA(BaseEstimator):
         Returns
         -------
         Bunch
-            ``consensus_share`` (the fitted one), ``null_shares`` (one per shuffle) and
-            ``p_value``.
+            ``consensus_fraction`` (the fitted one), ``null_fractions`` (one per shuffle) and
+            ``p_value``. The first two are also there under their former names,
+            ``consensus_share`` and ``null_shares``, until 3.0.
 
         Raises
         ------
@@ -432,10 +446,13 @@ class GPA(BaseEstimator):
             for k in range(1, len(shuffled)):
                 shuffled[k] = shuffled[k][rng.permutation(shuffled.shape[1])]
             refit = _align(shuffled, scale=self.scale, tol=self.tol, max_iter=self.max_iter)
-            null[index] = _consensus_share(refit.aligned)
-        reached = null >= self.consensus_share_  # pragma: no mutate - > differs only at an exact tie
+            null[index] = _consensus_fraction(refit.aligned)
+        reached = null >= self.consensus_fraction_  # pragma: no mutate - > differs only at an exact tie
         p_value = (1 + int(np.sum(reached))) / (1 + len(null))
-        return Bunch(consensus_share=self.consensus_share_, null_shares=null, p_value=p_value)
+        fitted = self.consensus_fraction_
+        return Bunch(
+            consensus_fraction=fitted, null_fractions=null, p_value=p_value, consensus_share=fitted, null_shares=null
+        )
 
     def map_plot(self, axis_x: int = 1, axis_y: int = 2, settings: dict | None = None) -> go.Figure:
         """Draw the consensus, with a line from each object to where each configuration puts it.

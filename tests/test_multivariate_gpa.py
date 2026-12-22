@@ -119,7 +119,7 @@ class TestRecovery:
         gpa = GPA().fit(configs)
         # The iterations stop once the residual settles to ``tol`` of the total, so an exact
         # fit shows as a residual at that scale rather than at machine precision.
-        assert gpa.consensus_share_ == pytest.approx(1.0, abs=1e-12)
+        assert gpa.consensus_fraction_ == pytest.approx(1.0, abs=1e-12)
         assert gpa.residuals_.to_numpy().sum() < 1e-12 * float((gpa.consensus_**2).to_numpy().sum())
         # Each copy is scaled back by the inverse of the size it was given.
         np.testing.assert_allclose(gpa.scale_factors_ * sizes, (gpa.scale_factors_ * sizes).iloc[0])
@@ -151,7 +151,7 @@ class TestInvariance:
             _moved(np.random.default_rng(7), configs["P2"].to_numpy(), 25.0), index=configs["P2"].index
         )
         after = GPA(tol=1e-13).fit(moved)
-        assert after.consensus_share_ == pytest.approx(before.consensus_share_, rel=1e-12)
+        assert after.consensus_fraction_ == pytest.approx(before.consensus_fraction_, rel=1e-12)
         # The residuals are in data units, which moved["P2"] changed; their fractions are not.
         np.testing.assert_allclose(
             after.residuals_ / after.residuals_.to_numpy().sum(),
@@ -166,7 +166,7 @@ class TestInvariance:
         np.testing.assert_allclose(
             GPA(scale=False).fit(turned).residuals_.sum(), GPA(scale=False).fit(configs).residuals_.sum(), atol=1e-9
         )
-        assert GPA(scale=False).fit(configs).consensus_share_ < 0.9
+        assert GPA(scale=False).fit(configs).consensus_fraction_ < 0.9
 
 
 class TestPartsOfVariation:
@@ -177,7 +177,7 @@ class TestPartsOfVariation:
         total = sum(float((aligned**2).to_numpy().sum()) for aligned in gpa.aligned_.values())
         consensus = len(gpa.aligned_) * float((gpa.consensus_**2).to_numpy().sum())
         assert total == pytest.approx(consensus + float(gpa.residuals_.to_numpy().sum()))
-        assert gpa.consensus_share_ == pytest.approx(consensus / total)
+        assert gpa.consensus_fraction_ == pytest.approx(consensus / total)
 
     def test_scaling_keeps_the_total_sum_of_squares(self, panel: pd.DataFrame) -> None:
         configs = GPA.configurations_from_long(panel)
@@ -250,20 +250,20 @@ class TestConsensusTest:
     def test_a_real_consensus_beats_every_shuffle(self, panel: pd.DataFrame) -> None:
         result = GPA().fit(GPA.configurations_from_long(panel)).consensus_test(99, random_state=0)
         assert result.p_value == pytest.approx(1 / 100)
-        assert result.consensus_share > result.null_shares.max()
+        assert result.consensus_fraction > result.null_fractions.max()
 
     def test_noise_has_a_consensus_but_not_a_significant_one(self) -> None:
         """GPA finds a consensus of about half the variation in pure noise; the test is not fooled."""
         rng = np.random.default_rng(3)
         gpa = GPA().fit({f"c{k}": pd.DataFrame(rng.normal(size=(10, 3))) for k in range(4)})
-        assert gpa.consensus_share_ > 0.4
+        assert gpa.consensus_fraction_ > 0.4
         assert gpa.consensus_test(99, random_state=0).p_value > 0.05
 
     def test_the_same_seed_gives_the_same_answer(self, panel: pd.DataFrame) -> None:
         gpa = GPA().fit(GPA.configurations_from_long(panel))
         first = gpa.consensus_test(20, random_state=5)
         again = gpa.consensus_test(20, random_state=np.random.default_rng(5))
-        np.testing.assert_array_equal(first.null_shares, again.null_shares)
+        np.testing.assert_array_equal(first.null_fractions, again.null_fractions)
 
     def test_n_permutations_must_be_positive(self, panel: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match=r"^n_permutations must be >= 1; got 0\.$"):
@@ -305,7 +305,7 @@ class TestInputs:
     def test_tiny_units_are_not_mistaken_for_no_spread(self, copies: tuple) -> None:
         _, configs, _ = copies
         tiny = {name: config * 1e-9 for name, config in configs.items()}
-        assert GPA().fit(tiny).consensus_share_ == pytest.approx(1.0, abs=1e-12)
+        assert GPA().fit(tiny).consensus_fraction_ == pytest.approx(1.0, abs=1e-12)
 
     def test_not_a_dict_is_refused(self, copies: tuple) -> None:
         _, configs, _ = copies
@@ -441,11 +441,11 @@ class TestIterations:
             np.testing.assert_allclose(gpa.rotations_[name], expected, atol=1e-6)
 
     def test_scaling_beats_equal_sizes(self) -> None:
-        """For a total size, ten Berge's factors maximize the consensus share; equal sizes are one choice of factors."""
+        """For a total size, ten Berge's factors maximize the consensus fraction; equal sizes are one such choice."""
         configs = _noisy(12, [0.1, 0.1, 0.8, 1.5], [1.0, 1.0, 1.0, 1.0])
         unit = {name: config / np.linalg.norm(config - config.mean()) for name, config in configs.items()}
-        scaled = GPA().fit(configs).consensus_share_
-        equal = GPA(scale=False).fit(unit).consensus_share_
+        scaled = GPA().fit(configs).consensus_fraction_
+        equal = GPA(scale=False).fit(unit).consensus_fraction_
         assert scaled > equal + 1e-3
 
 
@@ -468,8 +468,8 @@ class TestFittedLabels:
             expected = ((aligned - gpa.consensus_) ** 2).sum(axis=1)
             np.testing.assert_allclose(gpa.residuals_[name], expected, rtol=1e-12)
 
-    def test_the_axes_shares_and_signs_are_read_off_the_consensus(self, panel: pd.DataFrame) -> None:
-        """Each axis's share is its column's sum of squares over the total; each points at its furthest object."""
+    def test_the_axes_fractions_and_signs_are_read_off_the_consensus(self, panel: pd.DataFrame) -> None:
+        """Each axis's fraction is its column's sum of squares over the total; each points at its furthest object."""
         consensus = GPA().fit(GPA.configurations_from_long(panel)).consensus_
         squares = (consensus**2).sum()
         np.testing.assert_allclose(
@@ -551,19 +551,19 @@ class TestConsensusTestByHand:
             gpa = GPA(scale=scale).fit(configs)
             result = gpa.consensus_test(3, random_state=7)
             rng = np.random.default_rng(7)
-            for share in result.null_shares:
+            for fraction in result.null_fractions:
                 shuffled = {names[0]: configs[names[0]]}
                 for name in names[1:]:
                     order = rng.permutation(len(configs[name]))
                     shuffled[name] = pd.DataFrame(configs[name].to_numpy()[order], index=configs[name].index)
-                assert share == pytest.approx(GPA(scale=scale).fit(shuffled).consensus_share_, rel=1e-8)
-            assert result.p_value == (1 + int(np.sum(result.null_shares >= result.consensus_share))) / 4
+                assert fraction == pytest.approx(GPA(scale=scale).fit(shuffled).consensus_fraction_, rel=1e-8)
+            assert result.p_value == (1 + int(np.sum(result.null_fractions >= result.consensus_fraction))) / 4
 
     def test_one_shuffle_is_enough_and_199_the_default(self, copies: tuple) -> None:
         _, configs, _ = copies
         gpa = GPA().fit(configs)
-        assert len(gpa.consensus_test(1, random_state=0).null_shares) == 1
-        assert len(gpa.consensus_test(random_state=0).null_shares) == 199
+        assert len(gpa.consensus_test(1, random_state=0).null_fractions) == 1
+        assert len(gpa.consensus_test(random_state=0).null_fractions) == 199
 
 
 class TestMapPlotInFull:
@@ -588,10 +588,10 @@ class TestMapPlotInFull:
         assert list(points.text) == [f"prod{i}" for i in range(10)]
         assert (points.marker.size, points.marker.color) == (10, "black")
 
-        share = 100 * (gpa.consensus_**2).sum() / (gpa.consensus_**2).sum().sum()
+        percent = 100 * (gpa.consensus_**2).sum() / (gpa.consensus_**2).sum().sum()
         layout = fig.layout
-        assert layout.xaxis.title.text == f"Axis 1 ({share[1]:.1f}% of the consensus)"
-        assert layout.yaxis.title.text == f"Axis 2 ({share[2]:.1f}% of the consensus)"
+        assert layout.xaxis.title.text == f"Axis 1 ({percent[1]:.1f}% of the consensus)"
+        assert layout.yaxis.title.text == f"Axis 2 ({percent[2]:.1f}% of the consensus)"
         assert (layout.xaxis.zeroline, layout.yaxis.zeroline) == (True, True)
         assert (layout.yaxis.scaleanchor, layout.yaxis.scaleratio) == ("x", 1)
         assert (layout.width, layout.height) == (600, 600)
@@ -608,3 +608,15 @@ class TestMapPlotInFull:
         assert (fig.layout.title.text, fig.layout.width, fig.layout.height) == ("Panel", 600, 400)
         with pytest.raises(ValueError, match=r"^Axes run from 1 to 4; got 0\.$"):
             gpa.map_plot(0, 1)
+
+
+def test_the_former_names_of_the_consensus_fraction_still_work(copies: tuple) -> None:
+    """``consensus_share_`` warns and gives the same number; the test's result keeps both former fields until 3.0."""
+    _, configs, _ = copies
+    gpa = GPA().fit(configs)
+    with pytest.warns(DeprecationWarning, match="use consensus_fraction_ instead"):
+        assert gpa.consensus_share_ == gpa.consensus_fraction_
+    result = gpa.consensus_test(3, random_state=0)
+    assert result.consensus_share == result.consensus_fraction == gpa.consensus_fraction_
+    np.testing.assert_array_equal(result.null_shares, result.null_fractions)
+    assert not hasattr(GPA(), "consensus_share_")

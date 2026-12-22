@@ -50,7 +50,8 @@ def test_the_wind_tunnel_designs_fds_curves_cross_at_a_fifth_of_the_space(tunnel
     [crossing] = found["fds_crossings"]
     assert crossing == pytest.approx(0.20, abs=0.01)
     # The second option is the lower below the crossing, the I-optimal design above it.
-    assert found["fds_lower_share"] == pytest.approx(crossing, abs=0.002)
+    assert found["fds_lower_fraction"] == pytest.approx(crossing, abs=0.002)
+    assert found["fds_lower_share"] == found["fds_lower_fraction"], "the former key, until 3.0"
 
 
 @pytest.mark.dataset
@@ -76,7 +77,7 @@ def test_each_comparison_is_the_other_one_turned_round(tunnel):
     for key in ("d_efficiency", "a_efficiency", "i_efficiency", "g_efficiency"):
         assert forward[key] * backward[key] == pytest.approx(1.0)
     assert forward["fds_crossings"] == backward["fds_crossings"]
-    assert forward["fds_lower_share"] + backward["fds_lower_share"] == pytest.approx(1.0)
+    assert forward["fds_lower_fraction"] + backward["fds_lower_fraction"] == pytest.approx(1.0)
     for term, ratio in forward["variance_ratio"].items():
         assert ratio * backward["variance_ratio"][term] == pytest.approx(1.0)
 
@@ -89,7 +90,7 @@ def test_a_design_against_itself_is_level_everywhere():
     for key in ("d_efficiency", "a_efficiency", "i_efficiency", "g_efficiency"):
         assert found[key] == pytest.approx(1.0)
     assert set(np.round(list(found["variance_ratio"].values()), 12)) == {1.0}
-    assert (found["fds_crossings"], found["fds_lower_share"]) == ([], 0.0)
+    assert (found["fds_crossings"], found["fds_lower_fraction"]) == ([], 0.0)
 
 
 def test_a_replicated_design_is_lower_over_the_whole_space():
@@ -101,7 +102,7 @@ def test_a_replicated_design_is_lower_over_the_whole_space():
     assert found["d_efficiency"] == pytest.approx(2.0)
     assert found["i_efficiency"] == pytest.approx(2.0)
     assert set(np.round(list(found["variance_ratio"].values()), 12)) == {0.5}
-    assert (found["fds_crossings"], found["fds_lower_share"]) == ([], 1.0)
+    assert (found["fds_crossings"], found["fds_lower_fraction"]) == ([], 1.0)
 
 
 def test_over_a_region_the_curves_are_drawn_from_the_region():
@@ -113,7 +114,7 @@ def test_over_a_region_the_curves_are_drawn_from_the_region():
     }
     found = compare_designs(designs, model="interactions", region=region).relative("ccd", "factorial", n_points=5000)
     assert found["n_points"] == 5000
-    assert 0.0 <= found["fds_lower_share"] <= 1.0
+    assert 0.0 <= found["fds_lower_fraction"] <= 1.0
 
 
 def test_the_same_seed_gives_the_same_curves():

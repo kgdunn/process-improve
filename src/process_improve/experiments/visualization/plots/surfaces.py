@@ -250,6 +250,12 @@ def _finite(slack: np.ndarray) -> np.ndarray:
     return np.where(np.isnan(slack) | (slack == np.inf), above, np.where(slack == -np.inf, below, slack))
 
 
+def _cannot_run_metadata(ruled_out: np.ndarray | list) -> dict[str, float]:
+    """Return the fraction of the grid that cannot be run, under its name and, until 3.0, its former one."""
+    fraction = float(np.mean(ruled_out))
+    return {"cannot_run_fraction": fraction, "cannot_run_share": fraction}  # the share key: deprecated since 2.10.0
+
+
 def _cannot_run_layer(
     slack: np.ndarray, x_grid: list[float], y_grid: list[float], x_title: str, y_title: str
 ) -> LayerSpec:
@@ -294,7 +300,7 @@ def _shading(
         return None, {}
     slack = _limit_slack(region, axes, grid, plot.hold_values)
     layer = _cannot_run_layer(slack, *(shown or grid), *titles)
-    return layer, {"cannot_run_share": float(np.mean(~(slack <= 0)))}
+    return layer, _cannot_run_metadata(~(slack <= 0))
 
 
 # ---------------------------------------------------------------------------
@@ -777,7 +783,7 @@ class Surface3DPlot(BasePlot):
                 [None if out else value for out, value in zip(o, row, strict=True)]
                 for o, row in zip(ruled_out, z_matrix, strict=True)
             ]
-            shaded = {"cannot_run_share": float(np.mean(ruled_out))}
+            shaded = _cannot_run_metadata(ruled_out)
 
         surface_layer = LayerSpec(
             mark=MarkType.surface,
