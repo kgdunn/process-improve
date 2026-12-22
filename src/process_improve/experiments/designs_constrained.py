@@ -1097,6 +1097,20 @@ class Criterion:
     region_rows: np.ndarray | None = None
     segment: np.ndarray | None = None
 
+    def in_basis(self, basis: np.ndarray) -> Criterion:
+        """Return this criterion for model rows multiplied by ``basis``, a square matrix of full rank.
+
+        With ``F = X B`` the information matrix is ``B' M B``, so ``trace(M^-1 W)`` is ``trace((B' M B)^-1 B' W B)``:
+        the weights of A and I move with the rows, as the region's rows of G do, and each keeps its value. D's
+        ``log det`` rises by ``2 log |det B|``, the same for every design. I's weights are the moments of the
+        region's rows once moved: ``B' W B`` loses the digits that ``B`` is large by, twice over.
+        """
+        region_rows = None if self.region_rows is None else self.region_rows @ basis
+        if self.name == "i_optimal" and region_rows is not None:
+            return replace(self, weights=region_rows.T @ region_rows / len(region_rows), region_rows=region_rows)
+        weights = None if self.weights is None else basis.T @ self.weights @ basis
+        return replace(self, weights=weights, region_rows=region_rows)
+
     @classmethod
     def d(cls) -> Criterion:
         """D-optimality."""
@@ -1110,7 +1124,7 @@ class Criterion:
     @classmethod
     def i(cls, region_rows: np.ndarray) -> Criterion:
         """I-optimality, with the moment matrix estimated from model rows sampled uniformly in the region."""
-        return cls("i_optimal", region_rows.T @ region_rows / len(region_rows))
+        return cls("i_optimal", region_rows.T @ region_rows / len(region_rows), region_rows)
 
     @classmethod
     def e(cls) -> Criterion:
@@ -1140,7 +1154,8 @@ class Criterion:
         ``trace(M^-1 W) = trace(S^-1 W)``. Only D, A and I are blocked this way.
         """
         weights = None if self.weights is None else np.pad(self.weights, (0, n_block_columns))
-        return replace(self, weights=weights, segment=segment)
+        # the region's rows have no block columns, and a blocked search keeps the model's own basis
+        return replace(self, weights=weights, segment=segment, region_rows=None)
 
     def value(self, info: np.ndarray) -> float:
         """Score an information matrix; higher is better.
@@ -1799,6 +1814,40 @@ def criterion_metadata(criterion: Criterion, value: float) -> dict[str, float]:
     return {"trace_criterion": -value}
 
 
+#: Ratio of the least to the greatest singular value of the candidates' model rows under which the exchange runs in
+#: a basis of its own (:func:`_search_basis`). Its square is the ratio of the eigenvalues of ``X'X``, and the
+#: exchange's own ridges take an eigenvalue under ``1e-10`` of the largest for none.
+_NARROW = 1e-4
+#: The criteria a change of basis keeps: D to a constant, A, I and G exactly (:meth:`Criterion.in_basis`). E and K
+#: are of the eigenvalues of ``X'X`` in the model's own basis, which no other basis has.
+_BASIS_FREE = ("d_optimal", "a_optimal", "i_optimal", "g_optimal")
+
+
+def _search_basis(f_cand: np.ndarray, criterion: Criterion) -> np.ndarray | None:
+    """Return the basis the exchange searches in when the candidates' model rows are nearly dependent, else None.
+
+    A mixture component that moves over a hundredth of the blend gives a quadratic model columns that differ by
+    ``1e-4`` of their length from a combination of the others, so ``X'X`` has eigenvalues ``1e-8`` apart or more.
+    The ridges of the exchange (:func:`_greedy_start`, :func:`_regularised_inverse`) then take the small ones for
+    none, and it returned a design short of rank. The model rows times this matrix are orthogonal over the
+    candidates with a mean square of 1, and they span the same model, so a design that is best in one basis is
+    best in the other. None for candidates with a column that :func:`independent_columns` takes for a combination of
+    the others: they cannot estimate the model, and the caller refuses them.
+
+    shortcut: a design in blocks keeps the model's own basis, whose block columns the exchange reads as they are;
+    upgrade by moving the model's columns alone when a blocked design in a narrow region is asked for.
+    """
+    if criterion.name not in _BASIS_FREE or criterion.segment is not None or len(f_cand) < f_cand.shape[1]:
+        return None
+    eigenvalues = np.linalg.eigvalsh(f_cand.T @ f_cand)
+    if eigenvalues[0] >= _NARROW**2 * eigenvalues[-1]:
+        return None
+    if len(independent_columns(f_cand)) < f_cand.shape[1]:
+        return None
+    _, sizes, directions = np.linalg.svd(f_cand, full_matrices=False)
+    return directions.T * (np.sqrt(len(f_cand)) / sizes)
+
+
 def _n_starts(criterion: Criterion, f_cand: np.ndarray, n_free: int) -> int:
     """Random starts for the exchange: more for a small problem, so long as their total work stays near ``_START_WORK``.
 
@@ -1828,7 +1877,9 @@ def fedorov_exchange(
     which gives replicated runs where the criterion wants them. The best of several
     random starts is kept: ``_N_STARTS`` for E and K, and up to ``_MAX_STARTS`` for a
     small D, A or I problem (see :func:`_n_starts`). Of starts whose criteria tie, to
-    within rounding, the first is kept (:func:`_improves`).
+    within rounding, the first is kept (:func:`_improves`). Candidates whose model rows are
+    nearly dependent, as in a narrow mixture region, are searched in a basis of their own
+    (:func:`_search_basis`), which changes neither the best design nor the value returned.
 
     Returns
     -------
@@ -1837,6 +1888,18 @@ def fedorov_exchange(
         :meth:`Criterion.value`). G-optimality runs its own search, :func:`_g_exchange`.
     """
     criterion = criterion if criterion is not None else Criterion.d()
+    basis = _search_basis(f_cand, criterion)
+    if basis is None:
+        return _best_start(f_cand, n_free, f_fixed, rng, criterion)
+    rows, value = _best_start(f_cand @ basis, n_free, f_fixed @ basis, rng, criterion.in_basis(basis))
+    # the value is reported in the model's own basis: only D's depends on the basis
+    return rows, value - (2.0 * float(np.linalg.slogdet(basis)[1]) if criterion.name == "d_optimal" else 0.0)
+
+
+def _best_start(
+    f_cand: np.ndarray, n_free: int, f_fixed: np.ndarray, rng: np.random.Generator, criterion: Criterion
+) -> tuple[np.ndarray, float]:
+    """Return the best of the exchange's starts for the model rows as given (:func:`fedorov_exchange`)."""
     if criterion.name == "g_optimal":
         return _g_exchange(f_cand, n_free, f_fixed, rng, criterion)
     best_rows, best_value = np.empty(0, dtype=int), -np.inf

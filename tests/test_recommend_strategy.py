@@ -1095,6 +1095,48 @@ def test_constraints_that_no_mixture_design_can_meet_are_refused(expression: str
         recommend_strategy(factors=factors, constraints=[Constraint(expression=expression)])
 
 
+@pytest.mark.parametrize(
+    ("low", "constraints"),
+    [
+        (0.249, []),  # the bounds leave the blend 0.004 of room
+        (0.2499, []),
+        (0.0, ["M0 + M1 <= 0.5", "M0 + M1 >= 0.499"]),  # a sliver between two constraints
+    ],
+)
+def test_every_stage_of_a_narrow_mixture_region_builds(low: float, constraints: list[str]) -> None:
+    """generate_design refused the optimization stage of these plans for 'too few distinct blends' (#1945)."""
+    factors = [Factor(name=f"M{i}", type="mixture", low=low) for i in range(4)]
+    limits = [Constraint(expression=expression) for expression in constraints]
+    strategy = recommend_strategy(factors=factors, responses=_maximise(), constraints=limits)
+    for stage in strategy["stages"][:2]:
+        built = _build(factors, stage)
+        assert built.n_runs == stage["estimated_runs"]
+        assert not built.metadata.get("inestimable_columns")
+
+
+def test_a_region_that_constraints_make_flat_is_screened_without_the_promise_of_standard_errors() -> None:
+    """``M0 + M1`` held at 0.5: the blends estimate three of the four linear terms, and no effect has an error."""
+    factors = [Factor(name=f"M{i}", type="mixture") for i in range(4)]
+    limits = [Constraint(expression="M0 + M1 <= 0.5"), Constraint(expression="M0 + M1 >= 0.5")]
+    screening = recommend_strategy(factors=factors, responses=_maximise(), constraints=limits)["stages"][0]
+    assert screening["design_type"] == "mixture"
+    assert "cannot estimate M3 beside the others" in screening["purpose"]
+    assert "has no standard error" in screening["purpose"]
+    assert "Factor(group=...)" in screening["purpose"]
+    assert _build(factors, screening).metadata["inestimable_columns"] == ["M3"]
+
+
+@pytest.mark.parametrize("bounds", [{}, {"low": 0.1}, {"min_when_used": 0.1}])
+def test_three_components_in_a_region_that_is_not_flat_keep_the_effects_with_their_standard_errors(
+    bounds: dict,
+) -> None:
+    """The linear blends lose a column in a flat region alone: the whole simplex, bounds and pieces lose none."""
+    factors = [Factor(name=f"M{i}", type="mixture", **bounds) for i in range(3)]
+    screening = recommend_strategy(factors=factors, responses=_maximise())["stages"][0]
+    assert screening["design_type"] == "mixture"
+    assert "with its standard error" in screening["purpose"]
+
+
 def test_a_min_when_used_plan_shrinks_its_optimization_stage_to_a_budget() -> None:
     """A region in pieces is not the full simplex: its quadratic design takes a budget, so 6 + 14 + 3 fit 23."""
     factors = [Factor(name=f"M{i}", type="mixture", min_when_used=0.1) for i in range(4)]
