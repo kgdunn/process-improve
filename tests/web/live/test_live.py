@@ -27,7 +27,8 @@ def test_a_refusal_from_python_reaches_the_status_line(page):
 
 def test_the_workbook_goes_out_and_comes_back_in_under_pyodide(page, demo, tmp_path):
     reveal(page, "#download")
-    with page.expect_download() as download:
+    # the first workbook installs openpyxl from PyPI: the 30 s a download gets by default ran out in CI
+    with page.expect_download(timeout=120_000) as download:
         page.click("#download")
     path = tmp_path / download.value.suggested_filename
     download.value.save_as(path)
