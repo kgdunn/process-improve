@@ -189,7 +189,7 @@ def proportions_to_ratios(
     amounts = dict(zip(components, values.T, strict=True))
     found = {}
     for name, (top, bottom) in sides.items():
-        denominator = sum(amounts[c] for c in bottom)
+        denominator = np.asarray(sum(amounts[c] for c in bottom))
         if (denominator == 0).any():
             raise ValueError(
                 f"The ratio {name!r} divides by {' + '.join(map(str, bottom))!r}, which is zero in some blends."

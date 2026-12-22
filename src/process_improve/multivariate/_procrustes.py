@@ -93,7 +93,7 @@ def _align(configs: np.ndarray, *, scale: bool, tol: float, max_iter: int) -> Bu
     while n_iter < max_iter and not converged:
         n_iter += 1
         for k in range(count):
-            others = sum(factors[j] * configs[j] @ rotations[j] for j in range(count) if j != k)
+            others = np.asarray(sum(factors[j] * configs[j] @ rotations[j] for j in range(count) if j != k))
             rotations[k] = _rotation(configs[k], others)
         if scale:
             factors, signs = _optimal_scaling(configs @ rotations)
