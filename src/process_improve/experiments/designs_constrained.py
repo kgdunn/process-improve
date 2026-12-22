@@ -676,7 +676,7 @@ _SAMPLED_VERTICES = 2**10
 #: model coefficient: a grid on many factors has no point inside a region that limits their totals.
 _FEW_CANDIDATES_PER_COEFFICIENT = 5
 #: The smallest fraction of the factors one search direction moves; the fraction is drawn between this and all of them.
-_SMALLEST_SHARE_MOVED = 0.03
+_SMALLEST_FRACTION_MOVED = 0.03
 
 
 def search_directions(k: int, n: int | None = None) -> Iterator[np.ndarray]:
@@ -688,7 +688,7 @@ def search_directions(k: int, n: int | None = None) -> Iterator[np.ndarray]:
     factors to move, so it nearly always ends where a limit on a total is met: in a
     region with ``x1 + ... + xk <= c``, on the face where the total equals ``c``, and the
     intercept cannot be told from the sum of the main effects. So each direction moves a
-    fraction of the factors only, drawn between ``_SMALLEST_SHARE_MOVED`` and all of them,
+    fraction of the factors only, drawn between ``_SMALLEST_FRACTION_MOVED`` and all of them,
     and pushes those factors all down, all up, or each its own way.
 
     The generator is seeded here, as the sampled grid is fixed: the candidates of a region
@@ -696,7 +696,7 @@ def search_directions(k: int, n: int | None = None) -> Iterator[np.ndarray]:
     """
     rng = np.random.default_rng(0)
     for _ in range(_SAMPLED_VERTICES if n is None else n):
-        moved = rng.random(k) < rng.uniform(_SMALLEST_SHARE_MOVED, 1.0)
+        moved = rng.random(k) < rng.uniform(_SMALLEST_FRACTION_MOVED, 1.0)
         yield np.where(moved, rng.standard_normal(k) + rng.choice((-1.0, 0.0, 1.0)), 0.0)
 
 
