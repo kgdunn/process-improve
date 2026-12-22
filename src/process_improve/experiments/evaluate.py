@@ -970,7 +970,9 @@ def _compass_search(ctx: _EvalContext, starts: pd.DataFrame, continuous: list[st
             step /= 2.0
             continue
         rows = np.flatnonzero(better)
-        current.loc[rows, continuous] = neighbours.loc[rows * 2 * k + choice[rows], continuous].to_numpy(dtype=float)
+        current.loc[rows.tolist(), continuous] = neighbours.loc[rows * 2 * k + choice[rows], continuous].to_numpy(
+            dtype=float
+        )
         best[rows] = values[rows, choice[rows]]
     return float(best.max())
 

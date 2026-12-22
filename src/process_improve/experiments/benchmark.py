@@ -125,7 +125,17 @@ def run_study(case: BenchmarkCase, *, random_state: int | np.random.Generator | 
         ``actions`` (each round's action), ``runs_used``, ``ended`` (the last action),
         ``settings`` (the final best settings, actual units), ``true_value`` (the true
         response there), ``true_best``, ``shortfall`` and ``shortfall_in_sigma``.
+
+    Raises
+    ------
+    ValueError
+        If the truth's response is not normal: the shortfall is counted in its standard deviation.
     """
+    sigma = case.truth.sigma
+    if sigma is None:
+        raise ValueError(
+            "A benchmark case needs a truth with a normal response: the shortfall is counted in its sigma."
+        )
     rng = check_random_state(random_state)
     seed = int(rng.integers(2**31))
     names = [f.name for f in case.factors]
@@ -161,7 +171,7 @@ def run_study(case: BenchmarkCase, *, random_state: int | np.random.Generator | 
         "true_value": true_value,
         "true_best": best["response"],
         "shortfall": short,
-        "shortfall_in_sigma": short / case.truth.sigma,
+        "shortfall_in_sigma": short / sigma,
     }
 
 

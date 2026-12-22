@@ -63,6 +63,18 @@ def test_a_target_is_met() -> None:
     assert abs(study["true_value"] - 52.0) < 1.0
 
 
+def test_a_truth_that_is_not_normal_is_refused() -> None:
+    """The shortfall is counted in sigma, and a count has none."""
+    case = BenchmarkCase(
+        "counts",
+        (Factor(name="A", low=10, high=20), Factor(name="B", low=0, high=1)),
+        TrueProcess({"Intercept": 2, "A": 0.3}, distribution="poisson"),
+        {"design_type": "full_factorial", "n_center_points": 3},
+    )
+    with pytest.raises(ValueError, match="normal response"):
+        run_study(case)
+
+
 def test_the_summary_has_a_row_per_case() -> None:
     cases = [BY_NAME["interior optimum, 2^3 + centre"], BY_NAME["noise only"]]
     table = run_benchmark(cases, n_seeds=2)

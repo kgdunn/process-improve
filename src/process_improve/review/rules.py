@@ -152,7 +152,7 @@ def read(table: dict[str, Any]) -> Runs:
         raise ValueError("Each row of the table has one cell for each column.")
     taken: set[str] = set()
     headed = [dict(c, heading=str(c.get("name") or f"Column {at}").strip()[:120]) for at, c in enumerate(columns, 1)]
-    named = [dict(c, at=at, name=_named(c["heading"], taken)) for at, c in enumerate(headed)]
+    named: list[dict[str, Any]] = [dict(c, at=at, name=_named(c["heading"], taken)) for at, c in enumerate(headed)]
     factors, responses, blocks, orders = (
         [c for c in named if c.get("role") == role] for role in ("factor", "response", "block", "order")
     )

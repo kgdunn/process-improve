@@ -1341,7 +1341,10 @@ def _search_space(
     bounds = _resolve_search_bounds(search_bounds, factor_names)
     lows, highs = np.array(bounds).T
     if region is None:
-        starts = [(lows + highs) / 2.0, *(rng.uniform(lows, highs) for _ in range(n_starts - 1))]
+        starts: list[np.ndarray] = [
+            (lows + highs) / 2.0,
+            *(np.asarray(rng.uniform(lows, highs)) for _ in range(n_starts - 1)),
+        ]
         return _SearchSpace(bounds, [], starts, straight=StraightRegion(bounds))
 
     _refuse_rules(region)
@@ -3048,7 +3051,12 @@ def _pareto_front(
     if region is None:
         bounds = _resolve_search_bounds(search_bounds, factor_names)
         lows, highs = np.array(bounds).T
-        starts = [(lows + highs) / 2.0, lows.copy(), highs.copy(), *(rng.uniform(lows, highs) for _ in range(5))]
+        starts: list[np.ndarray] = [
+            (lows + highs) / 2.0,
+            lows.copy(),
+            highs.copy(),
+            *(np.asarray(rng.uniform(lows, highs)) for _ in range(5)),
+        ]
         space = _SearchSpace(bounds, [], starts)
     else:
         space = _search_space(factor_names, search_bounds, region, rng, n_starts=8)
