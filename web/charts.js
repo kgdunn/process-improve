@@ -165,11 +165,11 @@ const SCENE_SMALL = 400;
 const VIEWS = [45, 135, 225, 315].flatMap((diagonal) => [diagonal - 20, diagonal + 20]);
 
 /** Each number of ``values`` as its fraction of the way from the least of them to the greatest, 0 to 1. */
-function shares(values) {
+function fractions(values) {
   const flat = values.flat();
   const [least, most] = [Math.min(...flat), Math.max(...flat)];
-  const share = (v) => (most > least ? (v - least) / (most - least) : 0.5);
-  return values.map((row) => (Array.isArray(row) ? row.map(share) : share(row)));
+  const fraction = (v) => (most > least ? (v - least) / (most - least) : 0.5);
+  return values.map((row) => (Array.isArray(row) ? row.map(fraction) : fraction(row)));
 }
 
 /**
@@ -180,7 +180,7 @@ function shares(values) {
  * along ``towards``, times the cell's floor.
  */
 function facing({ x, y, z }, towards) {
-  const [xs, ys, zs] = [shares(x), shares(y), shares(z)];
+  const [xs, ys, zs] = [fractions(x), fractions(y), fractions(z)];
   let seen = 0;
   for (let i = 0; i + 1 < ys.length; i++) {
     for (let j = 0; j + 1 < xs.length; j++) {
@@ -196,7 +196,7 @@ function facing({ x, y, z }, towards) {
 
 /** How far apart the two closest of some points are on the screen of an eye that looks down ``towards``. */
 function apart({ x, y, z }, towards) {
-  const [xs, ys, zs] = [shares(x), shares(y), shares(z)];
+  const [xs, ys, zs] = [fractions(x), fractions(y), fractions(z)];
   const flat = Math.hypot(towards[0], towards[1]);
   const right = [-towards[1] / flat, towards[0] / flat, 0];
   const up = [(-towards[2] * towards[0]) / flat, (-towards[2] * towards[1]) / flat, flat];
@@ -665,7 +665,7 @@ export function plotPoint(div, clientX, clientY) {
   const { xaxis, yaxis } = div._fullLayout ?? {};
   if (!xaxis?._length || !yaxis?._length) return null;
   const box = div.getBoundingClientRect();
-  const along = (axis, share) => axis.range[0] + Math.min(1, Math.max(0, share)) * (axis.range[1] - axis.range[0]);
+  const along = (axis, fraction) => axis.range[0] + Math.min(1, Math.max(0, fraction)) * (axis.range[1] - axis.range[0]);
   return [
     along(xaxis, (clientX - box.left - xaxis._offset) / xaxis._length),
     along(yaxis, 1 - (clientY - box.top - yaxis._offset) / yaxis._length),

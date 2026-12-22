@@ -154,12 +154,12 @@ const lev = (h) => marked(String(Number(Number(h).toPrecision(2))));
  *
  * This module stands alone, so the page's other words come in as ``tell``: ``said(kind)``, the sentence Learn's
  * findings give for a kind of finding, or ""; ``number(x)`` and ``p(x)``, a statistic and a p-value as the tables
- * write them; ``share(x)``, a fraction as a whole percentage (logic.js findingWords, fmt, pval and shareWords); and
+ * write them; ``percent(x)``, a fraction as a whole percentage (logic.js findingWords, fmt, pval and percentWords); and
  * ``label``, the response's name, so the fit's verdict says what the model explains the variation of.
  */
 export function learnChecks(analysis, best, tell, { blend = false } = {}) {
   const found = (kind) => (analysis.findings ?? []).filter((finding) => finding.kind === kind);
-  const { said, number: fmt, p: pval, share: wholeShare, label } = tell;
+  const { said, number: fmt, p: pval, percent: wholePercent, label } = tell;
   const known = (x) => x !== null && x !== undefined;
   const s = analysis.summary;
   const fits = [
@@ -182,7 +182,7 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
       const numbers = `${statistics}, adequate precision = ${fmt(imprecise.precision)}`;
       checks.push({ key: "fit", state: "look", title: "The predictions hardly change", says: said("imprecise"), numbers });
     } else {
-      const title = fit ? `The model explains ${wholeShare(fit.explained)} of the variation in ${label}` : "The model's fit";
+      const title = fit ? `The model explains ${wholePercent(fit.explained)} of the variation in ${label}` : "The model's fit";
       checks.push({ key: "fit", state: "ok", title, says: said("fit"), numbers: statistics });
     }
   }
@@ -257,16 +257,16 @@ export const extrapolationSentence = (best) =>
  * are the spec's, for their ranges and units.
  */
 export function ascentSentence(best, factors) {
-  const shares = Object.entries(best.ascent ?? {});
-  if (!shares.length) return "";
+  const slopes = Object.entries(best.ascent ?? {});
+  if (!slopes.length) return "";
   const range = Object.fromEntries(factors.map((f) => [f.name, f]));
-  const step = ([name, share]) => {
+  const step = ([name, slope]) => {
     const f = range[name];
-    const size = Number(((Math.abs(share) * (f.high - f.low)) / 2).toPrecision(2));
-    return { name, share, size: withUnit(size, f.units ?? "") };
+    const size = Number(((Math.abs(slope) * (f.high - f.low)) / 2).toPrecision(2));
+    return { name, slope, size: withUnit(size, f.units ?? "") };
   };
-  const steps = shares.map(step).sort((a, b) => Math.abs(b.share) - Math.abs(a.share));
-  const way = (s) => (s.share > 0 ? "up" : "down");
+  const steps = slopes.map(step).sort((a, b) => Math.abs(b.slope) - Math.abs(a.slope));
+  const way = (s) => (s.slope > 0 ? "up" : "down");
   if (steps.length === 1) return `A next study could move the range of ${steps[0].name} ${way(steps[0])}.`;
   return `A next study could move the ranges along the ${climb(best)}: ${steps.map((s) => `${s.name} ${way(s)} ${s.size}`).join(", ")}.`;
 }
@@ -292,11 +292,11 @@ export function movesOn(best) {
  * every categorical factor, keep theirs. ``factors`` are the spec's.
  */
 export function nextRanges(best, factors) {
-  const shares = best.ascent ?? {};
+  const slopes = best.ascent ?? {};
   const clean = (x) => Number(x.toPrecision(12)); // 1 - 0.6 is 0.4, not 0.40000000000000002
   return factors.map((f) => {
-    if (!(f.name in shares) || typeof f.low !== "number") return { ...f };
-    const step = Number(((shares[f.name] * (f.high - f.low)) / 2).toPrecision(2));
+    if (!(f.name in slopes) || typeof f.low !== "number") return { ...f };
+    const step = Number(((slopes[f.name] * (f.high - f.low)) / 2).toPrecision(2));
     return { ...f, low: clean(f.low + step), high: clean(f.high + step) };
   });
 }
@@ -1062,8 +1062,8 @@ export function blendMoved(factors, settings, name, value) {
     capped = false;
     const total = free.reduce((sum, f) => sum + weight(f), 0);
     for (const f of free) {
-      const share = total > 0 ? (left * weight(f)) / total : left / free.length;
-      if (share > f.high - f.low + BLEND_TOLERANCE) {
+      const part = total > 0 ? (left * weight(f)) / total : left / free.length;
+      if (part > f.high - f.low + BLEND_TOLERANCE) {
         out[f.name] = f.high; // at its upper bound: the others share what is left
         left -= f.high - f.low;
         free = free.filter((one) => one !== f);
@@ -1377,12 +1377,12 @@ export function targetLead(found, { limits = false, blend = false } = {}) {
 
 /**
  * How many of the settings tried give the targets, and which of them the answer is; nothing when none does.
- * ``found`` is bootstrap.target_settings' reply: the fraction (``share``) of the ``tried`` settings, each response within
+ * ``found`` is bootstrap.target_settings' reply: the fraction (``fraction``) of the ``tried`` settings, each response within
  * ``near`` of the range of its results from its target.
  */
-export function targetShare(found, { blend = false, limits = false } = {}) {
-  if (!found.reached || !found.share) return "";
-  const percent = Number((100 * found.share).toPrecision(2));
+export function targetFraction(found, { blend = false, limits = false } = {}) {
+  if (!found.reached || !found.fraction) return "";
+  const percent = Number((100 * found.fraction).toPrecision(2));
   const many = percent < 0.1 ? "Fewer than 1 in 1,000" : `About ${percent}%`;
   const one = found.responses.length === 1;
   const which = blend
@@ -1454,8 +1454,8 @@ export function targetCaption(overlay, factors = [], responses = []) {
 
 // ---------------------------------------------------------------- the settings that meet a specification
 /** A fraction as the page writes it: "17%", "3.4%", "less than 0.1%". */
-export function shareWords(share) {
-  const percent = 100 * share;
+export function fractionWords(fraction) {
+  const percent = 100 * fraction;
   if (percent > 0 && percent < 0.1) return `less than ${marked("0.1")}%`;
   return `${percent >= 10 ? Math.round(percent) : marked(String(Number(percent.toFixed(1))))}%`;
 }
@@ -1474,8 +1474,8 @@ export function windowLead(found, { limits = false, blend = false } = {}) {
   const inside = blend ? withinBounds(limits) : limits ? "inside your ranges and limits" : "inside your ranges";
   const each = found.responses.length === 1 ? "the response" : "every response";
   const [one, many] = blend ? ["blend", "blends"] : ["setting", "settings"];
-  if (found.share === 0) return `By the models, no ${one} ${inside} gives ${each} inside ${theWindows(found)}${heldClause(found)}.`;
-  return `By the models, ${shareWords(found.share)} of the ${many} ${inside} give ${each} inside ${theWindows(found)}${heldClause(found)}.`;
+  if (found.fraction === 0) return `By the models, no ${one} ${inside} gives ${each} inside ${theWindows(found)}${heldClause(found)}.`;
+  return `By the models, ${fractionWords(found.fraction)} of the ${many} ${inside} give ${each} inside ${theWindows(found)}${heldClause(found)}.`;
 }
 
 /**
@@ -1489,8 +1489,8 @@ export function windowLevels(found) {
   if (!levels.length) return null;
   const rows = levels.map((row) => [
     ...row.levels.map((level) => String(level.value)),
-    shareWords(row.share),
-    row.surest === null ? "none given" : shareWords(row.surest),
+    fractionWords(row.fraction),
+    row.surest === null ? "none given" : fractionWords(row.surest),
     row.here ? "yes" : "",
   ]);
   // Each combination costs a judging of every setting tried, so a study with very many has its first ones judged.
@@ -1505,7 +1505,7 @@ export function windowLevels(found) {
  * no chance can be given. Nothing when no setting is predicted inside the windows.
  */
 export function windowChance(found, { blend = false } = {}) {
-  if (found.share === 0) return "";
+  if (found.fraction === 0) return "";
   const all = found.responses.length === 1 ? "its window" : "every window";
   const [one, many] = blend ? ["blend", "blends"] : ["setting", "settings"];
   // Said when it is so: with too few runs to estimate it, the responses' errors are taken as independent.
@@ -1515,12 +1515,12 @@ export function windowChance(found, { blend = false } = {}) {
   const at = (chance) => found.likely[String(chance)];
   const words = (chance) => `${Math.round(100 * chance)}%`;
   if (at(high) === 0) {
-    const half = at(low) === 0 ? `, nor of ${words(low)}` : `; it does with ${words(low)} or more at ${shareWords(at(low))} of them`;
+    const half = at(low) === 0 ? `, nor of ${words(low)}` : `; it does with ${words(low)} or more at ${fractionWords(at(low))} of them`;
     return `At no ${one} does one new run meet ${all} with a chance of ${words(high)} or more${half}. The noise is wide beside the window, or the runs are few.${together}`;
   }
   return (
-    `One new run meets ${all} with a chance of ${words(high)} or more at ${shareWords(at(high))} of the ${many}, and of ` +
-    `${words(low)} or more at ${shareWords(at(low))}. A prediction inside a window is not a run inside it: the noise and the fit's own doubt count too.${together}`
+    `One new run meets ${all} with a chance of ${words(high)} or more at ${fractionWords(at(high))} of the ${many}, and of ` +
+    `${words(low)} or more at ${fractionWords(at(low))}. A prediction inside a window is not a run inside it: the noise and the fit's own doubt count too.${together}`
   );
 }
 
@@ -1532,7 +1532,7 @@ export function surestSentence(found, factors, units = {}, { blend = false } = {
   if (!found.surest) return "";
   const all = found.responses.length === 1 ? "its window" : "every window";
   const chance = found.surest.probability;
-  const sure = chance >= 0.995 && chance < 1 ? "more than 99%" : shareWords(chance); // never "100%" of a chance that is not
+  const sure = chance >= 0.995 && chance < 1 ? "more than 99%" : fractionWords(chance); // never "100%" of a chance that is not
   const at = `${blend ? "the blend " : ""}${settingsWords(factors, found.surest.settings, units)}`;
   return `A new run is surest to meet ${all} at ${at}: a chance of ${sure}.`;
 }

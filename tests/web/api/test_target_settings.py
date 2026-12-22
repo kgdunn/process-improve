@@ -42,7 +42,7 @@ def test_one_target_is_met_at_the_settings_nearest_the_center_of_the_ranges(api)
     (cost,) = found["responses"]
     assert (cost["name"], cost["target"], cost["given"]) == ("Cost", 20.0, True)
     assert cost["predicted"] == pytest.approx(20.0, abs=1e-6)
-    assert 0 < found["share"] < 0.2, "a thin band of the settings tried gives it"
+    assert 0 < found["fraction"] < 0.2, "a thin band of the settings tried gives it"
     assert (found["tried"], found["near"]) == (20_000, 0.02)
     assert found["search"]["drawn"] == 20_000
     assert found["search"]["seed"] == 1
@@ -62,7 +62,7 @@ def test_two_targets_are_met_together_where_the_surfaces_cross(api):
 def test_a_target_no_setting_gives_is_answered_with_the_settings_that_come_closest(api):
     found = found_for(api, design_of(api, TWO), {"Yield": 100.0})  # the surface peaks at 61.83, at t = 2/3, p = 1/2
     assert not found["reached"]
-    assert found["share"] == 0
+    assert found["fraction"] == 0
     assert at(found) == pytest.approx((2 / 3, 0.5), abs=1e-3)
     (yields,) = found["responses"]
     assert yields["predicted"] == pytest.approx(60 + 4 / 3 + 0.5, abs=1e-4)
@@ -203,7 +203,7 @@ def test_settings_that_give_every_target_are_not_left_for_settings_that_miss_one
     request = {**held, **results, "models": dict.fromkeys(("Yield", "Cost", "Purity"), "main_effects")}
     # Each of the first two within 0.04 of 0, and their sum within 0.08 of 0.13: a sliver of the settings.
     found = api.ok("api_target_settings", {**request, "targets": {"Yield": 0.0, "Cost": 0.0, "Purity": 0.13}})
-    assert 0 < found["share"] < 0.001
+    assert 0 < found["fraction"] < 0.001
     assert found["reached"], "a setting tried gives all three, and the answer is one that does"
     assert [r["given"] for r in found["responses"]] == [True, True, True]
 

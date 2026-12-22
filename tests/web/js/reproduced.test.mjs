@@ -118,7 +118,7 @@ describe("the states and the reasons", () => {
     assert.equal(whole, 8);
     assert.equal(differ, 5, "those not in the library yet do not differ");
     assert.deepEqual(steps.map((s) => s.from), [0, 1 / 8, 5 / 8]);
-    assert.equal(steps[2].from + steps[2].share, 1);
+    assert.equal(steps[2].from + steps[2].fraction, 1);
   });
 
   test("the examples of a reason are plain numbers, one source after another in turn", () => {

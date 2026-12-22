@@ -150,7 +150,7 @@ import {
   targetCaption,
   targetLead,
   targetRows,
-  targetShare,
+  targetFraction,
   windowCaption,
   windowChance,
   windowLead,
@@ -178,7 +178,7 @@ import {
   alsoWords,
   findingNumbers,
   findingWords,
-  shareWords as wholeShare,
+  percentWords as wholePercent,
   runSheetCsv,
   asideOf,
   asideWords,
@@ -6872,7 +6872,7 @@ function renderAnswer() {
     said: (kind) => findingWords((state.analysis.findings ?? []).filter((finding) => finding.kind === kind), words)[0] ?? "",
     number: fmt,
     p: pval,
-    share: wholeShare,
+    percent: wholePercent,
     label: words?.label,
   };
   renderChecks(shown && !state.analysis.family ? learnChecks(state.analysis, best, tell, { blend }) : []);
@@ -8081,8 +8081,8 @@ function profileParts(f, points, range, value, { width, height }) {
   // The mark: where the factor is set, and what the model predicts there, read off the profile's own points.
   const after = Math.max(1, points.findIndex((point) => point.value >= value));
   const [before, next] = [points[after - 1], points[after]];
-  const share = next.value > before.value ? (value - before.value) / (next.value - before.value) : 0;
-  const predicted = before.predicted + share * (next.predicted - before.predicted);
+  const fraction = next.value > before.value ? (value - before.value) / (next.value - before.value) : 0;
+  const predicted = before.predicted + fraction * (next.predicted - before.predicted);
   parts.push(
     svgPart("line", { class: "profile__at", x1: across(value), x2: across(value), y1: pad, y2: height - pad }),
     svgPart("circle", { class: "profile__set", cx: across(value), cy: up(predicted), r: 3.5 }),
@@ -8266,16 +8266,16 @@ function dragProfile(e, f) {
   const edge = drawing.getBoundingClientRect().left + drawing.clientLeft;
   if (f.kind === "categorical") {
     // Each level has an equal part of the drawing's width (profileParts): the press is in one of them.
-    const share = (e.clientX - edge) / drawing.clientWidth;
-    setWhatIf({ [f.name]: f.levels[Math.min(f.levels.length - 1, Math.max(0, Math.floor(share * f.levels.length)))] });
+    const fraction = (e.clientX - edge) / drawing.clientWidth;
+    setWhatIf({ [f.name]: f.levels[Math.min(f.levels.length - 1, Math.max(0, Math.floor(fraction * f.levels.length)))] });
     return;
   }
   const left = edge + PROFILE.pad;
-  const share = Math.min(1, Math.max(0, (e.clientX - left) / (drawing.clientWidth - 2 * PROFILE.pad)));
+  const fraction = Math.min(1, Math.max(0, (e.clientX - left) / (drawing.clientWidth - 2 * PROFILE.pad)));
   // A component's profile spans the proportions the others' bounds allow it (best.js profileOf).
   const [low, high] = f.kind === "component" ? blendRange(state.whatIf.factors, f.name) : [Math.min(f.low, f.high), Math.max(f.low, f.high)];
   const step = sliderStep(f);
-  const stepped = low + Math.round((share * (high - low)) / step) * step;
+  const stepped = low + Math.round((fraction * (high - low)) / step) * step;
   setWhatIf({ [f.name]: Math.min(high, Math.max(low, Number(stepped.toPrecision(12)))) });
 }
 
@@ -8973,7 +8973,7 @@ function renderTargetFound() {
     said("lead", targetLead(found, { limits: Boolean(state.design.spec.constraints?.length), blend })),
     settings,
     table(["Response", "Target", `Predicted at ${here}`, `${confidencePercent()} prediction interval`], targetRows(found), { [`${confidencePercent()} prediction interval`]: "prediction-interval" }),
-    ...[targetShare(found, { blend, limits: Boolean(state.design.spec.constraints?.length) })].filter(Boolean).map((text) => said("hint", text)),
+    ...[targetFraction(found, { blend, limits: Boolean(state.design.spec.constraints?.length) })].filter(Boolean).map((text) => said("hint", text)),
     said("hint", balanceLeverage(found)),
     ...noteList(blend ? (found.overlay ? [] : [NO_BLEND_OVERLAY]) : balanceWhere(found)),
     ...noteList([blend ? blendExtrapolation(found) : extrapolationSentence(found)].filter(Boolean), "warnings"),
@@ -9440,7 +9440,7 @@ const suggestedAsk = () => ({ ...analysisRequest(), windows: $("#window").hidden
 const suggestedKey = (ask) => JSON.stringify([ask.responses, ask.more_responses, ask.response, ask.windows]);
 
 /** A chance as the page writes it: never "0%" or "100%" of a chance that is not. */
-const chanceWords = (chance) => (chance > 0 && chance < 0.005 ? "less than 1%" : wholeShare(chance));
+const chanceWords = (chance) => (chance > 0 && chance < 0.005 ? "less than 1%" : wholePercent(chance));
 
 /**
  * Runs from a model of every run (bootstrap.suggest_runs): a Gaussian process of every run with a result, and the

@@ -67,7 +67,7 @@ def test_a_target_is_met_by_a_blend_near_the_middle_of_the_triangle(api):
     giving = every[np.abs(surface(every) - 27.0) <= reach]
     nearest = np.sqrt(((giving - 1 / 3) ** 2).sum(axis=1)).min()
     assert np.sqrt(((blend - 1 / 3) ** 2).sum()) <= nearest + 0.02
-    assert found["share"] == pytest.approx(len(giving) / len(every), abs=0.01), "the blends are drawn evenly"
+    assert found["fraction"] == pytest.approx(len(giving) / len(every), abs=0.01), "the blends are drawn evenly"
     assert found["tried"] == 20_000
     assert sum(found["confirm_at"].values()) == pytest.approx(1.0, abs=1e-12), "weighed out, the blend still sums to 1"
     assert found["rounding"]["decimals"] == 3
@@ -132,7 +132,7 @@ def test_four_components_have_a_blend_for_a_target_and_a_triangle_of_three_throu
     assert overlay["runs"] == [], "a run of four components is not on the triangle of three, nor in its order"
     sent = {**held, "responses": y.tolist(), "windows": {"y": [24.0, None]}, "triangle": ["A", "B", "D"]}
     judged = api.ok("api_specification", sent)
-    assert 0 < judged["share"] < 1
+    assert 0 < judged["fraction"] < 1
     picture = judged["overlay"]
     assert (picture["components"], set(picture["held"])) == (["A", "B", "D"], {"C"}), "through the surest blend"
     surest = judged["surest"]["coded"]
@@ -146,7 +146,7 @@ def test_the_share_of_the_blends_that_meets_a_window_is_that_of_the_known_surfac
     held = lattice(api)
     judged = api.ok("api_specification", asked(held, noise=0.0, windows={"y": [28.0, None]}))
     every = dense()
-    assert judged["share"] == pytest.approx((blended(every, SURFACE) >= 28.0).mean(), abs=0.01)
+    assert judged["fraction"] == pytest.approx((blended(every, SURFACE) >= 28.0).mean(), abs=0.01)
     assert judged["tried"] == 20_000
     assert (judged["held"], judged["levels"]) == ([], []), "a mixture has no level to hold"
     assert judged["responses"] == [{"name": "y", "label": "y", "units": "", "low": 28.0, "high": None}]
@@ -157,7 +157,7 @@ def test_the_share_keeps_to_the_bounds_on_the_components(api):
     held = vertices(api)
     judged = api.ok("api_specification", asked(held, windows={"y": [29.0, None]}))
     inside = dense(bounds=BOUNDS)
-    assert judged["share"] == pytest.approx((blended(inside, SURFACE) >= 29.0).mean(), abs=0.03)
+    assert judged["fraction"] == pytest.approx((blended(inside, SURFACE) >= 29.0).mean(), abs=0.03)
     blend = judged["surest"]["settings"]
     assert all(BOUNDS[name][0] - 1e-9 <= value <= BOUNDS[name][1] + 1e-9 for name, value in blend.items())
 
@@ -181,7 +181,7 @@ def test_the_chance_at_the_surest_blend_is_the_share_of_a_new_run_s_distribution
     assert surest["responses"]["y"] == pytest.approx(predicted, abs=1e-9)
     assert surest["probability"] == pytest.approx(chance, abs=1e-9)
     assert sum(surest["confirm_at"].values()) == pytest.approx(1.0, abs=1e-12)
-    assert 0 < judged["likely"]["0.9"] <= judged["likely"]["0.5"] <= judged["share"] < 1
+    assert 0 < judged["likely"]["0.9"] <= judged["likely"]["0.5"] <= judged["fraction"] < 1
 
 
 def test_the_specification_s_chart_shades_the_blends_that_meet_it_and_draws_each_chance(api):
@@ -208,7 +208,7 @@ def test_a_fit_with_no_run_left_for_the_noise_gives_the_share_and_no_chance(api)
     if len(held["rows"]) > 6:  # the centroid, or a replicate, leaves a run for the noise: fit the model that takes it
         request["models"] = {"y": "scheffe_special_cubic"}
     judged = api.ok("api_specification", request)
-    assert 0 < judged["share"] < 1
+    assert 0 < judged["fraction"] < 1
     assert (judged["likely"], judged["surest"]) == (None, None)
     assert judged["overlay"]["at"] is None, "no blend is surest, so none is marked"
     assert judged["overlay"]["chances"] is None
@@ -223,7 +223,7 @@ def test_two_windows_are_joined_by_the_residuals_of_their_fits(api, bootstrap, m
     monkeypatch.setattr(bootstrap, "CORRELATED_FROM", 100)
     apart = api.ok("api_specification", request)
     assert apart["search"]["correlation"] is None
-    assert apart["share"] == judged["share"]
+    assert apart["fraction"] == judged["fraction"]
     assert judged["surest"]["probability"] != pytest.approx(apart["surest"]["probability"], abs=1e-6)
 
 

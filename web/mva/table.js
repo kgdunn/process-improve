@@ -506,8 +506,8 @@ export class DataTable {
     y += HEADER.sequence + HEADER.gap;
     const step = inner.w / Math.max(1, profile.strip.length);
     ctx.fillStyle = c.warning;
-    profile.strip.forEach((share, b) => {
-      if (share > 0) ctx.fillRect(inner.x + b * step, y, Math.max(1, step), HEADER.missing * Math.max(0.35, share));
+    profile.strip.forEach((fraction, b) => {
+      if (fraction > 0) ctx.fillRect(inner.x + b * step, y, Math.max(1, step), HEADER.missing * Math.max(0.35, fraction));
     });
     if (state.hoveredCol === column.id) outline(ctx, c.fg, x + 0.5, 0.5, w - 1, HEADER_HEIGHT - 1);
     stroke(ctx, c.line, x + w - 0.5, 0, x + w - 0.5, HEADER_HEIGHT);

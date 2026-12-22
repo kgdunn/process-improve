@@ -59,8 +59,8 @@ const POSITIONS = [
 
 /** The title of a component's axis, with the percent of variance it explains in square brackets: "t1 [27.7%]". */
 export function componentTitle(prefix, component, r2) {
-  const share = Number.isFinite(r2) ? ` [${(100 * r2).toFixed(1)}%]` : "";
-  return `${prefix}${component}${share}`;
+  const percent = Number.isFinite(r2) ? ` [${(100 * r2).toFixed(1)}%]` : "";
+  return `${prefix}${component}${percent}`;
 }
 
 /** How a list of values encodes: "number" when every value present is a finite number, else "category". */
@@ -77,8 +77,8 @@ export function markerSizes(values, { min = MARKER.min, max = MARKER.max } = {})
   const span = Math.max(...finite) - lo;
   return values.map((v) => {
     if (!Number.isFinite(v)) return min;
-    const share = span > 0 ? (v - lo) / span : 0.5;
-    return Math.sqrt(min * min + share * (max * max - min * min));
+    const fraction = span > 0 ? (v - lo) / span : 0.5;
+    return Math.sqrt(min * min + fraction * (max * max - min * min));
   });
 }
 
