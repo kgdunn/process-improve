@@ -145,5 +145,11 @@ def test_the_optimum_spread_minimizes_variance_plus_bias(weight, excess, share):
 
 @pytest.mark.parametrize(("weight", "share"), [("triangular", 0.5), ("uniform", 1.0), ("normal", -0.1)])
 def test_bad_optimum_spread_arguments_are_refused(weight, share):
-    with pytest.raises(ValueError, match=r"weight must be|variance_share must be"):
+    with pytest.raises(ValueError, match=r"weight must be|variance_fraction must be"):
         optimum_spread(weight, share)
+
+
+def test_the_former_name_of_the_variance_fraction_still_works_and_warns():
+    with pytest.warns(DeprecationWarning, match="use variance_fraction instead"):
+        former = optimum_spread("normal", variance_share=0.3)
+    assert former == optimum_spread("normal", variance_fraction=0.3) == optimum_spread("normal", 0.3)

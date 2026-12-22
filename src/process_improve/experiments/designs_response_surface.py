@@ -556,7 +556,9 @@ def all_bias_ccd(n_factors: int, n_cube_runs: int, region: str = "spherical", ex
 _WEIGHT_KURTOSIS = {"uniform": 4 / 5, "normal": 2.0}
 
 
-def optimum_spread(weight: str = "uniform", variance_share: float = 0.5) -> float:
+def optimum_spread(
+    weight: str = "uniform", variance_fraction: float = 0.5, *, variance_share: float | None = None
+) -> float:
     r"""Return the spread of a straight line's design that minimizes variance plus bias against a quadratic truth.
 
     A straight line fitted to a curve that is in truth quadratic has an error, averaged over the
@@ -578,8 +580,10 @@ def optimum_spread(weight: str = "uniform", variance_share: float = 0.5) -> floa
     ----------
     weight : {"uniform", "normal"}
         The weight function over the region of interest.
-    variance_share : float
+    variance_fraction : float
         :math:`V / (V + B)` at the optimum, from 0 (all bias) up to, not including, 1.
+    variance_share : float, optional
+        The former name of *variance_fraction*: deprecated since 2.10.0, removed in 3.0.
 
     Returns
     -------
@@ -589,7 +593,7 @@ def optimum_spread(weight: str = "uniform", variance_share: float = 0.5) -> floa
     Raises
     ------
     ValueError
-        If *weight* is not one of the two, or *variance_share* is not in [0, 1).
+        If *weight* is not one of the two, or *variance_fraction* is not in [0, 1).
 
     Examples
     --------
@@ -598,19 +602,27 @@ def optimum_spread(weight: str = "uniform", variance_share: float = 0.5) -> floa
     >>> round(optimum_spread("uniform", 0.5), 2), round(optimum_spread("normal", 0.5), 2)
     (1.08, 1.16)
     """
+    if variance_share is not None:
+        warnings.warn(
+            "process_improve.experiments.optimum_spread(variance_share=...) is deprecated since 2.10.0 and will be "
+            "removed in 3.0; use variance_fraction instead.",
+            DeprecationWarning,
+            stacklevel=user_stacklevel(),
+        )
+        variance_fraction = variance_share
     excess = _WEIGHT_KURTOSIS.get(weight)
     if excess is None:
         msg = f"weight must be 'uniform' or 'normal'; got {weight!r}."
         raise ValueError(msg)
-    if not 0 <= variance_share < 1:
-        msg = f"variance_share must be at least 0 and below 1; got {variance_share}."
+    if not 0 <= variance_fraction < 1:
+        msg = f"variance_fraction must be at least 0 and below 1; got {variance_fraction}."
         raise ValueError(msg)
-    if variance_share == 0:
+    if variance_fraction == 0:
         return 1.0
 
     def fraction_above_wanted(t: float) -> float:  # rises from 0 at t = 1 towards 1 as t grows
         variance, bias = 1 + 1 / t, (excess + (t - 1) ** 2) / (2 * t**2 * (t - 1))
-        return variance / (variance + bias) - variance_share
+        return variance / (variance + bias) - variance_fraction
 
     high = 2.0
     while fraction_above_wanted(high) < 0:
