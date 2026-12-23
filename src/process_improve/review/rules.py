@@ -62,6 +62,8 @@ MOST_CLAIMS = 120
 QUOTED_MOST = 300  # a quotation's longest length in a review
 #: The names the tools keep for themselves: the block of a run, and its place in the order the runs were made.
 KEPT_NAMES = {"Block", "RunOrder"}
+#: From here a whole number is written with an exponent, as a browser writes it.
+LONGEST_WHOLE = 1e21
 #: Of several responses, the check takes the worst status: one that cannot be judged counts before one that is fine.
 WORST_FIRST = ("problem", "concern", "cannot_tell", "ok")
 
@@ -929,10 +931,13 @@ NOT_CHECKED = [
 
 
 def _shown(value: object) -> str:
-    """Write a cell of the table with every digit it has: 20261201.0 as 20261201, which is not the next day's."""
-    from process_improve.experiments.design_catalog import _level_label  # noqa: PLC0415 - this module loads without it
+    """Write a cell of the table: a whole number with all its digits, and any other with 15, which leaves no noise.
 
-    return _level_label(value) if isinstance(value, float) else str(value)
+    So 20261201.0 is 20261201, which is not the next day's, and 0.1 + 0.2, as a workbook's formula gives it, is 0.3.
+    """
+    if not isinstance(value, float):
+        return str(value)
+    return str(int(value)) if value.is_integer() and abs(value) < LONGEST_WHOLE else f"{value:.15g}"
 
 
 def text_of(table: dict[str, Any]) -> str:

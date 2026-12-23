@@ -211,9 +211,26 @@ def test_a_run_order_that_starts_again_in_each_block_takes_the_blocks_in_the_ord
 def test_the_table_a_review_quotes_keeps_the_digits_that_tell_two_runs_apart() -> None:
     table = {
         "columns": columns(Block="block", A="factor", y="response"),
-        "rows": [[20261201.0, 1.0, 1234.5678], [20261202.0, 2.5, 0.1], [20261202, "a", None]],
+        "rows": [
+            [20261201.0, 1.0, 1234.5678],
+            [20261202.0, 0.1 + 0.2, 1.1 * 3],
+            [20261202, "a", None],
+            [1e300, -0.0, 1e-7],
+        ],
     }
-    assert rules.text_of(table) == "Block\tA\ty\n20261201\t1\t1234.5678\n20261202\t2.5\t0.1\n20261202\ta\t"
+    assert rules.text_of(table).splitlines() == [
+        "Block\tA\ty",
+        "20261201\t1\t1234.5678",
+        "20261202\t0.3\t3.3",
+        "20261202\ta\t",
+        "1e+300\t0\t1e-07",
+    ]
+
+
+def test_a_factor_s_range_is_read_without_the_noise_of_a_computed_setting() -> None:
+    table = {"columns": columns(A="factor", y="response"), "rows": [[0.1 + 0.2, 1.0], [1.1 * 3, 2.0], [1.8, 3.0]]}
+    factor = rules._reading(rules.read(table), table, {}, "reviewed")["factors"][0]
+    assert (factor["low"], factor["high"]) == ("0.3", "3.3")
 
 
 def test_a_categorical_factor_is_read_from_its_first_value_to_its_last_in_the_table_not_in_the_run_order() -> None:
