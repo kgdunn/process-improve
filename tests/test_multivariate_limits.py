@@ -306,6 +306,26 @@ def test_the_score_limit_for_each_kind_of_row():
         )
 
 
+@pytest.mark.slow
+def test_a_recorded_row_of_an_adaptive_model_is_a_fitted_row_to_its_score_limit():
+    """The recorded rows set the spread the limit is a multiple of, so the limit for fitted rows judges them.
+
+    With 10 rows recorded about 6% to 7% lie beyond it, over 5% as their mean is not 0 exactly, and about 1%
+    beyond the limit for new rows, though the rows were new to the model.
+    """
+    rng = np.random.default_rng(0)
+    loadings = np.random.default_rng(1).normal(size=(2, 6))
+    beyond = {"fitted": [], "new": []}
+    for _ in range(300):
+        rows = two_factor_rows(rng, 110, 6, loadings)
+        model = AdaptivePCA(n_components=2).fit(rows[:100]).partial_fit(rows[100:])
+        for judged_rows, rates in beyond.items():
+            limit = model.score_limit(judged_rows=judged_rows)
+            rates.append(np.mean(np.abs(model.scores_.to_numpy()) > limit))
+    assert np.mean(beyond["fitted"]) == pytest.approx(0.05, abs=0.025)
+    assert np.mean(beyond["new"]) < 0.02
+
+
 def test_the_score_limit_refuses_rows_it_does_not_know():
     """``judged_rows`` is "fitted", "new" or None."""
     model = PCA(n_components=1).fit(pd.DataFrame(np.random.default_rng(5).normal(size=(10, 3))))

@@ -393,6 +393,8 @@ def score_limit(model: BaseEstimator, conf_level: float = 0.95, *, judged_rows: 
         Which rows the limit judges: ``"fitted"``, the rows the model was fitted to (the values
         in ``scores_``), or ``"new"``, rows it was not fitted to. The limit is then the square root of
         :func:`hotellings_t2_limit` for one component, times ``s_a``. ``None`` as described above.
+        For an adaptive model ``s_a`` is taken from the rows recorded in ``scores_``, so
+        ``"fitted"`` judges those rows, though they were new to the model.
 
     Returns
     -------
