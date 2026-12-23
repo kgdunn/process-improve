@@ -105,7 +105,14 @@ from process_improve.experiments._formula import (
 )
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs
 from process_improve.experiments.designs_mixture_process import ReducedRankFormula
-from process_improve.experiments.designs_utils import BLOCK_COL, COLUMN_COL, ROW_COL, SUB_PLOT_COL, WHOLE_PLOT_COL
+from process_improve.experiments.designs_utils import (
+    BLOCK_COL,
+    COLUMN_COL,
+    RESERVED_COLUMN_NAMES,
+    ROW_COL,
+    SUB_PLOT_COL,
+    WHOLE_PLOT_COL,
+)
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
 
 logger = logging.getLogger(__name__)
@@ -701,6 +708,11 @@ def _whole_plot_columns(df: pd.DataFrame, whole_plot: str | Sequence[str] | None
             f"{', '.join(map(repr, missing)) or 'none'} missing."
         )
     return names
+
+
+def _bookkeeping_columns(df: pd.DataFrame) -> tuple[str, ...]:
+    """Return the columns of some runs that are never factors: the reserved ones, and a pair of plot columns."""
+    return (*RESERVED_COLUMN_NAMES, *(_two_plot_columns(df) or ()))
 
 
 def _two_plot_columns(df: pd.DataFrame) -> tuple[str, str] | None:
@@ -2001,9 +2013,7 @@ def analyze_experiment(  # noqa: PLR0913
 
     _NON_FACTOR_COLS = {
         response_col,
-        "RunOrder",
-        BLOCK_COL,
-        WHOLE_PLOT_COL,
+        *RESERVED_COLUMN_NAMES,
         *whole_plot_cols,
         trials_col,
         weights_col,

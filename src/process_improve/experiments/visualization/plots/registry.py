@@ -15,8 +15,9 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
+
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.experiments.visualization.plots._fitted_model import _merged
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
@@ -388,14 +389,17 @@ class BasePlot(ABC):
     def _get_factor_names(self) -> list[str]:
         """Infer factor names from analysis results or design data.
 
-        The response, and the columns that a generated design adds (``RunOrder``, ``Block`` and
-        ``WholePlot``), are never factors.
+        The response, and the columns that a generated design adds, are never factors: ``RunOrder``,
+        ``Block`` and ``WholePlot``, and the pair of a design with two kinds of plot (``WholePlot`` and
+        ``SubPlot``, or ``Row`` and ``Column``), as the analysis reads them.
 
         Returns
         -------
         list[str]
         """
-        not_factors = {self.response_column, *RESERVED_COLUMN_NAMES}
+        from process_improve.experiments.analysis import _bookkeeping_columns  # noqa: PLC0415
+
+        not_factors = {self.response_column, *_bookkeeping_columns(pd.DataFrame(self.design_data))}
 
         # From model summary
         if "model_summary" in self.analysis_results:

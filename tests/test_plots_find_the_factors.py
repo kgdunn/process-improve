@@ -48,3 +48,23 @@ def test_a_function_in_the_formula_is_not_a_factor() -> None:
     runs["y"] = rng.normal(size=18)
     fit = analyze_experiment(runs, response_column="y", model="C(Cat) + A + B", analysis_type="coefficients")
     assert create_plot("contour", analysis_results=fit).to_spec().metadata["factors"] == ["A", "B"]
+
+
+@pytest.mark.parametrize("kind", ["interaction", "square_plot", "main_effects"])
+def test_the_plots_of_a_two_way_split_plot_design_are_not_factors(kind: str) -> None:
+    """The analysis sets ``Row`` and ``Column`` aside as a pair, and ``SubPlot`` beside ``WholePlot``."""
+    runs = pd.DataFrame([(r, c) for r in range(1, 5) for c in range(1, 5)], columns=["Row", "Column"])
+    runs = runs.assign(A=np.where(runs["Row"] % 2, -1.0, 1.0), B=np.where(runs["Column"] % 2, -1.0, 1.0))
+    nested = pd.DataFrame({"WholePlot": np.repeat([1, 2, 3, 4], 4), "SubPlot": np.repeat(range(1, 9), 2)})
+    nested = nested.assign(A=runs["A"], B=np.tile([-1.0, -1.0, 1.0, 1.0], 4))
+    for frame in (runs, nested):
+        rows = frame.assign(y=np.arange(16.0)).to_dict("records")
+        spec = create_plot(kind, design_data=rows, response_column="y").to_spec()
+        drawn = [panel.title.strip(" *") for panel in spec.panels] if kind == "main_effects" else spec.title
+        assert drawn == ["A", "B"] if kind == "main_effects" else drawn.endswith(": A x B")
+
+
+def test_a_factor_of_the_users_called_row_is_a_factor() -> None:
+    runs = pd.DataFrame([(r, b) for r in (-1.0, 1.0) for b in (-1.0, 1.0)] * 2, columns=["Row", "B"])
+    rows = runs.assign(y=np.arange(8.0)).to_dict("records")
+    assert create_plot("interaction", design_data=rows, response_column="y").to_spec().title.endswith("Row x B")
