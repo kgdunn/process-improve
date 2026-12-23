@@ -11,10 +11,13 @@ re-storing the historical data.
 
 The state carried between observations is a small set of *association matrices*
 (the kernels ``X'X`` and, for PLS, ``X'Y``) plus exponentially-weighted moving
-average (EWMA) centering and scaling vectors. Each new in-control observation
-nudges these quantities; the loadings / weights are then recomputed from the
-kernels by a standard eigendecomposition (PCA) or the Dayal-MacGregor kernel
-algorithm (PLS). Three design choices from the source method are reproduced:
+average (EWMA) centering and scaling vectors. Each new observation that is not
+far out of control nudges these quantities; the loadings / weights are then
+recomputed from the kernels by a standard eigendecomposition (PCA) or the
+Dayal-MacGregor kernel algorithm (PLS). "Far" is beyond limits at a higher level
+than the ones that flag a row, 99.99% for the default 95%: a model that learns only
+from the rows within its own 95% limits never sees the tail of the process, finds
+it less variable than it is, and flags more and more of it. Three design choices from the source method are reproduced:
 
 1. **A forgetting factor** ``forgetting_factor`` (mu) sets how strongly a new
    observation is mixed into the kernel, trading detection speed against
@@ -93,6 +96,18 @@ from ._nipals import _kernel_pls, _sign_align
 from ._pca import _opposes_convention
 from ._pls import PLS
 from ._preprocessing import MCUVScaler
+
+#: The fraction of the alarm rate, ``1 - conf_level``, beyond the limits up to which a row is learned from:
+#: 1 row in 10 000 of a process that does not change, for each limit at the default ``conf_level`` of 0.95. Ten
+#: times as many, 1 in 1000, still cuts enough off the rolling SPE window for its 95% limit to flag 6.0% of rows
+#: and not 5.5% (24 streams of 1000 rows, #1971).
+_LEARN_TAIL = 0.002
+
+
+def _learn_level(conf_level: float) -> float:
+    """Return the level of the wider limits up to which a row is learned from, for limits at ``conf_level``."""
+    return 1.0 - _LEARN_TAIL * (1.0 - conf_level)
+
 
 # -----------------------------------------------------------------------------
 # Kernel-space model recomputation and subspace geometry helpers.
@@ -292,6 +307,8 @@ class _AdaptiveModel(_LatentVariableModel):
         _spe_buffer: deque[float]
         _min_spe_window: int
         _spe_limit_0: float
+        _t2_learn_limit: float
+        _spe_learn_limit_0: float
         _mx0: np.ndarray
         _sx0: np.ndarray
         _last_injection: float
@@ -311,7 +328,20 @@ class _AdaptiveModel(_LatentVariableModel):
         return arr
 
     def __setstate__(self, state: dict) -> None:
-        """Restore a pickled model; one pickled before #1144 kept no label count, so it is read off its labels."""
+        """Restore a pickled model, with what an older version did not keep.
+
+        One pickled before #1144 kept no label count, so it is read off its labels. One pickled before
+        #1971 kept no wider limits to learn up to: that of T2 is worked out, and that of the SPE, used
+        only while the SPE limit stays at the training rows', is the SPE limit itself, as it was then.
+        """
+        if "_spe_limit_0" in state and "_spe_learn_limit_0" not in state:
+            t2_learn_limit = _hotellings_t2_limit(
+                conf_level=_learn_level(state["conf_level"]),
+                n_components=state["n_components_"],
+                n_rows=state["n_samples_"],
+                judged_rows="new",
+            )
+            state = {**state, "_t2_learn_limit": t2_learn_limit, "_spe_learn_limit_0": state["_spe_limit_0"]}
         if "_hist_index" in state and (
             "_next_label" not in state  # pragma: no mutate - the count kept and the one its labels give number alike
         ):
@@ -357,22 +387,34 @@ class _AdaptiveModel(_LatentVariableModel):
         # Every monitored row is new to the model the limit comes from (#978).
         self._t2_limit_0 = _hotellings_t2_limit(conf_level=self.conf_level, n_components=A, n_rows=N, judged_rows="new")
         self._spe_limit_0 = spe_calculation(training_spe, conf_level=self.conf_level)
+        # A row is learned from up to these wider limits. Learning only from the rows within the limits
+        # at conf_level cuts the tail off what the next limit is estimated from, so each limit is lower
+        # than the one before, and a process that does not change is flagged more and more often (#1971).
+        level = _learn_level(self.conf_level)
+        self._t2_learn_limit = _hotellings_t2_limit(conf_level=level, n_components=A, n_rows=N, judged_rows="new")
+        self._spe_learn_limit_0 = spe_calculation(training_spe, conf_level=level)
         self._spe_buffer: deque[float] = deque((training_spe**2).tolist(), maxlen=int(self.spe_limit_window))
 
     def _monitor(self, x0: np.ndarray, t2: float, spe: float) -> tuple[float, bool, bool]:
         """Return the SPE limit, whether the row is in control, and whether it updates the model.
 
-        A row with no observed value is out of control and updates nothing. An in-control
-        row's squared SPE joins the rolling window, after its own limit was taken.
+        A row within the wider limits of :meth:`_start_limits` is learned from: it updates the
+        model, and its squared SPE joins the rolling window, after its own limit was taken. A row
+        with no observed value is out of control and updates nothing.
         """
         spe_limit = self._current_spe_limit()
         observed = not np.isnan(self._left_out(x0, np.nan)).all()
         below_t2 = t2 <= self._t2_limit_0  # pragma: no mutate - < differs only at a T2 exactly on its limit
         below_spe = spe <= spe_limit  # pragma: no mutate - < differs only at an SPE exactly on its limit
         in_control = below_t2 and below_spe and observed
-        if in_control:
+        learned = (
+            t2 <= self._t2_learn_limit  # pragma: no mutate - as below_t2
+            and spe <= self._current_spe_limit(learn=True)  # pragma: no mutate - as below_spe
+            and observed
+        )
+        if learned:
             self._spe_buffer.append(spe**2)
-        return spe_limit, in_control, (in_control or self.update_when_out_of_control) and observed
+        return spe_limit, in_control, (learned or self.update_when_out_of_control) and observed
 
     def _left_out(self, values: np.ndarray, fill: float) -> np.ndarray:
         """Return raw or scaled rows with ``fill`` in each column the fit left out, having no observed value (#1098).
@@ -472,11 +514,12 @@ class _AdaptiveModel(_LatentVariableModel):
         """Return one row's Hotelling's T2, leaving out a component with no spread as PCA and PLS do."""
         return float(np.sum((scores / _t2_score_sd(self.scaling_factor_for_scores_.to_numpy())) ** 2))
 
-    def _current_spe_limit(self) -> float:
-        """Return the SPE limit: rolling-window adaptive, or the fixed training limit."""
+    def _current_spe_limit(self, *, learn: bool = False) -> float:
+        """Return the SPE limit, rolling or fixed, at ``conf_level`` or the wider one up to which to learn."""
         if self.adaptive_spe_limit and len(self._spe_buffer) >= self._min_spe_window:
-            return spe_calculation(np.sqrt(np.asarray(self._spe_buffer)), conf_level=self.conf_level)
-        return self._spe_limit_0
+            level = _learn_level(self.conf_level) if learn else self.conf_level
+            return spe_calculation(np.sqrt(np.asarray(self._spe_buffer)), conf_level=level)
+        return self._spe_learn_limit_0 if learn else self._spe_limit_0
 
     def partial_fit(self, X: DataMatrix, Y: DataMatrix | None = None) -> _AdaptiveModel:
         """Stream a block of observations through :meth:`update`, in row order.
@@ -717,7 +760,8 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
 
     Initialize the model on a block of common-cause data with :meth:`fit`, then feed
     new observations through :meth:`update` (one row) or :meth:`partial_fit` (a
-    block). Each in-control observation updates the EWMA centering / scaling
+    block). Each observation within the limits it learns up to (see
+    ``update_when_out_of_control``) updates the EWMA centering / scaling
     vectors and the ``X'X`` kernel; the loadings are recomputed from the kernel
     and the drift is tracked by :attr:`distance_`.
 
@@ -738,11 +782,16 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
     alpha_scale : float or array-like, default=0.01
         EWMA factor(s) for the scaling vector, scalar or one per variable.
     update_when_out_of_control : bool, default=False
-        If ``False`` (the recommended default) an observation flagged out of
-        control does not update the model, so a fault is not absorbed as normal.
+        If ``False`` (the recommended default) an observation far out of control does not
+        update the model, so a fault is not absorbed as normal. Far is beyond a T2 or SPE
+        limit at the level ``1 - (1 - conf_level) / 500``, 99.99% for the default 95%. An
+        observation between that limit and the one at ``conf_level`` is flagged, and does
+        update the model: 5% of the observations of a process that does not change lie
+        beyond a 95% limit, and a model that left them out would flag more and more.
     adaptive_spe_limit : bool, default=True
-        Recompute the SPE limit from a rolling window of recent in-control SPE
-        values; otherwise keep the fixed limit from the training model.
+        Recompute the SPE limit from a rolling window of recent SPE values, those of the
+        observations not far out of control (as for ``update_when_out_of_control``);
+        otherwise keep the fixed limit from the training model.
     spe_limit_window : int, default=200
         Length of the rolling SPE window when ``adaptive_spe_limit`` is True. At least
         ``max(20, n_components + 2)``, the fewest SPE values the rolling limit is fitted to;
@@ -958,7 +1007,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
     ``X'X`` and ``X'Y``. Initialize on a block of common-cause data with :meth:`fit`,
     then stream new observations through :meth:`update` / :meth:`partial_fit`. The
     weights, loadings and regression coefficients are recomputed from the kernels
-    by the Dayal-MacGregor algorithm after each in-control update.
+    by the Dayal-MacGregor algorithm after each update.
 
     A response row may be omitted (``y_row=None``): the X-space model
     (centering / scaling and ``X'X``) still adapts, but the ``X'Y`` kernel and the

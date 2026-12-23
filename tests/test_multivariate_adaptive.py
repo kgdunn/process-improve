@@ -35,6 +35,7 @@ from process_improve.multivariate._adaptive import (
 )
 from process_improve.multivariate._common import NotEnoughVarianceError
 from process_improve.multivariate._nipals import _sign_align
+from tests._rates import assert_rate
 
 DATASETS = pathlib.Path(__file__).parents[1] / "src" / "process_improve" / "datasets" / "multivariate"
 
@@ -289,7 +290,8 @@ def test_adaptive_tracks_mean_drift_where_frozen_alarms() -> None:
     The stream keeps the training correlation structure but slowly moves the
     operating point along the first latent direction. An adaptive model tracks
     the moving center (and re-learns the kernel from the in-control observations),
-    so it raises substantially fewer alarms than a model frozen at the training data.
+    so it raises substantially fewer alarms than a model frozen at the training data:
+    about the 10% of two charts at 95%, against more than half.
     """
     rng = np.random.default_rng(11)
     n, k, a = 300, 5, 2
@@ -306,12 +308,113 @@ def test_adaptive_tracks_mean_drift_where_frozen_alarms() -> None:
         columns=train.columns,
     )
     adaptive = AdaptivePCA(n_components=a, forgetting_factor=0.05, gamma=0.1, lambda_center=0.25).fit(train)
-    frozen = AdaptivePCA(n_components=a, forgetting_factor=0.0, gamma=0.0, lambda_center=0.0).fit(train)
+    frozen = AdaptivePCA(n_components=a, forgetting_factor=0.0, gamma=0.0, lambda_center=0.0, alpha_scale=0.0)
+    frozen.fit(train)
     adaptive_alarms = sum(not adaptive.update(r.to_numpy()).in_control for _, r in stream.iterrows())
     frozen_alarms = sum(not frozen.update(r.to_numpy()).in_control for _, r in stream.iterrows())
     # The frozen model raises clearly more alarms on a drift it never learns.
-    assert frozen_alarms > 1.5 * adaptive_alarms
-    assert adaptive_alarms < steps // 2
+    assert frozen_alarms > steps // 2
+    assert adaptive_alarms < 0.15 * steps
+
+
+# --------------------------------------------------------------------------- #
+# Alarms on a process that does not change
+# --------------------------------------------------------------------------- #
+
+
+def _stream_of_a_process_that_does_not_change(cls: type, seed: int, **parameters: object) -> list[Bunch]:
+    """Fit to 300 rows of a two-factor process, and return the updates of 1500 more, less the first 500."""
+    rng = np.random.default_rng(seed)
+    loadings = rng.standard_normal((2, 8))
+    factors = rng.standard_normal((1800, 2)) * [3, 2]
+    X = factors @ loadings + rng.standard_normal((1800, 8))
+    y = factors[:, [0]] + 0.3 * rng.standard_normal((1800, 1))
+    model = cls(n_components=2, **parameters).fit(*((X[:300],) if cls is AdaptivePCA else (X[:300], y[:300])))
+    return [model.update(row, response) for row, response in zip(X[300:], y[300:], strict=True)][500:]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cls", [AdaptivePCA, AdaptivePLS])
+@pytest.mark.parametrize(
+    ("parameters", "stated"),
+    [
+        ({}, 0.05),
+        ({"conf_level": 0.8}, 0.2),
+        ({"forgetting_factor": 0.0, "lambda_center": 0.0, "alpha_scale": 0.0}, 0.05),
+        ({"adaptive_spe_limit": False}, 0.05),
+        ({"update_when_out_of_control": True}, 0.05),
+    ],
+)
+def test_the_limits_keep_their_level_on_a_process_that_does_not_change(
+    cls: type, parameters: dict, stated: float
+) -> None:
+    """Rows 501 to 1500 of two streams lie beyond each limit at the stated rate (#1971).
+
+    The model learned only from the rows within its own limits, so each limit was estimated from a
+    sample with its tail cut off: on these streams the default model flagged 33% to 38% of rows by the
+    SPE.
+
+    One row at a time from each stream: the window behind the SPE limit turns over in 200 rows.
+    """
+    updates = [out for seed in (1, 2) for out in _stream_of_a_process_that_does_not_change(cls, seed, **parameters)]
+    for value, limit in (("spe", "spe_limit"), ("hotellings_t2", "hotellings_t2_limit")):
+        rows = iter(updates)
+        assert_rate(lambda _, rows=rows, value=value, limit=limit: _beyond(next(rows), value, limit), stated)
+
+
+def _beyond(out: Bunch, value: str, limit: str) -> bool:
+    """Whether one update's statistic is beyond its limit."""
+    return out[value] > out[limit]
+
+
+@pytest.mark.parametrize("cls", [AdaptivePCA, AdaptivePLS])
+@pytest.mark.parametrize("adaptive_spe_limit", [True, False])
+def test_a_flagged_row_updates_the_model_unless_it_is_far_out(
+    synthetic_pls_data: tuple[pd.DataFrame, pd.DataFrame], cls: type, adaptive_spe_limit: bool
+) -> None:
+    """A row is learned from up to the limits at 1 - (1 - conf_level) / 500, by hand: 0.9998 for a level of 0.9.
+
+    One row has all its size in the first score and no SPE, the other an SPE and no score. Each sits
+    just within, then just beyond, the limit at 0.9998, and beyond the one at 0.9 both times.
+    """
+    X, Y = synthetic_pls_data
+    N = len(X)
+    fitted = cls(n_components=2, conf_level=0.9, adaptive_spe_limit=adaptive_spe_limit)
+    fitted.fit(*((X,) if cls is AdaptivePCA else (X, Y)))
+    training_spe = PCA(n_components=2).fit(MCUVScaler().fit_transform(X)).spe_ if cls is AdaptivePCA else None
+    if training_spe is None:
+        training_spe = PLS(n_components=2).fit(X, Y).spe_
+    training_spe = training_spe.iloc[:, -1].to_numpy()
+    if adaptive_spe_limit:
+        training_spe = training_spe[-200:]  # the window
+    t2_limit = 2 * (N - 1) * (N + 1) / (N * (N - 2)) * stats.f.ppf(0.9998, 2, N - 2)
+    along_score = fitted._loadings[:, 0] * fitted.scaling_factor_for_scores_.iloc[0] * np.sqrt(t2_limit)
+    direct = fitted._loadings if cls is AdaptivePCA else fitted._direct
+    unscored = np.linalg.svd(direct.T)[2][-1] * _spe_limit_by_hand(training_spe, 0.9998)
+    for scaled in (along_score, unscored):
+        for size, learned in ((0.999, True), (1.001, False)):
+            model = pickle.loads(pickle.dumps(fitted))  # noqa: S301
+            window = len(model._spe_buffer)
+            last = list(model._spe_buffer)[-1]
+            out = model.update(model.mx_ + model.sx_ * scaled * size)
+            assert not out.in_control
+            assert out.updated is learned
+            assert len(model._spe_buffer) == window or learned
+            assert (model._spe_buffer[-1] == last) is not learned
+
+
+@pytest.mark.parametrize("cls", [AdaptivePCA, AdaptivePLS])
+def test_a_model_pickled_before_the_wider_limits_learns_up_to_them(
+    synthetic_pls_data: tuple[pd.DataFrame, pd.DataFrame], cls: type
+) -> None:
+    """A model pickled before #1971 gets the T2 limit it learns up to, and its training SPE limit for the SPE."""
+    X, Y = synthetic_pls_data
+    model = cls(n_components=2).fit(*((X,) if cls is AdaptivePCA else (X, Y)))
+    expected = model._t2_learn_limit
+    del model._t2_learn_limit, model._spe_learn_limit_0
+    restored = pickle.loads(pickle.dumps(model))  # noqa: S301
+    assert restored._t2_learn_limit == expected
+    assert restored._spe_learn_limit_0 == model._spe_limit_0
 
 
 # --------------------------------------------------------------------------- #
