@@ -382,36 +382,43 @@ def _streamed(
     return model, [model.update(row, response) for row, response in zip(X[300:], responses, strict=True)][200:]
 
 
+FROZEN = {"forgetting_factor": 0.0, "lambda_center": 0.0, "alpha_scale": 0.0}
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("cls", [AdaptivePCA, AdaptivePLS])
 @pytest.mark.parametrize(
-    ("parameters", "stated", "tolerance"),
+    ("cls", "parameters", "stated", "by_spe", "tolerance"),
     [
-        ({}, 0.05, 0.025),
-        ({"conf_level": 0.8}, 0.2, 0.04),
-        ({"forgetting_factor": 0.0, "lambda_center": 0.0, "alpha_scale": 0.0}, 0.05, 0.02),
-        # A fixed limit does not follow the model: 7.2% (PCA) and 10.0% (PLS) in 30 streams
-        ({"adaptive_spe_limit": False}, 0.05, 0.06),
-        ({"update_when_out_of_control": True}, 0.05, 0.025),
-        ({"with_response": False}, 0.05, 0.02),
+        (AdaptivePCA, {}, 0.05, 0.054, 0.014),
+        (AdaptivePLS, {}, 0.05, 0.080, 0.024),
+        (AdaptivePCA, {"conf_level": 0.8}, 0.2, 0.216, 0.027),
+        (AdaptivePLS, {"conf_level": 0.8}, 0.2, 0.245, 0.040),
+        (AdaptivePCA, FROZEN, 0.05, 0.053, 0.012),
+        (AdaptivePLS, FROZEN, 0.05, 0.057, 0.012),
+        # A fixed limit does not follow the model, and varies more from one fit to the next
+        (AdaptivePCA, {"adaptive_spe_limit": False}, 0.05, 0.073, 0.036),
+        (AdaptivePLS, {"adaptive_spe_limit": False}, 0.05, 0.111, 0.069),
+        (AdaptivePCA, {"update_when_out_of_control": True}, 0.05, 0.054, 0.015),
+        (AdaptivePLS, {"update_when_out_of_control": True}, 0.05, 0.069, 0.019),
+        (AdaptivePLS, {"with_response": False}, 0.05, 0.056, 0.011),
     ],
 )
-def test_the_limits_keep_their_level_on_a_process_that_does_not_change(
-    cls: type, parameters: dict, stated: float, tolerance: float
+def test_the_limits_keep_near_their_level_on_a_process_that_does_not_change(
+    cls: type, parameters: dict, stated: float, by_spe: float, tolerance: float
 ) -> None:
-    """Rows 201 to 600 of ten streams lie beyond the T2 limit at the stated rate, and close to it by the SPE (#1971).
+    """Rows 201 to 600 of ten streams lie beyond the T2 limit at the stated rate, and near it by the SPE (#1971).
 
     The model learned only from the rows within its own limits, so each limit was estimated from a sample with
     its tail cut off: the default model flagged a third of the rows by the SPE. The rows of a stream are judged by
-    one moving limit and are not independent, so the count is not held to a binomial error. In 30 streams the SPE
-    rate at the defaults is 5.2% (PCA) and 5.9% (PLS), with a standard deviation between streams of 1.1% and
-    1.3%: the tolerance holds that excess and four standard errors of the mean of ten.
+    one moving limit and are not independent, so the count is not held to a binomial error. ``by_spe`` is the SPE
+    rate measured in 30 other streams, and the tolerance four standard errors of the mean of ten, from the
+    spread between those streams.
     """
     streams = [_streamed(cls, seed, n_rows=400, **parameters)[1] for seed in range(10)]
     beyond_t2 = np.mean([[out.hotellings_t2 > out.hotellings_t2_limit for out in updates] for updates in streams])
     assert beyond_t2 == pytest.approx(stated, abs=0.02 if stated < 0.1 else 0.03)
     beyond_spe = np.mean([[out.spe > out.spe_limit for out in updates] for updates in streams])
-    assert beyond_spe == pytest.approx(stated, abs=tolerance)
+    assert beyond_spe == pytest.approx(by_spe, abs=tolerance)
 
 
 # --------------------------------------------------------------------------- #
@@ -425,28 +432,26 @@ def _flagged(updates: list[Bunch]) -> float:
 
 
 @pytest.mark.slow
-def test_a_step_within_the_learning_limit_is_flagged_first_and_then_absorbed() -> None:
-    """A step of 6 noise SDs, 1.5 times the 95% SPE limit: 78% of rows 1-20 flagged, then 13% of rows 21-100.
+@pytest.mark.parametrize(
+    ("step", "first", "first_tolerance", "later", "later_tolerance"),
+    [(6.0, 0.92, 0.07, 0.27, 0.065), (8.0, 1.0, 0.005, 0.95, 0.085)],
+)
+def test_a_sustained_step_is_flagged_first_and_then_absorbed(
+    step: float, first: float, first_tolerance: float, later: float, later_tolerance: float
+) -> None:
+    """The fractions of rows 1-20 and 21-100 of a step that are flagged: it starts at 1.5 or 2 times the SPE limit.
 
-    Behaviour pinned so that a change of ``_LEARN_TAIL`` is seen. The means are of 40 streams, whose spread
-    gives standard errors of 2.2% and 0.8%; the tolerances are four of them. Ten times the constant gives 92%
-    and 27%, and learning only from the rows within the 95% limits 100% and 100% (#1971).
+    Behaviour pinned so that a change of ``_LEARN_TAIL`` is seen. The means are of 40 streams, and the tolerances
+    four of their standard errors, from the spread between streams. A tenth of the constant gives 78% and 13% for
+    the step of 6 and 100% and 65% for that of 8; learning only from the rows within the 95% limits, 100% (#1971).
     """
-    streams = [_streamed(AdaptivePCA, seed, n_rows=100, step=6.0) for seed in range(40)]
-    assert np.mean([_flagged(updates[:1]) for _, updates in streams]) > 0.8
-    assert np.mean([_flagged(updates[:20]) for _, updates in streams]) == pytest.approx(0.78, abs=0.09)
-    assert np.mean([_flagged(updates[20:]) for _, updates in streams]) == pytest.approx(0.13, abs=0.03)
-    # It was learned from while it was flagged, and the drift of the center shows it
-    assert all(any(out.updated and not out.in_control for out in updates) for _, updates in streams)
-    assert np.mean([model.center_shift_.iloc[-1] for model, _ in streams]) > 1.2
-
-
-@pytest.mark.slow
-def test_a_step_at_twice_the_limit_stays_flagged_for_tens_of_rows() -> None:
-    """A step of 8 noise SDs is flagged in every one of its first 10 rows, and in most of the first 50."""
-    streams = [_streamed(AdaptivePCA, seed, n_rows=50, step=8.0)[1] for seed in range(20)]
-    assert np.mean([_flagged(updates[:10]) for updates in streams]) > 0.98
-    assert np.mean([_flagged(updates) for updates in streams]) > 0.85
+    streams = [_streamed(AdaptivePCA, seed, n_rows=100, step=step) for seed in range(40)]
+    assert np.mean([_flagged(updates[:1]) for _, updates in streams]) > 0.9
+    assert np.mean([_flagged(updates[:20]) for _, updates in streams]) == pytest.approx(first, abs=first_tolerance)
+    assert np.mean([_flagged(updates[20:]) for _, updates in streams]) == pytest.approx(later, abs=later_tolerance)
+    if step < 8:  # learned from while it was flagged, and the drift of the center shows it
+        assert all(any(out.updated and not out.in_control for out in updates) for _, updates in streams)
+        assert np.mean([model.center_shift_.iloc[-1] for model, _ in streams]) > 1.0
 
 
 @pytest.mark.parametrize("cls", [AdaptivePCA, AdaptivePLS])
@@ -464,10 +469,10 @@ def test_a_sustained_fault_beyond_the_learning_limit_is_never_learned_from(cls: 
 def test_a_flagged_row_updates_the_model_unless_it_is_far_out(
     synthetic_pls_data: tuple[pd.DataFrame, pd.DataFrame], cls: type, adaptive_spe_limit: bool
 ) -> None:
-    """A row is learned from up to the limits at 1 - (1 - conf_level) / 500, by hand: 0.9998 for a level of 0.9.
+    """A row is learned from up to the limits at 1 - (1 - conf_level) / 50, by hand: 0.998 for a level of 0.9.
 
     One row has all its size in the first score and no SPE, the other an SPE and no score. Each sits
-    just within, then just beyond, the limit at 0.9998, and beyond the one at 0.9 both times.
+    just within, then just beyond, the limit at 0.998, and beyond the one at 0.9 both times.
     """
     X, Y = synthetic_pls_data
     N = len(X)
@@ -479,10 +484,10 @@ def test_a_flagged_row_updates_the_model_unless_it_is_far_out(
     training_spe = training_spe.iloc[:, -1].to_numpy()
     if adaptive_spe_limit:
         training_spe = training_spe[-200:]  # the window
-    t2_limit = 2 * (N - 1) * (N + 1) / (N * (N - 2)) * stats.f.ppf(0.9998, 2, N - 2)
+    t2_limit = 2 * (N - 1) * (N + 1) / (N * (N - 2)) * stats.f.ppf(0.998, 2, N - 2)
     along_score = fitted._loadings[:, 0] * fitted.scaling_factor_for_scores_.iloc[0] * np.sqrt(t2_limit)
     direct = fitted._loadings if cls is AdaptivePCA else fitted._direct
-    unscored = np.linalg.svd(direct.T)[2][-1] * _spe_limit_by_hand(training_spe, 0.9998)
+    unscored = np.linalg.svd(direct.T)[2][-1] * _spe_limit_by_hand(training_spe, 0.998)
     for scaled in (along_score, unscored):
         for size, learned in ((0.999, True), (1.001, False)):
             model = pickle.loads(pickle.dumps(fitted))  # noqa: S301
