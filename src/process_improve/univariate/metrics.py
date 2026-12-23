@@ -637,9 +637,10 @@ def ttest_paired_from_df(
     blank = no_label & data_subset[values_column].isna()
     unlabelled = data_subset.index[no_label & ~blank]
     if len(unlabelled) > 0:
+        first = unlabelled.tolist()[0]  # a plain value: a NumPy integer would print as ``np.int64(2)``
         raise ValueError(
             f"Paired t-test matches the rows of two groups by their order, so every row needs a group label; "
-            f"{len(unlabelled)} row(s) have none in column {grouper_column!r}, the first at index {unlabelled[0]!r}. "
+            f"{len(unlabelled)} row(s) have none in column {grouper_column!r}, the first at index {first!r}. "
             "Give each its label, or remove both rows of that pair."
         )
     # A blank row after the data, or between two groups, moves no pair. One between two rows of the same group may be

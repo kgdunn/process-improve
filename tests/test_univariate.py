@@ -360,6 +360,12 @@ def test_paired_t_test_from_df_refuses_rows_it_cannot_pair() -> None:
     labels = df["when"].mask(df.index.isin([2, 9]))  # each group loses the label of another subject
     with pytest.raises(ValueError, match=r"2 row\(s\) have none in column 'when', the first at index 2"):
         univariate.ttest_paired_from_df(df.assign(when=labels), "when", "value")
+    # The message names the row as the reader wrote it, whatever type the index holds: an index of NumPy
+    # integers printed ``np.int64(2)``, which the rows of CI at the lowest pandas showed.
+    for index, named in ((np.arange(12, dtype=np.int64), "2"), ([f"r{i}" for i in range(12)], "'r2'")):
+        relabelled = df.assign(when=labels).set_axis(index, axis=0)
+        with pytest.raises(ValueError, match=rf"the first at index {named}\. "):
+            univariate.ttest_paired_from_df(relabelled, "when", "value")
 
 
 @pytest.mark.parametrize("blanks_after", [[9], [9, 9, 9], [4], [4, 9], [1], [0, 1, 9]])
