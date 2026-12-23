@@ -450,3 +450,26 @@ def test_a_source_without_a_digest_writes_a_script_that_reads_it_unchecked(tmp_p
     script = recipe.to_python()
     assert "hashlib" not in script
     assert_identical(run_script(recipe, tmp_path, monkeypatch), recipe.run(content))
+
+
+STATUS = pd.DataFrame({"status": [0, 1, 2, 3, 1], "t": [5, 5, 5, 5, 0]})
+
+
+@pytest.mark.parametrize("dtype", ["int64", "float64"])
+@pytest.mark.parametrize(
+    "expression",
+    ["t > 1 and status", "status or t > 1", "not status", "t > 1 and not status", "(t > 1) & status", "~status"],
+)
+def test_a_column_of_numbers_is_not_a_condition(expression: str, dtype: str) -> None:
+    """Pandas combines integers bit by bit: ``t > 1 and status`` kept status 1 and 3, and dropped 2 (INF-15)."""
+    frame = STATUS.astype({"status": dtype})
+    for step in (FilterRows(expression), AddColumn("new", expression)):
+        with pytest.raises(ValueError, match=r"'status' in .* is not a condition: .* as in '\(status > 0\)'"):
+            step.apply(frame)
+
+
+def test_conditions_combine_as_python_combines_them_row_by_row() -> None:
+    frame = STATUS.assign(done=[True, False, True, True, False])
+    kept = FilterRows("t > 1 and status > 0 and not done or status == 0").apply(frame)
+    rows = zip(frame["t"], frame["status"], frame["done"], strict=True)
+    assert list(kept.index) == [i for i, (t, s, d) in enumerate(rows) if (t > 1 and s > 0 and not d) or s == 0]

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pandas as pd
 
-from ._expressions import Expression, python_literal
+from ._expressions import Expression, is_condition, python_literal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -258,7 +258,7 @@ class FilterRows(Step):
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:  # noqa: D102
         mask = Expression(self.expression, df.columns).evaluate(df)
-        if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask):
+        if not is_condition(mask):
             raise ValueError(f"{self.expression!r} is not a condition: it must be true or false on each row.")
         return df[mask].copy()
 

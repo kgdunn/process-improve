@@ -10,8 +10,10 @@ Accepted: numbers, column names, ``+ - * / **``, one comparison (``< <= > >= == 
 against a number or a quoted text, ``&``, ``|`` and ``~`` to combine conditions, and
 the functions in :data:`FUNCTIONS`. ``and``, ``or`` and ``not`` combine conditions as a
 reader expects (``Tmax1 > 290 and Mn < 30000``) and are written as pandas' ``&``, ``|``
-and ``~``. A column name that is not a Python identifier is
-written in back-ticks, as in :meth:`pandas.DataFrame.query`: ``` `Real coffee` * 2 ```.
+and ``~``. Each side of one must itself be true or false on each row: a column of numbers is
+refused, since pandas would combine it bit by bit (write ``status > 0``). A column name
+that is not a Python identifier is written in back-ticks, as in :meth:`pandas.DataFrame.query`:
+``` `Real coffee` * 2 ```.
 """
 
 from __future__ import annotations
@@ -77,6 +79,8 @@ _COMPARE: dict[type[ast.cmpop], tuple[Callable[[Any, Any], Any], str]] = {
 }
 #: The operations whose integer result can go past what its type holds, which numpy wraps round without an error.
 _CAN_WRAP = frozenset({operator.add, operator.sub, operator.mul, operator.pow, operator.neg, np.abs})
+#: The operations that combine conditions, which on numbers would work bit by bit.
+_COMBINES_CONDITIONS = (ast.And, ast.Or, ast.Not, ast.BitAnd, ast.BitOr, ast.Invert)
 _QUOTED = re.compile(r"`([^`]*)`")
 _PLACEHOLDER = "__column_{}__"
 
@@ -169,7 +173,8 @@ class Expression:
         ValueError
             If a sum, difference, product, power, negation or ``abs`` of integers goes past what their type
             holds (2**63 for 64-bit integers), which numpy would wrap round to a wrong number, or works signed and
-            unsigned 64-bit integers past 2**53 together, which numpy does in floats that round them.
+            unsigned 64-bit integers past 2**53 together, which numpy does in floats that round them. If a side
+            of ``and``, ``or``, ``not``, ``&``, ``|`` or ``~`` is not true or false on each row.
         """
         return self._value(self._tree, frame)
 
@@ -180,6 +185,14 @@ class Expression:
             return frame[self._names[node.id]]
         function, _, children = cast("_Operation", _operation(node))  # _check admitted it
         operands = [self._value(child, frame) for child in children]
+        if isinstance(getattr(node, "op", None), _COMBINES_CONDITIONS):
+            for child, operand in zip(children, operands, strict=True):
+                if not is_condition(operand):
+                    shown = self._shown(child)
+                    raise ValueError(
+                        f"{shown!r} in {self.text!r} is not a condition: it must be true or false on each row to be "
+                        f"combined with others. Compare it with a value, in parentheses, as in '({shown} > 0)'."
+                    )
         try:
             result = _computed(function, operands)
             past = _past_limits(function, operands, result) if function in _CAN_WRAP else ""
@@ -234,6 +247,11 @@ def _operation(node: ast.expr) -> _Operation | None:
         fn, name = FUNCTIONS[node.func.id]
         return fn, lambda c: f"{name}({c[0]})", [node.args[0]]
     return None
+
+
+def is_condition(value: object) -> bool:
+    """Return whether ``value`` is a condition: a Series that is true or false on each row."""
+    return isinstance(value, pd.Series) and pd.api.types.is_bool_dtype(value)
 
 
 def _integer_info(value: object) -> np.iinfo | None:
