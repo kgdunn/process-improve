@@ -659,3 +659,87 @@ def test_a_quoted_cell_keeps_the_marks_in_it(api):
     table = api.ok("api_read_table", {"text": text})
     assert [c["heading"] for c in table["columns"]] == ["A", "y; first\tpart"]
     assert [row[0] for row in table["rows"]] == ["a;b\tc", "d;e\tf", "a;b\tc"]
+
+
+# --------------------------------------------------------------------------- the decimal mark
+def results(*cells: str, mark: str = "\t") -> str:
+    """Return runs at two settings of A with these results as typed, the cells of a line split by ``mark``."""
+    return f"A{mark}y\n" + "\n".join(f"{1 + i % 2}{mark}{cell}" for i, cell in enumerate(cells)) + "\n"
+
+
+@pytest.mark.parametrize("mark", ["\t", ";", "|"])
+@pytest.mark.parametrize(
+    ("cells", "read"),
+    [
+        (("980.5", "1,240", "2,015", "860"), (980.5, 1240, 2015, 860)),
+        (("1,050.5", "1,240", "-2,015", "860"), (1050.5, 1240, -2015, 860)),
+        (("1,234,567", "1,240", "12,015", "860"), (1234567, 1240, 12015, 860)),
+        (("950,25", "1,240", "2,015", "860"), (950.25, 1.24, 2.015, 860)),
+        (("0,980", "1,240", "2,015", "3"), (0.98, 1.24, 2.015, 3)),
+        (("1050,125", "1,240", "2,015", "3"), (1050.125, 1.24, 2.015, 3)),
+        (("1.050,5", "980,5", "2,015", "860"), (1050.5, 980.5, 2.015, 860)),
+        (("1.050", "1.120", "0.99", "3"), (1.05, 1.12, 0.99, 3)),
+        (("60,5", "61,2", "59,9", "62,0"), (60.5, 61.2, 59.9, 62)),
+    ],
+    ids=[
+        "a point",
+        "both marks",
+        "two thousands",
+        "a comma",
+        "a leading 0",
+        "four digits",
+        "points",
+        "no comma",
+        "old",
+    ],
+)
+def test_the_unambiguous_numbers_of_a_table_show_its_decimal_mark(api, mark, cells, read):
+    """One mark for the table, and nothing to check: each cell is what a reader in that country typed."""
+    table = api.ok("api_read_table", {"text": results(*cells, mark=mark)})
+    assert [row[1] for row in table["rows"]] == list(read)
+    assert [c["read_as"] for c in table["columns"]] == [None, None]
+    assert study(api, table)["notes"] == []
+
+
+def test_the_mark_is_the_table_s_whichever_column_shows_it(api):
+    """The pressures have a point, so the yield's comma separates thousands."""
+    text = "P\ty\n1.5\t1,050\n2.5\t1,120\n1.5\t990\n2.5\t1,310\n"
+    assert [row[1] for row in api.ok("api_read_table", {"text": text})["rows"]] == [1050, 1120, 990, 1310]
+
+
+@pytest.mark.parametrize(
+    "extra", [(), ("12.5", "9,75")], ids=["no number shows the mark", "the numbers show both marks"]
+)
+def test_a_number_that_can_be_read_two_ways_is_read_as_before_and_said(api, extra):
+    cells = ("950", "1,050", "1,120", "1,310", "990", "1,000", *extra)
+    table = api.ok("api_read_table", {"text": results(*cells)})
+    column = table["columns"][1]
+    assert [row[1] for row in table["rows"]][:6] == [950, 1.05, 1.12, 1.31, 990, 1]
+    assert column["read_as"] == (
+        "Read with a decimal comma: 1,050 as 1.05; 1,120 as 1.12; 1,310 as 1.31; and 1 more. Nothing in the table "
+        "settles this. If the comma separates thousands, take it out of these numbers and read the table again."
+    )
+    made = study(api, table)
+    assert f"y: {column['read_as']}" in made["notes"]
+    assert f"y: {column['read_as']}" in made["campaign"]["design"]["facts"]["notes"]
+
+
+def test_a_point_between_thousands_beside_a_decimal_comma_is_said(api):
+    table = api.ok("api_read_table", {"text": results("950,25", "1.050", "1.120", "860")})
+    assert [row[1] for row in table["rows"]] == [950.25, 1050, 1120, 860]
+    assert table["columns"][1]["read_as"] == (
+        "Read with a point between the thousands, as other numbers in the table have a decimal comma: 1.050 as 1050; "
+        "1.120 as 1120. If the point is a decimal mark, write a comma in its place and read the table again."
+    )
+
+
+def test_a_column_left_out_says_nothing_of_its_cells_in_the_study(api):
+    text = "A\tCost\ty\n1\t1,050\t5\n2\t1,120\t6\n1\t1,310\t7\n2\t1,400\t9\n"
+    table = api.ok("api_read_table", {"text": text})
+    table["columns"][1]["role"] = "ignore"
+    assert study(api, table)["notes"] == []
+
+
+def test_a_quoted_comma_in_a_table_split_by_commas_is_text_as_before(api):
+    table = api.ok("api_read_table", {"text": 'A,y,z\n1,"1,050",5\n2,"1,120",6\n1,990,7\n2,"1,310",8\n'})
+    assert (table["columns"][1]["kind"], table["columns"][1]["read_as"]) == ("text", None)

@@ -6645,7 +6645,7 @@ MOVED_TOGETHER = 0.7
 NOT_SEPARABLE = 0.95
 
 
-def _cell(value: object, *, decimal_comma: bool = False) -> float | str | None:
+def _cell(value: object) -> float | str | None:
     """Read one cell of a table: a finite number, a label, or None for a blank. Nothing in it is ever evaluated."""
     if value is None or isinstance(value, bool):
         return None if value is None else str(value)
@@ -6657,8 +6657,6 @@ def _cell(value: object, *, decimal_comma: bool = False) -> float | str | None:
     text = str(value).strip()
     if text.lower() in _BLANK_CELLS:
         return None
-    if decimal_comma and re.fullmatch(r"[-+]?\d+,\d+", text):
-        text = text.replace(",", ".")
     number = _number(text) if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", text) else None
     return number if number is not None else text[:64]
 
@@ -6698,10 +6696,61 @@ def _split_lines(text: str) -> tuple[list[list[str]], str]:
     return split[delimiter], delimiter
 
 
+#: The other mark, by a number's decimal mark: the one that may separate its thousands.
+_THOUSANDS = {".": ",", ",": "."}
+
+#: A number with its thousands apart, by its decimal mark: 1,050 and 1,234,567.5 for a point.
+_GROUPED = {
+    mark: re.compile(rf"[-+]?[1-9]\d{{0,2}}(?:{re.escape(other)}\d{{3}})+(?:{re.escape(mark)}\d+)?")
+    for mark, other in _THOUSANDS.items()
+}
+
+
+class _TwoWays(float):
+    """A number typed so that it can be read two ways, as 1,050 is 1.05 or 1050; ``typed`` is the cell as it stood."""
+
+    typed: str
+
+
+def _decimal_mark(text: str) -> str | None:
+    """Say which decimal mark a cell shows: a point in 12.5, 1,050.5 and 1,234,567, a comma in 950,25, none in 1,050."""
+    for mark, other in _THOUSANDS.items():
+        if _GROUPED[mark].fullmatch(text) and (mark in text or text.count(other) > 1):
+            return mark
+        if re.fullmatch(rf"[-+]?\d*{re.escape(mark)}\d+([eE][-+]?\d+)?", text) and not _GROUPED[other].fullmatch(text):
+            return mark
+    return None
+
+
 def _csv_cells(text: str) -> list[list[float | str | None]]:
-    """Read delimited text, with a decimal comma where the columns are not split by commas."""
+    """Read delimited text. Where its columns are not split by commas, a comma may be a decimal mark in its numbers.
+
+    The table has one decimal mark, the one its unambiguous cells show (:func:`_decimal_mark`), and the other mark
+    separates thousands. When they show none, or both, a comma is read as the decimal mark, and a cell such as 1,050
+    is a :class:`_TwoWays`, for the page to say how it was read.
+    """
     rows, delimiter = _split_lines(text)
-    return [[_cell(value, decimal_comma=delimiter != ",") for value in row] for row in rows]
+    if delimiter == ",":
+        return [[_cell(value) for value in row] for row in rows]
+    shown = {_decimal_mark(value.strip()) for row in rows for value in row} - {None}
+    mark = shown.pop() if len(shown) == 1 else None
+    return [[_marked_cell(value.strip(), mark) for value in row] for row in rows]
+
+
+def _marked_cell(text: str, mark: str | None) -> float | str | None:
+    """Read one cell of a table whose decimal mark is ``mark``, or that does not show it (None)."""
+    plain = text
+    if mark and _GROUPED[mark].fullmatch(text):
+        plain = text.replace(_THOUSANDS[mark], "")
+    if re.fullmatch(r"[-+]?\d+,\d+", plain):
+        plain = plain.replace(",", ".")
+    number = _cell(plain)
+    # 1,050 where nothing shows the mark, and 1.050 where a comma is the mark: each may be a thousand times off.
+    doubtful = {None: ",", ",": "[.]"}.get(mark)
+    if doubtful and isinstance(number, float) and re.fullmatch(rf"[-+]?[1-9]\d{{0,2}}{doubtful}\d{{3}}", text):
+        number = _TwoWays(number)
+        number.typed = text
+    return number
 
 
 def _xlsx_cells(data: bytes, sheet: object) -> tuple[list[list[float | str | None]], list[str], str]:
@@ -6795,6 +6844,24 @@ def _plain_number(heading: str) -> str:
     return heading[:-2] if re.fullmatch(r"\d+\.0", heading) else heading
 
 
+def _read_as(values: list[float | str | None]) -> str | None:
+    """Say how a column's cells that can be read two ways were read, and what to do if that is wrong; or None."""
+    cells = {v.typed: _level_text(float(v)) for v in values if isinstance(v, _TwoWays)}
+    if not cells:
+        return None
+    said = [f"{typed} as {read}" for typed, read in itertools.islice(cells.items(), 3)]
+    said = "; ".join([*said, *([f"and {len(cells) - 3} more"] if len(cells) > 3 else [])])
+    if "," in next(iter(cells)):
+        return (
+            f"Read with a decimal comma: {said}. Nothing in the table settles this. If the comma separates thousands, "
+            "take it out of these numbers and read the table again."
+        )
+    return (
+        f"Read with a point between the thousands, as other numbers in the table have a decimal comma: {said}. If the "
+        "point is a decimal mark, write a comma in its place and read the table again."
+    )
+
+
 def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
     """Describe one column of a table: what it holds, and the name and units its heading gives a factor or response."""
     there = [v for v in values if v is not None]
@@ -6814,6 +6881,7 @@ def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
         "low": min(numbers) if kind == "number" else None,
         "high": max(numbers) if kind == "number" else None,
         "levels": [_level_text(v) for v in distinct[: MAX_LEVELS + 1]] if kind == "text" else None,
+        "read_as": _read_as(there),
     }
 
 
@@ -6917,7 +6985,8 @@ def read_table(request: dict) -> dict:
     the reader to correct, and sends them back to :func:`import_study`. Nothing in the table is evaluated. A
     design exported from JMP, Minitab, Design-Expert or MODDE is known by its headings: ``exported_from`` names
     the program, and ``set_aside`` the columns it numbers and places the runs with, which are left out. A column's
-    ``may_be_order`` says that it may hold the order the runs were made in, and that the rows are not in that order.
+    ``may_be_order`` says that it may hold the order the runs were made in, and that the rows are not in that order;
+    its ``read_as`` says how its cells that can be read two ways were read, such as 1,050.
     """
     headings, rows, sheets, sheet = _table_of(request)
     columns = [_column(heading, [row[j] for row in rows]) for j, heading in enumerate(headings)]
@@ -7119,6 +7188,9 @@ def import_study(request: dict) -> dict:
             f"The block column, {_heading(grouping['block'][0])}, has one value in every run, so the study has "
             "no blocks."
         )
+    notes += [
+        f"{_heading(c)}: {str(c['read_as'])[:500]}" for c in columns if c.get("read_as") and c["role"] != "ignore"
+    ]
     unsaid = [c for c in columns if c["role"] == "ignore"] if not orders else []
     notes += [
         f"The column {_heading(c)} was left out. If it holds the order the runs were made in, this study is not in "

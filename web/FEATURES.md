@@ -727,6 +727,10 @@ Also:
   - *Details:* Text is split at the mark that splits every line, the headings included, into the
     same number of cells: a tab, then a semicolon, a comma or a bar. So a table whose numbers
     have a decimal comma is read as it stands when a tab, a semicolon or a bar is between them.
+    Such a table has one decimal mark, the one its numbers show: beside 980.5 the cell 1,240 is
+    1240, and beside 950,25 it is 1.24. When no number shows the mark, the comma is read as the
+    decimal mark, and the list and the study's notes say which cells were read so, for you to
+    check.
     A number that names a block, a plot or a level keeps every digit it was typed
     with: runs of the days 20261201 and 20261202 are in two blocks. A block column with one
     value in every run makes no blocks, and the study's notes say so.
@@ -1521,7 +1525,8 @@ What a careful reader, or an organization, asks before using a tool.
     spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
     into a study, and guesses what each column is: a factor, a result, the block, the run
     order, or not used. You correct the guesses, and say whether the rows are in the order the
-    runs were made. A column named as the run order says it for each run, and the runs are
+    runs were made. A column named as the run order (or Design-Expert's Run) says it for each run,
+    and the runs are
     taken in that order, a block at a time when the order starts again in each block: a table
     sorted by its factors is then checked for a drift too.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,

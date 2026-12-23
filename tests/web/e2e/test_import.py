@@ -152,3 +152,19 @@ def test_runs_made_in_whole_plots_keep_them_when_the_design_is_made_again(fresh_
     sent = calls(page, "api_make_design")[-1]["payload"]
     assert len(set(sent["whole_plots"])) == 9
     assert headers(page)[2:4] == ["Block", "Whole plot"]
+
+
+def test_a_cell_that_can_be_read_two_ways_is_pointed_out_before_the_study_opens(fresh_page):
+    """1,050 is 1050 in some spreadsheets and 1.05 in others: the list says which it was taken for."""
+    page = fresh_page
+    paste(page, "T\tP\ty\n150\t1\t950\n150\t3\t1,050\n200\t1\t1,120\n200\t3\t1,310\n")
+    check = column(page, "y").locator(".import-check")
+    assert check.text_content().startswith("Read with a decimal comma: 1,050 as 1.05; 1,120 as 1.12; 1,310 as 1.31.")
+    assert "todo" in check.get_attribute("class").split(), "a step to take, in ochre"
+    assert column(page, "T").locator(".import-check").is_hidden()
+    assert page.is_enabled("#import-open"), "it may be right as it is"
+    paste_again = "T\tP\ty\n150\t1\t950.5\n150\t3\t1,050\n200\t1\t1,120\n200\t3\t1,310\n"
+    page.fill("#import-text", paste_again)
+    page.click("#import-read")
+    page.get_by_text("numbers, 950.5 to 1310, at 4 settings").wait_for()
+    assert column(page, "y").locator(".import-check").is_hidden(), "950.5 shows that the point is the decimal mark"

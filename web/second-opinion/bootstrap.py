@@ -558,6 +558,7 @@ def _table(request: dict) -> dict:
             "role": _role(column, set_at),
             "kind": column["kind"],
             "settings": column["settings"],
+            "read_as": column["read_as"],
         }
         for column in read["columns"]
     ]

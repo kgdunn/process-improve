@@ -50,6 +50,13 @@ describe("a table of the reader's own", () => {
     assert.deepEqual(importProblems([{ ...run, name: "", role: "order" }, temp, yieldOf]), [], "and it needs no name");
   });
 
+  test("a column in use whose cells can be read two ways says how they were read", () => {
+    const read_as = "Read with a decimal comma: 1,050 as 1.05.";
+    assert.equal(checkWords({ ...yieldOf, read_as }, [temp, yieldOf]), read_as);
+    assert.equal(checkWords({ ...yieldOf, read_as, role: "ignore" }, [temp, yieldOf]), "", "nothing of it is used");
+    assert.equal(checkWords({ ...yieldOf, read_as: null }, [temp, yieldOf]), "");
+  });
+
   test("only a numeric factor takes a range", () => {
     assert.ok(takesRange(temp));
     assert.ok(!takesRange(catalyst));

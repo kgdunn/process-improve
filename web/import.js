@@ -38,10 +38,12 @@ export function holdsWords(column) {
 }
 
 /**
- * What the reader should check about one of the table's ``columns``, or "" for nothing: a column left out that may
- * hold the order the runs were made in, when no column is that order and the rows are not in it.
+ * What the reader should check about one of the table's ``columns``, or "" for nothing: how the cells of a column in
+ * use were read when they can be read two ways, such as 1,050; and a column left out that may hold the order the runs
+ * were made in, when no column is that order and the rows are not in it.
  */
 export function checkWords(column, columns) {
+  if (column.role !== "ignore" && column.read_as) return column.read_as;
   if (column.role === "ignore" && column.may_be_order && !columns.some((c) => c.role === "order")) {
     return 'If this is the order the runs were made in, choose "The run order": the rows of the table are not in this order.';
   }
