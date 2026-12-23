@@ -37,7 +37,7 @@ def visualize_doe(  # noqa: PLR0913
     design_data: list[dict[str, Any]] | None = None,
     response_column: str | None = None,
     factors_to_plot: list[str] | None = None,
-    hold_values: dict[str, float | str] | None = None,
+    hold_values: dict[str, bool | float | str] | None = None,
     highlight_significant: bool = True,
     confidence_level: float = 0.95,
     factor_labels: dict[str, str] | None = None,
@@ -56,9 +56,12 @@ def visualize_doe(  # noqa: PLR0913
         :mod:`~process_improve.experiments.visualization.plots`).
     analysis_results : dict or None
         Output dict from :func:`analyze_experiment`.  Required for most
-        plot types that need fitted model data. ``"reference_distribution"``
-        takes the output of :func:`~process_improve.experiments.least_squares_means`
-        instead. ``"overlay"``, ``"desirability_contour"`` and ``"profiler"`` take the output of
+        plot types that need fitted model data. A plot of the fitted model draws it over the
+        coded range of its factors, also when its coefficients are in actual units
+        (``coding="actual"``); only ``"profiler"`` and the ``overlays`` of ``"contour"`` refuse those.
+        ``"reference_distribution"`` takes the output of
+        :func:`~process_improve.experiments.least_squares_means` instead. ``"overlay"``,
+        ``"desirability_contour"`` and ``"profiler"`` take the output of
         :func:`~process_improve.experiments.optimize_responses` as it is: they mark the
         best settings, and take each response's limits from its goal (``"maximize"`` is
         bounded by ``low`` alone, ``"minimize"`` by ``high`` alone). ``"overlay"`` also
@@ -72,7 +75,10 @@ def visualize_doe(  # noqa: PLR0913
         *analysis_results* is not provided (e.g. main-effects from raw
         data). Beside a fitted model the runs are marked: by ``"contour"`` at their
         settings of its two factors, by ``"surface_3d"`` at their measured response
-        (the runs on the slice drawn only), and by ``"cube_plot"`` on the cube.
+        (the runs on the slice drawn only), and by ``"cube_plot"`` on the cube. The plots over
+        the coded box of the factors take the runs coded, or in the factors' own units as they
+        were analyzed: these are coded by the ranges in *analysis_results* or *region*. Without
+        either, runs beyond 3 coded units warn.
     response_column : str or None
         Name of the response column in *design_data*.
     factors_to_plot : list[str] or None
@@ -80,11 +86,13 @@ def visualize_doe(  # noqa: PLR0913
         ``"ternary"``).
     hold_values : dict or None
         Fixed values for factors not being plotted, in coded units (-1 to +1 over a
-        factor's range; 0, the center, for a factor not named). A value beyond 3 coded
+        factor's range; 0, the center, for a factor not named). A factor of labels is held at
+        a label, and one not named is averaged over its levels, as the blocks are: ``Block`` is
+        held at one of them. A number that is a label is that label. A value beyond 3 coded
         units warns: it reads as a value in actual units. With an optimizer's result,
         ``"overlay"`` and ``"desirability_contour"`` hold a factor not named at its best
         setting, and mark the best settings only on a slice they are on; ``"profiler"`` draws
-        every trace through the best settings, and a factor of labels is held at a label. For
+        every trace through the best settings, or through a factor of labels' first level. For
         ``"ternary"`` they are the proportions of the components not drawn; one not named
         is held at the reference blend's.
     highlight_significant : bool
@@ -130,7 +138,7 @@ def visualize_doe(  # noqa: PLR0913
           ``"overlay"`` reaches from the center, in coded units. By default each axis
           covers every run in *design_data*, and at least -1 to 1.
         - ``units`` (``"coded"`` or ``"actual"``), for ``"contour"``: the units its axes are
-          drawn in. *hold_values* and *design_data* stay in coded units.
+          drawn in. *hold_values* stay in coded units.
         - ``overlays``, for ``"contour"``: any of ``"stationary_point"`` and
           ``"canonical_axes"``, from the canonical analysis of a second-order model.
         - ``color_by``, for ``"design_points"``: the column of *design_data* whose values

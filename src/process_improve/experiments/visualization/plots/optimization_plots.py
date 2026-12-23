@@ -13,13 +13,9 @@ from typing import Any
 import numpy as np
 
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.experiments.visualization.plots.surfaces import (
-    _build_coef_map,
-    _compute_grid,
-    _evaluate_model,
-    _extent,
-)
+from process_improve.experiments.visualization.plots.surfaces import _compute_grid, _extent
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
     DOE_PALETTE,
@@ -37,9 +33,6 @@ from process_improve.visualization.types import MarkType
 # ---------------------------------------------------------------------------
 # Helpers shared by the desirability and overlay plots
 # ---------------------------------------------------------------------------
-
-#: The points along each axis of the grid the two plots evaluate the responses on.
-_N_GRID = 50
 
 #: The limits that bound a response with a goal. A response to maximize is acceptable from ``low`` up (``high`` is
 #: only where its desirability stops rising), and one to minimize up to ``high``. Any other response is bounded by
@@ -60,7 +53,7 @@ def _asked(plot: BasePlot, **alone: Any) -> tuple[list[dict[str, Any]], dict[str
         if found.get("responses"):
             return list(found["responses"]), dict(found.get("optimal_coded") or {})
     coefficients = plot._get_coefficients()
-    return ([{"coefficients": coefficients, **alone}] if coefficients else []), {}
+    return ([{**plot.analysis_results, **alone}] if coefficients else []), {}
 
 
 def _name(response: dict[str, Any], position: int) -> str:
@@ -70,7 +63,7 @@ def _name(response: dict[str, Any], position: int) -> str:
 
 def _slice(
     plot: BasePlot, pair: tuple[str, str], best: dict[str, float]
-) -> tuple[dict[str, float], tuple[float, float], bool]:
+) -> tuple[dict[str, Any], tuple[float, float], bool]:
     """Return what the factors not plotted are held at, how far each axis reaches, and whether ``best`` is drawn.
 
     A factor not plotted is held at its ``hold_values`` entry, else at its best setting, else at 0 (the center):
@@ -79,12 +72,15 @@ def _slice(
     settings. The best settings are on the slice when no ``hold_values`` entry moves a factor away from them.
     """
     held = {name: value for name, value in {**best, **plot.hold_values}.items() if name not in pair}
+    labels = labels_of(plot)
     extents = (
         max(_extent(plot, pair[0]), abs(best.get(pair[0], 0.0))),
         max(_extent(plot, pair[1]), abs(best.get(pair[1], 0.0))),
     )
     on_slice = all(name in best for name in pair) and all(
-        math.isclose(held[name], at, abs_tol=1e-9) for name, at in best.items() if name not in pair
+        name not in plot.hold_values or math.isclose(settled(labels, name, held[name]), at, abs_tol=1e-9)
+        for name, at in best.items()
+        if name not in pair
     )
     return held, extents, on_slice
 
@@ -213,8 +209,8 @@ class DesirabilityContourPlot(BasePlot):
 
         pair = (factors[0], factors[1])
         held, extents, on_slice = _slice(self, pair, best)
-        models = [_build_coef_map(response.get("coefficients", [])) for response in responses]
-        grids = [_compute_grid(model, pair, held, _N_GRID, extents) for model in models]
+        models = [FittedModel(self, response) for response in responses]
+        grids = [_compute_grid(model, pair, self.hold_values, extents, best) for model in models]
         x_grid, y_grid, _ = grids[0]
         surfaces = [surface for _, _, surface in grids]
         # A response with no stated specification takes its ramp from the range its model spans here.
@@ -226,9 +222,8 @@ class DesirabilityContourPlot(BasePlot):
             each = [individual_desirability(value, goal) for value, goal in zip(predicted, goals, strict=True)]
             return overall_desirability(each, goals, importances)
 
-        z_matrix = [
-            [desirability([surface[j][i] for surface in surfaces]) for i in range(_N_GRID)] for j in range(_N_GRID)
-        ]
+        # One row of each response's surface at a time, then one point of each: the grid is the surfaces' own.
+        z_matrix = [[desirability(list(at)) for at in zip(*rows, strict=True)] for rows in zip(*surfaces, strict=True)]
         layers = [
             LayerSpec(
                 mark=MarkType.contour,
@@ -249,7 +244,7 @@ class DesirabilityContourPlot(BasePlot):
         found: dict[str, Any] | None = None
         if best:
             predicted = {
-                _name(response, k): _evaluate_model(model, best)
+                _name(response, k): model.at({}, best)
                 for k, (response, model) in enumerate(zip(responses, models, strict=True))
             }
             at_best = desirability(list(predicted.values()))
@@ -345,12 +340,12 @@ class OverlayPlot(BasePlot):
             if not response.get("coefficients"):
                 continue
             name = _name(response, position)
-            model = _build_coef_map(response["coefficients"])
-            x_grid, y_grid, surface = _compute_grid(model, pair, held, _N_GRID, extents)
+            model = FittedModel(self, response)
+            x_grid, y_grid, surface = _compute_grid(model, pair, self.hold_values, extents, best)
             grid = (x_grid, y_grid)
             low, high = _limits(response, name)
             layers.append(self._response_layer(name, position, (x_grid, y_grid, surface), (low, high), pair))
-            predicted[name] = _evaluate_model(model, best)
+            predicted[name] = model.at({}, best)
             if math.isfinite(low) or math.isfinite(high):
                 z = np.asarray(surface, dtype=float)
                 margins.append(np.minimum(z - low, high - z) / (np.ptp(z) or 1.0))
@@ -453,15 +448,17 @@ class OverlayPlot(BasePlot):
 class RidgeTracePlot(BasePlot):
     """Ridge trace plot for response-surface models.
 
-    Traces the optimal predicted response and factor settings along
-    spheres of increasing radius from the design center.  Useful for
+    Traces the maximum of the predicted response, and the factor settings that give it,
+    along spheres of increasing radius from the design center.  Useful for
     understanding how the optimum shifts as we move further from the
-    center of the design space.
+    center of the design space. The spheres are in the factors plotted; every other
+    factor stays at its ``hold_values`` entry, or at its center without one.
 
     Data sources
     ------------
-    Requires ``analysis_results`` with ``"coefficients"`` for a
-    second-order (quadratic) model.
+    Requires ``analysis_results`` with ``"coefficients"`` for a model of at most second
+    order. The ridge of a first-order model is its path of steepest ascent. A model with
+    a term of higher order is refused.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -471,16 +468,15 @@ class RidgeTracePlot(BasePlot):
         -------
         ChartSpec
         """
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return ChartSpec(title="Ridge Trace - no coefficients")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return ChartSpec(title="Ridge Trace - no factors")
 
-        coef_map = _build_coef_map(coefficients)
-        b0, b_vec, b_mat = self._extract_b_and_B(coef_map, factors)
+        b0, b_vec, b_mat = model.second_order(factors, self.hold_values)
 
         # Solve the ridge exactly, rather than scanning multipliers and rescaling
         # the result onto the sphere: a rescaled point is not the constrained
@@ -488,17 +484,19 @@ class RidgeTracePlot(BasePlot):
         # :func:`~process_improve.experiments.optimization._ridge_point`.
         from process_improve.experiments.optimization import _ridge_point  # noqa: PLC0415
 
-        eigenvalues, eigenvectors = np.linalg.eigh(b_mat)
+        # The settings do not depend on the response's units, and the solver's tolerances do: solve in units of the
+        # largest coefficient. A first-order model has no curvature, and its ridge is then r b / |b|.
+        size = max(float(np.abs(b_vec).max()), float(np.abs(b_mat).max())) or 1.0
+        eigenvalues, eigenvectors = np.linalg.eigh(b_mat / size)
         radii = np.linspace(0, 1.5, 30)
         response_trace: list[float] = []
         factor_traces: dict[str, list[float]] = {f: [] for f in factors}
 
         for r in radii:
-            if r == 0 or np.allclose(b_mat, 0):
-                # At the center, and for a model with no curvature to trace.
+            if r == 0:
                 x_r = np.zeros(len(factors))
             else:
-                x_r, _mu = _ridge_point(b_vec, eigenvalues, eigenvectors, float(r), maximise=True)
+                x_r, _mu = _ridge_point(b_vec / size, eigenvalues, eigenvectors, float(r), maximise=True)
 
             response_trace.append(float(b0 + b_vec @ x_r + x_r @ b_mat @ x_r))
             for j, f in enumerate(factors):
@@ -554,47 +552,13 @@ class RidgeTracePlot(BasePlot):
 
         return ChartSpec(
             panels=[resp_panel, factor_panel],
-            title="Ridge Trace",
+            title="Ridge Trace of the Maximum Response",
             plot_type="ridge_trace",
             layout="column",
             columns=1,
             linked=True,
-            metadata={"factors": factors},
+            metadata={"factors": factors, "hold_values": self.hold_values},
         )
-
-    def _extract_b_and_B(  # noqa: N802
-        self,
-        coef_map: dict[str, float],
-        factors: list[str],
-    ) -> tuple[float, np.ndarray, np.ndarray]:
-        """Extract intercept, linear vector b, and quadratic matrix B.
-
-        For the model y = b0 + b'x + x'Bx, extracts b0, b, and B.
-        """
-        k = len(factors)
-        b0 = coef_map.get("Intercept", 0.0)
-        b_vec = np.zeros(k)
-        b_mat = np.zeros((k, k))
-
-        for i, fi in enumerate(factors):
-            b_vec[i] = coef_map.get(fi, 0.0)
-
-        for i, fi in enumerate(factors):
-            # Quadratic: I(fi ** 2)
-            quad_key = f"I({fi} ** 2)"
-            b_mat[i, i] = coef_map.get(quad_key, 0.0)
-
-            # Interactions: fi:fj
-            for j, fj in enumerate(factors):
-                if j <= i:
-                    continue
-                int_key1 = f"{fi}:{fj}"
-                int_key2 = f"{fj}:{fi}"
-                int_val = coef_map.get(int_key1, coef_map.get(int_key2, 0.0))
-                b_mat[i, j] = int_val / 2.0
-                b_mat[j, i] = int_val / 2.0
-
-        return b0, b_vec, b_mat
 
 
 # ---------------------------------------------------------------------------
@@ -739,20 +703,16 @@ class SteepestAscentPathPlot(BasePlot):
                 return path
 
         # Compute from first-order coefficients
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return None
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return None
 
-        coef_map = _build_coef_map(coefficients)
-
-        # Extract linear coefficients as direction vector
-        direction_vec = {}
-        for f in factors:
-            direction_vec[f] = coef_map.get(f, 0.0)
+        # The slopes at the center, per coded unit: a first-order model's linear coefficients.
+        direction_vec = model.slopes_at_center(factors)
 
         norm = sum(v**2 for v in direction_vec.values()) ** 0.5
         if norm == 0:
@@ -767,16 +727,8 @@ class SteepestAscentPathPlot(BasePlot):
         steps = []
         for step_num in range(n_steps + 1):
             coded = {f: direction_norm[f] * step_size * step_num for f in factors}
-            point = dict(self.hold_values)
-            point.update(coded)
-            predicted = _evaluate_model(coef_map, point)
-            steps.append(
-                {
-                    "step": step_num,
-                    "coded": coded,
-                    "predicted_response": float(predicted),
-                }
-            )
+            predicted = model.at(self.hold_values, coded)
+            steps.append({"step": step_num, "coded": coded, "predicted_response": predicted})
 
         return {
             "direction": "ascent",

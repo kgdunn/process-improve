@@ -228,7 +228,9 @@ class AnalyzeExperimentInput(BaseModel):
     name="analyze_experiment",
     description=(
         "Fit a model to experimental data and run statistical analyses. "
-        "Supports ANOVA, effects, coefficients with p-values, significance testing "
+        "Supports ANOVA, effects, coefficients with p-values (the levels that the contrasts of a factor of labels are "
+        "between, in their order, are under factor_levels, and those of a number taken as a category, C(x), under "
+        "numeric_levels: visualize_doe reads both), significance testing "
         "(with a factor of labels, partially_tested_terms gives, for each listed term that the runs separate from the "
         "others only in part, the df_tested of its df_term degrees of freedom), "
         "residual diagnostics (Shapiro-Wilk, Durbin-Watson, Breusch-Pagan, Cook's distance, and, when design_matrix "

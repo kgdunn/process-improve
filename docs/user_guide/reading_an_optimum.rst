@@ -317,6 +317,20 @@ Without a model (``design_data`` and ``response_column`` alone), each setting th
 the mean of its measured responses, and a corner without a run carries nothing. A run's tooltip
 gives its settings, the number of runs there and their mean.
 
+Factors of labels, and blocks
+-----------------------------
+
+A factor of labels (a catalyst, a supplier) is held at one of its labels, and ``Block`` at one of the
+blocks: ``hold_values={"catalyst": "B", "Block": 2}``. A plot averages the prediction over the levels of
+one that ``hold_values`` does not name; the profiler takes a factor's first level. The result of
+``analyze_experiment`` says which levels the model has, beside its ``"coefficients"``:
+
+- ``"factor_levels"``: the labels of each factor of labels, and the blocks, in the order the
+  contrasts code them.
+- ``"numeric_levels"``: the values of a numeric factor that the formula takes as a category, ``C(x)``.
+
+The plots read both, so pass them the result whole.
+
 Options of one plot type
 ------------------------
 

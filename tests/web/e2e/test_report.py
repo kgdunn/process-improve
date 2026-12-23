@@ -30,7 +30,8 @@ def report_html(page: Any) -> str:  # noqa: ANN401 - a Playwright Page
     # the browser's own ``open``, and Playwright calls a function an expression gives: a tab opened at "null", whose
     # 404 reached the console of some runs and failed them.
     page.evaluate("() => { window.opensTabs = window.open; window.open = () => null; }")
-    with page.expect_download() as download:
+    # A report of three responses takes 15 to 19 s to make. Playwright's own 30 s ran out on a runner at half speed.
+    with page.expect_download(timeout=120_000) as download:
         page.click("#learn-report-view")
     page.evaluate("() => { window.open = window.opensTabs; }")
     settled(page)

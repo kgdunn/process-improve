@@ -12,15 +12,32 @@ prediction-variance plots shade the settings that cannot be run, and the
 
 from __future__ import annotations
 
+import contextlib
 import math
+import numbers
 import re
+import warnings
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
 
+from process_improve._warnings import user_stacklevel
 from process_improve.experiments._analyses.transforms import to_model_scale
-from process_improve.experiments.visualization.plots.registry import BasePlot, RandomEffectsOption, register_plot
+from process_improve.experiments.visualization.plots._fitted_model import (
+    FittedModel,
+    _is_label,
+    labels_of,
+    settled,
+)
+from process_improve.experiments.visualization.plots.registry import (
+    _CODED_LIMIT,
+    BasePlot,
+    RandomEffectsOption,
+    _merged,
+    register_plot,
+)
 from process_improve.visualization.colors import CANNOT_RUN_FILL, DOE_PALETTE
 from process_improve.visualization.spec import (
     Annotation,
@@ -35,95 +52,94 @@ if TYPE_CHECKING:
     from process_improve.experiments.region import DesignRegion
 
 # ---------------------------------------------------------------------------
-# Shared model evaluator
+# The runs, and the reach of a grid
 # ---------------------------------------------------------------------------
 
 
-def _evaluate_model(
-    coef_map: dict[str, float],
-    point: dict[str, float],
-) -> float:
-    """Evaluate a polynomial model at a single point.
+def _runs_in_own_units(plot: BasePlot) -> bool:
+    """Report whether ``design_data`` is the runs in the factors' own units, and not in coded units.
 
-    Parameters
-    ----------
-    coef_map : dict[str, float]
-        Term name → coefficient value (from ``analysis_results["coefficients"]``).
-    point : dict[str, float]
-        Factor name → coded value.
-
-    Returns
-    -------
-    float
-        Predicted response.
+    The runs an analysis was given and the coded design are both natural to pass beside its result. They
+    are told apart by the ranges known for the factors, from the fit's coding or the ``region``: a design
+    runs from about -1 to +1 in coded units, so the reading that puts the ends of the runs nearer to those
+    two, over all the factors, is the one meant. Runs that cover little of their range can be either, and
+    the numbers do not say: center runs alone of a range from 0 to 1, or runs over the middle half of a range
+    from -2 to 2, are misread, and so are coded runs from 0 to 1 of a factor whose range is 0 to 1.
     """
-    y_hat = coef_map.get("Intercept", 0.0)
-
-    for term, coef in coef_map.items():
-        if term == "Intercept":
-            continue
-
-        # Quadratic: ``I(A ** 2)`` (older statsmodels) or
-        # ``np.power(A, 2)`` / ``power(A, 2)`` (newer). SEC-27 (#276).
-        m = re.match(r"I\((\w+)\s*\*\*\s*2\)", term) or re.match(r"(?:np\.)?power\((\w+)\s*,\s*2\)", term)
-        if m:
-            name = m.group(1)
-            y_hat += coef * point.get(name, 0.0) ** 2
-            continue
-
-        # Interaction: A:B
-        if ":" in term:
-            parts = term.split(":")
-            val = 1.0
-            for p in parts:
-                val *= point.get(p, 0.0)
-            y_hat += coef * val
-            continue
-
-        # Linear: plain factor name
-        y_hat += coef * point.get(term, 0.0)
-
-    return y_hat
+    as_given = read_as_own = 0.0
+    for factor in _ranged_factors(plot):
+        low, high = _factor_range(plot, factor) or (-1.0, 1.0)
+        values = [float(r[factor]) for r in plot.design_data if _is_finite(r.get(factor))]
+        if values:
+            ends = np.array([min(values), max(values)])
+            as_given += float(np.abs(ends - (-1.0, 1.0)).sum())
+            read_as_own += float(np.abs((ends - (low + high) / 2) / ((high - low) / 2) - (-1.0, 1.0)).sum())
+    return read_as_own < as_given
 
 
-#: A power of a factor as a model term: ``I(A ** 2)`` or ``np.power(A, 2)``.
-_POWER_TERM = re.compile(r"I\(\w+\s*\*\*\s*\d+\)|(?:np\.)?power\(\w+\s*,\s*\d+\)")
+def _ranged_factors(plot: BasePlot) -> list[str]:
+    """Return the factors whose range in their own units the fit's coding or a box ``region`` gives."""
+    names = list(_merged(plot, "factor_coding"))
+    with contextlib.suppress(ValueError):  # a blend's region has no coded units, and most plots ignore it
+        region = plot._get_region()
+        names += region.names if region is not None else []
+    return [name for name in dict.fromkeys(names) if _factor_range(plot, name) is not None]
 
 
-def _build_coef_map(coefficients: list[dict[str, Any]]) -> dict[str, float]:
-    """Extract a term → coefficient dict from analysis results, for a plot that draws the model over a box.
+def _is_finite(value: Any) -> bool:  # noqa: ANN401
+    """Report whether a run's setting is a finite number."""
+    return isinstance(value, numbers.Real) and math.isfinite(value)
 
-    Raises
-    ------
-    ValueError
-        If the model is a Scheffe model of a blend: no intercept, no power of a factor, and
-        cross-products of its components. Its components sum to 1, so a plot over the coded
-        box of the factors would hold a component at 0 and draw negative proportions.
+
+def _named_by_label(plot: BasePlot) -> set[str]:
+    """Return the factors of labels whose column in ``design_data`` holds labels.
+
+    A column of labels has nothing else in it. Numbers that are not all labels are the coded design's -1 and +1.
     """
-    coef_map = {c["term"]: c["coefficient"] for c in coefficients}
-    crossed = any(":" in term for term in coef_map)
-    powered = any(_POWER_TERM.search(term) for term in coef_map)
-    if crossed and not powered and "Intercept" not in coef_map:
-        msg = (
-            "The model is a Scheffe model of a blend (no intercept and no squared terms): its components sum to 1. "
-            "This plot draws a model over the coded box of its factors, from -1 to +1 each, where a component "
-            "would be held at 0 and drawn at negative proportions. A blend is drawn on a ternary plot "
-            "(plot_type='ternary') or along its Cox directions (plot_type='cox_trace'); optimize_responses finds "
-            "its stationary blend (method='stationary_point') and its best blend (method='desirability' with the "
-            "mixture region)."
-        )
-        raise ValueError(msg)
-    return coef_map
+    return {
+        name
+        for name, known in labels_of(plot).items()
+        if all(known.find(r[name]) is not None for r in plot.design_data if _is_finite(r.get(name)))
+    }
 
 
-def _model_factors(coef_map: dict[str, float]) -> set[str]:
-    """Return the factors a model's terms name: those of ``A``, ``A:B``, ``I(A ** 2)`` and ``np.power(A, 2)``."""
-    names: set[str] = set()
-    for term in coef_map:
-        for part in term.split(":"):
-            power = re.match(r"I\((\w+)\s*\*\*|(?:np\.)?power\((\w+)\s*,", part)
-            names.add((power.group(1) or power.group(2)) if power else part)
-    return names - {"Intercept"}
+def _coded_runs(plot: BasePlot) -> list[dict[str, Any]]:
+    """Return ``design_data`` with each numeric factor in coded units, and either of two labels as -1 or +1."""
+    labels = {name: known for name, known in labels_of(plot).items() if known.ends is not None}
+    named = _named_by_label(plot) & labels.keys()
+    ranges = {f: _factor_range(plot, f) for f in _ranged_factors(plot)} if _runs_in_own_units(plot) else {}
+
+    def coded(factor: str, value: Any) -> Any:  # noqa: ANN401
+        """Return one setting in coded units; rounded, so that the ends of a range are -1 and +1 exactly."""
+        if (span := ranges.get(factor)) is not None and _is_finite(value):
+            return round((float(value) - (span[0] + span[1]) / 2) / ((span[1] - span[0]) / 2), 12)
+        if factor in named:  # a run at a label the fit does not have is at no place of the plot
+            return None if labels[factor].find(value) is None else settled(labels, factor, value)
+        return value
+
+    return [{name: coded(name, value) for name, value in row.items()} for row in plot.design_data]
+
+
+def _own_runs(plot: BasePlot) -> list[dict[str, Any]]:
+    """Return ``design_data`` in the factors' own units and labels, which a fit's formula is written in."""
+    labels = {name: known.ends for name, known in labels_of(plot).items() if known.ends is not None}
+    ranges = {} if _runs_in_own_units(plot) else {f: _factor_range(plot, f) for f in _ranged_factors(plot)}
+
+    def own(factor: str, value: Any) -> Any:  # noqa: ANN401
+        """Return one setting as the runs were given to the analysis."""
+        if (span := ranges.get(factor)) is not None and _is_finite(value):
+            return (span[0] + span[1]) / 2 + (span[1] - span[0]) / 2 * float(value)
+        ends = labels.get(factor)
+        return ends[int(value > 0)] if ends is not None and value in (-1.0, 1.0) and factor not in as_labels else value
+
+    as_labels = _named_by_label(plot)
+    return [{name: own(name, value) for name, value in row.items()} for row in plot.design_data]
+
+
+def _as_given(plot: BasePlot, factor: str, coded: np.ndarray) -> np.ndarray:
+    """Return coded settings of a factor in the units its runs in ``design_data`` are in."""
+    low, high = (_factor_range(plot, factor) if _runs_in_own_units(plot) else None) or (-1.0, 1.0)
+    return (low + high) / 2 + (high - low) / 2 * coded
 
 
 def _extent(plot: BasePlot, factor: str) -> float:
@@ -138,15 +154,29 @@ def _extent(plot: BasePlot, factor: str) -> float:
         if not (np.isfinite(given) and given > 0):
             raise ValueError(f"The extent of {factor!r} must be a positive number of coded units; got {given!r}.")
         return float(given)
-    values = [r[factor] for r in plot.design_data if isinstance(r.get(factor), int | float) and np.isfinite(r[factor])]
-    return max([1.0, *(abs(float(v)) for v in values)])
+    _warn_of_uncoded_runs(runs := _coded_runs(plot), [factor])
+    return max([1.0, *(abs(float(r[factor])) for r in runs if _is_finite(r.get(factor)))])
+
+
+def _warn_of_uncoded_runs(runs: list[dict[str, Any]], factors: Sequence[str]) -> None:
+    """Warn of runs far outside the coded range, of factors whose range nothing gives."""
+    reach = {f: max((abs(float(r[f])) for r in runs if _is_finite(r.get(f))), default=0.0) for f in factors}
+    if beyond := {name: value for name, value in reach.items() if value > _CODED_LIMIT}:
+        warnings.warn(
+            f"The runs in design_data are drawn in coded units (-1 to +1 over a factor's range), and they reach "
+            f"{beyond}, beyond {_CODED_LIMIT:g} coded units. If they are in actual units, code them, or pass what "
+            "gives the factors' ranges: analysis_results from analyze_experiment, or a region.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
 
 
 def _factor_range(plot: BasePlot, factor: str) -> tuple[float, float] | None:
     """Return the actual values of ``factor`` at coded -1 and +1, from the fit's coding or the region, or None."""
-    coding = (plot.analysis_results.get("factor_coding") or {}).get(factor)
+    coding = _merged(plot, "factor_coding").get(factor)
     if coding is not None:
-        return float(coding["low"]), float(coding["high"])
+        known = factor in _merged(plot, "factor_levels") or _is_label(coding["low"])
+        return None if known else (float(coding["low"]), float(coding["high"]))
     region = plot._get_region()
     if region is not None and factor in region.names:
         j = region.names.index(factor)
@@ -154,48 +184,43 @@ def _factor_range(plot: BasePlot, factor: str) -> tuple[float, float] | None:
     return None
 
 
+#: The points along each axis of the grid a model is evaluated on.
+N_GRID = 50
+
+
 def _compute_grid(
-    coef_map: dict[str, float],
+    model: FittedModel,
     axes: tuple[str, str],
-    hold_values: dict[str, float],
-    n_grid: int = 50,
-    extents: tuple[float, float] = (1.0, 1.0),
+    hold_values: dict[str, Any],
+    extents: tuple[float, float],
+    best: dict[str, float] | None = None,
 ) -> tuple[list[float], list[float], list[list[float]]]:
     """Evaluate model over a meshgrid for two factors.
 
     Parameters
     ----------
-    coef_map : dict[str, float]
-        Coefficient map.
+    model : FittedModel
+        The fitted model.
     axes : tuple[str, str]
         The two factors to sweep, along x and along y.
-    hold_values : dict[str, float]
-        Fixed values for all other factors.
-    n_grid : int
-        Grid resolution per axis.
+    hold_values : dict[str, float or str]
+        Fixed values for all other factors, as a user writes them.
     extents : tuple[float, float]
         How far the grid reaches from the center along x and along y, in coded units.
+    best : dict[str, float] or None
+        The coded setting of a factor that ``hold_values`` does not name; without one it is at its center.
 
     Returns
     -------
     tuple[list[float], list[float], list[list[float]]]
         x_grid, y_grid, z_matrix (row-major).
     """
-    factor_x, factor_y = axes
-    x_grid = np.linspace(-extents[0], extents[0], n_grid).tolist()
-    y_grid = np.linspace(-extents[1], extents[1], n_grid).tolist()
-
-    z_matrix = []
-    for y_val in y_grid:
-        row = []
-        for x_val in x_grid:
-            point = dict(hold_values)
-            point[factor_x] = x_val
-            point[factor_y] = y_val
-            row.append(_evaluate_model(coef_map, point))
-        z_matrix.append(row)
-
-    return x_grid, y_grid, z_matrix
+    x_grid = np.linspace(-extents[0], extents[0], N_GRID)
+    y_grid = np.linspace(-extents[1], extents[1], N_GRID)
+    gx, gy = np.meshgrid(x_grid, y_grid)
+    others = {name: at for name, at in (best or {}).items() if name not in hold_values}
+    coded = {**others, axes[0]: gx.ravel(), axes[1]: gy.ravel()}
+    return x_grid.tolist(), y_grid.tolist(), model.predict(hold_values, coded, gx.size).reshape(gx.shape).tolist()
 
 
 def _limit_slack(
@@ -380,8 +405,8 @@ class ContourPlot(BasePlot):
         The units of the axes. ``"actual"`` draws every layer in the factors'
         own units, from ``analysis_results["factor_coding"]``, which
         :func:`~process_improve.experiments.analysis.analyze_experiment`
-        returns, or else from the ranges of the ``region``'s factors. The
-        ``design_data`` and ``hold_values`` stay in coded units. Default
+        returns, or else from the ranges of the ``region``'s factors.
+        ``hold_values`` stay in coded units. Default
         ``"coded"``.
     overlays : sequence of str
         Any of ``"stationary_point"`` and ``"canonical_axes"``; they need a
@@ -409,11 +434,11 @@ class ContourPlot(BasePlot):
         -------
         ChartSpec
         """
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return ChartSpec(title="Contour Plot - no coefficients")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if len(factors) < 2:
             return ChartSpec(title="Contour Plot - need at least 2 factors")
 
@@ -422,9 +447,8 @@ class ContourPlot(BasePlot):
         y_title = self._axis_title(factor_y)
         shown = (self._to_axis(factor_x), self._to_axis(factor_y))
 
-        coef_map = _build_coef_map(coefficients)
         extents = (_extent(self, factor_x), _extent(self, factor_y))
-        x_grid, y_grid, z_matrix = _compute_grid(coef_map, (factor_x, factor_y), self.hold_values, extents=extents)
+        x_grid, y_grid, z_matrix = _compute_grid(model, (factor_x, factor_y), self.hold_values, extents)
         grid_shown = (shown[0](x_grid), shown[1](y_grid))
 
         contour_layer = LayerSpec(
@@ -519,8 +543,10 @@ class ContourPlot(BasePlot):
             "factor_names": names,
             "coefficients": coefficients,
         }
-        if "factor_coding" in self.analysis_results:
-            model["factor_coding"] = self.analysis_results["factor_coding"]
+        # With its scale: the canonical analysis is of a fit in coded units, and refuses one in actual units.
+        model |= {
+            key: self.analysis_results[key] for key in ("factor_coding", "coding") if key in self.analysis_results
+        }
         problem = f"The overlays {list(self.overlays)} need the canonical analysis of the model"
         try:
             result = optimize_responses([model], method="canonical_analysis")
@@ -610,7 +636,13 @@ class ContourPlot(BasePlot):
         if not self.design_data:
             return None
 
-        rows = [r for r in self.design_data if factor_x in r and factor_y in r]
+        # Each run as it was given, for its hover text, and in coded units, for its place.
+        placed = [
+            pair
+            for pair in zip(self.design_data, _coded_runs(self), strict=True)
+            if pair[1].get(factor_x) is not None and pair[1].get(factor_y) is not None
+        ]
+        given, rows = [pair[0] for pair in placed], [pair[1] for pair in placed]
         if not rows:
             return None
 
@@ -640,7 +672,7 @@ class ContourPlot(BasePlot):
                     "x": shown[0]([x_coded])[0] if shown else x_coded,
                     "y": shown[1]([y_coded])[0] if shown else y_coded,
                     "hover": _format_point_hover(
-                        r,
+                        given[idx],
                         factor_x,
                         factor_y,
                         self.response_column,
@@ -756,22 +788,17 @@ class Surface3DPlot(BasePlot):
         -------
         ChartSpec
         """
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return ChartSpec(title="3D Surface - no coefficients")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if len(factors) < 2:
             return ChartSpec(title="3D Surface - need at least 2 factors")
 
         factor_x, factor_y = factors[0], factors[1]
-        coef_map = _build_coef_map(coefficients)
-        x_grid, y_grid, z_matrix = _compute_grid(
-            coef_map,
-            (factor_x, factor_y),
-            self.hold_values,
-            extents=(_extent(self, factor_x), _extent(self, factor_y)),
-        )
+        extents = (_extent(self, factor_x), _extent(self, factor_y))
+        x_grid, y_grid, z_matrix = _compute_grid(model, (factor_x, factor_y), self.hold_values, extents)
         shaded: dict[str, Any] = {}
         heights: list[list[float | None]] = [list(row) for row in z_matrix]
         region = self._get_region()
@@ -799,7 +826,7 @@ class Surface3DPlot(BasePlot):
             },
         )
 
-        runs = self._runs_layer(coef_map, (factor_x, factor_y))
+        runs = self._runs_layer(model, (factor_x, factor_y))
         panel = PanelSpec(
             layers=[surface_layer, *([runs] if runs else [])],
             title=f"Response Surface: {factor_x} x {factor_y}",
@@ -821,33 +848,42 @@ class Surface3DPlot(BasePlot):
             },
         )
 
-    def _runs_layer(self, coef_map: dict[str, float], pair: tuple[str, str]) -> LayerSpec | None:
-        """Return the runs on the slice drawn as points at their measured response, or None when there is none."""
-        others = _model_factors(coef_map) - set(pair)
+    def _runs_layer(self, model: FittedModel, pair: tuple[str, str]) -> LayerSpec | None:
+        """Return the runs on the slice drawn as points at their measured response, or None when there is none.
+
+        A run is on the slice when it has both plotted factors, and every other factor of the model where it is held.
+        """
         summary = self.analysis_results.get("model_summary") or {}
+        others = [name for name in model.factors if name not in pair]
+        held = model.settings(self.hold_values, dict.fromkeys(pair, 0.0))
+
+        def is_held(name: str, value: Any) -> bool:  # noqa: ANN401
+            """Report whether a run's setting, coded, is the one a factor is held at."""
+            at = held[name][0]
+            known = model.labels.get(name)
+            if at is None and known is not None:
+                return False  # the average over the levels, where no run is
+            if known is not None and known.ends is None:
+                return known.find(value) == at
+            return _is_finite(value) and math.isclose(float(value), at or 0.0, abs_tol=1e-9)
 
         def height(row: dict[str, Any]) -> float:
             """Return a run's measured response on the scale the model was fitted on, else its place on the surface."""
             measured = row.get(self.response_column) if self.response_column else None
             if isinstance(measured, int | float) and math.isfinite(measured):
                 return float(to_model_scale(np.array([measured]), summary)[0])
-            return _evaluate_model(coef_map, row)
-
-        def on_slice(row: dict[str, Any]) -> bool:
-            """Report whether a run has both plotted factors, and every other factor of the model where it is held."""
-            return all(name in row for name in (*pair, *others)) and all(
-                math.isclose(float(row[name]), float(self.hold_values.get(name, 0.0)), abs_tol=1e-9) for name in others
-            )
+            return model.at(self.hold_values, {name: float(row[name]) for name in pair})
 
         data = [
             {
                 "x": float(row[pair[0]]),
                 "y": float(row[pair[1]]),
                 "z": height(row),
-                "hover": _format_point_hover(row, *pair, self.response_column),
+                "hover": _format_point_hover(given, *pair, self.response_column),
             }
-            for row in self.design_data
-            if on_slice(row)
+            for given, row in zip(self.design_data, _coded_runs(self), strict=True)
+            if all(row.get(name) is not None for name in (*pair, *others))
+            and all(is_held(name, row[name]) for name in others)
         ]
         if not data:
             return None
@@ -906,7 +942,6 @@ class PredictionVariancePlot(RandomEffectsOption, BasePlot):
             column the design lacks, a ratio that is not a finite number of at least 0, or
             runs with no group label.
         """
-        import pandas as pd  # noqa: PLC0415
         from patsy import build_design_matrices  # noqa: PLC0415
 
         from process_improve.experiments.evaluate import _prediction_variance_at_points  # noqa: PLC0415
@@ -941,11 +976,11 @@ class PredictionVariancePlot(RandomEffectsOption, BasePlot):
         points: dict[str, Any] = {}
         for f, column in zip(factors, ctx.factor_names, strict=True):  # the model's name for f: see design_context
             if f == factor_x:
-                points[column] = gx.ravel()
+                points[column] = _as_given(self, f, gx.ravel())
             elif f == factor_y:
-                points[column] = gy.ravel()
+                points[column] = _as_given(self, f, gy.ravel())
             elif pd.api.types.is_numeric_dtype(df[f]):
-                points[column] = np.full(gx.size, float(self.hold_values.get(f, 0.0)))
+                points[column] = _as_given(self, f, np.full(gx.size, float(self.hold_values.get(f, 0.0))))
             else:
                 points[column] = np.full(gx.size, self.hold_values.get(f, df[f].iloc[0]), dtype=object)
         (expanded,) = build_design_matrices([ctx.design_info], pd.DataFrame(points), return_type="matrix")

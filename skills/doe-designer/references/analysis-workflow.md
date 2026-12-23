@@ -200,6 +200,11 @@ response, and `plot_type: "cube_plot"` marks every run. A Box-Behnken design
 has no run at a corner of the cube, so every corner value of its cube plot is
 a prediction beyond the runs.
 
+A factor of labels is held at one of its labels, and `Block` at a block, in
+`hold_values`; one not named is averaged over its levels. Pass the result of
+`analyze_experiment` whole: its `factor_levels` and `numeric_levels` say which
+levels the contrasts are between.
+
 Draw the plot in the user's terms:
 
 - `factor_labels` titles each factor (`{"A": "Temperature [degC]"}`), and

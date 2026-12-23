@@ -105,7 +105,14 @@ from process_improve.experiments._formula import (
 )
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs
 from process_improve.experiments.designs_mixture_process import ReducedRankFormula
-from process_improve.experiments.designs_utils import BLOCK_COL, COLUMN_COL, ROW_COL, SUB_PLOT_COL, WHOLE_PLOT_COL
+from process_improve.experiments.designs_utils import (
+    BLOCK_COL,
+    COLUMN_COL,
+    RESERVED_COLUMN_NAMES,
+    ROW_COL,
+    SUB_PLOT_COL,
+    WHOLE_PLOT_COL,
+)
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
 
 logger = logging.getLogger(__name__)
@@ -661,16 +668,23 @@ def _add_block_term(df: pd.DataFrame, formula: str, model: str) -> tuple[pd.Data
         rhs = " + ".join(kept)
 
     levels = block_levels(df[BLOCK_COL])
-    df = df.copy()
     names: list[str] = []
-    for k, level in enumerate(levels[:-1], start=1):
+    for k in range(1, len(levels)):
         name = f"{BLOCK_COL}{k}"
         while name in df.columns:
             name += "_"
-        df[name] = np.where(df[BLOCK_COL] == level, 1.0, np.where(df[BLOCK_COL] == levels[-1], -1.0, 0.0))
         names.append(name)
+    df = df.assign(**_block_contrasts(df[BLOCK_COL], levels, names))
     rhs = with_block_contrasts(rhs, names)
     return df, f"{response} ~ {' + '.join([*names, *([rhs] if rhs else [])])}", tuple(names)
+
+
+def _block_contrasts(blocks: pd.Series, levels: list[Any], names: Sequence[str]) -> dict[str, np.ndarray]:
+    """Return the sum contrasts of some blocks: 1 in the block a contrast is for, -1 in the last, else 0."""
+    return {
+        name: np.where(blocks == level, 1.0, np.where(blocks == levels[-1], -1.0, 0.0))
+        for name, level in zip(names, levels[:-1], strict=True)
+    }
 
 
 def _whole_plot_columns(df: pd.DataFrame, whole_plot: str | Sequence[str] | None, types: list[str]) -> tuple[str, ...]:
@@ -694,6 +708,11 @@ def _whole_plot_columns(df: pd.DataFrame, whole_plot: str | Sequence[str] | None
             f"{', '.join(map(repr, missing)) or 'none'} missing."
         )
     return names
+
+
+def _bookkeeping_columns(df: pd.DataFrame) -> tuple[str, ...]:
+    """Return the columns of some runs that are never factors: the reserved ones, and a pair of plot columns."""
+    return (*RESERVED_COLUMN_NAMES, *(_two_plot_columns(df) or ()))
 
 
 def _two_plot_columns(df: pd.DataFrame) -> tuple[str, str] | None:
@@ -1155,6 +1174,7 @@ def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
     if not fit.mixture and (coding := fit.factor_coding()[1]):
         result["factor_coding"] = coding
+    result |= _levels_fitted(fit)
     if analysis == "coefficients":
         result |= _joint_inference(shown, fit.alpha, _readable)
         # The covariance of the estimates over the error variance, in their order: with the residual mean square
@@ -1165,6 +1185,31 @@ def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
             actual = with_error(fit.ols, fit.sigma, fit.error)
             result["coefficients_actual"] = _run_coefficients(actual, fit.alpha)["coefficients"]
     return result
+
+
+def _levels_fitted(fit: _Fit) -> dict[str, dict[str, list[Any]]]:
+    """Return the levels of the model's categories, in the order the fit codes them and as the runs give them.
+
+    They are what the contrasts of the coefficients mean, for whoever evaluates the model from its result.
+    A factor of labels, and the blocks, are under ``factor_levels``; a numeric factor that the formula takes as
+    a category, ``C(x)``, is under ``numeric_levels``. Each is left out when the model has none.
+    """
+    data = fit.ols.model.data
+    info = getattr(data, "model_spec", None) or data.design_info  # design_info before statsmodels 0.15
+    found: dict[str, list[Any]] = {}
+    if fit.blocks:
+        found[BLOCK_COL] = block_levels(fit.df[BLOCK_COL])
+    for factor, how in info.factor_infos.items():
+        column = re.match(r"(?:C\(\s*)?([A-Za-z_]\w*)\s*(?:[,)]|$)", factor.code)
+        if how.type == "categorical" and column and column.group(1) in fit.df:
+            found[column.group(1)] = list(how.categories)
+    plain = {name: [v.item() if isinstance(v, np.generic) else v for v in levels] for name, levels in found.items()}
+    numeric = {name for name in plain if name != BLOCK_COL and _is_numeric(fit.df[name])}
+    levels = {
+        "factor_levels": {name: given for name, given in plain.items() if name not in numeric},
+        "numeric_levels": {name: given for name, given in plain.items() if name in numeric},
+    }
+    return {key: given for key, given in levels.items() if given}
 
 
 def _split_plot(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
@@ -1257,11 +1302,7 @@ def _in_blocks(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
         raise ValueError(
             f"new_points names the blocks {unknown}, which the runs do not have: {list(map(str, levels))}."
         )
-    in_block = {
-        name: np.where(named == level, 1.0, np.where(named == levels[-1], -1.0, 0.0))
-        for name, level in zip(fit.blocks, levels[:-1], strict=True)
-    }
-    return points.assign(**in_block)
+    return points.assign(**_block_contrasts(named, levels, fit.blocks))
 
 
 def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
@@ -1715,7 +1756,10 @@ def analyze_experiment(  # noqa: PLR0913
         be far outside the experiment (0 degC, say), so its sign and p-value can differ.
         ``optimize_responses`` evaluates models at coded settings, so pass it coded
         coefficients. The result reports the scale as ``coding``, and, as ``factor_coding``,
-        the ``low`` and ``high`` that map to -1 and +1 for each factor not already coded.
+        the ``low`` and ``high`` that map to -1 and +1 for each factor not already coded. The levels of
+        each factor of labels in the model, and of its blocks, are under ``factor_levels``, in the order
+        the contrasts code them; those of a numeric factor taken as a category, ``C(x)``, are under
+        ``numeric_levels``.
     new_points : DataFrame or None
         For prediction or confirmation testing, and for the predictions of
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the
@@ -1969,9 +2013,7 @@ def analyze_experiment(  # noqa: PLR0913
 
     _NON_FACTOR_COLS = {
         response_col,
-        "RunOrder",
-        BLOCK_COL,
-        WHOLE_PLOT_COL,
+        *RESERVED_COLUMN_NAMES,
         *whole_plot_cols,
         trials_col,
         weights_col,
@@ -1991,9 +2033,9 @@ def analyze_experiment(  # noqa: PLR0913
         *([weights_col] if weights_col else []),
     ]
     df = _drop_incomplete_runs(df, used)
-    # A label no run has left is a column of zeros in the model, which costs the fit its rank.
-    unused = [c for c in factor_cols if isinstance(df[c].dtype, pd.CategoricalDtype)]
-    df = df.assign(**{c: df[c].cat.remove_unused_categories() for c in unused})
+    # A label no run has left is a column of zeros in the model, which costs the fit its rank. So is a block.
+    of_labels = [c for c in (*factor_cols, BLOCK_COL) if c in df and isinstance(df[c].dtype, pd.CategoricalDtype)]
+    df = df.assign(**{c: df[c].cat.remove_unused_categories() for c in of_labels})
     _check_response_scale(df[response_col], reported_response)
 
     categorical = [c for c in factor_cols if not _is_numeric(df[c])]
@@ -2203,6 +2245,16 @@ _UNWEIGHTED_ANALYSES = (
 )
 
 
+def _refuse_weights(types: Sequence[str]) -> None:
+    """Refuse the analyses of a weighted fit that work from the runs unweighted."""
+    unweighted = [t for t in types if t in _UNWEIGHTED_ANALYSES]
+    if unweighted:
+        raise ValueError(
+            f"{', '.join(map(repr, unweighted))} cannot use weights: each works from the runs unweighted. "
+            "Analyze without weights for it."
+        )
+
+
 def _weights_column(
     df: pd.DataFrame, weights: str | None, types: list[str], transform: str | tuple[Any, ...] | None
 ) -> str | None:
@@ -2214,12 +2266,7 @@ def _weights_column(
     validate_identifier_is_safe(weights)
     if weights not in df.columns:
         raise ValueError(f"The weights column {weights!r} is not in the data.")
-    unweighted = [t for t in types if t in _UNWEIGHTED_ANALYSES]
-    if unweighted:
-        raise ValueError(
-            f"{', '.join(map(repr, unweighted))} cannot use weights: each works from the runs unweighted. "
-            "Analyze without weights for it."
-        )
+    _refuse_weights(types)
     if transform == "box_cox":
         raise ValueError("transform='box_cox' chooses its power from the runs unweighted, so it cannot use weights.")
     return weights

@@ -3515,7 +3515,7 @@ def _desirability_result(  # noqa: PLR0913
             **{key: goal[key] for key in carried if key in goal},
             "importance": importances[i],  # response_importance, when given, in place of the goal's
             **_scatter_of(model),
-            **({"factor_coding": model["factor_coding"]} if model.get("factor_coding") else {}),
+            **{key: model[key] for key in ("factor_coding", "factor_levels") if model.get(key)},
         }
         for i, (model, goal) in enumerate(zip(fitted_models, aligned_goals, strict=True))
     ]

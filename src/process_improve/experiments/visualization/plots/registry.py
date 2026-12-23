@@ -15,6 +15,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
+
 from process_improve._warnings import user_stacklevel
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
@@ -147,9 +149,9 @@ def _ensure_discovery() -> None:
 # ---------------------------------------------------------------------------
 
 
-#: A hold value beyond this many coded units is taken as a sign of actual (uncoded) units; a rotatable or
+#: A hold value, or a run, beyond this many coded units is taken as a sign of actual (uncoded) units; a rotatable or
 #: orthogonal central composite design's axial runs stay inside it for any usual size.
-_CODED_HOLD_LIMIT = 3.0
+_CODED_LIMIT = 3.0
 
 
 def _warn_of_uncoded_hold_values(hold_values: dict[str, Any]) -> None:
@@ -168,16 +170,26 @@ def _warn_of_uncoded_hold_values(hold_values: dict[str, Any]) -> None:
     beyond = {
         name: value
         for name, value in hold_values.items()
-        if isinstance(value, int | float) and abs(value) > _CODED_HOLD_LIMIT
+        if isinstance(value, int | float) and abs(value) > _CODED_LIMIT
     }
     if beyond:
         warnings.warn(
             f"hold_values are in coded units (-1 to +1 over a factor's range), and {beyond} lie beyond "
-            f"{_CODED_HOLD_LIMIT:g} coded units: the plot extrapolates the model that far. If they are in actual "
+            f"{_CODED_LIMIT:g} coded units: the plot extrapolates the model that far. If they are in actual "
             "units, give (value - center) / half the range instead.",
             UserWarning,
             stacklevel=user_stacklevel(),
         )
+
+
+def _merged(plot: BasePlot, key: str) -> dict[str, Any]:
+    """Return a dict the analysis gives by factor, or that the fits of an optimizer's responses give."""
+    results = plot.analysis_results
+    merged: dict[str, Any] = {}
+    for source in ("optimization", "desirability"):
+        for response in (results.get(source) or {}).get("responses") or []:
+            merged |= response.get(key) or {}
+    return merged | (results.get(key) or {})
 
 
 class BasePlot(ABC):
@@ -191,15 +203,20 @@ class BasePlot(ABC):
     analysis_results : dict or None
         Output from :func:`analyze_experiment`.
     design_data : list[dict] or None
-        Raw design matrix rows.
+        Raw design matrix rows. A plot over the coded box of the factors takes them in coded
+        units or in the factors' own: it codes the second by the ranges in ``analysis_results``
+        or the ``region``, and without those it warns of runs beyond
+        :data:`_CODED_LIMIT` coded units.
     response_column : str or None
         Name of the response column.
     factors_to_plot : list[str] or None
         Factor subset to display.
     hold_values : dict or None
         Fixed values for non-plotted factors, in coded units (-1 to +1 over a factor's
-        range). A value beyond :data:`_CODED_HOLD_LIMIT` coded units warns: it reads as a
-        value in actual units, which the plot would extrapolate to.
+        range), or a label for a factor of labels. A factor not named is at its center: 0, or
+        the average over the levels of a factor of labels, or over the blocks. A value beyond
+        :data:`_CODED_LIMIT` coded units warns: it reads as a value in actual units,
+        which the plot would extrapolate to.
     highlight_significant : bool
         Whether to highlight significant effects.
     confidence_level : float
@@ -241,7 +258,7 @@ class BasePlot(ABC):
         design_data: list[dict[str, Any]] | None = None,
         response_column: str | None = None,
         factors_to_plot: list[str] | None = None,
-        hold_values: dict[str, float | str] | None = None,
+        hold_values: dict[str, bool | float | str] | None = None,
         highlight_significant: bool = True,
         confidence_level: float = 0.95,
         factor_labels: dict[str, str] | None = None,
@@ -255,8 +272,10 @@ class BasePlot(ABC):
         self.design_data = design_data or []
         self.response_column = response_column
         self.factors_to_plot = factors_to_plot
-        self.hold_values: dict[str, Any] = hold_values or {}  # numbers, and labels for the profiler
-        _warn_of_uncoded_hold_values(self.hold_values)
+        self.hold_values: dict[str, Any] = hold_values or {}  # numbers, and labels
+        # A block or a level that is a number is not a coded setting.
+        levels = _merged(self, "factor_levels")
+        _warn_of_uncoded_hold_values({name: at for name, at in self.hold_values.items() if name not in levels})
         self.highlight_significant = highlight_significant
         self.confidence_level = confidence_level
         self.factor_labels = factor_labels or {}
@@ -379,37 +398,34 @@ class BasePlot(ABC):
     def _get_factor_names(self) -> list[str]:
         """Infer factor names from analysis results or design data.
 
+        The response, and the columns that a generated design adds, are never factors: ``RunOrder``,
+        ``Block`` and ``WholePlot``, and the pair of a design with two kinds of plot (``WholePlot`` and
+        ``SubPlot``, or ``Row`` and ``Column``), as the analysis reads them.
+
         Returns
         -------
         list[str]
         """
+        from process_improve.experiments.analysis import _bookkeeping_columns  # noqa: PLC0415
+
+        not_factors = {self.response_column, *_bookkeeping_columns(pd.DataFrame(self.design_data))}
+
         # From model summary
         if "model_summary" in self.analysis_results:
             formula = self.analysis_results["model_summary"].get("formula", "")
             if "~" in formula:
                 rhs = formula.split("~")[1].strip()
-                # Extract bare factor names (before : or ** or I(...))
                 import re  # noqa: PLC0415
 
-                names = re.findall(r"\b([A-Za-z_]\w*)\b", rhs)
-                # SEC-33 (#282): the previous static reserved-word filter
-                # ``{"I", "np", "power"}`` missed transforms like ``Q``,
-                # ``center``, ``standardize``, etc. The right test is
-                # 'does this name actually correspond to a design column?'
-                # -- cross-reference against the design data when available
-                # and fall back to the static blocklist otherwise.
-                if self.design_data:
-                    real_cols = set(self.design_data[0].keys())
-                    return list(dict.fromkeys(n for n in names if n in real_cols))
-                reserved = {"I", "np", "power", "Q", "center", "standardize"}
-                return list(dict.fromkeys(n for n in names if n not in reserved))
+                # Every name in the formula but a function's or a module's: C(...), np.log(...). A name that is no
+                # column of the runs, nor a factor of the analysis, is not a factor either (SEC-33, #282).
+                names = dict.fromkeys(re.findall(r"\b([A-Za-z_]\w*)\b(?!\s*[(.])", rhs))
+                columns = self.design_data[0] if self.design_data else self.analysis_results.get("factor_names")
+                return [name for name in names if name not in not_factors and (not columns or name in columns)]
 
         # From design data
         if self.design_data:
-            all_cols = list(self.design_data[0].keys())
-            if self.response_column and self.response_column in all_cols:
-                all_cols.remove(self.response_column)
-            return all_cols
+            return [name for name in self.design_data[0] if name not in not_factors]
 
         return []
 
