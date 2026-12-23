@@ -150,12 +150,12 @@ proportions that sum to 1. Two plots do:
 ## Transformations
 
 If `box_cox` suggests a transformation, apply it, refit and re-check the
-residuals. When its `lambda` is null, the `note` says why: the model leaves too
-few residual degrees of freedom to choose a power by. Fit a smaller model, or
-choose the transformation from what the response is. Then remember to state results on the original scale, because
+residuals. Then remember to state results on the original scale, because
 nobody thinks in log-yield. Predictions transformed back from a log fit are
 medians rather than means, which is worth a footnote when the difference
-matters.
+matters. When the `lambda` of `box_cox` is null, its `note` says why: the
+model leaves too few residual degrees of freedom to choose a power by. Fit a
+smaller model, or choose the transformation from what the response is.
 
 ## Optimization
 
