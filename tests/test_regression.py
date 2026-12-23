@@ -22,6 +22,7 @@ from process_improve.regression.tools import (
 )
 from process_improve.tool_safety import ToolInputInvalidError, safe_execute_tool_call
 from process_improve.tool_spec import execute_tool_call
+from tests._invariance import assert_unchanged, scale_column
 
 
 @pytest.fixture
@@ -1247,6 +1248,38 @@ class TestLeverageAndInfluence:
         assert np.all(np.isfinite(model.leverage_))
         assert model.influence_ == pytest.approx(np.zeros(3))
 
+    @pytest.mark.parametrize(("column", "factor"), [("y", 1e-12), ("y", 1e-6), ("y", 1e6), ("a", 1e-6), ("a", 1e6)])
+    def test_cooks_distance_does_not_depend_on_the_units(
+        self, data: tuple[pd.DataFrame, pd.Series], column: str, factor: float
+    ) -> None:
+        """It was zero for every row when the residual standard error was below 1.2e-7 (UNI-22, #1972)."""
+        X, y = data
+        names = list(X.columns)
+
+        def distances(table: pd.DataFrame) -> np.ndarray:
+            return OLS().fit(table[names], table["y"]).influence_
+
+        runs = X.assign(y=y)
+        assert_unchanged(distances, runs, scale_column(runs, column, factor), rtol=1e-6)
+        _, cooks = self._reference(X, y, fit_intercept=True)
+        assert distances(scale_column(runs, column, factor)) == pytest.approx(cooks)
+
+    def test_cooks_distance_of_a_small_noise_on_a_large_response(self) -> None:
+        """Noise of 1e-9 of the response is noise, not rounding error."""
+        x = np.arange(1.0, 21.0)
+        y = 1e6 + x + 1e-3 * np.random.default_rng(1).normal(size=20)
+        _, cooks = self._reference(pd.DataFrame({"a": x}), pd.Series(y), fit_intercept=True)
+        assert cooks.max() > 0.1
+        assert OLS().fit(x, y).influence_ == pytest.approx(cooks, rel=1e-4)
+
+    @pytest.mark.parametrize("factor", [1e-12, 1.0, 1e12])
+    def test_an_exact_fit_reports_zero_influence_in_any_units(self, factor: float) -> None:
+        """The columns 1, x, x^2, x^3 are ill-conditioned, so the residuals of an exact fit are not that small."""
+        x = np.linspace(1.0, 100.0, 40)
+        X = pd.DataFrame({"x": x, "x2": x**2, "x3": x**3})
+        y = pd.Series(3.0 + 2.0 * x - 0.7 * x**2 + 0.1 * x**3) * factor
+        assert np.array_equal(OLS().fit(X, y).influence_, np.zeros(40))
+
     def test_one_row_at_leverage_one_does_not_blank_the_others(self) -> None:
         """A single determined row reads zero; the rest keep their own values.
 
@@ -1544,6 +1577,43 @@ def test_robust_regression_is_quiet_when_intervals_is_chosen_or_the_change_leave
         warnings.simplefilter("error", FutureWarning)
         out = robust_regression(x, y, **kwargs)
     assert "intervals_note" not in out
+
+
+@pytest.mark.parametrize("fit_intercept", [True, False])
+@pytest.mark.parametrize("intervals", ["least_squares", "bootstrap"])
+@pytest.mark.parametrize(("x_factor", "y_factor"), [(1e-6, 1.0), (1e6, 1.0), (1.0, 1e-9), (1.0, 1e6), (1e-9, 1e-9)])
+def test_robust_regression_does_not_depend_on_the_units(
+    x_factor: float, y_factor: float, intervals: str, fit_intercept: bool
+) -> None:
+    """In small units x had "no variation" and no intervals, and no point had an influence (UNI-21, #1972)."""
+    x, y = _line_with_outliers(np.random.default_rng(11))
+
+    def fit(table: pd.DataFrame) -> dict:
+        """Fit the line and take the units out of its numbers, by the largest x and the largest y."""
+        out = robust_regression(
+            table["x"], table["y"], fit_intercept=fit_intercept, intervals=intervals, n_boot=50, random_state=1
+        )
+        unit_x, unit_y = table["x"].abs().max(), table["y"].abs().max()
+        units = {"coefficients": unit_y / unit_x, "standard_errors": unit_y / unit_x, "conf_intervals": unit_y / unit_x}
+        units |= dict.fromkeys(["intercept", "standard_error_intercept", "conf_interval_intercept", "SE"], unit_y)
+        units |= {"pi_range": np.array([unit_x, unit_y, unit_y]), "t_value": 1, "leverage": 1, "influence": 1}
+        return {key: np.asarray(out[key]) / unit for key, unit in units.items()}
+
+    runs = pd.DataFrame({"x": x, "y": y})
+    changed = scale_column(scale_column(runs, "x", x_factor), "y", y_factor)
+    for key, value in fit(runs).items():
+        if fit_intercept or not key.endswith("_intercept"):  # through the origin those two are NaN
+            assert np.isfinite(value).all()
+        assert_unchanged(fit, runs, changed, read=lambda out, key=key: out[key], atol=1e-12)
+
+
+def test_robust_regression_finds_no_variation_in_x_that_differs_by_rounding_error() -> None:
+    """Values of 0.3 and 0.1 + 0.2 are one value: there is no slope's standard error to give, in any units."""
+    x, y = np.array([0.3, 0.1 + 0.2, 0.3, 0.1 + 0.2, 0.3]), np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    for factor in (1e-9, 1.0, 1e9):
+        out = robust_regression(x * factor, y, intervals="least_squares")
+        assert np.isnan(out["standard_errors"][0])
+        assert out["leverage"] == pytest.approx(np.full(5, 0.2))
 
 
 def test_robust_regression_perfect_fit_has_the_same_intervals_either_way() -> None:
