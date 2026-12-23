@@ -132,6 +132,16 @@ def test_coded_runs_never_give_another_lambda_than_the_analysis(model: str) -> N
             _spec(coded, analysis)
 
 
+def test_a_weighted_fit_is_refused_as_the_analysis_refuses_it() -> None:
+    runs = _runs().assign(w=np.tile([1.0, 2.0], 12))
+    asked = {"response_column": "y", "model": "A * B", "weights": "w"}
+    with pytest.raises(ValueError, match="'box_cox' cannot use weights") as refused:
+        analyze_experiment(runs, analysis_type="box_cox", **asked)
+    with pytest.raises(ValueError, match="'box_cox' cannot use weights") as drawn:
+        _spec(runs, analyze_experiment(runs, analysis_type="coefficients", **asked))
+    assert str(drawn.value) == str(refused.value)
+
+
 def test_the_response_alone_is_scipys_profile_and_says_so() -> None:
     y = np.random.default_rng(2).lognormal(3, 0.4, 30)
     spec = _spec(pd.DataFrame({"y": y}))

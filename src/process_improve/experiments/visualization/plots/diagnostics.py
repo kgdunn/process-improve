@@ -33,6 +33,7 @@ from process_improve.experiments._formula import stand_ins_for, with_stand_ins
 from process_improve.experiments.analysis import (
     _add_block_term,
     _references,
+    _refuse_weights,
     _safe_formula_data,
 )
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
@@ -685,7 +686,8 @@ class BoxCoxPlot(BasePlot):
         Raises
         ------
         ValueError
-            If ``design_data`` lacks a column that the fitted model's formula names.
+            If ``design_data`` lacks a column that the fitted model's formula names, its runs are not
+            those the model was fitted to, or the fit is weighted.
         """
         found = self._response_and_model()
         if found is None or len(found[0]) < 3:
@@ -795,6 +797,8 @@ class BoxCoxPlot(BasePlot):
         formula = (self.analysis_results.get("model_summary") or {}).get("formula", "")
         if "~" not in formula:
             return frame[self.response_column].to_numpy(dtype=float), None
+        if self.analysis_results["model_summary"].get("weights"):
+            _refuse_weights(["box_cox"])
         # The block contrasts a blocked fit's formula names, as the analysis makes them.
         data, _, _ = _add_block_term(frame, "y ~ 1", "main_effects")
         rhs = formula.split("~", 1)[1]
