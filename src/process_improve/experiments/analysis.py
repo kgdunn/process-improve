@@ -1300,7 +1300,7 @@ def _handlers(
         "effects": lambda: _effects(fit, lenth=False),
         "coefficients": lambda: _coefficients(fit, "coefficients"),
         "significance": lambda: _run_significance(
-            with_error(fit.reduced()[0], fit.sigma, fit.error), fit.alpha, labels=fit.reduced()[1], blocks=fit.blocks
+            with_error(fit.centered(), fit.sigma, fit.error), fit.alpha, blocks=fit.blocks
         ),
         "residual_diagnostics": lambda: _run_residual_diagnostics(fit.ols, fit.df.get("RunOrder")),
         "lack_of_fit": lambda: _run_lack_of_fit(fit.ols, fit.df, fit.response_col, fit.group_cols, fit.alpha),
@@ -1472,6 +1472,10 @@ def analyze_experiment(  # noqa: PLR0913
         ``"significance"`` gives each term one verdict, under the name of its ANOVA row, from the
         test adjusted for every other term (Type III). A factor of labels is averaged over its
         labels in the tests of the terms it interacts with, and all its labels are tested together.
+        The ANOVA is Type II, so the two can differ when the runs are not balanced. A term that lies in
+        the others, as a main effect aliased with an interaction of labels does, is tested with the
+        interactions it is aliased with, or that contain it, taken as absent, and
+        ``significance_note`` names it; one that adds nothing even so is not estimable.
         A factor nested in another, whose levels each fall in one of that other's, leaves
         the model matrix short of full rank: the ANOVA then tests each term on the
         degrees of freedom it adds, gives a term that adds none no test, and says so in

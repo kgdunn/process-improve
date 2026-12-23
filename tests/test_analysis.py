@@ -3595,6 +3595,42 @@ class TestSignificanceWithLabels:
         assert found["model_summary"]["rank_deficient"] is False
         assert found["anova_table"] == expected["anova_table"]
 
+    def test_a_main_effect_aliased_with_interactions_of_labels_keeps_its_verdict(self) -> None:
+        """Nine runs of three factors at three labels, twice: each main effect lies in the other two's interaction.
+
+        It is tested beside the other main effects, against the error of the fit, and a note says so; the
+        interactions add nothing to the main effects that could tell one from another.
+        """
+        cells = [(i, j, (i + j) % 3) for _ in range(2) for i in range(3) for j in range(3)]
+        runs = pd.DataFrame(cells, columns=list("ABC")).map(lambda level: "xyz"[level])
+        runs["y"] = 5 * (runs["A"] == "z") + np.random.default_rng(8).standard_normal(18)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = self._lists(runs)
+        assert (found["significant_terms"], found["not_significant_terms"]) == (["A"], ["B", "C"])
+        assert found["not_estimable_terms"] == ["A:B", "A:C", "B:C"]
+        assert "cannot tell A, B, C apart" in found["significance_note"]
+        pure = runs.groupby(["A", "B"])["y"].transform("mean")
+        error = np.sum((runs["y"] - pure) ** 2) / 9
+        between = 6 * np.sum((runs.groupby("B")["y"].mean() - runs["y"].mean()) ** 2) / 2
+        p_value = stats.f.sf(between / error, 2, 9)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert "B" in self._lists(runs, significance_level=p_value * 1.0001)["significant_terms"]
+            assert "B" in self._lists(runs, significance_level=p_value * 0.9999)["not_significant_terms"]
+
+    def test_a_factor_beside_empty_cells_has_the_test_of_its_anova_row(self) -> None:
+        """With two of the nine cells of L and K empty, K cannot be averaged over L: it is tested beside L alone."""
+        rows = [(a, x, k) for _ in range(2) for a in (-1.0, 1.0) for x in "pqr" for k in "uvw"]
+        runs = pd.DataFrame([row for row in rows if row[1:] not in {("r", "w"), ("r", "v")}], columns=["A", "L", "K"])
+        runs["y"] = 3 * runs["A"] + (runs["K"] == "u") + np.random.default_rng(9).standard_normal(len(runs))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            row = next(r for r in self._lists(runs)["anova_table"] if r["source"] == "K")
+            assert row["df"] == 2
+            assert "K" in self._lists(runs, significance_level=row["p_value"] * 1.0001)["significant_terms"]
+            assert "K" in self._lists(runs, significance_level=row["p_value"] * 0.9999)["not_significant_terms"]
+
     def test_an_interaction_aliased_through_a_factor_of_labels_is_not_estimable(self) -> None:
         """2^(4-1) with D = ABC a label: A:B and C:D are one contrast, which each was tested as."""
         x = np.vstack([_full_factorial(3)] * 2)
