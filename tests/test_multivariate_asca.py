@@ -9,6 +9,7 @@ below are the ones that showed it.
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import re
 import warnings
@@ -16,6 +17,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import f as f_dist
 from statsmodels.stats.multitest import multipletests
 
 from process_improve.multivariate.methods import ASCA, PCA, effect_summary_plot
@@ -150,8 +152,8 @@ def test_asca_permutation_test_flags_real_terms_and_clears_null_ones() -> None:
     B is the test that matters. It carries about 11 percent of the variation against A's
     84, and permuting the rows of the *whole* response leaves A's variation in the data,
     so B inherits a fraction of it and its null is far too high: that null put B at p = 0.13
-    and hid a real effect. Permuting the reduced response instead, this term's effect plus
-    the residual and nothing else, puts B where it belongs.
+    and hid a real effect. Permuting what the other terms leave of the response puts B where
+    it belongs.
     """
     X, design, _ = _two_factor_design(interaction=0.0)
     model = ASCA(n_components=2).fit(X, design)
@@ -170,6 +172,59 @@ def test_asca_permutation_test_finds_an_injected_interaction() -> None:
     X, design, _ = _two_factor_design(interaction=2.5)
     model = ASCA(n_components=2).fit(X, design)
     assert model.permutation_test(n_permutations=199, random_state=0)["A:B"] <= 0.01
+
+
+def test_asca_permutation_test_agrees_with_the_f_test_of_one_normal_response() -> None:
+    """One response with normal errors: the permutation p-values are those of the classical two-way ANOVA.
+
+    The design is unbalanced. The statistic of a term with one degree of freedom is then the F
+    test's, so A's p-value is compared; the F test is that of dropping A from the full model.
+    """
+    rng = np.random.default_rng(8)
+    X, design, _ = _two_factor_design(n_features=6, replicates=4)
+    keep = np.r_[0:10, 11:21, 22:24]
+    design = design.iloc[keep].reset_index(drop=True)
+    X = pd.DataFrame({"y": rng.standard_normal(len(design)) + 0.1 * (design["A"] == "hi")})
+    with pytest.warns(UserWarning, match="unbalanced"):
+        model = ASCA().fit(X, design)
+    full = np.column_stack([np.ones(len(X)), *_crossed_columns(design).values()])
+    left = [np.linalg.lstsq(matrix, X["y"])[1][0] for matrix in (full, np.delete(full, 1, axis=1))]
+    df = len(X) - full.shape[1]
+    p_value = f_dist.sf((left[1] - left[0]) / (left[0] / df), 1, df)
+    assert 0.05 < p_value < 0.6
+    assert model.permutation_test(n_permutations=4999, random_state=0)["A"] == pytest.approx(p_value, abs=0.03)
+
+
+def test_asca_permutation_test_of_one_factor_is_the_exact_test_of_its_arrangements() -> None:
+    """One factor, 4 rows at one level and 3 at the other: the p-value is that over all 35 ways to deal the rows."""
+    X = pd.DataFrame(np.random.default_rng(3).exponential(size=(7, 2)) + np.outer([1.0] * 4 + [0.0] * 3, [1.0, 0.0]))
+    design = pd.DataFrame({"A": ["hi"] * 4 + ["lo"] * 3})
+    with pytest.warns(UserWarning, match="unbalanced"):
+        model = ASCA().fit(X, design)
+    values = X.to_numpy()
+    distances = []
+    for first in itertools.combinations(range(7), 4):
+        chosen = np.isin(np.arange(7), first)
+        distances.append(np.sum((values[chosen].mean(axis=0) - values[~chosen].mean(axis=0)) ** 2))
+    exact = np.mean(np.array(distances) >= distances[0] * (1 - 1e-9))  # the first arrangement is the one observed
+    assert 0.05 < exact < 0.6
+    assert model.permutation_test(n_permutations=9999, random_state=0)["A"] == pytest.approx(exact, abs=0.02)
+
+
+def test_asca_a_design_with_no_residual_has_nothing_to_compare_a_term_with() -> None:
+    """One run per combination, with the interaction fitted: every p-value is 1, not the smallest there is."""
+    X, design, _ = _two_factor_design(replicates=1)
+    pvalues = ASCA().fit(X, design).permutation_test(n_permutations=99, random_state=0)
+    assert (pvalues == 1.0).all()
+
+
+def test_asca_a_response_that_one_factor_explains_exactly_gives_the_others_no_effect() -> None:
+    """X takes one value per level of A: what is left for B is rounding error, and its p-value is 1."""
+    X, design, _ = _two_factor_design()
+    exact = X.groupby(design["A"].to_numpy()).transform("mean")
+    pvalues = ASCA().fit(exact, design).permutation_test(n_permutations=99, random_state=0)
+    assert pvalues["A"] == 0.01
+    assert pvalues["B"] == pvalues["A:B"] == 1.0
 
 
 def test_asca_permutation_test_is_reproducible() -> None:
@@ -631,26 +686,33 @@ def test_asca_of_a_constant_response_has_nothing_to_test() -> None:
     assert (result.table["p_value"] == 1.0).all()
 
 
-def _reduced_null_by_hand(
-    reduced: np.ndarray, full: np.ndarray, columns: slice, n: int, rng: np.random.Generator
-) -> np.ndarray:
-    """Per-variable sums of squares of one term's effect, refitted on shuffles of its reduced response."""
-    solver, rows = np.linalg.pinv(full), np.arange(reduced.shape[0])
-    return np.array(
-        [((full[:, columns] @ (solver @ reduced[rng.permutation(rows)])[columns]) ** 2).sum(axis=0) for _ in range(n)]
-    )
+def _null_by_hand(Z: pd.DataFrame, full: np.ndarray, columns: slice, n: int, rng: np.random.Generator) -> np.ndarray:
+    """Per-variable sums of squares of one term's effect, refitted to responses permuted as Huh and Jhun (2001) do.
+
+    Each response is written in an orthonormal basis of what the other terms and the mean leave free,
+    permuted there, turned back into rows, and the whole design is refitted to it.
+    """
+    solver, others = np.linalg.pinv(full), np.delete(full, columns, axis=1)
+    basis = np.linalg.qr(others, mode="complete")[0][:, others.shape[1] :]
+    np.testing.assert_allclose(basis.T @ others, 0, atol=1e-12)
+    free = basis.T @ Z.to_numpy()
+    null = []
+    for _ in range(n):
+        response = basis @ free[rng.permutation(len(free))]
+        null.append(((full[:, columns] @ (solver @ response)[columns]) ** 2).sum(axis=0))
+    return np.array(null)
 
 
 def test_asca_permutation_test_at_its_defaults_by_hand() -> None:
-    """999 shuffles of each term's effect plus the residuals, refitted, and (1 + #null >= observed) / 1000."""
+    """999 permutations of what the other terms leave of the response, refitted; (1 + #null >= observed) / 1000."""
     X, design, _ = _two_factor_design(a_size=0.3, b_size=0.15, interaction=0.2, noise=1.0, seed=4)
     model = ASCA().fit(X, design)
     Z = X - X.mean()
-    effects, residuals, full = _effects_by_least_squares(Z, _crossed_columns(design))
+    effects, _, full = _effects_by_least_squares(Z, _crossed_columns(design))
     rng = np.random.default_rng(11)
     expected = {}
     for name, columns in {"A": slice(1, 2), "B": slice(2, 4), "A:B": slice(4, 6)}.items():
-        null = _reduced_null_by_hand((effects[name] + residuals).to_numpy(), full, columns, 999, rng).sum(axis=1)
+        null = _null_by_hand(Z, full, columns, 999, rng).sum(axis=1)
         expected[name] = (1 + np.sum(null >= (effects[name].to_numpy() ** 2).sum())) / 1000
     # p-values away from the floor and from 1
     assert min(expected.values()) > 0.002
@@ -670,14 +732,12 @@ def test_vasca_at_its_defaults_by_hand(units: float) -> None:
     X = X * units
     model = ASCA().fit(X, design)
     Z = X - X.mean()
-    effects, residuals, full = _effects_by_least_squares(Z, _crossed_columns(design))
+    effects, _, full = _effects_by_least_squares(Z, _crossed_columns(design))
     for name, columns in (("A", slice(1, 2)), ("A:B", slice(4, 6))):
         per_variable = (effects[name] ** 2).sum()
         ranking = per_variable.sort_values(ascending=False).index.tolist()
         observed = np.cumsum(per_variable[ranking].to_numpy())
-        null = _reduced_null_by_hand(
-            (effects[name] + residuals).to_numpy(), full, columns, 999, np.random.default_rng(0)
-        )
+        null = _null_by_hand(Z, full, columns, 999, np.random.default_rng(0))
         draws = np.cumsum(-np.sort(-null, axis=1), axis=1)
         raw = (1 + (draws >= observed).sum(axis=0)) / 1000
         fdr = multipletests(raw, method="fdr_bh")[1]

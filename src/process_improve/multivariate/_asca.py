@@ -31,6 +31,7 @@ from patsy import dmatrix
 from sklearn.base import BaseEstimator
 from sklearn.utils import Bunch
 
+from process_improve._linalg import DEFAULT_RTOL, relative_tolerance
 from process_improve._random import check_random_state
 from process_improve.experiments._formula import (
     one_line,
@@ -103,6 +104,12 @@ def _pretty(term_name: str) -> str:
     import re  # noqa: PLC0415 - local, used only for this one cosmetic substitution
 
     return re.sub(r"C\(([^,()]+), Sum\)", r"\1", term_name)
+
+
+def _upper_tail(observed: np.ndarray, null: np.ndarray) -> np.ndarray:
+    """Return ``(1 + #{null >= observed}) / (1 + draws)`` over the draws (rows) of ``null``; a tie is to rounding."""
+    ties = null >= observed - relative_tolerance(observed)
+    return (1 + ties.sum(axis=0)) / (1 + len(null))
 
 
 class ASCA(BaseEstimator):
@@ -386,12 +393,11 @@ class ASCA(BaseEstimator):
         n_permutations: int = 999,
         random_state: int | np.random.Generator | None = None,
     ) -> pd.Series:
-        """Test each term's effect against the null of exchangeable rows.
+        """Test each term's effect against what is left of the response without it, permuted.
 
-        For every term the rows of the response are permuted, the decomposition is
-        refitted, and the term's sum of squares is recomputed. A term whose observed sum
-        of squares sits in the upper tail of that null is carrying more variation than
-        the design's shape alone would produce.
+        For every term the response is freed of all the other terms, what is left is permuted,
+        and the term's sum of squares is recomputed. A term whose observed sum of squares sits in
+        the upper tail of that null carries more variation than chance alone would give it.
 
         Parameters
         ----------
@@ -412,53 +418,65 @@ class ASCA(BaseEstimator):
 
         Notes
         -----
-        One permutation refits every term at once, so the whole test costs
-        ``n_permutations`` least-squares solves rather than one per term. The PCA step is
-        not repeated: the statistic is the sum of squares of the effect matrix, which the
-        decomposition produces directly.
+        The scheme is that of Huh and Jhun (2001). The residuals of a model without the term under
+        test cannot be exchanged as they stand: a fit to ``N`` rows leaves them fewer degrees of
+        freedom than rows, and correlated. They are therefore written in the ``N - p`` orthonormal
+        coordinates the ``p`` coefficients of the other terms and the mean leave free, where rows of
+        independent normal errors are again independent and of equal spread, and those coordinates
+        are permuted. The test then rejects a term with no effect at the rate it states, whatever
+        the size of the other terms, the number of response columns, and the number of runs. For
+        errors that are not normal it is an approximation, except for a design of one factor, where
+        the rows themselves are permuted and the test is exact.
+
+        ``N - p`` counts the term's own degrees of freedom and the residual's. Few of them allow few
+        distinct permutations: an unreplicated 2 x 3 design fitted for its main effects leaves the
+        two-level factor 3, and no p-value below 1/6. With no degrees of freedom left for the
+        residual there is nothing to compare a term with, and every p-value is 1.
+
+        References
+        ----------
+        Huh, M.-H., & Jhun, M. (2001). Random permutation testing in multiple linear
+        regression. *Communications in Statistics - Theory and Methods*, 30(10), 2023-2032.
         """
         check_whole("n_permutations", n_permutations)
         rng = check_random_state(random_state)
-        design_array = self._design_array
         pvalues = {}
         for name in self.terms_:
-            observed = float(self.ssq_[name])
-            reduced = (self.effect_matrices_[name] + self.residuals_).to_numpy()
-            null = self._null_ssq(reduced, self._term_columns[name], int(n_permutations), rng, design_array)
-            pvalues[name] = (1 + int(np.sum(null >= observed))) / (1 + int(n_permutations))
+            observed, null = self._null_ssq(name, int(n_permutations), rng)
+            pvalues[name] = float(_upper_tail(observed.sum(), null.sum(axis=1)))
         self.pvalues_ = pd.Series(pvalues, name="p-value")
         return self.pvalues_
 
-    @staticmethod
-    def _null_ssq(
-        reduced: np.ndarray,
-        columns: slice,
-        n_permutations: int,
-        rng: np.random.Generator,
-        design_array: np.ndarray,
-    ) -> np.ndarray:
-        """Null sums of squares for one term, by permuting the reduced-model response.
+    def _null_ssq(self, term: str, n_permutations: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        """Return a term's sum of squares per variable, as observed and in each permutation (one row each).
 
-        The obvious null, permuting the rows of the whole response, is wrong when another
-        term is large: it leaves that term's variation in the data, so the term under test
-        inherits a fraction of it and its null is far too high. On a two-factor fixture where
-        A carries 84 percent of the variation and B a real 11 percent, the whole-response
-        null put B at p = 0.13 and hid a genuine effect.
-
-        Permuting the *reduced* response instead, this term's own effect plus the residual
-        and nothing else, is the Freedman-Lane / ter Braak construction: the exchangeable
-        units are the rows once the other terms have been removed. The same fixture then
-        puts B where it belongs.
+        The response is written in the coordinates the other terms leave free; see the Notes of
+        :meth:`permutation_test`. Permuting the rows of the whole response instead leaves the other
+        terms' variation in the data, so the term under test inherits a fraction of it: on a
+        two-factor fixture where A carries 84 percent of the variation and B a real 11 percent, that
+        null put B at p = 0.13. Permuting the term's effect plus the residuals, row by row, gave a null
+        that was too low by the degrees of freedom the fit had used, and a rate of 20% at a stated 5%.
         """
-        null = np.empty(n_permutations)
-        rows = np.arange(reduced.shape[0])
-        block = design_array[:, columns]
-        for index in range(n_permutations):
-            shuffled = reduced[rng.permutation(rows), :]
-            coefficients, *_ = np.linalg.lstsq(design_array, shuffled)
-            effect = block @ coefficients[columns, :]
-            null[index] = float((effect**2).sum())
-        return null
+        response = sum(effect.to_numpy() for effect in self.effect_matrices_.values()) + self.residuals_.to_numpy()
+        n_rows = len(response)
+        others = [self._design_array[:, columns] for name, columns in self._term_columns.items() if name != term]
+        if others:
+            nuisance = np.column_stack([np.ones(n_rows), *others])
+            # shortcut: a design with a combination missing can have dependent columns here, each of which costs a
+            # coordinate that was free to permute; take the rank of nuisance when that loss of power matters.
+            free = np.linalg.qr(nuisance, mode="complete")[0][:, nuisance.shape[1] :].T
+        else:
+            free = np.eye(n_rows) - 1.0 / n_rows  # only the mean to remove: the rows are exchangeable as they stand
+        block = self._design_array[:, self._term_columns[term]]
+        effect = block @ np.linalg.pinv(free @ block)
+        coordinates = free @ response
+        # What rounding leaves of a response that the other terms explain exactly is no evidence for this one.
+        coordinates[np.abs(coordinates) <= DEFAULT_RTOL * np.abs(response).max(axis=0)] = 0.0
+        observed = ((effect @ coordinates) ** 2).sum(axis=0)
+        null = np.empty((n_permutations, observed.size))
+        for draw in null:
+            draw[:] = ((effect @ coordinates[rng.permutation(len(coordinates))]) ** 2).sum(axis=0)
+        return observed, null
 
     def vasca(
         self,
@@ -534,25 +552,12 @@ class ASCA(BaseEstimator):
         names = [str(self.feature_names_in_[index]) for index in order]
         observed = np.cumsum(per_variable[order])
 
-        # Same reduced-model null as the per-term test: this term's effect plus the
-        # residual, nothing else, so a large neighboring term cannot inflate it.
-        reduced = (self.effect_matrices_[term] + self.residuals_).to_numpy()
-        design_array = self._design_array
-        columns = self._term_columns[term]
-        block = design_array[:, columns]
-        rows = np.arange(reduced.shape[0])
-
-        draws = np.empty((int(n_permutations), observed.size))
-        for index in range(int(n_permutations)):
-            shuffled = reduced[rng.permutation(rows), :]
-            coefficients, *_ = np.linalg.lstsq(design_array, shuffled)
-            effect = block @ coefficients[columns, :]
-            # The null subset is the top-m of *this* permutation, not of the observed
-            # ranking: taking the observed ordering would let the null inherit it and
-            # rig the comparison in the observed statistic's favor.
-            draws[index, :] = np.cumsum(np.sort((effect**2).sum(axis=0))[::-1])
-
-        raw = (1 + (draws >= observed).sum(axis=0)) / (1 + int(n_permutations))
+        # The null of the per-term test, variable by variable. The null subset is the top-m of each
+        # permutation, not of the observed ranking: taking the observed ordering would let the null
+        # inherit it and rig the comparison in the observed statistic's favor.
+        tested, null = self._null_ssq(term, int(n_permutations), rng)
+        draws = np.cumsum(np.sort(null, axis=1)[:, ::-1], axis=1)
+        raw = _upper_tail(np.cumsum(np.sort(tested)[::-1]), draws)
         corrected = benjamini_hochberg(raw).p_adjusted  # alpha sets which are rejected, not these
         # How far above its own null each subset sits. With a few hundred permutations the
         # smallest attainable p-value is reached by many subset sizes at once, so the

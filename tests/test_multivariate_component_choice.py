@@ -15,7 +15,7 @@ import pytest
 from scipy.stats import t as t_dist
 from sklearn.model_selection import KFold, LeaveOneOut
 
-from process_improve.multivariate.methods import MBPLS, PCA, PLS, SpecificationWarning
+from process_improve.multivariate.methods import ASCA, MBPLS, PCA, PLS, SpecificationWarning
 from tests._rates import assert_rate
 
 
@@ -188,3 +188,58 @@ class TestCrossValidationThatSupportsNoComponent:
                 found += PCA.select_n_components(_table(rng, (60, 10), 2, 3.0), random_state=0).n_components == 2
         assert warned >= 38
         assert found >= 36
+
+
+class TestAscaTestsHoldTheirLevel:
+    """A term with no effect was called real in 20% of the tables, at a stated 5% (#1978).
+
+    A 2 x 3 design with two runs per combination, four responses, and 19 permutations: p is 0.05, the
+    smallest there is, when the observed sum of squares is above all 19. The other two terms are real
+    and large where ``other_terms`` is not 0.
+    """
+
+    DESIGN = pd.DataFrame({"A": np.repeat(["lo", "hi"], 6), "B": np.tile(np.repeat(["1", "2", "3"], 2), 2)})
+
+    def _response(self, rng: np.random.Generator, term: str, other_terms: float, size: float = 0.0) -> pd.DataFrame:
+        """Return noise plus ``size`` times ``term``'s effect in two responses and ``other_terms`` times the others'."""
+        a, b = np.repeat([-1.0, 1.0], 6), np.tile(np.repeat([-1.0, 0.0, 1.0], 2), 2)
+        X = rng.standard_normal((12, 4))
+        for name, effect in {"A": a, "B": b, "A:B": a * b}.items():
+            X += other_terms * effect[:, np.newaxis] if name != term else size * np.outer(effect, [1, 1, 0, 0])
+        return pd.DataFrame(X)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize(("term", "other_terms"), [("A", 5.0), ("B", 0.0), ("A:B", 5.0)])
+    def test_the_permutation_test_rejects_noise_at_its_level(self, term: str, other_terms: float) -> None:
+        """At 5%, whatever the size of the other terms."""
+
+        def rejects(rng: np.random.Generator) -> bool:
+            model = ASCA().fit(self._response(rng, term, other_terms), self.DESIGN)
+            return bool(model.permutation_test(n_permutations=19, random_state=rng)[term] <= 0.05)
+
+        assert_rate(rejects, 0.05, draws=600)
+
+    @pytest.mark.slow
+    def test_vasca_rejects_noise_at_its_level(self) -> None:
+        """The raw p-value of the variable with the largest effect, chosen from four."""
+
+        def rejects(rng: np.random.Generator) -> bool:
+            model = ASCA().fit(self._response(rng, "B", 0.0), self.DESIGN)
+            table = model.vasca("B", n_permutations=19, random_state=rng).table
+            return bool(table.loc[1, "p_value"] <= 0.05)
+
+        assert_rate(rejects, 0.05, draws=600)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("term", ["A", "B", "A:B"])
+    def test_a_real_effect_is_still_found(self, term: str) -> None:
+        """An effect of 1.5 noise standard deviations in two of four responses, beside two large terms."""
+        rng = np.random.default_rng(4)
+        found = [
+            ASCA()
+            .fit(self._response(rng, term, 5.0, 1.5), self.DESIGN)
+            .permutation_test(n_permutations=99, random_state=rng)[term]
+            <= 0.05
+            for _ in range(100)
+        ]
+        assert np.mean(found) >= 0.8
