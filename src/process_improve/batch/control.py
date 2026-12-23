@@ -816,7 +816,11 @@ class MidCourseCorrector:
         limit (Box's approximation, as Nomikos and MacGregor, 1995, use it)
         on each pattern's training SPE values, and the F-distribution T2
         limit on the candidate-pattern score estimates with their own
-        covariance (Garcia-Munoz et al., 2004).
+        covariance (Garcia-Munoz et al., 2004). The two SPE limits are those of
+        the batches the model was fitted to, so a new batch in control exceeds
+        them more often than ``conf_level`` says: with 30 simulated batches of 20
+        cells and 3 components, 16% of new ones failed the 95% validity gate half
+        way and 23% at the end, and were then not corrected.
 
         Also returned: ``rmse_k`` (Series over the targets, original units),
         the prediction error of the model at this decision point, from the
@@ -952,7 +956,8 @@ class MidCourseCorrector:
             (Series over the targets, original units; the interval is at
             ``conf_level``), ``spe_so_far`` and ``spe_limit_monitor`` (the
             validity check on the measurements so far), ``in_control``
-            (bool, ``spe_so_far <= spe_limit_monitor``), ``t2`` and
+            (bool, ``spe_so_far <= spe_limit_monitor``; see :meth:`limits_at` on
+            how often a good new batch fails it), ``t2`` and
             ``t2_limit`` (the candidate row against the per-decision-point
             score covariance), ``condition_number`` (of the candidate-pattern
             operator; a very large value means the estimate at this decision

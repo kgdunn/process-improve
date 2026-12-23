@@ -321,3 +321,28 @@ def test_predictions_vs_observed_plot_rejects_missing_batches(aligned_dryer: dic
     model = BatchPLS(n_components=2).fit(aligned_dryer, dryer_quality)
     with pytest.raises(ValueError, match="missing batch ids"):
         model.predictions_vs_observed_plot(dryer_quality.iloc[:-5])
+
+
+@pytest.mark.slow
+def test_the_spe_limit_for_new_batches_is_near_its_level_on_them() -> None:
+    """About one new batch in twenty lies beyond the 95% limit for new batches (#1971).
+
+    One in ten lies beyond the default, the limit for the batches fitted to.
+
+    40 fits to 60 batches of 5 samples and 4 tags, 50 new batches each. The batches of one fit are judged by one
+    limit, so the rate is held to 2 points, not to a binomial error.
+    """
+    rng = np.random.default_rng(0)
+    beyond = {"fitted": [], "new": []}
+    for _ in range(40):
+        scores = rng.normal(size=(110, 2)) * [3.0, 2.0]
+        cells = scores @ rng.normal(size=(2, 20)) + rng.normal(size=(110, 20))
+        batches = {i: pd.DataFrame(row.reshape(5, 4), columns=list("abcd")) for i, row in enumerate(cells)}
+        new = {i: batches.pop(i) for i in range(60, 110)}
+        quality = pd.DataFrame({"y": scores[:60].sum(axis=1) + 0.3 * rng.normal(size=60)})
+        model = BatchPLS(n_components=2, scale=False).fit(batches, quality)
+        spe = model._pls.diagnose(model.unfold_and_scale(new)).spe.to_numpy().ravel()
+        for judged_rows, rates in beyond.items():
+            rates.append(np.mean(spe > model.spe_limit(judged_rows=judged_rows)))
+    assert np.mean(beyond["new"]) == pytest.approx(0.05, abs=0.02)
+    assert np.mean(beyond["fitted"]) > 0.08
