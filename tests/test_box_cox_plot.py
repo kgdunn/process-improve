@@ -86,6 +86,36 @@ def test_effects_do_not_call_for_a_transform() -> None:
     assert abs(alone - 1.0) > abs(fitted - 1.0)
 
 
+@pytest.mark.parametrize("center", [True, False])
+def test_coded_runs_are_put_back_in_the_units_of_the_formula(center: bool) -> None:
+    """``np.log(T)`` is undefined at a coded 0 or -1: those runs were dropped, or broke the fit."""
+    temperatures = (150.0, 175.0, 200.0) if center else (150.0, 200.0)
+    runs = pd.DataFrame(
+        list(itertools.product(temperatures, (10.0, 30.0), ("new", "old"))) * 3, columns=["T", "t", "L"]
+    )
+    runs["y"] = np.log(runs["T"]) * 20 + runs["t"] + np.random.default_rng(0).normal(0, 0.5, len(runs))
+    analysis = analyze_experiment(
+        runs, response_column="y", model="np.log(T) + t + L", analysis_type=["coefficients", "box_cox"]
+    )
+    coded = runs.assign(T=(runs["T"] - 175) / 25, t=(runs["t"] - 20) / 10, L=runs["L"].map({"new": -1, "old": 1}))
+    for drawn in (runs, coded):
+        assert _spec(drawn, analysis).metadata["optimal_lambda"] == pytest.approx(
+            analysis["box_cox"]["lambda"], abs=1e-6
+        )
+    del analysis["factor_coding"]  # nothing gives the ranges
+    assert _spec(runs, analysis).metadata["optimal_lambda"] == pytest.approx(analysis["box_cox"]["lambda"], abs=1e-6)
+    with pytest.raises(ValueError, match="not those the model"):
+        _spec(coded, analysis)
+
+
+def test_runs_that_give_another_fit_are_refused_where_the_units_matter() -> None:
+    runs = _runs().drop(columns=["Block", "Cat"]).assign(B=lambda d: d["B"] - 2.0)
+    analysis = analyze_experiment(runs, response_column="y", model="A + np.exp(B)", analysis_type="box_cox")
+    with pytest.raises(ValueError, match="its fit to them is another one"):  # np.exp is defined at any setting
+        _spec(runs.assign(B=runs["B"] * 2), analysis)
+    assert _spec(runs.iloc[:-3], analysis).title == "Box-Cox Transformation"  # some of the runs
+
+
 def test_the_response_alone_is_scipys_profile_and_says_so() -> None:
     y = np.random.default_rng(2).lognormal(3, 0.4, 30)
     spec = _spec(pd.DataFrame({"y": y}))

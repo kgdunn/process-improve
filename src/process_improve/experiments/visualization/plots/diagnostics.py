@@ -30,8 +30,15 @@ from process_improve.experiments._analyses.diagnostics import run_order_position
 from process_improve.experiments._analyses.split_plot import sum_coding_env
 from process_improve.experiments._analyses.transforms import to_model_scale, transform_label
 from process_improve.experiments._formula import stand_ins_for, with_stand_ins
-from process_improve.experiments.analysis import _add_block_term, _safe_formula_data
+from process_improve.experiments.analysis import (
+    _add_block_term,
+    _is_numeric,
+    _polynomial_in,
+    _references,
+    _safe_formula_data,
+)
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.surfaces import _own_runs
 from process_improve.visualization.colors import DIAGNOSTIC_COLORS, DOE_PALETTE
 from process_improve.visualization.spec import (
     Annotation,
@@ -779,9 +786,10 @@ class BoxCoxPlot(BasePlot):
         """Return the measured responses and the fitted model's matrix at their runs, or None without the responses.
 
         The matrix is None when ``analysis_results`` holds no model. Its columns span what the analysis
-        fitted, which is all that the residual sum of squares depends on.
+        fitted, which is all that the residual sum of squares depends on. The formula is written in the
+        factors' own units, so runs in coded units are put back in them first.
         """
-        frame = pd.DataFrame(self.design_data)
+        frame = pd.DataFrame(_own_runs(self))
         if self.response_column not in frame.columns:
             return None
         # A run without a response is not in the fit, nor in the profile (#1679).
@@ -795,5 +803,40 @@ class BoxCoxPlot(BasePlot):
         stand_ins = stand_ins_for(rhs, data.columns)
         rhs, data = with_stand_ins(rhs, stand_ins), data.rename(columns=stand_ins)
         data = _safe_formula_data(rhs, data, list(data.columns))
-        exog = dmatrix(rhs, data, eval_env=sum_coding_env(), return_type="dataframe")
+        with np.errstate(all="ignore"):  # a log of a setting below 0: refused just below
+            exog = dmatrix(rhs, data, eval_env=sum_coding_env(), return_type="dataframe")
+        self._check_runs(rhs, data, exog)
         return frame.loc[exog.index, self.response_column].to_numpy(dtype=float), exog.to_numpy(dtype=float)
+
+    def _check_runs(self, rhs: str, data: pd.DataFrame, exog: pd.DataFrame) -> None:
+        """Refuse runs in other units than those of the formula, where the units change the model.
+
+        They do where a term is not a polynomial, such as ``np.log(T)``: it is undefined on coded runs, or
+        means another term. The analysis's number of runs and residual sum of squares tell them apart.
+
+        Raises
+        ------
+        ValueError
+            If the model fitted to these runs is not the analysis's.
+        """
+        if _polynomial_in(rhs, [name for name in data.columns if _is_numeric(data[name])]):
+            return
+        summary = self.analysis_results["model_summary"]
+        x, y = exog.to_numpy(dtype=float), data.loc[exog.index, self.response_column].to_numpy(dtype=float)
+        complete = data.dropna(subset=[name for name in data.columns if _references(rhs, name)])
+        if not np.isfinite(x).all():
+            same = False
+        elif len(y) == summary.get("n_obs"):
+            y = to_model_scale(y, summary)
+            residual = y - x @ np.linalg.lstsq(x, y, rcond=None)[0]
+            expected = summary["mse_residual"] * summary["df_residual"]
+            same = bool(np.isclose(residual @ residual, expected, rtol=1e-3, atol=1e-9 * float(y @ y)))
+        else:  # some of the runs, or others: every term is defined at each of them
+            same = len(complete) == len(y)
+        if not same:
+            raise ValueError(
+                f"The runs in design_data are not those the model{rhs.rstrip()} was fitted to: a term of it is "
+                "undefined at some of them, or its fit to them is another one. The formula is in the factors' own "
+                "units: pass the runs as they were analyzed, or ask analyze_experiment for the 'coefficients' too, "
+                "whose factor_coding puts coded runs back in those units."
+            )
