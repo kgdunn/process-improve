@@ -3559,6 +3559,35 @@ class TestSignificanceWithLabels:
         assert found["significant_terms"] == ["T", f"T:{name}"]
         assert set(found["not_significant_terms"]) == {name, "P", "T:P", f"P:{name}"}
 
+    def test_a_factor_with_one_label_is_not_estimable_and_moves_no_other_verdict(self) -> None:
+        """Its only column is the constant, so nothing of it is left to test; the other terms keep their verdicts."""
+        runs = self._runs({"a": 0.0, "b": 6.0})
+        found = self._lists(runs, model="y ~ T + P + cat", analysis_type="significance")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the fit says, rightly, that the model matrix has lost a rank
+            options = {"model": "y ~ T + P + cat + site", "analysis_type": "significance"}
+            beside = self._lists(runs.assign(site="north"), **options)
+        assert beside["not_estimable_terms"] == ["site"]
+        assert found["not_estimable_terms"] == []
+        for key in ("significant_terms", "not_significant_terms"):
+            assert beside[key] == found[key]
+
+    def test_a_factor_of_labels_alone_without_a_constant_is_tested_on_every_label(self) -> None:
+        """No other term reproduces any of it: the test is that every label's mean is zero, on three degrees of freedom.
+
+        statsmodels' own F test is not this one: it finds the constant that the three columns add up to, and tests
+        that the means are equal. The p-value here is worked out by hand.
+        """
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0})  # each mean near 50
+        found = self._lists(runs, model="y ~ 0 + cat", analysis_type="significance")
+        assert (found["significant_terms"], found["not_estimable_terms"]) == (["cat"], [])
+        quiet = runs.assign(y=np.random.default_rng(8).standard_normal(len(runs)))  # each mean near 0
+        means = quiet.groupby("cat")["y"].transform("mean")
+        explained, left = float((means**2).sum()), float(((quiet["y"] - means) ** 2).sum())
+        p_value = stats.f.sf((explained / 3) / (left / (len(quiet) - 3)), 3, len(quiet) - 3)
+        assert p_value > 0.05
+        self._assert_p_value(quiet, "cat", p_value, model="y ~ 0 + cat", analysis_type="significance")
+
     def test_the_p_values_are_the_marginal_tests_under_sum_to_zero_contrasts(self) -> None:
         """The Type III table of the sum-coded model in statsmodels, on unbalanced runs, decides each term."""
         runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).drop(index=[3, 10])
