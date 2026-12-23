@@ -2203,7 +2203,9 @@ def _blocks_sentence(coded: np.ndarray, blocks: list, spec: dict) -> str:
     frame = pd.DataFrame(coded, columns=names).assign(**{BLOCK: list(blocks)})
     terms = _model_terms(spec["model"], names, categorical)
     sizes = pd.Series(list(blocks)).value_counts().sort_index().tolist()
-    return _blocking_sentence(sizes, [_pretty(t) for t in _confounded_with_blocks(frame, terms, categorical)])
+    confounded = [_pretty(t) for t in _confounded_with_blocks(frame, terms, categorical)]
+    in_turn = len(list(itertools.groupby(blocks))) == len(sizes)
+    return _blocking_sentence(sizes, confounded, in_turn=in_turn)
 
 
 def _given_blocks(raw: object, n_runs: int) -> list[int]:
@@ -3682,11 +3684,15 @@ def _listed(items: list[str], last: str = "and") -> str:
     return f"{', '.join(items[:-1])} {last} {items[-1]}" if len(items) > 1 else "".join(items)
 
 
-def _blocking_sentence(sizes: list[int], confounded: list[str]) -> str:
-    """Say how the runs are split into blocks, and which effects the split confounds with them."""
+def _blocking_sentence(sizes: list[int], confounded: list[str], *, in_turn: bool = True) -> str:
+    """Say how the runs are split into blocks, and which effects the split confounds with them.
+
+    ``in_turn`` says that each block's runs are listed together, as every design the page makes lists them.
+    """
     of = f"{sizes[0]} runs each" if len(set(sizes)) == 1 else f"{_listed([str(n) for n in sizes])} runs"
+    turn = "one block after another" if in_turn else "whose runs are mixed in the order listed"
     text = (
-        f"The runs are made in {len(sizes)} blocks of {of}, one block after another, as the {BLOCK} column says; "
+        f"The runs are made in {len(sizes)} blocks of {of}, {turn}, as the {BLOCK} column says; "
         "the analysis fits the blocks, so a shift between them does not inflate the error."
     )
     if confounded:

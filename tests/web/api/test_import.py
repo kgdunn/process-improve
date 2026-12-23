@@ -617,6 +617,26 @@ def test_blocks_made_in_another_order_than_the_table_s_keep_their_numbers(api):
     assert made["responses"] == [4, 5, 6, 7, 0, 1, 2, 3]
 
 
+@pytest.mark.parametrize(
+    ("places", "said"),
+    [
+        (
+            (1, 3, 5, 7, 2, 4, 6, 8),
+            "in 2 blocks of 4 runs each, whose runs are mixed in the order listed, as the Block",
+        ),
+        ((5, 6, 7, 8, 1, 2, 3, 4), "in 2 blocks of 4 runs each, one block after another, as the Block"),
+    ],
+    ids=["mixed", "in turn"],
+)
+def test_the_notes_say_whether_the_blocks_were_made_one_after_another(api, places, said):
+    text = "Block,RunOrder,A,B,y\n" + "\n".join(
+        f"{1 + i // 4},{place},{a},{b},{i}"
+        for i, (place, (a, b)) in enumerate(zip(places, [(1, 10), (2, 10), (1, 20), (2, 20)] * 2, strict=True))
+    )
+    notes = study(api, api.ok("api_read_table", {"text": text}))["campaign"]["design"]["facts"]["notes"]
+    assert any(said in note for note in notes), notes
+
+
 def test_two_runs_in_one_place_are_refused_and_a_run_left_out_needs_no_place(api):
     text = "RunOrder,A,B,y\n3,1,10,5\n,2,,6\n1,1,20,7\n{},2,20,8\n4,2,10,6.5\n"
     table = api.ok("api_read_table", {"text": text.format(3)})
