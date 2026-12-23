@@ -51,8 +51,11 @@ def assert_rate(
     rng = np.random.default_rng(seed)
     count = sum(bool(event(rng)) for _ in range(draws))
     p_value = binomtest(count, draws, stated).pvalue
-    assert p_value > alpha, (
-        f"the event happened in {count} of {draws} draws, a rate of {count / draws:.4f}; the stated rate is "
-        f"{stated:.4f} (binomial p = {p_value:.1e})"
-    )
+    # Raised, not asserted: this module is not a test module, so pytest does not rewrite its asserts, and
+    # ``python -O`` (the 3.12 rows of CI run with PYTHONOPTIMIZE=1) would strip one and pass every rate.
+    if not p_value > alpha:
+        raise AssertionError(
+            f"the event happened in {count} of {draws} draws, a rate of {count / draws:.4f}; the stated rate is "
+            f"{stated:.4f} (binomial p = {p_value:.1e})"
+        )
     return count / draws
