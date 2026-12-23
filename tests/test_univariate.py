@@ -316,6 +316,55 @@ def test_paired_t_test_from_df_rejects_groups_of_different_sizes() -> None:
         univariate.ttest_paired_from_df(df, grouper_column="Person", values_column="value")
 
 
+def _before_and_after() -> tuple[np.ndarray, np.ndarray]:
+    """Give six subjects, each about 1 higher after than before, one of the 12 values missing on each side."""
+    before = np.array([10.0, np.nan, 30.0, 40.0, 50.0, 60.0])
+    after = np.array([11.1, 20.9, 31.0, 41.2, np.nan, 60.9])
+    return before, after
+
+
+def test_paired_t_test_from_df_keeps_each_subject_with_itself_when_values_are_missing() -> None:
+    """One value missing in each group leaves two groups of one size, whose rows no longer match (UNI-01, #1972).
+
+    The rows used to be paired after the missing ones were dropped: subject 3 of one group with
+    subject 2 of the other, for a mean difference of the wrong sign and no warning.
+    """
+    before, after = _before_and_after()
+    df = pd.DataFrame({"when": ["before"] * 6 + ["after"] * 6, "value": np.concatenate([before, after])})
+    out = univariate.ttest_paired_from_df(df, grouper_column="when", values_column="value", conflevel=0.95).iloc[0]
+
+    expected = stats.ttest_rel(before, after, nan_policy="omit")
+    assert expected.df == 3
+    complete = ~np.isnan(before) & ~np.isnan(after)
+    assert out["t value"] == pytest.approx(expected.statistic, rel=1e-12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert out["Degrees of freedom"] == expected.df
+    assert out["Differences mean"] == pytest.approx(np.mean(before[complete] - after[complete]))
+    assert (out["Group A number"], out["Group B number"]) == (4, 4)
+    assert out["Group A average"] == pytest.approx(before[complete].mean())
+    assert out["Group B average"] == pytest.approx(after[complete].mean())
+
+
+def test_paired_t_test_from_df_refuses_rows_it_cannot_pair() -> None:
+    """A row that is absent, or has no group label, puts the rows after it out of step: refuse, do not guess."""
+    before, after = _before_and_after()
+    df = pd.DataFrame({"when": ["before"] * 6 + ["after"] * 6, "value": np.concatenate([before, after])})
+    # The row of the missing value left out of the frame: 5 values in each group, but not of the same 5 subjects.
+    with pytest.raises(ValueError, match=r"got 6 and 5, the rows with a missing value included"):
+        univariate.ttest_paired_from_df(df.drop(index=10), "when", "value")
+
+    labels = df["when"].mask(df.index.isin([1, 10]))  # each group loses the label of another subject
+    with pytest.raises(ValueError, match=r"2 row\(s\) have none in column 'when', the first at index 1"):
+        univariate.ttest_paired_from_df(df.assign(when=labels), "when", "value")
+
+
+def test_paired_t_test_from_df_leaves_out_a_group_with_no_values() -> None:
+    """A group whose values are all missing is not compared, as in ``ttest_independent_from_df``."""
+    df = pd.DataFrame({"g": ["A"] * 3 + ["B"] * 3 + ["C"] * 3, "v": [1.0, 2, 4] + [np.nan] * 3 + [7.0, 8, 9]})
+    out = univariate.ttest_paired_from_df(df, "g", "v")
+    assert list(zip(out["Group A name"], out["Group B name"], strict=True)) == [("A", "C")]
+
+
 @pytest.fixture
 def univariate_summary() -> pd.DataFrame:
     """

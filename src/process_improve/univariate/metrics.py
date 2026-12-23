@@ -576,7 +576,10 @@ def ttest_paired_from_df(
     All unique values of the `grouper_column` are used, and t-tests are done between the values
     in the `values_column`.
 
-    When selecting the columns, the number of values per column must be the same.
+    The frame holds no name for the pairs, so each group's rows must be in the same order: the
+    first row of A is paired with the first row of B, the second with the second, and so on. A
+    missing value keeps its row in the frame, so that the pairs after it stay in step; a pair with
+    a value missing on either side is then left out of that comparison, its count and its averages.
 
     Args:
         df (pd.DataFrame): Dataframe of the values and grouping variable.
@@ -609,28 +612,40 @@ def ttest_paired_from_df(
     The columns ``z value`` and ``Standard deviation`` hold the t value and the standard error
     of the mean difference. They are deprecated since 2.1.0 and will be removed in 3.0; a
     column read cannot warn, so this note is the notice.
+
+    Raises
+    ------
+    ValueError
+        If a row has no group label (the pairs after it would be out of step), if two groups have
+        different numbers of rows, or if fewer than 2 complete pairs are left in a comparison.
     """
     _check_probability("conflevel", conflevel)  # here, not only per pair: one group has no pair
-    data_subset = df[[grouper_column, values_column]].copy()
-    data_subset = data_subset.dropna()
+    data_subset = df[[grouper_column, values_column]]
+    unlabelled = data_subset.index[data_subset[grouper_column].isna()]
+    if len(unlabelled) > 0:
+        raise ValueError(
+            f"Paired t-test matches the rows of two groups by their order, so every row needs a group label; "
+            f"{len(unlabelled)} row(s) have none in column {grouper_column!r}, the first at index {unlabelled[0]!r}. "
+            "Give each its label, or remove both rows of that pair."
+        )
     output = pd.DataFrame()
-    # Enumerate the groups from the CLEANED data. Taking them from `df` (the
-    # previous behavior) kept groups whose values are all missing, and NaN
-    # group labels, each of which then produced a silent all-NaN comparison
-    # row against an empty sample.
-    groups = list(data_subset[grouper_column].unique())
+    # A group whose values are all missing has no pair to give, and is not compared. Every other
+    # missing value keeps its row until the pairs are formed: dropped first, it would move the rest of
+    # its group up by one and pair them with other subjects.
+    groups = list(data_subset.dropna()[grouper_column].unique())
     while len(groups) > 0:
         groupA_name = groups.pop(0)
         for groupB_name in groups:
             sample_A = data_subset[data_subset[grouper_column].eq(groupA_name)][values_column]
             sample_B = data_subset[data_subset[grouper_column].eq(groupB_name)][values_column]
-            sample_A = sample_A.astype(np.float64)
-            sample_B = sample_B.astype(np.float64)
             if sample_A.shape[0] != sample_B.shape[0]:
                 raise ValueError(
                     "Paired t-test requires both groups to have the same number of samples; "
-                    f"got {sample_A.shape[0]} and {sample_B.shape[0]}."
+                    f"got {sample_A.shape[0]} and {sample_B.shape[0]}, the rows with a missing value included."
                 )
+            complete = sample_A.notna().to_numpy() & sample_B.notna().to_numpy()
+            sample_A = sample_A[complete].astype(np.float64)
+            sample_B = sample_B[complete].astype(np.float64)
             differences = sample_A - sample_B.to_numpy()  # only the values of one vector are needed!
             basic_stats = dict(ttest_paired(differences, conflevel))  # a plain dict: pandas reads every key
             basic_stats.update(
