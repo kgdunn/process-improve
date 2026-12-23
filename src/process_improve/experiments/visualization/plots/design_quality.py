@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 from patsy import ModelDesc
 
-from process_improve.experiments._formula import real_names
+from process_improve.experiments._formula import one_line, real_names
 from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
 from process_improve.experiments.evaluate import (
     _build_context,
@@ -95,7 +95,7 @@ def design_model(plot: BasePlot, df: pd.DataFrame, factors: list[str]) -> str:
     leaves its blocks out.
     """
     if plot.model:
-        return plot.model
+        return one_line(plot.model)
     formula = plot.analysis_results.get("model_summary", {}).get("formula", "")
     if "~" in formula:
         rhs = formula.split("~", 1)[1].strip()

@@ -98,6 +98,7 @@ from process_improve.experiments._formula import (
     check_term_count,
     drop_incomplete_runs,
     model_terms_at_runs,
+    one_line,
     pairwise_rhs,
     real_names,
     stand_ins_for,
@@ -2011,6 +2012,7 @@ def analyze_experiment(  # noqa: PLR0913
     }
     factor_cols = _factor_columns(df, _NON_FACTOR_COLS)
 
+    model = None if model is None else one_line(model)
     requested_model = model
     model, factor_cols = _resolve_model(df, model, response_col, reported_response, factor_cols)
     df, model, factor_cols, stand_ins = _stand_in_factors(df, model, response_col, factor_cols)

@@ -20,7 +20,7 @@ from patsy import ModelDesc
 from scipy import stats
 from statsmodels.regression.linear_model import GLS, WLS, RegressionResultsWrapper
 
-from process_improve.experiments._formula import refuse_self_crossing
+from process_improve.experiments._formula import one_line, refuse_self_crossing
 from process_improve.experiments._lm import Model, lm
 
 __all__ = ["compare_models", "compare_to_values", "group_test"]
@@ -146,6 +146,7 @@ def _factors(term: Any) -> frozenset[str]:  # noqa: ANN401 - a patsy Term
 
 def _named_term(name: str) -> frozenset[str]:
     """Return the factors of one term named as in a formula: ``"A"``, ``"B:A"``, ``"I(A ** 2)"`` or ``"Intercept"``."""
+    name = one_line(name)
     refuse_self_crossing(name)
     terms = ModelDesc.from_formula(f"~ 0 + {'1' if name == 'Intercept' else name}").rhs_termlist
     if len(terms) != 1:

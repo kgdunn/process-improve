@@ -24,6 +24,7 @@ from process_improve.experiments._formula import (
     floats_for_numpy,
     forg,
     numpy_arguments,
+    one_line,
     real_names,
     stand_ins_for,
     suggest_identifier,
@@ -320,6 +321,7 @@ def lm(
     # ``model_spec`` is a code-execution vector. Allow only a safe Wilkinson
     # formula over the data columns, optionally with I()/Q() and a curated set of
     # element-wise numpy transforms (the public textbook API relies on these).
+    model_spec = one_line(model_spec)
     stand_ins = stand_ins_for(model_spec, data.columns)
     fit_spec = with_stand_ins(model_spec, stand_ins)
     fit_data = data.rename(columns=stand_ins) if stand_ins else data

@@ -57,6 +57,7 @@ import statsmodels.api as sm
 from patsy import build_design_matrices, dmatrices
 from scipy import optimize, stats
 
+from process_improve.experiments._formula import one_line
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
 from process_improve.univariate.metrics import _check_probability
 
@@ -211,6 +212,7 @@ def _prepared(
 ) -> tuple[pd.DataFrame, str, list[str], dict[str, Any]]:
     """Return the runs with the factors taken as levels turned to labels, the plain formula, its columns and *at*."""
     validate_identifier_is_safe(factor)
+    formula = one_line(formula)
     wrapped = re.findall(r"\bC\(\s*([A-Za-z_]\w*)\s*\)", formula)
     plain = re.sub(r"\bC\(\s*([A-Za-z_]\w*)\s*\)", r"\1", formula)
     table = design_matrix.reset_index(drop=True)

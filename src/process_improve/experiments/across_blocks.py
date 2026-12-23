@@ -23,7 +23,7 @@ import pandas as pd
 import patsy
 from scipy import stats
 
-from process_improve.experiments._formula import floats_for_numpy, validate_formula_is_safe
+from process_improve.experiments._formula import floats_for_numpy, one_line, validate_formula_is_safe
 from process_improve.univariate.metrics import _check_probability
 
 
@@ -294,6 +294,7 @@ def fit_across_blocks(
     >>> fit.predict(new_runs, anchors=repeats_tested_today)
     """
     _check(data, responses, forms, block)
+    forms = {name: one_line(form) for name, form in forms.items()}
     runs = np.asarray(data.index)
     blocks = data[block].to_numpy()
     levels = list(pd.unique(blocks))

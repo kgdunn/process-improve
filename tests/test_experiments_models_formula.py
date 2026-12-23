@@ -8,6 +8,7 @@ Python expressions.
 from __future__ import annotations
 
 import contextlib
+import json
 import keyword
 import re
 from collections.abc import Callable
@@ -26,10 +27,12 @@ from process_improve.experiments._lm import (
     validate_identifiers_are_safe,
     with_stand_ins,
 )
+from process_improve.experiments.across_blocks import fit_across_blocks
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.layouts import tukey_nonadditivity
+from process_improve.experiments.least_squares_means import least_squares_means
 from process_improve.experiments.model_comparison import group_test
 from process_improve.experiments.models import (
     Model,
@@ -40,6 +43,7 @@ from process_improve.experiments.models import (
     validate_formula_is_safe,
     validate_identifier_is_safe,
 )
+from process_improve.experiments.robust import robust_fit
 from process_improve.multivariate import ASCA
 from process_improve.tool_spec import execute_tool_call
 
@@ -307,7 +311,6 @@ class TestMalformedFormulas:
             "A + 0B",
             "A + 1_",
             "A\r\r\rB1",
-            "(A +\r\n B)",
             "A + \\\n B",
             "(A",
             "A)",
@@ -344,14 +347,96 @@ class TestMalformedFormulas:
         output = execute_tool_call("multistratum_anova", _FORMULA_TOOLS["multistratum_anova"]("y ~ A"))
         assert output["error"] == "formula may contain at most one '~'."
 
-    def test_a_formula_over_lines_is_read(self) -> None:
-        for formula in ("y ~ (A +\n B)", "y ~ (A\r\n + B)", "y ~ A + B\r\n"):
-            assert "error" not in execute_tool_call("fit_linear_model", _FORMULA_TOOLS["fit_linear_model"](formula))
-
     @pytest.mark.parametrize("formula", ["A", "A + B", "~ A", " ~ A"])
     def test_a_formula_without_a_response(self, formula: str) -> None:
         with pytest.raises(ValueError, match="must name the response"):
             lm(formula, pd.DataFrame(_RUNS))
+
+
+class TestWhiteSpace:
+    """A line end, a tab or a no-break space in a formula means what a space does, in every tool."""
+
+    @pytest.mark.parametrize(
+        "written",
+        [
+            "A\r + B",
+            "A +\r\n B",
+            "(A +\r\n B)",
+            "\r\nA\r\n  + B\r\n",
+            "A +\n\tB",
+            "A\t+\tB",
+            "A\u00a0+\u00a0B",  # a no-break space, as a word processor or a web page puts beside an operator
+            "A\u2009+\u3000B",
+            "A\x0b+\x0cB",
+        ],
+    )
+    @pytest.mark.parametrize("tool", [name for name in _FORMULA_TOOLS if name != "recommend_next_step"])
+    def test_the_result_is_that_of_the_formula_on_one_line(self, tool: str, written: str) -> None:
+        response = "y ~ " if tool in {"fit_linear_model", "analyze_experiment", "variance_components"} else ""
+        plain, output = (execute_tool_call(tool, _FORMULA_TOOLS[tool](response + text)) for text in ("A + B", written))
+        assert "error" not in plain
+        assert "error" not in output, output
+        same = [
+            {k: v for k, v in found.items() if k not in {"model_summary", "summary_text"}} for found in (plain, output)
+        ]
+        assert _as_text(same[0]) == _as_text(same[1])
+
+    @pytest.mark.parametrize(
+        ("written", "plain"),
+        [
+            ("y ~ I(A **\r\n 2)", "y ~ I(A ** 2)"),
+            ("y\r\n~ A\r\n+ I(A\t** 2)", "y ~ A + I(A ** 2)"),
+            ("y ~ A +\r\n    B +\r\n    A:B\r\n", "y ~ A + B + A:B"),
+        ],
+    )
+    def test_a_transform_and_three_lines(self, written: str, plain: str) -> None:
+        runs = pd.DataFrame(_RUNS)
+        assert dict(lm(written, runs)._OLS.params) == pytest.approx(dict(lm(plain, runs)._OLS.params))
+        found = [
+            execute_tool_call("analyze_experiment", _FORMULA_TOOLS["analyze_experiment"](f)) for f in (written, plain)
+        ]
+        assert [row["term"] for row in found[0]["coefficients"]] == [row["term"] for row in found[1]["coefficients"]]
+
+    def test_the_functions_without_a_tool(self) -> None:
+        runs = pd.DataFrame(_RUNS)
+        blocks = pd.concat([runs.assign(day="a"), runs.assign(day="b", y=runs["y"] + 1)])[["A", "B", "day", "y"]]
+        coded = runs[["A", "B"]] - 2
+        for over_lines in (True, False):
+            plus = " +\r\n " if over_lines else " + "
+            tukey_nonadditivity(runs, f"y ~ (C(A){plus}C(B))")
+            robust_fit(runs[["A", "B", "y"]], "y", f"(A{plus}B)")
+            fit_across_blocks(blocks, ["y"], {"both": f"(A{plus}B)"}, block="day")
+            least_squares_means(runs[["A", "B", "y"]], f"y ~ (C(A){plus}B)", "A")
+            augment_design(coded, "add_runs_optimal", target_model=f"(A{plus}B)", n_additional_runs=2)
+            ASCA(model=f"(C(A){plus}C(B))").fit(runs[["y"]], runs[["A", "B"]])
+            group_test(lm(f"y ~ (A{plus}I(B ** 2))", runs), "I(B **\r\n 2)" if over_lines else "I(B ** 2)")
+
+    def test_white_space_in_a_quoted_label_is_kept(self) -> None:
+        """The label of a level is data: two spaces, or a no-break space, in it are part of its name."""
+        runs = pd.DataFrame({"y": [1.0, 2, 4, 5, 3, 6], "d": ["low  a", "low a", "low\u00a0a"] * 2})
+        for label in ("low  a", "low a", "low\u00a0a"):
+            fitted = lm(f"y ~ C(d,\r\n Treatment('{label}'))", runs)
+            assert fitted._OLS.params["Intercept"] == pytest.approx(runs.loc[runs["d"] == label, "y"].mean())
+
+    @pytest.mark.parametrize("character", ["\u200b", "\u2060", "\ufeff", "\u180e", "\0", "\u3164"])
+    def test_a_character_that_only_looks_like_white_space_is_refused(self, character: str) -> None:
+        for modes in ({}, {"allow_transforms": True, "allow_numpy": True}):
+            for formula in (f"y ~ A{character}+ B", f"y ~ A{character}"):
+                with pytest.raises(UnsafeFormulaError):
+                    validate_formula_is_safe(formula, _COLUMNS, **modes)
+
+    @pytest.mark.parametrize(
+        "formula", ["y ~ A\nB", "y ~ (A\r\nB)", "y ~ A *\n* 2", "y ~ np.\u00a0load(A)", "y ~ A\n**2"]
+    )
+    def test_a_line_end_hides_nothing_from_the_checks(self, formula: str) -> None:
+        with pytest.raises(UnsafeFormulaError):
+            validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True, allow_numpy=True)
+
+
+def _as_text(result: object) -> str:
+    """Write a tool's result as text to compare: numbers to eight digits, the formula as given left out."""
+    text = re.sub(r'"model": "[^"]*"', "", json.dumps(result, default=str))
+    return re.sub(r"-?\d+\.\d+(?:e[-+]\d+)?", lambda found: f"{float(found.group()):.8g}", text)
 
 
 class TestRunsLeftOut:

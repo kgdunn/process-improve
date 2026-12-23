@@ -35,6 +35,7 @@ from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._blocking import confounding_blocks, exchange_blocks, is_regular_two_level
 from process_improve.experiments._formula import (
+    one_line,
     pairwise_rhs,
     real_names,
     stand_ins_for,
@@ -860,7 +861,7 @@ def _build_model_rhs(factor_names: list[str], model: str, squared: list[str] | N
         squares = factor_names if squared is None else squared
         rhs = pairwise_rhs(factor_names) + "".join(f" + I({f} ** 2)" for f in squares)
     else:
-        rhs = model
+        rhs = one_line(model)
 
     stand_ins = stand_ins_for(rhs, factor_names)  # as _model_matrix fits it
     validate_formula_is_safe(

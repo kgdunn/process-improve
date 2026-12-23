@@ -94,6 +94,23 @@ _NUMPY_ALLOWED_FUNCS = frozenset(
 )
 
 
+#: A quoted text, which keeps its white space (it is a level's label), or a run of white space.
+_QUOTED_OR_SPACE = re.compile(r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|\s+""", re.DOTALL)
+
+
+def one_line(formula: str) -> str:
+    """Write *formula* on one line: each run of white space outside quotes becomes one space.
+
+    A formula pasted from an editor or typed over lines holds line ends, tabs or no-break spaces, which mean no more
+    than a space does, and which patsy and Python's parser do not all read. Every function that takes a formula
+    checks and fits this text of it. White space is what ``str.isspace`` says; a character that only looks like
+    it, as the zero-width space, stays and is refused.
+    """
+    if not isinstance(formula, str):  # validate_formula_is_safe refuses it
+        return formula
+    return _QUOTED_OR_SPACE.sub(lambda match: match.group(1) or " ", formula)
+
+
 def validate_identifier_is_safe(name: object) -> None:
     """Reject a column / response name that is not a plain Python identifier.
 
@@ -225,7 +242,8 @@ def validate_formula_is_safe(
 
     * identifiers that name an actual data column,
     * the operators ``~ + - * :`` and grouping parentheses,
-    * integer literals (for powers like ``(A + B)**2``) and whitespace.
+    * integer literals (for powers like ``(A + B)**2``) and white space, over any number of
+      lines (:func:`one_line`).
 
     Any quote, dot, comma, dunder, or unknown identifier (``np``, ``I``,
     ``__import__``, ...) is rejected.
@@ -275,6 +293,7 @@ def validate_formula_is_safe(
         return
     if not isinstance(formula, str):
         raise UnsafeFormulaError(f"formula must be a string, got {type(formula).__name__}.")
+    formula = one_line(formula)
     if "__" in formula:
         raise UnsafeFormulaError("formula may not contain '__' (dunder access is forbidden).")
 
@@ -317,7 +336,7 @@ def refuse_self_crossing(formula: str, *, allow_transforms: bool = True) -> None
         Whether the formula may hold ``I(...)``, which decides what the message says to write.
     """
     try:
-        tree = _parsed_formula(formula)
+        tree = _parsed_formula(one_line(formula))
     except PatsyError:
         return
     for node, operands, _ in _term_bounds(tree):
@@ -911,12 +930,6 @@ _MOST_TERMS_LISTED = 2**14
 _MOST_PARENTHESES_OPEN = 200
 
 
-#: Line breaks that patsy cannot read, and fails on with an error that is not its own: a Windows line end (or a form
-#: feed) with a name or a number after it, which patsy hands to Python as code that starts with a line break; a
-#: carriage return on its own; and a line continued with a backslash.
-_UNREADABLE_BREAKS = re.compile(r"\S\s*[\r\f\v]\s*[^\s+\-*:/)~,]|\r(?!\n)\s*\S|\\[\r\n]")
-
-
 def _parsed_formula(formula: str) -> ParseNode:
     """Return patsy's parse tree of a formula whose sides are expressions, and refuse any other formula.
 
@@ -924,11 +937,6 @@ def _parsed_formula(formula: str) -> ParseNode:
     Python's parser reads each side first.
     """
     _refuse_deep_nesting(formula)
-    if _UNREADABLE_BREAKS.search(formula):
-        raise UnsafeFormulaError(
-            "formula has a line break that cannot be read (a carriage return, a form feed or a backslash); write "
-            "it on one line."
-        )
     sides = formula.split("~")
     if len(sides) > 2:
         raise UnsafeFormulaError("formula may contain at most one '~'.")
@@ -959,6 +967,7 @@ def check_term_count(formula: str) -> None:
 
     cap = settings.max_formula_terms
     # Past the parentheses, patsy's parser and the walk of its tree do not recurse: only the listing below does.
+    formula = one_line(formula)
     tree = _parsed_formula(formula)
     bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
     if bound <= cap:

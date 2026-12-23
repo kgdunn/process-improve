@@ -58,6 +58,7 @@ from process_improve.experiments._formula import (
     block_levels,
     check_term_count,
     named_levels,
+    one_line,
     pairwise_rhs,
     real_names,
     stand_ins_for,
@@ -377,7 +378,7 @@ def _model_rhs(design_df: pd.DataFrame, model: str | None, factor_names: list[st
     else:
         # Assume it is already a valid RHS formula
         rhs = model
-    return rhs
+    return one_line(rhs)
 
 
 def _stand_in_factors(

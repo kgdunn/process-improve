@@ -33,6 +33,7 @@ from sklearn.utils import Bunch
 
 from process_improve._random import check_random_state
 from process_improve.experiments._formula import (
+    one_line,
     pairwise_rhs,
     real_names,
     stand_ins_for,
@@ -88,7 +89,7 @@ def _sum_coded_rhs(factors: list[str], model: str) -> tuple[str, dict[str, str]]
     elif model == "interactions":
         rhs = pairwise_rhs(coded)
     else:
-        rhs = model
+        rhs = one_line(model)
     stand_ins = stand_ins_for(rhs, factors)
     rhs = with_stand_ins(rhs, stand_ins)
     validate_formula_is_safe(
