@@ -1538,7 +1538,12 @@ def analyze_experiment(  # noqa: PLR0913
         run's leverage, Cook's distance and studentized residuals, with ``run_labels``, each
         run's row label in ``design_matrix`` (its index), so that a run left out for a missing
         value does not move the others. A label that JSON cannot write, such as a ``Timestamp``,
-        is given as its text, and a ``note`` says when the index repeats a label. Its ``durbin_watson`` is
+        is given as its text, and a ``note`` says when the index repeats a label. The Breusch-Pagan
+        statistic is Koenker's, the runs times the R² of the squared residuals on the model matrix; its
+        ``p_value`` is the fraction of 10,000 responses of pure noise on the same runs (fewer above
+        1,000 runs) whose statistic is as large, since the usual chi-squared distribution rejects a
+        constant variance far too often in a small design run in duplicate. Where the statistic has one
+        value whatever the responses are, both are ``None`` and a ``note`` says so. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),
         and the Durbin-Watson statistic in run order, and ``positions``, each residual's place in

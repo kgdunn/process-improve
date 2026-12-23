@@ -596,7 +596,9 @@ def _residuals(name: str, fit: Fit, call: str) -> Answer | None:
             "concern", f"{name}: the residuals raise {len(doubts)} doubt(s): {', and '.join(doubts)}.", tuple(cited)
         )
     order = ", and independent in run order" if serial.get("known") else ""
-    return Answer("ok", f"{name}: the residuals raise no doubt: close to normal, of even spread{order}.")
+    # A test the runs cannot give, as of the spread with every setting run twice and a term for each, says nothing.
+    spread = ", of even spread" if (checks.get("breusch_pagan") or {}).get("p_value") is not None else ""
+    return Answer("ok", f"{name}: the residuals raise no doubt: close to normal{spread}{order}.")
 
 
 def _effects(fit: Fit) -> dict[str, float]:

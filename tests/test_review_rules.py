@@ -360,6 +360,19 @@ def test_a_fit_that_uses_every_run_is_not_told_that_it_fits_well_or_that_its_res
 
 
 @pytest.mark.slow
+def test_the_spread_of_the_residuals_is_called_even_only_where_it_was_tested() -> None:
+    """Each corner run twice, and a term for each: the spread always tested as uneven, whatever the responses."""
+    corners = product((-1, 1), repeat=3)
+    halves = (0.3, 0.9, 0.5, 1.2, 0.2, 0.7, 1.0, 0.4)
+    twice = [[a, b, 10 + 2 * a + b + c * way] for (a, b, c), way in zip(corners, halves, strict=True)]
+    residuals = reviewed({"columns": columns(A="factor", B="factor", y="response"), "rows": twice})["residuals"]
+    assert (residuals["status"], residuals["reason"]) == (
+        "ok",
+        "y: the residuals raise no doubt: close to normal.",
+    )
+
+
+@pytest.mark.slow
 def test_a_full_factorial_is_called_one_with_centre_runs_or_without() -> None:
     plain = {"columns": columns(A="factor", B="factor", y="response"), "rows": CORNERS * 2}
     for table in (plain, CENTRED):

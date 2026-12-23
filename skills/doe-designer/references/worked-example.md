@@ -153,7 +153,8 @@ simply carrying all three candidates into a stage 2 design that separates them.
 ## 8. Diagnostics
 
 `residual_diagnostics` returned Durbin-Watson 2.50 (no autocorrelation
-concern), Breusch-Pagan p = 0.97 (no heteroscedasticity), and adjusted
+concern), no Breusch-Pagan test (its `note` says why: with one residual degree
+of freedom every residual has the same size), and adjusted
 R-squared 0.9996.
 
 One caution: with a saturated model, every point has identical Cook's distance

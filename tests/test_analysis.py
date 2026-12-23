@@ -20,7 +20,7 @@ from scipy import stats
 from process_improve.experiments import Factor, TrueProcess, generate_design
 from process_improve.experiments._analyses._shared import with_block_contrasts
 from process_improve.experiments._analyses.box_cox import _recommendation, box_cox_transform
-from process_improve.experiments._analyses.diagnostics import _in_run_order
+from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
 from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank
@@ -31,6 +31,7 @@ from process_improve.experiments.analysis import (
     build_formula,
 )
 from process_improve.experiments.reference_catalogue import reference_experiments
+from tests._rates import assert_rate
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -3062,6 +3063,51 @@ class TestSaturatedModel:
         assert diagnostics["breusch_pagan"]["p_value"] is None
         assert diagnostics["run_order"]["lag1_autocorrelation"] is None
         assert "no residual degrees of freedom" in diagnostics["note"]
+
+
+class TestConstantVarianceTest:
+    """The Breusch-Pagan p-value against the test's distribution on this design, not the large-sample one."""
+
+    @staticmethod
+    def _duplicated_cube() -> pd.DataFrame:
+        return pd.DataFrame(np.vstack([_full_factorial(3)] * 2), columns=list("ABC"))
+
+    @staticmethod
+    def _p_value(runs: pd.DataFrame, rhs: str) -> float | None:
+        return _run_residual_diagnostics(smf.ols(f"y ~ {rhs}", runs).fit())["residual_diagnostics"]["breusch_pagan"][
+            "p_value"
+        ]
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("rhs", ["(A + B + C)**2", "A + B"])
+    def test_it_rejects_a_constant_variance_at_the_stated_rate(self, rhs: str) -> None:
+        """In duplicate, the interactions model was found to have an uneven spread in a third of pure noise."""
+        runs = self._duplicated_cube()
+
+        def rejected(rng: np.random.Generator) -> bool:
+            return self._p_value(runs.assign(y=rng.standard_normal(16)), rhs) < 0.05
+
+        assert_rate(rejected, 0.05, draws=300)
+
+    def test_a_spread_that_grows_with_a_factor_is_found(self) -> None:
+        x = np.repeat([-1.0, 0.0, 1.0], 12)
+        runs = pd.DataFrame({"x": x, "y": np.exp(1.5 * x) * np.random.default_rng(2).standard_normal(36)})
+        assert self._p_value(runs, "x") < 0.01
+        assert self._p_value(runs, "x") == self._p_value(runs, "x"), "the same design has the same reference"
+
+    @pytest.mark.parametrize("rhs", ["A * B * C", "(A + B + C)**3 - A:B:C + I(A * B * C)"])
+    def test_a_model_of_every_setting_in_duplicate_cannot_be_tested(self, rhs: str) -> None:
+        """The two residuals of a setting are +e and -e: their squares are fitted exactly, whatever the response."""
+        runs = self._duplicated_cube().assign(y=np.random.default_rng(3).standard_normal(16))
+        found = _run_residual_diagnostics(smf.ols(f"y ~ {rhs}", runs).fit())["residual_diagnostics"]
+        assert found["breusch_pagan"] == {"statistic": None, "p_value": None}
+        assert "same value whatever the responses" in found["note"]
+        assert found["shapiro_wilk"]["p_value"] is not None
+
+    def test_one_residual_degree_of_freedom_cannot_be_tested(self) -> None:
+        """The interactions model of one 2^3 leaves one contrast: every residual has the same size."""
+        runs = pd.DataFrame(_full_factorial(3), columns=list("ABC")).assign(y=[60, 72, 54, 68, 52, 83, 45, 80.0])
+        assert self._p_value(runs, "(A + B + C)**2") is None
 
 
 class TestLenthDefinition:

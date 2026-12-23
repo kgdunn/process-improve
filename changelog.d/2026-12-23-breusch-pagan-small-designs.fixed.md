@@ -1,0 +1,8 @@
+- **The Breusch-Pagan test of `residual_diagnostics` rejects a constant variance at its stated rate in a small
+  design.** Its p-value was read from the chi-squared distribution, which holds for many runs. In a design run in
+  duplicate the squared residuals come in equal pairs: a 2³ in duplicate with its interactions was found to have an
+  uneven spread in 34% of responses of pure noise at the 5% level, and with every term of the cube in all of them
+  (p = 0.0251 whatever the responses). The p-value is now the fraction of responses of pure noise, on the same runs,
+  whose statistic is as large, so it differs from the one other programs print, by little in a large design. The
+  statistic is as before. Where it has one value whatever the responses are, it and its p-value are None, and the
+  `note` says so. The design review no longer calls the spread even when it could not be tested.
