@@ -43,12 +43,11 @@ class Labels(NamedTuple):
 
     levels: list[Any]
     ends: tuple[Any, Any] | None
-    unused: Sequence[Any] = ()
 
     @property
     def known(self) -> list[Any]:
-        """The levels that some run has: the two ends, or every level but the categories no run is in."""
-        return list(self.ends or [at for at in self.levels if not any(_is_same(at, other) for other in self.unused)])
+        """The levels a setting can be at: the two that are coded, or every level."""
+        return list(self.ends or self.levels)
 
     def find(self, value: Any) -> Any:  # noqa: ANN401
         """Return the level that ``value`` is, or None: text is matched as text, and a number as a number."""
@@ -82,11 +81,8 @@ def labels_of(plot: BasePlot) -> dict[str, Labels]:
         shown = {row[name] for row in plot.design_data if name in row and not _is_missing(row[name])}
         if name not in levels and name != plot.response_column and shown and all(map(_is_label, shown)):
             levels[name] = sorted(shown, key=str)
-    unused = _merged(plot, "levels_without_runs")
     return {
-        name: Labels(
-            given, (coding[name]["low"], coding[name]["high"]) if name in coding else None, unused.get(name, ())
-        )
+        name: Labels(given, (coding[name]["low"], coding[name]["high"]) if name in coding else None)
         for name, given in levels.items()
     }
 
@@ -358,10 +354,9 @@ class FittedModel:
         levels, known = self._levels(name), self.labels.get(name)
         parts = np.zeros((len(settings), len(levels)))
         if known is not None and known.ends is None:
-            has_runs = [known.find(level) is not None for level in levels]
             for row, value in zip(parts, settings, strict=True):
-                row[:] = has_runs if value is None else [_is_same(level, value) for level in levels]
-            return levels, parts / parts.sum(axis=1, keepdims=True)
+                row[:] = 1 / len(levels) if value is None else [_is_same(level, value) for level in levels]
+            return levels, parts
         if known is not None and self.in_actual_units:  # the two labels coded, of however many categories
             levels, at = list(known.ends or ()), np.array([-1.0, 1.0])
             parts = parts[:, :2]

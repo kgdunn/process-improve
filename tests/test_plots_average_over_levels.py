@@ -154,16 +154,28 @@ def test_the_work_does_not_grow_with_the_product_of_the_levels(
 
 
 def test_a_category_without_runs_is_left_out_of_the_average() -> None:
-    """Filtering a frame leaves the category behind; it has a contrast, and nothing was measured at it."""
+    """Filtering a frame leaves the category behind, and nothing was measured at it."""
     runs = _runs(True).drop(columns=["M", "K"])
     every = pd.Categorical(runs["L"], categories=["u", "never run", "v", "w"])
     unused = analyze_experiment(
         runs.assign(L=every), response_column="y", model="A * L + B", analysis_type="coefficients"
     )
-    assert unused["levels_without_runs"] == {"L": ["never run"]}
+    assert unused["factor_levels"] == {"L": ["u", "v", "w"]}
     clean = analyze_experiment(runs, response_column="y", model="A * L + B", analysis_type="coefficients")
-    assert "levels_without_runs" not in clean
     for held in ({}, {"L": "u"}, {"L": "w"}):
         np.testing.assert_allclose(_surface(unused, held), _surface(clean, held), rtol=1e-9)
     with pytest.raises(ValueError, match=r"hold it at one of \['u', 'v', 'w'\]"):
         _surface(unused, {"L": "never run"})
+
+
+def test_a_block_that_no_run_is_in_is_no_block_of_the_fit() -> None:
+    runs = _runs(True).drop(columns=["L", "M", "K"])
+    runs["Block"] = np.tile([1, 2, 3], len(runs) // 3)
+    left_behind = runs.assign(Block=pd.Categorical(runs["Block"], categories=[1, 2, 3, 9]))
+    fits = [
+        analyze_experiment(frame, response_column="y", model="A + B + C(Block)", analysis_type="coefficients")
+        for frame in (runs, left_behind)
+    ]
+    assert [fit["factor_levels"] for fit in fits] == [{"Block": [1, 2, 3]}] * 2
+    assert not fits[1]["model_summary"]["rank_deficient"]
+    np.testing.assert_allclose(_surface(fits[1], {}), _surface(fits[0], {}), rtol=1e-9)

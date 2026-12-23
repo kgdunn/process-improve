@@ -7,4 +7,5 @@
   `coding="actual"`, the axes now run over the runs' own range, as they did with the default coding.
   Likewise, the analyzed runs passed as `design_data` beside a coded fit stretched the contour to 200 coded units;
   they are now coded by the same ranges, or by those of the `region`. Runs beyond 3 coded units of a factor whose
-  range neither gives raise a `UserWarning`. These plots refuse a linear blend model (`scheffe_linear`), as they did the models with cross-products.
+  range neither gives raise a `UserWarning`. These plots refuse a linear blend model
+  (`scheffe_linear`), as they did the models with cross-products.
