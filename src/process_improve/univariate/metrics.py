@@ -250,7 +250,8 @@ def ttest_independent(
     equal_var: bool = True,
 ) -> dict:
     """Core calculation for a test of differences between the average of A and the average of B.
-    No checking of inputs.
+
+    Missing values are left out, and not counted. The samples are not checked in any other way.
 
     Parameters
     ----------
@@ -301,6 +302,8 @@ def ttest_independent(
     data in hand.
     """
     _check_probability("conflevel", conflevel)
+    # The variance of a Series passes over a missing value and its shape counts it: leave them out of both.
+    sample_A, sample_B = sample_A[~pd.isna(sample_A)], sample_B[~pd.isna(sample_B)]
     axis: Literal[0] = 0
     v1, v2 = sample_A.var(axis=axis, ddof=1), sample_B.var(axis=axis, ddof=1)
     n_A, n_B = sample_A.shape[axis], sample_B.shape[axis]
@@ -499,7 +502,8 @@ def ttest_paired(differences: pd.Series, conflevel: float = 0.995) -> dict:
     Parameters
     ----------
     differences : pd.Series
-        The paired differences (e.g. ``sample_A - sample_B``) for which the test is run.
+        The paired differences (e.g. ``sample_A - sample_B``) for which the test is run. A
+        missing difference, of a pair with a value missing, is left out and not counted.
     conflevel : float, optional
         Value between 0 and 1 (closer to 1.0), that gives the level of confidence required for
         the 2-sided test. Default is 0.995.
@@ -524,6 +528,7 @@ def ttest_paired(differences: pd.Series, conflevel: float = 0.995) -> dict:
         say otherwise. Reading either by name gives a ``DeprecationWarning``.
     """
     _check_probability("conflevel", conflevel)
+    differences = differences[~pd.isna(differences)]
     # A paired t-test needs at least 2 differences (so dof >= 1 and the
     # 1/n term inside sqrt is finite). SEC-24 (#273).
     if differences.shape[0] < 2:

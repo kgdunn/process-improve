@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import warnings
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -9,6 +10,7 @@ import pytest
 from scipy import stats
 
 import process_improve.univariate.metrics as univariate
+from tests._rates import assert_rate
 
 
 class TestTValues:
@@ -995,6 +997,48 @@ def test_ttest_independent_matches_scipy_in_both_variance_modes(equal_var: bool)
     assert out["ConfInt: Lo"] == pytest.approx(ref_ci.low, rel=1e-12)
     assert out["ConfInt: Hi"] == pytest.approx(ref_ci.high, rel=1e-12)
     assert out["Equal variance assumed"] is equal_var
+
+
+@pytest.mark.parametrize("container", [pd.Series, np.asarray])
+@pytest.mark.parametrize("equal_var", [True, False])
+def test_ttest_independent_does_not_count_missing_values(equal_var: bool, container: Callable) -> None:
+    """The variance passed over a missing value and n counted it, so the interval was too narrow (UNI-02, #1972)."""
+    a = np.array([4.1, np.nan, 5.0, 6.2, np.nan, 3.9, 5.5, np.nan])
+    b = np.array([5.0, 6.1, np.nan, 7.4, 6.6])
+    out = univariate.ttest_independent(container(a), container(b), 0.95, equal_var=equal_var)
+    expected = stats.ttest_ind(b, a, equal_var=equal_var, nan_policy="omit")
+    interval = expected.confidence_interval(0.95)
+    assert (out["Group A number"], out["Group B number"]) == (5, 4)
+    assert out["t value"] == pytest.approx(expected.statistic, rel=1e-12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert out["Degrees of freedom"] == pytest.approx(expected.df, rel=1e-12)
+    assert (out["ConfInt: Lo"], out["ConfInt: Hi"]) == pytest.approx((interval.low, interval.high), rel=1e-9)
+
+
+@pytest.mark.parametrize("container", [pd.Series, np.asarray])
+def test_ttest_paired_does_not_count_missing_differences(container: Callable) -> None:
+    """The degrees of freedom are those of the pairs that have both values (UNI-02, #1972)."""
+    differences = np.array([0.5, np.nan, 1.5, -0.2, np.nan, 0.9, 2.0, np.nan])
+    out = univariate.ttest_paired(container(differences), conflevel=0.95)
+    expected = stats.ttest_1samp(differences, 0.0, nan_policy="omit")
+    interval = expected.confidence_interval(0.95)
+    assert out["Degrees of freedom"] == expected.df == 4
+    assert out["t value"] == pytest.approx(expected.statistic, rel=1e-12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert (out["ConfInt: Lo"], out["ConfInt: Hi"]) == pytest.approx((interval.low, interval.high), rel=1e-9)
+
+    with pytest.raises(ValueError, match="requires at least 2 paired observations; got 1"):
+        univariate.ttest_paired(container(np.array([1.0, np.nan, np.nan])))
+
+
+def test_ttest_paired_keeps_its_error_rate_when_differences_are_missing() -> None:
+    """With 4 of 10 differences missing, a test at the 5% level rejected a true hypothesis in 14% of samples."""
+
+    def rejects(rng: np.random.Generator) -> bool:
+        differences = pd.Series(rng.normal(size=10)).mask(np.arange(10) < 4)
+        return univariate.ttest_paired(differences)["p value"] < 0.05
+
+    assert_rate(rejects, 0.05)
 
 
 def test_ttest_independent_welch_reports_no_pooled_standard_deviation() -> None:
