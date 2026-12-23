@@ -1600,8 +1600,9 @@ def analyze_experiment(  # noqa: PLR0913
         levels, and with ``coding="actual"`` with the first level, as before 2.9.0), the ``log_likelihood``,
         ``deviance`` and ``pearson_chi2``, the ``goodness_of_fit`` tests (Hosmer and Lemeshow's
         for the binomial family; Pearson's and the deviance's have a p-value only where the dispersion is
-        known, as for a count, and ``goodness_of_fit_note`` says so otherwise), and the ``fitted`` mean of each run with its interval; with
-        ``new_points``, ``predictions`` there as well. See :func:`~process_improve.experiments._analyses.glm.run_glm`.
+        known, as for a count, and ``goodness_of_fit_note`` says so otherwise), and the ``fitted`` mean of
+        each run with its interval; with ``new_points``, ``predictions`` there as well.
+        See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the
         model only with its main effects, and a square only with its main effect. The blocks
