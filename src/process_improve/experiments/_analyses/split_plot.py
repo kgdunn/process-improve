@@ -55,7 +55,17 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from patsy import EvalEnvironment, EvalFactor, ModelDesc, Term, build_design_matrices, dmatrices, dmatrix
+from patsy import (
+    DesignInfo,
+    DesignMatrix,
+    EvalEnvironment,
+    EvalFactor,
+    ModelDesc,
+    Term,
+    build_design_matrices,
+    dmatrices,
+    dmatrix,
+)
 from patsy.builtins import C, Sum
 from scipy import optimize, stats
 
@@ -592,6 +602,38 @@ def _sum_code(code: str) -> str:
     return f"{_CODER}({code}, {_SUM})"
 
 
+def sum_coded_matrix(info: DesignInfo, df: pd.DataFrame) -> DesignMatrix | None:
+    """Return a model's matrix with each categorical factor in sum-to-zero contrasts, its terms in the same order.
+
+    Under these contrasts the columns of a main effect are its effect averaged over the levels of the
+    factors it interacts with, whichever label sorts first. Each term keeps the space its columns span
+    beside those of the terms below it.
+
+    Parameters
+    ----------
+    info : patsy.DesignInfo
+        The model matrix's own description, as patsy built it.
+    df : pd.DataFrame
+        The runs the matrix was built from. A run where a term is missing is left out, as it was there.
+
+    Returns
+    -------
+    patsy.DesignMatrix or None
+        The matrix, or None when every categorical factor is sum-coded already.
+    """
+    recoded = {
+        factor: EvalFactor(_sum_code(factor.name()))
+        for factor, factor_info in info.factor_infos.items()
+        # A subclass of EvalFactor brings its own sum-to-zero contrast (designs_mixture_process.ReducedRankFormula).
+        if factor_info.type == "categorical" and type(factor) is EvalFactor
+    }
+    recoded = {factor: new for factor, new in recoded.items() if new.name() != factor.name()}
+    if not recoded:
+        return None
+    terms = [Term([recoded.get(factor, factor) for factor in term.factors]) for term in info.terms]
+    return dmatrix(ModelDesc([], terms), df, eval_env=sum_coding_env())
+
+
 def to_sum_coding(X: pd.DataFrame, df: pd.DataFrame) -> np.ndarray | None:
     """Return ``M`` such that ``M @ beta`` are the coefficients of ``X``'s model under sum-to-zero coding.
 
@@ -624,16 +666,9 @@ def to_sum_coding(X: pd.DataFrame, df: pd.DataFrame) -> np.ndarray | None:
         If the recoded matrix does not span ``X``'s columns, which would be a bug.
     """
     info = X.design_info
-    recoded = {
-        factor: EvalFactor(_sum_code(factor.name()))
-        for factor, factor_info in info.factor_infos.items()
-        if factor_info.type == "categorical"
-    }
-    recoded = {factor: new for factor, new in recoded.items() if new.name() != factor.name()}
-    if not recoded:
+    summed = sum_coded_matrix(info, df)
+    if summed is None:
         return None
-    terms = [Term([recoded.get(factor, factor) for factor in term.factors]) for term in info.terms]
-    summed = dmatrix(ModelDesc([], terms), df, eval_env=sum_coding_env(), NA_action="raise")
     columns = np.asarray(X, dtype=float)
     transform = np.linalg.lstsq(columns, np.asarray(summed, dtype=float), rcond=None)[0]
     scale = 1.0 + float(np.abs(columns).max())

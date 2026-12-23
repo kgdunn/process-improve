@@ -227,7 +227,9 @@ class AnalyzeExperimentInput(BaseModel):
     name="analyze_experiment",
     description=(
         "Fit a model to experimental data and run statistical analyses. "
-        "Supports ANOVA, effects, coefficients with p-values, significance testing, "
+        "Supports ANOVA, effects, coefficients with p-values, significance testing "
+        "(with a factor of labels, partially_tested_terms gives, for each listed term that the runs separate from the "
+        "others only in part, the df_tested of its df_term degrees of freedom), "
         "residual diagnostics (Shapiro-Wilk, Durbin-Watson, Breusch-Pagan, Cook's distance, and, when design_matrix "
         "has a RunOrder column, the residuals' lag-1 autocorrelation in run order with a note when successive runs "
         "look serially dependent), "

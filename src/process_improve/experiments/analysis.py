@@ -80,6 +80,8 @@ from process_improve.experiments._analyses.ols_extractors import (
     _run_confidence_intervals,
     _run_effects,
     _run_significance,
+    _run_significance_of_labels,
+    has_labels,
 )
 from process_improve.experiments._analyses.prediction import _run_confirmation_test, _run_prediction
 from process_improve.experiments._analyses.split_plot import (
@@ -1098,6 +1100,14 @@ def _effects(fit: _Fit, *, lenth: bool) -> dict[str, Any]:
     return result
 
 
+def _significance(fit: _Fit) -> dict[str, Any]:
+    """Return the terms by their tests at the center of the design: t-tests, or tests of whole factors of labels."""
+    if has_labels(fit.ols):
+        return _run_significance_of_labels(with_error(fit.centered(), fit.sigma, fit.error), fit.alpha, fit.blocks)
+    reduced, labels = fit.reduced()
+    return _run_significance(with_error(reduced, fit.sigma, fit.error), fit.alpha, labels=labels, blocks=fit.blocks)
+
+
 def _rank(fit: RegressionResultsWrapper) -> int:
     return int(getattr(fit.model, "rank", np.linalg.matrix_rank(fit.model.exog)))
 
@@ -1254,6 +1264,29 @@ def _in_blocks(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     return points.assign(**in_block)
 
 
+def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
+    """Return the new points with each factor of labels in the runs' own type, refusing a label that no run has.
+
+    Points copied from the study's rows can carry a category whose runs were left out, which the model
+    does not have (see :func:`analyze_experiment`), and patsy asks for the same categories.
+    """
+    own = {c: fit.df[c] for c in fit.factor_cols if c in points and not _is_numeric(fit.df[c])}
+    for name, column in own.items():
+        known = set(column)
+        unknown = sorted({str(v) for v in points[name].dropna() if v not in known})
+        if unknown:
+            raise ValueError(
+                f"new_points sets {name} to {unknown}, which no run has: {sorted(map(str, known))}. A label without "
+                "runs has no estimate to predict from."
+            )
+    return points.assign(
+        **{
+            name: points[name].astype(column.dtype if isinstance(column.dtype, pd.CategoricalDtype) else object)
+            for name, column in own.items()
+        }
+    )
+
+
 def _handlers(
     fit: _Fit,
     new_points: pd.DataFrame | None,
@@ -1261,7 +1294,7 @@ def _handlers(
     box_cox_shifts: Sequence[float] | None = None,
 ) -> dict[str, Callable[[], dict[str, Any]]]:
     """Every analysis, keyed by analysis type, each run only when requested."""
-    points = None if new_points is None else _in_blocks(new_points, fit)
+    points = None if new_points is None else _in_blocks(_at_known_labels(new_points, fit), fit)
     if points is not None:  # as the runs are, for np.reciprocal (see analyze_experiment)
         points = points.astype({c: float for c in fit.factor_cols if c in points and is_integer_dtype(points[c])})
     weighted = points is not None and fit.weights in points.columns
@@ -1299,9 +1332,7 @@ def _handlers(
         ),
         "effects": lambda: _effects(fit, lenth=False),
         "coefficients": lambda: _coefficients(fit, "coefficients"),
-        "significance": lambda: _run_significance(
-            with_error(fit.reduced()[0], fit.sigma, fit.error), fit.alpha, labels=fit.reduced()[1], blocks=fit.blocks
-        ),
+        "significance": lambda: _significance(fit),
         "residual_diagnostics": lambda: _run_residual_diagnostics(fit.ols, fit.df.get("RunOrder")),
         "lack_of_fit": lambda: _run_lack_of_fit(fit.ols, fit.df, fit.response_col, fit.group_cols, fit.alpha),
         "curvature_test": curvature,
@@ -1467,8 +1498,19 @@ def analyze_experiment(  # noqa: PLR0913
         degC and kelvin. A model that coding would change, such as an interaction without
         its main effects or a term that is not a product of whole powers of the
         factors (``I(x ** 0.5)``, ``np.log(x)``, ``I(z2 - 0.2 * z1)``), is tested as given. The
-        ANOVA and significance list exactly aliased terms once, as their alias chain
+        ANOVA and significance list exactly aliased numeric terms once, as their alias chain
         (``"A:B + C:D"``), as the effects do; the coefficients keep one entry per term.
+        With numeric factors, ``"significance"`` reads the coefficients' t-tests, each term adjusted for
+        every other. With a factor of labels it gives each term one verdict, whatever its number of
+        labels, on what its columns hold that no other term can reproduce, the blocks among them
+        (Type III, with sum-to-zero contrasts, so averaged over the labels). The ANOVA is Type II, so
+        the two can differ when the runs are not balanced. In a Scheffé model the linear blending terms
+        take the place of the intercept, and are not listed. Terms that are aliased whole are one entry
+        there too, their alias chain, where the ANOVA has a row without a test for each. A term that the
+        others reproduce, by no single chain, is in ``not_estimable_terms``: fit a smaller model, such as
+        ``"main_effects"``, to test it. One that they reproduce in part is tested on the rest:
+        ``partially_tested_terms``, there only when it has a term, gives its ``df_tested`` and the
+        ``df_term`` it has alone, and ``significance_note`` says that the terms are not all separate.
         A factor nested in another, whose levels each fall in one of that other's, leaves
         the model matrix short of full rank: the ANOVA then tests each term on the
         degrees of freedom it adds, gives a term that adds none no test, and says so in
@@ -1949,6 +1991,9 @@ def analyze_experiment(  # noqa: PLR0913
         *([weights_col] if weights_col else []),
     ]
     df = _drop_incomplete_runs(df, used)
+    # A label no run has left is a column of zeros in the model, which costs the fit its rank.
+    unused = [c for c in factor_cols if isinstance(df[c].dtype, pd.CategoricalDtype)]
+    df = df.assign(**{c: df[c].cat.remove_unused_categories() for c in unused})
     _check_response_scale(df[response_col], reported_response)
 
     categorical = [c for c in factor_cols if not _is_numeric(df[c])]

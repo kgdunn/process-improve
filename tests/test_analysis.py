@@ -24,7 +24,7 @@ from process_improve.experiments._analyses.box_cox import _recommendation, box_c
 from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
-from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank
+from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank, marginal_tests
 from process_improve.experiments._analyses.prediction import _in_response_units
 from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
@@ -3518,7 +3518,355 @@ class TestTestsAtTheCentre:
             {"T": [150.0, 200.0] * 4, "S": ["Dry"] * 4 + ["Wet"] * 4, "y": [10, 18, 11, 20, 14, 22, 15, 24.0]}
         )
         result = analyze_experiment(data, response_column="y", model="y ~ T * S", analysis_type="significance")
-        assert set(result["significant_terms"] + result["not_significant_terms"]) == {"T", "S[T.Wet]", "T:S[T.Wet]"}
+        assert result["significant_terms"] + result["not_significant_terms"] == ["S", "T", "T:S"], "as in the ANOVA"
+
+
+class TestSignificanceWithLabels:
+    """The significance analysis tests a term on average over the labels of a categorical factor, as the ANOVA does."""
+
+    @staticmethod
+    def _runs(slopes: dict[str, float]) -> pd.DataFrame:
+        """T, P and one factor of labels, in duplicate: T's slope is given for each label."""
+        rows = [(T, P, label) for _ in range(2) for T in (-1.0, 1.0) for P in (-1.0, 1.0) for label in slopes]
+        runs = pd.DataFrame(rows, columns=["T", "P", "cat"])
+        noise = np.random.default_rng(5).standard_normal(len(runs))
+        return runs.assign(y=50 + runs["cat"].map(slopes) * runs["T"] + noise)
+
+    @staticmethod
+    def _lists(runs: pd.DataFrame, **options: object) -> dict:
+        options = {"model": "interactions", "analysis_type": ["significance", "anova", "coefficients"], **options}
+        return analyze_experiment(runs, response_column="y", **options)
+
+    def test_the_verdict_on_a_slope_does_not_depend_on_which_label_sorts_first(self) -> None:
+        """T has no effect at a and a large one at b: the test at the first label left T out, or not."""
+        runs = self._runs({"a": 0.0, "b": 6.0})
+        found = self._lists(runs)
+        swapped = self._lists(runs.assign(cat=runs["cat"].map({"a": "b", "b": "a"})))
+        assert found["significant_terms"] == swapped["significant_terms"] == ["T", "T:cat"]
+        # A balanced design: the ANOVA's rows and the coefficients' t-tests are the same tests.
+        assert found["significant_terms"] == [r["source"] for r in found["anova_table"] if (r["p_value"] or 1) < 0.05]
+        p_values = {row["term"]: row["p_value"] for row in found["coefficients"]}
+        assert [t for t in ("T", "P", "cat", "T:P", "T:cat", "P:cat") if p_values[t] < 0.05] == ["T", "T:cat"]
+
+    @pytest.mark.parametrize(
+        "model", ["interactions", "y ~ (T + P + cat)**2", "y ~ (T + P + C(cat, Treatment('c')))**2"]
+    )
+    def test_a_factor_of_three_labels_is_one_term(self, model: str) -> None:
+        """One verdict on its two degrees of freedom, not one for each contrast with the first label."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).drop(index=[3, 10])  # not balanced: the tests are marginal
+        found = self._lists(runs, model=model)
+        name = "C(cat, Treatment('c'))" if "Treatment" in model else "cat"
+        assert found["significant_terms"] == ["T", f"T:{name}"]
+        assert set(found["not_significant_terms"]) == {name, "P", "T:P", f"P:{name}"}
+
+    def test_a_factor_with_one_label_is_not_estimable_and_moves_no_other_verdict(self) -> None:
+        """Its only column is the constant, so nothing of it is left to test; the other terms keep their verdicts."""
+        runs = self._runs({"a": 0.0, "b": 6.0})
+        found = self._lists(runs, model="y ~ T + P + cat", analysis_type="significance")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the fit says, rightly, that the model matrix has lost a rank
+            options = {"model": "y ~ T + P + cat + site", "analysis_type": "significance"}
+            beside = self._lists(runs.assign(site="north"), **options)
+        assert beside["not_estimable_terms"] == ["site"]
+        assert found["not_estimable_terms"] == []
+        for key in ("significant_terms", "not_significant_terms"):
+            assert beside[key] == found[key]
+
+    def test_a_factor_of_labels_alone_without_a_constant_is_tested_on_every_label(self) -> None:
+        """No other term reproduces any of it: the test is that every label's mean is zero, on three degrees of freedom.
+
+        statsmodels' own F test is not this one: it finds the constant that the three columns add up to, and tests
+        that the means are equal. The p-value here is worked out by hand.
+        """
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0})  # each mean near 50
+        found = self._lists(runs, model="y ~ 0 + cat", analysis_type="significance")
+        assert (found["significant_terms"], found["not_estimable_terms"]) == (["cat"], [])
+        quiet = runs.assign(y=np.random.default_rng(8).standard_normal(len(runs)))  # each mean near 0
+        means = quiet.groupby("cat")["y"].transform("mean")
+        explained, left = float((means**2).sum()), float(((quiet["y"] - means) ** 2).sum())
+        p_value = stats.f.sf((explained / 3) / (left / (len(quiet) - 3)), 3, len(quiet) - 3)
+        assert p_value > 0.05
+        self._assert_p_value(quiet, "cat", p_value, model="y ~ 0 + cat", analysis_type="significance")
+
+    def test_the_p_values_are_the_marginal_tests_under_sum_to_zero_contrasts(self) -> None:
+        """The Type III table of the sum-coded model in statsmodels, on unbalanced runs, decides each term."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).drop(index=[3, 10])
+        fit = smf.ols("y ~ (T + P + C(cat, Sum))**2", runs).fit()
+        expected = sm.stats.anova_lm(fit, typ=3)["PR(>F)"].drop(["Intercept", "Residual"])
+        for name, p_value in expected.items():
+            term = name.replace("C(cat, Sum)", "cat")
+            assert term in self._lists(runs, significance_level=p_value * 1.0001)["significant_terms"]
+            assert term in self._lists(runs, significance_level=p_value * 0.9999)["not_significant_terms"]
+
+    @pytest.mark.parametrize("known", [{"sigma": 1.3}, {"error": (1.69, 7)}])
+    def test_an_error_known_from_elsewhere_judges_all_the_labels_together(self, known: dict) -> None:
+        """The F test's numerator is the drop in the residual sum of squares, over the error given."""
+        runs = self._runs({"a": 0.0, "b": 0.8, "c": 1.6})
+        rss = [smf.ols(f"y ~ {rhs}", runs).fit().ssr for rhs in ("T + P + cat", "T * cat + P")]
+        ratio = (rss[0] - rss[1]) / 2 / 1.69
+        p_value = stats.chi2.sf(2 * ratio, 2) if "sigma" in known else stats.f.sf(ratio, 2, 7)
+        for level, where in ((p_value * 1.0001, "significant_terms"), (p_value * 0.9999, "not_significant_terms")):
+            found = self._lists(runs, model="y ~ T * cat + P", significance_level=level, **known)
+            assert "T:cat" in found[where]
+
+    @pytest.mark.parametrize("how", ["filtered", "responses missing"])
+    def test_a_label_no_run_is_left_with_changes_nothing(self, how: str) -> None:
+        """A category stays with its column when its runs go: the fit, the lists and the ANOVA are those of the rest."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0})
+        rest = runs[runs["cat"] != "c"]
+        kept = runs.assign(cat=runs["cat"].astype("category"))
+        kept = kept[kept["cat"] != "c"] if how == "filtered" else kept.assign(y=kept["y"].where(kept["cat"] != "c"))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the runs left out are named
+            found, expected = self._lists(kept), self._lists(rest)
+        assert found["significant_terms"] == expected["significant_terms"] == ["T", "T:cat"]
+        assert found["not_estimable_terms"] == []
+        assert found["model_summary"]["rank_deficient"] is False
+        assert found["anova_table"] == expected["anova_table"]
+
+    @pytest.mark.parametrize("how", ["filtered", "responses missing"])
+    @pytest.mark.parametrize("analysis", ["prediction", "confirmation_test", "glm"])
+    def test_new_points_copied_from_the_runs_are_predicted_when_a_label_lost_its_runs(
+        self, analysis: str, how: str
+    ) -> None:
+        """The points still carry the category without runs: they are predicted as points of text labels are."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).assign(y=lambda d: np.round(d["y"]))
+        kept = runs.assign(cat=runs["cat"].astype("category"))
+        kept = kept[kept["cat"] != "c"] if how == "filtered" else kept.assign(y=kept["y"].where(kept["cat"] != "c"))
+        points = kept[["T", "P", "cat"]].head(2)
+        options = {"analysis_type": analysis, "new_points": points}
+        options |= {"observed_at_new": [50.0, 51.0]} if analysis == "confirmation_test" else {}
+        options |= {"family": "poisson"} if analysis == "glm" else {}
+        found = self._quiet(kept, **options)
+        options["new_points"] = points.astype({"cat": str})
+        expected = self._quiet(runs[runs["cat"] != "c"], **options)
+        key = "predictions" if analysis == "prediction" else analysis
+        assert found[key] == expected[key]
+
+    @pytest.mark.parametrize("dtype", ["category", "str"])
+    def test_a_new_point_at_a_label_without_runs_is_refused_by_name(self, dtype: str) -> None:
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).astype({"cat": dtype})
+        with pytest.raises(ValueError, match=r"new_points sets cat to \['c'\], which no run has: \['a', 'b'\]"):
+            self._quiet(
+                runs[runs["cat"] != "c"], analysis_type="prediction", new_points=runs[["T", "P", "cat"]].head(3)
+            )
+
+    @staticmethod
+    def _quiet(runs: pd.DataFrame, **options: object) -> dict:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the fit says that it lacks rank
+            return TestSignificanceWithLabels._lists(runs, **options)
+
+    def _assert_p_value(self, runs: pd.DataFrame, term: str, p_value: float, **options: object) -> None:
+        above = self._quiet(runs, significance_level=p_value * 1.0001, **options)
+        assert term in above["significant_terms"]
+        assert term in self._quiet(runs, significance_level=p_value * 0.9999, **options)["not_significant_terms"]
+
+    @pytest.mark.parametrize("labelled", [True, False])
+    @pytest.mark.parametrize("noise", [1e-8, 1e-7, 1e-6, 1e-5, 1e-4])
+    def test_the_lists_the_effects_and_the_anova_name_the_same_aliases(self, noise: float, labelled: bool) -> None:
+        """D is A recorded again, to some digits: a label factor beside them split A + D, and hid its effect."""
+        rng = np.random.default_rng(6)
+        runs = pd.DataFrame(np.vstack([_full_factorial(3)] * 2), columns=["A", "B", "L"])
+        runs["y"] = 2 * runs["A"] + rng.standard_normal(16)
+        runs["D"] = runs["A"] + noise * rng.standard_normal(16)
+        runs["L"] = np.where(runs["L"] > 0, "q", "p") if labelled else runs["L"]
+        found = self._quiet(runs, model="main_effects", analysis_type=["significance", "anova", "effects"])
+        listed = found["significant_terms"] + found["not_significant_terms"]
+        assert set(listed) == set(found["effects"]) == {row["source"] for row in found["anova_table"]} - {"Residual"}
+        assert ("A + D" in found["significant_terms"]) == (noise < 1e-4)
+
+    def test_the_note_names_the_lists_that_hold_a_term_and_a_model_that_helps(self) -> None:
+        """Two labels made in two blocks, four labels made in them, and the nine runs with interactions."""
+        rows = [(t, x) for _ in range(3) for t in (-1.0, 1.0) for x in "pqrs"]
+        runs = pd.DataFrame(rows, columns=["T", "L"]).assign(Block=lambda d: np.where(d["L"].isin(["p", "q"]), 1, 2))
+        runs["y"] = np.random.default_rng(1).standard_normal(len(runs))
+        nine = self._nine_runs_twice().assign(y=np.random.default_rng(8).standard_normal(18))
+        two = runs[runs["L"].isin(["p", "r"])]
+        for table, model, not_estimable, partial, helps in (
+            (two, "main_effects", True, False, False),
+            (two, "interactions", True, False, False),  # the block holds L in main_effects too
+            (runs, "main_effects", False, True, False),
+            (nine, "interactions", True, False, True),
+        ):
+            found = self._quiet(table, model=model)
+            assert (bool(found["not_estimable_terms"]), "partially_tested_terms" in found) == (not_estimable, partial)
+            note = found["significance_note"]
+            assert ("not_estimable_terms" in note) == ("fit a model without" in note) == not_estimable
+            assert ("partially_tested_terms" in note) == partial
+            assert ("model='main_effects'" in note) == helps
+
+    @staticmethod
+    def _blends(rng: np.random.Generator) -> pd.DataFrame:
+        """Seven blends of three components, each made on three machines, twice."""
+        blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (1 / 3, 1 / 3, 1 / 3)]
+        rows = [(*map(float, blend), machine) for _ in range(2) for blend in blends for machine in "uvw"]
+        runs = pd.DataFrame(rows, columns=["x1", "x2", "x3", "s"])
+        return runs.assign(y=5 * runs["x1"] + 4 * runs["x2"] + rng.standard_normal(42))
+
+    def test_a_scheffe_model_tests_a_process_factor_of_labels_as_one_term(self) -> None:
+        runs = self._blends(np.random.default_rng(3))
+        full, without = (smf.ols(f"y ~ x1 + x2 {more}", runs).fit() for more in ("+ s", ""))
+        self._assert_p_value(runs, "s", full.compare_f_test(without)[1], model="scheffe_linear")
+        renamed = runs.assign(s=runs["s"].map({"u": "u", "v": "w", "w": "v"}))
+        for model in ("scheffe_linear", "scheffe_quadratic"):
+            found, swapped = (
+                self._quiet(table, model=model, analysis_type="significance") for table in (runs, renamed)
+            )
+            for key in ("significant_terms", "not_significant_terms", "not_estimable_terms"):
+                assert found[key] == swapped[key]
+            assert found["linear_blending_p_value"] == pytest.approx(swapped["linear_blending_p_value"])
+        assert found["not_estimable_terms"] == ["s", "x1:s", "x2:s", "x3:s"]
+        assert "model='scheffe_linear'" in found["significance_note"]
+
+    @pytest.mark.slow
+    def test_a_process_factor_without_effect_is_found_at_the_stated_rate_in_a_scheffe_model(self) -> None:
+        def found(rng: np.random.Generator) -> bool:
+            runs = self._blends(rng)
+            lists = self._quiet(runs, model="scheffe_linear", analysis_type="significance")
+            return lists["significant_terms"] == ["s"]
+
+        assert_rate(found, 0.05, draws=300)
+
+    @staticmethod
+    def _nine_runs_twice() -> pd.DataFrame:
+        cells = [(i, j, (i + j) % 3) for _ in range(2) for i in range(3) for j in range(3)]
+        return pd.DataFrame(cells, columns=list("ABC")).map(lambda level: "xyz"[level])
+
+    def test_what_no_term_holds_alone_is_not_estimable_and_a_smaller_model_tests_it(self) -> None:
+        """Nine runs of three factors at three labels, twice: each term lies in the others, and none in one other."""
+        runs = self._nine_runs_twice()
+        runs["y"] = 5 * (runs["A"] == "z") + np.random.default_rng(8).standard_normal(18)
+        found = self._quiet(runs)
+        assert (found["significant_terms"], found["not_significant_terms"]) == ([], [])
+        assert found["not_estimable_terms"] == ["A", "B", "C", "A:B", "A:C", "B:C"]
+        assert "main_effects" in found["significance_note"]
+        assert "partially_tested_terms" not in found
+        smaller = self._quiet(runs, model="main_effects")
+        assert (smaller["significant_terms"], smaller["not_significant_terms"]) == (["A"], ["B", "C"])
+        assert "significance_note" not in smaller
+
+    def test_a_term_held_in_part_by_others_is_tested_on_the_rest_and_a_key_says_so(self) -> None:
+        """One of the nine cells of L and K is empty: one contrast of the eight is common to L, K and L:K."""
+        rows = [(a, x, k) for _ in range(2) for a in (-1.0, 1.0) for x in "pqr" for k in "uvw" if x + k != "rw"]
+        runs = pd.DataFrame(rows, columns=["A", "L", "K"])
+        runs["y"] = (
+            3 * runs["A"] + (runs["L"] + runs["K"] == "qv") + np.random.default_rng(9).standard_normal(len(runs))
+        )
+        found = self._quiet(runs)
+        assert found["partially_tested_terms"] == {
+            "L": {"df_tested": 1, "df_term": 2},
+            "K": {"df_tested": 1, "df_term": 2},
+            "L:K": {"df_tested": 3, "df_term": 4},
+        }
+        assert "partially_tested_terms" in found["significance_note"]
+        full, without = (smf.ols(f"y ~ A*L + A*K {more}", runs).fit() for more in ("+ L:K", ""))
+        assert without.df_resid - full.df_resid == 3
+        ratio = (without.ssr - full.ssr) / 3 / full.mse_resid
+        self._assert_p_value(runs, "L:K", stats.f.sf(ratio, 3, full.df_resid))
+
+    @pytest.mark.parametrize(
+        ("labels", "tested"), [("pqrs", {"L": {"df_tested": 2, "df_term": 3}}), ("pr", None)], ids=["part", "whole"]
+    )
+    def test_the_effect_of_a_block_is_not_that_of_a_factor_of_labels(self, labels: str, tested: dict | None) -> None:
+        """L holds the difference of the blocks, which alone act, in part or wholly: L keeps what is within them."""
+        rows = [(t, x) for _ in range(3) for t in (-1.0, 1.0) for x in labels]
+        runs = pd.DataFrame(rows, columns=["T", "L"]).assign(Block=lambda d: np.where(d["L"].isin(["p", "q"]), 1, 2))
+        runs["y"] = 9.0 * runs["Block"] + np.random.default_rng(1).standard_normal(len(runs))
+        found = self._quiet(runs, model="main_effects")
+        assert found["significant_terms"] == []
+        assert found.get("partially_tested_terms") == tested
+        assert found["not_estimable_terms"] == ([] if tested else ["L"])
+        if tested:
+            full, without = (smf.ols(f"y ~ T + C(Block) {more}", runs).fit() for more in ("+ L", ""))
+            ratio = (without.ssr - full.ssr) / 2 / full.mse_resid
+            self._assert_p_value(runs, "L", stats.f.sf(ratio, 2, full.df_resid), model="main_effects")
+
+    @pytest.mark.parametrize("word", [["A", "B", "C"], ["A", "B"]])
+    def test_a_chain_aliased_through_a_factor_of_labels_is_one_entry(self, word: list[str]) -> None:
+        """D = ABC, and D = AB, as a label: the lists are those of the numeric D, under the names of the effects."""
+        x = np.vstack([_full_factorial(3)] * 2)
+        runs = pd.DataFrame(x, columns=list("ABC"))
+        runs["y"] = 10 + 3 * x[:, 0] + 2 * x[:, 0] * x[:, 1] + np.random.default_rng(1).standard_normal(16)
+        numeric = runs.assign(D=runs[word].prod(axis=1))
+        both = ["significance", "effects"]
+        expected = self._quiet(numeric, analysis_type=both)
+        found = self._quiet(numeric.assign(D=np.where(numeric["D"] > 0, "q", "p")), analysis_type=both)
+        for key in ("significant_terms", "not_significant_terms", "not_estimable_terms"):
+            assert set(found[key]) == set(expected[key])
+        assert set(found["significant_terms"] + found["not_significant_terms"]) == set(found["effects"])
+        assert "significance_note" not in found
+
+    @pytest.mark.parametrize("active", ["D:E", "A"])
+    def test_a_chain_is_tested_beside_an_interaction_it_is_not_aliased_with(self, active: str) -> None:
+        """A = BC, B and C labels, D:E correlated with A: the chain is tested given D:E, as with B and C numeric."""
+        b, c = np.repeat([-1.0, -1, 1, 1], 8), np.repeat([-1.0, 1, -1, 1], 8)
+        d = np.tile([-1.0, 1], 16)
+        runs = pd.DataFrame(
+            {"A": b * c, "B": b, "C": c, "D": d, "E": d * b * c * np.tile([1, 1, 1, 1, 1, 1, -1, -1], 4)}
+        )
+        runs["y"] = 2 * (runs["D"] * runs["E"] if active == "D:E" else runs["A"])
+        runs["y"] += np.random.default_rng(3).standard_normal(32)
+        model = "y ~ A + B + C + D + E + B:C + D:E"
+        labelled = runs.assign(B=np.where(b > 0, "q", "p"), C=np.where(c > 0, "q", "p"))
+        found = self._quiet(labelled, model=model)
+        assert found["significant_terms"] == [{"A": "A + B:C"}.get(active, active)]
+        t_test = smf.ols("y ~ A + B + C + D + E + D:E", runs).fit().pvalues["A"]
+        self._assert_p_value(labelled, "A + B:C", t_test, model=model)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("design", ["aliased", "blocks", "unbalanced"])
+    def test_a_term_without_effect_is_found_at_the_stated_rate(self, design: str) -> None:
+        def found(rng: np.random.Generator) -> bool:
+            if design == "blocks":  # four labels over two blocks, which act
+                runs = pd.DataFrame({"T": np.tile([-1.0, 1], 12), "L": np.tile(list("ppqqrrss"), 3)})
+                block = np.where(runs["L"].isin(["p", "q"]), -1.0, 1.0)
+                rhs, inert, signal = "Block1 + T + L", "L", 3 * block
+                runs = runs.assign(Block1=block)
+            else:
+                b, c, d, e = rng.choice([-1.0, 1], (4, 24))
+                runs = pd.DataFrame({"A": b * c, "B": np.where(b > 0, "q", "p"), "C": np.where(c > 0, "q", "p")})
+                runs = runs.assign(D=d, E=e, L=rng.choice(list("xyz"), 24))
+                inert = "A + B:C" if design == "aliased" else "L"
+                rhs, signal = "A + B + C + D + E + B:C + D:E" + " + L" * (design == "unbalanced"), 4 * d * e
+            fit = smf.ols(f"y ~ {rhs}", runs.assign(y=signal + rng.standard_normal(24))).fit()
+            return marginal_tests(fit, blocks=("Block1",))[0][inert] < 0.05
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert_rate(found, 0.05, draws=600)
+
+    @pytest.mark.parametrize("design", ["nine runs", "chains", "random", "blocks"])
+    def test_the_order_of_the_factors_the_rows_and_the_labels_changes_nothing(self, design: str) -> None:
+        rng = np.random.default_rng(12)
+        if design == "nine runs":
+            runs = self._nine_runs_twice()
+        elif design == "chains":
+            x = np.vstack([_full_factorial(3)] * 2)
+            runs = pd.DataFrame(x, columns=list("ABC")).assign(D=np.where(x.prod(axis=1) > 0, "q", "p"))
+        else:
+            runs = pd.DataFrame(rng.choice([-1.0, 1], (18, 4)), columns=list("ABCD"))
+            runs["L"] = rng.choice(list("xyz"), 18)
+        blocks = "Block1 + " if design == "blocks" else ""
+        runs["Block1"] = rng.choice([-1.0, 1], len(runs))
+        runs["y"] = rng.standard_normal(len(runs)) + 2 * pd.factorize(runs["A"])[0]
+
+        def p_values(table: pd.DataFrame) -> pd.Series:
+            """Return each entry's p-value, the entries and the factors in them in one order, without signs."""
+            factors = " + ".join(name for name in table if name not in {"y", "Block1"})
+            fit = smf.ols(f"y ~ {blocks}({factors}){'' if blocks else '**2'}", table).fit()
+            found = marginal_tests(fit, blocks=("Block1",))[0]
+            chains = [[":".join(sorted(term.split(":"))) for term in re.split(" [+-] ", entry)] for entry in found]
+            return pd.Series(found.values(), index=[" + ".join(sorted(chain)) for chain in chains]).sort_index()
+
+        swap = {"x": "z", "z": "x", "p": "q", "q": "p"}
+        labelled = [name for name in runs if not pd.api.types.is_numeric_dtype(runs[name])]
+        swapped = runs.assign(**{name: runs[name].map(lambda label: swap.get(label, label)) for name in labelled})
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for changed in (runs[list(runs)[::-1]], shuffle_rows(runs), swapped):
+                pd.testing.assert_index_equal(p_values(changed).index, p_values(runs).index)
+                assert_unchanged(p_values, runs, changed, rtol=1e-7)
 
 
 # The coefficients' scale: coding="actual", "coded", or ranges (#513)
