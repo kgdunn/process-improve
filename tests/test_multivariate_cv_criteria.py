@@ -970,7 +970,7 @@ def _held_out_by_hand(folds: list[dict], y: np.ndarray, n_components: int) -> di
                 out["per_fold_press"][a, k] += residual @ residual
                 if seen.any():
                     out["per_obs_sse"][a, i] = residual @ residual
-        out["per_fold_rmse"][:, k] = np.sqrt(out["per_fold_press"][:, k] / max(cells, 1))
+        out["per_fold_rmse"][:, k] = np.sqrt(out["per_fold_press"][:, k] / cells) if cells else np.nan
     out["slope_ratio"] = np.where(weight > 0, numerator / np.where(weight > 0, weight, 1.0), np.nan)
     out["slope_weight"] = weight
     out["r_cv"] = tu / np.sqrt(tt * uu)
@@ -1521,7 +1521,7 @@ def test_held_out_pass_on_folds_built_by_hand() -> None:
     Row 0, y = 4, scaled loading 0.5 (1 in units): residual 3, then 3 - 2 * 1 = 1; the slope
     numerator is 2 * 3 * 1 = 6 over a weight of 4, s = 1.5; u = (3 / 2) * 0.5 / 0.25 = 3. The
     second component's loading is 0: no weight, so no slope ratio, u = 0 and no correlation.
-    Rows 1 and 2 have no response: no residual, an RMSE of 0 over their fold, no SSE.
+    Rows 1 and 2 have no response: no residual, so no RMSE over their fold and no SSE.
     """
     folds = [_fold_by_hand([0], [[2.0, 1.0]], [0.5, 0.0]), _fold_by_hand([1, 2], [[1.0, 1.0], [3.0, 2.0]], [0.5, 0.0])]
     with warnings.catch_warnings():
@@ -1530,7 +1530,7 @@ def test_held_out_pass_on_folds_built_by_hand() -> None:
     np.testing.assert_array_equal(held.press_y, [[1.0], [1.0]])
     np.testing.assert_array_equal(held.per_obs_sse, [[1.0, np.nan, np.nan], [1.0, np.nan, np.nan]])
     np.testing.assert_array_equal(held.per_fold_press, [[1.0, 0.0], [1.0, 0.0]])
-    np.testing.assert_array_equal(held.per_fold_rmse, [[1.0, 0.0], [1.0, 0.0]])
+    np.testing.assert_array_equal(held.per_fold_rmse, [[1.0, np.nan], [1.0, np.nan]])
     assert held.press_baseline == 9.0
     np.testing.assert_array_equal(held.slope_ratio, [1.5, np.nan])
     np.testing.assert_array_equal(held.slope_weight, [4.0, 0.0])

@@ -94,6 +94,7 @@ from ._common import (
     check_whole,
     column_mean,
     column_sd,
+    rms_held_out_error,
 )
 from ._diagnostics import _t2_score_sd
 from ._limits import hotellings_t2_limit, spe_calculation
@@ -360,7 +361,7 @@ def _heldout_pass(folds: list[_Fold], y_values: np.ndarray, n_components: int) -
         y_test = y_values[fold.test]
         observed = ~np.isnan(y_test)
         has_y = observed.any(axis=1)
-        n_cells = max(1, int(observed.sum()))
+        n_cells = int(observed.sum())
         # a = 0 predicts the training-fold mean; a missing cell's residual is zero.
         residual_prev = np.where(observed, y_test - fold.y_centre, 0.0)
         press_baseline += float(np.sum(residual_prev**2))
@@ -387,7 +388,7 @@ def _heldout_pass(folds: list[_Fold], y_values: np.ndarray, n_components: int) -
                 np.nan,  # pragma: no mutate - None is stored as NaN in this float array
             )
             per_fold_press[a, k] = float(squared.sum())
-            per_fold_rmse[a, k] = float(np.sqrt(squared.sum() / n_cells))
+            per_fold_rmse[a, k] = rms_held_out_error(squared.sum(), n_cells)
             residual_prev = residual
 
     with np.errstate(invalid="ignore"):  # no weight (every t or c~ is 0) leaves a numerator of 0: 0 / 0
@@ -787,8 +788,10 @@ def _predictive_criteria(
     with warnings.catch_warnings():  # one fold has no spread: NaN, and nanstd warns
         warnings.simplefilter("ignore", RuntimeWarning)  # pragma: no mutate - nanstd warns no other kind
         se_press = np.nanstd(held.per_fold_press, axis=1, ddof=1) / np.sqrt(n_folds)
-        se_rmsecv = np.nanstd(held.per_fold_rmse, axis=1, ddof=1) / np.sqrt(n_folds)
-    rmsecv = np.sqrt(held.press_y.sum(axis=1) / observed.sum())  # each Y column has an observed cell
+        # A fold with no observed Y cell judged nothing, and is NaN in every row.
+        n_judged_folds = np.sum(~np.isnan(held.per_fold_rmse[0]))
+        se_rmsecv = np.nanstd(held.per_fold_rmse, axis=1, ddof=1) / np.sqrt(n_judged_folds)
+    rmsecv = rms_held_out_error(held.press_y.sum(axis=1), observed.sum())
     vdv_recommended, vdv_p = _vandervoet_randomization(
         held.per_obs_sse,
         total_rmsecv=rmsecv,

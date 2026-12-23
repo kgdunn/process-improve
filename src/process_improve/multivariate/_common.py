@@ -984,6 +984,17 @@ def _vandervoet_randomization(
     return recommended, p_values
 
 
+def rms_held_out_error(press: np.ndarray | float, n_cells: np.ndarray | float) -> np.ndarray:
+    """Return the root mean squared held-out error: PRESS over the held-out cells that entered it.
+
+    A cell with no observed value, or no prediction, adds nothing to PRESS, so it is not counted
+    either. Counting it made the error too small by the root of the fraction observed. The error is
+    NaN, not 0, where no cell was judged.
+    """
+    cells = np.asarray(n_cells, dtype=float)
+    return np.sqrt(press / np.where(cells > 0, cells, np.nan))
+
+
 def _equal_weight_r2_total(per_target: np.ndarray) -> np.ndarray:
     r"""Pool per-target validated :math:`R^2_Y` with every target weighted equally.
 

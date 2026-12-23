@@ -51,6 +51,7 @@ from ._common import (
     largest_ssq_column,
     refuse_empty_block,
     resolve_loop_settings,
+    rms_held_out_error,
     text_table,
     unobserved_columns,
     user_stacklevel,
@@ -1371,9 +1372,9 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         -------
         sklearn.utils.Bunch
             With ``n_components`` (int), ``rmsecv`` and ``se_rmsecv`` (Series
-            indexed ``1..A``), ``per_fold_rmsecv`` (DataFrame, components by
-            fold), ``press`` (Series), ``r2y_validated`` (DataFrame with one
-            column per target, plus ``"total"`` on the original Y scale and
+            indexed ``1..A``; the error is over the observed held-out Y cells),
+            ``per_fold_rmsecv`` (DataFrame, components by fold), ``press`` (Series),
+            ``r2y_validated`` (DataFrame with one column per target, plus ``"total"`` on the original Y scale and
             ``"scaled_total"`` with every target weighted equally),
             ``cv_predictions`` (DataFrame
             of the held-out predictions of the recommended model, averaged
@@ -1443,6 +1444,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         has_x = np.any([_rows_with_data(block.to_numpy(dtype=float)) for block in X.values()], axis=0)
         values = np.where(has_x[:, np.newaxis], y.to_numpy(dtype=float), np.nan)
         press = np.zeros((A, len(targets)))
+        n_judged = np.zeros(A)  # the held-out Y cells PRESS sums over
         per_fold = np.full((A, len(splits)), np.nan)
         # Held-out predictions are gathered by row position, as rows may share a label.
         gathered: dict[int, list[pd.DataFrame]] = {a: [] for a in component_index}
@@ -1459,7 +1461,9 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
                     predicted = model.predict(test_blocks).to_numpy()
                 residual = values[test] - predicted
                 press[a - 1] += np.nansum(residual**2, axis=0)
-                per_fold[a - 1, fold] = float(np.sqrt(np.nanmean(residual**2)))
+                cells = int(np.sum(~np.isnan(residual)))
+                n_judged[a - 1] += cells
+                per_fold[a - 1, fold] = rms_held_out_error(np.nansum(residual**2), cells)
                 gathered[a].append(pd.DataFrame(predicted, index=test, columns=targets))
 
         # Weight the "predict the mean" reference by the same per-row coverage that
@@ -1474,10 +1478,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         per_target = 1.0 - press / np.where(tss > 0, tss, np.nan)
         total = 1.0 - press.sum(axis=1) / (tss.sum() if tss.sum() > 0 else np.nan)
 
-        n_predicted = float(tested.sum())
-        rmsecv = pd.Series(
-            np.sqrt(press.sum(axis=1) / max(n_predicted * len(targets), 1.0)), index=component_index, name="RMSECV"
-        )
+        rmsecv = pd.Series(rms_held_out_error(press.sum(axis=1), n_judged), index=component_index, name="RMSECV")
         # A component with fewer than two folds has no spread (NaN), and nanstd warns of it.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # pragma: no mutate - only RuntimeWarnings arise here

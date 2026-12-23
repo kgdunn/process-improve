@@ -224,7 +224,7 @@ def _cross_validated_by_hand(
     return {
         "press": press,
         "per_fold": per_fold,
-        "rmsecv": np.sqrt(press.sum(axis=1) / (tested.sum() * y.shape[1])),
+        "rmsecv": np.sqrt(press.sum(axis=1) / (tested @ (~np.isnan(values)).sum(axis=1))),
         "se": np.std(per_fold, axis=1, ddof=1) / np.sqrt(len(folds)) if len(folds) > 1 else np.nan,
         "r2": 1 - press / tss,
         "total": 1 - press.sum(axis=1) / tss.sum(),

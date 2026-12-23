@@ -60,6 +60,7 @@ from ._common import (
     largest_ssq_column,
     refuse_empty_block,
     resolve_loop_settings,
+    rms_held_out_error,
     score_variances,
     unobserved_columns,
     user_stacklevel,
@@ -221,13 +222,20 @@ def _direct_weights(x_weights: np.ndarray, x_loadings: np.ndarray) -> np.ndarray
     return x_weights @ safe_inverse(x_loadings.T @ x_weights, what="(x_loadings' @ x_weights)")
 
 
+def _judged_folds(per_fold: np.ndarray) -> np.ndarray:
+    """Return the folds (columns) in which some component count (row) has a value."""
+    return np.compress(~np.isnan(per_fold).all(axis=0), per_fold, axis=1)
+
+
 def _standard_error(per_fold: np.ndarray) -> np.ndarray:
     """Return the standard error of each row's mean over its folds (columns), ``ddof=1``.
 
-    A row is NaN in every fold or in none (a count that left a held-out row unpredicted
-    is NaN throughout), so its standard error is NaN or ``std / sqrt(folds)``; with a
-    single fold there is no spread to measure.
+    A fold that judged nothing, having no observed Y cell, is NaN in every row and is left out.
+    In the others a row is NaN in every fold or in none (a count that left a held-out row
+    unpredicted is NaN throughout), so its standard error is NaN or ``std / sqrt(folds)``; with
+    a single fold there is no spread to measure.
     """
+    per_fold = _judged_folds(per_fold)
     folds = per_fold.shape[1]
     if folds < 2:
         return np.full(per_fold.shape[0], np.nan)
@@ -2018,10 +2026,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Notes
         -----
         The pooled RMSECV in ``rmsecv["total"]`` is the square root of the
-        total PRESS over all fold-test rows divided by ``(N_eff * M)`` where
-        ``N_eff = N * n_repeats`` under repeated CV; the ``per_fold_rmsecv``
-        column for fold *f* is the square root of fold-*f*'s sum-of-squared
-        residuals over its own test rows.
+        total PRESS divided by the number of held-out Y cells it sums over: the
+        observed ones, each counted as often as its row was held out
+        (``N * M * n_repeats`` for a complete Y under repeated CV). A missing Y
+        cell is in neither. The ``per_fold_rmsecv`` column for fold *f* is the
+        same over fold *f*'s own test rows, NaN for a fold with no observed Y cell.
 
         References
         ----------
@@ -2119,7 +2128,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             x_test = x_values[test_idx]
             x_test_model = (x_test - x_centre) / x_scale
             y_test = y_values[test_idx]
-            n_test = len(test_idx)
+            n_judged = int(np.sum(~np.isnan(y_test)))
             y_loadings = np.asarray(model.y_loadings_)  # shape (M, A)
             x_loadings = model.x_loadings_.to_numpy()  # shape (K, A)
             for a in range(1, A + 1):
@@ -2131,7 +2140,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 fold_press = float(np.nansum(residuals_y**2))
                 press_y[a - 1] += np.nansum(residuals_y**2, axis=0)
                 press_x[a - 1] += np.nansum((x_test - x_hat) ** 2, axis=0)
-                per_fold_rmse[a - 1, fold_idx] = np.sqrt(fold_press / max(1, n_test * M))
+                per_fold_rmse[a - 1, fold_idx] = rms_held_out_error(fold_press, n_judged)
                 per_fold_press_total[a - 1, fold_idx] = fold_press
                 if fold_idx < first_repeat_fold_count:
                     oof[a - 1, test_idx, :] = y_hat
@@ -2141,8 +2150,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             for values in (press_y, press_x, per_fold_rmse, per_fold_press_total)
         )
 
-        # PRESS accumulates one residual per test-row evaluation, so the
-        # divisor is the actual number of those evaluations. Counting them
+        # PRESS accumulates one residual per observed Y cell of a test-row
+        # evaluation, so the divisor is the number of those cells. Counting them
         # directly, rather than assuming the splitter partitions the rows once
         # per repeat, is what makes a non-partition splitter come out right:
         # the docstring accepts any sklearn splitter, and a ShuffleSplit
@@ -2153,7 +2162,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         test_counts = np.zeros(N)
         for _, test_idx in splits:
             test_counts[test_idx] += 1.0
-        n_eff = float(test_counts.sum())
+        n_judged_y = test_counts @ ~np.isnan(y_values)  # one per response
 
         # The TSS denominators are weighted by the same per-row coverage, so
         # each row contributes to the "predict the mean" reference exactly as
@@ -2168,7 +2177,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         tss_x = np.nansum(test_counts[:, None] * x_centred_sq, axis=0)
 
         rmsecv = pd.DataFrame(
-            np.column_stack([np.sqrt(press_y / n_eff), np.sqrt(press_y.sum(axis=1) / (n_eff * M))]),
+            np.column_stack(
+                [rms_held_out_error(press_y, n_judged_y), rms_held_out_error(press_y.sum(axis=1), n_judged_y.sum())]
+            ),
             index=component_index,
             columns=[*y_columns, "total"],
         )
@@ -2278,14 +2289,16 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         selection_distribution: pd.Series | None = None
         selection_mode: int | None = None
         selection_is_stable: bool | None = None
-        # The fold loop gives every (component count, fold) cell of per_fold_rmse a finite
-        # value, the root of a nansum, so every repeat has folds to judge and casts a vote. A
+        # Every repeat holds out every row, so it has folds with an observed Y cell to judge and
+        # casts a vote; a fold with none is left out of its mean and standard error. A
         # count that left a held-out row unpredicted is NaN in every fold, and the rules pass
         # over it (#676). The 1se and min rules read no Q2 curve.
         if selection_rule in ("1se", "min") and repeats > 1:
             votes: list[int] = []
             for r in range(repeats):
-                fold_subset = per_fold_rmse[:, r * first_repeat_fold_count : (r + 1) * first_repeat_fold_count]
+                fold_subset = _judged_folds(
+                    per_fold_rmse[:, r * first_repeat_fold_count : (r + 1) * first_repeat_fold_count]
+                )
                 pick = _select_n_components(
                     selection_rule, mean_error=fold_subset.mean(axis=1), se_error=_standard_error(fold_subset)
                 )
