@@ -737,9 +737,9 @@ Also:
     comma, with how it was read, for you to check.
     Two different numbers that name a block, a plot or a level stay two: runs of the days
     20261201 and 20261202 are in two blocks. A whole number keeps all its digits,
-    and a decimal its first 15. A whole number of so many digits that it cannot be kept as a
-    number, 17 for example, is read as a label; two levels of a factor that differ only past
-    what a number keeps are refused, as a spreadsheet would make them one. A block column with one
+    also where 17 are too many for a number to hold, and a decimal its first 15. As a result or a
+    setting such a whole number is a number, to the nearest that can be held; two levels of a
+    factor that differ only past that are refused, as a spreadsheet would make them one. A block column with one
     value in every run makes no blocks, and the study's notes say so.
     A column headed Run order is guessed as the order the runs were made in. The run sheet lists
     the runs in that order, with their results, so the chart of the residuals in the order the

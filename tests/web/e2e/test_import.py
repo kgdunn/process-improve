@@ -171,3 +171,18 @@ def test_a_cell_that_can_be_read_two_ways_is_pointed_out_before_the_study_opens(
     assert said.startswith(
         "Read with a comma between the thousands, as the numbers of this column show a decimal point"
     )
+
+
+def test_two_long_block_numbers_stay_two_blocks_through_the_page(fresh_page):
+    """The page holds a number of 17 digits as the nearest one it can: the digits travel beside it."""
+    page = fresh_page
+    runs = [(day, a, b) for day in (12345678901234567, 12345678901234568) for a in (1, 2) for b in (10, 20)]
+    paste(
+        page, "Block,A,B,y\n" + "".join(f"{day},{a},{b},{a + b / 10 + 0.3 * i}\n" for i, (day, a, b) in enumerate(runs))
+    )
+    assert column(page, "Block").locator("select").input_value() == "block"
+    page.click("#import-open")
+    page.wait_for_function("document.querySelector('#workspace').dataset.phase === 'learn'")
+    settled(page)
+    reveal(page, "#runs")
+    assert headers(page)[2] == "Block"

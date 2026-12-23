@@ -473,7 +473,7 @@ def test_levels_and_plots_whose_numbers_share_six_digits_stay_apart(api):
 
 
 def test_whole_numbers_that_no_float_holds_name_each_plot_by_all_their_digits(api):
-    """Pasted, and as text in a workbook, whose own numbers hold 15 digits; as levels, the page refuses such twins."""
+    """Pasted, and as text in a workbook, whose own numbers hold 15 digits."""
     lots = [12345678901234567 + i for i in range(4)]
     head = ["Plot row", "Plot column", "A", "B", "y"]
     rows = [
@@ -483,19 +483,49 @@ def test_whole_numbers_that_no_float_holds_name_each_plot_by_all_their_digits(ap
         for again in (1, 2)
     ]
     text = "\n".join("\t".join(map(str, line)) for line in [head, *rows])
-    for asked in (
-        {"text": text},
-        {"xlsx_base64": workbook([head, *([str(row[0]), str(row[1]), *row[2:]] for row in rows)])},
-    ):
+    in_book = workbook([head, *([str(row[0]), str(row[1]), *row[2:]] for row in rows)])
+    for asked in ({"text": text}, {"xlsx_base64": in_book}):
         table = api.ok("api_read_table", asked)
-        assert table["columns"][0]["levels"] == [str(lots[0]), str(lots[1])]
+        assert (table["columns"][0]["kind"], table["columns"][0]["settings"]) == ("number", 2)
         design = study(api, table)["campaign"]["design"]
         assert [row[2:4] for row in design["rows"]] == [[1, 1], [1, 1], [1, 2], [1, 2], [2, 1], [2, 1], [2, 2], [2, 2]]
-        table["columns"][0].update(role="factor", name="Lot")
-        table["columns"][1]["role"] = table["columns"][2]["role"] = "ignore"
-        assert api.error("api_import_study", {"columns": table["columns"], "rows": table["rows"]}) == (
-            f"Factor Lot: {lots[1]} and {lots[0]} read as the same number; its levels must differ."
-        )
+
+
+#: Whole numbers that a float does not hold.
+LONG = ("12345678901234567", "9007199254740993", "12345678901234567890")
+
+
+@pytest.mark.parametrize("long", LONG)
+def test_a_long_whole_number_is_a_number_where_a_number_is_asked_for(api, long):
+    """A count or a setting of 17 digits is measured or set like any other: it is no label."""
+    text = f"A,B,y\n1,1,{long}\n2,1,1.5\n1,2,2.5\n2,2,3.5\n1,1,4.5\n2,2,5.5\n"
+    table = api.ok("api_read_table", {"text": text})
+    assert roles(table) == {"A": "factor", "B": "factor", "y": "response"}
+    assert study(api, table)["campaign"]["responses"] == [float(long), 1.5, 2.5, 3.5, 4.5, 5.5]
+    text = f"A,B,y\n{long},1,1.5\n5,1,2.5\n{long},2,3.5\n5,2,4.5\n{long},1,1.7\n5,2,5.5\n"
+    made = study(api, api.ok("api_read_table", {"text": text}))["campaign"]["design"]
+    assert made["spec"]["factors"][0] == {"name": "A", "low": 5.0, "high": float(long), "units": ""}
+
+
+def test_the_digits_of_a_long_number_count_only_beside_that_number(api):
+    """The page sends the digits back beside the rows; what is not the number's own digits is passed over."""
+    table = api.ok("api_read_table", {"text": two_days("12345678901234567", "12345678901234568")})
+    block = table["columns"][0]
+    assert block["digits"] == {str(i): "12345678901234567" for i in range(4)}, "the other is a float as it stands"
+    for wrong in ({"0": "1", "1": "x", "2": 7, "3": "9" * 400, "99": "5"}, ["12345678901234567"], "text", None):
+        block["digits"] = wrong
+        made = study(api, table)
+        assert made["notes"] == ["The block column, Block, has one value in every run, so the study has no blocks."]
+
+
+def test_an_order_that_starts_again_in_two_blocks_of_long_numbers_is_read(api):
+    text = "Block,RunOrder,A,B,y\n" + "\n".join(
+        f"{12345678901234567 + i // 4},{4 - i % 4},{a},{b},{i}"
+        for i, (a, b) in enumerate([(1, 10), (2, 10), (1, 20), (2, 20)] * 2)
+    )
+    table = api.ok("api_read_table", {"text": text})
+    table["columns"][1]["role"] = "order"
+    assert study(api, table)["campaign"]["responses"] == [3, 2, 1, 0, 7, 6, 5, 4]
 
 
 @pytest.mark.parametrize("count", ["100000000000000000", "9007199254740992", "1e300"])

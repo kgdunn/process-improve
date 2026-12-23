@@ -1107,7 +1107,12 @@ def _categorical_factor(name: str, raw: object) -> Factor:
 
 
 def _level_text(value: object) -> str:
-    """Write a level as the label it is: a number a spreadsheet read back, such as 2.0, as the 2 it was."""
+    """Write a level as the label it is: a number a spreadsheet read back, such as 2.0, as the 2 it was.
+
+    A long whole number of a table is the digits typed (:class:`_Typed`).
+    """
+    if isinstance(value, _Typed) and value.digits:
+        return value.digits
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value).strip()
@@ -6651,11 +6656,27 @@ MOVED_TOGETHER = 0.7
 NOT_SEPARABLE = 0.95
 
 
-def _cell(value: object) -> float | str | None:
-    """Read one cell of a table: a finite number, a label, or None for a blank. Nothing in it is ever evaluated.
+class _Typed(float):
+    """A number of a table, with its ``digits`` as typed when it is a whole number that no float holds exactly.
 
-    A whole number typed with more digits than a float holds is a label, so that two of them stay two.
+    It is a number wherever a number is asked for, and its digits wherever the column names a block, a plot or a
+    level, so that 12345678901234567 and 12345678901234568 stay two.
     """
+
+    digits: str | None = None
+
+
+def _with_digits(number: float, text: str) -> float:
+    """Return a number read from ``text`` with its digits, when it is a whole number that a float does not hold."""
+    if not re.fullmatch(r"[-+]?\d+", text) or int(text) == int(number):
+        return number
+    typed = _Typed(number)
+    typed.digits = str(int(text))
+    return typed
+
+
+def _cell(value: object) -> float | str | None:
+    """Read one cell of a table: a finite number, a label, or None for a blank. Nothing in it is ever evaluated."""
     if value is None or isinstance(value, bool):
         return None if value is None else str(value)
     if isinstance(value, (int, float)):
@@ -6667,8 +6688,7 @@ def _cell(value: object) -> float | str | None:
     if text.lower() in _BLANK_CELLS:
         return None
     number = _number(text) if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", text) else None
-    whole = number is not None and re.fullmatch(r"[-+]?\d+", text)
-    return text[:64] if number is None or (whole and int(text) != int(number)) else number
+    return text[:64] if number is None else _with_digits(number, text)
 
 
 def _is_number(text: str, *, comma: bool) -> bool:
@@ -6727,7 +6747,7 @@ _GROUPED = {
 }
 
 
-class _TwoWays(float):
+class _TwoWays(_Typed):
     """A number typed so that it can be read two ways, as 1,050 is 1.05 or 1050, or with its thousands apart.
 
     ``typed`` is the cell as it stood, ``mark`` the decimal mark its own column shows, if it shows one, and
@@ -6791,7 +6811,9 @@ def _marked_column(
         two_ways = _GROUPED["."].fullmatch(text) or _GROUPED[","].fullmatch(text)
         apart = mark and _GROUPED[mark].fullmatch(text)
         if two_ways and isinstance(cell, float) and (apart or (not mark and any(m in text for m in doubtful))):
+            digits = getattr(cell, "digits", None)
             cell = _TwoWays(cell)
+            cell.digits = digits
             cell.typed, cell.mark, cell.elsewhere = text, mark, " and ".join(said)
         read.append(cell)
     return read
@@ -6901,7 +6923,7 @@ def _read_as(values: list[float | str | None]) -> str | None:
     for mark in _THOUSANDS:  # the decimal mark the cells were read with
         word, instead = ("point", "comma") if mark == "." else ("comma", "point")
         doubted = [v for v in values if isinstance(v, _TwoWays) and (v.mark == mark if v.mark else mark in v.typed)]
-        if not (cells := {v.typed: _level_text(float(v)) for v in doubted}):
+        if not (cells := {v.typed: _level_text(v) for v in doubted}):
             continue
         listed = [f"{typed} as {read}" for typed, read in itertools.islice(cells.items(), 3)]
         shown = "; ".join([*listed, *([f"and {len(cells) - 3} more"] if len(cells) > 3 else [])])
@@ -6926,7 +6948,7 @@ def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
     kind = "number" if there and len(numbers) == len(there) else "text" if there else "empty"
     with_units = _WITH_UNITS.match(heading)
     words, units = (with_units[1], with_units[2]) if with_units and with_units[1] else (heading, "")
-    distinct = list(dict.fromkeys(there))
+    distinct = list(dict.fromkeys(map(_level_text, there)))
     return {
         "heading": heading,
         "name": suggest_identifier(words),
@@ -6937,7 +6959,7 @@ def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
         "settings": len(distinct),
         "low": min(numbers) if kind == "number" else None,
         "high": max(numbers) if kind == "number" else None,
-        "levels": [_level_text(v) for v in distinct[: MAX_LEVELS + 1]] if kind == "text" else None,
+        "levels": distinct[: MAX_LEVELS + 1] if kind == "text" else None,
         "read_as": _read_as(there),
     }
 
@@ -7076,7 +7098,8 @@ def read_table(request: dict) -> dict:
     design exported from JMP, Minitab, Design-Expert or MODDE is known by its headings: ``exported_from`` names
     the program, and ``set_aside`` the columns it numbers and places the runs with, which are left out. A column's
     ``order_left_out`` says what to do when it is left out and may hold the order the runs were made in, an order the
-    rows are not in; its ``read_as`` says how its cells that can be read two ways were read, such as 1,050.
+    rows are not in; its ``read_as`` says how its cells that can be read two ways were read, such as 1,050; and its
+    ``digits`` holds, by the row, each whole number that a float does not hold, as it was typed.
     """
     headings, rows, sheets, sheet = _table_of(request)
     columns = [_column(heading, [row[j] for row in rows]) for j, heading in enumerate(headings)]
@@ -7087,6 +7110,8 @@ def read_table(request: dict) -> dict:
     _guess_run_order(columns, len(rows), program)
     for j, c in enumerate(columns):
         c["order_left_out"] = _order_left_out(c["label"], [row[j] for row in rows])
+        typed = {str(i): row[j].digits for i, row in enumerate(rows) if isinstance(row[j], _Typed) and row[j].digits}
+        c["digits"] = typed or None
     return {
         "columns": columns,
         "rows": rows,
@@ -7111,7 +7136,15 @@ def _sent_table(request: dict) -> tuple[list[dict], list[list]]:
         or not all(value is None or isinstance(value, (int, float, str)) for row in rows for value in row)
     ):
         raise ValueError("The page sent a table this page did not read.")
-    return columns, [[_cell(value) for value in row] for row in rows]
+    cells = [[_cell(value) for value in row] for row in rows]
+    for j, column in enumerate(columns):
+        digits = column.get("digits")
+        for i, row in enumerate(cells if isinstance(digits, dict) else []):
+            text, value = digits.get(str(i)), row[j]
+            # The digits are the page's to send back, so they count only where they are of the number beside them.
+            if isinstance(text, str) and re.fullmatch(r"-?\d{1,309}", text) and value == _number(text):
+                row[j] = _with_digits(value, text)
+    return columns, cells
 
 
 def _imported_factor(column: dict, values: list) -> dict[str, Any]:
@@ -7190,7 +7223,9 @@ def _order_made(
         )
     from process_improve.review.rules import _in_order  # noqa: PLC0415 - only a table with a run order needs it
 
-    made = [number - 1 for number, _ in _in_order([(i + 1, rows[i]) for i in kept], at, block)]
+    # A block is known by its label, so that two long numbers are two blocks.
+    runs = [(i + 1, [_level_text(v) if j == block else v for j, v in enumerate(rows[i])]) for i in kept]
+    made = [number - 1 for number, _ in _in_order(runs, at, block)]
     restarts = len({rows[i][at] for i in kept}) < len(kept)
     again = ", a block at a time, as its numbers start again in each block" if restarts else ""
     return made, (

@@ -668,6 +668,11 @@ def test_a_table_is_read_by_the_apps_own_python_and_each_column_is_guessed(
     thousands = ask(glue, "api_table", {"text": "A\ty\n1\t1,050\n2\t1,120\n1\t950\n2\t990\n"})["columns"]
     assert thousands[0]["read_as"] is None
     assert thousands[1]["read_as"].startswith("Read with a decimal comma: 1,050 as 1.05; 1,120 as 1.12. ")
+    # A whole number that no float holds is still a result.
+    long = ask(glue, "api_table", {"text": "A,y\n1,12345678901234567\n2,1.5\n1,2.5\n2,3.5\n"})
+    assert [row[1] for row in long["rows"]] == [12345678901234567.0, 1.5, 2.5, 3.5]
+    kept = rules.read({"columns": long["columns"], "rows": long["rows"]}).rows
+    assert [run["y"] for run in kept] == [12345678901234567.0, 1.5, 2.5, 3.5]
     refused = ask(glue, "api_table", {"text": "   "})
     assert not refused["ok"]
     assert refused["error"] == "There is no table to read: paste one, or choose a .csv or .xlsx file."
