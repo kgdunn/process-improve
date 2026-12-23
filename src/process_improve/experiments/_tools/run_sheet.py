@@ -39,7 +39,8 @@ class WriteRunSheetInput(BaseModel):
         min_length=1,
         description=(
             "The runs in the factors' actual units, one dict per run: generate_design's 'design_actual', or the "
-            "'runs' recommend_next_step returns. A 'Block' value is kept."
+            "'runs' recommend_next_step returns. The block and the plots of a run ('Block', 'WholePlot', 'SubPlot', "
+            "'Row', 'Column') are kept."
         ),
     )
     factors: list[dict[str, Any]] = Field(..., min_length=1, max_length=MAX_DESIGN_FACTORS, description=_FACTORS)

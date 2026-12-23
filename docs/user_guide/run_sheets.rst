@@ -33,7 +33,11 @@ Writing a sheet
       3  1.3 400.0 100.0       NaN
       4  0.9   0.0 100.0       NaN
 
-The rows are the runs in the design's randomized order, numbered in ``Run``. The choices:
+The rows are the runs in the design's randomized order, numbered in ``Run``. A blocked design
+also has its ``Block`` column, and a design with hard-to-change factors the column of each plot
+(``WholePlot``, and ``SubPlot``, or ``Row`` and ``Column``): the runs of one whole plot are made
+at one setting of the hard-to-change factors, which are set again for the next whole plot even
+when its setting is the same, and the analysis needs the column for its error terms. The choices:
 
 * ``units``: ``"actual"`` (the default) writes the settings in the factors' own units;
   ``"coded"`` writes them from -1 at a factor's low value to +1 at its high value. A

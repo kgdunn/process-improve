@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import Factor, generate_design, read_run_sheet, run_sheet
+from process_improve.experiments import Factor, analyze_experiment, generate_design, read_run_sheet, run_sheet
 from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call
 from tests._invariance import assert_unchanged, shuffle_rows
@@ -76,6 +76,16 @@ class TestWriting:
     def test_bad_choices_are_refused(self, design: object, change: dict, message: str) -> None:
         with pytest.raises(ValueError, match=message):
             run_sheet(design, FACTORS, **change)  # type: ignore[arg-type]
+
+    def test_a_label_does_not_take_the_column_of_the_plots(self) -> None:
+        runs = [{"NCO_OH": 1.1, "Catalyst": 200.0, "Supplier": "north", "WholePlot": 2}]
+        with pytest.raises(ValueError, match=r"\['WholePlot'\] hold the block or the plot"):
+            run_sheet(runs, FACTORS, labels={"NCO_OH": "WholePlot"})
+
+    def test_a_factor_named_row_is_that_factor(self) -> None:
+        """``Row`` names a plot only in a strip-plot design; a field trial can have a factor of that name."""
+        factors = [Factor(name="Row", low=0, high=1)]
+        assert list(run_sheet([{"Row": 0.0}, {"Row": 1.0}], factors).columns) == ["Run", "Row", "y"]
 
     def test_a_missing_factor_is_refused(self) -> None:
         with pytest.raises(ValueError, match=r"no column for the factor\(s\) \['Supplier'\]"):
@@ -208,13 +218,19 @@ class TestReading:
             read_run_sheet(pd.DataFrame(), FACTORS, units="metric")  # type: ignore[arg-type]
 
 
-#: Kinds of design, with the arguments that make one: with runs outside the cube, and in blocks.
+#: Kinds of design, with the arguments that make one: with runs outside the cube, in blocks, and with whole plots.
 DESIGNS = {
     "full factorial": ("full_factorial", {"n_center_points": 2}),
     "blocked": ("full_factorial", {"n_blocks": 2}),
     "fractional factorial": ("fractional_factorial", {"n_replicates": 2}),
     "central composite": ("ccd", {"alpha": "rotatable"}),
     "Box-Behnken": ("box_behnken", {"n_center_points": 3}),
+    "split-plot": ("d_optimal", {"budget": 12, "hard_to_change": ["T"]}),
+    "split-split-plot": ("d_optimal", {"budget": 16, "very_hard_to_change": ["T"], "hard_to_change": ["P"]}),
+    "strip-plot": (
+        "d_optimal",
+        {"budget": 16, "very_hard_to_change": ["T"], "hard_to_change": ["P"], "crossed": True},
+    ),
 }
 NUMERIC = [Factor(name="T", low=60, high=100), Factor(name="P", low=1, high=5), Factor(name="time", low=2, high=9)]
 #: Levels that a reader of files can take for something else: a missing value, a number or a truth value.
@@ -284,6 +300,23 @@ class TestTheRunsThatGoOutComeBack:
             warnings.simplefilter("ignore", UserWarning)  # the axial runs lie outside the ranges, and it says so
             back = read_run_sheet(_through(sheet, form, blank_rows=blank_rows), NUMERIC)  # type: ignore[arg-type]
         _assert_same_runs(back, sheet)
+
+    def test_the_sheet_of_a_split_plot_design_is_analyzed_as_the_design_is(self) -> None:
+        """The hard-to-change factor is tested against the whole plots, and not against the runs."""
+        design_type, options = DESIGNS["split-plot"]
+        design = generate_design(NUMERIC, design_type, random_state=3, **options)
+        sheet = run_sheet(design, NUMERIC)
+        sheet["y"] = np.random.default_rng(0).normal(size=len(sheet)) + 0.1 * sheet["T"]
+        back = read_run_sheet(_through(sheet, "csv"), NUMERIC)  # type: ignore[arg-type]
+        actual = design.design_actual.reset_index(drop=True).assign(y=sheet["y"])
+
+        def analyzed(runs: pd.DataFrame) -> dict:
+            return analyze_experiment(runs, response_column="y", analysis_type="split_plot")["split_plot"]
+
+        assert analyzed(actual)["error_df"] == analyzed(back.drop(columns="Run"))["error_df"]
+        assert_unchanged(
+            analyzed, actual, back.drop(columns="Run"), read=lambda fit: [c["p_value"] for c in fit["coefficients"]]
+        )
 
     @pytest.mark.parametrize("form", ["csv", "xlsx", "frame"])
     @pytest.mark.parametrize("blank_rows", [0, 2])

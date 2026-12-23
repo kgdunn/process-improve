@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments.designs_utils import PLOT_COLUMNS, RESERVED_COLUMN_NAMES
+from process_improve.experiments.designs_utils import BLOCK_COL, PLOT_COLUMNS, RESERVED_COLUMN_NAMES
 from process_improve.experiments.factor import DesignResult, Factor, FactorType
 
 __all__ = ["read_run_sheet", "run_sheet"]
@@ -59,8 +59,9 @@ def run_sheet(
     runs : DesignResult, DataFrame or list of dicts
         The runs in the factors' actual units: a :class:`DesignResult` (its ``design_actual``,
         in its randomized run order), or a table with a column per factor, such as the
-        ``runs`` that :func:`~process_improve.experiments.recommend_next_step` returns. A
-        ``Block`` column is kept.
+        ``runs`` that :func:`~process_improve.experiments.recommend_next_step` returns. The
+        columns that group the runs are kept: ``Block``, and the ``WholePlot``, ``SubPlot``,
+        ``Row`` and ``Column`` of a design with hard-to-change factors.
     factors : sequence of Factor
         The factors, which give the ranges for coding and the order of the columns.
     units : {"actual", "coded"}, default "actual"
@@ -76,8 +77,8 @@ def run_sheet(
     Returns
     -------
     pandas.DataFrame
-        Columns ``Run`` (1, 2, ...), ``Block`` when the runs have one, a column per factor
-        and a column per response. Save it with ``to_csv`` or ``to_excel``. ``attrs["columns"]``
+        Columns ``Run`` (1, 2, ...), the block and the plots of each run when it has them,
+        a column per factor and a column per response. Save it with ``to_csv`` or ``to_excel``. ``attrs["columns"]``
         maps each factor to its column.
 
     Raises
@@ -105,9 +106,11 @@ def run_sheet(
         )
     columns = _labels(factors, labels)
     settings = frame[names] if units == "actual" else _coded(frame[names], factors)
-    parts: dict[str, Any] = {RUN: np.arange(1, len(frame) + 1)}
-    if "Block" in frame.columns:
-        parts["Block"] = frame["Block"].to_numpy()
+    grouping = [c for c in (BLOCK_COL, *PLOT_COLUMNS.values()) if c in frame.columns and c not in names]
+    taken = [c for c in columns.values() if c in grouping]
+    if taken:
+        raise ValueError(f"Each factor needs a column of its own; {taken} hold the block or the plot of each run.")
+    parts: dict[str, Any] = {RUN: np.arange(1, len(frame) + 1)} | {c: frame[c].to_numpy() for c in grouping}
     parts |= {columns[name]: settings[name].to_numpy() for name in names}
     clash = [r for r in responses if r in parts]
     if clash or len(set(responses)) != len(responses):
