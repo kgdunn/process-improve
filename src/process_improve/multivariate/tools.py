@@ -505,6 +505,8 @@ class PcaPredictInput(BaseModel):
         "Accepts the model_params dict returned by fit_pca and new data rows. "
         "Returns scores, Hotelling's T-squared, SPE, and whether each observation is an "
         "outlier (T-squared or SPE exceeding the training-data-based limit). "
+        "The SPE limit is the 95% limit of the training rows: with few of them, more than 5% of new rows "
+        "that are in control exceed it. "
         "Use this to monitor new data against a PCA model built on historical data."
     ),
     input_model=PcaPredictInput,
@@ -602,6 +604,8 @@ class PlsPredictInput(BaseModel):
         "Accepts the model_params dict returned by fit_pls and new X data rows. "
         "Returns predicted Y values (in original scale), scores, Hotelling's T-squared, "
         "and SPE diagnostics. "
+        "The SPE limit is the 95% limit of the training rows: with few of them, more than 5% of new rows "
+        "that are in control exceed it. "
         "Use this to make predictions on new data and check whether the new data is "
         "within the model's applicability domain."
     ),

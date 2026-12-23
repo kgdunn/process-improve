@@ -69,7 +69,10 @@ class BatchMonitor(BaseEstimator):
     which reacts in the sample a fault begins); its limit at each sample is
     the moment-matched chi-squared limit on the reference batches' values at
     that sample, or pooled over a window of neighboring samples
-    (``spe_window``).
+    (``spe_window``). That SPE limit is the limit of the reference batches: when
+    the model was fitted to them, a new batch in control exceeds it more often
+    than the level says, 24% of the time at a 95% limit from 30 simulated batches
+    of 60 cells and two components.
 
     Parameters
     ----------

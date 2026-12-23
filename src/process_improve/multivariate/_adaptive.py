@@ -11,20 +11,31 @@ re-storing the historical data.
 
 The state carried between observations is a small set of *association matrices*
 (the kernels ``X'X`` and, for PLS, ``X'Y``) plus exponentially-weighted moving
-average (EWMA) centering and scaling vectors. Each new in-control observation
-nudges these quantities; the loadings / weights are then recomputed from the
-kernels by a standard eigendecomposition (PCA) or the Dayal-MacGregor kernel
-algorithm (PLS). Three design choices from the source method are reproduced:
+average (EWMA) centering and scaling vectors. Each new observation that is not
+far out of control nudges these quantities; the loadings / weights are then
+recomputed from the kernels by a standard eigendecomposition (PCA) or the
+Dayal-MacGregor kernel algorithm (PLS). "Far" is beyond limits at a higher level
+than the ones that flag a row, 99.9% for the default 95%: a model that learns only
+from the rows within its own 95% limits never sees the tail of the process, finds
+it less variable than it is, and flags more and more of it. The price is that a
+sustained fault within those wider limits is learned as the new normal, and its
+alarms stop: see ``update_when_out_of_control`` of :class:`AdaptivePCA`.
+Three design choices from the source method are reproduced:
 
 1. **A forgetting factor** ``forgetting_factor`` (mu) sets how strongly a new
    observation is mixed into the kernel, trading detection speed against
-   stability.
+   stability. The kernel is a sum over the ``N`` training observations, so a new
+   one enters it as ``N - 1`` of its kind: the kernel over ``N - 1`` is then the
+   covariance matrix ``C <- (1 - mu) C + mu x x'``, whose memory is about
+   ``1 / mu`` observations, however many the model was trained on.
 2. **An injection term** ``gamma`` re-adds a scaled portion of the *original*
    kernel to every update, in proportion to the new observation's information
    content. This gives perpetual excitation, guards the kernel against
    ill-conditioning under prolonged quiet operation, and pulls the adapting
-   model gently back toward its starting subspace. ``gamma = 0`` recovers the
-   textbook recursive update.
+   model gently back toward its starting subspace: in the long run the original
+   kernel makes up about ``gamma / (1 + gamma)`` of the current one. ``gamma = 0``
+   recovers the textbook recursive update (Li et al., 2000), re-scaled to the
+   training total variance.
 3. **A distance metric** ``distance_`` (after Krzanowski's between-group
    comparison of principal components) reports, in units of components, how much
    the current subspace still overlaps the original one. It ranges from the
@@ -59,7 +70,10 @@ metric follows Krzanowski, "Between-groups comparison of principal components",
 *Journal of the American Statistical Association*, 74, 703-707, 1979. The
 chi-squared moment-matched SPE limit follows Nomikos and MacGregor, "Multivariate
 SPC charts for monitoring batch processes", *Technometrics*, 37, 41-59, 1995,
-and is reused from :mod:`process_improve.multivariate._limits`.
+and is reused from :mod:`process_improve.multivariate._limits`. The recursive
+update of the covariance matrix is that of Li, Yue, Valle-Cervantes and Qin,
+"Recursive PCA for adaptive process monitoring", *Journal of Process Control*, 10,
+471-486, 2000.
 """
 
 from __future__ import annotations
@@ -93,6 +107,43 @@ from ._nipals import _kernel_pls, _sign_align
 from ._pca import _opposes_convention
 from ._pls import PLS
 from ._preprocessing import MCUVScaler
+
+#: The fraction of the alarm rate, ``1 - conf_level``, beyond the limits up to which a row is learned from:
+#: 1 row in 1000 of a process that does not change, for each limit at the default ``conf_level`` of 0.95.
+#:
+#: The value trades false alarms on an unchanged process against the detection of a sustained fault, which the
+#: model absorbs when it learns from the faulty rows (#1971). For AdaptivePCA(2) with its defaults, 300 training
+#: rows of the 8 columns ``T @ [[1] * 8, [1, -1] * 4] + noise``, noise SD 1 and score SDs 3 and 2, 200 unchanged
+#: rows and then a step on one column, the percentage of rows flagged by T2 or SPE (two limits at 95%, so about
+#: 10% is right for no step), means of 40 streams:
+#:
+#: =====================  =======  =======  ==========  ===========  ===============  ===============
+#: value                  learn    no step  step 6 SD,  step 6 SD,   step 8 SD,       step 10 SD,
+#:                        up to             rows 1-20   rows 21-100  rows 21-100      rows 301-600
+#: =====================  =======  =======  ==========  ===========  ===============  ===============
+#: 1 (the old rule)       95%      38       100         100          100              100
+#: 0.2                    99%      14       99          94           100              100
+#: 0.02 (chosen)          99.9%    10       92          27           95               100
+#: 0.002                  99.99%   10       78          13           65               94
+#: =====================  =======  =======  ==========  ===========  ===============  ===============
+#:
+#: Steps of 6, 8 and 10 SD start at 1.5, 2.0 and 2.4 times the 95% SPE limit. No step is in rows 301 to 600 too.
+#: The 95% SPE limit of AdaptivePCA alone flags 5.4% of an unchanged process at 0.002, 5.9% at 0.02 and 9.9% at 0.2
+#: (40 processes of random loadings, 600 rows); a step of 10 SD on those is flagged in 44%, 51% and 70% of rows 301
+#: to 600. AdaptivePLS(2) has the same rate, 5.5% at 0.02, when the response follows both factors. When it follows one,
+#: X'Y hardly determines the second component: it wanders, factor 2 leaks into the SPE, whose tail is then heavier
+#: than a chi-squared one, and 8.0% are flagged (6.0% at 0.002). That is the component's doing, not this limit's.
+#:
+#: Not implemented, for the maintainer: correcting the window's moments for the cut (about 15 lines; sound for PCA,
+#: partial for PLS, T2 not corrected) would allow 0.2: 11.5% flagged with no step, not 10.7%, and 81% of rows 21-100
+#: of the step of 6 SD, not 32% (a separate simulation of 40 streams, whose rates at 0.02 differ from the table's).
+_LEARN_TAIL = 0.02
+
+
+def _learn_level(conf_level: float) -> float:
+    """Return the level of the wider limits up to which a row is learned from, for limits at ``conf_level``."""
+    return 1.0 - _LEARN_TAIL * (1.0 - conf_level)
+
 
 # -----------------------------------------------------------------------------
 # Kernel-space model recomputation and subspace geometry helpers.
@@ -276,6 +327,9 @@ class _AdaptiveModel(_LatentVariableModel):
     # transform scores a row with a missing cell by single-component projection (_scores_and_spe),
     # and keeps no training residuals for TSR, so the contributions split that score.
     _MISSING_CELL_ESTIMATOR: typing.ClassVar[str] = "scp"
+    # spe_ and hotellings_t2_ hold each observation as it was judged, before the model learned from it, so
+    # spe_limit has no fitted residual to correct for a new row (#1971).
+    _RECORDED_WHEN_NEW: typing.ClassVar[bool] = True
 
     if typing.TYPE_CHECKING:  # fitted state set in each subclass's fit()
         mx_: np.ndarray
@@ -292,6 +346,8 @@ class _AdaptiveModel(_LatentVariableModel):
         _spe_buffer: deque[float]
         _min_spe_window: int
         _spe_limit_0: float
+        _t2_learn_limit: float
+        _spe_learn_limit_0: float
         _mx0: np.ndarray
         _sx0: np.ndarray
         _last_injection: float
@@ -311,7 +367,23 @@ class _AdaptiveModel(_LatentVariableModel):
         return arr
 
     def __setstate__(self, state: dict) -> None:
-        """Restore a pickled model; one pickled before #1144 kept no label count, so it is read off its labels."""
+        """Restore a pickled model, with what an older version did not keep.
+
+        One pickled before #1144 kept no label count, so it is read off its labels. One pickled before
+        #1971 kept no wider limits to learn up to: that of T2 is worked out, and that of the SPE, used
+        only while the SPE limit stays at the training rows', is the SPE limit itself, as it was then.
+        Nor did it keep the X'X of the observations with a response, which starts from that of them all.
+        """
+        if "_spe_limit_0" in state and "_spe_learn_limit_0" not in state:
+            t2_learn_limit = _hotellings_t2_limit(
+                conf_level=_learn_level(state["conf_level"]),
+                n_components=state["n_components_"],
+                n_rows=state["n_samples_"],
+                judged_rows="new",
+            )
+            state = {**state, "_t2_learn_limit": t2_learn_limit, "_spe_learn_limit_0": state["_spe_limit_0"]}
+        if "XtY_" in state and "_XtX_at_responses" not in state:
+            state = {**state, "_XtX_at_responses": state["XtX_"]}
         if "_hist_index" in state and (
             "_next_label" not in state  # pragma: no mutate - the count kept and the one its labels give number alike
         ):
@@ -357,22 +429,34 @@ class _AdaptiveModel(_LatentVariableModel):
         # Every monitored row is new to the model the limit comes from (#978).
         self._t2_limit_0 = _hotellings_t2_limit(conf_level=self.conf_level, n_components=A, n_rows=N, judged_rows="new")
         self._spe_limit_0 = spe_calculation(training_spe, conf_level=self.conf_level)
+        # A row is learned from up to these wider limits. Learning only from the rows within the limits
+        # at conf_level cuts the tail off what the next limit is estimated from, so each limit is lower
+        # than the one before, and a process that does not change is flagged more and more often (#1971).
+        level = _learn_level(self.conf_level)
+        self._t2_learn_limit = _hotellings_t2_limit(conf_level=level, n_components=A, n_rows=N, judged_rows="new")
+        self._spe_learn_limit_0 = spe_calculation(training_spe, conf_level=level)
         self._spe_buffer: deque[float] = deque((training_spe**2).tolist(), maxlen=int(self.spe_limit_window))
 
     def _monitor(self, x0: np.ndarray, t2: float, spe: float) -> tuple[float, bool, bool]:
         """Return the SPE limit, whether the row is in control, and whether it updates the model.
 
-        A row with no observed value is out of control and updates nothing. An in-control
-        row's squared SPE joins the rolling window, after its own limit was taken.
+        A row within the wider limits of :meth:`_start_limits` is learned from: it updates the
+        model, and its squared SPE joins the rolling window, after its own limit was taken. A row
+        with no observed value is out of control and updates nothing.
         """
         spe_limit = self._current_spe_limit()
         observed = not np.isnan(self._left_out(x0, np.nan)).all()
         below_t2 = t2 <= self._t2_limit_0  # pragma: no mutate - < differs only at a T2 exactly on its limit
         below_spe = spe <= spe_limit  # pragma: no mutate - < differs only at an SPE exactly on its limit
         in_control = below_t2 and below_spe and observed
-        if in_control:
+        learned = (
+            t2 <= self._t2_learn_limit  # pragma: no mutate - as below_t2
+            and spe <= self._current_spe_limit(learn=True)  # pragma: no mutate - as below_spe
+            and observed
+        )
+        if learned:
             self._spe_buffer.append(spe**2)
-        return spe_limit, in_control, (in_control or self.update_when_out_of_control) and observed
+        return spe_limit, in_control, (learned or self.update_when_out_of_control) and observed
 
     def _left_out(self, values: np.ndarray, fill: float) -> np.ndarray:
         """Return raw or scaled rows with ``fill`` in each column the fit left out, having no observed value (#1098).
@@ -409,30 +493,42 @@ class _AdaptiveModel(_LatentVariableModel):
         self.mx_, self.sx_ = _ewma_step(self.mx_, self.sx_, x0, self.lambda_center_, self.alpha_scale_)
         return np.nan_to_num((x0 - self.mx_) / self.sx_)
 
-    def _update_kernel_xx(self, x_scaled: np.ndarray) -> None:
-        """Mix one scaled observation into ``X'X``, with the injection term, at the training trace.
+    def _new_row_weight(self) -> float:
+        """Return the weight of a new row's cross-product: ``mu (N - 1)``, as the kernels are ``N - 1`` covariances.
+
+        With a weight of ``mu`` alone the kernel forgot at a rate of about ``mu / (N - 1)`` (#1971).
+        """
+        return self.forgetting_factor * (self.n_samples_ - 1)
+
+    def _mixed_kernel_xx(self, kernel: np.ndarray, x_scaled: np.ndarray) -> tuple[np.ndarray, float, float]:
+        """Return ``kernel``, an ``X'X``, with one scaled observation mixed in at the training trace.
+
+        Also returns the weight of the injection term, and the factor of the re-scale to that trace.
+        """
+        update = self._new_row_weight() * np.outer(x_scaled, x_scaled)
+        # Nuclear norm (= trace for the PSD X'X) throughout, for consistency with the
+        # re-scale below; the rank-1 update's trace equals its Frobenius norm.
+        # The training trace is not 0: fit refuses an X with no variance (#1144)
+        f_x = self.gamma * float(np.trace(update)) / self._norm_xx0
+        mixed = (1.0 - self.forgetting_factor) * kernel + update + f_x * self.XtX0_
+        norm = float(np.trace(mixed))
+        rescale = self._norm_xx0 / norm if norm > epsqrt else 1.0  # pragma: no mutate - >= differs only at epsqrt
+        return mixed * rescale, f_x, rescale
+
+    def _update_kernel_xx(self, x_scaled: np.ndarray) -> float:
+        """Mix one scaled observation into ``X'X``, and return the factor of its re-scale.
 
         Records the injection weight and the relative size of the change to ``X'X`` for
         the drift diagnostics.
         """
-        mu = self.forgetting_factor
         prev_xx = self.XtX_
-        update_xx = mu * np.outer(x_scaled, x_scaled)
-        # Nuclear norm (= trace for the PSD X'X) throughout, for consistency with the
-        # re-scale below; the rank-1 update's trace equals its Frobenius norm.
-        # The training trace is not 0: fit refuses an X with no variance (#1144)
-        f_x = self.gamma * float(np.trace(update_xx)) / self._norm_xx0
-        new_xx = (1.0 - mu) * prev_xx + update_xx + f_x * self.XtX0_
-        norm_xx = float(np.trace(new_xx))
-        if norm_xx > epsqrt:  # pragma: no mutate - >= differs only at a trace of exactly epsqrt
-            new_xx = new_xx * (self._norm_xx0 / norm_xx)
-        self._last_injection = f_x
+        self.XtX_, self._last_injection, rescale = self._mixed_kernel_xx(prev_xx, x_scaled)
         denom = float(np.linalg.norm(prev_xx))
         # pragma below: an X'X of exactly 0 is out of reach, as the step forgetting all of it leaves rounding (1e-33)
         self._last_kernel_norm = (
-            float(np.linalg.norm(new_xx - prev_xx)) / denom if denom > 0 else 0.0  # pragma: no mutate - see above
+            float(np.linalg.norm(self.XtX_ - prev_xx)) / denom if denom > 0 else 0.0  # pragma: no mutate - see above
         )
-        self.XtX_ = new_xx
+        return rescale
 
     def _record(self, scores: np.ndarray, t2: float, spe: float, updated: bool, label: object) -> float:
         """Append one observation's statistics and the model's drift to the history; return the distance.
@@ -472,11 +568,12 @@ class _AdaptiveModel(_LatentVariableModel):
         """Return one row's Hotelling's T2, leaving out a component with no spread as PCA and PLS do."""
         return float(np.sum((scores / _t2_score_sd(self.scaling_factor_for_scores_.to_numpy())) ** 2))
 
-    def _current_spe_limit(self) -> float:
-        """Return the SPE limit: rolling-window adaptive, or the fixed training limit."""
+    def _current_spe_limit(self, *, learn: bool = False) -> float:
+        """Return the SPE limit, rolling or fixed, at ``conf_level`` or the wider one up to which to learn."""
         if self.adaptive_spe_limit and len(self._spe_buffer) >= self._min_spe_window:
-            return spe_calculation(np.sqrt(np.asarray(self._spe_buffer)), conf_level=self.conf_level)
-        return self._spe_limit_0
+            level = _learn_level(self.conf_level) if learn else self.conf_level
+            return spe_calculation(np.sqrt(np.asarray(self._spe_buffer)), conf_level=level)
+        return self._spe_learn_limit_0 if learn else self._spe_limit_0
 
     def partial_fit(self, X: DataMatrix, Y: DataMatrix | None = None) -> _AdaptiveModel:
         """Stream a block of observations through :meth:`update`, in row order.
@@ -717,7 +814,8 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
 
     Initialize the model on a block of common-cause data with :meth:`fit`, then feed
     new observations through :meth:`update` (one row) or :meth:`partial_fit` (a
-    block). Each in-control observation updates the EWMA centering / scaling
+    block). Each observation within the limits it learns up to (see
+    ``update_when_out_of_control``) updates the EWMA centering / scaling
     vectors and the ``X'X`` kernel; the loadings are recomputed from the kernel
     and the drift is tracked by :attr:`distance_`.
 
@@ -727,7 +825,8 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
         Number of principal components ``A``.
     forgetting_factor : float, default=0.02
         The kernel forgetting factor ``mu`` in ``[0, 1]``. ``0`` freezes the
-        kernel (no adaptation); larger values adapt faster but are less stable.
+        kernel (no adaptation); larger values adapt faster but are less stable. The
+        kernel's memory is about ``1 / mu`` observations, 50 for the default.
     gamma : float, default=0.1
         The injection weight in ``[0, 1]``. Re-adds ``gamma`` times the original
         kernel, scaled by the new observation's relative information content,
@@ -738,11 +837,39 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
     alpha_scale : float or array-like, default=0.01
         EWMA factor(s) for the scaling vector, scalar or one per variable.
     update_when_out_of_control : bool, default=False
-        If ``False`` (the recommended default) an observation flagged out of
-        control does not update the model, so a fault is not absorbed as normal.
+        If ``False`` (the recommended default) an observation beyond a T2 or SPE limit at
+        the level ``1 - (1 - conf_level) / 50``, 99.9% for the default 95%, does not
+        update the model. An observation between that limit and the one at ``conf_level``
+        is flagged, and does update the model: 5% of the observations of a process that
+        does not change lie beyond a 95% limit, and a model that left them out would flag
+        more and more.
+
+        This trades the detection of a sustained fault for fewer false alarms. A fault
+        whose observations lie within the wider limits is learned as the new normal, a larger
+        one more slowly, and any slow drift is learned as it goes. In a simulated process of 8 columns
+        and 2 components, a step of 6 noise standard deviations in one column, which
+        starts at 1.5 times the limit, was flagged in 92% of its first 20 observations and
+        in 27% of the next 80, where 10% are flagged without a fault. A step of 8 (2 times
+        the limit) was flagged in 95% of observations 21 to 100, and none of the first 300 of
+        a step of 20 was learned from. How soon a step is absorbed depends on the loadings
+        and on the column, not on its size alone.
+
+        The ``updated`` field of an update says that the model learned from an
+        observation, also from a flagged one; :attr:`center_shift_` and :attr:`distance_`
+        show a fault or a drift that was absorbed. To keep a sustained fault flagged, act
+        on the first alarms, or run beside it a model that does not adapt
+        (``forgetting_factor``, ``lambda_center`` and ``alpha_scale`` of 0, and
+        ``adaptive_spe_limit=False``).
     adaptive_spe_limit : bool, default=True
-        Recompute the SPE limit from a rolling window of recent in-control SPE
-        values; otherwise keep the fixed limit from the training model.
+        Recompute the SPE limit from a rolling window of recent SPE values, those of the
+        observations within the wider limits of ``update_when_out_of_control``; otherwise
+        keep the fixed limit from the training model. The fixed limit does not follow the
+        errors of a model refitted to about ``1 / forgetting_factor`` observations, and at 95% it
+        flags more than 5% of an unchanged process: about 7% in a simulated one of 8 columns
+        and 2 factors, and 8% to 14% in one of 50 columns, where the rolling limit flags about
+        5.5%, and 6% to 8%. In :class:`AdaptivePLS` both rates also rise with a component that
+        the response does not determine, which wanders as the model adapts: to about 11% and 8%
+        when the response follows one of the 2 factors and both components are fitted.
     spe_limit_window : int, default=200
         Length of the rolling SPE window when ``adaptive_spe_limit`` is True. At least
         ``max(20, n_components + 2)``, the fewest SPE values the rolling limit is fitted to;
@@ -958,11 +1085,12 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
     ``X'X`` and ``X'Y``. Initialize on a block of common-cause data with :meth:`fit`,
     then stream new observations through :meth:`update` / :meth:`partial_fit`. The
     weights, loadings and regression coefficients are recomputed from the kernels
-    by the Dayal-MacGregor algorithm after each in-control update.
+    by the Dayal-MacGregor algorithm after each update.
 
     A response row may be omitted (``y_row=None``): the X-space model
-    (centering / scaling and ``X'X``) still adapts, but the ``X'Y`` kernel and the
-    regression part are held until a response arrives. This matches a
+    (centering / scaling, ``X'X``, the loadings and the score spread) still adapts, but
+    the ``X'Y`` kernel and the regression part (the weights and the coefficients on
+    scaled data) are held until a response arrives. This matches a
     soft-sensor whose reference laboratory value is available only occasionally,
     while the process tags stream continuously.
 
@@ -971,7 +1099,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
     n_components : int
         Number of latent variables ``A``.
     forgetting_factor : float, default=0.02
-        The kernel forgetting factor ``mu`` in ``[0, 1]``.
+        The kernel forgetting factor ``mu`` in ``[0, 1]`` (see :class:`AdaptivePCA`).
     gamma : float, default=0.1
         The injection weight in ``[0, 1]`` (see :class:`AdaptivePCA`).
     lambda_center, alpha_scale : float or array-like
@@ -1012,6 +1140,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         _direct: np.ndarray
         _y_loadings: np.ndarray
         _beta_scaled: np.ndarray
+        _XtX_at_responses: np.ndarray
         my_: np.ndarray
         sy_: np.ndarray
         lambda_center_y_: np.ndarray
@@ -1112,7 +1241,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         self.sx_ = self._x_scaler.scale_.to_numpy().copy()
         self.my_ = self._y_scaler.center_.to_numpy().copy()
         self.sy_ = self._y_scaler.scale_.to_numpy().copy()
-        # It refuses a block with no X'Y covariance, so _norm_xy0 and _beta0 below are not 0.
+        # It refuses a block with no X'Y covariance, so _beta0 below is not 0.
         training_model = PLS(n_components=A).fit(X_df, Y_df)
         self._unobserved_columns = training_model._unobserved_columns  # which that fit names in a warning (#1098)
 
@@ -1123,16 +1252,12 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         self.XtY0_ = Xs.T @ Ys
         self.XtX_ = self.XtX0_.copy()
         self.XtY_ = self.XtY0_.copy()
-        # Nuclear norm of each kernel, used in the injection ratio and the
-        # re-scale. For the symmetric PSD X'X this is the trace (sum of
-        # eigenvalues = K * (N - 1) for scaled data); for the K x M cross-kernel
-        # X'Y it is the sum of singular values. Both reduce to the ordinary vector
-        # norm when M = 1. Holding the X'X nuclear norm constant keeps the total
-        # variance, and hence the T2 score scaling, from drifting with the
-        # eigenvalue shape; the rank-1 update terms are norm-choice invariant.
+        # Nuclear norm of X'X, its trace, used in the injection ratio and the
+        # re-scale, as in AdaptivePCA. X'Y has no norm of its own: _recompute gives
+        # it the injection weight and the re-scale of its X'X.
         self._norm_xx0 = float(np.trace(self.XtX0_))
-        self._norm_xy0 = float(np.linalg.norm(self.XtY0_, "nuc"))
 
+        self._XtX_at_responses = self.XtX_
         self._recompute_from_kernels(align_to=None)
         self.weights0_ = self._weights.copy()
 
@@ -1186,8 +1311,16 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         return y_static, y_prep - y_static, y_full - y_prep
 
     def _recompute_from_kernels(self, align_to: np.ndarray | None) -> None:
-        """Recompute W, P, R, C and beta from the current kernels; sign-align if asked."""
-        W, P, R, C, score_ssq = _kernel_pls(self.XtX_, self.XtY_, self.n_components_)
+        """Recompute W, P, R, C and beta from the current kernels; sign-align if asked.
+
+        The regression part (W, R, C and beta) is read from X'Y and the X'X of the same observations.
+        """
+        W, P, R, C, score_ssq = _kernel_pls(self._XtX_at_responses, self.XtY_, self.n_components_)
+        if self._XtX_at_responses is not self.XtX_:
+            # Observations came without a response: the loadings and the score spread follow the X'X of them all
+            cross = self.XtX_ @ R
+            P = cross @ np.linalg.pinv(R.T @ cross)
+            score_ssq = np.sum(R * cross, axis=0)
         if align_to is not None:
             signs = _sign_align(P, align_to)
             W, P, R, C = (part * signs for part in (W, P, R, C))  # pragma: no mutate - signs are +1, -1: / is *
@@ -1236,17 +1369,26 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         return _subspace_distance(self.weights0_, self._weights)
 
     def _recompute(self, x_scaled: np.ndarray, y_scaled: np.ndarray | None) -> None:
-        """Update the kernels with one scaled observation and recompute the model."""
-        self._update_kernel_xx(x_scaled)
+        """Update the kernels with one scaled observation and recompute the model.
+
+        ``X'X`` takes every observation, and ``X'Y`` those with a response. With an ``X'X`` of other
+        observations than its ``X'Y`` a regression is a poor one, so a second ``X'X``, of the
+        observations with a response, stands beside ``X'Y`` from the first observation without one (#1971).
+        """
+        every_row_had_a_response = self._XtX_at_responses is self.XtX_
+        rescale = self._update_kernel_xx(x_scaled)
         if y_scaled is not None:
-            mu = self.forgetting_factor
-            # The nuclear norm (the sum of singular values) throughout, as for X'X: the rank-1
-            # update's is mu ||x|| ||y||, as are its Frobenius and spectral norms.
-            f_y = self.gamma * mu * float(np.linalg.norm(x_scaled) * np.linalg.norm(y_scaled)) / self._norm_xy0
-            self.XtY_ = (1.0 - mu) * self.XtY_ + mu * np.outer(x_scaled, y_scaled) + f_y * self.XtY0_
-            norm_xy = float(np.linalg.norm(self.XtY_, "nuc"))
-            if norm_xy > epsqrt:  # pragma: no mutate - >= differs only at a norm of exactly epsqrt
-                self.XtY_ *= self._norm_xy0 / norm_xy
+            injection = self._last_injection  # the same for both X'X: it is the observation's own size
+            if every_row_had_a_response:
+                self._XtX_at_responses = self.XtX_
+            else:
+                self._XtX_at_responses, _, rescale = self._mixed_kernel_xx(self._XtX_at_responses, x_scaled)
+            # X'Y takes the injection weight and the re-scale of its X'X, so both kernels weigh every
+            # observation alike and neither moves the coefficients. X'Y was held at its own training norm: that
+            # scaled the regression by the chance size of the last covariance, and kept a changed gain out (#1971).
+            kept = (1.0 - self.forgetting_factor) * self.XtY_
+            update = self._new_row_weight() * np.outer(x_scaled, y_scaled)
+            self.XtY_ = (kept + update + injection * self.XtY0_) * rescale
         self._recompute_from_kernels(align_to=self._loadings)
 
     def update(self, x_row: np.ndarray, y_row: np.ndarray | None = None, *, label: object = None) -> Bunch:

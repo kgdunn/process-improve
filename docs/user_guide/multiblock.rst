@@ -77,7 +77,8 @@ After fitting, every model exposes:
   diagnosis
 - ``block_spe_limit(name, conf_level)``, ``super_spe_limit(conf_level)``,
   ``hotellings_t2_limit(conf_level, judged_rows="fitted")`` (or ``"new"`` for
-  rows the model was not fitted to)
+  rows the model was not fitted to; the SPE limits take it too, and judge the
+  fitted rows by default)
 
 Worked example: LDPE tubular reactor (MBPLS)
 --------------------------------------------
