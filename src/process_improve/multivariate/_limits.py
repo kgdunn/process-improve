@@ -367,19 +367,21 @@ def spe_calculation(spe_values: np.ndarray, conf_level: float = 0.95, weights: n
     return np.sqrt(chi2.ppf(conf_level, h) * g)
 
 
-def score_limit(model: BaseEstimator, conf_level: float = 0.95) -> np.ndarray:
+def score_limit(model: BaseEstimator, conf_level: float = 0.95, *, judged_rows: JudgedRows | None = None) -> np.ndarray:
     """Return two-sided confidence limits for each score component.
 
-    The scores of component ``a`` have mean zero, and their standard deviation
-    is *estimated* from the same ``N`` observations, so the symmetric limit at
-    the requested confidence level is ``t_{N - 1} * std(score_a)`` with
-    ``t_{N - 1}`` the Student-t quantile on ``N - 1`` degrees of freedom. A
-    score outside ``[-limit, +limit]`` is unusual at that confidence level.
+    The scores of component ``a`` have mean zero, and their standard deviation ``s_a`` is
+    *estimated* from the same ``N`` rows, so the limit is a multiple of ``s_a`` that depends on
+    ``N`` and on the rows it judges, as the Hotelling's T² limit does. A score outside
+    ``[-limit, +limit]`` is unusual at that confidence level.
 
-    The Student-t quantile is used rather than the standard-normal ``z``
-    because ``s_a`` is an estimate: ``z`` is only its large-``N`` limit and is
-    too narrow otherwise (1.96 against 2.26 at ``N = 10``, a limit 15 percent
-    too tight; the gap falls below 3 percent by ``N = 50``).
+    - ``judged_rows="fitted"``: ``(t_a / s_a) ** 2`` of a row the model was fitted to follows
+      ``((N - 1)^2 / N) * Beta(1/2, (N - 2)/2)``.
+    - ``judged_rows="new"``: that of a new row follows ``((N + 1) / N) * F(1, N - 1)``.
+    - ``None``, the default: ``t_{(1 + conf_level) / 2, N - 1} * s_a``, the Student-t quantile, which
+      is neither. It is close to the limit for new rows, and too wide for the fitted rows of a small
+      data set: at ``N = 10`` it is 2.26 times ``s_a``, where the 95% limits are 1.80 (fitted) and
+      2.37 (new), and 0.5% of the fitted rows lie beyond it. The three meet as ``N`` grows.
 
     Parameters
     ----------
@@ -387,6 +389,10 @@ def score_limit(model: BaseEstimator, conf_level: float = 0.95) -> np.ndarray:
         A fitted PCA or PLS model exposing a ``scores_`` attribute.
     conf_level : float, optional
         Fractional confidence level in (0, 1); by default 0.95.
+    judged_rows : {"fitted", "new"} or None, optional
+        Which rows the limit judges: ``"fitted"``, the rows the model was fitted to (the values
+        in ``scores_``), or ``"new"``, rows it was not fitted to. The limit is then the square root of
+        :func:`hotellings_t2_limit` for one component, times ``s_a``. ``None`` as described above.
 
     Returns
     -------
@@ -397,14 +403,12 @@ def score_limit(model: BaseEstimator, conf_level: float = 0.95) -> np.ndarray:
     Raises
     ------
     ValueError
-        If ``conf_level`` is outside (0, 1).
+        If ``conf_level`` is outside (0, 1), or ``judged_rows`` is not one of its values.
 
     References
     ----------
-    Score limits: the limit is ``t_{(1 + conf_level) / 2, N - 1} * s_a``.
-    Equivalently ``(t_a / s_a) ** 2`` follows an ``F(1, N - 1)`` distribution,
-    since ``sqrt(F(1, N - 1))`` is exactly the two-sided ``t_{N - 1}``
-    quantile.
+    Tracy, N. D., Young, J. C. and Mason, R. L., "Multivariate control charts for individual
+    observations", Journal of Quality Technology, 24(2), 88-95, 1992.
     """
     _check_probability("conf_level", conf_level)
     check_is_fitted(model, "scores_")  # pragma: no mutate - None checks the same fitted state
@@ -412,7 +416,13 @@ def score_limit(model: BaseEstimator, conf_level: float = 0.95) -> np.ndarray:
     scores = np.asarray(model.scores_, dtype=float)  # pragma: no mutate - the scores are already float
     weights = getattr(model, "_row_weights", None)  # a weighted fit's, over the rows it used (#1149)
     std_per_component = scores.std(axis=0, ddof=1) if weights is None else np.sqrt(weighted_variance(scores, weights))
-    critical_value = t_dist.ppf(1 - (1 - conf_level) / 2, fitted_rows(model, scores.shape[0]) - 1)
+    n_rows = fitted_rows(model, scores.shape[0])
+    if judged_rows is None:
+        critical_value = t_dist.ppf(1 - (1 - conf_level) / 2, n_rows - 1)
+    else:
+        critical_value = np.sqrt(
+            hotellings_t2_limit(conf_level, n_components=1, n_rows=n_rows, judged_rows=judged_rows)
+        )
     return critical_value * std_per_component
 
 

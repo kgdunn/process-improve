@@ -278,6 +278,70 @@ def test_the_spe_limit_of_an_adaptive_model_is_for_new_rows_already():
     assert model.spe_limit(judged_rows="new") == model.spe_limit() == pytest.approx(by_hand, rel=1e-10)
 
 
+# --------------------------------------------------------------------------- score limit (#1971)
+def test_the_score_limit_for_each_kind_of_row():
+    """At N = 10 the 95% limit is 1.798 s for a fitted row, 2.373 s for a new one, and 2.262 s (Student's t) by default.
+
+    By hand: the square roots of (81 / 10) Beta(1/2, 4) and (11 / 10) F(1, 9). A weighted fit counts the rows it used.
+    """
+    X = pd.DataFrame(np.random.default_rng(9).normal(size=(10, 4)))
+    model = PCA(n_components=2).fit(X - X.mean())
+    s = model.scores_.std(ddof=1).to_numpy()
+    fitted = np.sqrt(81 / 10 * stats.beta.ppf(0.95, 0.5, 4))
+    new = np.sqrt(11 / 10 * f_quantile(0.95, 1, 9))
+    assert (fitted, new) == pytest.approx((1.798, 2.373), abs=1e-3)
+    np.testing.assert_allclose(model.score_limit(judged_rows="fitted"), fitted * s, rtol=1e-10)
+    np.testing.assert_allclose(model.score_limit(judged_rows="new"), new * s, rtol=1e-10)
+    np.testing.assert_allclose(model.score_limit(), stats.t.ppf(0.975, 9) * s, rtol=1e-12)
+    np.testing.assert_allclose(
+        model.score_limit(0.8, judged_rows="fitted"), np.sqrt(8.1 * stats.beta.ppf(0.8, 0.5, 4)) * s, rtol=1e-10
+    )
+
+    y = pd.DataFrame(X.to_numpy() @ [1.0, 0.5, 0.0, -1.0])
+    used = PLS(n_components=2).fit(X.iloc[:8], y.iloc[:8])
+    weighted = PLS(n_components=2).fit(X, y, sample_weight=np.r_[np.ones(8), 0, 0])
+    for kind in ("fitted", "new"):
+        np.testing.assert_allclose(
+            weighted.score_limit(judged_rows=kind), used.score_limit(judged_rows=kind), rtol=1e-6
+        )
+
+
+def test_the_score_limit_refuses_rows_it_does_not_know():
+    """``judged_rows`` is "fitted", "new" or None."""
+    model = PCA(n_components=1).fit(pd.DataFrame(np.random.default_rng(5).normal(size=(10, 3))))
+    with pytest.raises(ValueError, match='judged_rows must be "fitted", "new" or None; got \'both\''):
+        model.score_limit(judged_rows="both")
+
+
+@pytest.mark.slow
+def test_one_fitted_row_in_twenty_lies_beyond_the_score_limit_for_fitted_rows():
+    """12 centered rows of 6 variables; the default, Student's t, flags about 1% of them."""
+    loadings = np.random.default_rng(1).normal(size=(2, 6))
+
+    def beyond(rng: np.random.Generator) -> bool:
+        X = two_factor_rows(rng, 12, 6, loadings)
+        model = PCA(n_components=2).fit(pd.DataFrame(X - X.mean(axis=0)))
+        return abs(model.scores_.iloc[0, 0]) > model.score_limit(judged_rows="fitted")[0]
+
+    assert_rate(beyond, 0.05)
+
+
+@pytest.mark.slow
+def test_one_new_row_in_twenty_lies_beyond_the_score_limit_for_new_rows():
+    """30 centered rows of 6 variables, and one new row judged per fit."""
+    loadings = np.random.default_rng(1).normal(size=(2, 6))
+
+    def beyond(rng: np.random.Generator) -> bool:
+        X, new = np.split(two_factor_rows(rng, 31, 6, loadings), [30])
+        model = PCA(n_components=2).fit(pd.DataFrame(X - X.mean(axis=0)))
+        return (
+            abs(model.transform(pd.DataFrame(new - X.mean(axis=0))).iloc[0, 0])
+            > model.score_limit(judged_rows="new")[0]
+        )
+
+    assert_rate(beyond, 0.05)
+
+
 # --------------------------------------------------------------------------- T2 ellipse
 SCALES = pd.Series([3.0, 2.0, 0.5])
 
