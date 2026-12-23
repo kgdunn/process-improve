@@ -82,6 +82,13 @@ export function importProblems(columns) {
   for (const column of factors.filter(takesRange)) {
     const typed = (value) => (value === null || value === undefined || value === "" ? NaN : Number(value)); // a blank is no number
     const [low, high] = [typed(column.low), typed(column.high)];
+    if (low === high && column.digits && column.settings > 1) {
+      const [digits] = Object.values(column.digits);
+      problems.push(
+        `${column.name || column.heading}: ${digits} and its other numbers read as the same number. To keep each, put a letter before it, such as L${digits}, and read the table again.`,
+      );
+      continue;
+    }
     if (!(low < high)) problems.push(`${column.name || column.heading}: the low value must be below the high value.`);
   }
   return [...new Set(problems)];

@@ -739,7 +739,7 @@ Also:
     20261201 and 20261202 are in two blocks. A whole number keeps all its digits,
     also where 17 are too many for a number to hold, and a decimal its first 15. As a result or a
     setting such a whole number is a number, to the nearest that can be held; two levels of a
-    factor that differ only past that are refused, as a spreadsheet would make them one. A block column with one
+    factor that differ only past that are refused, as a spreadsheet would make them one: put a letter before each. A block column with one
     value in every run makes no blocks, and the study's notes say so.
     A column headed Run order is guessed as the order the runs were made in. The run sheet lists
     the runs in that order, with their results, so the chart of the residuals in the order the

@@ -507,6 +507,23 @@ def test_a_long_whole_number_is_a_number_where_a_number_is_asked_for(api, long):
     assert made["spec"]["factors"][0] == {"name": "A", "low": 5.0, "high": float(long), "units": ""}
 
 
+def test_two_long_levels_beside_a_label_are_refused_with_what_to_do(api):
+    text = "Lot,B,y\n" + "\n".join(
+        f"{lot},{b},{i}.5"
+        for i, (lot, b) in enumerate(
+            (lot, b) for lot in ("12345678901234567", "12345678901234568", "new") for b in (1, 2)
+        )
+    )
+    table = api.ok("api_read_table", {"text": text})
+    assert api.error("api_import_study", {"columns": table["columns"], "rows": table["rows"]}) == (
+        "Factor Lot: 12345678901234568 and 12345678901234567 read as the same number; its levels must differ. To keep "
+        "both, put a letter before each, such as L12345678901234568."
+    )
+    lettered = api.ok("api_read_table", {"text": text.replace("1234567890", "L1234567890")})
+    levels = study(api, lettered)["campaign"]["design"]["spec"]["factors"][0]["levels"]
+    assert levels == ["L12345678901234567", "L12345678901234568", "new"]
+
+
 def test_the_digits_of_a_long_number_count_only_beside_that_number(api):
     """The page sends the digits back beside the rows; what is not the number's own digits is passed over."""
     table = api.ok("api_read_table", {"text": two_days("12345678901234567", "12345678901234568")})

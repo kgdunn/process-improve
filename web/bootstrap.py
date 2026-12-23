@@ -1100,8 +1100,12 @@ def _categorical_factor(name: str, raw: object) -> Factor:
     for level in levels:
         key = _number(level) if _number(level) is not None else level
         if key in seen:
-            same = "is listed twice" if seen[key] == level else f"and {seen[key]} read as the same number"
-            raise ValueError(f"Factor {name}: {level} {same}; its levels must differ.")
+            if seen[key] == level:
+                raise ValueError(f"Factor {name}: {level} is listed twice; its levels must differ.")
+            raise ValueError(
+                f"Factor {name}: {level} and {seen[key]} read as the same number; its levels must differ. To keep "
+                f"both, put a letter before each, such as L{level}."
+            )
         seen[key] = level
     return Factor(name=name, type="categorical", levels=levels)
 
@@ -7154,6 +7158,12 @@ def _imported_factor(column: dict, values: list) -> dict[str, Any]:
     if all(isinstance(v, float) for v in there):
         low, high = _number(column.get("low")), _number(column.get("high"))
         low, high = (min(there) if low is None else low), (max(there) if high is None else high)
+        labels = list(dict.fromkeys(map(_level_text, there)))
+        if not low < high and len(labels) > len(set(there)):  # set at two numbers that no float tells apart
+            raise ValueError(
+                f"Factor {name}: {labels[0]} and {labels[1]} read as the same number. To keep both, put a letter "
+                f"before each, such as L{labels[0]}, and read the table again."
+            )
         if not low < high:
             raise ValueError(f"{name} has one setting in every run, so these runs say nothing of it: leave it out.")
         return {"name": name, "type": "numeric", "low": low, "high": high, "units": str(column.get("units") or "")[:32]}

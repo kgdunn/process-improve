@@ -90,6 +90,14 @@ describe("a table of the reader's own", () => {
     assert.deepEqual(importProblems([temp, { ...yieldOf, kind: "empty" }]), [], "a design not yet run has no results");
   });
 
+  test("two settings that no number tells apart are named, with what to do", () => {
+    const lot = { ...temp, heading: "Lot", name: "Lot", low: 12345678901234568, high: 12345678901234568, digits: { 0: "12345678901234567" } };
+    assert.deepEqual(importProblems([lot, yieldOf]), [
+      "Lot: 12345678901234567 and its other numbers read as the same number. To keep each, put a letter before it, such as L12345678901234567, and read the table again.",
+    ]);
+    assert.deepEqual(importProblems([{ ...lot, settings: 1 }, yieldOf]), ["Lot: the low value must be below the high value."]);
+  });
+
   test("one column at most is the block, and one the whole plot; neither needs a name", () => {
     const block = { heading: "Block", name: "", kind: "text", settings: 3, role: "block" };
     const plot = { heading: "Batch", name: "", kind: "text", settings: 9, role: "whole_plot" };
