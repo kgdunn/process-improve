@@ -1260,11 +1260,11 @@ def detect_outliers_esd(
             else:
                 center, variation = sample.mean(), sample.std()
             deviation = (sample - center).abs()
-            # Where even the furthest point is at the center to rounding error, the points left are all equal and
-            # none is a candidate. The center sets the scale: the deviations carry the rounding error of
-            # subtracting it, and an outlier, which is what is looked for, would hide the others if it set it.
-            all_equal = is_negligible(deviation.max(), center, rtol=ROUNDING_RTOL)
-            R = deviation * np.nan if all_equal else deviation / variation
+            # A point at the center to rounding error is no candidate, and is marked NaN: with a MAD of zero it would
+            # get an infinite R, as a real outlier does. The center sets the scale: the deviations carry the rounding
+            # error of subtracting it, and an outlier, which is what is looked for, would hide the others if it did.
+            deviation = deviation.mask(is_negligible(deviation, center, rtol=ROUNDING_RTOL))
+            R = deviation / variation
 
             # The ESD critical value is defined against the ORIGINAL sample
             # size N (NIST / Rosner), so N is deliberately not refreshed here.
@@ -1284,12 +1284,13 @@ def detect_outliers_esd(
             # Twice the upper tail, as in lambda_i above: R is the furthest point on either side.
             p_value = 0 if s <= 0 else min(2 * n_i * (1 - t_value_cdf(np.sqrt(s), n_i - 2)), 1)
 
-            # R is all-NaN when the points are all equal, so there is no candidate to
+            # The furthest point is the candidate: by its deviation, because with a MAD of zero R is infinite for
+            # every point off the center. R is all-NaN when the points are all equal, so there is no candidate to
             # drop. Record None rather than the -1 sentinel used before, which
             # is not a label in the reset RangeIndex and raised KeyError from
             # the drop below whenever the spread was non-zero (an infinity in
             # the data reaches exactly that state).
-            R_i_idx: Any | None = None if pd.isna(g) else R.idxmax()
+            R_i_idx: Any | None = None if pd.isna(g) else deviation.idxmax()
             extra_out["R_i_idx"].append(R_i_idx)
             extra_out["R_i"].append(g)
             extra_out["p-value"].append(p_value)

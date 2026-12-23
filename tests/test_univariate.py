@@ -1265,13 +1265,29 @@ def test_rosner_esd_takes_no_rounding_error_for_an_outlier() -> None:
     assert reasons["R_i_idx"] == [None, None]
 
 
+@pytest.mark.parametrize("robust_variant", [False, True])
+@pytest.mark.parametrize("max_outliers", [1, 3])
+@pytest.mark.parametrize("factor", [1e-9, 1.0, 1e9])
+def test_rosner_esd_takes_no_rounding_error_for_an_outlier_beside_a_real_one(
+    factor: float, max_outliers: int, robust_variant: bool
+) -> None:
+    """The MAD is zero here, so the robust variant gave the rounding error an infinite statistic, and found it first."""
+    sample = np.array([0.3] * 9 + [0.1 + 0.2, 5.0]) * factor
+    outliers, _ = univariate.detect_outliers_esd(
+        sample, max_outliers_detected=max_outliers, robust_variant=robust_variant
+    )
+    assert outliers == [10]
+
+
 def test_rosner_esd_robust_variant_finds_each_outlier_once_when_the_mad_is_zero() -> None:
     """More than half of the points equal: the MAD is zero, and the first other point was returned at every step."""
     outliers, reasons = univariate.detect_outliers_esd(
         [1, 1, 1, 1, 1, 1, 5, 9], max_outliers_detected=3, robust_variant=True
     )
-    assert outliers == [6, 7]
-    assert reasons["R_i_idx"] == [6, 7, None]
+    assert outliers == [7, 6], "the furthest first"
+    assert reasons["R_i_idx"] == [7, 6, None]
+    first, _ = univariate.detect_outliers_esd([1, 1, 1, 1, 1, 1, 5, 9], max_outliers_detected=1, robust_variant=True)
+    assert first == [7]
 
 
 def test_rosner_esd_corner_case() -> None:
