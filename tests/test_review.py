@@ -27,6 +27,7 @@ from process_improve.review import brief as package_brief
 from process_improve.review import calls as recorder
 from process_improve.review import link as factorial_link
 from process_improve.review import render, reproduce, schema, stats
+from process_improve.tool_spec import execute_tool_call
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "skills" / "doe-reviewer" / "examples" / "seal-strength"
@@ -435,6 +436,21 @@ def test_the_stored_examples_name_their_refused_parts() -> None:
             record = json.loads(line)
             named = recorder.refused_parts(record["output"])
             assert record["refused_parts"] == named, (trace.parent.name, record["id"])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("example", ["moulded-cover", "seal-strength"])
+def test_the_stored_examples_hold_the_residual_diagnostics_the_tool_gives_now(example: str) -> None:
+    """A review quotes these numbers in its sentences, where the script that makes its calls again does not look."""
+    replayed = 0
+    for line in (EXAMPLE.parent / example / "trace.jsonl").read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        if "residual_diagnostics" in (record["output"] or {}):
+            now = execute_tool_call(record["tool"], record["input"])["residual_diagnostics"]
+            for test in ("shapiro_wilk", "breusch_pagan"):
+                assert now[test] == pytest.approx(record["output"]["residual_diagnostics"][test]), record["id"]
+            replayed += 1
+    assert replayed
 
 
 # --- the reproduction script ---------------------------------------------------------------------
