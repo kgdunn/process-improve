@@ -74,9 +74,9 @@ def find_elbow(spec: FindElbowInput) -> dict[str, Any]:
         found = find_elbow_point(x_arr, y_arr)
         if np.isnan(found) or found < 0:  # no two lines that meet, or no value at all
             return {"error": "No elbow was found: the two ends of the curve do not follow two lines that meet."}
-        # The function's index is into the complete pairs sorted by x: take it back to the lists as given.
+        # The function's index is into the complete pairs sorted by x, then y: take it back to the lists as given.
         complete = np.flatnonzero(~(np.isnan(x_arr) | np.isnan(y_arr)))
-        elbow_idx = int(complete[x_arr[complete].argsort()][int(found)])
+        elbow_idx = int(complete[np.lexsort((y_arr[complete], x_arr[complete]))][int(found)])
         return clean(
             {
                 "elbow_index": elbow_idx,

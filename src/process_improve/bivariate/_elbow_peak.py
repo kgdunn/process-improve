@@ -48,7 +48,8 @@ def find_elbow_point(x: np.ndarray, y: np.ndarray, max_iter: int = 41) -> int | 
     Returns
     -------
     int or float
-        The 0-based index of the elbow point in the (sorted) vectors.
+        The 0-based index of the elbow point in the vectors sorted by ``x``, and by ``y`` at
+        one ``x``.
         Returns ``-1`` if every value in ``x`` or ``y`` is missing.
         Returns ``np.nan`` when the intersection sweep produced only
         NaNs (for example, when every candidate line pair was
@@ -84,7 +85,7 @@ def find_elbow_point(x: np.ndarray, y: np.ndarray, max_iter: int = 41) -> int | 
     x, y = x[~(np.isnan(x) | np.isnan(y))], y[~(np.isnan(x) | np.isnan(y))]
     if len(x) <= 10:
         raise ValueError("Requires more than 10 values in the vectors (not including missing data).")
-    idx_sort = x.argsort()
+    idx_sort = np.lexsort((y, x))  # points at one x in the order of their y, not of the input
     x = _scale_to_unit_range(x[idx_sort])
     y = _scale_to_unit_range(y[idx_sort])
     N = x.size

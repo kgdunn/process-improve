@@ -229,6 +229,20 @@ def test_find_elbow_tool_gives_the_same_point_in_any_order(order: str) -> None:
     assert x[result["elbow_index"]] == 10.0
 
 
+def test_find_elbow_does_not_depend_on_the_order_of_points_at_one_x() -> None:
+    """The sort by x left points at one x as the input had them, which moved the elbow in 11 of 120 cases."""
+    for seed in range(40):
+        rng = np.random.default_rng(seed)
+        x = np.sort(rng.integers(1, 16, 30)).astype(float)
+        y = np.where(x < 7, 5 * (7 - x), 0) + rng.normal(0, 0.5, 30).round(3)
+        order = rng.permutation(30)
+        found = [
+            execute_tool_call("find_elbow", {"x": list(a), "y": list(b)}) for a, b in ((x, y), (x[order], y[order]))
+        ]
+        assert (found[0]["elbow_x"], found[0]["elbow_y"]) == (found[1]["elbow_x"], found[1]["elbow_y"])
+        assert find_elbow_point(x, y) == find_elbow_point(x[order], y[order])
+
+
 @pytest.mark.filterwarnings("ignore:All-NaN slice encountered:RuntimeWarning")
 @pytest.mark.parametrize("y", [[2.0] * 12, [float("nan")] * 12])
 def test_find_elbow_tool_says_when_there_is_no_elbow(y: list[float]) -> None:
