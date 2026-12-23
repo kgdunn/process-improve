@@ -2245,6 +2245,16 @@ _UNWEIGHTED_ANALYSES = (
 )
 
 
+def _refuse_weights(types: Sequence[str]) -> None:
+    """Refuse the analyses of a weighted fit that work from the runs unweighted."""
+    unweighted = [t for t in types if t in _UNWEIGHTED_ANALYSES]
+    if unweighted:
+        raise ValueError(
+            f"{', '.join(map(repr, unweighted))} cannot use weights: each works from the runs unweighted. "
+            "Analyze without weights for it."
+        )
+
+
 def _weights_column(
     df: pd.DataFrame, weights: str | None, types: list[str], transform: str | tuple[Any, ...] | None
 ) -> str | None:
@@ -2260,16 +2270,6 @@ def _weights_column(
     if transform == "box_cox":
         raise ValueError("transform='box_cox' chooses its power from the runs unweighted, so it cannot use weights.")
     return weights
-
-
-def _refuse_weights(types: Sequence[str]) -> None:
-    """Refuse the analyses of a weighted fit that work from the runs unweighted."""
-    unweighted = [t for t in types if t in _UNWEIGHTED_ANALYSES]
-    if unweighted:
-        raise ValueError(
-            f"{', '.join(map(repr, unweighted))} cannot use weights: each works from the runs unweighted. "
-            "Analyze without weights for it."
-        )
 
 
 def _run_weights(df: pd.DataFrame, weights_col: str | None) -> pd.Series | None:

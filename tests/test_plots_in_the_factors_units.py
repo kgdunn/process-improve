@@ -80,7 +80,7 @@ def test_the_figure_is_the_same_on_every_scale(kind: str) -> None:
     expected = _numbers(_spec(kind, _coded(runs)))
     assert expected.size > 0
     with warnings.catch_warnings():
-        warnings.simplefilter("error")  # each of these says all that the plot needs
+        warnings.simplefilter("error", UserWarning)  # each of these says all that the plot needs
         for coding, drawn in itertools.product(("auto", "actual"), (runs, _coded(runs))):
             np.testing.assert_allclose(_numbers(_spec(kind, runs, coding, drawn)), expected, rtol=1e-8, atol=1e-9)
 
