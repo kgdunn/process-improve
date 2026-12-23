@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import shapiro, t
 
+from process_improve._linalg import is_negligible
 from process_improve._warnings import user_stacklevel
 
 if TYPE_CHECKING:
@@ -15,7 +16,10 @@ if TYPE_CHECKING:
 
     from sklearn.utils import Bunch
 
-__eps = np.finfo(np.float32).eps
+#: The part of a value that a few additions and subtractions of values of its size can leave as rounding error:
+#: a few units in the last place. Far below ``_linalg.DEFAULT_RTOL``, because a real spread can be a very small
+#: part of the values: 1 mHz in 10 MHz is 1e-10 of it.
+ROUNDING_RTOL = 16 * float(np.finfo(float).eps)
 
 
 def _bunch(**fields: Any) -> Bunch:  # noqa: ANN401 - the fields of a result, whatever each holds
@@ -1050,14 +1054,18 @@ def benjamini_hochberg(p_values: np.ndarray | pd.Series | list, alpha: float = 0
 
 
 def _relative_spread(spread: float, center: float) -> float:
-    """Return ``spread / center``, or NaN when the center is (near) zero.
+    """Return ``spread / center``, or NaN when the center is zero to rounding error.
 
     A relative standard deviation is undefined at a zero center: the division
     gives ``inf`` (or NaN for 0/0) and emits a RuntimeWarning through the
     public API and the agent-facing tools. Report NaN instead, which is what
     "undefined" means to every downstream consumer.
+
+    The center is judged against the spread, not against the largest value: both come from the
+    same data in the same units, so the answer does not depend on the units, and with a robust
+    center and spread one gross outlier does not make an ordinary center look like zero.
     """
-    if not np.isfinite(center) or abs(center) <= __eps:
+    if not np.isfinite(center) or is_negligible(center, spread):
         return float("nan")
     return float(spread / center)
 
@@ -1231,11 +1239,15 @@ def detect_outliers_esd(
             extra_out["i"].append(i)
 
             if robust_variant:
-                variation = median_absolute_deviation(sample.to_numpy())
-                R = ((sample - sample.median()) / variation).abs()
+                center, variation = sample.median(), median_absolute_deviation(sample.to_numpy())
             else:
-                variation = sample.std()
-                R = ((sample - sample.mean()) / variation).abs()
+                center, variation = sample.mean(), sample.std()
+            deviation = (sample - center).abs()
+            # Where even the furthest point is at the center to rounding error, the points left are all equal and
+            # none is a candidate. The center sets the scale: the deviations carry the rounding error of
+            # subtracting it, and an outlier, which is what is looked for, would hide the others if it set it.
+            all_equal = is_negligible(deviation.max(), center, rtol=ROUNDING_RTOL)
+            R = deviation * np.nan if all_equal else deviation / variation
 
             # The ESD critical value is defined against the ORIGINAL sample
             # size N (NIST / Rosner), so N is deliberately not refreshed here.
@@ -1255,7 +1267,7 @@ def detect_outliers_esd(
             # Twice the upper tail, as in lambda_i above: R is the furthest point on either side.
             p_value = 0 if s <= 0 else min(2 * n_i * (1 - t_value_cdf(np.sqrt(s), n_i - 2)), 1)
 
-            # R is all-NaN when the spread is zero, so there is no candidate to
+            # R is all-NaN when the points are all equal, so there is no candidate to
             # drop. Record None rather than the -1 sentinel used before, which
             # is not a label in the reset RangeIndex and raised KeyError from
             # the drop below whenever the spread was non-zero (an infinity in
@@ -1265,8 +1277,9 @@ def detect_outliers_esd(
             extra_out["R_i"].append(g)
             extra_out["p-value"].append(p_value)
 
-            if R_i_idx is not None and variation > __eps:
-                # The variation, if zero or small, will fail to drop this index
+            if R_i_idx is not None:
+                # Also where the MAD is zero, because more than half of the points are equal: R is then infinite
+                # for every other point, and one that was kept would be found again at the next step.
                 sample = sample.drop(R_i_idx)
 
         try:

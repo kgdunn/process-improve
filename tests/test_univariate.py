@@ -11,6 +11,7 @@ from scipy import stats
 
 import process_improve.univariate.metrics as univariate
 from process_improve.tool_spec import execute_tool_call
+from tests._invariance import assert_unchanged
 from tests._rates import assert_rate
 
 
@@ -1183,6 +1184,66 @@ def test_summary_stats_rsd_with_zero_centre() -> None:
     # A non-zero center is unaffected.
     normal = univariate.summary_stats(np.array([10.0, 11.0, 12.0]))
     assert normal["rsd_classical"] == pytest.approx(np.std([10.0, 11, 12], ddof=1) / 11.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("factor", [1e-12, 1e-6, 1e6])
+@pytest.mark.parametrize("method", ["robust", "classical"])
+def test_summary_stats_relative_spread_does_not_depend_on_the_units(method: str, factor: float) -> None:
+    """A center below 1.2e-7 was taken for zero, so a length in metres had no RSD at the nanometre scale (UNI-04)."""
+    x = np.random.default_rng(0).normal(10.0, 1.0, 30)
+    assert_unchanged(
+        lambda values: univariate.summary_stats(values, method=method),
+        x,
+        x * factor,
+        read=lambda out: [out["rsd"], out["rsd_classical"], out["std_ddof1"] / out["mean"]],
+    )
+    centered = univariate.summary_stats((x - x.mean()) * factor, method="classical")
+    assert np.isnan(centered["rsd_classical"]), "a mean of rounding errors is zero in any units"
+
+
+def test_summary_stats_keeps_the_relative_spread_beside_a_gross_outlier() -> None:
+    """One value of 1e12 does not make a median of 10 count as zero."""
+    out = univariate.summary_stats(np.array([9.0, 9.5, 10.0, 10.5, 11.0, 12.0, 1e12]))
+    assert out["center"] == 10.5
+    assert out["rsd"] == pytest.approx(out["spread"] / 10.5)
+
+
+@pytest.mark.parametrize("robust_variant", [False, True])
+@pytest.mark.parametrize("factor", [1e-12, 1e-6, 1e6])
+def test_rosner_esd_does_not_depend_on_the_units(factor: float, robust_variant: bool) -> None:
+    """Values with a spread below 1.2e-7 gave the first outlier's index again at every step (UNI-04, #1972)."""
+    x = np.random.default_rng(0).normal(10.0, 1.0, 30)
+    x[[4, 17, 22]] = [30.0, 25.0, 40.0]
+
+    def find(values: np.ndarray) -> tuple:
+        return univariate.detect_outliers_esd(values, max_outliers_detected=5, robust_variant=robust_variant)
+
+    assert find(x * factor)[0] == find(x)[0]
+    assert find(x)[0][:3] == [22, 4, 17]
+    assert_unchanged(find, x, x * factor, read=lambda found: [found[1][key] for key in ("R_i", "R_i_idx")])
+
+
+def test_rosner_esd_finds_a_small_deviation_from_a_large_value() -> None:
+    """A frequency of 10 MHz known to 1 mHz: the spread is 1e-10 of the value, and is not rounding error."""
+    x = 1e7 + 1e-3 * np.random.default_rng(0).normal(size=20)
+    x[7] += 0.02
+    assert univariate.detect_outliers_esd(x, max_outliers_detected=3)[0] == [7]
+
+
+def test_rosner_esd_takes_no_rounding_error_for_an_outlier() -> None:
+    """0.1 + 0.2 is one unit in the last place from 0.3, and not an outlier among them."""
+    outliers, reasons = univariate.detect_outliers_esd([0.3] * 9 + [0.1 + 0.2], max_outliers_detected=2)
+    assert outliers == []
+    assert reasons["R_i_idx"] == [None, None]
+
+
+def test_rosner_esd_robust_variant_finds_each_outlier_once_when_the_mad_is_zero() -> None:
+    """More than half of the points equal: the MAD is zero, and the first other point was returned at every step."""
+    outliers, reasons = univariate.detect_outliers_esd(
+        [1, 1, 1, 1, 1, 1, 5, 9], max_outliers_detected=3, robust_variant=True
+    )
+    assert outliers == [6, 7]
+    assert reasons["R_i_idx"] == [6, 7, None]
 
 
 def test_rosner_esd_corner_case() -> None:
