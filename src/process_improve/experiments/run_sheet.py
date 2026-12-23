@@ -299,9 +299,12 @@ def _tables(
             return _workbook(path, factors, labels)
         if path.suffix.lower() != ".csv":
             raise ValueError(f"Read a .csv, .xlsx or .xls file; {path.name!r} is none of them.")
-        content: str | bytes = path.read_bytes()
-    else:
-        content = source.read()
+        return _csv(path.read_bytes(), factors, labels)
+    return _csv(source.read(), factors, labels)
+
+
+def _csv(content: str | bytes, factors: Sequence[Factor], labels: Labels) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the sheet a CSV holds, read as :func:`_tables` says; refuse one that is laid out in another way."""
     if isinstance(content, bytes):
         try:
             content = content.decode("utf-8-sig")
@@ -319,7 +322,12 @@ def _tables(
         _find_columns(tables[0], factors, labels)
     except ValueError as exc:
         raise ValueError(f"{exc}{_where_the_header_is(content, factors, labels)}") from exc
-    _refuse_loose_cells(content)
+    try:
+        _refuse_loose_cells(content)
+    except (
+        csv.Error
+    ) as exc:  # a cell of more than 131,072 characters, such as a quotation mark that is not closed gives
+        raise ValueError(f"The run sheet could not be read as CSV: {exc}") from exc
     return tables
 
 

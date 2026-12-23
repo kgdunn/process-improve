@@ -211,6 +211,23 @@ class TestReading:
         with pytest.raises(ValueError, match=rf"Line {line} names the factors' columns, separated by {separator}: "):
             read_run_sheet(io.StringIO(text), [Factor(name="T", low=60, high=100)])
 
+    def test_a_workbook_with_a_title_above_its_header_is_told_where_the_names_go(self) -> None:
+        buf = io.BytesIO()
+        pd.DataFrame([["Trial 7", None], ["T", "y"], [60, 1]]).to_excel(buf, index=False, header=False)
+        with pytest.raises(ValueError, match=r"No sheet of the workbook \(Sheet1\) .* in its first row, which names"):
+            read_run_sheet(buf.getvalue(), [Factor(name="T", low=60, high=100)])
+
+    def test_a_file_in_another_encoding_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="could not be read as CSV: 'utf-8' codec can't decode"):
+            read_run_sheet(io.BytesIO("T,Größe\n60,1\n".encode("latin-1")), [Factor(name="T", low=60, high=100)])
+
+    @pytest.mark.parametrize(("header", "message"), [("T,Note", "field larger than"), ("Trial,Note", "no column for")])
+    def test_a_cell_longer_than_the_reader_takes_is_refused(self, header: str, message: str) -> None:
+        """Python's csv module stops at 131,072 characters, which pandas does not."""
+        text = f"{header}\n60,{'x' * 140_000}\n"
+        with pytest.raises(ValueError, match=message):
+            read_run_sheet(io.StringIO(text), [Factor(name="T", low=60, high=100)])
+
     def test_a_sheet_without_the_column_says_what_it_has(self) -> None:
         with pytest.raises(ValueError, match=r"no column for \['T'\]; its columns are \['a;b'\]\.$"):
             read_run_sheet(io.StringIO("a;b\n60,5;1\n"), [Factor(name="T", low=60, high=100)])

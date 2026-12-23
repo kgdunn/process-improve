@@ -719,6 +719,13 @@ def test_a_factor_is_found_under_the_name_a_call_gives_its_column() -> None:
     assert (asked["runs"], said) == ([[10.0], [20.0]], "2 runs")
 
 
+def test_a_column_the_review_did_not_read_as_a_factor_is_named_as_uncertain() -> None:
+    """Nothing says which units its settings are in, though a table of the document has a column of that name."""
+    reading = {"factors": [], "responses": [], "datasets": [{"columns": ["Speed"], "rows": [[10], [20]]}]}
+    asked, _, said = factorial_link.asked_of({"reading": reading}, [{"Speed": v, "y": 1.0} for v in (-1, 1)], "y")
+    assert (asked["runs"], said) == ([[-1], [1]], "2 runs (units not known: Speed)")
+
+
 def test_the_whole_link_says_when_the_units_are_not_known(review: dict, calls: list) -> None:
     """The example's Temperature, numbered 1 and 2 in the calls, opens as numbered, and the words beside it say so."""
     changed = json.loads(json.dumps(calls))
