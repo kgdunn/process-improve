@@ -902,3 +902,9 @@ def test_a_column_left_out_says_nothing_of_its_cells_in_the_study(api):
 def test_a_quoted_comma_in_a_table_split_by_commas_is_text_as_before(api):
     table = api.ok("api_read_table", {"text": 'A,y,z\n1,"1,050",5\n2,"1,120",6\n1,990,7\n2,"1,310",8\n'})
     assert (table["columns"][1]["kind"], table["columns"][1]["read_as"]) == ("text", None)
+
+
+def test_a_table_of_delimiters_alone_has_no_headings(api):
+    assert api.error("api_read_table", {"text": ";;\n;;\n;;\n"}) == (
+        "The table needs a line of headings and at least two runs below it."
+    )
