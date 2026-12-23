@@ -727,15 +727,23 @@ Also:
   - *Details:* A number that names a block, a plot or a level keeps every digit it was typed
     with: runs of the days 20261201 and 20261202 are in two blocks. A block column with one
     value in every run makes no blocks, and the study's notes say so.
+    A column headed Run order is guessed as the order the runs were made in. The run sheet lists
+    the runs in that order, with their results, so the chart of the residuals in the order the
+    runs were made shows a drift however the table was sorted. Gaps in the numbers do not matter.
+    An order that starts again in each block is yours to choose, and takes the blocks one after
+    the other. Two runs with one place are refused. A column headed Run or Order whose numbers do
+    not follow the rows is left out, and the list and the study's notes ask you whether it is the
+    run order. With no run order chosen, the runs are in the table's order, and the notes say so.
 - **Bring a design from JMP, Minitab, Design-Expert or MODDE.** Export it as .csv or .xlsx and
   open it here. The app knows each program by the columns it writes, says which program it was,
-  and leaves out the columns that only number and code the runs (Minitab's StdOrder, RunOrder,
-  CenterPt or PtType; JMP's Pattern; Design-Expert's Std Order, Run Order and point types;
-  MODDE's Exp No, Exp Name, Run Order and Incl/Excl). A column headed Block is kept as the runs'
-  blocks.
+  takes the runs in the order its run order column gives, and leaves out the columns that only
+  number and code the runs (Minitab's StdOrder, CenterPt or PtType; JMP's Pattern;
+  Design-Expert's Std Order and point types; MODDE's Exp No, Exp Name and Incl/Excl). A column
+  headed Block is kept as the runs' blocks.
   - *Details:* Design-Expert marks each factor with its letter ("A:Temp"), so every lettered
     column is a factor, named without its letter, and the rest are responses. Its workbook's
-    lines of "Factor 1" above the headings and of units below them are read as such. Its Group
+    lines of "Factor 1" above the headings and of units below them are read as such. Its column
+    Run is the run order in the versions that head it so. Its Group
     column is the whole plot of a split-plot design. A design exported before it was run opens
     with its responses still to measure.
 - **A split-plot experiment run elsewhere.** Mark the column that says which group of runs

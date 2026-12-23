@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 
 import numpy as np
 import pytest
@@ -125,9 +126,13 @@ def exported(head: str, rows: list[str]) -> str:
     ],
 )
 def test_a_design_exported_from_a_doe_program_is_known_and_its_bookkeeping_left_out(api, program, head, rows, aside):
+    """All the columns that number and code its runs are left out, but the one of the order the runs were made in."""
+    order = next((h for h in aside if h.replace(" ", "") in ("RunOrder", "Run")), None)
     table = api.ok("api_read_table", {"text": exported(f"{head},T,P,Y", rows)})
-    assert (table["exported_from"], table["set_aside"]) == (program, aside)
-    assert {h: r for h, r in roles(table).items() if h in aside} == dict.fromkeys(aside, "ignore")
+    left = [h for h in aside if h != order]
+    assert (table["exported_from"], table["set_aside"]) == (program, left)
+    assert {h: r for h, r in roles(table).items() if h in left} == dict.fromkeys(left, "ignore")
+    assert [h for h, r in roles(table).items() if r == "order"] == [order] * (order is not None)
     assert [roles(table)[h] for h in "TPY"] == ["factor", "factor", "response"]
 
 
@@ -145,10 +150,10 @@ def test_design_expert_s_text_export_is_known_by_its_lettered_factors(api):
         f"{std}\t{run}\tBlock 1\t{t}\t{p}\t{f}\n" for run, (_, std, t, p, f) in enumerate(DESIGN_EXPERT_RUNS, 1)
     )
     table = api.ok("api_read_table", {"text": text})
-    assert (table["exported_from"], table["set_aside"]) == ("Design-Expert", ["Std", "Run"])
+    assert (table["exported_from"], table["set_aside"]) == ("Design-Expert", ["Std"])
     assert roles(table) == {
         "Std": "ignore",
-        "Run": "ignore",
+        "Run": "order",
         "Block": "ignore",
         **dict.fromkeys(["a:Temp", "B:Pres", "C:Flow"], "factor"),
     }, "a factor set at many levels is still a factor"
@@ -168,7 +173,7 @@ def test_design_expert_s_workbook_opens_as_a_split_plot_design_still_to_run(api)
     book.save(data)
     table = api.ok("api_read_table", {"xlsx_base64": base64.b64encode(data.getvalue()).decode()})
     assert table["n_rows"] == 15
-    assert roles(table) == {"Group": "whole_plot", "Run": "ignore", "a:Temp": "factor", "B:Pres": "factor",
+    assert roles(table) == {"Group": "whole_plot", "Run": "order", "a:Temp": "factor", "B:Pres": "factor",
                             "C:Flow": "factor", "yield [%D]": "response"}  # fmt: skip
     assert (table["columns"][-1]["units"], table["columns"][-1]["kind"]) == ("%D", "empty")
     design = study(api, table)["campaign"]["design"]
@@ -188,7 +193,7 @@ def test_design_expert_s_workbook_with_no_line_of_units_reads_its_first_run_as_a
     book.save(data)
     table = api.ok("api_read_table", {"xlsx_base64": base64.b64encode(data.getvalue()).decode()})
     assert (table["n_rows"], table["rows"][0][0]) == (15, 1)
-    assert roles(table) == {"Run": "ignore", "A:Temp": "factor", "B:Pres": "factor", "yield": "response"}
+    assert roles(table) == {"Run": "order", "A:Temp": "factor", "B:Pres": "factor", "yield": "response"}
 
 
 def test_a_table_no_doe_program_wrote_names_none(api):
@@ -466,3 +471,142 @@ def test_a_block_column_with_one_value_is_said_to_make_no_blocks(api):
     made = study(api, table)
     assert "Block" not in made["campaign"]["design"]["columns"]
     assert made["notes"] == ["The block column, Block, has one value in every run, so the study has no blocks."]
+
+
+# --------------------------------------------------------------------------- the order the runs were made in
+#: The place of each run of a 2^3 factorial made twice, listed in standard order, as an export lists them.
+PLACES = (14, 2, 5, 8, 11, 16, 1, 9, 3, 12, 7, 15, 6, 10, 4, 13)
+SETTINGS = [(a, b, c) for a in (0, 10) for b in (0, 10) for c in (0, 10)] * 2
+
+
+def drifting(heading: str = "RunOrder", places: tuple = PLACES) -> str:
+    """Return the factorial with a result that rises by 0.8 with each run made, and nothing else but the effects."""
+    lines = [
+        f"{i},{place},{a},{b},{c},{50 + 0.3 * a - 0.2 * b + 0.8 * made:.4f}"
+        for i, (place, made, (a, b, c)) in enumerate(zip(places, PLACES, SETTINGS, strict=True), 1)
+    ]
+    return f"StdOrder,{heading},A,B,C,y\n" + "\n".join(lines)
+
+
+def test_an_exported_design_s_runs_are_listed_in_the_order_they_were_made(api):
+    """The run sheet, and the results with it, follow the export's RunOrder, not the lines of the table."""
+    table = api.ok("api_read_table", {"text": drifting()})
+    assert (roles(table)["RunOrder"], table["set_aside"]) == ("order", ["StdOrder"])
+    campaign = study(api, table)["campaign"]
+    made = sorted(range(16), key=lambda i: PLACES[i])
+    assert [row[1] for row in campaign["design"]["rows"]] == list(range(1, 17))
+    assert [tuple(row[2:5]) for row in campaign["design"]["rows"]] == [SETTINGS[i] for i in made]
+    assert campaign["responses"] == [table["rows"][i][5] for i in made]
+    assert campaign["design"]["facts"]["notes"][0] == (
+        "These runs are taken as they were given, in the order they were made, which the column RunOrder gives: "
+        "the page made none of them."
+    )
+
+
+def test_a_drift_over_the_runs_shows_in_the_chart_of_the_residuals_in_the_order_made(api):
+    """The residuals of the main effects, worked out here by least squares, against the places the export gives."""
+    pytest.importorskip("plotly")
+    campaign = study(api, api.ok("api_read_table", {"text": drifting()}))["campaign"]
+    design = campaign["design"]
+    held = {key: design[key] for key in ("spec", "columns", "rows")}
+    figures = api.ok("api_plots", {**held, "responses": campaign["responses"], "model": "main_effects"})["figures"]
+    points = next(t for t in json.loads(figures["residuals_order"])["data"] if "markers" in t.get("mode", ""))
+    x = np.column_stack([np.ones(16), np.array(SETTINGS, dtype=float)])
+    y = np.array([float(line.split(",")[-1]) for line in drifting().split("\n")[1:]])
+    residuals = y - x @ np.linalg.lstsq(x, y, rcond=None)[0]
+    drawn = dict(zip(points["x"], points["y"], strict=True))
+    assert [drawn[place] for place in PLACES] == pytest.approx(residuals, abs=1e-4)
+    in_order = [drawn[place] for place in range(1, 17)]
+    assert np.corrcoef(in_order, np.arange(16))[0, 1] > 0.85, "what the effects leave of the drift"
+    assert abs(np.corrcoef(residuals, np.arange(16))[0, 1]) < 0.35, "which the lines of the table do not show"
+
+
+@pytest.mark.parametrize("gaps", [lambda p: 10 * p + 3, lambda p: p - 0.5, lambda p: 20261200 + p])
+def test_places_with_gaps_give_the_same_order(api, gaps):
+    plain, gapped = (
+        study(api, api.ok("api_read_table", {"text": drifting(places=places)}))["campaign"]
+        for places in (PLACES, tuple(map(gaps, PLACES)))
+    )
+    assert gapped["design"]["rows"] == plain["design"]["rows"]
+    assert gapped["responses"] == plain["responses"]
+
+
+def test_an_order_numbered_inside_each_block_takes_the_blocks_one_after_the_other(api):
+    """The reader names it, as on the review page; the blocks keep the numbers the table's order gives them."""
+    places = (3, 1, 4, 2, 2, 4, 1, 3)
+    text = "Block,Run order,A,B,y\n" + "\n".join(
+        f"{day},{place},{a},{b},{i}"
+        for i, (day, place, (a, b)) in enumerate(
+            zip(["Mon"] * 4 + ["Tue"] * 4, places, [(1, 10), (2, 10), (1, 20), (2, 20)] * 2, strict=True)
+        )
+    )
+    table = api.ok("api_read_table", {"text": text})
+    order = table["columns"][1]
+    assert (order["role"], order["may_be_order"]) == ("ignore", True)
+    left = study(api, table)
+    assert left["notes"] == [
+        (
+            "The column Run order was left out. If it holds the order the runs were made in, this study is not in that "
+            "order: import the table again with it as the run order."
+        )
+    ]
+    order["role"] = "order"
+    made = study(api, table)
+    assert made["campaign"]["responses"] == [1, 3, 0, 2, 6, 4, 7, 5]
+    assert [row[2] for row in made["campaign"]["design"]["rows"]] == [1] * 4 + [2] * 4
+    assert (
+        "gives, a block at a time, as its numbers start again in each block: the page"
+        in (made["campaign"]["design"]["facts"]["notes"][0])
+    )
+    assert made["notes"] == []
+
+
+def test_blocks_made_in_another_order_than_the_table_s_keep_their_numbers(api):
+    """Block 2 was made first: its runs are listed first, and it is still block 2."""
+    text = "Block,RunOrder,A,B,y\n" + "\n".join(
+        f"{1 + i // 4},{(i + 4) % 8 + 1},{a},{b},{i}"
+        for i, (a, b) in enumerate([(1, 10), (2, 10), (1, 20), (2, 20)] * 2)
+    )
+    made = study(api, api.ok("api_read_table", {"text": text}))["campaign"]
+    assert [row[2] for row in made["design"]["rows"]] == [2] * 4 + [1] * 4
+    assert made["responses"] == [4, 5, 6, 7, 0, 1, 2, 3]
+
+
+def test_two_runs_in_one_place_are_refused_and_a_run_left_out_needs_no_place(api):
+    text = "RunOrder,A,B,y\n3,1,10,5\n,2,,6\n1,1,20,7\n{},2,20,8\n4,2,10,6.5\n"
+    table = api.ok("api_read_table", {"text": text.format(3)})
+    table["columns"][0]["role"] = "order"
+    sent = {"columns": table["columns"], "rows": table["rows"]}
+    assert api.error("api_import_study", sent) == (
+        "Rows 1 and 4 of the table have the same place in the run order, 3: each run has a place of its own."
+    )
+    table = api.ok("api_read_table", {"text": text.format(2)})
+    assert table["columns"][0]["role"] == "ignore", "a run has no place, so the reader says what it is"
+    table["columns"][0]["role"] = "order"
+    made = study(api, table)
+    assert (made["campaign"]["responses"], made["left_out"]) == ([7, 8, 5, 6.5], [3])
+
+
+@pytest.mark.parametrize(
+    ("heading", "places", "may_be"),
+    [
+        ("Run", PLACES, True),
+        ("Run", tuple(range(1, 17)), False),
+        ("Run", tuple("abcdefghijklmnop"), False),
+        ("Order", PLACES, True),
+        ("Trial_no", PLACES, False),
+    ],
+    ids=["not in the table's order", "in the table's order", "labels", "order", "another heading"],
+)
+def test_a_column_that_may_be_the_order_made_is_left_out_with_a_word(api, heading, places, may_be):
+    """A table numbers its runs in many orders, so "Run" is no run order until the reader says so."""
+    table = api.ok("api_read_table", {"text": drifting(heading, places).replace("StdOrder", "Id")})
+    column = table["columns"][1]
+    column["role"] = "ignore"  # the last one is headed as no numbering is
+    assert column["may_be_order"] is may_be
+    made = study(api, table)
+    assert any(f"The column {heading} was left out. If it holds the order" in n for n in made["notes"]) is may_be
+    assert made["campaign"]["design"]["facts"]["notes"][0] == (
+        "These runs are taken as they were given, in that order, which the page takes as the order they were made in: "
+        "the page made none of them."
+    )

@@ -39,7 +39,7 @@ def test_a_pasted_table_is_read_and_its_columns_guessed(fresh_page):
     roles = page.locator("#import-rows select").evaluate_all("(boxes) => boxes.map((b) => b.value)")
     assert roles == ["factor", "factor", "factor", "response"]
     temp = column(page, "Temp (degC)")
-    assert temp.locator("th .hint").text_content() == "numbers, 150 to 200, at 2 settings"
+    assert temp.locator(".import-holds").text_content() == "numbers, 150 to 200, at 2 settings"
     assert temp.locator('input[type="text"]').first.input_value() == "Temp"
     assert column(page, "Catalyst").locator(".import-range").is_hidden(), "a categorical factor's levels are its labels"
     assert page.is_enabled("#import-open")
@@ -57,10 +57,18 @@ def test_a_design_exported_from_minitab_is_named_and_its_own_columns_left_out(fr
         ),
     )
     assert page.text_content("#import-status") == (
-        "Read 6 runs in 7 columns exported from Minitab; its own StdOrder, RunOrder, and CenterPt columns are left"
+        "Read 6 runs in 7 columns exported from Minitab; its own StdOrder and CenterPt columns are left"
         " out. Check what each column is, then open the study."
     )
     assert column(page, "CenterPt").locator("select").input_value() == "ignore"
+    assert column(page, "RunOrder").locator("select").input_value() == "order"
+    assert column(page, "RunOrder").locator(".import-check").is_hidden()
+    column(page, "RunOrder").locator("select").select_option("ignore")
+    check = column(page, "RunOrder").locator(".import-check")
+    assert check.text_content().startswith('If this is the order the runs were made in, choose "The run order"')
+    assert "todo" in check.get_attribute("class").split(), "a step to take, in ochre"
+    column(page, "RunOrder").locator("select").select_option("order")
+    assert check.is_hidden()
     assert page.is_enabled("#import-open")
 
 

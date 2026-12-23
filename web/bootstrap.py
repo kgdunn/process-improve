@@ -6578,8 +6578,9 @@ FEW_SETTINGS = 5
 #: Cells a spreadsheet or a logger writes for "no value".
 _BLANK_CELLS = {"", "na", "n/a", "nan", "null", "none", "-", "--", "?"}
 
-#: What a column of a table can be in a study: a factor, a response, the runs' block or one of their plots, or neither.
-TABLE_ROLES = ("factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "ignore")
+#: What a column of a table can be in a study: a factor, a response, the runs' block or one of their plots, the order
+#: the runs were made in, or none of them.
+TABLE_ROLES = ("factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "order", "ignore")
 
 #: The specification's key for the runs as given of each column that groups them, by its role.
 GROUPING_KEYS = {
@@ -6600,7 +6601,14 @@ _GROUPING = {
 }
 
 #: Headings of columns that number or date the runs: no factor and no response.
-_BOOKKEEPING = re.compile(r"(?i)^(run|runs|std|standard|order|run ?order|std ?order|id|index|no\.?|#|obs\w*|date)$")
+_BOOKKEEPING = re.compile(
+    r"(?i)^(run|runs|std|standard|order|run[ _-]?order|std[ _-]?order|id|index|no\.?|#|obs\w*|date)$"
+)
+
+#: The heading of a column that holds the order the runs were made in, as Minitab and others head it; and those that
+#: may hold it. "Run" alone is left to the reader, as a table numbers its runs in many orders.
+_RUN_ORDER = re.compile(r"(?i)^run[ _-]?order$")
+_MAYBE_RUN_ORDER = re.compile(r"(?i)^(runs?|order|run[ _-]?order)$")
 
 #: The columns each DOE program writes beside a design's factors and responses, to number and place its runs, as
 #: (headings that name the program, any set of them; the program's bookkeeping columns), each heading compared
@@ -6857,6 +6865,25 @@ def _guess_roles(columns: list[dict[str, Any]], aside: frozenset[str] = frozense
         c["role"] = "ignore"
 
 
+def _guess_run_order(columns: list[dict[str, Any]], n_rows: int, program: str | None) -> None:
+    """Mark the column that holds the order the runs were made in: one headed so, with a place of its own for each run.
+
+    Design-Expert heads it "Run". An order that starts again in each block, or has a blank, is the reader's to name.
+    """
+    for c in columns:
+        named = _RUN_ORDER.match(c["label"]) or (program == "Design-Expert" and c["label"].lower() == "run")
+        if named and c["kind"] == "number" and c["settings"] == n_rows:
+            c["role"] = "order"
+            return
+
+
+def _may_be_run_order(label: str, values: list[float | str | None]) -> bool:
+    """Say whether a column may hold a run order that the table's rows are not in: numbers that do not only rise."""
+    if not _MAYBE_RUN_ORDER.match(label) or not any(isinstance(v, float) for v in values):
+        return False
+    return not all(isinstance(v, float) for v in values) or any(b <= a for a, b in itertools.pairwise(values))
+
+
 def read_table(request: dict) -> dict:
     """Read a table of the reader's own, pasted or in a .csv or .xlsx file, and guess what each column is.
 
@@ -6865,7 +6892,8 @@ def read_table(request: dict) -> dict:
     what :func:`_column` says of it with a guessed ``role`` (see :func:`_guess_roles`): the page shows them for
     the reader to correct, and sends them back to :func:`import_study`. Nothing in the table is evaluated. A
     design exported from JMP, Minitab, Design-Expert or MODDE is known by its headings: ``exported_from`` names
-    the program, and ``set_aside`` the columns it numbers and places the runs with, which are left out.
+    the program, and ``set_aside`` the columns it numbers and places the runs with, which are left out. A column's
+    ``may_be_order`` says that it may hold the order the runs were made in, and that the rows are not in that order.
     """
     headings, rows, sheets, sheet = _table_of(request)
     columns = [_column(heading, [row[j] for row in rows]) for j, heading in enumerate(headings)]
@@ -6873,6 +6901,9 @@ def read_table(request: dict) -> dict:
     _guess_roles(columns, frozenset(aside))
     if program == "Design-Expert":
         _design_expert_roles(columns, frozenset(aside))
+    _guess_run_order(columns, len(rows), program)
+    for j, c in enumerate(columns):
+        c["may_be_order"] = _may_be_run_order(c["label"], [row[j] for row in rows])
     return {
         "columns": columns,
         "rows": rows,
@@ -6880,7 +6911,7 @@ def read_table(request: dict) -> dict:
         "sheets": sheets,
         "sheet": sheet,
         "exported_from": program,
-        "set_aside": aside,
+        "set_aside": [c["heading"] for c in columns if c["heading"] in aside and c["role"] != "order"],
     }
 
 
@@ -6953,6 +6984,31 @@ def _correlation_words(size: float) -> str:
     return f"{size:.2f}" if size < 0.995 else "above 0.99"
 
 
+def _order_made(
+    rows: list[list], kept: list[int], at: int | None, block: int | None, heading: str
+) -> tuple[list[int], str]:
+    """Return the runs ``kept``, by their row, in the order they were made, and the note that says where it is from.
+
+    Column ``at`` holds each run's place in that order, and ``block`` the block of each run, if a column does. The
+    places are read as the review page reads them: gaps are nothing, two runs in one place are refused, and places
+    that start again in each block take the blocks in the order the table gives them.
+    """
+    if at is None:
+        return kept, (
+            "These runs are taken as they were given, in that order, which the page takes as the order they were made "
+            "in: the page made none of them."
+        )
+    from process_improve.review.rules import _in_order  # noqa: PLC0415 - only a table with a run order needs it
+
+    made = [number - 1 for number, _ in _in_order([(i + 1, rows[i]) for i in kept], at, block)]
+    restarts = len({rows[i][at] for i in kept}) < len(kept)
+    again = ", a block at a time, as its numbers start again in each block" if restarts else ""
+    return made, (
+        f"These runs are taken as they were given, in the order they were made, which the column {heading} gives"
+        f"{again}: the page made none of them."
+    )
+
+
 def import_study(request: dict) -> dict:
     """Make a study of a table of the reader's own: its factors and responses as chosen, its runs as given.
 
@@ -6960,7 +7016,8 @@ def import_study(request: dict) -> dict:
     left it, and for a factor or a response the ``name``, ``units`` and (a numeric factor) the ``low`` and
     ``high`` they gave. A run with no setting for some factor is left out, and ``left_out`` lists those by
     their line in the table. The design is :data:`GIVEN`, made by :func:`_given_design`, so everything the
-    page does with a design's runs it does with these.
+    page does with a design's runs it does with these. With a column whose role is ``order``, the runs are listed in
+    the order it gives (see :func:`_order_made`); without one, in the table's.
 
     ``campaign`` is the study as the page opens one (``checkCampaign`` in campaign.js): the design, and each
     response's results with their sources. The design's notes say what the runs can and cannot show: which
@@ -6974,10 +7031,11 @@ def import_study(request: dict) -> dict:
     if not chosen or not measured:
         raise ValueError("A study needs at least one factor and one response: choose which columns they are.")
     grouping = {role: [c for c in columns if c["role"] == role] for role in GROUPING_KEYS}
-    if any(len(found) > 1 for found in grouping.values()):
+    orders = [c for c in columns if c["role"] == "order"]
+    if any(len(found) > 1 for found in (*grouping.values(), orders)):
         raise ValueError(
-            "Choose one column at most as the block, and one at most as each kind of plot: the whole plot, the "
-            "sub-plot, the plot row and the plot column."
+            "Choose one column at most as the block, one at most as the run order, and one at most as each kind of "
+            "plot: the whole plot, the sub-plot, the plot row and the plot column."
         )
     needed = [*chosen, *(c for found in grouping.values() for c in found)]
     kept = [i for i, row in enumerate(rows) if all(row[at[id(c)]] is not None for c in needed)]
@@ -6986,6 +7044,19 @@ def import_study(request: dict) -> dict:
     factors = [_imported_factor(c, [rows[i][at[id(c)]] for i in kept]) for c in chosen]
     if text := next((c for c in measured if any(isinstance(rows[i][at[id(c)]], str) for i in kept)), None):
         raise ValueError(f"The response {text.get('name')} holds text in some runs: a response is a number.")
+    made, taken = _order_made(
+        rows,
+        kept,
+        at[id(orders[0])] if orders else None,
+        at[id(grouping["block"][0])] if grouping["block"] else None,
+        _heading(orders[0]) if orders else "",
+    )
+    # The groups are numbered as they come in the table, whatever order the runs were made in, as levels are listed.
+    groups = {
+        GROUPING_KEYS[role]: dict(zip(kept, _numbered([rows[i][at[id(c)]] for i in kept]), strict=True))
+        for role, found in grouping.items()
+        for c in found
+    }
     spec = {
         "design_type": GIVEN,
         "factors": factors,
@@ -7003,13 +7074,9 @@ def import_study(request: dict) -> dict:
                 rows[i][at[id(c)]] if f["type"] == "numeric" else _level_text(rows[i][at[id(c)]])
                 for c, f in zip(chosen, factors, strict=True)
             ]
-            for i in kept
+            for i in made
         ],
-        **{
-            GROUPING_KEYS[role]: _numbered([rows[i][at[id(c)]] for i in kept])
-            for role, found in grouping.items()
-            for c in found
-        },
+        **{key: [numbers[i] for i in made] for key, numbers in groups.items()},
     }
     design = _given_design(spec)
     stored = design["spec"]
@@ -7028,13 +7095,20 @@ def import_study(request: dict) -> dict:
             f"The block column, {_heading(grouping['block'][0])}, has one value in every run, so the study has "
             "no blocks."
         )
+    unsaid = [c for c in columns if c["role"] == "ignore"] if not orders else []
+    notes += [
+        f"The column {_heading(c)} was left out. If it holds the order the runs were made in, this study is not in "
+        "that order: import the table again with it as the run order."
+        for c in unsaid
+        if _may_be_run_order(str(c.get("label") or ""), [row[at[id(c)]] for row in rows])
+    ]
     left_out = [i + 2 for i in range(len(rows)) if i not in set(kept)]  # its line in the table, under the headings
     if left_out:
         notes.append(
             f"{len(left_out)} of the table's {len(rows)} runs had no setting for some factor, and were left out."
         )
-    design["facts"]["notes"] = [*design["facts"]["notes"], *notes]
-    results = {str(c.get("name") or "").strip(): [rows[i][at[id(c)]] for i in kept] for c in measured}
+    design["facts"]["notes"] = [taken, *design["facts"]["notes"][1:], *notes]  # in place of GIVEN_NOTE
+    results = {str(c.get("name") or "").strip(): [rows[i][at[id(c)]] for i in made] for c in measured}
     first, *others = [r["name"] for r in _responses(stored)]
     sources = {name: ["entered" if v is not None else None for v in values] for name, values in results.items()}
     return {

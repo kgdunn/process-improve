@@ -1332,8 +1332,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
             "rows": [[1, 1, 1, 2], [1, 1, 1, 4], [2, 2, 2, 5], [2, 2, 2, 6]],
         },
         (
-            "Choose one column at most as the block, and one at most as each kind of plot: the whole plot, the "
-            "sub-plot, the plot row and the plot column."
+            "Choose one column at most as the block, one at most as the run order, and one at most as each kind of "
+            "plot: the whole plot, the sub-plot, the plot row and the plot column."
         ),
     ),
     "a response of text": (

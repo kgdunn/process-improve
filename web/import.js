@@ -16,6 +16,7 @@ export const ROLES = [
   ["sub_plot", "The sub-plot"],
   ["plot_row", "The plot row"],
   ["plot_column", "The plot column"],
+  ["order", "The run order"],
   ["ignore", "Leave it out"],
 ];
 
@@ -34,6 +35,17 @@ export function holdsWords(column) {
     return `labels: ${column.levels.join(", ")}${more}`;
   }
   return "empty";
+}
+
+/**
+ * What the reader should check about one of the table's ``columns``, or "" for nothing: a column left out that may
+ * hold the order the runs were made in, when no column is that order and the rows are not in it.
+ */
+export function checkWords(column, columns) {
+  if (column.role === "ignore" && column.may_be_order && !columns.some((c) => c.role === "order")) {
+    return 'If this is the order the runs were made in, choose "The run order": the rows of the table are not in this order.';
+  }
+  return "";
 }
 
 /** A numeric factor's range is typed; a categorical one's levels are its labels. */
@@ -118,6 +130,7 @@ async function base64Of(file) {
 export function installImport({ call, open }) {
   const dialog = $("#import-dialog");
   let table = null; // what api_read_table returned, its columns as the reader has left them
+  let checks = new Map(); // each column's line that says what to check about it
   let source = null; // what was read: {text} or {xlsx_base64}, to read another sheet of
 
   const say = (words, error = false) => {
@@ -126,6 +139,10 @@ export function installImport({ call, open }) {
   };
 
   function showProblems() {
+    for (const [column, line] of checks) {
+      line.textContent = checkWords(column, table.columns);
+      line.hidden = !line.textContent;
+    }
     const problems = table ? importProblems(table.columns) : [];
     $("#import-problems").textContent = problems.join(" ");
     $("#import-problems").hidden = !problems.length;
@@ -168,10 +185,12 @@ export function installImport({ call, open }) {
       td.dataset.label = label;
       return td;
     };
+    const check = make("span", { className: "hint todo import-check" });
+    checks.set(column, check);
     const row = make(
       "tr",
       {},
-      make("th", { scope: "row" }, column.heading, make("span", { className: "hint import-holds" }, holdsWords(column))),
+      make("th", { scope: "row" }, column.heading, make("span", { className: "hint import-holds" }, holdsWords(column)), check),
       cell("It is", role),
       cell("Name", name),
       cell("Units", units),
@@ -183,6 +202,7 @@ export function installImport({ call, open }) {
 
   function showTable(result, title) {
     table = result;
+    checks = new Map();
     $("#import-rows").replaceChildren(...table.columns.map(columnRow));
     $("#import-title").value = title ?? $("#import-title").value;
     const sheets = $("#import-sheet");
