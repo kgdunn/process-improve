@@ -1952,6 +1952,9 @@ def analyze_experiment(  # noqa: PLR0913
         *([weights_col] if weights_col else []),
     ]
     df = _drop_incomplete_runs(df, used)
+    # A label no run has left is a column of zeros in the model, which costs the fit its rank.
+    unused = [c for c in factor_cols if isinstance(df[c].dtype, pd.CategoricalDtype)]
+    df = df.assign(**{c: df[c].cat.remove_unused_categories() for c in unused})
     _check_response_scale(df[response_col], reported_response)
 
     categorical = [c for c in factor_cols if not _is_numeric(df[c])]

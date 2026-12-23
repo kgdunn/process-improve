@@ -3580,6 +3580,21 @@ class TestSignificanceWithLabels:
             found = self._lists(runs, model="y ~ T * cat + P", significance_level=level, **known)
             assert "T:cat" in found[where]
 
+    @pytest.mark.parametrize("how", ["filtered", "responses missing"])
+    def test_a_label_no_run_is_left_with_changes_nothing(self, how: str) -> None:
+        """A category stays with its column when its runs go: the fit, the lists and the ANOVA are those of the rest."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0})
+        rest = runs[runs["cat"] != "c"]
+        kept = runs.assign(cat=runs["cat"].astype("category"))
+        kept = kept[kept["cat"] != "c"] if how == "filtered" else kept.assign(y=kept["y"].where(kept["cat"] != "c"))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the runs left out are named
+            found, expected = self._lists(kept), self._lists(rest)
+        assert found["significant_terms"] == expected["significant_terms"] == ["T", "T:cat"]
+        assert found["not_estimable_terms"] == []
+        assert found["model_summary"]["rank_deficient"] is False
+        assert found["anova_table"] == expected["anova_table"]
+
     def test_an_interaction_aliased_through_a_factor_of_labels_is_not_estimable(self) -> None:
         """2^(4-1) with D = ABC a label: A:B and C:D are one contrast, which each was tested as."""
         x = np.vstack([_full_factorial(3)] * 2)
