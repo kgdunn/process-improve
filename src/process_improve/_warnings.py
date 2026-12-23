@@ -82,9 +82,13 @@ def _in_a_numerical_package(filename: str) -> bool:
 
     The directory is the imported package's own, not any directory of that name: a checkout of
     this library under a folder called ``pandas`` is still this library. A package that is not
-    imported has raised nothing.
+    imported has raised nothing. A relative name that starts with the package's name is the
+    package's too: Pyodide's wheels hold compiled files only, which carry the name they were
+    compiled under (``numpy/_core/fromnumeric.py``), so on factori.al no warning has a full path.
     """
     path = Path(filename)
+    if not path.is_absolute():
+        return len(path.parts) > 1 and path.parts[0] in NUMERICAL_PACKAGES
     for package in NUMERICAL_PACKAGES:
         origin = getattr(sys.modules.get(package), "__file__", None)
         if origin is not None and path.is_relative_to(Path(origin).parent):

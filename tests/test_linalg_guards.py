@@ -137,6 +137,13 @@ def test_the_package_limits_blas_threads_only_through_one_blas_thread() -> None:
     assert bare == []
 
 
+@pytest.mark.parametrize("matrix", [np.array([[np.nan]]), np.ones((2, 3))])
+def test_an_infinite_limit_still_refuses_a_matrix_with_no_condition_number(matrix: np.ndarray) -> None:
+    assert is_singular(matrix, cond_limit=np.inf)
+    with pytest.raises(np.linalg.LinAlgError):
+        safe_inverse(matrix, cond_limit=np.inf)
+
+
 class TestWarnAbove:
     """``warn_above`` is where a caller that reports standard errors says too few digits are left (INF-30 of #1977)."""
 
@@ -238,3 +245,9 @@ def test_no_module_gains_a_raw_inversion_and_a_replaced_one_lowers_its_count() -
         if count and path.name != "_linalg.py":
             found[path.relative_to(source).as_posix()] = count
     assert found == RAW_INVERSIONS
+
+
+def test_the_browser_apps_python_code_has_one_raw_inversion_and_gains_no_other() -> None:
+    """``web/bootstrap.py`` is not in the package, so the count above does not reach it."""
+    app = Path(process_improve.__file__).parents[2] / "web" / "bootstrap.py"
+    assert app.read_text(encoding="utf-8").count("linalg.inv(") == 1

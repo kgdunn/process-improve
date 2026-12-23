@@ -86,8 +86,22 @@ def test_shuffled_rows_keep_their_labels_and_are_in_another_order(line: pd.DataF
 
 
 def test_the_canonical_form_is_shared_by_results_that_hold_the_same_numbers() -> None:
-    one = {"rows": [{"run": 1, "y": 0.1 + 0.2}, {"run": 2, "y": 5.0}], "total": 1e6, "residual": 3e-12}
-    other = {"total": 1e6 * (1 + 1e-12), "rows": [{"run": 2, "y": 5.0}, {"run": 1, "y": 0.3}], "residual": -1e-11}
+    one = {"rows": [{"run": 1, "y": 0.1 + 0.2}, {"run": 2, "y": 5.0}], "total": 1e6, "ss": [4e5, 3e-12]}
+    other = {"total": 1e6 * (1 + 1e-12), "rows": [{"run": 2, "y": 5.0}, {"run": 1, "y": 0.3}], "ss": [-1e-11, 4e5]}
     assert canonical(one) == canonical(other)
     assert canonical(one) != canonical({**one, "total": 1.001e6})
     assert canonical({"p": float("nan"), "label": None}) == {"label": None, "p": None}
+
+
+def test_the_canonical_form_keeps_each_value_with_its_label() -> None:
+    """Two lists of one length in one dict are the columns of a table, and are sorted as its rows."""
+    table = {"terms": ["A", "B"], "coefficients": [1.0, 2.0]}
+    assert canonical(table) == canonical({"terms": ["B", "A"], "coefficients": [2.0, 1.0]})
+    assert canonical(table) != canonical({"terms": ["A", "B"], "coefficients": [2.0, 1.0]})
+
+
+def test_the_canonical_form_keeps_a_small_number_beside_a_large_one_of_another_kind() -> None:
+    """The floor is each key's own: a p-value is not rounding error because a sum of squares is large."""
+    anova = {"ss": 1e12, "p_value": 0.04, "theta": [6.6e-5, 2.0e-5]}
+    assert canonical(anova) != canonical({**anova, "p_value": 0.9})
+    assert canonical(anova) != canonical({**anova, "theta": [6.6e-5, 9.0e-5]})

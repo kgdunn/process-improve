@@ -141,9 +141,9 @@ Two helpers turn a claim about numbers into a test of three lines. Use them befo
   something it must not. `shuffle_rows`, `scale_column` and `shift_column` make the changed data: rows in
   another order, a column in other units, a response from another zero.
 
-`tests/test_tool_row_order.py` applies the row-order check to every `@tool_spec` tool, from the sample
-input that `tests/test_tool_reproducibility.py` requires of each. A tool that fails it is fixed, or
-entered in one of that file's tables with its reason.
+`tests/test_tool_row_order.py` applies the row-order check to each `@tool_spec` tool whose sample input
+in `tests/test_tool_reproducibility.py` has its rows in a top-level list. A tool that fails it is fixed,
+or entered in one of that file's tables with its reason.
 
 In the library, compare with `_linalg.is_negligible(values, relative_to)` and not with an absolute
 threshold (`np.allclose(values, 0)`, `abs(value) < 1e-8`): an absolute threshold gives another answer

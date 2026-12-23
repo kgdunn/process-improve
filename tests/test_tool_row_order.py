@@ -1,11 +1,13 @@
-"""Every ``@tool_spec`` tool gives the same numbers when the rows of its input come in another order.
+"""A ``@tool_spec`` tool gives the same numbers when the rows of its input come in another order.
 
 A mean, a fitted model and a test statistic do not depend on which row is first. A tool that sorts, groups or
 resamples by position can, and nothing in its output says so. This test takes the one valid input that
-``tests/test_tool_reproducibility.py`` holds for each tool, shuffles every list of three or more entries in
-it (lists of one length with one permutation, so paired columns stay paired), and compares the two outputs
-after ``canonical`` has rounded the floats and sorted the lists. A new tool is checked from the day it has a
-sample input, which ``test_every_registered_tool_has_a_sample_input`` requires.
+``tests/test_tool_reproducibility.py`` holds for each tool, shuffles every top-level list of three or more
+entries in it (lists of one length with one permutation, so paired columns stay paired), and compares the two
+outputs after ``canonical`` has rounded the floats and sorted the rows. A new tool whose sample input has such a
+list is checked from the day it has the input, which ``test_every_registered_tool_has_a_sample_input`` requires.
+A tool whose sample input has no such list is not checked: one that takes no rows, or takes them nested, as a
+design inside a comparison or a table held in a session.
 
 A tool that fails belongs in one of four tables, each with its reason: its rows have an order that is data
 (``ORDER_IS_DATA``), some keys of its output name rows by position or read them in order by design

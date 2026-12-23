@@ -15,7 +15,7 @@ A quantity that does change, and by a known factor, is read with the factor take
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -69,35 +69,61 @@ def assert_unchanged(
 def canonical(result: Any, *, digits: int = 6, zero: float = 1e-9) -> Any:  # noqa: ANN401
     """Return a JSON-like *result* in a form that two results share when they hold the same numbers.
 
-    Every float is rounded to *digits* significant digits, a float below *zero* times the largest in
-    the result becomes 0.0 (a residual of 3e-12 beside a total of 1e6 is rounding error, and differs
-    from run to run), a value that is not finite becomes ``None``, and every list is sorted. A table
-    whose rows come back in another order, from sums taken in another order, then compares equal.
+    A table whose rows come back in another order, from sums taken in another order, compares equal
+    to the first; a table with one number changed, or with its numbers paired with other labels,
+    does not. To that end:
+
+    - every float is rounded to *digits* significant digits, and one that is not finite becomes ``None``;
+    - a float below *zero* times the largest under the same key becomes 0.0: a residual sum of squares
+      of 3e-12 beside one of 1e6 is rounding error, and differs from run to run. The scale is the
+      key's own, so a small p-value beside a large sum of squares is kept;
+    - lists of plain values of one length in one dict are columns of one table: they are joined row by
+      row before anything is sorted, so each value stays with its label;
+    - every list is then sorted.
     """
-    sizes = [abs(value) for value in _floats(result) if np.isfinite(value)]
-    return _canonical(result, digits, zero * max(sizes, default=0.0))
+    scales: dict[str | None, float] = {}
+    _sizes(result, None, scales)
+    return _canonical(result, None, digits, {key: zero * size for key, size in scales.items()})
 
 
-def _floats(result: Any) -> Iterator[float]:  # noqa: ANN401
-    """Yield each float in a JSON-like *result*."""
+def _sizes(result: Any, key: str | None, scales: dict[str | None, float]) -> None:  # noqa: ANN401
+    """Record, for each key of a JSON-like *result*, the largest finite float found under it."""
     if isinstance(result, dict):
-        result = list(result.values())
-    if isinstance(result, (list, tuple)):
+        for name, value in result.items():
+            _sizes(value, name, scales)
+    elif isinstance(result, (list, tuple)):
         for item in result:
-            yield from _floats(item)
-    elif isinstance(result, float):
-        yield result
+            _sizes(item, key, scales)
+    elif isinstance(result, float) and np.isfinite(result):
+        scales[key] = max(scales.get(key, 0.0), abs(result))
 
 
-def _canonical(result: Any, digits: int, floor: float) -> Any:  # noqa: ANN401
+def _canonical(result: Any, key: str | None, digits: int, floors: dict[str | None, float]) -> Any:  # noqa: ANN401
     if isinstance(result, dict):
-        return {key: _canonical(value, digits, floor) for key, value in sorted(result.items())}
+        return {name: _canonical(value, name, digits, floors) for name, value in sorted(_rows_joined(result).items())}
     if isinstance(result, (list, tuple)):
-        return sorted(
-            (_canonical(item, digits, floor) for item in result), key=lambda item: json.dumps(item, default=str)
-        )
+        items = (_canonical(item, key, digits, floors) for item in result)
+        return sorted(items, key=lambda item: json.dumps(item, default=str))
     if isinstance(result, float):
         if not np.isfinite(result):
             return None
-        return 0.0 if abs(result) <= floor else float(f"{result:.{digits}g}")
+        return 0.0 if abs(result) <= floors.get(key, 0.0) else float(f"{result:.{digits}g}")
     return result
+
+
+def _rows_joined(table: dict[str, Any]) -> dict[str, Any]:
+    """Return *table* with its lists of values of one length joined into one list of rows, under their keys' names.
+
+    Only lists of plain values are columns. A list of records carries its labels in each record, and joining it
+    with a list that happens to have its length would pair things that do not belong together.
+    """
+    by_length: dict[int, list[str]] = {}
+    for name, value in table.items():
+        if isinstance(value, (list, tuple)) and value and not any(isinstance(v, (dict, list, tuple)) for v in value):
+            by_length.setdefault(len(value), []).append(name)
+    joined = dict(table)
+    for names in by_length.values():
+        if len(names) > 1:
+            columns = [joined.pop(name) for name in names]
+            joined[" + ".join(names)] = [dict(zip(names, row, strict=True)) for row in zip(*columns, strict=True)]
+    return joined

@@ -63,6 +63,18 @@ def test_an_encoding_warning_is_noise_wherever_it_is_raised() -> None:
     assert is_numerical_noise(_IN_THE_LIBRARY, EncodingWarning)
 
 
+@pytest.mark.parametrize("filename", ["numpy/_core/fromnumeric.py", "statsmodels/stats/stattools.py"])
+def test_a_compiled_wheels_relative_file_name_is_its_packages(filename: str) -> None:
+    """Pyodide's wheels hold compiled files, whose names start at the package: on factori.al every name is like this."""
+    assert is_numerical_noise(filename, RuntimeWarning)
+    assert not is_numerical_noise(filename, sm_exceptions.ConvergenceWarning)
+
+
+@pytest.mark.parametrize("filename", ["numpy", "notes.py", "process_improve/experiments/analysis.py", ""])
+def test_another_relative_file_name_is_not_a_numerical_packages(filename: str) -> None:
+    assert not is_numerical_noise(filename, RuntimeWarning)
+
+
 def test_a_folder_named_as_a_numerical_package_is_not_that_package(tmp_path: Path) -> None:
     """A checkout under ``.../pandas/`` is still the caller's own code: the installed package's folder counts."""
     for package in NUMERICAL_PACKAGES:

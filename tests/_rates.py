@@ -40,6 +40,8 @@ def assert_rate(
     alpha : float, default 1e-3
         How far the count may be from its expected value: the test fails when a binomial count of
         ``draws`` trials at the stated rate is that far off with a probability below *alpha*.
+        At the defaults a stated rate of 0.05 is told from a true 0.08 nearly every time, and from a
+        true 0.065 about four times in ten: raise *draws* to see a smaller difference.
 
     Returns
     -------

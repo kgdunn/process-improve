@@ -109,7 +109,12 @@ def is_singular(matrix: np.ndarray, *, cond_limit: float = DEFAULT_COND_LIMIT) -
         Condition-number threshold; above this the matrix is considered
         numerically singular. Defaults to :data:`DEFAULT_COND_LIMIT`.
     """
-    return _condition_number(np.asarray(matrix, dtype=float)) > cond_limit
+    return _beyond(_condition_number(np.asarray(matrix, dtype=float)), cond_limit)
+
+
+def _beyond(condition: float, cond_limit: float) -> bool:
+    """Say whether *condition* is past *cond_limit*; an infinite one is, whatever the limit."""
+    return not np.isfinite(condition) or condition > cond_limit
 
 
 def safe_inverse(
@@ -148,7 +153,7 @@ def safe_inverse(
     """
     a = np.asarray(matrix, dtype=float)
     condition = _condition_number(a)
-    if condition > cond_limit:
+    if _beyond(condition, cond_limit):
         raise np.linalg.LinAlgError(
             f"{what} is singular or ill-conditioned (condition number exceeds "
             f"{cond_limit:.2e}); cannot invert reliably. Likely causes, in the "
