@@ -55,6 +55,7 @@ KEYS_THAT_FOLLOW_THE_ORDER: dict[str, tuple[tuple[str, ...], str]] = {
 #: Tools whose numbers agree to fewer than ``canonical``'s six digits, how many, and why.
 DIGITS: dict[str, tuple[int, str]] = {
     "fit_gaussian_process": (3, "the likelihood search stops within its tolerance, at a point the row order moves"),
+    "suggest_next_runs": (3, "it fits the same Gaussian process: on Windows the search stops a sixth digit away"),
 }
 
 #: Tools that give other numbers for the same rows in another order: the audit item and the issue that holds it.
