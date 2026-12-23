@@ -359,10 +359,14 @@ def _holds_caret(formula: str) -> bool:
     return any(isinstance(node, ast.BitXor) for tree in trees for node in ast.walk(tree))
 
 
-def _refuse_caret(formula: str, allowed: set[str], **modes: bool) -> None:
+def _refuse_caret(
+    formula: str, allowed: set[str], *, allow_transforms: bool = False, allow_numpy: bool = False
+) -> None:
     """Refuse a formula that holds ``^``, saying what to write: what a reader of ``^`` as a power would mean."""
     try:
-        validate_formula_is_safe(formula.replace("^", "**"), allowed, **modes)
+        validate_formula_is_safe(
+            formula.replace("^", "**"), allowed, allow_transforms=allow_transforms, allow_numpy=allow_numpy
+        )
     except UnsafeFormulaError as error:
         instead = f"Written with '**' instead: {error}"
     else:
@@ -907,8 +911,10 @@ _MOST_TERMS_LISTED = 2**14
 _MOST_PARENTHESES_OPEN = 200
 
 
-#: White space that Python's tokenizer reads in its own way, so that patsy's use of it can fail with no message.
-_CONTROL_CHARACTERS = re.compile(r"\r(?!\n)|[\f\v]|\\\r?\n")
+#: Line breaks that patsy cannot read, and fails on with an error that is not its own: a carriage return (or a form
+#: feed) with a name or a number after it, which patsy hands to Python as code that starts with a line break, and a
+#: line continued with a backslash.
+_UNREADABLE_BREAKS = re.compile(r"\S\s*[\r\f\v]\s*[^\s+\-*:/)~,]|\\[\r\n]")
 
 
 def _parsed_formula(formula: str) -> ParseNode:
@@ -918,12 +924,15 @@ def _parsed_formula(formula: str) -> ParseNode:
     Python's parser reads each side first.
     """
     _refuse_deep_nesting(formula)
-    if _CONTROL_CHARACTERS.search(formula):
+    if _UNREADABLE_BREAKS.search(formula):
         raise UnsafeFormulaError(
-            "formula holds a lone carriage return, a form feed or a line continued with a backslash; write it on "
-            "one line."
+            "formula has a line break that cannot be read (a carriage return, a form feed or a backslash); write "
+            "it on one line."
         )
-    for side in formula.split("~"):
+    sides = formula.split("~")
+    if len(sides) > 2:
+        raise UnsafeFormulaError("formula may contain at most one '~'.")
+    for side in sides:
         try:
             readable = not side.strip() or _parsed_side(side) is not None
         except (RecursionError, MemoryError) as error:

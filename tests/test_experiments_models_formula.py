@@ -303,7 +303,21 @@ class TestMalformedFormulas:
     @pytest.mark.parametrize("tool", _FORMULA_TOOLS)
     @pytest.mark.parametrize(
         "text",
-        ["A + 0B", "A + 1_", "A\r\r\rB1", "A + \\\n B", "(A", "A)", "A +", "A B", "A ** ", "'A", "A # B", "A ~ B ~ d"],
+        [
+            "A + 0B",
+            "A + 1_",
+            "A\r\r\rB1",
+            "(A +\r\n B)",
+            "A + \\\n B",
+            "(A",
+            "A)",
+            "A +",
+            "A B",
+            "A ** ",
+            "'A",
+            "A # B",
+            "A ~ B ~ d",
+        ],
     )
     def test_a_formula_that_cannot_be_read(self, tool: str, text: str) -> None:
         for formula in (text, f"y ~ {text}"):
@@ -326,8 +340,12 @@ class TestMalformedFormulas:
                 with contextlib.suppress(UnsafeFormulaError):
                     validate_formula_is_safe(formula, ["A", "B", "y", "_"], **modes)
 
+    def test_a_response_in_the_model_of_a_tool_that_takes_it_apart(self) -> None:
+        output = execute_tool_call("multistratum_anova", _FORMULA_TOOLS["multistratum_anova"]("y ~ A"))
+        assert output["error"] == "formula may contain at most one '~'."
+
     def test_a_formula_over_lines_is_read(self) -> None:
-        for formula in ("y ~ (A +\n B)", "y ~ (A +\r\n B)"):
+        for formula in ("y ~ (A +\n B)", "y ~ (A\r\n + B)", "y ~ A + B\r\n"):
             assert "error" not in execute_tool_call("fit_linear_model", _FORMULA_TOOLS["fit_linear_model"](formula))
 
     @pytest.mark.parametrize("formula", ["A", "A + B", "~ A", " ~ A"])
