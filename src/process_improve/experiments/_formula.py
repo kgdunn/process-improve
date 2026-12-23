@@ -9,6 +9,7 @@ model is first fitted (#1235).
 from __future__ import annotations
 
 import ast
+import contextlib
 import itertools
 import keyword
 import re
@@ -25,6 +26,7 @@ from patsy.parse_formula import ParseNode, parse_formula
 
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._expression_text import (
+    CallTooDeepError,
     UnsafeFormulaError,
     one_line,
     refuse_deep_text,
@@ -932,7 +934,7 @@ _FRAMES_TO_SPARE = 40
 
 
 def _refuse_deep_call(root: ParseNode) -> None:
-    """Raise ``UnsafeFormulaError`` if the call leaves patsy's evaluator, which recurses, too little stack.
+    """Raise ``CallTooDeepError`` if the call leaves patsy's evaluator, which recurses, too little stack.
 
     A sum of n terms needs ``2 n + 40`` frames of Python's recursion limit, 1,000 by default. The default
     ``settings.max_formula_terms`` of 100 written out therefore fits from a caller down to about 740 frames deep, and
@@ -942,7 +944,7 @@ def _refuse_deep_call(root: ParseNode) -> None:
     levels, nodes = 0, [root]
     while nodes:
         levels, nodes = levels + 1, [arg for node in nodes for arg in node.args]
-    refuse_shallow_stack(_FRAMES_A_LEVEL * levels + _FRAMES_TO_SPARE, UnsafeFormulaError)
+    refuse_shallow_stack(_FRAMES_A_LEVEL * levels + _FRAMES_TO_SPARE)
 
 
 def check_term_count(formula: str) -> None:
@@ -954,18 +956,30 @@ def check_term_count(formula: str) -> None:
     recurses, so a formula past the cap is told of the cap however deep the call is; one within it is then
     refused if the call leaves patsy too little stack. A formula that patsy cannot parse passes: patsy says why.
     """
-    from process_improve.config import settings  # noqa: PLC0415
-
-    cap = settings.max_formula_terms
-    # Past the parentheses, patsy's parser and the walk of its tree do not recurse: only the listing below does.
     formula = one_line(formula)
     try:
         tree = _parsed_formula(formula)
     except PatsyError:
         return
+    except CallTooDeepError:
+        # Python 3.11's parser recurses on the caller's stack. Patsy's does not recurse, so the cap is still told;
+        # it asserts on some text that is no expression, which Python's parser could not look at here.
+        with contextlib.suppress(PatsyError, AssertionError):
+            _refuse_terms_past_cap(parse_formula(formula), formula)
+        raise
+    _refuse_terms_past_cap(tree, formula)
+    refuse_deep_text(formula, UnsafeFormulaError)
+    _refuse_deep_call(tree)
+
+
+def _refuse_terms_past_cap(tree: ParseNode, formula: str) -> None:
+    """Raise ``ValueError`` if a formula expands to more than ``settings.max_formula_terms`` terms; no recursion."""
+    from process_improve.config import settings  # noqa: PLC0415
+
+    cap = settings.max_formula_terms
     right_side = tree.args[-1] if tree.type == "~" else tree
     bound = _term_bound(right_side)[0] + 1
-    if bound > _MOST_TERMS_LISTED:
+    if bound > max(cap, _MOST_TERMS_LISTED):
         raise ValueError(
             f"formula {formula!r} expands to more than {_MOST_TERMS_LISTED} terms; the SEC-19 cap is "
             f"settings.max_formula_terms={cap}."
@@ -975,8 +989,6 @@ def check_term_count(formula: str) -> None:
         raise ValueError(
             f"formula {formula!r} expanded to {n_terms} terms; the SEC-19 cap is settings.max_formula_terms={cap}."
         )
-    refuse_deep_text(formula, UnsafeFormulaError)
-    _refuse_deep_call(tree)
 
 
 #: What a part of a formula expands to: its terms, each a set of variables, and whether it adds the intercept (True),

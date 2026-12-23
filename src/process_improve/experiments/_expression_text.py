@@ -34,6 +34,10 @@ class UnsafeFormulaError(ValueError):
     """
 
 
+class CallTooDeepError(UnsafeFormulaError):
+    """Raised when a call leaves too little stack to read a text that is itself within the limits."""
+
+
 def nfkc(name: str) -> str:
     """Return ``name`` in Unicode NFKC form: how Python's parser spells it in an expression (#808).
 
@@ -135,8 +139,8 @@ def refuse_deep_text(text: str, error: type[ValueError] = ValueError) -> None:
         )
 
 
-def refuse_shallow_stack(needed: int, error: type[ValueError] = ValueError, *, overflowed: bool = False) -> None:
-    """Raise ``error`` if fewer than ``needed`` frames of Python's recursion limit are free where this is called.
+def refuse_shallow_stack(needed: int, *, overflowed: bool = False) -> None:
+    """Raise :class:`CallTooDeepError` if fewer than ``needed`` frames of Python's recursion limit are free here.
 
     ``overflowed`` says that the reading has run out of them, whatever ``needed`` was put at.
 
@@ -149,7 +153,7 @@ def refuse_shallow_stack(needed: int, error: type[ValueError] = ValueError, *, o
     if overflowed:
         needed = max(needed, limit - used + 1)
     if needed > limit - used:
-        raise error(
+        raise CallTooDeepError(
             f"This call is too deep to read the text, which is itself within the limits. The call is {used:,} frames "
             f"deep, reading the text needs about {needed:,} more, and Python's recursion limit of {limit:,} leaves "
             f"{max(limit - used, 0):,}. Call from a shallower stack, or {_SHORT_FORM}."
@@ -170,4 +174,4 @@ def refuse_unreadable(text: str, error: type[ValueError] = ValueError, frames_a_
         raise error("The text nests too deep for Python's parser: write it with fewer parentheses.") from None
     except RecursionError:
         refuse_deep_text(text, error)
-        refuse_shallow_stack(frames_a_level * nesting(text)[1], error, overflowed=True)
+        refuse_shallow_stack(frames_a_level * nesting(text)[1], overflowed=True)

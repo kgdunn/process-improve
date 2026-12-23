@@ -25,7 +25,7 @@ from patsy import ModelDesc, PatsyError
 from patsy.parse_formula import parse_formula
 
 from process_improve.config import settings
-from process_improve.experiments._expression_text import nesting, one_line, refuse_unreadable
+from process_improve.experiments._expression_text import CallTooDeepError, nesting, one_line, refuse_unreadable
 from process_improve.experiments._formula import _count_terms, check_term_count
 from process_improve.experiments._lm import (
     real_names,
@@ -519,9 +519,26 @@ class TestLongText:
         for terms in (100, 380, 820):
             formula = "y ~ " + " + ".join(_ALL_PAIRS[:terms])
             for frames in (0, 500, 700):
-                for call in (lambda f=formula: lm(f, runs), lambda f=formula: check_term_count(f)):
+                for call in (
+                    lambda f=formula: lm(f, runs),
+                    lambda f=formula: check_term_count(f),
+                    lambda f=formula: analyze_experiment(runs, response_column="y", model=f),
+                ):
                     with pytest.raises(ValueError, match=rf"expanded to {terms + 1} terms; .*max_formula_terms=100"):
                         _at_depth(frames, call)
+
+    def test_the_cap_is_told_where_pythons_parser_runs_out_of_stack(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """As Python 3.11's does, on 820 terms from 700 frames deep; the parser of 3.13 does not use that stack."""
+
+        def runs_out(formula: str) -> None:
+            raise CallTooDeepError("This call is too deep")
+
+        monkeypatch.setattr("process_improve.experiments._formula._parsed_formula", runs_out)
+        with pytest.raises(ValueError, match="expanded to 381 terms"):
+            check_term_count("y ~ " + " + ".join(_ALL_PAIRS[:380]))
+        for within_the_cap in ("y ~ A + B", "y ~ A + 0B"):
+            with pytest.raises(CallTooDeepError):
+                check_term_count(within_the_cap)
 
     def test_ninety_nine_terms_fit_from_a_caller_seven_hundred_frames_deep(self) -> None:
         runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (120, 40)), columns=_FORTY)

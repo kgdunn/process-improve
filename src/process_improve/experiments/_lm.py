@@ -322,10 +322,10 @@ def lm(
     # formula over the data columns, optionally with I()/Q() and a curated set of
     # element-wise numpy transforms (the public textbook API relies on these).
     model_spec = one_line(model_spec)
+    check_term_count(model_spec)  # before patsy lists the terms, which takes it seconds for 2**20 of them
     stand_ins = stand_ins_for(model_spec, data.columns)
     fit_spec = with_stand_ins(model_spec, stand_ins)
     fit_data = data.rename(columns=stand_ins) if stand_ins else data
-    check_term_count(fit_spec)  # before patsy lists the terms, which takes it seconds for 2**20 of them
     validate_formula_is_safe(fit_spec, fit_data.columns, allow_transforms=True, allow_numpy=True, stand_ins=stand_ins)
     if not model_spec.partition("~")[1] or not model_spec.partition("~")[0].strip():
         raise ValueError(f"The formula must name the response, as 'y ~ ...'; got {model_spec!r}.")
