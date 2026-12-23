@@ -115,7 +115,7 @@ class TestReading:
         np.testing.assert_allclose(back[["NCO_OH", "Catalyst"]], actual[["NCO_OH", "Catalyst"]])
         assert back["Supplier"].tolist() == actual["Supplier"].tolist()
         assert back["Hardness"].tolist() == list(range(len(sheet)))
-        assert list(back.columns) == [*NAMES, "Run", "Hardness"]
+        assert list(back.columns) == [*NAMES, "RunOrder", "Hardness"]
 
     def test_files_are_read_by_their_suffix(self, design: object, tmp_path: Path) -> None:
         sheet = run_sheet(design, FACTORS, labels="X")  # type: ignore[arg-type]
@@ -142,6 +142,42 @@ class TestReading:
     def test_a_factor_is_also_found_under_its_own_name(self) -> None:
         table = pd.DataFrame({"nco_oh": [1.1], "Catalyst": [0.0], "Supplier": ["south"]})
         assert read_run_sheet(table, FACTORS, labels="X").attrs["columns"]["NCO_OH"] == "nco_oh"
+
+    def test_a_name_in_another_case_is_a_match_only_when_it_is_the_only_one(self) -> None:
+        upper, lower = Factor(name="T", low=2, high=9), Factor(name="t", low=2, high=9)
+        assert read_run_sheet(pd.DataFrame({"T": [2.0]}), [lower]).attrs["columns"] == {"t": "T"}
+        with pytest.raises(ValueError, match=r"no column for \['t'\]"):
+            read_run_sheet(pd.DataFrame({"T": [2.0]}), [upper, lower])
+        temperature = Factor(name="Temp", low=2, high=9)
+        with pytest.raises(ValueError, match=r"'Temp' could be any of the columns \['temp', 'TEMP'\]"):
+            read_run_sheet(pd.DataFrame({"temp": [2.0], "TEMP": [9.0]}), [temperature])
+
+    @pytest.mark.parametrize("end", [",", ",,", ", ,"])
+    @pytest.mark.parametrize("header", ["", ",", ",,"])
+    def test_commas_at_the_end_of_each_row_move_no_setting(self, header: str, end: str) -> None:
+        factors = [Factor(name="T", low=0, high=100), Factor(name="Coat", type="categorical", levels=["a", "b"])]
+        text = f"Run,T,Coat,y{header}\n1,10,a,5{end}\n\n2,30,b,6{end}\n"
+        back = read_run_sheet(io.StringIO(text), factors)
+        assert back.to_dict("list") == {"T": [10.0, 30.0], "Coat": ["a", "b"], "RunOrder": [1, 2], "y": [5, 6]}
+
+    def test_a_value_beyond_the_last_column_is_refused(self, tmp_path: Path) -> None:
+        """Its row is named: the value could be a note, or a sign that the row lost its place."""
+        path = tmp_path / "runs.csv"
+        path.write_text("Run,T,y\n1,10,5,\n2,30,6,late\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="row 2 under the header has 4 cells and the header has 3"):
+            read_run_sheet(path, [Factor(name="T", low=0, high=100)])
+
+    def test_a_message_writes_a_numpy_value_as_a_plain_one(self) -> None:
+        levels = [np.int64(1), np.int64(2)]
+        factor = Factor(name="Mill", type="categorical", levels=levels)
+        cells = pd.Series([np.int64(3), np.int64(1)], dtype=object)
+        with pytest.raises(ValueError, match=r"takes the levels \[1, 2\]; the run sheet has 3\."):
+            read_run_sheet(pd.DataFrame({"Mill": cells}), [factor])
+
+    def test_a_sheet_with_a_run_order_of_its_own_keeps_it(self) -> None:
+        table = pd.DataFrame({"Run": [7, 8], "RunOrder": [2, 1], "T": [60.0, 100.0]})
+        back = read_run_sheet(table, [Factor(name="T", low=60, high=100)])
+        assert back.to_dict("list") == table.to_dict("list")
 
     def test_blank_rows_are_left_out(self) -> None:
         table = pd.DataFrame({"NCO_OH": [1.1, None], "Catalyst": [0.0, None], "Supplier": ["south", None]})
@@ -301,7 +337,11 @@ def _through(sheet: pd.DataFrame, form: str, *, blank_rows: int = 0) -> object:
 
 
 def _assert_same_runs(back: pd.DataFrame, sheet: pd.DataFrame) -> None:
-    """Compare what came back with the sheet that went out, cell for cell; a workbook keeps 16 digits of a number."""
+    """Compare what came back with the sheet that went out, cell for cell; a workbook keeps 16 digits of a number.
+
+    The number of a run comes back under the name it has in a design.
+    """
+    sheet = sheet.rename(columns={"Run": "RunOrder"})
     assert sorted(back.columns) == sorted(sheet.columns)
     assert len(back) == len(sheet)
     for column in sheet.columns:
@@ -330,22 +370,42 @@ class TestTheRunsThatGoOutComeBack:
             back = read_run_sheet(_through(sheet, form, blank_rows=blank_rows), NUMERIC)  # type: ignore[arg-type]
         _assert_same_runs(back, sheet)
 
-    def test_the_sheet_of_a_split_plot_design_is_analyzed_as_the_design_is(self) -> None:
-        """The hard-to-change factor is tested against the whole plots, and not against the runs."""
-        design_type, options = DESIGNS["split-plot"]
-        design = generate_design(NUMERIC, design_type, random_state=3, **options)
-        sheet = run_sheet(design, NUMERIC)
-        sheet["y"] = np.random.default_rng(0).normal(size=len(sheet)) + 0.1 * sheet["T"]
-        back = read_run_sheet(_through(sheet, "csv"), NUMERIC)  # type: ignore[arg-type]
-        actual = design.design_actual.reset_index(drop=True).assign(y=sheet["y"])
+    @pytest.mark.parametrize("through", ["function", "tool"])
+    @pytest.mark.parametrize("kind", DESIGNS)
+    def test_the_runs_read_back_are_analyzed_as_the_design_is(self, kind: str, through: str) -> None:
+        """What comes back is passed on as it is: no column is dropped, and none becomes a factor."""
+        design_type, options = DESIGNS[kind]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # axial runs outside the ranges; plots an analysis leaves out
+            design = generate_design(NUMERIC, design_type, random_state=3, **options)
+            sheet = run_sheet(design, NUMERIC)
+            sheet["y"] = np.random.default_rng(0).normal(size=len(sheet)) + 0.1 * sheet["T"]
+            if through == "tool":
+                factors = [f.model_dump(exclude_none=True) for f in NUMERIC]
+                given = {"csv_text": sheet.to_csv(index=False), "factors": factors, "units": "actual"}
+                back = pd.DataFrame(execute_tool_call("read_run_sheet", given)["runs"])
+            else:
+                back = read_run_sheet(_through(sheet, "csv"), NUMERIC, units="actual")  # type: ignore[arg-type]
+            actual = design.design_actual.reset_index(drop=True).assign(y=sheet["y"])
+            kinds = ["coefficients", "split_plot"] if kind.startswith(("split", "strip")) else ["coefficients"]
+            fits = [analyze_experiment(runs, response_column="y", analysis_type=kinds) for runs in (actual, back)]
+        for table in [lambda fit: fit["coefficients"], lambda fit: fit["split_plot"]["coefficients"]][: len(kinds)]:
+            expected, got = map(table, fits)
+            assert [row["term"] for row in got] == [row["term"] for row in expected]
+            for value in ("coefficient", "p_value"):
+                assert [row[value] for row in got] == pytest.approx(
+                    [row[value] for row in expected], rel=1e-9, abs=1e-9
+                )
 
-        def analyzed(runs: pd.DataFrame) -> dict:
-            return analyze_experiment(runs, response_column="y", analysis_type="split_plot")["split_plot"]
-
-        assert analyzed(actual)["error_df"] == analyzed(back.drop(columns="Run"))["error_df"]
-        assert_unchanged(
-            analyzed, actual, back.drop(columns="Run"), read=lambda fit: [c["p_value"] for c in fit["coefficients"]]
-        )
+    @pytest.mark.parametrize("form", ["csv", "xlsx", "frame"])
+    @pytest.mark.parametrize("labels", [None, "X"])
+    def test_factors_whose_names_differ_in_case_only(self, labels: str | None, form: str) -> None:
+        factors = [Factor(name=name, low=2, high=9) for name in ("T", "P", "t")]
+        sheet = _filled(run_sheet(generate_design(factors, "full_factorial", random_state=1), factors, labels=labels))
+        back = read_run_sheet(_through(sheet, form), factors, labels=labels)  # type: ignore[arg-type]
+        columns = dict(zip(["T", "P", "t"], sheet.columns[1:4], strict=True))
+        assert back.attrs["columns"] == columns
+        assert {name: back[name].tolist() for name in columns} == {n: sheet[c].tolist() for n, c in columns.items()}
 
     @pytest.mark.parametrize("form", ["csv", "xlsx", "frame"])
     @pytest.mark.parametrize("blank_rows", [0, 2])
@@ -372,7 +432,7 @@ class TestTheRunsThatGoOutComeBack:
         design = generate_design(NUMERIC, "full_factorial", random_state=3)
         sheet = _filled(run_sheet(design, NUMERIC))
         assert_unchanged(
-            lambda table: read_run_sheet(_through(table, "csv"), NUMERIC).sort_values("Run"),  # type: ignore[arg-type]
+            lambda table: read_run_sheet(_through(table, "csv"), NUMERIC).sort_values("RunOrder"),  # type: ignore[arg-type]
             sheet,
             shuffle_rows(sheet),
         )

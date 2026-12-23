@@ -12,6 +12,7 @@ in: state them when you read it, or :func:`read_run_sheet` works them out from t
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import io
 import re
@@ -34,8 +35,8 @@ __all__ = ["read_run_sheet", "run_sheet"]
 Units = Literal["actual", "coded"]
 Labels = Mapping[str, str] | Literal["X"] | None
 
-#: The column that numbers the runs in the order they are made.
-RUN = "Run"
+#: The column that numbers the runs in the order they are made, and the name a design has for it.
+RUN, RUN_ORDER = "Run", "RunOrder"
 #: A setting this close to the end of a range, in coded units, counts as on it.
 _TOLERANCE = 1e-9
 #: How a file is read for its labels: each cell as the text it holds, so "None", "NA" and "01" stay as written.
@@ -141,7 +142,8 @@ def read_run_sheet(
     labels : mapping, "X" or None
         How the factors' columns are named, as for :func:`run_sheet`. A factor's column is
         also found under its own name, and matching ignores case, spaces and the leading
-        zeros of an ``X`` label (``x1`` is ``X01``). A categorical factor's level is matched by
+        zeros of an ``X`` label (``x1`` is ``X01``) when that leaves one column; factors named
+        ``T`` and ``t`` each have their own. A categorical factor's level is matched by
         its text, so ``"None"`` and ``"NA"`` are levels like any other, then by the number or the
         truth value that text writes (``1.0`` for ``1``, ``TRUE`` for ``True``).
     units : {"auto", "actual", "coded"}, default "auto"
@@ -155,7 +157,10 @@ def read_run_sheet(
     -------
     pandas.DataFrame
         A column per factor, under its name and in its actual units, then the sheet's other
-        columns (responses, run numbers) as they were. Rows with no setting at all are left
+        columns (the block and the plots, the responses) as they were. The ``Run`` column comes
+        back as ``RunOrder``, the name it has in a design, so that
+        :func:`~process_improve.experiments.analyze_experiment` takes the frame as it does the
+        design's: a column of any other name is a factor to it. Rows with no setting at all are left
         out. An empty cell is a missing setting, unless the factor has the level ``""``.
         ``attrs["units"]`` says which units the settings were read in, ``attrs["units_guessed"]``
         whether ``"auto"`` worked them out from the settings of a numeric factor, and
@@ -164,7 +169,8 @@ def read_run_sheet(
     Raises
     ------
     ValueError
-        If the source cannot be read, a factor has no column, a setting is not a number
+        If the source cannot be read, a row has a value beyond the last column, a factor has no
+        column or could have either of two, a setting is not a number
         (or not one of a categorical factor's levels), or ``units`` is unknown.
 
     Warns
@@ -181,8 +187,12 @@ def read_run_sheet(
         {f.name: (written if f.type == FactorType.categorical else table)[found[f.name]] for f in factors}
     )
     others = table.drop(columns=list(found.values()))
+    # a comma at the end of every line, the header's too, is a column that pandas names "Unnamed: 5"
+    others = others[[c for c in others.columns if not str(c).startswith("Unnamed: ") or _filled(others[[c]]).any()]]
     keep = _runs_of(settings, others, factors)
     settings, others = settings[keep].reset_index(drop=True), others[keep].reset_index(drop=True)
+    if RUN_ORDER not in table.columns:
+        others = others.rename(columns={RUN: RUN_ORDER})
     numeric = [f for f in factors if f.type != FactorType.categorical]
     values = {f.name: _numbers(settings[f.name], f.name) for f in numeric}
     read_as = _units_of(values, numeric) if units == "auto" else units
@@ -290,13 +300,28 @@ def _tables(
     else:
         content = source.read()
 
-    def opened() -> io.StringIO | io.BytesIO:
-        return io.StringIO(content) if isinstance(content, str) else io.BytesIO(content)
-
     try:
-        return pd.read_csv(opened()), pd.read_csv(opened(), **_AS_WRITTEN)
-    except (ValueError, UnicodeDecodeError, pd.errors.ParserError) as exc:
+        text = content if isinstance(content, str) else content.decode("utf-8-sig")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", pd.errors.ParserWarning)  # of the cells _refuse_loose_cells looks at
+            # without index_col=False, a comma at the end of each row moves every setting one column to the left
+            tables = tuple(pd.read_csv(io.StringIO(text), index_col=False, **how) for how in ({}, _AS_WRITTEN))
+        _refuse_loose_cells(text)
+    except (ValueError, csv.Error) as exc:
         raise ValueError(f"The run sheet could not be read as CSV: {exc}") from exc
+    return tables
+
+
+def _refuse_loose_cells(text: str) -> None:
+    """Raise when a row of a CSV has a value beyond the last column, which has no name to be read under."""
+    rows = (row for row in csv.reader(io.StringIO(text, newline="")) if row)
+    header = next(rows, [])
+    for number, row in enumerate(rows, start=1):
+        if not all(map(_empty, row[len(header) :])):
+            raise ValueError(
+                f"row {number} under the header has {len(row)} cells and the header has {len(header)}, so a value "
+                "has no column; name the column, or remove the value"
+            )
 
 
 def _workbook(
@@ -321,6 +346,11 @@ def _workbook(
 def _empty(cell: object) -> bool:
     """Whether a cell holds nothing: a missing value, or only spaces. A word such as "None" or "NA" is a label."""
     return not cell.strip() if isinstance(cell, str) else bool(pd.isna(cell))
+
+
+def _plain(value: object) -> object:
+    """Return a NumPy scalar as Python's own, so a message says 3 and not ``np.int64(3)``."""
+    return value.item() if isinstance(value, np.generic) else value
 
 
 def _filled(cells: pd.DataFrame) -> np.ndarray:
@@ -357,30 +387,34 @@ def _key(text: object) -> str:
 
 
 def _find_columns(table: pd.DataFrame, factors: Sequence[Factor], labels: Labels) -> dict[str, Any]:
-    """Map each factor to its column: its label first, then its own name."""
-    by_key: dict[str, Any] = {}
-    for column in table.columns:
-        by_key.setdefault(_key(column), column)
+    """Map each factor to a column of its own: by its label first, then by its own name.
+
+    Each is looked for as it is written, then without its spaces, then as :func:`_key` writes it. A column that one
+    factor has is no other's, so ``T`` and ``t`` keep theirs, and ``t`` is found under ``T`` only when no factor is.
+    """
     columns = _labels(factors, labels)
     found: dict[str, Any] = {}
-    missing: list[str] = []
-    for f in factors:
-        match = by_key.get(_key(columns[f.name]), by_key.get(_key(f.name)))
-        if match is None:
-            missing.append(columns[f.name])
-        else:
-            found[f.name] = match
+    for sought in (columns, {f.name: f.name for f in factors}):
+        for form in (str, lambda text: re.sub(r"\s+", "", str(text)), _key):
+            free = [column for column in table.columns if column not in found.values()]
+            for name in [f.name for f in factors if f.name not in found]:
+                matches = [column for column in free if form(column) == form(sought[name])]
+                if len(matches) > 1:
+                    raise ValueError(f"Factor {name!r} could be any of the columns {matches} of the run sheet.")
+                if matches and matches[0] not in found.values():
+                    found[name] = matches[0]
+    missing = [columns[f.name] for f in factors if f.name not in found]
     if missing:
         raise ValueError(f"The run sheet has no column for {missing}; its columns are {list(table.columns)}.")
-    return found
+    return {f.name: found[f.name] for f in factors}
 
 
 def _numbers(column: pd.Series, name: str) -> np.ndarray:
     values = pd.to_numeric(column, errors="coerce")
     if values.isna().any():
         bad = [cell for cell in column[values.isna()] if not _empty(cell)]
-        shown = bad[0] if bad else "an empty cell"
-        raise ValueError(f"Factor {name!r} needs a number in every run; the run sheet has {shown!r}.")
+        shown = repr(_plain(bad[0])) if bad else "an empty cell"
+        raise ValueError(f"Factor {name!r} needs a number in every run; the run sheet has {shown}.")
     return values.to_numpy(dtype=float)
 
 
@@ -406,8 +440,10 @@ def _levels(column: pd.Series, factor: Factor) -> pd.Series:
             return by_text[text]
         if text and (value := _written_value(text)) in by_value:
             return by_value[value]
-        shown = repr(cell) if text else "an empty cell"
-        raise ValueError(f"Factor {factor.name!r} takes the levels {factor.levels}; the run sheet has {shown}.")
+        shown = repr(_plain(cell)) if text else "an empty cell"
+        raise ValueError(
+            f"Factor {factor.name!r} takes the levels {[_plain(level) for level in levels]}; the run sheet has {shown}."
+        )
 
     return pd.Series([level_of(cell) for cell in column], index=column.index)
 

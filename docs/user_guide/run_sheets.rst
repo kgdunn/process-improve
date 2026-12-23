@@ -59,11 +59,15 @@ Reading the results back
 
 ``read_run_sheet`` takes a path to a ``.csv``, ``.xlsx`` or ``.xls`` file, the bytes of a
 workbook, a file object holding CSV, or a DataFrame. It returns a column per factor under its
-own name and in its actual units, then the sheet's other columns (the responses, the run
-numbers) as they were:
+own name and in its actual units, then the sheet's other columns. The ``Run`` column comes back
+as ``RunOrder``, its name in a design, so ``runs`` goes to
+:func:`~process_improve.experiments.analyze_experiment` as it is and gives the design's own fit.
+There, any column that is not a factor of the design (an operator, a second response) is taken
+for one: drop it first. In such a column the words ``None`` and ``NA`` are read as missing.
 
 * A factor's column is found under its label or its own name, ignoring case, spaces and the
-  leading zeros of an ``X`` label, so ``x1`` reads as ``X01``.
+  leading zeros of an ``X`` label, so ``x1`` reads as ``X01``. Factors named ``T`` and ``t``
+  each have their own column; a name that could be either of two columns is refused.
 * With ``units="auto"`` (the default), the settings are read as coded when every one of them
   lies between -1 and +1 and at least one cannot be an actual value, because it lies outside
   its factor's range; otherwise as actual. ``runs.attrs["units"]`` says which, and

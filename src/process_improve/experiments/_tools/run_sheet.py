@@ -128,7 +128,8 @@ def write_run_sheet_tool(spec: WriteRunSheetInput) -> dict[str, Any]:
     description=(
         "Read a filled run sheet (CSV text or a base64 Excel workbook) back into the factors' own names and "
         "actual units, from the labels (X01..Xnn, or the names) and the units it was written in. Returns 'runs' "
-        "(the settings in actual units with the sheet's other columns, such as the responses), 'runs_coded', "
+        "(the settings in actual units with the sheet's other columns, such as the responses; 'Run' comes back as "
+        "'RunOrder', which is no factor to the other tools), 'runs_coded', "
         "'units_read', 'units_guessed' (true when units='auto' worked them out) and 'factor_columns'. "
         "Settings outside a factor's range come back with a warning under "
         "library_warnings. Pass 'runs' on to analyze_experiment or recommend_next_step."
