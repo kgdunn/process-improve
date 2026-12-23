@@ -96,6 +96,13 @@ _OPEN_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
 #: the search, below 1e-16. The deviance cannot be judged so: its terms are as large as the counts and cancel, which
 #: leaves 1e-3 of an exact fit at 1e12 trials.
 _ZERO_PEARSON = 1e-10
+#: How far the search for the estimates may stop from the likelihood's maximum, as the squared length of the next step
+#: in standard errors: a hundredth of one. A search that ran off stops 1e16 away, where the chances are cut to their
+#: ends and the deviance no longer moves, which statsmodels takes for convergence.
+_NEAR_THE_MAXIMUM = 1e-4
+#: The same where statsmodels says that the search ran out of steps. That alone is not enough: with 1e8 trials the
+#: rounding of the deviance is larger than the change it waits for, at a maximum found to every digit.
+_AT_THE_MAXIMUM = 1e-8
 #: At most this many distinct runs are each their own Hosmer-Lemeshow group; more are put in ten.
 _HL_GROUPS = 10
 
@@ -411,6 +418,10 @@ def run_glm(
         whose mean goes to 0 or 1; and a ``note``. A dispersion to estimate, ``"pearson"`` or
         ``"deviance"``, is then None, as is every standard error, Wald test and interval, and
         ``dispersion_note`` says why.
+
+        ``converged`` is there, and False, only when the search for the estimates did not reach the maximum of
+        the likelihood. Every coefficient, standard error, test and interval is then None, those of the
+        goodness of fit among them, and ``convergence_note`` says so.
     """
     spec = GlmSpec(spec) if isinstance(spec, str) else spec
     family, link, trials, dispersion, information = (
@@ -451,7 +462,8 @@ def run_glm(
     )
     scale = 1.0 if phi is None else phi  # without one, nothing that rests on it is reported
     params = fitted.params.to_numpy(dtype=float)
-    cov = np.linalg.inv(-model.hessian(params, scale=scale, observed=information == "observed"))
+    cov, converged = _covariance(fitted, scale, observed=information == "observed", separated=bool(separation))
+    tested = converged and phi is not None
     z_crit = float(stats.norm.ppf(1 - alpha / 2))
 
     def means(matrix: np.ndarray) -> list[dict[str, float | None]]:
@@ -463,7 +475,7 @@ def run_glm(
             ends = np.sort(np.column_stack([inverse(eta - half), inverse(eta + half)]), axis=1)
         return [
             {"predicted": float(m)}
-            | (dict.fromkeys(("ci_low", "ci_high")) if phi is None else {"ci_low": float(lo), "ci_high": float(hi)})
+            | (dict.fromkeys(("ci_low", "ci_high")) if not tested else {"ci_low": float(lo), "ci_high": float(hi)})
             for m, (lo, hi) in zip(middle, ends, strict=True)
         ]
 
@@ -474,11 +486,17 @@ def run_glm(
     result: dict[str, Any] = {
         "family": family,
         "link": link_name,
-        "dispersion": phi,
+        "dispersion": phi if converged or method == "fixed" else None,
         "dispersion_method": method,
         "information": information,
         "coefficients": _coefficients(
-            list(exog.columns), params, cov, z_crit, link_name in ("log", "logit"), diverging, tested=phi is not None
+            list(exog.columns),
+            params,
+            cov,
+            z_crit,
+            link_name in ("log", "logit"),
+            diverging | (not converged),
+            tested=tested,
         ),
         "log_likelihood": log_likelihood,
         "deviance": float(fitted.deviance),
@@ -501,7 +519,11 @@ def run_glm(
         )
         if n is not None:
             result["log_likelihood_trials"] = _bernoulli_log_likelihood(y, n, mu)
-    result |= separation | ({"dispersion_note": _NO_DISPERSION} if phi is None else {})
+    result |= (
+        separation
+        | ({"dispersion_note": _NO_DISPERSION} if phi is None else {})
+        | ({} if converged else _not_converged(result["goodness_of_fit"]))
+    )
     if new_points is not None:
         rows = build_design_matrices([exog.design_info], new_points, return_type="dataframe")[0]
         refuse_lost_points(rows.index, new_points)
@@ -551,6 +573,45 @@ def _dispersion(
             "dispersion=<value>."
         )
     return (statistics[method] / df_resid if method in statistics else maximum_likelihood()), method
+
+
+_NOT_CONVERGED = (
+    "The search for the maximum of the likelihood did not converge, so where it stopped gives no estimate: the "
+    "coefficients, standard errors, tests and intervals are None, and the fitted means are not those of the model. "
+    "Fit a model with fewer terms, or use the family's canonical link."
+)
+
+
+def _not_converged(goodness_of_fit: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Return what the result says when the search failed: that it did, why nothing is given, and no test of the fit."""
+    tests = {name: {**test, "p_value": None} for name, test in goodness_of_fit.items()}
+    return {"converged": False, "convergence_note": _NOT_CONVERGED, "goodness_of_fit": tests}
+
+
+def _covariance(fitted: Any, scale: float, *, observed: bool, separated: bool) -> tuple[np.ndarray, bool]:  # noqa: ANN401
+    """Return the covariance of the coefficients, and whether the search for them stopped at the maximum.
+
+    At the maximum the next step of the search is no step. Where the results are ``separated`` the search goes on
+    for as long as it is let, so running out of steps says nothing, and only a step in the other coefficients does.
+
+    Raises
+    ------
+    ValueError
+        If the information matrix is singular.
+    """
+    model, params = fitted.model, fitted.params
+    try:
+        cov = np.linalg.inv(-model.hessian(params, scale=scale, observed=observed))
+        step = np.linalg.solve(-model.hessian(params, scale=scale, observed=False), model.score(params, scale=scale))
+    except np.linalg.LinAlgError:
+        raise ValueError(
+            "The information matrix is singular where the search for the estimates stopped, so no coefficient has a "
+            "standard error. Under link='log' a binomial model reaches a chance of 1 there, the end of what it can "
+            "fit: use link='logit'."
+        ) from None
+    distance = abs(float(step @ model.score(params, scale=scale)))
+    allowed = _NEAR_THE_MAXIMUM if fitted.converged or separated else _AT_THE_MAXIMUM
+    return cov, distance <= allowed  # not a number is not at the maximum either
 
 
 def _refuse_aliased_terms(exog: pd.DataFrame) -> None:

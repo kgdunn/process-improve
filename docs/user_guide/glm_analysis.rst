@@ -99,6 +99,14 @@ few other runs are left to estimate it from. With ``dispersion="pearson"`` or ``
 every standard error, Wald test and interval are therefore None where the results separate, and ``dispersion_note``
 says why.
 
+When the search for the estimates fails
+---------------------------------------
+
+The estimates are found step by step, and under a link other than the family's canonical one, such as
+``"cloglog"``, the search can run off to chances of exactly 0 and 1 that the runs do not have. The call then warns,
+the result has ``converged`` False with a ``convergence_note``, and every coefficient, standard error, test and
+interval is None. Fit fewer terms, or use the canonical link.
+
 Families, links and conventions
 -------------------------------
 

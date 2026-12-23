@@ -1404,7 +1404,7 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
     result = run_glm(fit.df, fit.ols.model.formula, spec, alpha=fit.alpha, new_points=points)
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
     if fit.coding == "actual":
-        _warn_of_separation(result)
+        _warn_of_faults(result)
         return result
     coded_df, coding = fit.factor_coding()
     formula = fit.coefficient_formula()
@@ -1412,18 +1412,23 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
         coded = run_glm(coded_df, formula, spec, alpha=fit.alpha, as_given=(fit.ols.model.formula, fit.df))
         refit, given = ([row["predicted"] for row in found["fitted"]] for found in (coded, result))
         # Where the results separate, each search stops at its own small distance from 0 or 1.
-        if not np.allclose(refit, given, rtol=1e-6, atol=1e-6 if "separation" in result else 1e-10):
+        close = np.allclose(refit, given, rtol=1e-6, atol=1e-6 if "separation" in result else 1e-10)
+        if not close and "converged" not in result | coded:
             warnings.warn(_NOT_THE_SAME_MODEL, category=UserWarning, stacklevel=user_stacklevel())
         result["coefficients_actual"] = result["coefficients"]
         result |= {key: _readable_terms(coded[key]) for key in _GLM_BY_TERM if key in coded}
+        # The search can fail on one scale alone, by a digit: what it gives for the coefficients shown decides.
+        result |= {key: coded[key] for key in ("converged", "convergence_note") if key in coded}
     if coding:
         result["factor_coding"] = coding
-    _warn_of_separation(result)
+    _warn_of_faults(result)
     return result
 
 
 #: The entries of a generalized linear model that name its terms, and so depend on how the factors are coded.
 _GLM_BY_TERM = ("coefficients", "separation")
+#: What the library warns of in a generalized linear model: the entries that hold the words.
+_GLM_FAULTS = ("separation", "convergence_note")
 
 
 def _readable_terms(entry: list[dict[str, Any]] | dict[str, Any]) -> list[dict[str, Any]] | dict[str, Any]:
@@ -1434,10 +1439,12 @@ def _readable_terms(entry: list[dict[str, Any]] | dict[str, Any]) -> list[dict[s
     return entry | named | {"note": _readable(entry["note"])}
 
 
-def _warn_of_separation(result: dict[str, Any]) -> None:
-    """Warn, once for the two scales, that the results separate, so that some coefficients have no finite estimate."""
-    if "separation" in result:
-        warnings.warn(result["separation"]["note"], category=UserWarning, stacklevel=user_stacklevel())
+def _warn_of_faults(result: dict[str, Any]) -> None:
+    """Warn, once for the two scales, of results that separate, and of a search for the estimates that failed."""
+    for key in _GLM_FAULTS:
+        if key in result:
+            note = result[key]["note"] if key == "separation" else result[key]
+            warnings.warn(note, category=UserWarning, stacklevel=user_stacklevel())
 
 
 def _no_effects_beside_components() -> dict[str, Any]:
@@ -1716,6 +1723,9 @@ def analyze_experiment(  # noqa: PLR0913
         Neither the size of such an effect nor a p-value can be estimated from the runs, and that they
         separate is not evidence of an effect: in a small design a response that no factor affects often
         does so too. Replicate the runs, give the passes out of ``trials``, or fit fewer terms.
+        When the search for the estimates does not reach the maximum of the likelihood, which can happen
+        under a link other than the family's canonical one, ``converged`` is ``False``, with a warning
+        and a ``convergence_note``, and no coefficient, standard error, test or interval is given.
         A ``dispersion`` to estimate, ``"pearson"`` or ``"deviance"``, is not estimated where the
         results separate: it is ``None``, as is every standard error, and ``dispersion_note`` says why.
         See :func:`~process_improve.experiments._analyses.glm.run_glm`.

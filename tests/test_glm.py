@@ -13,6 +13,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+import statsmodels.api as sm
 from scipy import stats
 
 from process_improve.experiments import reference_catalogue
@@ -653,3 +654,63 @@ def test_in_a_small_design_the_wald_p_values_given_are_not_below_their_level_too
     given = [p for p in (_null_wald_p_value(rng, 1, formula) for _ in range(300)) if p is not None]
     assert len(given) > 10
     assert np.mean(np.array(given) < 0.05) < 0.03
+
+
+# --------------------------------------------------------------------------- a search that fails (EX5-03, #1969)
+@pytest.fixture
+def run_off() -> pd.DataFrame:
+    """Return runs on which the search under the cloglog link stops at a deviance of 461; the logit's is 14.7."""
+    return pd.DataFrame({
+        "A": [-0.7, 0.6, 0.4, 0.8, 1.0, -0.8, 0.6, 0.8, 0.8, 0.2, 0.8, 0.2],
+        "B": [0.2, -0.4, -0.1, 0.1, -0.5, -0.3, 0.1, 1.0, -0.7, 0.5, -0.7, -0.9],
+        "y": [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    })  # fmt: skip
+
+
+@pytest.mark.parametrize("coding", ["auto", "actual"])
+def test_a_search_that_ran_off_gives_no_estimate_and_no_test(run_off, coding):
+    """Every term came out at p = 0.0. statsmodels calls the fit converged: its deviance no longer moved."""
+    options = {"response_column": "y", "model": "A + B", "analysis_type": "glm", "family": "binomial"}
+    with pytest.warns(UserWarning, match="did not converge") as told:
+        found = analyze_experiment(
+            run_off, link="cloglog", coding=coding, new_points=pd.DataFrame({"A": [0.0], "B": [0.0]}), **options
+        )["glm"]
+    ours = [str(w.message) for w in told if issubclass(w.category, UserWarning)]
+    assert ours == [found["convergence_note"]], "once, and not that the coded model is another one"
+    assert found["converged"] is False
+    assert "separation" not in found
+    for row in found["coefficients"]:
+        assert {value for key, value in row.items() if key != "term"} == {None}
+    for row in (*found["fitted"], *found["predictions"]):
+        assert (row["ci_low"], row["ci_high"]) == (None, None)
+    assert {test["p_value"] for test in found["goodness_of_fit"].values()} == {None}
+    logit = analyze_experiment(run_off, **options)["glm"]
+    assert "converged" not in logit
+    assert logit["deviance"] < 15
+
+
+def test_the_tool_passes_the_failed_search_on(run_off):
+    found = execute_tool_call(
+        "analyze_experiment",
+        {"design_matrix": run_off.to_dict("records"), "response_column": "y", "analysis_type": "glm",
+         "family": "binomial", "link": "cloglog", "model": "A + B", "dispersion": "pearson"},
+    )  # fmt: skip
+    assert found["glm"]["dispersion"] is None, "an estimate from where the search stopped is none"
+    assert found["glm"]["convergence_note"] in [w["message"] for w in found["library_warnings"]]
+
+
+def test_a_search_out_of_steps_has_no_estimate_unless_it_is_at_the_maximum(monkeypatch):
+    """The rounding of 1e8 trials keeps the deviance moving at the maximum itself, and those tests stand."""
+    runs = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "y": [2e7, 5e7, 8e7] * 2})
+    assert run_glm(runs, "y ~ x", GlmSpec("binomial", trials=1e8))["coefficients"][1]["p_value"] == 0.0
+    fit = sm.GLM.fit
+    monkeypatch.setattr(sm.GLM, "fit", lambda model: fit(model, maxiter=3))
+    few = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "y": [2.0, 5.0, 18.0, 1.0, 9.0, 16.0]})
+    assert run_glm(few, "y ~ x", GlmSpec("binomial", trials=20))["converged"] is False
+
+
+def test_a_chance_of_1_under_the_log_link_is_refused_with_its_reason():
+    """It stopped with "Singular matrix"."""
+    runs = pd.concat([SQUARE] * 3, ignore_index=True).assign(y=lambda d: (d["A"] > 0) * 1.0)
+    with pytest.raises(ValueError, match=r"reaches a chance of 1 there, .* use link='logit'"):
+        run_glm(runs, "y ~ A + B", GlmSpec("binomial", link="log"))
