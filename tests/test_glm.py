@@ -495,3 +495,67 @@ def test_a_null_response_separates_as_often_as_the_guide_says():
     complete = [_separation(exog, sides)[1].all() for sides in outcomes]
     assert len(outcomes) == 254
     assert np.mean(complete) == pytest.approx(0.40, abs=0.005)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("trials", [1, 5], ids=["0 or 1", "none or all of 5"])
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_no_separated_fit_reads_its_dispersion_off_rounding(dispersion, trials):
+    """Every outcome of a 2^3: the estimate was 5e-10, and factors without any evidence came out at p = 2e-19."""
+    cube = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+    spec = GlmSpec("binomial", trials=trials, dispersion=dispersion)
+    withheld = 0
+    for outcome in itertools.product([0.0, float(trials)], repeat=8):
+        if len(set(outcome)) == 1:
+            continue
+        found = run_glm(cube.assign(y=outcome), "y ~ A + B + C", spec)
+        given = [row["p_value"] for row in found["coefficients"] if row["p_value"] is not None]
+        assert min(given, default=1.0) > 1e-6
+        if len(found.get("separation", {}).get("runs", [])) == 8:
+            withheld += 1
+            assert found["dispersion"] is None
+            assert found["dispersion_method"] == dispersion
+            assert found["dispersion_note"].startswith("The dispersion cannot be estimated from these runs")
+            assert {row[key] for row in found["coefficients"] for key in WITHHELD} == {None}
+            assert {row[key] for row in found["fitted"] for key in ("ci_low", "ci_high")} == {None}
+    assert withheld == 102
+
+
+def test_a_dispersion_is_estimated_on_the_runs_that_do_not_separate():
+    """The runs of the label that all fail are fitted exactly and add nothing: the fit without them gives the same."""
+    runs = pd.DataFrame(list(itertools.product(["cold", "hot", "mid"], [-1.0, 1.0])) * 2, columns=["T", "B"])
+    runs["y"] = [4.0, 13.0, 0.0, 0.0, 9.0, 12.0, 9.0, 11.0, 0.0, 0.0, 5.0, 16.0]
+    spec = GlmSpec("binomial", trials=20, dispersion="pearson")
+    found = run_glm(runs, "y ~ T + B", spec)
+    alone = run_glm(runs[runs["T"] != "hot"], "y ~ T + B", spec)
+    assert found["dispersion"] == pytest.approx(alone["dispersion"], rel=1e-6)
+    b, expected = found["coefficients"][-1], alone["coefficients"][-1]
+    for key in ("coefficient", *WITHHELD):
+        assert b[key] == pytest.approx(expected[key], rel=1e-4)
+
+
+def test_runs_beside_the_separated_ones_that_are_fitted_exactly_leave_no_dispersion():
+    runs = pd.DataFrame({"T": ["a", "a", "b", "b"], "y": [0.0, 0.0, 7.0, 7.0]})
+    found = _separated(runs, family="binomial", trials=20, dispersion="deviance")
+    assert found["dispersion"] is None
+    assert "dispersion_note" in found
+
+
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_counts_that_the_model_fits_exactly_are_refused_wherever_the_search_stops(dispersion):
+    """The chances 0.2, 0.5 and 0.8 lie on a logistic line in x; no run is at 0 or 1, so nothing separates."""
+    for trials in (10, 1000, 100_000):
+        runs = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "y": np.array([0.2, 0.5, 0.8] * 2) * trials})
+        with pytest.raises(ValueError, match="fits every run exactly, so the dispersion"):
+            run_glm(runs, "y ~ x", GlmSpec("binomial", trials=trials, dispersion=dispersion))
+        with pytest.raises(ValueError, match="fits every run exactly, so the dispersion"):
+            run_glm(runs.assign(y=0.3 * trials), "y ~ x", GlmSpec("binomial", trials=trials, dispersion=dispersion))
+
+
+@pytest.mark.parametrize("scale", [1e-12, 1.0, 1e12])
+def test_whether_a_gaussian_fit_is_exact_does_not_depend_on_the_units(scale):
+    """The tolerance was 1e-10 at least, so every response in units a billion times larger was fitted exactly."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "y": scale * np.array([2.0, 3.0, 2.1, 3.2])})
+    assert run_glm(runs, "y ~ A", "gaussian")["dispersion"] == pytest.approx(0.0125 * scale**2)
+    with pytest.raises(ValueError, match="fits every run exactly"):
+        run_glm(runs.assign(y=scale * np.array([2.0, 3.0, 2.0, 3.0])), "y ~ A", "gaussian")

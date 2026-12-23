@@ -94,6 +94,10 @@ completely, with every run at 0 or 1. To get an answer:
 - test several units in each run, and give the number that passed with ``trials``;
 - fit a model with fewer terms.
 
+A separated run is fitted exactly, whatever the spread of the response, so it says nothing of the dispersion.
+With ``dispersion="pearson"`` or ``"deviance"`` the estimate is therefore made on the other runs. With none left,
+``dispersion`` and every standard error, Wald test and interval are None, and ``dispersion_note`` says why.
+
 Families, links and conventions
 -------------------------------
 

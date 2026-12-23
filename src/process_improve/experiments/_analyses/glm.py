@@ -52,6 +52,7 @@ from scipy import linalg, optimize, stats
 
 from process_improve._linalg import is_negligible
 
+from ._shared import fits_exactly
 from .diagnostics import _orthonormal, _run_labels
 from .prediction import refuse_lost_points
 from .split_plot import sum_coding_env
@@ -89,6 +90,9 @@ _OPEN_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
     ("binomial", "log"): (0,),
     ("poisson", "log"): (0,),
 }
+#: A count's deviance is zero when it is at most this fraction of the deviance of the model of the mean alone, or
+#: this number where that is below 1: the search for the estimates stops at a change in the deviance of 1e-8.
+_ZERO_DEVIANCE = 1e-8
 #: At most this many distinct runs are each their own Hosmer-Lemeshow group; more are put in ten.
 _HL_GROUPS = 10
 
@@ -230,8 +234,13 @@ def _null_space(rows: np.ndarray) -> np.ndarray:
 
 def _separation_result(
     exog: pd.DataFrame, mean_seen: np.ndarray, ends: tuple[int, ...], family: str
-) -> tuple[dict[str, Any], np.ndarray]:
-    """Return the ``separation`` entry of the result, if there is one, and the coefficients with no finite estimate.
+) -> tuple[dict[str, Any], np.ndarray, int]:
+    """Return the ``separation`` entry of the result, the coefficients with no finite estimate, and the error's df.
+
+    The entry is empty without separation. The runs that separate are fitted exactly whatever the response's
+    spread, so the degrees of freedom left for the error are those of the other runs alone: with every run
+    separated there are none.
+
 
     ``terms_without_finite_estimate`` are the terms with a coefficient that has none, and
     ``terms_whose_removal_ends_it`` those of them without which every estimate is finite. There may be none of the
@@ -241,8 +250,10 @@ def _separation_result(
     sides = np.where((mean_seen == 0) & (0 in ends), -1, np.where((mean_seen == 1) & (1 in ends), 1, 0))
     matrix = exog.to_numpy(dtype=float)
     diverging, separated = _separation(matrix, sides)
+    others = matrix[~separated]
+    error_df = len(others) - (int(np.linalg.matrix_rank(others)) if len(others) else 0)
     if not diverging.any():
-        return {}, diverging
+        return {}, diverging, error_df
     places = {name: place for name, place in exog.design_info.term_name_slices.items() if name != "Intercept"}
     held = [name for name, place in places.items() if diverging[place].any()]
     ending = [name for name in held if not _separation(np.delete(matrix, np.r_[places[name]], axis=1), sides)[0].any()]
@@ -251,7 +262,11 @@ def _separation_result(
         "terms_whose_removal_ends_it": ending,
         "runs": _run_labels(exog.index[separated])[0],
     }
-    return {"separation": found | {"note": _separation_note(found, family, alike=np.ptp(sides) == 0)}}, diverging
+    return (
+        {"separation": found | {"note": _separation_note(found, family, alike=np.ptp(sides) == 0)}},
+        diverging,
+        error_df,
+    )
 
 
 def _separation_note(separation: dict[str, Any], family: str, *, alike: bool) -> str:
@@ -350,7 +365,9 @@ def run_glm(
         the results (see the module's text) there is also ``separation``: the
         ``terms_without_finite_estimate``, whose coefficients have None for their standard error, Wald test and
         interval; the ``terms_whose_removal_ends_it``, of which there may be none; the ``runs`` (row labels)
-        whose mean goes to 0 or 1; and a ``note``.
+        whose mean goes to 0 or 1; and a ``note``. A dispersion to estimate is then estimated on the degrees of
+        freedom of the other runs. When they leave none, or are fitted exactly, ``dispersion`` is None, as is
+        every standard error, Wald test and interval, and ``dispersion_note`` says why.
     """
     spec = GlmSpec(spec) if isinstance(spec, str) else spec
     family, link, trials, dispersion, information = (
@@ -378,38 +395,49 @@ def run_glm(
     mu = np.asarray(fitted.mu, dtype=float)
     proportion = y if n is None else y / n
     pearson = float(np.sum(weights * (proportion - mu) ** 2 / glm_family.variance(mu)))
-    exact = np.allclose(mu, proportion, rtol=0.0, atol=1e-10 * max(float(np.abs(proportion).max()), 1.0))
-    phi, method = _dispersion(
-        dispersion, family, pearson, fitted, lambda: (glm_family, proportion, mu, weights), exact=exact
-    )
-    params = fitted.params.to_numpy(dtype=float)
     open_ends = _OPEN_ENDS.get((family, link_name), ())
-    separation, diverging = _separation_result(exog, proportion, open_ends, family)
-    cov = np.linalg.inv(-model.hessian(params, scale=phi, observed=information == "observed"))
+    separation, diverging, error_df = _separation_result(exog, proportion, open_ends, family)
+    phi, method = _dispersion(
+        dispersion,
+        family,
+        {"pearson": pearson, "deviance": float(fitted.deviance)},
+        error_df,
+        lambda: _ml_dispersion(glm_family, proportion, mu, weights),
+        exact=float(fitted.deviance) <= _ZERO_DEVIANCE * max(float(fitted.null_deviance), 1.0)
+        if family in _FIXED_DISPERSION
+        else fits_exactly(proportion - mu, proportion),
+        separated=bool(separation),
+    )
+    scale = 1.0 if phi is None else phi  # without one, nothing that rests on it is reported
+    params = fitted.params.to_numpy(dtype=float)
+    cov = np.linalg.inv(-model.hessian(params, scale=scale, observed=information == "observed"))
     z_crit = float(stats.norm.ppf(1 - alpha / 2))
 
-    def means(matrix: np.ndarray) -> list[dict[str, float]]:
+    def means(matrix: np.ndarray) -> list[dict[str, float | None]]:
         eta = matrix @ params
         half = z_crit * np.sqrt(np.einsum("ij,jk,ik->i", matrix, cov, matrix))
         inverse = glm_family.link.inverse
         with np.errstate(over="ignore"):  # a run whose mean goes to 0 or 1 has the whole range as its interval
             ends = np.sort(np.column_stack([inverse(eta - half), inverse(eta + half)]), axis=1)
         return [
-            {"predicted": float(m), "ci_low": float(lo), "ci_high": float(hi)}
+            {"predicted": float(m)}
+            | (dict.fromkeys(("ci_low", "ci_high")) if phi is None else {"ci_low": float(lo), "ci_high": float(hi)})
             for m, (lo, hi) in zip(inverse(eta), ends, strict=True)
         ]
 
     # No weights: the family has held the trials since the fit, and its log density counts them (#1969).
     # A count is tested against its family's dispersion of 1 even when the standard errors use an estimate.
     known = phi if method == "fixed" else 1.0 if family in _FIXED_DISPERSION else None
-    log_likelihood = float(glm_family.loglike(proportion, mu, scale=phi))
+    log_likelihood = float(glm_family.loglike(proportion, mu, scale=scale))
     result: dict[str, Any] = {
         "family": family,
         "link": link_name,
         "dispersion": phi,
         "dispersion_method": method,
         "information": information,
-        "coefficients": _coefficients(exog.columns, params, cov, z_crit, link_name in ("log", "logit"), diverging),
+        "coefficients": _coefficients(
+            exog.columns, params, cov, z_crit, link_name in ("log", "logit"), diverging | (phi is None)
+        ),
         "log_likelihood": log_likelihood,
         "deviance": float(fitted.deviance),
         "null_deviance": float(fitted.null_deviance),
@@ -431,7 +459,7 @@ def run_glm(
         )
         if n is not None:
             result["log_likelihood_trials"] = _bernoulli_log_likelihood(y, n, mu)
-    result |= separation
+    result |= separation | ({"dispersion_note": _NO_DISPERSION} if phi is None else {})
     if new_points is not None:
         rows = build_design_matrices([exog.design_info], new_points, return_type="dataframe")[0]
         refuse_lost_points(rows.index, new_points)
@@ -439,39 +467,47 @@ def run_glm(
     return result
 
 
+#: Why a separated fit has no estimate of its dispersion, and what then has no number.
+_NO_DISPERSION = (
+    "The dispersion cannot be estimated from these runs: the results separate, and the model fits every run that does "
+    "not exactly, so no error is left to estimate it from. No coefficient has a standard error, Wald test or interval, "
+    "and no mean an interval (None). Leave dispersion out to fix it at 1, add replicates, or fit fewer terms."
+)
+
+
 def _dispersion(
     dispersion: str | float | None,
     family: str,
-    pearson: float,
-    fitted: Any,  # noqa: ANN401 - statsmodels' GLM results
-    ml_inputs: Callable[[], tuple[sm.families.Family, np.ndarray, np.ndarray, np.ndarray]],
+    statistics: dict[str, float],
+    error_df: int,
+    maximum_likelihood: Callable[[], float],
     *,
     exact: bool,
-) -> tuple[float, str]:
+    separated: bool,
+) -> tuple[float | None, str]:
     """Return the dispersion and how it was found: fixed, or estimated by Pearson, the deviance or likelihood.
 
-    A model that fits every run ``exact``-ly, as one with as many estimable terms as runs does, leaves
-    each estimate zero (the likelihood's too, which grows without bound as the dispersion falls), and
-    every standard error with it: it is refused.
+    ``statistics`` holds Pearson's and the deviance, each divided by ``error_df``. A model that fits every run
+    ``exact``-ly, as one with as many estimable terms as runs does, leaves each estimate zero (the likelihood's
+    too, which grows without bound as the dispersion falls), and every standard error with it: it is refused.
+    Where the results are ``separated`` the coefficients are given all the same, and the dispersion is None: what
+    is left of the residuals there is only how far the search went.
     """
     if isinstance(dispersion, (int, float)) and not isinstance(dispersion, bool):
         return float(dispersion), "fixed"
     if dispersion is None and family in _FIXED_DISPERSION:
         return 1.0, "fixed"
     method = dispersion if isinstance(dispersion, str) else "pearson"
-    df_resid = float(fitted.df_resid)
-    if exact or df_resid <= 0:
-        saturated = " (it has as many estimable terms as runs)" if df_resid <= 0 else ""
+    if exact or error_df <= 0:
+        if separated:
+            return None, method
+        saturated = " (it has as many estimable terms as runs)" if error_df <= 0 else ""
         raise ValueError(
             f"The model fits every run exactly{saturated}, so the dispersion of the {family} family cannot be "
             f"estimated by {method!r}: remove a term, add runs, or fix the dispersion at a number with "
             "dispersion=<value>."
         )
-    if method == "pearson":
-        return pearson / df_resid, method
-    if method == "deviance":
-        return float(fitted.deviance) / df_resid, method
-    return _ml_dispersion(*ml_inputs()), method
+    return (statistics[method] / error_df if method in statistics else maximum_likelihood()), method
 
 
 def _refuse_aliased_terms(exog: pd.DataFrame) -> None:
