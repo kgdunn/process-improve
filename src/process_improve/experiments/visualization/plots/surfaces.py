@@ -212,15 +212,36 @@ class _FittedModel:
                 columns[column] = np.array([of_each[v][level] - (kind == "S") * of_each[v][None] for v in given])
         return pd.DataFrame(columns, index=range(len(settings)))
 
+    def _lines(self, factors: Sequence[str], held: dict[str, Any]) -> tuple[list[str], np.ndarray, np.ndarray]:
+        """Return the model's columns, their values with some factors at the center, and each factor's rise in them.
+
+        A column is a straight line in a factor's coded setting, whatever the units and contrasts of the fit.
+        """
+        center = {**held, **dict.fromkeys(factors, 0.0)}
+        columns = self.columns(pd.DataFrame([center, *({**center, factor: 1.0} for factor in factors)]))
+        values = columns.to_numpy(dtype=float)
+        return [str(name) for name in columns], values[0], values[1:] - values[0]
+
     def slopes_at_center(self, factors: Sequence[str]) -> dict[str, float]:
         """Return the model's slope along each of some factors at the center, per coded unit."""
         from process_improve.experiments.optimization import _tangent  # noqa: PLC0415
 
-        # Each column is a straight line in a factor's coded setting: its value at the center, and its rise.
-        steps = self.columns(pd.DataFrame([{}, *({factor: 1.0} for factor in factors)]).fillna(0.0))
-        center = steps.iloc[0].to_numpy()
-        slopes, _ = _tangent(self.coefficients, list(steps.columns), center)
-        return dict(zip(factors, ((steps.iloc[1:].to_numpy() - center) @ slopes).tolist(), strict=True))
+        names, center, rise = self._lines(factors, {})
+        slopes, _ = _tangent(self.coefficients, names, center)
+        return dict(zip(factors, (rise @ slopes).tolist(), strict=True))
+
+    def second_order(self, factors: Sequence[str], held: dict[str, Any]) -> tuple[float, np.ndarray, np.ndarray]:
+        """Return ``b0``, ``b`` and ``B`` of ``b0 + b'x + x'Bx`` in some factors' coded settings, the others held.
+
+        Raises
+        ------
+        ValueError
+            If the model has a term beyond second order.
+        """
+        from process_improve.experiments.optimization import _extract_b_and_B, _Frame  # noqa: PLC0415
+
+        names, center, rise = self._lines(factors, held)
+        return _Frame(center, rise).surface(*_extract_b_and_B(self.coefficients, names))
 
     def matrix(self, settings: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
         """Return the model matrix at some settings, a column for each term, and the coefficients.

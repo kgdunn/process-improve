@@ -457,15 +457,17 @@ class OverlayPlot(BasePlot):
 class RidgeTracePlot(BasePlot):
     """Ridge trace plot for response-surface models.
 
-    Traces the optimal predicted response and factor settings along
-    spheres of increasing radius from the design center.  Useful for
+    Traces the maximum of the predicted response, and the factor settings that give it,
+    along spheres of increasing radius from the design center.  Useful for
     understanding how the optimum shifts as we move further from the
-    center of the design space.
+    center of the design space. The spheres are in the factors plotted; every other
+    factor stays at its ``hold_values`` entry, or at its center without one.
 
     Data sources
     ------------
-    Requires ``analysis_results`` with ``"coefficients"`` for a
-    second-order (quadratic) model.
+    Requires ``analysis_results`` with ``"coefficients"`` for a model of at most second
+    order. The ridge of a first-order model is its path of steepest ascent. A model with
+    a term of higher order is refused.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -475,17 +477,15 @@ class RidgeTracePlot(BasePlot):
         -------
         ChartSpec
         """
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return ChartSpec(title="Ridge Trace - no coefficients")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = _FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return ChartSpec(title="Ridge Trace - no factors")
 
-        _FittedModel(self)  # refuses a blend's model
-        coef_map = {c["term"]: c["coefficient"] for c in coefficients}
-        b0, b_vec, b_mat = self._extract_b_and_B(coef_map, factors)
+        b0, b_vec, b_mat = model.second_order(factors, self.hold_values)
 
         # Solve the ridge exactly, rather than scanning multipliers and rescaling
         # the result onto the sphere: a rescaled point is not the constrained
@@ -493,17 +493,19 @@ class RidgeTracePlot(BasePlot):
         # :func:`~process_improve.experiments.optimization._ridge_point`.
         from process_improve.experiments.optimization import _ridge_point  # noqa: PLC0415
 
-        eigenvalues, eigenvectors = np.linalg.eigh(b_mat)
+        # The settings do not depend on the response's units, and the solver's tolerances do: solve in units of the
+        # largest coefficient. A first-order model has no curvature, and its ridge is then r b / |b|.
+        size = max(float(np.abs(b_vec).max()), float(np.abs(b_mat).max())) or 1.0
+        eigenvalues, eigenvectors = np.linalg.eigh(b_mat / size)
         radii = np.linspace(0, 1.5, 30)
         response_trace: list[float] = []
         factor_traces: dict[str, list[float]] = {f: [] for f in factors}
 
         for r in radii:
-            if r == 0 or np.allclose(b_mat, 0):
-                # At the center, and for a model with no curvature to trace.
+            if r == 0:
                 x_r = np.zeros(len(factors))
             else:
-                x_r, _mu = _ridge_point(b_vec, eigenvalues, eigenvectors, float(r), maximise=True)
+                x_r, _mu = _ridge_point(b_vec / size, eigenvalues, eigenvectors, float(r), maximise=True)
 
             response_trace.append(float(b0 + b_vec @ x_r + x_r @ b_mat @ x_r))
             for j, f in enumerate(factors):
@@ -559,47 +561,13 @@ class RidgeTracePlot(BasePlot):
 
         return ChartSpec(
             panels=[resp_panel, factor_panel],
-            title="Ridge Trace",
+            title="Ridge Trace of the Maximum Response",
             plot_type="ridge_trace",
             layout="column",
             columns=1,
             linked=True,
-            metadata={"factors": factors},
+            metadata={"factors": factors, "hold_values": self.hold_values},
         )
-
-    def _extract_b_and_B(  # noqa: N802
-        self,
-        coef_map: dict[str, float],
-        factors: list[str],
-    ) -> tuple[float, np.ndarray, np.ndarray]:
-        """Extract intercept, linear vector b, and quadratic matrix B.
-
-        For the model y = b0 + b'x + x'Bx, extracts b0, b, and B.
-        """
-        k = len(factors)
-        b0 = coef_map.get("Intercept", 0.0)
-        b_vec = np.zeros(k)
-        b_mat = np.zeros((k, k))
-
-        for i, fi in enumerate(factors):
-            b_vec[i] = coef_map.get(fi, 0.0)
-
-        for i, fi in enumerate(factors):
-            # Quadratic: I(fi ** 2)
-            quad_key = f"I({fi} ** 2)"
-            b_mat[i, i] = coef_map.get(quad_key, 0.0)
-
-            # Interactions: fi:fj
-            for j, fj in enumerate(factors):
-                if j <= i:
-                    continue
-                int_key1 = f"{fi}:{fj}"
-                int_key2 = f"{fj}:{fi}"
-                int_val = coef_map.get(int_key1, coef_map.get(int_key2, 0.0))
-                b_mat[i, j] = int_val / 2.0
-                b_mat[j, i] = int_val / 2.0
-
-        return b0, b_vec, b_mat
 
 
 # ---------------------------------------------------------------------------
