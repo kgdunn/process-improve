@@ -254,7 +254,8 @@ def run_glm(
             for m, (lo, hi) in zip(inverse(eta), ends, strict=True)
         ]
 
-    log_likelihood = float(glm_family.loglike(proportion, mu, var_weights=weights, scale=phi))
+    # No weights: the family has held the trials since the fit, and its log density counts them (#1969).
+    log_likelihood = float(glm_family.loglike(proportion, mu, scale=phi))
     result: dict[str, Any] = {
         "family": family,
         "link": link_name,
