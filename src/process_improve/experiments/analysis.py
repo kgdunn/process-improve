@@ -788,7 +788,7 @@ def _check_formula(
     fit with a warning, as a run with a missing setting is.
     """
     validate_contrast_levels(formula, df)
-    check_term_count(formula)
+    check_term_count(formula)  # again, with the blocks that a named model gains
     columns = model_terms_at_runs(formula.split("~", 1)[1], df, sum_coding_env(), stand_ins)
     infinite = np.isinf(columns.to_numpy(dtype=float))
     if infinite.any():
@@ -2041,6 +2041,7 @@ def analyze_experiment(  # noqa: PLR0913
         lambda m: build_formula(response_col, factor_cols, m, categorical).split("~", 1)[1],
     )
     formula = _without_terms(build_formula(response_col, factor_cols, model, categorical), left_out)
+    check_term_count(formula)
     df = _safe_formula_data(formula, df, factor_cols, stand_ins)
     df, formula, blocks = _add_block_term(df, formula, model)
     _check_formula(

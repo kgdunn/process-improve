@@ -463,15 +463,15 @@ class TestTermCapBeforeExpansion:
         from process_improve.experiments import _formula
 
         calls = []
-        real = _formula.ModelDesc.from_formula
-        monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda f: calls.append(f) or real(f))
+        real = _formula._count_terms
+        monkeypatch.setattr(_formula, "_count_terms", lambda tree: calls.append(tree) or real(tree))
         _formula.check_term_count(formula)
         assert bool(calls) is listed
 
     def test_twenty_crossed_factors_are_refused_without_listing_their_terms(self, monkeypatch) -> None:
         from process_improve.experiments import _formula
 
-        monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda _: pytest.fail("listed"))
+        monkeypatch.setattr(_formula, "_count_terms", lambda _: pytest.fail("listed"))
         with pytest.raises(ValueError, match="more than 16384 terms"):
             _formula.check_term_count("y ~ " + "*".join("ABCDEFGHJKLMNOPQRSTU"))
 
@@ -536,7 +536,7 @@ class TestTermCapBeforeExpansion:
     def test_a_short_model_of_many_factors_is_not_refused(self, formula: str, monkeypatch) -> None:
         from process_improve.experiments import _formula
 
-        monkeypatch.setattr(_formula.ModelDesc, "from_formula", lambda _: pytest.fail("listed"))
+        monkeypatch.setattr(_formula, "_count_terms", lambda _: pytest.fail("listed"))
         _formula.check_term_count(formula)
 
     def test_nested_powers_are_refused_without_large_numbers(self) -> None:

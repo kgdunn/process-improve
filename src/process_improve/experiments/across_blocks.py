@@ -293,8 +293,8 @@ def fit_across_blocks(
     >>> fit.chosen_form, fit.selection
     >>> fit.predict(new_runs, anchors=repeats_tested_today)
     """
-    _check(data, responses, forms, block)
     forms = {name: one_line(form) for name, form in forms.items()}
+    _check(data, responses, forms, block)
     runs = np.asarray(data.index)
     blocks = data[block].to_numpy()
     levels = list(pd.unique(blocks))

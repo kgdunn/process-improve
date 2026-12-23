@@ -169,8 +169,8 @@ def multistratum_anova(
         if name not in table.columns:
             raise ValueError(f"The runs have no column {name!r}.")
     model = one_line(model)
-    validate_formula_is_safe(f"{response or '_'} ~ {model}", [*table.columns, "_"])
     check_term_count(model)
+    validate_formula_is_safe(f"{response or '_'} ~ {model}", [*table.columns, "_"])
     factors = [c for c in table.columns if c != response]
     x = dmatrix(model, table[factors].astype(str), return_type="dataframe")
     treatments = [

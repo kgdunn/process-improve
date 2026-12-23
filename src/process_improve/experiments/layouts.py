@@ -33,9 +33,9 @@ _ERRORS = ("remainder", "pure")
 
 def _fit(design_matrix: pd.DataFrame, formula: str) -> Any:  # noqa: ANN401 - a statsmodels results wrapper
     """Fit ``formula`` by least squares, after checking it is a safe formula over the data's columns."""
+    formula = one_line(formula)
     if "~" not in formula:
         raise ValueError(f"The formula must name the response, as 'y ~ ...'; got {formula!r}.")
-    formula = one_line(formula)
     validate_formula_is_safe(formula, design_matrix.columns, allow_transforms=True)
     validate_contrast_levels(formula, design_matrix)
     warn_of_runs_left_out(formula, design_matrix)

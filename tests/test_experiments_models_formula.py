@@ -8,6 +8,7 @@ Python expressions.
 from __future__ import annotations
 
 import contextlib
+import inspect
 import itertools
 import json
 import keyword
@@ -20,9 +21,12 @@ import pandas as pd
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from patsy import ModelDesc, PatsyError
+from patsy.parse_formula import parse_formula
 
 from process_improve.config import settings
-from process_improve.experiments._expression_text import one_line
+from process_improve.experiments._expression_text import nesting, one_line, refuse_unreadable
+from process_improve.experiments._formula import _count_terms, check_term_count
 from process_improve.experiments._lm import (
     real_names,
     stand_ins_for,
@@ -47,6 +51,8 @@ from process_improve.experiments.models import (
     validate_formula_is_safe,
     validate_identifier_is_safe,
 )
+from process_improve.experiments.multistratum import multistratum_anova
+from process_improve.experiments.random_effects import variance_components
 from process_improve.experiments.robust import robust_fit
 from process_improve.multivariate import ASCA
 from process_improve.tool_spec import execute_tool_call
@@ -437,30 +443,34 @@ class TestWhiteSpace:
             validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True, allow_numpy=True)
 
 
-#: Text that makes a pattern which gives up on an open quote, or on a run of characters, start over: n characters.
+#: Text of n characters on which a pattern that gives an open quote up starts again at each quote after it. The
+#: pattern that did took 9.6 to 19 s for 40,000 characters of each.
 _HOSTILE: dict[str, Callable[[int], str]] = {
-    "escaped quotes after an open one": lambda n: "A + '" + "\\'" * (n // 2),
-    "quotes of both kinds": lambda n: "'\"" * (n // 2),
-    "backslashes": lambda n: "'" + "\\" * n,
-    "white space and names": lambda n: "A \t\r\n\u00a0" * (n // 6),
+    "single quotes": lambda n: "A + '" + "\\'" * (n // 2),
+    "double quotes": lambda n: 'A + "' + '\\"' * (n // 2),
+    "both quotes": lambda n: "A + '" + "\\'\\\"" * (n // 4),
+    "quotes and line ends": lambda n: "A + '" + "\\'\r\n" * (n // 4),
 }
+
+
+def _at_depth(frames: int, call: Callable[[], object]) -> object:
+    """Return ``call()`` made from ``frames`` nested calls below this one."""
+    return call() if frames == 0 else _at_depth(frames - 1, call)
+
+
+#: Main effects, then two-factor interactions, of forty factors: 820 terms.
+_FORTY = [f"x{i}" for i in range(40)]
+_ALL_PAIRS = [*_FORTY, *(f"{a}:{b}" for a, b in itertools.combinations(_FORTY, 2))]
 
 
 class TestLongText:
     """A long formula costs a time in proportion to its length, and one too deep to read is refused."""
 
     @pytest.mark.parametrize("shape", _HOSTILE)
-    def test_one_line_reads_each_character_once(self, shape: str) -> None:
-        """Eight times the text takes about 8 times as long; the pattern that started over took 64 times.
-
-        The fastest of nine calls is compared, which another process on the machine does not make slower unless it
-        is in the way each time, and the bound of 30 is far from both.
-        """
-
-        def fastest(text: str) -> float:
-            return min(timeit.repeat(lambda: one_line(text), number=1, repeat=9))
-
-        assert fastest(_HOSTILE[shape](160_000)) < 30 * fastest(_HOSTILE[shape](20_000))
+    def test_one_line_does_not_start_over_at_each_quote(self, shape: str) -> None:
+        """It takes a millisecond or so; a second is far above that on any machine, and far below what it took."""
+        text = _HOSTILE[shape](40_000)
+        assert min(timeit.repeat(lambda: one_line(text), number=1, repeat=3)) < 1.0
 
     def test_an_open_quote_runs_to_the_end_of_the_text(self) -> None:
         """What makes the reading linear: the text after an open quote is one piece, kept as it is."""
@@ -489,32 +499,147 @@ class TestLongText:
                 output = execute_tool_call(tool, _FORMULA_TOOLS[tool](formula))  # a refusal is returned, never raised
                 assert output.get("error", "fitted"), formula[:40]
 
-    def test_the_refusal_gives_the_length(self) -> None:
-        for text in ("A**" * 3000 + "A", "A^" * 3000 + "A", "A+" * 3000 + "B"):
-            for modes in ({}, {"allow_transforms": True, "allow_numpy": True}):
-                with pytest.raises(UnsafeFormulaError, match=rf"of {len(text):,} characters, has too many terms"):
-                    validate_formula_is_safe(text, _COLUMNS, **modes)
+    @pytest.mark.parametrize("modes", [{}, {"allow_transforms": True, "allow_numpy": True}])
+    def test_a_text_past_a_limit_is_told_the_number_and_the_limit_at_any_depth(self, modes: dict[str, bool]) -> None:
+        for text, told in (
+            ("A**" * 1000 + "A", "call is too deep to read the text"),
+            ("A**" * 3000 + "A", r"nests 3,000 levels deep.* the limit is 1,000.*\(x1 \+ \.\.\. \+ x40\)\*\*2"),
+            ("A^" * 3000 + "A", "nests 3,000 levels deep.* the limit is 1,000"),
+            ("A + " * 1001 + "B", "nests 1,001 levels deep.* the limit is 1,000"),
+            ("(" * 200 + "A" + ")" * 200, "has 200 parentheses open at once, and the limit is 199"),
+            ("(" * 3000 + "A" + ")" * 3000, "has 3,000 parentheses open at once"),
+        ):
+            for frames in (0, 500):
+                with pytest.raises(UnsafeFormulaError, match=told):
+                    _at_depth(frames, lambda text=text: validate_formula_is_safe(text, _COLUMNS, **modes))
+        validate_formula_is_safe("(" * 199 + "A" + ")" * 199, _COLUMNS, **modes)
 
-    def test_a_sum_of_four_hundred_terms_is_read(self) -> None:
-        """The parsers recurse once or twice a term, and give out at about 480 terms of a sum written out."""
-        names = [f"x{i}" for i in range(28)]
-        terms = [*names, *(f"{a}:{b}" for a, b in itertools.combinations(names, 2))][:400]
-        validate_formula_is_safe(" + ".join(terms), names)
-        validate_formula_is_safe(" + ".join(terms), names, allow_transforms=True, allow_numpy=True)
+    def test_the_cap_on_terms_is_told_at_any_depth(self) -> None:
+        runs = pd.DataFrame(np.eye(40), columns=_FORTY).assign(y=1.0)
+        for terms in (100, 380, 820):
+            formula = "y ~ " + " + ".join(_ALL_PAIRS[:terms])
+            for frames in (0, 500, 700):
+                for call in (lambda f=formula: lm(f, runs), lambda f=formula: check_term_count(f)):
+                    with pytest.raises(ValueError, match=rf"expanded to {terms + 1} terms; .*max_formula_terms=100"):
+                        _at_depth(frames, call)
+
+    def test_ninety_nine_terms_fit_from_a_caller_seven_hundred_frames_deep(self) -> None:
+        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (120, 40)), columns=_FORTY)
+        runs["y"] = 3 * runs["x0"]
+        used = len(inspect.stack(0))
+        formula = "y ~ " + " + ".join(_ALL_PAIRS[:99])
+        assert _at_depth(700 - used, lambda: lm(formula, runs))._OLS.params["x0"] == pytest.approx(3)
+
+    @pytest.mark.slow
+    @pytest.mark.filterwarnings("ignore")
+    def test_a_sum_within_the_limits_fits_or_is_told_that_the_call_is_too_deep(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Never that the text is at fault, which fits elsewhere, and never a RecursionError."""
+        monkeypatch.setitem(settings._cache, "max_formula_terms", 2000)
+        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (60, 40)), columns=_FORTY)
+        runs["y"] = 3 * runs["x0"]
+        fits = {}
+        for terms, frames in itertools.product((200, 240, 380, 450, 475), (0, 200, 500, 700)):
+            formula = "y ~ " + " + ".join(_ALL_PAIRS[:terms])
+            try:
+                _at_depth(frames, lambda formula=formula: lm(formula, runs, alias_threshold=None))
+                fits[terms, frames] = True
+            except UnsafeFormulaError as error:
+                fits[terms, frames] = False
+                told = re.search(
+                    r"too deep to read the text, which is itself within the limits. The call is ([\d,]+) frames deep, "
+                    r"reading the text needs about ([\d,]+) more, .* leaves ([\d,]+)\. Call from a shallower stack, or "
+                    r"write .*\(x1 \+ \.\.\. \+ x40\)\*\*2",
+                    str(error),
+                )
+                used, needed, free = (int(number.replace(",", "")) for number in told.groups())
+                assert used >= frames
+                assert needed > free
+        assert all(fits[terms, 0] for terms in (200, 240, 380))
+        assert fits[200, 200]
+        assert not any(fits[terms, 700] for terms in (200, 240, 380, 450, 475))
+
+    def test_the_walk_of_a_deep_expression_that_runs_out_of_stack(self) -> None:
+        """What recurses without being measured first says the same: the call is too deep, and not the text."""
+        for error in (ValueError, UnsafeFormulaError):
+            with pytest.raises(error, match="call is too deep"), refuse_unreadable("A + B", error):
+                raise RecursionError
+            with pytest.raises(error, match="nests 1,200 levels"), refuse_unreadable("A" + "+B" * 1200, error):
+                raise RecursionError
+            with pytest.raises(error, match="too deep for Python's parser"), refuse_unreadable("A + B", error):
+                raise MemoryError
+
+    @pytest.mark.parametrize(
+        ("text", "parentheses", "levels"),
+        [
+            ("A", 0, 0),
+            ("A + B - C", 0, 2),
+            ("A + B:C + D", 0, 3),
+            ("A*B:C", 0, 2),
+            ("(A + B)**2", 1, 3),
+            ("I(A, (B + C))", 2, 4),
+            ("C(d, Treatment('((((+')) + A", 2, 4),
+            ("((A", 2, 2),
+            ("A))", 0, 0),
+            ("not not A", 0, 2),
+        ],
+    )
+    def test_nesting(self, text: str, parentheses: int, levels: int) -> None:
+        assert nesting(text) == (parentheses, levels)
+
+    @given(st.integers(0, 2**32 - 1))
+    def test_the_terms_are_counted_as_patsy_lists_them(self, seed: int) -> None:
+        rng = np.random.default_rng(seed)
+
+        def part(depth: int) -> str:
+            if depth == 0 or rng.random() < 0.2:
+                return str(rng.choice(["A", "B", "C", "D", "1", "0", "I(A ** 2)"]))
+            operator = str(rng.choice(["+", "+", "-", "*", ":", "/", "**", "sign"]))
+            if operator == "**":
+                return f"({part(depth - 1)})**{rng.integers(1, 4)}"
+            if operator == "sign":
+                return f"({rng.choice(['+', '-'])}{part(depth - 1)})"
+            return f"({part(depth - 1)} {operator} {part(depth - 1)})"
+
+        formula = f"y ~ {part(3)}"
+        try:
+            listed = len(ModelDesc.from_formula(formula).rhs_termlist)
+        except PatsyError:  # an intercept that is crossed
+            return
+        assert _count_terms(parse_formula(formula).args[-1]) == listed
 
     @pytest.mark.slow
     def test_every_interaction_of_forty_factors(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Written ``(x0 + ...)**2`` it fits. Written out, its 820 terms gave a RecursionError and are refused."""
+        """Written ``(x0 + ...)**2`` it fits. Written out, its 820 terms need more stack than Python gives a call."""
         monkeypatch.setitem(settings._cache, "max_formula_terms", 1000)
-        names = [f"x{i}" for i in range(40)]
-        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (900, 40)), columns=names)
+        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (900, 40)), columns=_FORTY)
         runs["y"] = 3 * runs["x0"] - 2 * runs["x3"] * runs["x39"]
-        fitted = lm(f"y ~ ({' + '.join(names)})**2", runs)._OLS.params
+        fitted = lm(f"y ~ ({' + '.join(_FORTY)})**2", runs)._OLS.params
         assert len(fitted) == 821
         assert (fitted["x0"], fitted["x3:x39"]) == pytest.approx((3, -2))
-        written_out = " + ".join([*names, *(f"{a}:{b}" for a, b in itertools.combinations(names, 2))])
-        with pytest.raises(UnsafeFormulaError, match="too many terms"):
-            lm(f"y ~ {written_out}", runs)
+        with pytest.raises(UnsafeFormulaError, match=r"call is too deep.* \(x1 \+ \.\.\. \+ x40\)\*\*2"):
+            lm(f"y ~ {' + '.join(_ALL_PAIRS)}", runs)
+
+    def test_a_text_that_is_no_string(self) -> None:
+        """Every function that takes a formula refuses it alike; some gave a bare TypeError or AttributeError."""
+        runs = pd.DataFrame({"A": [1.0, 2, 3, 4], "B": [1.0, 2, 1, 2], "y": [1.0, 2, 2, 5]})
+        for call in (
+            lambda: lm(5, runs),
+            lambda: analyze_experiment(runs, response_column="y", model=5),
+            lambda: evaluate_design(runs[["A", "B"]], model=5),
+            lambda: robust_fit(runs, "y", 5),
+            lambda: augment_design(runs[["A", "B"]] - 2, "add_runs_optimal", target_model=5, n_additional_runs=2),
+            lambda: tukey_nonadditivity(runs, 5),
+            lambda: fit_across_blocks(runs, ["y"], {"a": 5}, block="B"),
+            lambda: least_squares_means(runs, 5, "A"),
+            lambda: variance_components(runs, 5, ["B"]),
+            lambda: multistratum_anova(runs, 5, "B"),
+            lambda: ASCA(model=5).fit(runs[["y"]], runs[["A", "B"]]),
+            lambda: group_test(lm("y ~ A", runs), [5]),
+        ):
+            with pytest.raises(UnsafeFormulaError, match="must be a string, got int"):
+                call()
 
 
 def _as_text(result: object) -> str:

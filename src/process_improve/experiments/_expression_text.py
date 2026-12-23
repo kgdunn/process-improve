@@ -11,13 +11,27 @@ module that imports none of them.
 
 from __future__ import annotations
 
+import inspect
 import re
+import sys
 import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 #: Longest constraint expression accepted, which also bounds the parse depth.
 MAX_EXPRESSION_LENGTH = 500
+
+
+class UnsafeFormulaError(ValueError):
+    """Raised when a model formula contains tokens outside the safe Wilkinson subset.
+
+    Patsy and statsmodels evaluate each formula term as a Python expression, so a
+    formula coming from an untrusted source (for example the ``fit_linear_model``
+    MCP tool) is a code-execution vector.
+    :func:`~process_improve.experiments._formula.validate_formula_is_safe` rejects
+    anything that is not a plain Wilkinson formula over known data columns before it
+    ever reaches patsy.
+    """
 
 
 def nfkc(name: str) -> str:
@@ -44,23 +58,116 @@ def one_line(text: str) -> str:
     or a filter checks and evaluates this text of it. White space is what ``str.isspace`` says; a character that
     only looks like it, as the zero-width space, stays and is refused.
     """
-    if not isinstance(text, str):  # the caller's own check refuses it
-        return text
+    if not isinstance(text, str):
+        raise UnsafeFormulaError(f"A formula or a filter must be a string, got {type(text).__name__}.")
     return _QUOTED_OR_SPACE.sub(lambda match: match.group(1) or " ", text)
 
 
-def too_deep(text: str) -> str:
-    """Say that ``text`` is too long or too deeply nested for the parsers, which recurse."""
-    return (
-        f"The text, of {len(text):,} characters, has too many terms or parentheses in a row to be read; write it "
-        "with fewer."
-    )
+#: The most parentheses that may be open at once: Python's tokenizer stops at 200, and a formula is read in a pair.
+MOST_PARENTHESES_OPEN = 199
+
+#: The most levels a text may nest: one for each parenthesis, and one for each operator in a row, so one for each
+#: term of a sum written out. Python's parser reads more, on every version this package runs on.
+MOST_LEVELS = 1000
+
+#: What nests in a text: a quoted text (which does not), an operator of a sum, a bracket, a comma, any other operator.
+_NESTS = re.compile(
+    r"""(?P<quoted>'(?:[^'\\]|\\.)*+(?:'|\\?\Z)|"(?:[^"\\]|\\.)*+(?:"|\\?\Z))|(?P<sum>[-+])|(?P<open>[(\[{])"""
+    r"""|(?P<close>[)\]}])|(?P<comma>,)|(?P<other>\*\*|\b(?:not|and|or|if|lambda)\b|[^\w\s])""",
+    re.DOTALL,
+)
+
+#: The short form that a refusal of a long formula names.
+_SHORT_FORM = "write a sum of all pairs in its short form, as (x1 + ... + x40)**2"
+
+
+def nesting(text: str) -> tuple[int, int]:
+    """Return the most parentheses ``text`` has open at once, and a bound on the levels of its parse tree.
+
+    The text is scanned once, without recursion, so the answer depends on the text alone. Within one pair of
+    parentheses the levels are the operators of its sum, and those of the summand that nests most.
+    """
+    deepest = 0
+    # Of each open group: the operators of its sum, those of the summand at hand, the levels inside that summand's
+    # own parentheses, and the levels of the deepest summand so far.
+    open_groups = [[0, 0, 0, 0]]
+    for token in _NESTS.finditer(text):
+        group = open_groups[-1]
+        kind = token.lastgroup
+        if kind == "other":
+            group[1] += 1
+        elif kind == "open":
+            group[1] += 1
+            open_groups.append([0, 0, 0, 0])
+            deepest = max(deepest, len(open_groups) - 1)
+        elif kind == "close" and len(open_groups) > 1:
+            inside = _levels(open_groups.pop())
+            open_groups[-1][2] = max(open_groups[-1][2], inside)
+        elif kind in {"sum", "comma"}:
+            group[3] = max(group[3], group[1] + group[2])
+            group[0] += 1
+            group[1] = group[2] = 0
+    while len(open_groups) > 1:  # parentheses that are never closed
+        inside = _levels(open_groups.pop())
+        open_groups[-1][2] = max(open_groups[-1][2], inside)
+    return deepest, _levels(open_groups[0])
+
+
+def _levels(group: list[int]) -> int:
+    return group[0] + max(group[3], group[1] + group[2])
+
+
+def refuse_deep_text(text: str, error: type[ValueError] = ValueError) -> None:
+    """Raise ``error`` if ``text`` nests past :data:`MOST_PARENTHESES_OPEN` or :data:`MOST_LEVELS`.
+
+    The limits are fixed, so a text gets the same answer wherever it is read.
+    """
+    parentheses, levels = nesting(text)
+    if parentheses > MOST_PARENTHESES_OPEN:
+        raise error(
+            f"The text has {parentheses:,} parentheses open at once, and the limit is {MOST_PARENTHESES_OPEN}: write "
+            "it with fewer."
+        )
+    if levels > MOST_LEVELS:
+        raise error(
+            f"The text nests {levels:,} levels deep, one for each term of a sum, operator in a row or parenthesis, and "
+            f"the limit is {MOST_LEVELS:,}: use fewer, or {_SHORT_FORM}."
+        )
+
+
+def refuse_shallow_stack(needed: int, error: type[ValueError] = ValueError, *, overflowed: bool = False) -> None:
+    """Raise ``error`` if fewer than ``needed`` frames of Python's recursion limit are free where this is called.
+
+    ``overflowed`` says that the reading has run out of them, whatever ``needed`` was put at.
+
+    The formula is not at fault then, and the message says so: it gives the depth of the call.
+    """
+    used, frame = 0, inspect.currentframe()
+    while frame is not None:
+        used, frame = used + 1, frame.f_back
+    limit = sys.getrecursionlimit()
+    if overflowed:
+        needed = max(needed, limit - used + 1)
+    if needed > limit - used:
+        raise error(
+            f"This call is too deep to read the text, which is itself within the limits. The call is {used:,} frames "
+            f"deep, reading the text needs about {needed:,} more, and Python's recursion limit of {limit:,} leaves "
+            f"{max(limit - used, 0):,}. Call from a shallower stack, or {_SHORT_FORM}."
+        )
 
 
 @contextmanager
-def refuse_unreadable(text: str, error: type[ValueError] = ValueError) -> Iterator[None]:
-    """Raise ``error`` where reading ``text`` runs out of stack: Python's parser and the walks of its tree recurse."""
+def refuse_unreadable(text: str, error: type[ValueError] = ValueError, frames_a_level: int = 2) -> Iterator[None]:
+    """Raise ``error`` where reading ``text`` runs out of stack: Python's parser and the walks of its tree recurse.
+
+    The cause is the text where it nests past the limits (:func:`refuse_deep_text`), and else the depth of the call
+    (:func:`refuse_shallow_stack`), at ``frames_a_level`` frames for each level of the text.
+    """
     try:
         yield
-    except (RecursionError, MemoryError):
-        raise error(too_deep(text)) from None
+    except MemoryError:  # the parser's own stack, which the caller's depth does not touch
+        refuse_deep_text(text, error)
+        raise error("The text nests too deep for Python's parser: write it with fewer parentheses.") from None
+    except RecursionError:
+        refuse_deep_text(text, error)
+        refuse_shallow_stack(frames_a_level * nesting(text)[1], error, overflowed=True)

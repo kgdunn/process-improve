@@ -118,17 +118,17 @@ class TestFormulasTooDeepToRead:
     """A parser that recursed or asserted gave a RecursionError or an AssertionError in place of a refusal."""
 
     def test_the_walk_of_a_long_sum_is_refused(self) -> None:
-        with pytest.raises(UnsafeFormulaError, match="too many terms or parentheses"):
+        with pytest.raises(UnsafeFormulaError, match="call is too deep to read the text"):
             validate_formula_is_safe("A + " * 1000 + "B", ["A", "B"], allow_transforms=True)
 
-    def test_the_terms_of_a_long_sum_are_not_counted(self) -> None:
-        with pytest.raises(UnsafeFormulaError, match="too many terms or parentheses"):
+    def test_the_terms_of_a_long_sum_are_counted_without_recursion(self) -> None:
+        with pytest.raises(ValueError, match=r"expanded to 701 terms; .*max_formula_terms=100"):
             check_term_count(" + ".join(f"x{j}" for j in range(700)))
 
     def test_a_long_sum_with_the_blocks_is_refused(self) -> None:
         """Its terms repeat, so it passes the count, and patsy recursed reading whether it keeps the intercept."""
         runs = pd.DataFrame([{"A": a, "B": b, "Block": 1 if a * b > 0 else 2} for a in (-1, 1) for b in (-1, 1)])
-        with pytest.raises(UnsafeFormulaError, match="too many terms or parentheses"):
+        with pytest.raises(UnsafeFormulaError, match="call is too deep to read the text"):
             evaluate_design(runs, model="A + " * 600 + "Block", metric="degrees_of_freedom")
 
     def test_an_operator_outside_the_formula_s_is_refused(self) -> None:

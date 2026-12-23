@@ -69,6 +69,7 @@ def fit_linear_model(spec: FitLinearModelInput) -> dict[str, Any]:
     """Fit a linear model to experimental data."""
     try:
         from process_improve.config import settings  # noqa: PLC0415
+        from process_improve.experiments._formula import check_term_count  # noqa: PLC0415
         from process_improve.experiments.models import lm, validate_formula_is_safe  # noqa: PLC0415
         from process_improve.experiments.structures import Expt  # noqa: PLC0415
 
@@ -91,6 +92,7 @@ def fit_linear_model(spec: FitLinearModelInput) -> dict[str, Any]:
         # Patsy evaluates formula terms as Python expressions, so a formula from an
         # untrusted caller is a code-execution vector. Only allow a plain Wilkinson
         # formula over the columns actually present in the data.
+        check_term_count(spec.formula)
         validate_formula_is_safe(spec.formula, df.columns)
 
         expt_data = Expt(df)

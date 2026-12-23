@@ -3533,6 +3533,7 @@ def evaluate_design(  # noqa: PLR0913
 
     design_df, factor_names, groups, groups_note = _random_effect_groups(design_df, factor_names, random_effects)
     block_labels = _fixed_block_labels(design_df)
+    model = None if model is None else one_line(model)
     design_df, factor_names, blocks_left_out = _separate_run_columns(design_df, factor_names, model)
     _validate_inputs(design_df, factor_names, alpha, sigma, n_samples)
     _check_power_options(alpha, target_power, sigma_known)

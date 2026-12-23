@@ -9,36 +9,28 @@ model is first fitted (#1235).
 from __future__ import annotations
 
 import ast
-import inspect
 import itertools
 import keyword
 import re
-import sys
 import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, TypeVar, cast
 
 import numpy as np
 import pandas as pd
-from patsy import ModelDesc, PatsyError, dmatrix
+from patsy import PatsyError, dmatrix
 from patsy.categorical import CategoricalSniffer
 from patsy.missing import NAAction
 from patsy.parse_formula import ParseNode, parse_formula
 
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments._expression_text import one_line, refuse_unreadable, too_deep
-
-
-class UnsafeFormulaError(ValueError):
-    """Raised when a model formula contains tokens outside the safe Wilkinson subset.
-
-    Patsy and statsmodels evaluate each formula term as a Python expression, so a
-    formula coming from an untrusted source (for example the ``fit_linear_model``
-    MCP tool) is a code-execution vector. :func:`validate_formula_is_safe` rejects
-    anything that is not a plain Wilkinson formula over known data columns before it
-    ever reaches patsy.
-    """
-
+from process_improve.experiments._expression_text import (
+    UnsafeFormulaError,
+    one_line,
+    refuse_deep_text,
+    refuse_shallow_stack,
+    refuse_unreadable,
+)
 
 # Characters permitted in a safe Wilkinson formula: column-name characters,
 # whitespace, and the structural operators (~ + - * : ^) plus grouping parens.
@@ -274,8 +266,6 @@ def validate_formula_is_safe(
         except UnsafeFormulaError as error:
             raise UnsafeFormulaError(real_names(str(error), stand_ins)) from None
         return
-    if not isinstance(formula, str):
-        raise UnsafeFormulaError(f"formula must be a string, got {type(formula).__name__}.")
     formula = one_line(formula)
     if "__" in formula:
         raise UnsafeFormulaError("formula may not contain '__' (dunder access is forbidden).")
@@ -322,7 +312,8 @@ def refuse_self_crossing(formula: str, *, allow_transforms: bool = True) -> None
         tree = _parsed_formula(one_line(formula))
     except PatsyError:
         return
-    _refuse_deep_tree(tree, formula)
+    refuse_deep_text(formula, UnsafeFormulaError)
+    _refuse_deep_call(tree)
     for node, operands, _ in _term_bounds(tree):
         if node.type not in {"**", ":", "*", "/"}:
             continue
@@ -366,12 +357,12 @@ def _refuse_caret(
     formula: str, allowed: set[str], *, allow_transforms: bool = False, allow_numpy: bool = False
 ) -> None:
     """Refuse a formula that holds ``^``, saying what to write: what a reader of ``^`` as a power would mean."""
-    as_powers = formula.replace("^", "**")
+    refuse_deep_text(formula, UnsafeFormulaError)
     try:
-        validate_formula_is_safe(as_powers, allowed, allow_transforms=allow_transforms, allow_numpy=allow_numpy)
+        validate_formula_is_safe(
+            formula.replace("^", "**"), allowed, allow_transforms=allow_transforms, allow_numpy=allow_numpy
+        )
     except UnsafeFormulaError as error:
-        if str(error) == too_deep(as_powers):
-            raise UnsafeFormulaError(too_deep(formula)) from None
         instead = f"Written with '**' instead: {error}"
     else:
         instead = "Write '**' in its place."
@@ -444,6 +435,7 @@ def _python_tree(source: str, formula: str) -> ast.Expression | None:
         try:
             return ast.parse(source.encode(errors="surrogatepass"), mode="eval")
         except (SyntaxError, ValueError, OverflowError):
+            refuse_deep_text(formula, UnsafeFormulaError)  # Python's parser calls 200 parentheses a syntax error
             return None
 
 
@@ -917,10 +909,6 @@ def forg(x: float, prec: int = 3) -> str:
 #: terms took it 0.15 s, and 2**20 (twenty crossed factors) 13 s (#1682).
 _MOST_TERMS_LISTED = 2**14
 
-#: Python's tokenizer, which patsy reads a formula with, stops at 201 parentheses open at once. patsy then
-#: fails an ``assert``, and under ``python -O`` it reads on into a parse error that names no cause.
-_MOST_PARENTHESES_OPEN = 200
-
 
 def _parsed_formula(formula: str) -> ParseNode:
     """Return patsy's parse tree of a formula whose sides are expressions, and refuse any other formula.
@@ -928,7 +916,6 @@ def _parsed_formula(formula: str) -> ParseNode:
     Patsy's tokenizer fails a bare ``assert`` on some text that is no expression, as ``A + 0B`` or ``A + 1_``, so
     Python's parser reads each side first.
     """
-    _refuse_deep_nesting(formula)
     sides = formula.split("~")
     if len(sides) > 2:
         raise UnsafeFormulaError("formula may contain at most one '~'.")
@@ -944,27 +931,18 @@ _FRAMES_A_LEVEL = 2
 _FRAMES_TO_SPARE = 40
 
 
-def _levels_patsy_can_take() -> int:
-    """Return how many levels of a formula patsy's evaluator, which recurses, can take from the present stack."""
-    used, frame = 0, inspect.currentframe()
-    while frame is not None:
-        used, frame = used + 1, frame.f_back
-    return (sys.getrecursionlimit() - used - _FRAMES_TO_SPARE) // _FRAMES_A_LEVEL
+def _refuse_deep_call(root: ParseNode) -> None:
+    """Raise ``UnsafeFormulaError`` if the call leaves patsy's evaluator, which recurses, too little stack.
 
-
-def _refuse_deep_tree(root: ParseNode, formula: str) -> None:
-    """Raise ``UnsafeFormulaError`` if a parse tree has more levels, one for each term of a sum, than patsy can take."""
-    level, nodes = 0, [root]
+    A sum of n terms needs ``2 n + 40`` frames of Python's recursion limit, 1,000 by default. The default
+    ``settings.max_formula_terms`` of 100 written out therefore fits from a caller down to about 740 frames deep, and
+    380 terms, which that setting must be raised for, from one down to about 180. Written in its short form, as
+    ``(x1 + ... + x40)**2``, a model needs the frames of the terms that are written.
+    """
+    levels, nodes = 0, [root]
     while nodes:
-        level, nodes = level + 1, [arg for node in nodes for arg in node.args]
-    if level > _levels_patsy_can_take():
-        raise UnsafeFormulaError(too_deep(formula))
-
-
-def _refuse_deep_nesting(formula: str) -> None:
-    """Raise ``UnsafeFormulaError`` if more parentheses are open at once than Python's tokenizer reads."""
-    if max(itertools.accumulate((char == "(") - (char == ")") for char in formula), default=0) > _MOST_PARENTHESES_OPEN:
-        raise UnsafeFormulaError(too_deep(formula))
+        levels, nodes = levels + 1, [arg for node in nodes for arg in node.args]
+    refuse_shallow_stack(_FRAMES_A_LEVEL * levels + _FRAMES_TO_SPARE, UnsafeFormulaError)
 
 
 def check_term_count(formula: str) -> None:
@@ -972,29 +950,72 @@ def check_term_count(formula: str) -> None:
 
     The cap of SEC-19 (#268). The terms are first bounded from the parse tree, without listing them:
     a bound within the cap passes, one past :data:`_MOST_TERMS_LISTED` is refused, and between the
-    two patsy lists the terms and they are counted. The intercept counts as a term, as patsy lists it.
+    two the terms are listed and counted. The intercept counts as a term, as patsy lists it. None of this
+    recurses, so a formula past the cap is told of the cap however deep the call is; one within it is then
+    refused if the call leaves patsy too little stack. A formula that patsy cannot parse passes: patsy says why.
     """
     from process_improve.config import settings  # noqa: PLC0415
 
     cap = settings.max_formula_terms
     # Past the parentheses, patsy's parser and the walk of its tree do not recurse: only the listing below does.
     formula = one_line(formula)
-    tree = _parsed_formula(formula)
-    bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
-    if bound <= cap:
-        _refuse_deep_tree(tree, formula)
+    try:
+        tree = _parsed_formula(formula)
+    except PatsyError:
         return
+    right_side = tree.args[-1] if tree.type == "~" else tree
+    bound = _term_bound(right_side)[0] + 1
     if bound > _MOST_TERMS_LISTED:
         raise ValueError(
             f"formula {formula!r} expands to more than {_MOST_TERMS_LISTED} terms; the SEC-19 cap is "
             f"settings.max_formula_terms={cap}."
         )
-    with refuse_unreadable(formula, UnsafeFormulaError):
-        n_terms = len(ModelDesc.from_formula(formula).rhs_termlist)
+    n_terms = bound if bound <= cap else _count_terms(right_side)
     if n_terms > cap:
         raise ValueError(
             f"formula {formula!r} expanded to {n_terms} terms; the SEC-19 cap is settings.max_formula_terms={cap}."
         )
+    refuse_deep_text(formula, UnsafeFormulaError)
+    _refuse_deep_call(tree)
+
+
+#: What a part of a formula expands to: its terms, each a set of variables, and whether it adds the intercept (True),
+#: takes it out (False) or leaves it (None).
+_Expanded = tuple[frozenset[frozenset[str]], bool | None]
+
+
+def _count_terms(right_side: ParseNode) -> int:
+    """Return how many terms patsy lists for the right side of a formula, the intercept included, without recursion."""
+    found: dict[int, _Expanded] = {}
+    for node, _, _ in _term_bounds(right_side):
+        found[id(node)] = _expanded(node, [found.pop(id(arg)) for arg in node.args])
+    terms, intercept = found[id(right_side)]
+    return len(terms) + (intercept is not False)  # patsy puts the intercept in where nothing takes it out
+
+
+def _expanded(node: ParseNode, operands: list[_Expanded]) -> _Expanded:
+    """Return what one node expands to, from its operands, as patsy's evaluator does."""
+    nothing: frozenset[frozenset[str]] = frozenset()
+    if not operands:
+        terms = frozenset([frozenset([node.token.extra])]) if node.type == "PYTHON_EXPR" else nothing
+        return terms, {"ONE": True, "ZERO": False}.get(node.type)
+    if len(operands) == 1:  # a sign: -1 takes the intercept out, and -A holds no term
+        terms, intercept = operands[0]
+        return (terms, intercept) if node.type == "+" else (nothing, None if intercept is None else not intercept)
+    (left, first), (right, second) = operands
+    if node.type in {"+", "-"}:  # "+ 1", "+ 0", "- 1" and "- 0" set the intercept; a 0 inside parentheses does not
+        sets = second if second or node.args[1].type == "ZERO" else None
+        intercept = first if sets is None else sets is (node.type == "+")
+        return (left | right if node.type == "+" else left - right), intercept
+    if node.type == "**":
+        terms = left
+        for _ in range(min(_exponent(node.args[1]) or 1, len(left)) - 1):
+            terms |= {a | b for a in terms for b in left}
+        return terms, None
+    if node.type == "/":
+        return left | {frozenset().union(*left) | b for b in right}, None
+    crossed = frozenset(a | b for a in left for b in right)
+    return (left | right | crossed if node.type == "*" else crossed), None
 
 
 def _term_bound(root: ParseNode) -> tuple[int, frozenset[str]]:
