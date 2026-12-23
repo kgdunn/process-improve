@@ -208,6 +208,14 @@ def test_a_run_order_that_starts_again_in_each_block_takes_the_blocks_in_the_ord
     assert rules.read(table).numbers == [2, 3, 1, 4], "a place for each run: the order over the blocks"
 
 
+def test_the_table_a_review_quotes_keeps_the_digits_that_tell_two_runs_apart() -> None:
+    table = {
+        "columns": columns(Block="block", A="factor", y="response"),
+        "rows": [[20261201.0, 1.0, 1234.5678], [20261202.0, 2.5, 0.1], [20261202, "a", None]],
+    }
+    assert rules.text_of(table) == "Block\tA\ty\n20261201\t1\t1234.5678\n20261202\t2.5\t0.1\n20261202\ta\t"
+
+
 def test_a_categorical_factor_is_read_from_its_first_value_to_its_last_in_the_table_not_in_the_run_order() -> None:
     table = {
         "columns": columns(A="factor", Colour="factor", y="response", Order="order"),
@@ -226,8 +234,9 @@ def test_a_categorical_factor_is_read_from_its_first_value_to_its_last_in_the_ta
         ([1, 2, float("nan"), 4], "Row 3 of the table has no number in its run order"),
         ([1, 2, 2.0, 4], "Rows 2 and 3 of the table have the same place in the run order, 2"),
         ([1, 2, float("inf"), 4], "Row 3 of the table has no number in its run order"),
+        ([20261201.0, 2, 20261201.0, 4], "Rows 1 and 3 of the table have the same place in the run order, 20261201: "),
     ],
-    ids=["empty", "words", "a tick", "not a number", "one place twice", "no end"],
+    ids=["empty", "words", "a tick", "not a number", "one place twice", "no end", "a long place twice"],
 )
 def test_a_run_order_that_is_no_order_is_refused_in_words(places: list[Any], said: str) -> None:
     rows = [[*row, place] for row, place in zip(small()["rows"], places, strict=True)]

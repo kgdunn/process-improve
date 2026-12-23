@@ -202,7 +202,7 @@ def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> 
     for number, row in kept:
         if (twice := first.setdefault(key((number, row)), number)) != number:
             raise ValueError(
-                f"Rows {twice} and {number} of the table have the same place in the run order, {row[at]:g}: "
+                f"Rows {twice} and {number} of the table have the same place in the run order, {_shown(row[at])}: "
                 "each run has a place of its own."
             )
     return sorted(kept, key=key)
@@ -929,7 +929,10 @@ NOT_CHECKED = [
 
 
 def _shown(value: object) -> str:
-    return f"{value:g}" if isinstance(value, float) else str(value)
+    """Write a cell of the table with every digit it has: 20261201.0 as 20261201, which is not the next day's."""
+    from process_improve.experiments.design_catalog import _level_label  # noqa: PLC0415 - this module loads without it
+
+    return _level_label(value) if isinstance(value, float) else str(value)
 
 
 def text_of(table: dict[str, Any]) -> str:
