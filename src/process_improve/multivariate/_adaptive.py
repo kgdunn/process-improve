@@ -472,10 +472,10 @@ class _AdaptiveModel(_LatentVariableModel):
         """
         return self.forgetting_factor * (self.n_samples_ - 1)
 
-    def _mixed_kernel_xx(self, kernel: np.ndarray, x_scaled: np.ndarray) -> tuple[np.ndarray, float]:
+    def _mixed_kernel_xx(self, kernel: np.ndarray, x_scaled: np.ndarray) -> tuple[np.ndarray, float, float]:
         """Return ``kernel``, an ``X'X``, with one scaled observation mixed in at the training trace.
 
-        Also returns the weight of the injection term.
+        Also returns the weight of the injection term, and the factor of the re-scale to that trace.
         """
         update = self._new_row_weight() * np.outer(x_scaled, x_scaled)
         # Nuclear norm (= trace for the PSD X'X) throughout, for consistency with the
@@ -484,9 +484,8 @@ class _AdaptiveModel(_LatentVariableModel):
         f_x = self.gamma * float(np.trace(update)) / self._norm_xx0
         mixed = (1.0 - self.forgetting_factor) * kernel + update + f_x * self.XtX0_
         norm = float(np.trace(mixed))
-        if norm > epsqrt:  # pragma: no mutate - >= differs only at a trace of exactly epsqrt
-            mixed = mixed * (self._norm_xx0 / norm)
-        return mixed, f_x
+        rescale = self._norm_xx0 / norm if norm > epsqrt else 1.0  # pragma: no mutate - >= differs only at epsqrt
+        return mixed * rescale, f_x, rescale
 
     def _update_kernel_xx(self, x_scaled: np.ndarray) -> None:
         """Mix one scaled observation into ``X'X``.
@@ -495,7 +494,7 @@ class _AdaptiveModel(_LatentVariableModel):
         the drift diagnostics.
         """
         prev_xx = self.XtX_
-        self.XtX_, self._last_injection = self._mixed_kernel_xx(prev_xx, x_scaled)
+        self.XtX_, self._last_injection, _ = self._mixed_kernel_xx(prev_xx, x_scaled)
         denom = float(np.linalg.norm(prev_xx))
         # pragma below: an X'X of exactly 0 is out of reach, as the step forgetting all of it leaves rounding (1e-33)
         self._last_kernel_norm = (
@@ -1190,7 +1189,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         self.sx_ = self._x_scaler.scale_.to_numpy().copy()
         self.my_ = self._y_scaler.center_.to_numpy().copy()
         self.sy_ = self._y_scaler.scale_.to_numpy().copy()
-        # It refuses a block with no X'Y covariance, so _norm_xy0 and _beta0 below are not 0.
+        # It refuses a block with no X'Y covariance, so _beta0 below is not 0.
         training_model = PLS(n_components=A).fit(X_df, Y_df)
         self._unobserved_columns = training_model._unobserved_columns  # which that fit names in a warning (#1098)
 
@@ -1201,15 +1200,10 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         self.XtY0_ = Xs.T @ Ys
         self.XtX_ = self.XtX0_.copy()
         self.XtY_ = self.XtY0_.copy()
-        # Nuclear norm of each kernel, used in the injection ratio and the
-        # re-scale. For the symmetric PSD X'X this is the trace (sum of
-        # eigenvalues = K * (N - 1) for scaled data); for the K x M cross-kernel
-        # X'Y it is the sum of singular values. Both reduce to the ordinary vector
-        # norm when M = 1. Holding the X'X nuclear norm constant keeps the total
-        # variance, and hence the T2 score scaling, from drifting with the
-        # eigenvalue shape; the rank-1 update terms are norm-choice invariant.
+        # Nuclear norm of X'X, its trace, used in the injection ratio and the
+        # re-scale, as in AdaptivePCA. X'Y has no norm of its own: _recompute gives
+        # it the injection weight and the re-scale of its X'X.
         self._norm_xx0 = float(np.trace(self.XtX0_))
-        self._norm_xy0 = float(np.linalg.norm(self.XtY0_, "nuc"))
 
         self._XtX_at_responses = self.XtX_
         self._recompute_from_kernels(align_to=None)
@@ -1332,18 +1326,14 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         every_row_had_a_response = self._XtX_at_responses is self.XtX_
         self._update_kernel_xx(x_scaled)
         if y_scaled is not None:
-            self._XtX_at_responses = (
-                self.XtX_ if every_row_had_a_response else self._mixed_kernel_xx(self._XtX_at_responses, x_scaled)[0]
-            )
-            weight = self._new_row_weight()
-            # The nuclear norm (the sum of singular values) throughout, as for X'X: that of the rank-1
-            # outer(x, y) is ||x|| ||y||, as are its Frobenius and spectral norms.
-            f_y = self.gamma * weight * float(np.linalg.norm(x_scaled) * np.linalg.norm(y_scaled)) / self._norm_xy0
+            mixed_xx, injection, rescale = self._mixed_kernel_xx(self._XtX_at_responses, x_scaled)
+            self._XtX_at_responses = self.XtX_ if every_row_had_a_response else mixed_xx
+            # X'Y takes the injection weight and the re-scale of its X'X, so both kernels weigh every
+            # observation alike and neither moves the coefficients. X'Y was held at its own training norm: that
+            # scaled the regression by the chance size of the last covariance, and kept a changed gain out (#1971).
             kept = (1.0 - self.forgetting_factor) * self.XtY_
-            self.XtY_ = kept + weight * np.outer(x_scaled, y_scaled) + f_y * self.XtY0_
-            norm_xy = float(np.linalg.norm(self.XtY_, "nuc"))
-            if norm_xy > epsqrt:  # pragma: no mutate - >= differs only at a norm of exactly epsqrt
-                self.XtY_ *= self._norm_xy0 / norm_xy
+            update = self._new_row_weight() * np.outer(x_scaled, y_scaled)
+            self.XtY_ = (kept + update + injection * self.XtY0_) * rescale
         self._recompute_from_kernels(align_to=self._loadings)
 
     def update(self, x_row: np.ndarray, y_row: np.ndarray | None = None, *, label: object = None) -> Bunch:

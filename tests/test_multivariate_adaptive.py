@@ -529,14 +529,16 @@ def test_a_row_without_a_response_holds_the_regression_and_moves_the_loadings(
     held = [part.copy() for part in (model._weights, model._direct, model._beta_scaled)]
     trained = model._loadings.copy()
 
-    def mixed(kernel: np.ndarray, new: np.ndarray, size: float) -> np.ndarray:
-        kernel = (1 - mu) * kernel + mu * (n - 1) * new
-        return kernel * size / np.linalg.norm(kernel, "nuc")
+    def mixed(kernel: np.ndarray, new: np.ndarray) -> np.ndarray:
+        return (1 - mu) * kernel + mu * (n - 1) * new
+
+    total = np.trace(kernel_xx)
 
     every_row = kernel_xx
     for i in range(3):
         model.update(X.iloc[i].to_numpy())
-        every_row = mixed(every_row, np.outer(xs[i], xs[i]), np.trace(kernel_xx))
+        every_row = mixed(every_row, np.outer(xs[i], xs[i]))
+        every_row *= total / np.trace(every_row)
     for part, before in zip((model._weights, model._direct, model._beta_scaled), held, strict=True):
         np.testing.assert_allclose(part, before, rtol=1e-10)
     scores_ssq = held[1].T @ every_row @ held[1]
@@ -545,9 +547,9 @@ def test_a_row_without_a_response_holds_the_regression_and_moves_the_loadings(
     np.testing.assert_allclose(model.explained_variance_, np.diag(scores_ssq) / (n - 1), rtol=1e-10)
 
     model.update(X.iloc[3].to_numpy(), Y.iloc[3].to_numpy())
-    with_response = mixed(kernel_xx, np.outer(xs[3], xs[3]), np.trace(kernel_xx))
-    kernel_xy = mixed(kernel_xy, np.outer(xs[3], ys[3]), np.linalg.norm(kernel_xy, "nuc"))
-    _, _, direct, y_loadings, _ = _kernel_pls(with_response, kernel_xy, 2)
+    with_response, kernel_xy = mixed(kernel_xx, np.outer(xs[3], xs[3])), mixed(kernel_xy, np.outer(xs[3], ys[3]))
+    rescale = total / np.trace(with_response)
+    _, _, direct, y_loadings, _ = _kernel_pls(with_response * rescale, kernel_xy * rescale, 2)
     np.testing.assert_allclose(model._beta_scaled, direct @ y_loadings.T, rtol=1e-8, atol=1e-10)
 
 
@@ -572,6 +574,58 @@ def test_a_rare_response_costs_the_soft_sensor_little() -> None:
             errors.append(np.std(model.predictions_.to_numpy()[100:] - y[600:]))
         ratios.append(errors[0] / errors[1])
     assert np.mean(ratios) < 1.25
+
+
+@pytest.mark.slow
+def test_adaptive_pls_predicts_a_steady_process_as_the_textbook_update_does() -> None:
+    """With a response in every row the error is within 1% of an exponentially weighted kernel PLS, kept here.
+
+    X'Y was re-scaled to its own training norm at each row, apart from X'X, which scaled the regression by the
+    chance size of the last covariance: on these streams the error was 11% above the oracle's (#1971).
+    """
+    mu, n = 0.02, 300
+    errors = {"adaptive": [], "textbook": []}
+    for seed in range(4):
+        rng = np.random.default_rng(seed)
+        factors = rng.standard_normal((n + 500, 3)) * [3, 2, 1.5]
+        X = factors @ rng.standard_normal((3, 20)) + rng.standard_normal((n + 500, 20))
+        y = factors.sum(axis=1, keepdims=True) + 0.5 * rng.standard_normal((n + 500, 1))
+        still = {"lambda_center": 0.0, "alpha_scale": 0.0, "lambda_center_y": 0.0, "alpha_scale_y": 0.0}
+        model = AdaptivePLS(n_components=3, gamma=0.0, update_when_out_of_control=True, **still).fit(X[:n], y[:n])
+        model.partial_fit(X[n:], y[n:])
+        errors["adaptive"].append(model.predictions_.to_numpy()[100:] - y[n + 100 :])
+
+        both = np.hstack([X, y])
+        centre, scale = both[:n].mean(axis=0), both[:n].std(axis=0, ddof=1)
+        both = (both - centre) / scale
+        covariance = both[:n].T @ both[:n] / (n - 1)
+        predictions = []
+        for row in both[n:]:
+            _, _, direct, y_loadings, _ = _kernel_pls(covariance[:20, :20], covariance[:20, 20:], 3)
+            predictions.append(row[:20] @ direct @ y_loadings.T * scale[20] + centre[20])
+            covariance = (1 - mu) * covariance + mu * np.outer(row, row)
+        errors["textbook"].append(np.array(predictions)[100:] - y[n + 100 :])
+    adaptive, textbook = (float(np.sqrt(np.mean(np.square(error)))) for error in errors.values())
+    assert adaptive == pytest.approx(textbook, rel=0.01)
+
+
+@pytest.mark.parametrize("gain", [0.3, 2.0])
+def test_adaptive_pls_learns_a_changed_gain(gain: float) -> None:
+    """The response's gain on the inputs changes; the predictions follow it, with a slope near 1 on the truth.
+
+    With X'Y held at its training norm the size of the relation could not change: the slope was 3.9 for a gain
+    of 0.3 and 0.57 for a gain of 2 (#1971). The center and scale of the response stay, so the kernels alone learn it.
+    """
+    rng = np.random.default_rng(3)
+    factors = rng.standard_normal((800, 2)) * [3, 2]
+    X = factors @ rng.standard_normal((2, 8)) + rng.standard_normal((800, 8))
+    truth = factors.sum(axis=1, keepdims=True)
+    truth[300:] *= gain
+    y = truth + 0.5 * rng.standard_normal((800, 1))
+    model = AdaptivePLS(n_components=2, gamma=0.0, lambda_center_y=0.0, alpha_scale_y=0.0).fit(X[:300], y[:300])
+    model.partial_fit(X[300:], y[300:])
+    slope = np.polyfit(truth[600:, 0], model.predictions_.to_numpy()[300:, 0], 1)[0]
+    assert slope == pytest.approx(1.0, abs=0.15)
 
 
 def test_out_of_control_does_not_update_by_default(synthetic_pca_data: pd.DataFrame) -> None:
@@ -1692,11 +1746,6 @@ def _autoscale(X: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.nan_to_num((X.to_numpy() - centre) / scale), centre, scale
 
 
-def _nuclear(matrix: np.ndarray) -> float:
-    """Return the nuclear norm: the sum of the singular values."""
-    return float(np.linalg.svd(matrix, compute_uv=False).sum())
-
-
 _PLS_RATES = {"mu": 0.2, "gamma": 0.3, "lam": 0.1, "alpha": 0.2, "lam_y": 0.3, "alpha_y": 0.4}
 
 
@@ -1743,8 +1792,8 @@ def _ldpe_after_one_update(ldpe_data: tuple[pd.DataFrame, pd.DataFrame]) -> tupl
 def test_one_update_of_adaptive_pls_by_hand(ldpe_data: tuple[pd.DataFrame, pd.DataFrame]) -> None:
     """One observation with its five responses, from the method's equations; the model from the moved kernels.
 
-    X'Y moves by (1 - mu) X'Y + mu x y' + f X'Y_0 with f = gamma mu ||x|| ||y|| / ||X'Y_0||, rescaled to the
-    training nuclear norm (the sum of singular values, which is not the Frobenius norm of a K x 5 matrix).
+    X'Y moves as X'X does: (1 - mu) X'Y + w x y' + f X'Y_0, with X'X's own w = mu (N - 1) and
+    f = gamma w ||x||^2 / trace(X'X_0), and rescaled by the factor that returns X'X to its training trace.
     The weights, loadings and coefficients are the Dayal-MacGregor kernel model of the moved kernels,
     signed to agree with the loadings before.
     """
@@ -1763,12 +1812,14 @@ def test_one_update_of_adaptive_pls_by_hand(ldpe_data: tuple[pd.DataFrame, pd.Da
     x_new = (h["x"] - h["new_centre"]) / h["new_scale"]
     y_new = (h["y"] - h["new_y_centre"]) / h["new_y_scale"]
     weight = mu * 39  # N - 1
-    injection = gamma * weight * np.linalg.norm(x_new) * np.linalg.norm(y_new) / _nuclear(h["kernel_xy"])
-    moved_xy = (1 - mu) * h["kernel_xy"] + weight * np.outer(x_new, y_new) + injection * h["kernel_xy"]
-    moved_xy *= _nuclear(h["kernel_xy"]) / _nuclear(moved_xy)
+    injection = gamma * weight * float(x_new @ x_new) / np.trace(h["kernel_xx"])
+    moved_xx, moved_xy = (
+        (1 - mu) * kernel + weight * np.outer(x_new, new) + injection * kernel
+        for kernel, new in ((h["kernel_xx"], x_new), (h["kernel_xy"], y_new))
+    )
+    moved_xy *= np.trace(h["kernel_xx"]) / np.trace(moved_xx)
     np.testing.assert_allclose(model.XtY_, moved_xy, rtol=1e-10, atol=1e-12)
-    injection_xx = gamma * weight * float(x_new @ x_new) / np.trace(h["kernel_xx"])
-    np.testing.assert_allclose(model.injection_ratio_, [injection_xx], rtol=1e-12)
+    np.testing.assert_allclose(model.injection_ratio_, [injection], rtol=1e-12)
 
     weights, loadings, direct, y_loadings, ssq = _kernel_pls(model.XtX_, moved_xy, 3)
     signs = np.sign(np.sum(loadings * loadings0, axis=0))
