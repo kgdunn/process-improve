@@ -901,7 +901,7 @@ def test_a_warning_names_scipy_when_the_caller_hands_the_library_to_scipy() -> N
 
 def test_the_packages_called_back_are_those_the_tool_layer_leaves_out() -> None:
     """The tool layer leaves out what these packages raise, so the walk passes over the same packages."""
-    assert set(tool_spec._FOREIGN_PACKAGES) - _warnings._LIBRARY_PACKAGES == _warnings._CALLBACK_PACKAGES
+    assert set(_warnings.NUMERICAL_PACKAGES) - _warnings._LIBRARY_PACKAGES == _warnings._CALLBACK_PACKAGES
 
 
 def test_a_warning_raised_in_the_callers_own_function_names_that_function() -> None:
