@@ -755,7 +755,9 @@ def _whole_plot_column(df: pd.DataFrame, whole_plot: str | None, types: list[str
     return column
 
 
-def _safe_formula_data(formula: str, df: pd.DataFrame, factor_cols: list[str]) -> pd.DataFrame:
+def _safe_formula_data(
+    formula: str, df: pd.DataFrame, factor_cols: list[str], stand_ins: Mapping[str, str]
+) -> pd.DataFrame:
     """Refuse an unsafe formula, and give a numpy term the factors as floats.
 
     Patsy evaluates formula terms as Python, so a custom ``model`` string is a code-execution vector: only a
@@ -763,14 +765,18 @@ def _safe_formula_data(formula: str, df: pd.DataFrame, factor_cols: list[str]) -
     of numpy functions over the data columns. ``np.reciprocal`` of an integer column divides in integers, so
     1 / 2 would be 0.
     """
-    validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True)
+    validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True, stand_ins=stand_ins)
     if "np." not in formula:
         return df
     return df.astype({c: float for c in factor_cols if _is_numeric(df[c]) and is_integer_dtype(df[c])})
 
 
 def _check_formula(
-    formula: str, df: pd.DataFrame, weights_col: str | None = None, roles: set[str | None] | None = None
+    formula: str,
+    df: pd.DataFrame,
+    stand_ins: Mapping[str, str],
+    weights_col: str | None = None,
+    roles: set[str | None] | None = None,
 ) -> None:
     """Refuse a contrast level that ``df`` lacks, and a formula beyond ``settings.max_formula_terms`` terms (SEC-19).
 
@@ -782,10 +788,10 @@ def _check_formula(
     """
     validate_contrast_levels(formula, df)
     check_term_count(formula)
-    columns = model_terms_at_runs(formula, df, sum_coding_env())
+    columns = model_terms_at_runs(formula.split("~", 1)[1], df, sum_coding_env(), stand_ins)
     infinite = np.isinf(columns.to_numpy(dtype=float))
     if infinite.any():
-        term = columns.columns[infinite.any(axis=0)][0]
+        term = real_names(str(columns.columns[infinite.any(axis=0)][0]), stand_ins)
         runs = list(columns.index[infinite.any(axis=1)])
         raise ValueError(
             f"The term {term} is infinite at the run(s) labelled {runs[:5]}{' and more' if len(runs) > 5 else ''}, "
@@ -2033,9 +2039,11 @@ def analyze_experiment(  # noqa: PLR0913
         lambda m: build_formula(response_col, factor_cols, m, categorical).split("~", 1)[1],
     )
     formula = _without_terms(build_formula(response_col, factor_cols, model, categorical), left_out)
-    df = _safe_formula_data(formula, df, factor_cols)
+    df = _safe_formula_data(formula, df, factor_cols, stand_ins)
     df, formula, blocks = _add_block_term(df, formula, model)
-    _check_formula(formula, df, weights_col, {response_col, BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col})
+    _check_formula(
+        formula, df, stand_ins, weights_col, {response_col, BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col}
+    )
 
     raw_response = df[response_col].astype(float)
     rhs = formula.split("~", 1)[1]

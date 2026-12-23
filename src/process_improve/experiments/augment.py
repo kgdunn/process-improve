@@ -864,7 +864,10 @@ def _build_model_rhs(factor_names: list[str], model: str, squared: list[str] | N
 
     stand_ins = stand_ins_for(rhs, factor_names)  # as _model_matrix fits it
     validate_formula_is_safe(
-        with_stand_ins(rhs, stand_ins), [stand_ins.get(name, name) for name in factor_names], allow_transforms=True
+        with_stand_ins(rhs, stand_ins),
+        [stand_ins.get(name, name) for name in factor_names],
+        allow_transforms=True,
+        stand_ins=stand_ins,
     )
     return rhs
 

@@ -7,6 +7,7 @@ Python expressions.
 
 from __future__ import annotations
 
+import contextlib
 import keyword
 import re
 from collections.abc import Callable
@@ -118,7 +119,7 @@ class TestSelfCrossing:
     def test_refused_with_what_to_write(self, formula: str) -> None:
         with pytest.raises(UnsafeFormulaError, match=r"put the power in a column of the data"):
             validate_formula_is_safe(formula, _COLUMNS)
-        with pytest.raises(UnsafeFormulaError, match=r"Write I\(.* \*\* [23]\) for it"):
+        with pytest.raises(UnsafeFormulaError, match=r"Write I\(.* \*\* [23]\) for the power"):
             validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True)
 
     @pytest.mark.parametrize("formula", ["y ~ A/A", "y ~ np.log(A)**2", "y ~ C(d):C(d)", "y ~ I(A ** 2)*I(A ** 2)"])
@@ -142,6 +143,70 @@ class TestSelfCrossing:
         if "I(" not in formula:
             with pytest.raises(UnsafeFormulaError, match=r"'\^' is not a power"):
                 validate_formula_is_safe(formula, _COLUMNS)
+
+    @pytest.mark.parametrize(
+        "formula",
+        [
+            *(f for f in _SELF_CROSSINGS if "~" in f),
+            *("y ~ A^2", "y ~ B + A^2", "y ~ (A + B)^2", "y ~ I(A ^ 2)", "y ~ A^2.5", "y ~ A ** 0.5", "y ~ A ** -1"),
+            *(
+                "y ~ A ** B",
+                "y ~ (A + B) ** 0.5",
+                "y ~ C(d)**2",
+                "y ~ C(d):C(d)",
+                "y ~ C(d, Sum)*C(d, Sum)",
+                "y ~ d**2",
+            ),
+            *("y ~ A/A", "y ~ np.log(A)**2", "y ~ C(d)^2 + A^2"),
+        ],
+    )
+    def test_what_the_refusal_says_to_write_is_accepted(self, formula: str) -> None:
+        """Follow each message as a reader would: every way out that it names ends in a fit."""
+        runs = pd.DataFrame({"A": [1.0, 2, 3, 4, 5, 6, 7, 8], "B": [1.0, 3, 2, 5, 4, 1, 2, 6], "d": list("uvwuvwuv")})
+        runs["y"] = [3.0, 5, 4, 8, 9, 7, 12, 11]
+        waiting, fitted = [formula], 0
+        while waiting:
+            written = waiting.pop()
+            try:
+                lm(written, runs)
+            except UnsafeFormulaError as error:
+                told = str(error)
+            else:
+                fitted += 1
+                continue
+            if told.endswith("Write '**' in its place."):
+                waiting.append(written.replace("^", "**"))
+                continue
+            if told.startswith("'^'"):
+                written, told = written.replace("^", "**"), told.partition("instead: ")[2]
+            refused = re.match(r"'(.*?)'(?: crosses|: only)", told).group(1)
+            assert refused in written
+            waiting.append(written.replace(refused, re.search(r"name (.*) once\.$", told).group(1)))
+            power = re.search(r"Write (I\(.*\)) for the power of a number", told)
+            assert (power is None) == ("C(d" in refused)
+            if power and "d" not in refused:
+                waiting.append(written.replace(refused, power.group(1)))
+        assert fitted
+
+    def test_the_message_gives_a_column_its_own_name(self) -> None:
+        """A column named I is fitted as I_, a name the reader has never seen."""
+        runs = pd.DataFrame({"I": [1.0, 2, 3, 4, 5, 6], "P": [1.0, 3, 2, 5, 4, 1], "y": [3.0, 5, 4, 8, 9, 7]})
+        coded = pd.DataFrame({"I": [-1.0, 0, 1], "P": [1.0, 0, -1]})
+        for call in (
+            lambda: lm("y ~ I**2 + I(P ** 2)", runs),
+            lambda: analyze_experiment(runs, response_column="y", model="I**2 + I(P ** 2)"),
+            lambda: augment_design(coded, "add_runs_optimal", target_model="I**2 + I(P ** 2)", n_additional_runs=2),
+        ):
+            with pytest.raises(UnsafeFormulaError, match=r"Write I\(I \*\* 2\) for"):
+                call()
+        for fit in (
+            lambda: lm("y ~ I((I - 2) ** 0.5)", runs),
+            lambda: analyze_experiment(
+                runs, response_column="y", model="I((I - 2) ** 0.5)", analysis_type="coefficients", coding="actual"
+            ),
+        ):
+            with pytest.warns(UserWarning, match=r"I\(\(I - 2\) \*\* 0\.5\) has no value there"):
+                fit()
 
     def test_every_entry_point_refuses_it(self) -> None:
         runs = pd.DataFrame({"A": [1, 1, 1, 2, 2, 2, 3, 3, 3], "B": [1, 2, 3] * 3})
@@ -178,6 +243,99 @@ class TestSelfCrossing:
         assert len(augment_design(runs[["A"]], "add_runs_optimal", target_model=model, n_additional_runs=2)) > 0
 
 
+#: Pieces of formulas, sound and not: numbers Python cannot read, white space of every kind, half a call.
+_PIECES = ["A", "B", "d", "y", "_", "0B", "1_", "0x", "1", "0", "2", "**", "*", ":", "+", "-", "^", "/", "(", ")", " "]
+_PIECES += [
+    "\n",
+    "\r",
+    "\f",
+    "\t",
+    "~",
+    ".",
+    "np.log(",
+    "I(",
+    "C(",
+    "'",
+    ",",
+    "#",
+    "\\",
+    "é",
+    "if",
+    ";",
+    "[",
+    "{",
+    "\0",
+]
+
+_RUNS = [
+    {"A": a, "B": b, "_": a * b, "d": "xz"[(a + b) % 2], "y": a + b + 0.1 * a * b + 0.01 * a * a * b}
+    for a in (1, 2, 3)
+    for b in (1, 2, 3)
+]
+_SETTINGS = [{"A": run["A"], "B": run["B"]} for run in _RUNS]
+
+#: Every tool that takes a formula, or a term of one, and a call of it with the formula left open.
+_FORMULA_TOOLS: dict[str, Callable[[str], dict[str, object]]] = {
+    "fit_linear_model": lambda f: {"formula": f, "data": _RUNS},
+    "analyze_experiment": lambda f: {
+        "design_matrix": _RUNS,
+        "response_column": "y",
+        "model": f,
+        "analysis_type": "coefficients",
+    },
+    "evaluate_design": lambda f: {"design_matrix": _SETTINGS, "model": f},
+    "variance_components": lambda f: {"data": _RUNS, "formula": f, "random": ["d"]},
+    "multistratum_anova": lambda f: {"data": _RUNS, "model": f, "strata": "d", "response_column": "y"},
+    "visualize_doe": lambda f: {"plot_type": "correlation_map", "design_data": _SETTINGS, "model": f},
+    "recommend_next_step": lambda f: {
+        "factors": [{"name": name, "low": 1, "high": 3} for name in "AB"],
+        "runs": _RUNS,
+        "response_column": "y",
+        "model_terms": [f],
+    },
+}
+
+
+@pytest.mark.filterwarnings("ignore")
+class TestMalformedFormulas:
+    """A tool answers a formula it cannot read with an error of its own, and raises nothing."""
+
+    @pytest.mark.parametrize("tool", _FORMULA_TOOLS)
+    @pytest.mark.parametrize(
+        "text",
+        ["A + 0B", "A + 1_", "A\r\r\rB1", "A + \\\n B", "(A", "A)", "A +", "A B", "A ** ", "'A", "A # B", "A ~ B ~ d"],
+    )
+    def test_a_formula_that_cannot_be_read(self, tool: str, text: str) -> None:
+        for formula in (text, f"y ~ {text}"):
+            assert execute_tool_call(tool, _FORMULA_TOOLS[tool](formula))["error"]
+
+    @pytest.mark.parametrize("tool", _FORMULA_TOOLS)
+    def test_random_text(self, tool: str) -> None:
+        rng = np.random.default_rng(1973)
+        for i in range(150):
+            text = "".join(rng.choice(_PIECES, size=rng.integers(1, 7)))
+            formula = ("y ~ " if i % 2 else "") + ("A + " if i % 3 else "") + text
+            output = execute_tool_call(tool, _FORMULA_TOOLS[tool](formula))  # a refusal is returned, never raised
+            assert output.get("error", "fitted"), formula
+
+    def test_no_text_makes_the_checks_raise_anything_but_their_refusal(self) -> None:
+        rng = np.random.default_rng(1973)
+        for _ in range(4000):
+            formula = "y ~ " + "".join(rng.choice(_PIECES, size=rng.integers(1, 8)))
+            for modes in ({}, {"allow_transforms": True, "allow_numpy": True}):
+                with contextlib.suppress(UnsafeFormulaError):
+                    validate_formula_is_safe(formula, ["A", "B", "y", "_"], **modes)
+
+    def test_a_formula_over_lines_is_read(self) -> None:
+        for formula in ("y ~ (A +\n B)", "y ~ (A +\r\n B)"):
+            assert "error" not in execute_tool_call("fit_linear_model", _FORMULA_TOOLS["fit_linear_model"](formula))
+
+    @pytest.mark.parametrize("formula", ["A", "A + B", "~ A", " ~ A"])
+    def test_a_formula_without_a_response(self, formula: str) -> None:
+        with pytest.raises(ValueError, match="must name the response"):
+            lm(formula, pd.DataFrame(_RUNS))
+
+
 class TestRunsLeftOut:
     """INF-28: a run a term has no value at was left out of the fit without notice."""
 
@@ -209,11 +367,18 @@ class TestRunsLeftOut:
 
     def test_a_term_with_no_value_at_any_run_is_refused(self) -> None:
         for fit in (
+            lambda: lm("np.log(1.5 - y) ~ np.log(A - 1.5)", self.RUNS),  # each side has values, never at one run
             lambda: lm("y ~ np.log(A - 5) + B", self.RUNS),
             lambda: analyze_experiment(self.RUNS, response_column="y", model="np.log(A - 5) + B"),
         ):
-            with pytest.raises(ValueError, match=r"No run has a value for every term .*np.log\(A - 5\)"):
+            with pytest.raises(ValueError, match=r"No run has a value for every term .*np.log\(A - [15.]+\)"):
                 fit()
+
+    def test_the_runs_that_either_side_leaves_out_are_counted_once(self) -> None:
+        told = r"^4 run\(s\), labelled \[0, 1, 2, 3\].*: np.log\(y - 9.5\) or np.log\(A - 1.5\) has no value there"
+        with pytest.warns(UserWarning, match=told) as caught, np.errstate(invalid="ignore"):
+            assert lm("np.log(y - 9.5) ~ np.log(A - 1.5)", self.RUNS)._OLS.nobs == 5
+        assert sum("left out" in str(w.message) for w in caught) == 1
 
     def test_a_run_with_a_missing_value_is_counted(self) -> None:
         runs = self.RUNS.assign(y=self.RUNS["y"].where(self.RUNS.index != 4))

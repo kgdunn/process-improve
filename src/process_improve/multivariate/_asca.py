@@ -91,7 +91,9 @@ def _sum_coded_rhs(factors: list[str], model: str) -> tuple[str, dict[str, str]]
         rhs = model
     stand_ins = stand_ins_for(rhs, factors)
     rhs = with_stand_ins(rhs, stand_ins)
-    validate_formula_is_safe(rhs, [stand_ins.get(name, name) for name in factors], allow_transforms=True)
+    validate_formula_is_safe(
+        rhs, [stand_ins.get(name, name) for name in factors], allow_transforms=True, stand_ins=stand_ins
+    )
     return rhs, stand_ins
 
 
