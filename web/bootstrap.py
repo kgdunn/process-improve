@@ -6681,17 +6681,17 @@ def _split_lines(text: str) -> tuple[list[list[str]], str]:
     """Split delimited text into cells, and say which mark splits it: a tab, a semicolon, a comma or a bar.
 
     It is the mark that splits every line, the headings included, into the same number of cells, two or more. Of
-    several, it is the one that leaves the largest fraction of the runs' cells numbers, and of those that leave as
-    many the first of a tab, a semicolon, a comma and a bar. When no mark does, as in a table with a short line, it
-    is the one most often found in the first lines, of those that split the headings: decimal commas are in the
-    numbers, not in the headings.
+    several, it is the one that leaves the most of the runs' cells numbers, and of those that leave as many the first
+    of a tab, a semicolon, a comma and a bar. A fraction would not do: a wrong split makes fewer and longer cells. When
+    no mark does, as in a table with a short line, it is the one most often found in the first lines, of those that
+    split the headings: decimal commas are in the numbers, not in the headings.
     """
     import csv  # noqa: PLC0415 - only a reader's own table needs it
 
     split: dict[str, list[list[str]]] = {}
     unclosed: dict[str, csv.Error] = {}
     heads = []  # the marks that split the line of headings
-    alike = {}  # those that split every line into as many cells, with the fraction of the runs' cells that are numbers
+    alike = {}  # those that split every line into as many cells, with how many of the runs' cells are numbers
     for mark in "\t;,|":
         try:
             split[mark] = list(csv.reader(io.StringIO(text), delimiter=mark))
@@ -6704,8 +6704,7 @@ def _split_lines(text: str) -> tuple[list[list[str]], str]:
             # A mark at the end of every line splits nothing: two columns or more hold something.
             as_many = len({len(row) for row in lines}) == 1
             if as_many and sum(any(map(str.strip, column)) for column in zip(*lines, strict=True)) > 1:
-                cells = [cell.strip() for row in lines[1:] for cell in row if cell.strip().lower() not in _BLANK_CELLS]
-                alike[mark] = sum(_is_number(cell, comma=mark in "\t;") for cell in cells) / max(len(cells), 1)
+                alike[mark] = sum(_is_number(cell.strip(), comma=mark != ",") for row in lines[1:] for cell in row)
     if alike:
         mark = max(alike, key=lambda m: alike[m])
         return split[mark], mark

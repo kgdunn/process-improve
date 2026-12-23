@@ -776,6 +776,41 @@ def test_of_two_marks_that_split_every_line_the_one_that_leaves_numbers_is_taken
     assert table["rows"][0] == first
 
 
+@pytest.mark.parametrize(
+    ("text", "headings", "first"),
+    [
+        (
+            "Catalyst;Solvent;Yield, %\nA;MeOH;51,5\nB;MeOH;60,2\nA;EtOH;55,1\n",
+            ["Catalyst", "Solvent", "Yield, %"],
+            ["A", "MeOH", 51.5],
+        ),
+        (
+            "Catalyst\tSolvent\tYield, %\nA\tMeOH\t51,5\nB\tMeOH\t60,2\nA\tEtOH\t55,1\n",
+            ["Catalyst", "Solvent", "Yield, %"],
+            ["A", "MeOH", 51.5],
+        ),
+        (
+            "Recipe;Yield;Note, min\nstd;51;held, 10\nnew;55;held, 20\nstd;52;held, 10\n",
+            ["Recipe", "Yield", "Note, min"],
+            ["std", 51, "held, 10"],
+        ),
+        (
+            "Cat\tOp\tWhen, time\tYield, %\nA\tJo\t3 May, 10:00\t5,5\nB\tAl\t3 May, 11:00\t6,5\n",
+            ["Cat", "Op", "When, time", "Yield, %"],
+            ["A", "Jo", "3 May, 10:00", 5.5],
+        ),
+        ("T;C, y\n5;x, 7\n6;z, 8\n", ["T", "C, y"], [5, "x, 7"]),
+        ("T, C|P, bar|y\n1,5|2,5|3\n2,5|3,5|4\n", ["T, C", "P, bar", "y"], [1.5, 2.5, 3]),
+    ],
+    ids=["two labels and a yield", "the same with tabs", "a note", "times and a yield", "a tie", "bars"],
+)
+def test_long_labels_do_not_hide_the_mark_between_them(api, text, headings, first):
+    """The comma in "Yield, %" splits every line too, into fewer cells of which a larger fraction are numbers."""
+    table = api.ok("api_read_table", {"text": text})
+    assert [c["heading"] for c in table["columns"]] == headings
+    assert table["rows"][0] == first
+
+
 def test_a_quoted_cell_keeps_the_marks_in_it(api):
     text = 'A,"y; first\tpart"\n"a;b\tc",1\n"d;e\tf",2\n"a;b\tc",3\n'
     table = api.ok("api_read_table", {"text": text})
