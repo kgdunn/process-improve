@@ -49,6 +49,7 @@ from patsy import DesignInfo, NAAction, build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve.experiments._analyses._shared import has_error_variance, with_percent_of_total
+from process_improve.experiments._analyses.ols_extractors import has_labels, inseparable_note, marginal_tests
 
 #: How far from 1 a run's proportions may sum and still be read as a blend: proportions printed
 #: to three decimals (1/3 as 0.333) sum to 0.999 or 1.001.
@@ -184,19 +185,31 @@ def run_mixture_anova(ols_result: RegressionResultsWrapper, components: list[str
 def run_mixture_significance(
     ols_result: RegressionResultsWrapper, components: list[str], alpha: float = 0.05
 ) -> dict[str, Any]:
-    """Significant non-linear blending terms, and whether the components blend differently at all."""
+    """Significant non-linear blending terms, and whether the components blend differently at all.
+
+    With a process factor of labels each term has one verdict, by :func:`~.ols_extractors.marginal_tests`:
+    given all the others, the linear blending terms among them, which hold the constant in place of an intercept.
+    """
     terms = _linear_names(ols_result, components)
     linear = _linear_block_test(ols_result, terms) if ols_result.df_resid > 0 else None
-    nonlinear = _nonlinear_terms(ols_result, terms)
     pvals = ols_result.pvalues
-    return {
+    partial: dict[str, dict[str, int]] = {}
+    if has_labels(ols_result):
+        by_term, partial = marginal_tests(ols_result, untested=terms)
+        pvals = pd.Series(by_term, dtype=float)
+    nonlinear = [str(t) for t in pvals.index if str(t) not in terms]
+    result: dict[str, Any] = {
         "significant_terms": [t for t in nonlinear if pvals[t] < alpha],
         "not_significant_terms": [t for t in nonlinear if pvals[t] >= alpha],
         "not_estimable_terms": [t for t in nonlinear if not np.isfinite(pvals[t])],
         "linear_blending_differs": None if linear is None else bool(linear["p_value"] < alpha),
         "linear_blending_p_value": None if linear is None else linear["p_value"],
         "significance_level": alpha,
+        **({"partially_tested_terms": partial} if partial else {}),
     }
+    if has_labels(ols_result) and linear is not None and (partial or result["not_estimable_terms"]):
+        result["significance_note"] = inseparable_note(ols_result, result, "scheffe_linear")
+    return result
 
 
 #: A proportion this small is rounding, not something a component holds.

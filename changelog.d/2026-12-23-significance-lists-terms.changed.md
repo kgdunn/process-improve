@@ -5,4 +5,5 @@
   arbitrary split of the joint effect. In nine runs of three factors at three labels fitted with interactions that is
   every term, and `significance_note` says to fit a smaller model. A term reproduced in part, such as a factor of four
   labels made in two blocks, is tested on the rest, and the new `partially_tested_terms` gives its `df_tested` and
-  its `df_term`, here 2 and 3.
+  its `df_term`, here 2 and 3. In a `scheffe_quadratic` model the process factor and its interactions with the
+  components reproduce one another, so they are not estimable there; `scheffe_linear` tests the factor.

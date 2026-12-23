@@ -10,7 +10,7 @@ leader to the chain, so exactly aliased terms are tested once, as in the effects
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 import numpy as np
@@ -20,23 +20,16 @@ from patsy import DesignInfo, EvalFactor, ModelDesc
 from scipy import stats
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
-from process_improve._linalg import is_negligible
 from process_improve.experiments.designs_utils import BLOCK_COL
 
 from ._shared import has_error_variance, is_block_term, with_percent_of_total
-from .aliasing import _chain_label, estimable_effects
+from .aliasing import ALIASED_SINE, _chain_label, estimable_effects
 from .diagnostics import _orthonormal
 from .split_plot import sum_coded_matrix
 
 _SATURATED_NOTE = (
     "Saturated model - no residual degrees of freedom, so no term can be tested. "
     "Use analysis_type='lenth_method' for an unreplicated two-level design, or fit fewer terms."
-)
-
-_INSEPARABLE_NOTE = (
-    "These runs cannot separate every term of this model: the terms in not_estimable_terms have no test of their own, "
-    "and those in partially_tested_terms are tested on part of their degrees of freedom. To test the former, fit a "
-    "smaller model, for example model='main_effects', or leave out what they are confounded with."
 )
 
 
@@ -411,14 +404,18 @@ def _sum_coded_columns(ols_result: RegressionResultsWrapper) -> dict[str, np.nda
 
 
 def _outside(basis: np.ndarray, others: list[np.ndarray]) -> np.ndarray:
-    """Return an orthonormal basis of what ``basis``, itself orthonormal, holds beyond the span of ``others``."""
+    """Return an orthonormal basis of what ``basis``, itself orthonormal, holds beyond the span of ``others``.
+
+    A direction at less than ``ALIASED_SINE`` to that span is in it, as two columns that close are aliased for
+    :func:`~.aliasing.alias_chains_of`: the lists, the effects and the ANOVA then name the same chains.
+    """
     if not others or basis.shape[1] == 0:
         return basis
     span = _orthonormal(np.hstack(others))
     left = basis - span @ (span.T @ basis)
     left -= span @ (span.T @ left)  # once more, for the digits the first subtraction lost
     directions, sines, _ = np.linalg.svd(left, full_matrices=False)  # sines of the angles to that span
-    return directions[:, ~is_negligible(sines, 1.0)]
+    return directions[:, sines > ALIASED_SINE]
 
 
 def _alias_groups(columns: dict[str, np.ndarray], bases: dict[str, np.ndarray], order: list[str]) -> list[list[str]]:
@@ -439,8 +436,8 @@ def _alias_groups(columns: dict[str, np.ndarray], bases: dict[str, np.ndarray], 
     return groups
 
 
-def _tests_with_labels(
-    ols_result: RegressionResultsWrapper, blocks: tuple[str, ...] = ()
+def marginal_tests(
+    ols_result: RegressionResultsWrapper, blocks: tuple[str, ...] = (), untested: Collection[str] = ()
 ) -> tuple[dict[str, float], dict[str, dict[str, int]]]:
     """Return the p-value of each term of a model with a factor of labels, and the terms tested in part.
 
@@ -456,7 +453,8 @@ def _tests_with_labels(
     outside it. A term that the others reproduce wholly, but no single chain does, or that is aliased with
     the blocks or the intercept, has the p-value NaN, and so has every term of a fit without an error.
     One that they reproduce in part is tested on the rest, and is in the second dict with its degrees of
-    freedom: ``df_tested`` of the ``df_term`` it has alone.
+    freedom: ``df_tested`` of the ``df_term`` it has alone. The terms named ``untested``, as a mixture's
+    linear blending terms, which make up its constant, are among the others but have no entry.
     """
     columns = _sum_coded_columns(ols_result)
     bases = {name: _orthonormal(found) for name, found in columns.items()}
@@ -467,7 +465,7 @@ def _tests_with_labels(
     partial: dict[str, dict[str, int]] = {}
     leaders: dict[str, str] = {}
     for group in _alias_groups(columns, bases, order):
-        fixed = [name for name in group if name == "Intercept" or is_block_term(name, blocks)]
+        fixed = [name for name in group if name in {"Intercept", *untested} or is_block_term(name, blocks)]
         if fixed:  # the effect of the others is that of the blocks, or of the mean
             for name in set(group) - set(fixed):
                 leaders[name], p_values[name] = name, np.nan
@@ -494,18 +492,46 @@ def _tests_with_labels(
 def _run_significance_of_labels(
     ols_result: RegressionResultsWrapper, alpha: float = 0.05, blocks: tuple[str, ...] = ()
 ) -> dict[str, Any]:
-    """Split the terms of a model with a factor of labels by their p-values (:func:`_tests_with_labels`).
+    """Split the terms of a model with a factor of labels by their p-values (:func:`marginal_tests`).
 
     ``partially_tested_terms`` is there only when it has a term, and ``significance_note`` says when the
     runs cannot separate every term.
     """
-    p_values, partial = _tests_with_labels(ols_result, blocks)
+    p_values, partial = marginal_tests(ols_result, blocks)
     result = _significance_lists(list(p_values.items()), alpha, ols_result)
     if partial:
         result["partially_tested_terms"] = partial
     if has_error_variance(ols_result) and (partial or result["not_estimable_terms"]):
-        result["significance_note"] = _INSEPARABLE_NOTE
+        result["significance_note"] = inseparable_note(ols_result, result, "main_effects", blocks)
     return result
+
+
+def inseparable_note(
+    ols_result: RegressionResultsWrapper, result: dict[str, Any], smaller: str, blocks: tuple[str, ...] = ()
+) -> str:
+    """Say which of the lists of ``result`` hold terms the runs cannot separate, and which model would.
+
+    The model ``smaller``, of the factors alone, is named only when it tests a factor that this one cannot.
+    """
+    lists = []
+    if result["not_estimable_terms"]:
+        lists.append("the terms in not_estimable_terms have no test of their own")
+    if "partially_tested_terms" in result:
+        lists.append("the terms in partially_tested_terms are tested on part of their degrees of freedom")
+    note = f"These runs cannot separate every term of this model: {', and '.join(lists)}."
+    if not result["not_estimable_terms"]:
+        return note
+    factors = {
+        name: _orthonormal(found)
+        for name, found in _sum_coded_columns(ols_result).items()
+        if is_block_term(name, blocks) or (":" not in name and not name.startswith("I("))
+    }
+    helps = any(
+        _outside(factors[name], [found for other, found in factors.items() if other != name]).shape[1] > 0
+        for name in factors.keys() & set(result["not_estimable_terms"])
+    )
+    example = f", for example model='{smaller}'" if helps else ""
+    return f"{note} To test those that have none, fit a model without the terms they are confounded with{example}."
 
 
 def _significance_lists(

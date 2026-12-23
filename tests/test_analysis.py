@@ -24,7 +24,7 @@ from process_improve.experiments._analyses.box_cox import _recommendation, box_c
 from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
-from process_improve.experiments._analyses.ols_extractors import _tests_with_labels, _type_ii_by_rank
+from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank, marginal_tests
 from process_improve.experiments._analyses.prediction import _in_response_units
 from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
@@ -3633,6 +3633,72 @@ class TestSignificanceWithLabels:
         assert term in above["significant_terms"]
         assert term in self._quiet(runs, significance_level=p_value * 0.9999, **options)["not_significant_terms"]
 
+    @pytest.mark.parametrize("labelled", [True, False])
+    @pytest.mark.parametrize("noise", [1e-8, 1e-7, 1e-6, 1e-5, 1e-4])
+    def test_the_lists_the_effects_and_the_anova_name_the_same_aliases(self, noise: float, labelled: bool) -> None:
+        """D is A recorded again, to some digits: a label factor beside them split A + D, and hid its effect."""
+        rng = np.random.default_rng(6)
+        runs = pd.DataFrame(np.vstack([_full_factorial(3)] * 2), columns=["A", "B", "L"])
+        runs["y"] = 2 * runs["A"] + rng.standard_normal(16)
+        runs["D"] = runs["A"] + noise * rng.standard_normal(16)
+        runs["L"] = np.where(runs["L"] > 0, "q", "p") if labelled else runs["L"]
+        found = self._quiet(runs, model="main_effects", analysis_type=["significance", "anova", "effects"])
+        listed = found["significant_terms"] + found["not_significant_terms"]
+        assert set(listed) == set(found["effects"]) == {row["source"] for row in found["anova_table"]} - {"Residual"}
+        assert ("A + D" in found["significant_terms"]) == (noise < 1e-4)
+
+    def test_the_note_names_the_lists_that_hold_a_term_and_a_model_that_helps(self) -> None:
+        """Two labels made in two blocks, four labels made in them, and the nine runs with interactions."""
+        rows = [(t, x) for _ in range(3) for t in (-1.0, 1.0) for x in "pqrs"]
+        runs = pd.DataFrame(rows, columns=["T", "L"]).assign(Block=lambda d: np.where(d["L"].isin(["p", "q"]), 1, 2))
+        runs["y"] = np.random.default_rng(1).standard_normal(len(runs))
+        nine = self._nine_runs_twice().assign(y=np.random.default_rng(8).standard_normal(18))
+        two = runs[runs["L"].isin(["p", "r"])]
+        for table, model, not_estimable, partial, helps in (
+            (two, "main_effects", True, False, False),
+            (two, "interactions", True, False, False),  # the block holds L in main_effects too
+            (runs, "main_effects", False, True, False),
+            (nine, "interactions", True, False, True),
+        ):
+            found = self._quiet(table, model=model)
+            assert (bool(found["not_estimable_terms"]), "partially_tested_terms" in found) == (not_estimable, partial)
+            note = found["significance_note"]
+            assert ("not_estimable_terms" in note) == ("fit a model without" in note) == not_estimable
+            assert ("partially_tested_terms" in note) == partial
+            assert ("model='main_effects'" in note) == helps
+
+    @staticmethod
+    def _blends(rng: np.random.Generator) -> pd.DataFrame:
+        """Seven blends of three components, each made on three machines, twice."""
+        blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (1 / 3, 1 / 3, 1 / 3)]
+        rows = [(*map(float, blend), machine) for _ in range(2) for blend in blends for machine in "uvw"]
+        runs = pd.DataFrame(rows, columns=["x1", "x2", "x3", "s"])
+        return runs.assign(y=5 * runs["x1"] + 4 * runs["x2"] + rng.standard_normal(42))
+
+    def test_a_scheffe_model_tests_a_process_factor_of_labels_as_one_term(self) -> None:
+        runs = self._blends(np.random.default_rng(3))
+        full, without = (smf.ols(f"y ~ x1 + x2 {more}", runs).fit() for more in ("+ s", ""))
+        self._assert_p_value(runs, "s", full.compare_f_test(without)[1], model="scheffe_linear")
+        renamed = runs.assign(s=runs["s"].map({"u": "u", "v": "w", "w": "v"}))
+        for model in ("scheffe_linear", "scheffe_quadratic"):
+            found, swapped = (
+                self._quiet(table, model=model, analysis_type="significance") for table in (runs, renamed)
+            )
+            for key in ("significant_terms", "not_significant_terms", "not_estimable_terms"):
+                assert found[key] == swapped[key]
+            assert found["linear_blending_p_value"] == pytest.approx(swapped["linear_blending_p_value"])
+        assert found["not_estimable_terms"] == ["s", "x1:s", "x2:s", "x3:s"]
+        assert "model='scheffe_linear'" in found["significance_note"]
+
+    @pytest.mark.slow
+    def test_a_process_factor_without_effect_is_found_at_the_stated_rate_in_a_scheffe_model(self) -> None:
+        def found(rng: np.random.Generator) -> bool:
+            runs = self._blends(rng)
+            lists = self._quiet(runs, model="scheffe_linear", analysis_type="significance")
+            return lists["significant_terms"] == ["s"]
+
+        assert_rate(found, 0.05, draws=300)
+
     @staticmethod
     def _nine_runs_twice() -> pd.DataFrame:
         cells = [(i, j, (i + j) % 3) for _ in range(2) for i in range(3) for j in range(3)]
@@ -3735,7 +3801,7 @@ class TestSignificanceWithLabels:
                 inert = "A + B:C" if design == "aliased" else "L"
                 rhs, signal = "A + B + C + D + E + B:C + D:E" + " + L" * (design == "unbalanced"), 4 * d * e
             fit = smf.ols(f"y ~ {rhs}", runs.assign(y=signal + rng.standard_normal(24))).fit()
-            return _tests_with_labels(fit, blocks=("Block1",))[0][inert] < 0.05
+            return marginal_tests(fit, blocks=("Block1",))[0][inert] < 0.05
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -3760,7 +3826,7 @@ class TestSignificanceWithLabels:
             """Return each entry's p-value, the entries and the factors in them in one order, without signs."""
             factors = " + ".join(name for name in table if name not in {"y", "Block1"})
             fit = smf.ols(f"y ~ {blocks}({factors}){'' if blocks else '**2'}", table).fit()
-            found = _tests_with_labels(fit, blocks=("Block1",))[0]
+            found = marginal_tests(fit, blocks=("Block1",))[0]
             chains = [[":".join(sorted(term.split(":"))) for term in re.split(" [+-] ", entry)] for entry in found]
             return pd.Series(found.values(), index=[" + ".join(sorted(chain)) for chain in chains]).sort_index()
 

@@ -22,6 +22,8 @@ from ._shared import fit_weights, has_error_variance, least_squares
 
 #: Two model columns whose cosine is within this of plus or minus one are aliased.
 _ALIASED = 1e-9
+#: The same limit as a sine, for terms of several columns: the largest angle between two spaces that are aliased.
+ALIASED_SINE = float(np.sqrt(1 - (1 - _ALIASED) ** 2))
 
 
 def _word_length(term: str) -> int:

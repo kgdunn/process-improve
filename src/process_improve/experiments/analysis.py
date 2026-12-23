@@ -1504,7 +1504,8 @@ def analyze_experiment(  # noqa: PLR0913
         every other. With a factor of labels it gives each term one verdict, whatever its number of
         labels, on what its columns hold that no other term can reproduce, the blocks among them
         (Type III, with sum-to-zero contrasts, so averaged over the labels). The ANOVA is Type II, so
-        the two can differ when the runs are not balanced. Terms that are aliased whole are one entry
+        the two can differ when the runs are not balanced. In a Scheffé model the linear blending terms
+        take the place of the intercept, and are not listed. Terms that are aliased whole are one entry
         there too, their alias chain, where the ANOVA has a row without a test for each. A term that the
         others reproduce, by no single chain, is in ``not_estimable_terms``: fit a smaller model, such as
         ``"main_effects"``, to test it. One that they reproduce in part is tested on the rest:
