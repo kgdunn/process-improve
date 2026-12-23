@@ -132,10 +132,12 @@ def _run_labels(index: pd.Index) -> tuple[list[Any], str | None]:
     )
 
 
-#: How many responses of pure noise give the Breusch-Pagan statistic its distribution on one design. A
-#: rejection rate of 0.05 is then known to 0.002. Many runs take fewer draws, down to a tenth of this, so
-#: that no more than about ten million numbers are drawn.
+#: The most responses of pure noise the Breusch-Pagan statistic is compared with: a p-value of 0.05 is then
+#: known to 0.002. Many runs take fewer, down to a tenth of this, to draw about ten million numbers at most.
 _NULL_DRAWS = 10_000
+#: The draws stop early once this many statistics are as large as the response's: the p-value is then known to
+#: a twentieth of itself, and is well above any level a test is made at unless most of the draws were needed.
+_NULL_AS_LARGE = 400
 
 
 def _orthonormal(columns: np.ndarray) -> np.ndarray:
@@ -145,29 +147,37 @@ def _orthonormal(columns: np.ndarray) -> np.ndarray:
     return u[:, sizes > sizes.max(initial=0.0) * max(columns.shape) * np.finfo(float).eps]
 
 
-def _breusch_pagan_of_noise(exog: np.ndarray) -> np.ndarray | None:
-    """Return the Breusch-Pagan statistic of many responses of pure noise on these runs, or None if it cannot vary.
+def _breusch_pagan_p_value(exog: np.ndarray, statistic: float) -> float | None:
+    """Return the fraction of responses of pure noise on these runs with a statistic as large, or None if none can vary.
 
     The statistic does not depend on the coefficients or on the size of the error, so its
     distribution for normal errors of constant variance depends on the design alone. The draws are
-    seeded by the size of the design, so one design always has the same reference.
+    seeded by the size of the design, and its rows are put in one order first, so the same runs
+    have the same p-value in any order.
+
+    The draws take 1 to 6 ms for 16 runs, 4 to 30 ms for 100 and 0.04 to 0.34 s for 1000, the most where
+    the p-value is small.
     """
     n = len(exog)
-    basis = _orthonormal(exog)
+    basis = _orthonormal(exog[np.lexsort(exog.T)])
     rng = np.random.default_rng([n, basis.shape[1]])
-    draws = int(np.clip(10_000_000 // n, _NULL_DRAWS // 10, _NULL_DRAWS))
-    batch = max(1_000_000 // n, 1)
-    found = []
-    for start in range(0, draws, batch):
-        noise = rng.standard_normal((min(batch, draws - start), n))
-        squared = (noise - noise @ basis @ basis.T) ** 2
+    most = int(np.clip(10_000_000 // n, _NULL_DRAWS // 10, _NULL_DRAWS))
+    batch = min(1000, max(1_000_000 // n, 1))
+    draws = as_large = 0
+    while draws < most and (draws < 1000 or as_large < _NULL_AS_LARGE):
+        squared = rng.standard_normal((min(batch, most - draws), n))
+        squared = (squared - squared @ basis @ basis.T) ** 2
         centered = squared - squared.mean(axis=1, keepdims=True)
         total = np.sum(centered**2, axis=1)
         if is_negligible(np.sqrt(total / np.sum(squared**2, axis=1)), 1.0).any():
             return None  # one residual degree of freedom in a two-level design: the residuals are all of one size
-        found.append(n * np.sum((centered @ basis) ** 2, axis=1) / total)
-    statistics = np.concatenate(found)
-    return None if is_negligible(np.ptp(statistics), n) else statistics
+        found = n * np.sum((centered @ basis) ** 2, axis=1) / total
+        if draws == 0 and is_negligible(np.ptp(found), n):
+            return None
+        draws += len(found)
+        as_large += int(np.sum(found >= statistic * (1 - 1e-9)))
+    # The response itself is counted among the noise, so that no p-value is zero.
+    return (1 + as_large) / (1 + draws)
 
 
 def _breusch_pagan(ols_result: RegressionResultsWrapper) -> tuple[dict[str, float | None], str | None]:
@@ -186,11 +196,11 @@ def _breusch_pagan(ols_result: RegressionResultsWrapper) -> tuple[dict[str, floa
         from statsmodels.stats.diagnostic import het_breuschpagan  # noqa: PLC0415
 
         statistic = float(het_breuschpagan(ols_result.resid.values, ols_result.model.exog)[0])
-        of_noise = _breusch_pagan_of_noise(np.asarray(ols_result.model.exog, dtype=float))
+        p_value = _breusch_pagan_p_value(np.asarray(ols_result.model.exog, dtype=float), statistic)
     except (ImportError, ValueError, ZeroDivisionError, np.linalg.LinAlgError) as exc:
         logger.warning("Breusch-Pagan test could not be computed: %s", exc)
         return untested, None
-    if of_noise is None:
+    if p_value is None:
         return untested, (
             "The Breusch-Pagan test of constant variance cannot be made with this model on these runs: its statistic "
             "has the same value whatever the responses are, as the squared residuals are all equal or are fitted "
@@ -198,9 +208,7 @@ def _breusch_pagan(ols_result: RegressionResultsWrapper) -> tuple[dict[str, floa
         )
     if not np.isfinite(statistic):  # residuals of exactly zero have no spread to test
         return untested, None
-    # The noise is counted with the response itself among it, so that no p-value is zero.
-    as_large = int(np.sum(of_noise >= statistic * (1 - 1e-9)))
-    return {"statistic": statistic, "p_value": (1 + as_large) / (1 + len(of_noise))}, None
+    return {"statistic": statistic, "p_value": p_value}, None
 
 
 def _run_residual_diagnostics(

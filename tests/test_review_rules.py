@@ -14,6 +14,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from process_improve.review import rules, schema
@@ -370,6 +371,18 @@ def test_the_spread_of_the_residuals_is_called_even_only_where_it_was_tested() -
         "ok",
         "y: the residuals raise no doubt: close to normal.",
     )
+
+
+@pytest.mark.slow
+def test_runs_in_duplicate_raise_no_doubt_of_the_spread_by_themselves() -> None:
+    """Pure noise about one effect: chi-squared gave p = 0.024 here, and a doubt in a quarter of such tables."""
+    noise = np.random.default_rng(14).standard_normal(16)
+    twice = list(product((-1, 1), repeat=3)) * 2
+    rows = [[*run, round(float(10 + 2 * run[0] + noise[at]), 2)] for at, run in enumerate(twice)]
+    residuals = reviewed({"columns": columns(**dict.fromkeys("ABC", "factor"), y="response"), "rows": rows})[
+        "residuals"
+    ]
+    assert residuals["reason"] == "y: the residuals raise no doubt: close to normal, of even spread."
 
 
 @pytest.mark.slow

@@ -16,6 +16,7 @@ import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from scipy import stats
+from statsmodels.stats.diagnostic import het_breuschpagan
 
 from process_improve.experiments import Factor, TrueProcess, generate_design
 from process_improve.experiments._analyses._shared import with_block_contrasts
@@ -31,6 +32,7 @@ from process_improve.experiments.analysis import (
     build_formula,
 )
 from process_improve.experiments.reference_catalogue import reference_experiments
+from tests._invariance import assert_unchanged, shuffle_rows
 from tests._rates import assert_rate
 
 # ---------------------------------------------------------------------------
@@ -3114,6 +3116,26 @@ class TestConstantVarianceTest:
         runs = pd.DataFrame({"x": x, "y": np.exp(1.5 * x) * np.random.default_rng(2).standard_normal(36)})
         assert self._p_value(runs, "x") < 0.01
         assert self._p_value(runs, "x") == self._p_value(runs, "x"), "the same design has the same reference"
+
+    @pytest.mark.parametrize("seed", [83, 84, 85])
+    def test_the_order_of_the_rows_does_not_change_the_p_value(self, seed: int) -> None:
+        """The same 16 runs in another order gave 0.0449 to 0.0525: the noise went to other settings."""
+        runs = self._duplicated_cube().assign(y=np.random.default_rng(seed).standard_normal(16))
+        for order in range(5):
+            shuffled = shuffle_rows(runs, seed=order)
+            assert_unchanged(lambda table: self._p_value(table, "(A + B + C)**2"), runs, shuffled, rtol=0.0)
+
+    def test_the_p_value_is_that_of_the_statistic_simulated_through_statsmodels(self) -> None:
+        """Another simulation, with statsmodels' own statistic, on a design that is not balanced."""
+        rng = np.random.default_rng(11)
+        runs = pd.DataFrame(rng.uniform(-1, 1, (12, 2)), columns=["A", "B"]).assign(y=0.0)
+        exog = smf.ols("y ~ A * B", runs).fit().model.exog
+        left = np.eye(12) - exog @ np.linalg.pinv(exog)
+        noise = [het_breuschpagan(left @ rng.standard_normal(12), exog)[0] for _ in range(2000)]
+        for seed in range(4):
+            y = np.random.default_rng(seed).standard_normal(12)
+            as_large = np.mean(np.asarray(noise) >= het_breuschpagan(left @ y, exog)[0])
+            assert self._p_value(runs.assign(y=y), "A * B") == pytest.approx(as_large, abs=0.05)
 
     @pytest.mark.parametrize("rhs", ["A * B * C", "(A + B + C)**3 - A:B:C + I(A * B * C)"])
     def test_a_model_of_every_setting_in_duplicate_cannot_be_tested(self, rhs: str) -> None:

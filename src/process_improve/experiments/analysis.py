@@ -1540,9 +1540,12 @@ def analyze_experiment(  # noqa: PLR0913
         value does not move the others. A label that JSON cannot write, such as a ``Timestamp``,
         is given as its text, and a ``note`` says when the index repeats a label. The Breusch-Pagan
         statistic is Koenker's, the runs times the R² of the squared residuals on the model matrix; its
-        ``p_value`` is the fraction of 10,000 responses of pure noise on the same runs (fewer above
-        1,000 runs) whose statistic is as large, since the usual chi-squared distribution rejects a
-        constant variance far too often in a small design run in duplicate. Where the statistic has one
+        ``p_value`` is the fraction of responses of pure noise on the same runs whose statistic is as
+        large, since the usual chi-squared distribution rejects a constant variance far too often in a
+        small design run in duplicate. It draws 1,000 to 10,000 responses, the most where the p-value is
+        small, and 1,000 above 10,000 runs; the draws are fixed by the design, and the order of the rows
+        does not matter. They add about a twentieth to the time of a call for these diagnostics alone,
+        and up to a half where the p-value is small. Where the statistic has one
         value whatever the responses are, both are ``None`` and a ``note`` says so. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),

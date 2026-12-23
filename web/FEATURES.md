@@ -1513,6 +1513,9 @@ What a careful reader, or an organization, asks before using a tool.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,
     degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
+    The spread of the residuals is judged against pure noise on the same runs, so runs made in
+    duplicate do not raise a doubt by themselves. Where the runs cannot show whether the spread is
+    even, as with every setting made twice and a term for each, the review does not call it even.
     Each calculation is a row of the table that says why it is made. A report on the same runs
     is optional: each effect and coefficient it prints, in a table or a sentence, is compared
     with what the tools compute. The review says that fixed rules wrote it, leaves the checks
