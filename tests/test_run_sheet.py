@@ -13,7 +13,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import Factor, analyze_experiment, generate_design, read_run_sheet, run_sheet
+from process_improve import experiments
+from process_improve.experiments import Factor, analyze_experiment, generate_design, read_run_sheet
+
+# From its module: the package's name for the function is the name of that module too, and a static reader of this
+# file takes it for the module. test_the_package_gives_the_function_under_its_name holds the two to be one.
+from process_improve.experiments.run_sheet import run_sheet
 from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call, get_tool_specs
 from tests._invariance import assert_unchanged, shuffle_rows
@@ -29,6 +34,12 @@ NAMES = [f.name for f in FACTORS]
 @pytest.fixture(scope="module")
 def design() -> object:
     return generate_design(FACTORS, "full_factorial", n_center_points=2, random_state=1)
+
+
+def test_the_package_gives_the_function_under_its_name() -> None:
+    """``experiments.run_sheet`` is the function, in whichever order the package and the module were imported."""
+    assert experiments.run_sheet is run_sheet
+    assert experiments.read_run_sheet is read_run_sheet
 
 
 class TestWriting:
