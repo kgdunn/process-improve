@@ -559,6 +559,37 @@ def test_the_link_puts_each_column_in_the_factors_own_units() -> None:
     assert factorial_link.factor_of("Supplier", ["X", "Y", "X"], None)[0]["levels"] == ["X", "Y"]
 
 
+#: Designs in coded units: two levels, three with a centre, axial runs outside and at the ends, a fraction of the runs.
+CODED = {
+    "two levels": [-1, 1, -1, 1],
+    "with a centre": [-1, 0, 1, 0],
+    "rotatable": [-1, 1, -1.682, 1.682, 0, 0],
+    "far axial": [-1, 1, -2, 2, 0],
+    "inscribed": [-1, 1, -0.707, 0.707, 0],
+    "one end missing": [-1, 0, -1, 0],
+}
+
+
+@pytest.mark.parametrize("coded", CODED.values(), ids=CODED)
+@pytest.mark.parametrize("ends", [(140, 160), (0.2, 0.8), (0, 1), (-10, 10), (2, 4), (0, 400), (-0.4, 0.3)], ids=str)
+@pytest.mark.parametrize("as_coded", [True, False], ids=["coded", "own units"])
+def test_the_link_opens_the_settings_that_were_run(coded: list, ends: tuple, as_coded: bool) -> None:
+    """One design, fitted in coded units or in the factor's own, opens at the same settings: those that were run."""
+    low, high = ends
+    run = [(low + high) / 2 + c * (high - low) / 2 for c in coded]
+    read = {"name": "T", "low": str(low), "high": str(high), "units": "u"}
+    factor, opened = factorial_link.factor_of("T", coded if as_coded else run, read)
+    assert opened == pytest.approx(run, abs=1e-12)
+    assert (factor["low"], factor["high"]) == (min(opened), max(opened))
+
+
+def test_the_link_leaves_measured_settings_as_they_are() -> None:
+    """Settings that miss the ends the document plans are in the document's units, and are not coded for it."""
+    read = {"name": "Acid", "low": "0.2", "high": "0.8", "units": "mol/L"}
+    assert factorial_link.factor_of("Acid", [0.21, 0.5, 0.79], read)[1] == [0.21, 0.5, 0.79]
+    assert factorial_link.factor_of("Acid", [-0.98, 0.0, 1.01], read)[1] == pytest.approx([0.206, 0.5, 0.803])
+
+
 def test_the_link_keeps_the_blocks_of_the_runs() -> None:
     """A column named for a block is the runs' blocks, numbered in the order they come, and not a factor."""
     rows = [{"A": -1, "Day": "Tue", "y": 1.0}, {"A": 1, "Day": "Tue", "y": 2.0}, {"A": -1, "Day": "Mon", "y": 3.0}]

@@ -72,17 +72,36 @@ def number(text: object) -> float | None:
         return None
 
 
+def in_code(values: list[float], low: float, high: float) -> bool:
+    """Whether settings are coded, -1 for ``low`` and +1 for ``high``, and not in the units of ``low`` and ``high``.
+
+    The record of a call does not say which. A design is run at its low and its high level, so the scale is the one
+    whose two levels the settings come closest to, as a fraction of the range between them. When both scales' levels
+    are among the settings, it is the one whose middle is the middle of the settings; then the document's units.
+    """
+
+    def misfit(first: float, last: float) -> tuple[float, float]:
+        span = abs(last - first) or 1.0
+        to_levels = sum(min(abs(v - level) for v in values) for level in (first, last))
+        off_centre = abs(min(values) + max(values) - first - last)
+        return round(to_levels / span, 6), round(off_centre / span, 6)
+
+    return misfit(-1, 1) < misfit(low, high)
+
+
 def factor_of(column: str, values: list[Any], read: dict[str, Any] | None) -> tuple[dict[str, Any], list[Any]]:
     """Return the app's factor for one column of the runs, and its settings in the factor's own units.
 
-    ``read`` is the factor as the review read it. A column coded -1 to +1 is put back in its units.
+    ``read`` is the factor as the review read it. A coded column is put back in its units (see :func:`in_code`), its
+    axial runs beyond -1 and +1 too.
     """
     name, units = (read["name"], read.get("units") or "") if read else (column, "")
     name = re.sub(r"\W+", "_", name).strip("_") or "factor"  # the app takes names that can name a column
     numeric = all(isinstance(v, int | float) and not isinstance(v, bool) for v in values)
     low, high = (number(read["low"]), number(read["high"])) if read else (None, None)
-    if numeric and low is not None and high is not None and max(map(abs, values)) <= 1:
-        values = [(low + high) / 2 + v * (high - low) / 2 for v in values]
+    if numeric and low is not None and high is not None:
+        if in_code(values, low, high):
+            values = [(low + high) / 2 + v * (high - low) / 2 for v in values]
     elif numeric and read and {-1, 1} >= set(values):  # a coded column of a factor with two labels
         values = [read["low"] if v < 0 else read["high"] for v in values]
         numeric = False
