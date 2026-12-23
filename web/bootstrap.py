@@ -6661,19 +6661,27 @@ def _cell(value: object) -> float | str | None:
     return number if number is not None else text[:64]
 
 
+def _is_number(text: str, *, comma: bool) -> bool:
+    """Say whether a cell is a number, one with a comma in it (1,5 or 1,050.5) where ``comma`` says it may be."""
+    marked = [r"[-+]?\d+,\d+", *_GROUPED.values()] if comma else []
+    return isinstance(_cell(text), float) or any(re.fullmatch(pattern, text) for pattern in marked)
+
+
 def _split_lines(text: str) -> tuple[list[list[str]], str]:
     """Split delimited text into cells, and say which mark splits it: a tab, a semicolon, a comma or a bar.
 
     It is the mark that splits every line, the headings included, into the same number of cells, two or more. Of
-    several, a comma comes after a tab and a semicolon, as it may be a decimal mark inside their cells. When no mark
-    does, as in a table with a short line, it is the one most often found in the first lines, of those that split
-    the headings: decimal commas are in the numbers, not in the headings.
+    several, it is the one that leaves the largest fraction of the runs' cells numbers, and of those that leave as
+    many the first of a tab, a semicolon, a comma and a bar. When no mark does, as in a table with a short line, it
+    is the one most often found in the first lines, of those that split the headings: decimal commas are in the
+    numbers, not in the headings.
     """
     import csv  # noqa: PLC0415 - only a reader's own table needs it
 
     split: dict[str, list[list[str]]] = {}
     unclosed: dict[str, csv.Error] = {}
     heads = []  # the marks that split the line of headings
+    alike = {}  # those that split every line into as many cells, with the fraction of the runs' cells that are numbers
     for mark in "\t;,|":
         try:
             split[mark] = list(csv.reader(io.StringIO(text), delimiter=mark))
@@ -6684,9 +6692,13 @@ def _split_lines(text: str) -> tuple[list[list[str]], str]:
         if lines and len(lines[0]) > 1:
             heads.append(mark)
             # A mark at the end of every line splits nothing: two columns or more hold something.
-            alike = len({len(row) for row in lines}) == 1
-            if alike and sum(any(map(str.strip, column)) for column in zip(*lines, strict=True)) > 1:
-                return split[mark], mark
+            as_many = len({len(row) for row in lines}) == 1
+            if as_many and sum(any(map(str.strip, column)) for column in zip(*lines, strict=True)) > 1:
+                cells = [cell.strip() for row in lines[1:] for cell in row if cell.strip().lower() not in _BLANK_CELLS]
+                alike[mark] = sum(_is_number(cell, comma=mark in "\t;") for cell in cells) / max(len(cells), 1)
+    if alike:
+        mark = max(alike, key=lambda m: alike[m])
+        return split[mark], mark
     sample = "\n".join(text.splitlines()[:20])
     delimiter = max([mark for mark in ",;\t|" if mark in heads or mark in unclosed] or ",;\t|", key=sample.count)
     if delimiter in unclosed:

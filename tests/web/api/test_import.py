@@ -655,6 +655,26 @@ def test_a_mark_that_ends_every_line_is_no_delimiter(api):
         assert [row[:2] for row in table["rows"]] == [[1.5, 2.5], [1.5, 3.5], [2.5, 2.5], [2.5, 3.5]]
 
 
+@pytest.mark.parametrize(
+    ("text", "headings", "first"),
+    [
+        (
+            "Run,Recipe; oven,Time,Yield\n1,a; 180,10,5.5\n2,b; 200,20,6.5\n3,a; 180,20,7.5\n",
+            ["Run", "Recipe; oven", "Time", "Yield"],
+            [1, "a; 180", 10, 5.5],
+        ),
+        ("A,\tB,\ty\n1,\t10,\t5.5\n2,\t20,\t6.5\n1,\t20,\t7.5\n", ["A", "B", "y"], [1, 10, 5.5]),
+        ("A,B|C,y\n1,2|3,4\n2,3|4,5\n", ["A", "B|C", "y"], [1, "2|3", 4]),
+        ("T, C;P, bar\n1,5;2,5\n2,5;1,050\n", ["T, C", "P, bar"], [1.5, 2.5]),
+    ],
+    ids=["a semicolon in a label", "tabs that align", "a bar in a label", "commas in the units"],
+)
+def test_of_two_marks_that_split_every_line_the_one_that_leaves_numbers_is_taken(api, text, headings, first):
+    table = api.ok("api_read_table", {"text": text})
+    assert [c["heading"] for c in table["columns"]] == headings
+    assert table["rows"][0] == first
+
+
 def test_a_quoted_cell_keeps_the_marks_in_it(api):
     text = 'A,"y; first\tpart"\n"a;b\tc",1\n"d;e\tf",2\n"a;b\tc",3\n'
     table = api.ok("api_read_table", {"text": text})
