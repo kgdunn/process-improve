@@ -17,7 +17,10 @@ recomputed from the kernels by a standard eigendecomposition (PCA) or the
 Dayal-MacGregor kernel algorithm (PLS). "Far" is beyond limits at a higher level
 than the ones that flag a row, 99.99% for the default 95%: a model that learns only
 from the rows within its own 95% limits never sees the tail of the process, finds
-it less variable than it is, and flags more and more of it. Three design choices from the source method are reproduced:
+it less variable than it is, and flags more and more of it. The price is that a
+sustained fault within those wider limits is learned as the new normal, and its
+alarms stop: see ``update_when_out_of_control`` of :class:`AdaptivePCA`.
+Three design choices from the source method are reproduced:
 
 1. **A forgetting factor** ``forgetting_factor`` (mu) sets how strongly a new
    observation is mixed into the kernel, trading detection speed against
@@ -106,9 +109,27 @@ from ._pls import PLS
 from ._preprocessing import MCUVScaler
 
 #: The fraction of the alarm rate, ``1 - conf_level``, beyond the limits up to which a row is learned from:
-#: 1 row in 10 000 of a process that does not change, for each limit at the default ``conf_level`` of 0.95. Ten
-#: times as many, 1 in 1000, still cuts enough off the rolling SPE window for its 95% limit to flag 6.0% of rows
-#: and not 5.5% (24 streams of 1000 rows, #1971).
+#: 1 row in 10 000 of a process that does not change, for each limit at the default ``conf_level`` of 0.95.
+#:
+#: The value trades false alarms on an unchanged process against the detection of a sustained fault, which the
+#: model absorbs when it learns from the faulty rows (#1971). For AdaptivePCA(2) with its defaults, 300 training
+#: rows of the 8 columns ``T @ [[1] * 8, [1, -1] * 4] + noise``, noise SD 1 and score SDs 3 and 2, 200 unchanged
+#: rows and then a step on one column, the percentage of rows flagged by T2 or SPE (two limits at 95%, so about
+#: 10% is right for no step), means of 40 streams:
+#:
+#: =====================  =======  =======  ==========  ===========  ===============  ===============
+#: value                  learn    no step  step 6 SD,  step 6 SD,   step 8 SD,       step 10 SD,
+#:                        up to             rows 1-20   rows 21-100  rows 21-100      rows 301-600
+#: =====================  =======  =======  ==========  ===========  ===============  ===============
+#: 1 (the old rule)       95%      38       100         100          100              100
+#: 0.2                    99%      14       99          94           100              100
+#: 0.02                   99.9%    10       92          27           95               100
+#: 0.002                  99.99%   10       78          13           65               94
+#: =====================  =======  =======  ==========  ===========  ===============  ===============
+#:
+#: Steps of 6, 8 and 10 SD start at 1.5, 2.0 and 2.4 times the 95% SPE limit. No step is in rows 301 to 600 too.
+#: The 95% SPE limit alone flags 5.5% of an unchanged process at 0.002, 5.9% at 0.02 and 9.9% at 0.2 (40 processes
+#: of random loadings); a step of 10 SD on those is flagged in 44%, 51% and 70% of rows 301 to 600.
 _LEARN_TAIL = 0.002
 
 
@@ -808,16 +829,34 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
     alpha_scale : float or array-like, default=0.01
         EWMA factor(s) for the scaling vector, scalar or one per variable.
     update_when_out_of_control : bool, default=False
-        If ``False`` (the recommended default) an observation far out of control does not
-        update the model, so a fault is not absorbed as normal. Far is beyond a T2 or SPE
-        limit at the level ``1 - (1 - conf_level) / 500``, 99.99% for the default 95%. An
-        observation between that limit and the one at ``conf_level`` is flagged, and does
-        update the model: 5% of the observations of a process that does not change lie
-        beyond a 95% limit, and a model that left them out would flag more and more.
+        If ``False`` (the recommended default) an observation beyond a T2 or SPE limit at
+        the level ``1 - (1 - conf_level) / 500``, 99.99% for the default 95%, does not
+        update the model. An observation between that limit and the one at ``conf_level``
+        is flagged, and does update the model: 5% of the observations of a process that
+        does not change lie beyond a 95% limit, and a model that left them out would flag
+        more and more.
+
+        This trades the detection of a sustained fault for fewer false alarms. A fault
+        whose observations lie within the wider limits, up to about 1.5 times the 95% SPE
+        limit, is absorbed, and so is any slow drift. In a simulated process of 8 columns
+        and 2 components, a step of 6 noise standard deviations in one column, which
+        starts at 1.5 times the limit, was flagged in 78% of its first 20 observations and
+        in 13% of the next 80, where 10% are flagged without a fault. A step of 8 (2 times
+        the limit) went quiet after about 75 observations, and one of 20 was never learned
+        from. The ``updated`` field of an update says that the model learned from an
+        observation, also from a flagged one; :attr:`center_shift_` and :attr:`distance_`
+        show a fault or a drift that was absorbed. To keep a sustained fault flagged, act
+        on the first alarms, or run beside it a model that does not adapt
+        (``forgetting_factor``, ``lambda_center`` and ``alpha_scale`` of 0, and
+        ``adaptive_spe_limit=False``).
     adaptive_spe_limit : bool, default=True
         Recompute the SPE limit from a rolling window of recent SPE values, those of the
-        observations not far out of control (as for ``update_when_out_of_control``);
-        otherwise keep the fixed limit from the training model.
+        observations within the wider limits of ``update_when_out_of_control``; otherwise
+        keep the fixed limit from the training model. The fixed limit does not follow the
+        errors of a model refitted to about ``1 / forgetting_factor`` observations, and at 95% it
+        flags more than 5% of an unchanged process: about 7% (:class:`AdaptivePCA`) and 10%
+        (:class:`AdaptivePLS`) with 8 columns, 8% and 12% with 50, where the rolling limit flags
+        5% to 6%, and 6% to 7%.
     spe_limit_window : int, default=200
         Length of the rolling SPE window when ``adaptive_spe_limit`` is True. At least
         ``max(20, n_components + 2)``, the fewest SPE values the rolling limit is fitted to;
