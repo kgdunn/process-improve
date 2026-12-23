@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments.visualization.plots._fitted_model import _merged
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
@@ -181,6 +180,16 @@ def _warn_of_uncoded_hold_values(hold_values: dict[str, Any]) -> None:
             UserWarning,
             stacklevel=user_stacklevel(),
         )
+
+
+def _merged(plot: BasePlot, key: str) -> dict[str, Any]:
+    """Return a dict the analysis gives by factor, or that the fits of an optimizer's responses give."""
+    results = plot.analysis_results
+    merged: dict[str, Any] = {}
+    for source in ("optimization", "desirability"):
+        for response in (results.get(source) or {}).get("responses") or []:
+            merged |= response.get(key) or {}
+    return merged | (results.get(key) or {})
 
 
 class BasePlot(ABC):

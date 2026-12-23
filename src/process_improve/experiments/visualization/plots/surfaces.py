@@ -28,7 +28,6 @@ from process_improve.experiments._analyses.transforms import to_model_scale
 from process_improve.experiments.visualization.plots._fitted_model import (
     FittedModel,
     _is_label,
-    _merged,
     labels_of,
     settled,
 )
@@ -36,6 +35,7 @@ from process_improve.experiments.visualization.plots.registry import (
     _CODED_LIMIT,
     BasePlot,
     RandomEffectsOption,
+    _merged,
     register_plot,
 )
 from process_improve.visualization.colors import CANNOT_RUN_FILL, DOE_PALETTE

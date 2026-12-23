@@ -21,21 +21,13 @@ import numpy as np
 import pandas as pd
 from patsy import DesignInfo, NAAction, build_design_matrices, incr_dbuilder
 
+from process_improve.experiments.visualization.plots.registry import _merged
+
 if TYPE_CHECKING:
     from process_improve.experiments.visualization.plots.registry import BasePlot
 
 #: A power of a factor as a model term: ``I(A ** 2)`` or ``np.power(A, 2)``.
 _POWER_TERM = re.compile(r"I\(\w+\s*\*\*\s*\d+\)|(?:np\.)?power\(\w+\s*,\s*\d+\)")
-
-
-def _merged(plot: BasePlot, key: str) -> dict[str, Any]:
-    """Return a dict the analysis gives by factor, or that the fits of an optimizer's responses give."""
-    results = plot.analysis_results
-    merged: dict[str, Any] = {}
-    for source in ("optimization", "desirability"):
-        for response in (results.get(source) or {}).get("responses") or []:
-            merged |= response.get(key) or {}
-    return merged | (results.get(key) or {})
 
 
 class Labels(NamedTuple):

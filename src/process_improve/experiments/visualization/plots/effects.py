@@ -16,9 +16,9 @@ from scipy import stats
 from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
-from process_improve.experiments.visualization.plots._fitted_model import FittedModel, _merged, labels_of, settled
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
 from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
-from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _extent,
     _factor_range,
