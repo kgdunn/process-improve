@@ -1053,7 +1053,7 @@ def test_ttest_paired_keeps_its_error_rate_when_differences_are_missing() -> Non
         differences = pd.Series(rng.normal(size=10)).mask(np.arange(10) < 4)
         return univariate.ttest_paired(differences)["p value"] < 0.05
 
-    assert_rate(rejects, 0.05)
+    assert_rate(rejects, 0.05, draws=1000)
 
 
 def test_ttest_independent_welch_reports_no_pooled_standard_deviation() -> None:
@@ -1262,12 +1262,38 @@ def test_rosner_esd_pvalue_uses_the_current_sample_size() -> None:
     n_2 = len(remaining)
     g_2 = ((remaining - remaining.mean()) / remaining.std()).abs().max()
     s_2 = g_2**2 * n_2 * (2 - n_2) / (g_2**2 * n_2 - (n_2 - 1) ** 2)
-    expected = 0 if s_2 <= 0 else min(n_2 * (1 - univariate.t_value_cdf(np.sqrt(s_2), n_2 - 2)), 1)
-    assert reasons["p-value"][1] == pytest.approx(expected, rel=1e-10)
+    expected = 0 if s_2 <= 0 else min(2 * n_2 * stats.t.sf(np.sqrt(s_2), n_2 - 2), 1)
+    assert reasons["p-value"][1] == pytest.approx(expected, rel=1e-9)
+
+
+def test_rosner_esd_pvalue_is_that_of_the_two_sided_test() -> None:
+    """The p-value was that of the one-sided test, half of what the two-sided critical value uses (UNI-03, #1972)."""
+    # At a level equal to the p-value the statistic sits on its critical value, at every step.
+    sample = [*np.random.default_rng(3).normal(size=20).tolist(), 3.5, 3.9]
+    for step in range(3):
+        _, reasons = univariate.detect_outliers_esd(sample, max_outliers_detected=3)
+        level = reasons["p-value"][step]
+        assert 0 < level < 1
+        _, at_level = univariate.detect_outliers_esd(sample, max_outliers_detected=3, alpha=level)
+        assert at_level["lambda"][step] == pytest.approx(at_level["R_i"][step], rel=1e-9)
+
+
+def test_rosner_esd_pvalue_is_below_the_level_as_often_as_it_states() -> None:
+    """In clean normal samples the p-value was at or below 0.05 in one sample of ten."""
+
+    def at_or_below(rng: np.random.Generator) -> bool:
+        _, reasons = univariate.detect_outliers_esd(rng.normal(size=15), max_outliers_detected=1)
+        return reasons["p-value"][0] <= 0.05
+
+    assert_rate(at_or_below, 0.05, draws=1000)
 
 
 def test_sequence_compare_r(outliers_data: tuple[list[float], list[float]]) -> None:
-    """Compare it to an R sequence and the Grubb's test there."""
+    """Compare it to an R sequence and the Grubb's test there.
+
+    ``grubbs.test(sequence)`` gives p = 0.02066273 for the alternative that the highest value is an
+    outlier. The test here looks on both sides, so its p-value is twice that.
+    """
     _, sequence = outliers_data
     outliers, reasons_regular = univariate.detect_outliers_esd(
         sequence,
@@ -1276,7 +1302,7 @@ def test_sequence_compare_r(outliers_data: tuple[list[float], list[float]]) -> N
         robust_variant=False,
         alpha=0.05,
     )
-    assert reasons_regular["p-value"][0] == pytest.approx(0.02066273, rel=1e-7)
+    assert reasons_regular["p-value"][0] == pytest.approx(2 * 0.02066273, rel=1e-7)
 
     # Now with the robust version, to check NaN handling.
     outliers, _reasons_robust = univariate.detect_outliers_esd(

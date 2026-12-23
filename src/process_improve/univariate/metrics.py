@@ -1130,7 +1130,17 @@ def detect_outliers_esd(
     """
     Return a list of indexes of points in the vector `x` which are likely outliers.
 
-    A second output (can be ignored) contains the details of the values used to make the decision.
+    A second output (can be ignored) contains the details of the values used to make the decision:
+    a dict with one entry per point tested in each of the lists ``i``, ``R_i`` (the statistic),
+    ``lambda`` (its critical value), ``R_i_idx`` (the point's index) and ``p-value``, and the
+    position ``cutoff`` of the last point found to be an outlier (-1 for none).
+
+    The ``p-value`` is that of the two-sided Grubbs test for one outlier in the sample that is left
+    at that step (a Bonferroni bound, at most 1). It is at or below ``alpha`` exactly when ``R_i``
+    reaches ``lambda``. It judges its own step only: by the rule of the generalized ESD test, a
+    point is also an outlier when a point tested after it is one. With ``robust_variant=True`` it
+    has no meaning, for the reason given below for the critical values. Up to 2.9.0 it was the
+    one-sided value, half of this one.
 
     Arguments:
         x {list, sequence, NumPy vector/array} -- [A sequence, list or vector which can be
@@ -1242,7 +1252,8 @@ def detect_outliers_esd(
             # a p-value for a larger sample than the statistic came from.
             n_i = int(sample.notna().sum())
             s = g**2 * n_i * (2 - n_i) / (g**2 * n_i - (n_i - 1) ** 2)  # R-function Grubbs formula
-            p_value = 0 if s <= 0 else min(n_i * (1 - t_value_cdf(np.sqrt(s), n_i - 2)), 1)
+            # Twice the upper tail, as in lambda_i above: R is the furthest point on either side.
+            p_value = 0 if s <= 0 else min(2 * n_i * (1 - t_value_cdf(np.sqrt(s), n_i - 2)), 1)
 
             # R is all-NaN when the spread is zero, so there is no candidate to
             # drop. Record None rather than the -1 sentinel used before, which
