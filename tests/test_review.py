@@ -617,7 +617,7 @@ def test_the_link_opens_the_settings_that_were_run_or_says_it_cannot_tell(
         assert said == f"{len(run)} runs (units worked out: T)"
 
 
-@pytest.mark.parametrize("ends", [(140, 160), (0.2, 0.8), (-10, 10), (0, 400)], ids=str)
+@pytest.mark.parametrize("ends", [(140, 160), (0.2, 0.8), (0, 1), (0, 400)], ids=str)
 @pytest.mark.parametrize(
     ("coded", "certain"),
     [([-1, 1], True), ([-1, 0, 1], True), ([-1, -1.682, 0, 1, 1.682], False), ([-1, -0.5, 1], False)],
@@ -656,6 +656,59 @@ def test_settings_in_the_documents_units_are_opened_as_they_are(held: list) -> N
     """The planned levels, levels measured near them, and a central composite design around them."""
     read = {"name": "T", "low": "0.2", "high": "0.8", "units": "mol/L"}
     assert opened(held, read) == (held, "mol/L", f"{len(held)} runs")
+
+
+@pytest.mark.parametrize("held", [[-1, 0, 1], [-1, 1]], ids=str)
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [("-2", "2"), ("-10", "10"), ("-1", "3"), ("0.1", "10"), ("160", "140")],  # its own, its logarithm, turned round
+)
+def test_a_conversion_that_the_record_does_not_settle_is_said(held: list, low: str, high: str) -> None:
+    """-1, 0 and +1 are coded levels, or settings that were run from -2 to 2: the link opens the first and says so."""
+    settings, units, said = opened(held, {"name": "T", "low": low, "high": high, "units": "u"})
+    middle, half = (float(low) + float(high)) / 2, (float(high) - float(low)) / 2
+    assert settings == pytest.approx([middle + v * half for v in held])
+    assert (units, said) == ("u", f"{len(held)} runs (units worked out: T)")
+
+
+@pytest.mark.parametrize(
+    ("listed", "certain"),
+    [([140, 150, 160], True), ([140, 145, 160], False), ([-1, 0, 1], True), (["140", "150", "160"], True), ([], True)],
+    ids=str,
+)
+def test_a_conversion_to_settings_the_document_does_not_list_is_said(listed: list, certain: bool) -> None:
+    """Its table lists 140, 145 and 160, so the middle level was not 150; a coded table says nothing either way."""
+    table = {"columns": ["Run", "T (C)"], "rows": [[at, setting] for at, setting in enumerate(listed)]}
+    read = {"name": "Temperature", "column": "T (C)", "low": "140", "high": "160"}
+    review = {"reading": {"factors": [read], "responses": [], "datasets": [table]}}
+    said = factorial_link.asked_of(review, [{"T_C": v, "y": 1.0} for v in (-1, 0, 1)], "y")[2]
+    assert said == "3 runs" + ("" if certain else " (units worked out: Temperature)")
+
+
+@pytest.mark.parametrize(
+    "held",
+    [[140, 150], [140.6, 159.2], [140, 150, 160, 165], [150, 150], [135, 165]],
+    ids=["high set aside", "measured", "one past the end", "one setting", "a quarter outside"],
+)
+@pytest.mark.parametrize("levels", [("140", "160"), ("140 °C", "160 °C")], ids=str)
+def test_settings_in_the_documents_range_keep_their_units(held: list, levels: tuple) -> None:
+    read = {"name": "T", "low": levels[0], "high": levels[1], "units": "°C"}
+    assert opened(held, read) == (held, "°C", f"{len(held)} runs")
+
+
+@pytest.mark.parametrize(
+    ("held", "low", "high"),
+    [
+        ([1, 2], "0", "10"),  # levels numbered
+        ([0, 0.5, 1], "0", "2"),  # coded from 0 to 1
+        ([0.0, 0.2, 0.4], "0", "400"),  # grams, for milligrams
+        ([134, 150], "140", "160"),  # more than a quarter of the range outside
+        ([-1, 0.5, 1, 1.7], "-5", "5"),  # coded, with one axial run lost
+    ],
+)
+def test_settings_in_the_range_that_a_code_gives_too_are_not_known(held: list, low: str, high: str) -> None:
+    settings, units, said = opened(held, {"name": "T", "low": low, "high": high, "units": "u"})
+    assert (settings, units, said) == (held, "", f"{len(held)} runs (units not known: T)")
 
 
 def test_a_factor_is_found_under_the_name_a_call_gives_its_column() -> None:

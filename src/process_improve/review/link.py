@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import re
 import sys
 from collections import Counter
@@ -44,6 +45,8 @@ NO_RUNS = "the review checked no table of runs, so there is no study to open"
 REFUSED = "Factorial does not open these runs"
 #: The fraction of the range between two levels by which a setting may miss a level and still be at it.
 SLACK = 0.02
+#: How far outside the document's range a setting may lie and be the document's still, as a fraction of the range.
+NEAR = 0.25
 #: What a link says of the factors whose units the review's record does not settle, by :func:`scale_of`'s answer.
 UNSURE = {"worked out": "units worked out", "unknown": "units not known"}
 
@@ -76,6 +79,14 @@ def number(text: object) -> float | None:
         return None
 
 
+def levels_of(read: dict[str, Any] | None) -> tuple[float | None, float | None]:
+    """Return a factor's low and high level as numbers, also where the review wrote the units with them."""
+    if read is None:
+        return None, None
+    low, high = (number(str(read[end]).removesuffix(read.get("units") or "")) for end in ("low", "high"))
+    return low, high
+
+
 def on_scale(values: list[float], first: float, last: float) -> bool:
     """Whether settings are a design's on a scale whose two levels are ``first`` and ``last``.
 
@@ -91,26 +102,59 @@ def on_scale(values: list[float], first: float, last: float) -> bool:
     return not beyond or (min(beyond) < middle < max(beyond) and max(distances) - min(distances) <= 2 * slack)
 
 
-def scale_of(values: list[Any], read: dict[str, Any] | None) -> str:
+def in_range(values: list[float], low: float, high: float) -> bool:
+    """Whether settings are the document's for lying in its range, though they do not hold both of its levels.
+
+    Runs can be set aside, or miss their target, so a setting may lie outside by ``NEAR`` of the range. Settings that
+    a code gives too are not the document's for that: -1 and +1, or levels numbered from -1, 0 or 1. Nor are those
+    less than ``NEAR`` of the range's larger end in size, as when a call holds grams for the document's milligrams.
+    """
+    slack = NEAR * (high - low)
+    numbered = min(values) in (-1, 0, 1) and max(values) <= len(set(values))
+    size = max(map(abs, values)) >= NEAR * max(abs(low), abs(high))
+    inside = low - slack <= min(values) and max(values) <= high + slack
+    return inside and size and not numbered and not {-1, 1} <= set(values)
+
+
+def coding_is_settled(values: list[float], low: float, high: float, listed: list[float]) -> bool:
+    """Whether the record leaves only one reading of settings that hold -1 and +1: that they are coded.
+
+    It does not when they can be the document's own (its range holds -1 and +1) or their logarithm, when they go to
+    other levels than -1, 0 and +1 (the two levels read can be those of the axial runs), or when the settings they
+    stand for are not among those the document lists.
+    """
+    if low > high or (low <= -1 and high >= 1) or (low > 0 and on_scale([math.log10(low), math.log10(high)], -1, 1)):
+        return False
+    if not all(min(abs(v - level) for level in (-1, 0, 1)) <= 2 * SLACK for v in values):
+        return False
+    if not listed or set(values) >= set(listed):  # the document lists nothing, or lists the coded settings
+        return True
+    stands_for = [(low + high) / 2 + v * (high - low) / 2 for v in values]
+    return all(min(abs(v - level) for level in listed) <= 2 * SLACK * (high - low) for v in stands_for)
+
+
+def scale_of(values: list[Any], read: dict[str, Any] | None, listed: list[float] | None = None) -> str:
     """Say what scale a column's settings are on: a key of ``UNSURE``, or "own", "coded" or "labels".
 
-    The record of a call does not say, so this rests on the levels the review read. "own" is the document's units,
-    "coded" is -1, 0 and +1. A column on neither scale, such as levels numbered 1 and 2, is "unknown". "worked out" is
-    a coded column whose levels may be others than the two the review read, as when those are the axial runs'.
+    The record of a call does not say, so this rests on the levels the review read, and on the settings ``listed`` in
+    the tables of the document. "own" is the document's units, "coded" is -1, 0 and +1. "worked out" is a column that
+    holds the coded levels where another reading is possible too (:func:`coding_is_settled`); a column on neither
+    scale, such as levels numbered 1 and 2, is "unknown".
+
+    shortcut: a fit of the cube's runs only, where the review read the levels of the axial runs, is taken for coded at
+    those levels; the record would have to hold the axial distance.
     """
     if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in values):
         return "labels"
-    low, high = (number(read["low"]), number(read["high"])) if read else (None, None)
+    low, high = levels_of(read)
     if low is None or high is None:
         return "labels" if read and {-1, 1} >= set(values) else "unknown"
     own, coded = on_scale(values, low, high), on_scale(values, -1, 1) and low != high
     if own and (not coded or (low, high) == (-1, 1)):
         return "own"
-    if own or not coded:
-        return "unknown"
-    plain = all(min(abs(v - level) for level in (-1, 0, 1)) <= 2 * SLACK for v in values)
-    could_be_own = low > high or (low <= min(values) and max(values) <= high and {low, high} & set(values))
-    return "coded" if plain and not could_be_own else "worked out"
+    if coded and not own:
+        return "coded" if coding_is_settled(values, low, high, listed or []) else "worked out"
+    return "own" if not coded and in_range(values, *sorted((low, high))) else "unknown"
 
 
 def app_name(text: str) -> str:
@@ -131,8 +175,8 @@ def factor_of(column: str, values: list[Any], read: dict[str, Any] | None) -> tu
         if read and {-1, 1} >= set(values):  # a coded column of a factor with two labels
             values = [read["low"] if v < 0 else read["high"] for v in values]
         return {"name": name, "type": "categorical", "levels": list(dict.fromkeys(values)), "units": ""}, values
-    if read and scale in ("coded", "worked out"):
-        low, high = float(read["low"]), float(read["high"])
+    low, high = levels_of(read)
+    if scale in ("coded", "worked out") and low is not None and high is not None:
         values = [(low + high) / 2 + v * (high - low) / 2 for v in values]
     units = "" if scale == "unknown" else units
     return {"name": name, "low": min(values), "high": max(values), "units": units}, values
@@ -167,15 +211,30 @@ def columns_of(rows: list[dict[str, Any]], response: str | None) -> tuple[list[s
     return [k for k in columns if k != block], block
 
 
-def units_said(rows: list[dict[str, Any]], response: str | None, factors_read: list[dict[str, Any]]) -> str:
+def listed_in(datasets: list[dict[str, Any]], factor: dict[str, Any] | None) -> list[float]:
+    """Return the settings of a factor that the document's tables hold, as the review read them."""
+    if factor is None:
+        return []
+    names = {app_name(factor["name"]), app_name(factor.get("column") or factor["name"])}
+    cells = [
+        row[at]
+        for table in datasets
+        for at, column in enumerate(table["columns"])
+        if app_name(column) in names
+        for row in table["rows"]
+        if at < len(row)
+    ]
+    return [setting for setting in map(number, cells) if setting is not None]
+
+
+def units_said(rows: list[dict[str, Any]], response: str | None, reading: dict[str, Any]) -> str:
     """Name the factors whose units the review's record does not settle, for the words of the link; "" for none."""
-    read = by_column(factors_read)
+    read = by_column(reading["factors"])
     found: dict[str, list[str]] = {}
     for column in columns_of(rows, response)[0]:
         factor = read.get(app_name(column))
-        found.setdefault(scale_of([row[column] for row in rows], factor), []).append(
-            factor["name"] if factor else column
-        )
+        scale = scale_of([row[column] for row in rows], factor, listed_in(reading.get("datasets") or [], factor))
+        found.setdefault(scale, []).append(factor["name"] if factor else column)
     told = [f"{words}: {', '.join(found[scale])}" for scale, words in UNSURE.items() if scale in found]
     return f" ({'; '.join(told)})" if told else ""
 
@@ -215,7 +274,7 @@ def asked_of(
     asked = given_design(rows, response, review["reading"]["factors"], named)
     results = [row[response] for row in rows] if response else [None] * len(rows)
     said = f"{len(rows)} runs" if response else f"{len(rows)} planned runs"
-    return asked, results, said + units_said(rows, response, review["reading"]["factors"])
+    return asked, results, said + units_said(rows, response, review["reading"])
 
 
 def pack(study: dict[str, Any], site: str = SITE) -> str:
