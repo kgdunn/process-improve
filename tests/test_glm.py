@@ -13,7 +13,6 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-import statsmodels.api as sm
 from scipy import stats
 
 from process_improve.experiments import reference_catalogue
@@ -21,7 +20,6 @@ from process_improve.experiments._analyses.glm import GlmSpec, _separation, run_
 from process_improve.experiments._tools.analyze_experiment import AnalyzeExperimentInput, analyze_experiment_tool
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.tool_spec import execute_tool_call
-from tests._rates import assert_rate
 
 
 def _runs(name: str) -> pd.DataFrame:
@@ -350,7 +348,7 @@ def _separated(runs: pd.DataFrame, model: str = "main_effects", **options: objec
 
 @pytest.mark.parametrize("coding", ["auto", "actual"])
 def test_a_factor_that_decides_the_outcome_is_named_and_not_given_a_wald_p_value(coding):
-    """Its p-value was 0.9992. Twelve runs, half of them 1: the statistic is the null deviance, 24 ln 2."""
+    """Its p-value was 0.9992."""
     runs = SQUARE.loc[np.repeat(range(4), 3)].reset_index(drop=True).assign(y=lambda d: (d["A"] > 0) * 1.0)
     found = _separated(runs.assign(A=runs["A"] + 300), family="binomial", coding=coding)
     assert found["separation"]["terms"] == ["A"]
@@ -358,10 +356,6 @@ def test_a_factor_that_decides_the_outcome_is_named_and_not_given_a_wald_p_value
     assert found["separation"]["runs"] == list(range(12))
     for row in found["coefficients"]:
         assert [row[key] for key in (*WITHHELD, "exp_ci_low", "exp_ci_high")] == [None] * 7
-    a, b = found["likelihood_ratio_tests"]
-    assert (a["term"], a["df"], a["statistic"]) == ("A", 1, pytest.approx(24 * np.log(2)))
-    assert a["p_value"] == pytest.approx(stats.chi2.sf(24 * np.log(2), 1))
-    assert (b["term"], b["p_value"]) == ("B", pytest.approx(1.0))
 
 
 @pytest.mark.parametrize("link", ["logit", "probit", "cloglog"])
@@ -383,26 +377,16 @@ def test_a_cell_that_is_all_0_or_all_1_leaves_the_other_estimates_as_the_other_r
     expected = next(row for row in alone["coefficients"] if row["term"] == "B")
     for key in ("coefficient", *WITHHELD):
         assert rows["B"][key] == pytest.approx(expected[key], rel=1e-4)
-    # By hand: the deviance of the model without T, a fit of B alone, less the deviance of the model.
-    family = sm.families.Binomial({"logit": sm.families.links.Logit, "probit": sm.families.links.Probit,
-                                   "cloglog": sm.families.links.CLogLog}[link]())  # fmt: skip
-    without = sm.GLM(np.column_stack([runs["y"], 20 - runs["y"]]), sm.add_constant(runs[["B"]]), family=family).fit()
-    test = found["likelihood_ratio_tests"][0]
-    assert (test["term"], test["df"]) == ("T", 2)
-    assert test["statistic"] == pytest.approx(without.deviance - found["deviance"], rel=1e-5)
-    assert test["p_value"] < 1e-6
 
 
 def test_a_cell_of_counts_of_zero_separates_a_poisson_model():
-    """The largest log-likelihood is the other cells' alone, so the statistic is worked from the counts' means."""
+    """B is estimated from the other cell, whose counts of 10 and 14 give its standard error."""
     runs = pd.concat([SQUARE] * 2, ignore_index=True)
     runs["y"] = np.where(runs["A"] > 0, 0.0, 6.0 + runs["B"])
     found = _separated(runs, family="poisson")
     assert (found["separation"]["terms"], found["separation"]["coefficients"]) == (["A"], ["Intercept", "A"])
     assert "a mean of exactly 0" in found["separation"]["note"]
     assert found["coefficients"][2]["std_error"] == pytest.approx(np.sqrt((1 / 10 + 1 / 14) / 4), rel=1e-4)
-    # Without A the mean of each level of B halves, so the deviance rises by 2 (24 ln 2): 24 counts in all.
-    assert found["likelihood_ratio_tests"][0]["statistic"] == pytest.approx(48 * np.log(2))
 
 
 def test_a_count_of_one_and_a_chance_of_one_under_the_log_link_are_no_ends():
@@ -430,7 +414,6 @@ def test_results_that_are_all_the_same_are_not_laid_on_a_term():
     found = _separated(pd.concat([SQUARE] * 2).assign(y=0.0), family="binomial")
     assert found["separation"]["terms"] == []
     assert "as every result is the same" in found["separation"]["note"]
-    assert [test["p_value"] for test in found["likelihood_ratio_tests"]] == pytest.approx([1.0, 1.0])
 
 
 def test_one_factor_separates_when_its_ranges_for_0_and_1_meet_in_a_point_at_most():
@@ -461,55 +444,6 @@ def test_a_steep_fit_that_is_not_separated_keeps_its_wald_tests():
     assert found["goodness_of_fit"]["hosmer_lemeshow"]["p_value"] > 0.99, "it was not a number: 0 over 0 at x = 60"
 
 
-def test_the_likelihood_ratio_tests_are_the_differences_of_the_deviances(coupons):
-    """Beside the Wald tests of a fit that does not separate, close to them for thousands of trials."""
-    model = "redeemed ~ A + B + C + B:C"
-    found = run_glm(coupons, model, GlmSpec("binomial", trials="n"))
-    for test, row in zip(found["likelihood_ratio_tests"], found["coefficients"][1:], strict=True):
-        kept = [term for term in ("A", "B", "C", "B:C") if term != test["term"]]
-        without = run_glm(coupons, f"redeemed ~ {' + '.join(kept)}", GlmSpec("binomial", trials="n"))
-        assert test["statistic"] == pytest.approx(without["deviance"] - found["deviance"], abs=1e-6)
-        assert test["statistic"] == pytest.approx(row["z_value"] ** 2, rel=0.01)
-        assert (test["term"], test["df"]) == (row["term"], 1)
-    assert "likelihood_ratio_tests" not in run_glm(coupons, model, "gaussian")
-
-
-def test_with_an_estimated_dispersion_the_ratio_is_referred_to_f(coupons):
-    found = run_glm(coupons, "redeemed ~ A + B", GlmSpec("binomial", trials="n", dispersion="pearson"))
-    fixed = run_glm(coupons, "redeemed ~ A + B", GlmSpec("binomial", trials="n"))
-    for test, plain in zip(found["likelihood_ratio_tests"], fixed["likelihood_ratio_tests"], strict=True):
-        ratio = plain["statistic"] / found["dispersion"]
-        assert (test["statistic"], test["p_value"]) == pytest.approx((ratio, stats.f.sf(ratio, 1, 5)))
-
-
-def test_a_model_of_one_term_and_no_intercept_is_tested_against_a_chance_of_a_half():
-    runs = pd.DataFrame({"x": [-1.0, -1.0, 1.0, 1.0], "y": [6.0, 8.0, 13.0, 15.0]})
-    [test] = run_glm(runs, "y ~ x - 1", GlmSpec("binomial", trials=20))["likelihood_ratio_tests"]
-    # The model's chances at the two settings are q and 1 - q, so a pass at the one counts as a failure at the other.
-    q = (6 + 8 + (20 - 13) + (20 - 15)) / 80
-    chances = np.where(runs["x"] < 0, q, 1 - q)
-    gained = stats.binom.logpmf(runs["y"], 20, chances) - stats.binom.logpmf(runs["y"], 20, 0.5)
-    assert test["statistic"] == pytest.approx(2 * gained.sum())
-
-
-@pytest.mark.slow
-def test_beside_a_factor_that_often_separates_a_factor_without_effect_is_called_real_at_the_stated_rate():
-    """At A high nearly every unit passes, all of them in a third of the draws; A is found in every draw."""
-    chance = np.where(SQUARE["A"] > 0, 0.995, 0.4)
-    separated = []
-
-    def called_real(rng: np.random.Generator) -> bool:
-        found = run_glm(SQUARE.assign(y=rng.binomial(100, chance)), "y ~ A + B", GlmSpec("binomial", trials=100))
-        separated.append("separation" in found)
-        a, b = found["likelihood_ratio_tests"]
-        if a["p_value"] > 1e-6:
-            raise AssertionError(f"the factor that decides the outcome has p = {a['p_value']}")
-        return b["p_value"] < 0.05
-
-    assert_rate(called_real, 0.05, draws=1000)
-    assert 0.2 < np.mean(separated) < 0.5
-
-
 def test_the_tool_passes_the_separation_on_and_gives_no_p_value():
     runs = [{"A": a, "B": b, "y": int(a > 0)} for a in (-1, 1) for b in (-1, 1) for _ in range(3)]
     found = execute_tool_call(
@@ -518,6 +452,5 @@ def test_the_tool_passes_the_separation_on_and_gives_no_p_value():
          "model": "main_effects"},
     )  # fmt: skip
     assert found["glm"]["coefficients"][1]["p_value"] is None
-    assert found["glm"]["likelihood_ratio_tests"][0]["p_value"] < 1e-4
     assert [w["message"] for w in found["library_warnings"]] == [found["glm"]["separation"]["note"]]
     json.dumps(found)

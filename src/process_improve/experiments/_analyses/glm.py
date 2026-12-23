@@ -30,8 +30,7 @@ line and every failure on the other, or a whole cell of a factor holds only fail
 The likelihood then rises for ever along that combination, so the coefficients in it have no finite
 estimate (Albert and Anderson, 1984), and a Wald test of one, at whatever value the search stopped,
 divides by a standard error that grows faster than the coefficient (Hauck and Donner, 1977): the
-factor that decides the outcome came out at p = 0.999 (#1969). The deviance does have a limit, so the
-likelihood-ratio test of a term, the rise in the deviance when the term leaves the model, still holds.
+factor that decides the outcome came out at p = 0.999 (#1969).
 """
 
 from __future__ import annotations
@@ -39,7 +38,6 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import partial
 from typing import Any
 
 import numpy as np
@@ -259,44 +257,9 @@ def separation_note(separation: dict[str, Any], family: str) -> str:
     return (
         f"The results separate: {cause}, the model takes {len(separation['runs'])} run(s) to {outcome}, so the "
         f"coefficients of {', '.join(separation['coefficients'])} have no finite estimate. The coefficient given for "
-        "each is where the search stopped, and it has no standard error, Wald test or interval (None). Read "
-        "likelihood_ratio_tests for the terms, fit a smaller model, or add runs where the outcome varies."
+        "each is where the search stopped, and it has no standard error, Wald test or interval (None). Fit "
+        "a smaller model, or add runs where the outcome varies."
     )
-
-
-def _deviance(endog: np.ndarray, family: str, link_name: str, columns: np.ndarray) -> float:
-    """Return the deviance of the family's model of ``endog`` on ``columns``; it has a limit under separation too."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return float(sm.GLM(endog, columns, family=FAMILIES[family][0](LINKS[link_name]())).fit().deviance)
-
-
-def _likelihood_ratio_tests(
-    deviance_of: Callable[[np.ndarray], float],
-    exog: pd.DataFrame,
-    full: float,
-    dispersion: float,
-    df_error: float | None,
-) -> list[dict[str, Any]]:
-    """Return the likelihood-ratio test of each term: the rise in the deviance when its columns leave the model.
-
-    ``deviance_of`` fits a model matrix, and ``full`` is the deviance of the whole model. The rise over a
-    known ``dispersion`` is referred to chi-squared on the term's columns; over one estimated on ``df_error``
-    degrees of freedom, to F.
-    """
-    matrix = exog.to_numpy(dtype=float)
-    tests = []
-    for name, place in exog.design_info.term_name_slices.items():
-        if name == "Intercept":
-            continue
-        df = place.stop - place.start
-        kept = np.delete(matrix, np.r_[place], axis=1)
-        # A model of one term and no intercept leaves no column: its linear predictor is 0.
-        without = deviance_of(kept if kept.shape[1] else np.zeros((len(kept), 1)))
-        statistic = max(without - full, 0.0) / dispersion
-        p_value = stats.chi2.sf(statistic, df) if df_error is None else stats.f.sf(statistic / df, df, df_error)
-        tests.append({"term": name, "df": df, "statistic": statistic, "p_value": float(p_value)})
-    return tests
 
 
 @dataclass(frozen=True)
@@ -366,11 +329,7 @@ def run_glm(
         ``p_value`` is None and ``goodness_of_fit_note`` says why. The chi-squared distribution is an
         approximation for large counts: with one trial per run the two tests say nothing of the fit.
 
-        For the binomial and Poisson families under a logit, probit, complementary log-log or log link,
-        ``likelihood_ratio_tests`` has each term's ``statistic``, the rise in the deviance when the term
-        leaves the model, over the dispersion, with its ``df`` and ``p_value``: chi-squared, or F when the
-        dispersion is estimated. As a Wald test does, each takes the other terms as they are coded, so a main
-        effect beside its interaction is tested where the other factor's column is 0. When the terms separate
+        When the terms of a binomial or Poisson model separate
         the results (see the module's text) there is also ``separation``: the ``terms`` that do, the
         ``coefficients`` with no finite estimate, whose standard error, Wald test and interval are None, the
         ``runs`` (row labels) whose mean goes to 0 or 1, and a ``note``.
@@ -454,11 +413,6 @@ def run_glm(
         )
         if n is not None:
             result["log_likelihood_trials"] = _bernoulli_log_likelihood(y, n, mu)
-    if open_ends:
-        df_error = None if method == "fixed" else float(fitted.df_resid)
-        result["likelihood_ratio_tests"] = _likelihood_ratio_tests(
-            partial(_deviance, endog, family, link_name), exog, float(fitted.deviance), phi, df_error
-        )
     result |= separation
     if new_points is not None:
         rows = build_design_matrices([exog.design_info], new_points, return_type="dataframe")[0]

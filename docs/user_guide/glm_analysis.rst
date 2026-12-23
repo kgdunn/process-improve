@@ -46,8 +46,6 @@ Under the logit link, a coefficient is a change in the log-odds of redemption, a
 redemption by 1.18. The result also holds:
 
 - each coefficient's Wald ``z_value``, ``p_value`` and interval;
-- ``likelihood_ratio_tests``, for a binomial or Poisson model: for each term, the rise in the deviance when
-  the term leaves the model, compared with a chi-squared distribution;
 - the ``log_likelihood``, ``deviance`` and ``pearson_chi2``;
 - the ``goodness_of_fit`` tests, with Hosmer and Lemeshow's for a binomial response. Pearson's and the
   deviance's compare the scatter with a known dispersion: 1 for a count, or the ``dispersion`` given as
@@ -80,12 +78,10 @@ passes or all failures, and for a count that is 0 in every run at a label.
    )["glm"]
    print(out["separation"]["terms"])                                    # ['Seal']
    print(out["coefficients"][1]["p_value"])                             # None
-   print(round(out["likelihood_ratio_tests"][0]["p_value"], 4))         # 0.0009
 
 The call warns, and ``separation`` names the terms that separate the results and the ``coefficients`` with no
-finite estimate, whose standard error, Wald test and interval are None. The likelihood-ratio test needs only
-the largest value of the likelihood, which exists, so read the terms from ``likelihood_ratio_tests``. For few
-runs its chi-squared distribution is an approximation. Runs at settings between the two, where some units pass
+finite estimate, whose standard error, Wald test and interval are None.
+Runs at settings between the two, where some units pass
 and some fail, give the coefficient a finite estimate.
 
 Families, links and conventions

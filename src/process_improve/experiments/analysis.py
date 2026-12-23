@@ -1415,7 +1415,6 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
         if not np.allclose(refit, given, rtol=1e-6, atol=1e-6 if "separation" in result else 1e-10):
             warnings.warn(_NOT_THE_SAME_MODEL, category=UserWarning, stacklevel=user_stacklevel())
         result["coefficients_actual"] = result["coefficients"]
-        # The tests of the terms are of the coefficients shown, so they are the coded model's too.
         result |= {key: _readable_terms(coded[key]) for key in _GLM_BY_TERM if key in coded}
     if coding:
         result["factor_coding"] = coding
@@ -1424,7 +1423,7 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
 
 
 #: The entries of a generalized linear model that name its terms, and so depend on how the factors are coded.
-_GLM_BY_TERM = ("coefficients", "likelihood_ratio_tests", "separation")
+_GLM_BY_TERM = ("coefficients", "separation")
 
 
 def _readable_terms(entry: list[dict[str, Any]] | dict[str, Any]) -> list[dict[str, Any]] | dict[str, Any]:
@@ -1709,13 +1708,11 @@ def analyze_experiment(  # noqa: PLR0913
         ``deviance`` and ``pearson_chi2``, the ``goodness_of_fit`` tests (Hosmer and Lemeshow's
         for the binomial family; Pearson's and the deviance's have a p-value only where the dispersion is
         known, as for a count, and ``goodness_of_fit_note`` says so otherwise), and the ``fitted`` mean of
-        each run with its interval; with ``new_points``, ``predictions`` there as well. A binomial or
-        Poisson model under a logit, probit, complementary log-log or log link also has
-        ``likelihood_ratio_tests``, one for each term beside its coefficients' Wald tests. When a term
+        each run with its interval; with ``new_points``, ``predictions`` there as well. When a term
         decides the outcome, as when every unit fails at one label of a factor, its coefficient has no
         finite estimate: the result then has ``separation``, which names the ``terms`` and the
         ``coefficients``, with a warning, and the standard errors, Wald tests and intervals of those
-        coefficients are ``None``. The likelihood-ratio test still holds.
+        coefficients are ``None``.
         See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the
