@@ -15,11 +15,7 @@ import numpy as np
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.experiments.visualization.plots.surfaces import (
-    N_GRID,
-    _compute_grid,
-    _extent,
-)
+from process_improve.experiments.visualization.plots.surfaces import _compute_grid, _extent
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
     DOE_PALETTE,
@@ -226,9 +222,8 @@ class DesirabilityContourPlot(BasePlot):
             each = [individual_desirability(value, goal) for value, goal in zip(predicted, goals, strict=True)]
             return overall_desirability(each, goals, importances)
 
-        z_matrix = [
-            [desirability([surface[j][i] for surface in surfaces]) for i in range(N_GRID)] for j in range(N_GRID)
-        ]
+        # One row of each response's surface at a time, then one point of each: the grid is the surfaces' own.
+        z_matrix = [[desirability(list(at)) for at in zip(*rows, strict=True)] for rows in zip(*surfaces, strict=True)]
         layers = [
             LayerSpec(
                 mark=MarkType.contour,

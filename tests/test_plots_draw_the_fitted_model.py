@@ -17,7 +17,7 @@ import pytest
 import statsmodels.formula.api as smf
 
 from process_improve.experiments import analyze_experiment
-from process_improve.experiments.visualization.plots import create_plot
+from process_improve.experiments.visualization.plots import create_plot, surfaces
 
 #: Two factors in their own units, with the settings at coded -1 and +1.
 RANGES = {"Temp": (150.0, 200.0), "Time": (10.0, 30.0)}
@@ -390,6 +390,24 @@ def test_a_response_without_a_model_counts_as_zero_in_the_desirability() -> None
     ).to_spec()
     # At (+1, +1) the first is at its high limit, 4, and the second at 0, half of its ramp: sqrt(1 * 1/2).
     assert spec.panels[0].layers[0].style["z_matrix"][-1][-1] == pytest.approx(np.sqrt(0.5))
+
+
+def test_the_desirability_is_worked_out_on_the_grid_of_the_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second copy of the grid's size read the wrong points of each surface when the two differed."""
+    goal = {"goal": "maximize", "low": -4.0, "high": 4.0}
+    asked = {"optimization": {"responses": [{"name": "p", **_by_hand(), **goal}]}}
+
+    def drawn() -> np.ndarray:
+        spec = create_plot("desirability_contour", analysis_results=asked, factors_to_plot=["A", "B"]).to_spec()
+        return np.array(spec.panels[0].layers[0].style["z_matrix"])
+
+    full = drawn()  # the plot's module is loaded before the size changes
+    monkeypatch.setattr(surfaces, "N_GRID", 5)
+    coarse = drawn()
+    assert coarse.shape == (5, 5)
+    # 1 + 2 A + B runs from -2 to 4 over the box: the ramp from -4 to 4 gives 1/4 and 1 at the two corners.
+    assert [coarse[0, 0], coarse[-1, -1]] == pytest.approx([0.25, 1.0])
+    assert [full[0, 0], full[-1, -1]] == pytest.approx([0.25, 1.0])
 
 
 def test_the_profiler_holds_two_labels_at_one_of_them_and_needs_no_residual_variance() -> None:

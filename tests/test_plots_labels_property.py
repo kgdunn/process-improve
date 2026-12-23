@@ -23,7 +23,7 @@ import statsmodels.formula.api as smf
 from patsy import PatsyError
 
 from process_improve.experiments import analyze_experiment
-from process_improve.experiments.visualization.plots import create_plot, optimization_plots, surfaces
+from process_improve.experiments.visualization.plots import create_plot, surfaces
 from process_improve.tool_spec import clean
 
 #: The levels of the factor L, in the order the runs first have them.
@@ -134,8 +134,7 @@ PLOTS = (
 @pytest.fixture(autouse=True)
 def _coarse_grid(monkeypatch: pytest.MonkeyPatch) -> None:
     """Draw each surface on 6 x 6 points in place of 50 x 50: the values are the property, not how many there are."""
-    for module in (surfaces, optimization_plots):
-        monkeypatch.setattr(module, "N_GRID", 6)
+    monkeypatch.setattr(surfaces, "N_GRID", 6)
 
 
 class Case:
