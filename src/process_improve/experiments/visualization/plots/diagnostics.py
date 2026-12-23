@@ -8,8 +8,9 @@ The diagnostic plots assess model adequacy:
 - Residuals vs order: check for time-dependent patterns
 - Box-Cox: find the optimal power transformation
 
-All consume the ``residual_diagnostics`` or ``box_cox`` keys from
-:func:`~process_improve.experiments.analysis.analyze_experiment`. With ``studentized=True`` the
+All but the last consume the ``residual_diagnostics`` key from
+:func:`~process_improve.experiments.analysis.analyze_experiment`; the Box-Cox plot fits the
+analysis's model again to the runs, at each power. With ``studentized=True`` the
 two residual plots draw each run's externally studentized residual, with limits (see
 :func:`_studentized`).
 """
@@ -19,11 +20,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
+from patsy import dmatrix
 from scipy import stats
 
 from process_improve.experiments._analyses._shared import _LEVERAGE_OF_ONE
+from process_improve.experiments._analyses.box_cox import _profile
 from process_improve.experiments._analyses.diagnostics import run_order_positions
+from process_improve.experiments._analyses.split_plot import sum_coding_env
 from process_improve.experiments._analyses.transforms import to_model_scale, transform_label
+from process_improve.experiments._formula import stand_ins_for, with_stand_ins
+from process_improve.experiments.analysis import _add_block_term, _safe_formula_data
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DIAGNOSTIC_COLORS, DOE_PALETTE
 from process_improve.visualization.spec import (
@@ -640,18 +647,27 @@ class ResidualsVsOrderPlot(BasePlot):
 # ---------------------------------------------------------------------------
 
 
+#: The step through the profile's grid of powers, 0.001 apart, that the line is drawn at: 0.025.
+_BOX_COX_STEP = 25
+
+
 @register_plot("box_cox")
 class BoxCoxPlot(BasePlot):
     """Box-Cox log-likelihood profile plot.
 
-    Shows the log-likelihood as a function of lambda with a confidence
-    interval.  The optimal lambda is at the peak.
+    Shows the log-likelihood of the fitted model as a function of lambda, with the line that
+    bounds the confidence interval. The optimal lambda is at the peak. The likelihood at each
+    lambda is that of the model of ``analysis_results`` fitted to the response at that power,
+    so the peak and the interval are those of ``analyze_experiment(..., analysis_type="box_cox")``.
+
+    Without a fitted model the profile is of the response alone, about its mean, and the title
+    says so: with real effects the response's own distribution says nothing of the model's errors.
 
     Data sources
     ------------
-    Requires ``design_data`` with ``response_column`` (all positive
-    response values), or ``analysis_results`` containing
-    ``residual_diagnostics`` with residuals and fitted values.
+    Requires ``design_data`` with ``response_column`` (the untransformed response, all values
+    positive). With ``analysis_results`` it also needs the columns that the model's formula
+    names: the residuals and fitted values alone do not hold the model to fit again.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -660,40 +676,33 @@ class BoxCoxPlot(BasePlot):
         Returns
         -------
         ChartSpec
-        """
-        # Get response values
-        y = self._get_response_values()
-        if y is None or len(y) < 3:
-            return ChartSpec(title="Box-Cox Plot - insufficient data")
 
-        if np.any(np.array(y) <= 0):
+        Raises
+        ------
+        ValueError
+            If ``design_data`` lacks a column that the fitted model's formula names.
+        """
+        found = self._response_and_model()
+        if found is None or len(found[0]) < 3:
+            return ChartSpec(title="Box-Cox Plot - insufficient data: pass design_data with the response column")
+        y, exog = found
+        if np.any(y <= 0):
             return ChartSpec(title="Box-Cox Plot - requires all positive response values")
 
-        y_arr = np.array(y, dtype=float)
+        profile = _profile(y, np.ones((len(y), 1)) if exog is None else exog)
+        if profile.residual_df < 1:
+            return ChartSpec(title="Box-Cox Plot - the model leaves no residual degrees of freedom")
+        title = "Box-Cox Transformation" + (" of the Response Alone" if exog is None else "")
 
-        # Compute log-likelihood over a range of lambdas
-        lambdas = np.linspace(-3, 3, 200)
-        log_likes = []
-        n = len(y_arr)
-        for lam in lambdas:
-            if abs(lam) < 1e-10:  # noqa: SIM108
-                y_t = np.log(y_arr)
-            else:
-                y_t = (y_arr**lam - 1.0) / lam
-            # Log-likelihood (proportional)
-            ss = float(np.sum((y_t - y_t.mean()) ** 2))
-            ll = -n / 2.0 * np.log(ss / n) + (lam - 1) * np.sum(np.log(y_arr))
-            log_likes.append(float(ll))
+        # The scaled power's sum of squares holds the transform's Jacobian: this is the log-likelihood at each lambda.
+        lambdas = [float(lam) for lam in profile.grid[::_BOX_COX_STEP]]
+        log_likes = [float(-len(y) / 2 * np.log(value / len(y))) for value in profile.values[::_BOX_COX_STEP]]
+        best_lambda = profile.lmbda
+        best_ll = float(-len(y) / 2 * np.log(profile.s_min / len(y)))
+        at_end = best_lambda in (lambdas[0], lambdas[-1])
 
-        # Optimal lambda
-        best_idx = int(np.argmax(log_likes))
-        best_lambda = float(lambdas[best_idx])
-        best_ll = log_likes[best_idx]
-
-        # 95% CI: log-likelihood within chi2(1)/2 of maximum
-        from scipy.stats import chi2  # noqa: PLC0415
-
-        ci_threshold = best_ll - chi2.ppf(self.confidence_level, 1) / 2.0
+        # The interval: log-likelihood within chi2(1)/2 of the maximum
+        ci_threshold = best_ll - stats.chi2.ppf(self.confidence_level, 1) / 2.0
 
         # Build data
         line_data = [
@@ -716,7 +725,7 @@ class BoxCoxPlot(BasePlot):
             data=opt_data,
             x=Encoding(field="lambda"),
             y=Encoding(field="log_likelihood"),
-            name=f"Optimal λ = {best_lambda:.2f}",
+            name=f"Optimal λ = {best_lambda:.2f}" + (", the end of the range searched" if at_end else ""),
             color=DOE_PALETTE["negative"],
             style={"size": 12, "symbol": "diamond"},
         )
@@ -754,33 +763,37 @@ class BoxCoxPlot(BasePlot):
         panel = PanelSpec(
             layers=[line_layer, opt_layer],
             annotations=annotations,
-            title="Box-Cox Transformation",
+            title=title,
             x_title="λ (Power Parameter)",
             y_title="Log-Likelihood",
         )
 
         return ChartSpec(
             panels=[panel],
-            title="Box-Cox Transformation",
+            title=title,
             plot_type="box_cox",
             metadata={"optimal_lambda": best_lambda},
         )
 
-    def _get_response_values(self) -> list[float] | None:
-        """Extract response values from design data or analysis results."""
-        if self.design_data and self.response_column:
-            import pandas as pd  # noqa: PLC0415
+    def _response_and_model(self) -> tuple[np.ndarray, np.ndarray | None] | None:
+        """Return the measured responses and the fitted model's matrix at their runs, or None without the responses.
 
-            df = pd.DataFrame(self.design_data)
-            if self.response_column in df.columns:
-                # A run without a response is not in the fit, nor in the profile: a NaN made every value NaN.
-                return [float(v) for v in df[self.response_column].dropna()]
-
-        # Try to reconstruct from fitted + residuals
-        diag = self._get_residual_diagnostics()
-        fitted = diag.get("fitted_values", [])
-        residuals = diag.get("residuals", [])
-        if fitted and residuals and len(fitted) == len(residuals):
-            return [f + r for f, r in zip(fitted, residuals)]  # noqa: B905
-
-        return None
+        The matrix is None when ``analysis_results`` holds no model. Its columns span what the analysis
+        fitted, which is all that the residual sum of squares depends on.
+        """
+        frame = pd.DataFrame(self.design_data)
+        if self.response_column not in frame.columns:
+            return None
+        # A run without a response is not in the fit, nor in the profile (#1679).
+        frame = frame.dropna(subset=[self.response_column])
+        formula = (self.analysis_results.get("model_summary") or {}).get("formula", "")
+        if "~" not in formula:
+            return frame[self.response_column].to_numpy(dtype=float), None
+        # The block contrasts a blocked fit's formula names, as the analysis makes them.
+        data, _, _ = _add_block_term(frame, "y ~ 1", "main_effects")
+        rhs = formula.split("~", 1)[1]
+        stand_ins = stand_ins_for(rhs, data.columns)
+        rhs, data = with_stand_ins(rhs, stand_ins), data.rename(columns=stand_ins)
+        data = _safe_formula_data(rhs, data, list(data.columns))
+        exog = dmatrix(rhs, data, eval_env=sum_coding_env(), return_type="dataframe")
+        return frame.loc[exog.index, self.response_column].to_numpy(dtype=float), exog.to_numpy(dtype=float)

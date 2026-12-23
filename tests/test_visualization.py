@@ -2763,18 +2763,10 @@ class TestBoxCoxPlotEdgeCases:
         spec = plot.to_spec()
         assert "requires all positive" in spec.title.lower()
 
-    def test_response_reconstructed_from_fitted_and_residuals(
-        self,
-        residual_diagnostics: dict,
-    ) -> None:
-        """Without design data the response is rebuilt as fitted + residuals."""
-        plot = create_plot(
-            "box_cox",
-            analysis_results={"residual_diagnostics": residual_diagnostics},
-        )
-        spec = plot.to_spec()
-        assert spec.plot_type == "box_cox"
-        assert "optimal_lambda" in spec.metadata
+    def test_the_residuals_alone_do_not_hold_the_model(self, residual_diagnostics: dict) -> None:
+        """EX8-01: the response rebuilt as fitted + residuals was profiled about its mean, with no model."""
+        plot = create_plot("box_cox", analysis_results={"residual_diagnostics": residual_diagnostics})
+        assert "pass design_data with the response column" in plot.to_spec().title
 
     def test_response_column_missing_from_design_data(self) -> None:
         """A response column absent from the design columns yields no values."""
