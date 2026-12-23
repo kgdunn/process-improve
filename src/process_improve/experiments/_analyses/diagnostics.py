@@ -155,6 +155,11 @@ def _breusch_pagan_p_value(exog: np.ndarray, statistic: float) -> float | None:
     seeded by the size of the design, and its rows are put in one order first, so the same runs
     have the same p-value in any order.
 
+    shortcut: the order of the rows follows that of the model's terms, so the same model with its terms
+    written in another order gives another estimate, within the error of the draws (0.03 at a p-value of 0.5,
+    0.005 at 0.05). Ordering the terms by name would make the p-value depend on the names of the factors, and
+    by their values on the units; draw more, or find an order that depends on neither, if two decimals must agree.
+
     The draws take 1 to 6 ms for 16 runs, 4 to 30 ms for 100 and 0.04 to 0.34 s for 1000, the most where
     the p-value is small.
     """

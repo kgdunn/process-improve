@@ -3126,16 +3126,32 @@ class TestConstantVarianceTest:
             assert_unchanged(lambda table: self._p_value(table, "(A + B + C)**2"), runs, shuffled, rtol=0.0)
 
     def test_the_p_value_is_that_of_the_statistic_simulated_through_statsmodels(self) -> None:
-        """Another simulation, with statsmodels' own statistic, on a design that is not balanced."""
+        """Another simulation, of the statistic statsmodels gives, on a design that is not balanced.
+
+        The reference has 200,000 draws, so what is left is the error of the package's own draws. It stops, a
+        thousand draws at a time, once 400 statistics are as large; the two are compared at 4 standard errors
+        of that count: 0.06 for a p-value near 0.5, 0.01 near 0.05. (At a fixed 0.05, with a reference of 2,000
+        draws, one response in fifty failed by chance, and a p-value near the level could be 0.05 off.)
+        """
         rng = np.random.default_rng(11)
         runs = pd.DataFrame(rng.uniform(-1, 1, (12, 2)), columns=["A", "B"]).assign(y=0.0)
         exog = smf.ols("y ~ A * B", runs).fit().model.exog
-        left = np.eye(12) - exog @ np.linalg.pinv(exog)
-        noise = [het_breuschpagan(left @ rng.standard_normal(12), exog)[0] for _ in range(2000)]
-        for seed in range(4):
+        basis = np.linalg.qr(exog)[0]
+
+        def statistics(responses: np.ndarray) -> np.ndarray:
+            squared = (responses - responses @ basis @ basis.T) ** 2
+            centered = squared - squared.mean(axis=1, keepdims=True)
+            return 12 * ((centered @ basis) ** 2).sum(axis=1) / (centered**2).sum(axis=1)
+
+        some = rng.standard_normal((20, 12))
+        assert statistics(some) == pytest.approx([het_breuschpagan(y - basis @ (basis.T @ y), exog)[0] for y in some])
+        noise = statistics(rng.standard_normal((200_000, 12)))
+        for seed in range(8):
             y = np.random.default_rng(seed).standard_normal(12)
-            as_large = np.mean(np.asarray(noise) >= het_breuschpagan(left @ y, exog)[0])
-            assert self._p_value(runs.assign(y=y), "A * B") == pytest.approx(as_large, abs=0.05)
+            as_large = float(np.mean(noise >= statistics(y[None, :])[0]))
+            draws = min(1000 * np.ceil(0.4 / as_large), 10_000)
+            four_errors = 4 * np.sqrt(as_large * (1 - as_large) / draws)
+            assert self._p_value(runs.assign(y=y), "A * B") == pytest.approx(as_large, abs=four_errors)
 
     @pytest.mark.parametrize("rhs", ["A * B * C", "(A + B + C)**3 - A:B:C + I(A * B * C)"])
     def test_a_model_of_every_setting_in_duplicate_cannot_be_tested(self, rhs: str) -> None:
