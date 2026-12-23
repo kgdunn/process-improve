@@ -1254,6 +1254,29 @@ def _in_blocks(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     return points.assign(**in_block)
 
 
+def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
+    """Return the new points with each factor of labels in the runs' own type, refusing a label that no run has.
+
+    Points copied from the study's rows can carry a category whose runs were left out, which the model
+    does not have (see :func:`analyze_experiment`), and patsy asks for the same categories.
+    """
+    own = {c: fit.df[c] for c in fit.factor_cols if c in points and not _is_numeric(fit.df[c])}
+    for name, column in own.items():
+        known = set(column)
+        unknown = sorted({str(v) for v in points[name].dropna() if v not in known})
+        if unknown:
+            raise ValueError(
+                f"new_points sets {name} to {unknown}, which no run has: {sorted(map(str, known))}. A label without "
+                "runs has no estimate to predict from."
+            )
+    return points.assign(
+        **{
+            name: points[name].astype(column.dtype if isinstance(column.dtype, pd.CategoricalDtype) else object)
+            for name, column in own.items()
+        }
+    )
+
+
 def _handlers(
     fit: _Fit,
     new_points: pd.DataFrame | None,
@@ -1261,7 +1284,7 @@ def _handlers(
     box_cox_shifts: Sequence[float] | None = None,
 ) -> dict[str, Callable[[], dict[str, Any]]]:
     """Every analysis, keyed by analysis type, each run only when requested."""
-    points = None if new_points is None else _in_blocks(new_points, fit)
+    points = None if new_points is None else _in_blocks(_at_known_labels(new_points, fit), fit)
     if points is not None:  # as the runs are, for np.reciprocal (see analyze_experiment)
         points = points.astype({c: float for c in fit.factor_cols if c in points and is_integer_dtype(points[c])})
     weighted = points is not None and fit.weights in points.columns

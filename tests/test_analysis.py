@@ -3595,6 +3595,39 @@ class TestSignificanceWithLabels:
         assert found["model_summary"]["rank_deficient"] is False
         assert found["anova_table"] == expected["anova_table"]
 
+    @pytest.mark.parametrize("how", ["filtered", "responses missing"])
+    @pytest.mark.parametrize("analysis", ["prediction", "confirmation_test", "glm"])
+    def test_new_points_copied_from_the_runs_are_predicted_when_a_label_lost_its_runs(
+        self, analysis: str, how: str
+    ) -> None:
+        """The points still carry the category without runs: they are predicted as points of text labels are."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).assign(y=lambda d: np.round(d["y"]))
+        kept = runs.assign(cat=runs["cat"].astype("category"))
+        kept = kept[kept["cat"] != "c"] if how == "filtered" else kept.assign(y=kept["y"].where(kept["cat"] != "c"))
+        points = kept[["T", "P", "cat"]].head(2)
+        options = {"analysis_type": analysis, "new_points": points}
+        options |= {"observed_at_new": [50.0, 51.0]} if analysis == "confirmation_test" else {}
+        options |= {"family": "poisson"} if analysis == "glm" else {}
+        found = self._quiet(kept, **options)
+        options["new_points"] = points.astype({"cat": str})
+        expected = self._quiet(runs[runs["cat"] != "c"], **options)
+        key = "predictions" if analysis == "prediction" else analysis
+        assert found[key] == expected[key]
+
+    @pytest.mark.parametrize("dtype", ["category", "str"])
+    def test_a_new_point_at_a_label_without_runs_is_refused_by_name(self, dtype: str) -> None:
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).astype({"cat": dtype})
+        with pytest.raises(ValueError, match=r"new_points sets cat to \['c'\], which no run has: \['a', 'b'\]"):
+            self._quiet(
+                runs[runs["cat"] != "c"], analysis_type="prediction", new_points=runs[["T", "P", "cat"]].head(3)
+            )
+
+    @staticmethod
+    def _quiet(runs: pd.DataFrame, **options: object) -> dict:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the fit says that it lacks rank
+            return TestSignificanceWithLabels._lists(runs, **options)
+
     def test_a_main_effect_aliased_with_interactions_of_labels_keeps_its_verdict(self) -> None:
         """Nine runs of three factors at three labels, twice: each main effect lies in the other two's interaction.
 
