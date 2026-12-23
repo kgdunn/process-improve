@@ -116,6 +116,22 @@ def test_runs_that_give_another_fit_are_refused_where_the_units_matter() -> None
     assert _spec(runs.iloc[:-3], analysis).title == "Box-Cox Transformation"  # some of the runs
 
 
+@pytest.mark.parametrize("model", ["I(T ** 2) + t", "np.exp(T / 100) + t", "T:t", "T * t + I(T ** 2)"])
+def test_coded_runs_never_give_another_lambda_than_the_analysis(model: str) -> None:
+    """Only the last of these is the same model in coded units; nothing but the fit says which."""
+    runs = pd.DataFrame(list(itertools.product((150.0, 175.0, 200.0), (10.0, 20.0, 30.0))) * 2, columns=["T", "t"])
+    runs["y"] = 20 + runs["T"] ** 2 / 1000 + runs["t"] + np.random.default_rng(0).normal(0, 0.8, len(runs))
+    coded = runs.assign(T=(runs["T"] - 175) / 25, t=(runs["t"] - 20) / 10)
+    analysis = analyze_experiment(runs, response_column="y", model=model, analysis_type="box_cox")
+    found = pytest.approx(analysis["box_cox"]["lambda"], abs=1e-5)
+    assert _spec(runs, analysis).metadata["optimal_lambda"] == found
+    if model == "T * t + I(T ** 2)":
+        assert _spec(coded, analysis).metadata["optimal_lambda"] == found
+    else:
+        with pytest.raises(ValueError, match="its fit to them is another one"):
+            _spec(coded, analysis)
+
+
 def test_the_response_alone_is_scipys_profile_and_says_so() -> None:
     y = np.random.default_rng(2).lognormal(3, 0.4, 30)
     spec = _spec(pd.DataFrame({"y": y}))

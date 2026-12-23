@@ -32,8 +32,6 @@ from process_improve.experiments._analyses.transforms import to_model_scale, tra
 from process_improve.experiments._formula import stand_ins_for, with_stand_ins
 from process_improve.experiments.analysis import (
     _add_block_term,
-    _is_numeric,
-    _polynomial_in,
     _references,
     _safe_formula_data,
 )
@@ -809,18 +807,17 @@ class BoxCoxPlot(BasePlot):
         return frame.loc[exog.index, self.response_column].to_numpy(dtype=float), exog.to_numpy(dtype=float)
 
     def _check_runs(self, rhs: str, data: pd.DataFrame, exog: pd.DataFrame) -> None:
-        """Refuse runs in other units than those of the formula, where the units change the model.
+        """Refuse runs that do not give the analysis's fit, as runs in other units than its formula's may not.
 
-        They do where a term is not a polynomial, such as ``np.log(T)``: it is undefined on coded runs, or
-        means another term. The analysis's number of runs and residual sum of squares tell them apart.
+        ``np.log(T)`` is undefined on coded runs or means another term, and so does ``I(T ** 2)`` without ``T``. The
+        shape of a formula does not say so as surely as the fit: every run of the analysis gives its residual sum of
+        squares again. With fewer runs, which have a sum of their own, only a term that is undefined is refused.
 
         Raises
         ------
         ValueError
             If the model fitted to these runs is not the analysis's.
         """
-        if _polynomial_in(rhs, [name for name in data.columns if _is_numeric(data[name])]):
-            return
         summary = self.analysis_results["model_summary"]
         x, y = exog.to_numpy(dtype=float), data.loc[exog.index, self.response_column].to_numpy(dtype=float)
         complete = data.dropna(subset=[name for name in data.columns if _references(rhs, name)])
@@ -830,7 +827,7 @@ class BoxCoxPlot(BasePlot):
             y = to_model_scale(y, summary)
             residual = y - x @ np.linalg.lstsq(x, y, rcond=None)[0]
             expected = summary["mse_residual"] * summary["df_residual"]
-            same = bool(np.isclose(residual @ residual, expected, rtol=1e-3, atol=1e-9 * float(y @ y)))
+            same = bool(np.isclose(residual @ residual, expected, rtol=1e-6, atol=1e-12 * float(y @ y)))
         else:  # some of the runs, or others: every term is defined at each of them
             same = len(complete) == len(y)
         if not same:
