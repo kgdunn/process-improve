@@ -714,3 +714,16 @@ def test_a_chance_of_1_under_the_log_link_is_refused_with_its_reason():
     runs = pd.concat([SQUARE] * 3, ignore_index=True).assign(y=lambda d: (d["A"] > 0) * 1.0)
     with pytest.raises(ValueError, match=r"reaches a chance of 1 there, .* use link='logit'"):
         run_glm(runs, "y ~ A + B", GlmSpec("binomial", link="log"))
+
+
+@pytest.mark.slow
+def test_no_outcome_of_eight_single_runs_gives_a_main_effect_a_small_p_value():
+    """The guide says that the least p-value over every outcome of an unreplicated 2^3 is 0.178."""
+    cube = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+    given = []
+    for outcome in itertools.product([0.0, 1.0], repeat=8):
+        if len(set(outcome)) > 1:
+            rows = run_glm(cube.assign(y=outcome), "y ~ A + B + C", "binomial")["coefficients"][1:]
+            given += [row["p_value"] for row in rows if row["p_value"] is not None]
+    assert len(given) > 300
+    assert min(given) == pytest.approx(0.178, abs=5e-4)

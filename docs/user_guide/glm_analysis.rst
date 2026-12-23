@@ -54,6 +54,10 @@ redemption by 1.18. The result also holds:
   trial per run they say nothing of the fit;
 - the ``fitted`` mean of each run with its interval.
 
+With a single pass or fail in each run, the Wald test of a small design cannot show an effect. Over every outcome of
+eight runs of three factors, the least p-value of a main effect is 0.178, so a large p-value there is no evidence that
+a factor has no effect. Counts out of ``trials``, or replicated runs, are what give a test.
+
 The interval for a mean is worked on the scale of the link and carried back, so a proportion's
 interval stays between 0 and 1, and is not symmetric about the fitted value.
 

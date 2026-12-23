@@ -1723,6 +1723,9 @@ def analyze_experiment(  # noqa: PLR0913
         Neither the size of such an effect nor a p-value can be estimated from the runs, and that they
         separate is not evidence of an effect: in a small design a response that no factor affects often
         does so too. Replicate the runs, give the passes out of ``trials``, or fit fewer terms.
+        With a single pass or fail in each run, a small design cannot reach a p-value below 0.05 whatever the
+        outcome (the least of a main effect in an unreplicated 2^3 is 0.178), so a large one is no evidence of
+        no effect: counts out of ``trials``, or replicates, are what give a test.
         When the search for the estimates does not reach the maximum of the likelihood, which can happen
         under a link other than the family's canonical one, ``converged`` is ``False``, with a warning
         and a ``convergence_note``, and no coefficient, standard error, test or interval is given.
