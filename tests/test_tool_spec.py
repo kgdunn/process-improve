@@ -7,6 +7,7 @@ import sys
 import warnings
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -199,6 +200,10 @@ class TestExecuteToolCall:
             execute_tool_call("robust_summary_stats", {"values": [1, 2, 3], "rogue": "x"})
 
 
+#: Where numpy is installed: a warning is one of numpy's own when the file it names is in there.
+_NUMPY = Path(np.__file__).parent
+
+
 class _WarnInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str
@@ -215,7 +220,7 @@ def _warns(spec: _WarnInput) -> dict | int:
 
 @tool_spec(name="_test_dummy_warns_numpy", description="Warn from inside numpy.", input_model=_EmptyInput)
 def _warns_numpy(spec: _EmptyInput) -> dict:
-    warnings.warn_explicit("divide by zero encountered", RuntimeWarning, "/site-packages/numpy/linalg/_x.py", 1)
+    warnings.warn_explicit("divide by zero encountered", RuntimeWarning, str(_NUMPY / "linalg" / "_x.py"), 1)
     # loky counts a Mac's cores with text=True and no encoding, which PYTHONWARNDEFAULTENCODING reports
     warnings.warn_explicit("'encoding' argument not specified", EncodingWarning, "/site-packages/joblib/x.py", 1)
     warnings.warn("the library's own advice", UserWarning, stacklevel=2)
@@ -233,12 +238,31 @@ def test_a_tool_call_flushes_stdout_and_runs_without_one(monkeypatch: pytest.Mon
     assert "error" not in execute_tool_call("robust_summary_stats", {"values": [1, 2, 3]})
 
 
+class ConvergenceWarning(UserWarning):
+    """Stands for the class of this name that statsmodels and scikit-learn each have; it is read by its name."""
+
+
+class _StoppedShort(ConvergenceWarning):
+    """A subclass, as a package makes of its own: the name is looked for in all a warning inherits."""
+
+
+@tool_spec(name="_test_dummy_warns_not_converged", description="A fit that stops short.", input_model=_EmptyInput)
+def _warns_not_converged(spec: _EmptyInput) -> dict:
+    warnings.warn_explicit("overflow encountered in exp", RuntimeWarning, str(_NUMPY / "_core" / "_x.py"), 1)
+    warnings.warn_explicit("the fit did not converge", _StoppedShort, str(_NUMPY / "optimize" / "_x.py"), 1)
+    return {"ok": True}
+
+
 class TestToolWarningsReachTheCaller:
     """A warning a tool raises is returned in its result, where a model calling the tool reads it."""
 
     def test_the_numerical_packages_own_warnings_and_encoding_warnings_are_left_out(self) -> None:
         result = execute_tool_call("_test_dummy_warns_numpy", {})
         assert result["library_warnings"] == [{"category": "UserWarning", "message": "the library's own advice"}]
+
+    def test_a_numerical_packages_warning_that_a_fit_did_not_converge_is_kept(self) -> None:
+        result = execute_tool_call("_test_dummy_warns_not_converged", {})
+        assert result["library_warnings"] == [{"category": "_StoppedShort", "message": "the fit did not converge"}]
 
     def test_each_warning_is_returned_once_in_the_order_raised(self) -> None:
         result = execute_tool_call("_test_dummy_warns", {"message": "the design leaves no error df"})

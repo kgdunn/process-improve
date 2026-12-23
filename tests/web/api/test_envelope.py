@@ -161,16 +161,13 @@ def test_a_message_heard_twice_is_shown_once(bootstrap):
     assert json.loads(bootstrap._reply(say_twice, "{}"))["warnings"] == ["no degrees of freedom left"]
 
 
-@pytest.mark.parametrize(
-    ("filename", "foreign"),
-    [
-        ("/site-packages/numpy/linalg/_linalg.py", True),
-        ("C:\\Python\\Lib\\site-packages\\scipy\\stats\\_stats_py.py", True),
-        ("/site-packages/statsmodels/regression/linear_model.py", True),
-        ("/site-packages/process_improve/experiments/analysis.py", False),
-        ("/home/reader/numpy_notes.py", False),
-    ],
-)
-def test_warnings_from_the_numerical_packages_are_left_out(bootstrap, filename, foreign):
-    """A saturated fit's division by zero inside numpy is not news for the reader; the library's own warnings are."""
-    assert bootstrap._foreign(filename) is foreign
+def test_the_numerical_packages_noise_is_left_out_and_a_fit_that_stopped_short_is_not(bootstrap):
+    """A saturated fit's division by zero inside numpy is not news for the reader; a fit that did not converge is."""
+    from statsmodels.tools.sm_exceptions import ConvergenceWarning
+
+    def fit(_: dict) -> dict:
+        warnings.warn_explicit("divide by zero encountered", RuntimeWarning, np.linalg.__file__, 1)
+        warnings.warn_explicit("the fit did not converge", ConvergenceWarning, np.linalg.__file__, 1)
+        return {}
+
+    assert json.loads(bootstrap._reply(fit, "{}"))["warnings"] == ["the fit did not converge"]

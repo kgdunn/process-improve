@@ -48,6 +48,7 @@ import pandas as pd
 from scipy.stats import t as t_distribution
 
 from process_improve import experiments as doe
+from process_improve._warnings import is_numerical_noise
 from process_improve.experiments import (
     Constraint,
     DesignRegion,
@@ -953,10 +954,6 @@ def _request(payload: str) -> dict:
     return request
 
 
-#: Packages whose own warnings are numerical noise on this page, such as a saturated
-#: fit's division by zero; the library's warnings are kept.
-_FOREIGN = ("numpy", "scipy", "statsmodels", "pandas", "patsy", "sklearn")
-
 #: The function name some library log messages start with, which a warning of the
 #: same text does not carry.
 _LOG_PREFIX = re.compile(r"^\w+: ")
@@ -981,9 +978,9 @@ def _listening() -> Iterator[list[str]]:
     Both channels are heard: ``warnings.warn``, and the ``process_improve`` logger, whose
     records would otherwise reach the browser console as errors. The logger's handlers are
     swapped for the duration and restored after, so an enclosing block (or a test's log
-    capture) is not affected. Warnings raised inside numpy, scipy, statsmodels or pandas
-    are left out, and so is an ``EncodingWarning``, which Python raises only when a developer
-    asks (``PYTHONWARNDEFAULTENCODING``, as the tests run): it is about code, not the reader's runs.
+    capture) is not affected. The numerical packages' own noise, such as a saturated fit's
+    division by zero, is left out; what they say about a fit that did not converge or a matrix
+    near singularity is kept (``is_numerical_noise``, which the library's tools use too).
     """
     heard: list[str] = []
     logger = logging.getLogger("process_improve")
@@ -995,15 +992,7 @@ def _listening() -> Iterator[list[str]]:
             yield heard
     finally:
         logger.handlers, logger.propagate = saved
-    heard.extend(
-        str(w.message) for w in caught if not _foreign(w.filename) and not issubclass(w.category, EncodingWarning)
-    )
-
-
-def _foreign(filename: str) -> bool:
-    """Say whether a warning was raised inside one of the numerical packages."""
-    path = filename.replace("\\", "/")
-    return any(f"/{package}/" in path for package in _FOREIGN)
+    heard.extend(str(w.message) for w in caught if not is_numerical_noise(w.filename, w.category))
 
 
 def _relay(heard: list[str]) -> None:

@@ -127,6 +127,13 @@ Existing classes (do not invent more for the same condition):
 - ``numpy.linalg.LinAlgError`` for singular / ill-conditioned
   matrices. ``process_improve._linalg.safe_inverse`` already
   raises it; mirror its message style.
+  Invert through ``safe_inverse``, not ``np.linalg.inv``, which
+  returns numbers for a matrix that is singular to rounding. Where a standard error,
+  an interval or a p-value is computed from the inverse, pass
+  ``warn_above`` (``1e10`` leaves about six digits): the inverse
+  then comes with an ``IllConditionedWarning``.
+  ``tests/test_linalg_guards.py`` counts the bare calls left in
+  each module, and fails on a new one.
 - ``process_improve.tool_safety.ToolSafetyError`` and its
   subclasses for MCP-layer failures (see
   :ref:`eng11_mcp_error`).

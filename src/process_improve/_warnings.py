@@ -10,6 +10,8 @@ could be reached from ``experiments`` only by an import inside each function.
 from __future__ import annotations
 
 import inspect
+import sys
+from pathlib import Path
 
 #: The packages a warning must not point into: this one, scikit-learn, whose ``_fit_context``
 #: wraps ``fit``, and mutmut, whose trampoline calls each function that the nightly mutation run
@@ -20,8 +22,78 @@ _LIBRARY_PACKAGES = frozenset({"process_improve", "sklearn", "mutmut"})
 #: The numerical packages that call back into the library: a minimiser's objective, a root finder's
 #: function, ``DataFrame.apply``. Their frames between two of the library's are the library's own
 #: work, and a warning that named one of their lines would be dropped by the tool layer, which leaves
-#: out what these packages raise (``tool_spec._FOREIGN_PACKAGES``).
+#: out most of what these packages raise (:func:`is_numerical_noise`).
 _CALLBACK_PACKAGES = frozenset({"numpy", "scipy", "pandas", "statsmodels", "patsy"})
+
+#: The packages whose own warnings are mostly noise to a caller of a tool or a reader of the app,
+#: such as a saturated fit's division by zero: the library says what those mean in its own warnings.
+NUMERICAL_PACKAGES = ("numpy", "scipy", "statsmodels", "pandas", "patsy", "sklearn")
+
+#: The warnings of those packages that are not noise: a fit that stopped before it converged, and a
+#: matrix solved near singularity. Nothing else in the result says so. They are named, not imported,
+#: so that no optional package is loaded to read them; statsmodels and scikit-learn each have a
+#: ``ConvergenceWarning``, and the one name covers both.
+_NUMERICAL_SIGNALS = frozenset(
+    {
+        "ConvergenceWarning",
+        "IterationLimitWarning",
+        "HessianInversionWarning",
+        "PerfectSeparationWarning",
+        "SingularMatrixWarning",
+        "CollinearityWarning",
+        "OptimizeWarning",
+        "LinAlgWarning",
+        "RankWarning",
+        "IntegrationWarning",
+    }
+)
+
+
+def is_numerical_noise(filename: str, category: type[Warning]) -> bool:
+    """Say whether a warning is one a caller of a tool, or a reader of the app, is spared.
+
+    Two kinds are: an ``EncodingWarning``, which Python raises only when a developer asks
+    (``PYTHONWARNDEFAULTENCODING``, as the tests run) and which is about code, never about the
+    caller's data; and a warning raised inside one of :data:`NUMERICAL_PACKAGES`, unless its class,
+    or a class it inherits, says the numbers may be wrong (a fit that did not converge, a matrix
+    near singularity).
+
+    Parameters
+    ----------
+    filename : str
+        The file the warning names, as ``warnings.WarningMessage.filename`` gives it.
+    category : type[Warning]
+        The warning's class.
+
+    Returns
+    -------
+    bool
+        True when the warning is left out.
+    """
+    if issubclass(category, EncodingWarning):
+        return True
+    if not _NUMERICAL_SIGNALS.isdisjoint(cls.__name__ for cls in category.__mro__):
+        return False
+    return _in_a_numerical_package(filename)
+
+
+def _in_a_numerical_package(filename: str) -> bool:
+    """Say whether *filename* lies in the installed directory of one of :data:`NUMERICAL_PACKAGES`.
+
+    The directory is the imported package's own, not any directory of that name: a checkout of
+    this library under a folder called ``pandas`` is still this library. A package that is not
+    imported has raised nothing. A relative name that starts with the package's name is the
+    package's too: Pyodide's wheels hold compiled files only, which carry the name they were
+    compiled under (``numpy/_core/fromnumeric.py``), so on factori.al no warning has a full path.
+    """
+    path = Path(filename)
+    if not path.is_absolute():
+        return len(path.parts) > 1 and path.parts[0] in NUMERICAL_PACKAGES
+    for package in NUMERICAL_PACKAGES:
+        origin = getattr(sys.modules.get(package), "__file__", None)
+        if origin is not None and path.is_relative_to(Path(origin).parent):
+            return True
+    return False
 
 
 def user_stacklevel() -> int:

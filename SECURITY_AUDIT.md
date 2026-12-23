@@ -28,7 +28,7 @@ therefore ranked under two models:
 | SEC-04 | Declared `input_schema` never enforced | High | Low | done (#240, v1.22.6) |
 | SEC-05 | Div-by-zero in NIPALS / multiblock methods | High | High | done (#241, v1.22.8) |
 | SEC-06 | Non-convergence not flagged; `fractional()` 1/0 | Medium | Medium | done (#241, v1.22.8) |
-| SEC-07 | Matrix inversion without conditioning checks | Medium | Medium | done (#242, v1.22.9) |
+| SEC-07 | Matrix inversion without conditioning checks | Medium | Medium | partly (#242, v1.22.9); the rest is in #1977 |
 | SEC-08 | `assert` used for validation (stripped by `-O`) | Medium | Low | done (#243, v1.22.9) |
 | SEC-09 | Exception suppression; tool errors leak internals | Medium | Low | done (#244, v1.22.9) |
 | SEC-10 | Latent path traversal; unverified remote fetch | Low | Low | done (#245, v1.22.9) |
@@ -161,12 +161,15 @@ therefore ranked under two models:
   inside `fractional()`. Tests: pathological data hitting `max_iter`;
   `fraction_excluded = 0` after init.
 
-## SEC-07 - Matrix inversion without conditioning / singularity checks [RESOLVED]
-- **Status:** Fixed in v1.22.9 (issue #242). New `process_improve._linalg`
+## SEC-07 - Matrix inversion without conditioning / singularity checks [PARTLY RESOLVED]
+- **Status:** Fixed at the sites named below in v1.22.9 (issue #242). New `process_improve._linalg`
   (`safe_inverse` / `is_singular`) guards the two previously-unguarded
   multivariate sites and upgrades the surface/design-quality plot fallbacks to
   catch ill-conditioning. `optimal.py` and `evaluate.py` were already guarded
-  (try/except and rank check).
+  (try/except and rank check). The package has since gained other direct calls
+  of `np.linalg.inv`: `RAW_INVERSIONS` in `tests/test_linalg_guards.py` counts
+  them per module and fails on a new one, and issue #1977 (INF-30) holds their
+  replacement.
 - **Severity:** U = Medium, L = Medium (correctness)
 - **Where:** `process_improve/experiments/optimal.py:21,91`,
   `process_improve/experiments/evaluate.py:137`,
