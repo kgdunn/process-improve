@@ -98,7 +98,7 @@ def _studentized(plot: BasePlot) -> tuple[np.ndarray, dict[str, float]] | None:
 
 
 _NOT_STUDENTIZED = "needs a fit with two or more residual degrees of freedom"
-_FITTED_EXACTLY = "the model fits every run exactly, so there is no residual to judge"
+_FITTED_EXACTLY = "the model fits every run exactly"
 
 
 def _studentized_chart(
@@ -668,7 +668,8 @@ class BoxCoxPlot(BasePlot):
     lambda is that of the model of ``analysis_results`` fitted to the response at that power,
     so the peak and the interval are those of ``analyze_experiment(..., analysis_type="box_cox")``.
     Where that analysis withholds lambda, as with fewer than two residual degrees of freedom or an
-    exact fit, nothing is drawn and the title gives its reason.
+    exact fit, nothing is drawn: the title says that no power can be chosen, and the text below it,
+    ``metadata["reason"]``, is the analysis's reason.
 
     Without a fitted model the profile is of the response alone, about its mean, and the title
     says so: with real effects the response's own distribution says nothing of the model's errors.
@@ -702,7 +703,7 @@ class BoxCoxPlot(BasePlot):
 
         profile = _profile(y, np.ones((len(y), 1)) if exog is None else exog)
         if profile.withheld:  # the analysis gives no lambda either, for the same reason
-            return ChartSpec(title=f"Box-Cox Plot - {profile.withheld}")
+            return ChartSpec(title="Box-Cox Plot - no power can be chosen", metadata={"reason": profile.withheld})
         title = "Box-Cox Transformation" + (" of the Response Alone" if exog is None else "")
 
         # The scaled power's sum of squares holds the transform's Jacobian: this is the log-likelihood at each lambda.

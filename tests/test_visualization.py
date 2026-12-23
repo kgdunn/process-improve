@@ -2747,7 +2747,7 @@ class TestBoxCoxPlotEdgeCases:
         data = [{"y": 5.0}, {"y": 6.0}]
         plot = create_plot("box_cox", design_data=data, response_column="y")
         spec = plot.to_spec()
-        assert "The model leaves 1 residual degree of freedom" in spec.title
+        assert "The model leaves 1 residual degree of freedom" in spec.metadata["reason"]
         assert spec.panels == []
 
     def test_a_run_without_a_response_is_left_out_of_the_profile(self) -> None:
@@ -2772,7 +2772,7 @@ class TestBoxCoxPlotEdgeCases:
     def test_a_response_that_does_not_vary_has_no_profile(self) -> None:
         """Every power fits it exactly, so the likelihood has no maximum (EX5-23, #1969)."""
         spec = create_plot("box_cox", design_data=[{"y": 5.0}] * 6, response_column="y").to_spec()
-        assert "The model fits every run exactly" in spec.title
+        assert "The model fits every run exactly" in spec.metadata["reason"]
         assert spec.panels == []
 
     def test_response_column_missing_from_design_data(self) -> None:

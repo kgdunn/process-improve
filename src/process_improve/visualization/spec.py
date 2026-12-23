@@ -280,7 +280,9 @@ class ChartSpec:
     linked : bool
         Whether panels share brush / zoom interactions.
     metadata : dict
-        Extra metadata passed through to the output.
+        Extra metadata passed through to the output. In a chart that is not drawn, one without
+        panels, ``"reason"`` is why, when the title does not say it all: the adapters write it below
+        the title, in lines.
     link_group : str or None
         Cross-chart linking key.  Charts that share this key form a
         brushing group: a selection in any member highlights the matching

@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order
+from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order, refusal_lines
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
     DOE_PALETTE,
@@ -70,7 +70,8 @@ class EChartsAdapter(AbstractAdapter):
         """
         n = len(spec.panels)
         if n == 0:
-            option: dict[str, Any] = {"title": {"text": spec.title}, "series": []}
+            title, reason = ("\n".join(lines) for lines in refusal_lines(spec))
+            option: dict[str, Any] = {"title": {"text": title, "subtext": reason, "left": "center"}, "series": []}
         elif n == 1:
             option = self._single_panel(spec.panels[0], spec.title)
         else:

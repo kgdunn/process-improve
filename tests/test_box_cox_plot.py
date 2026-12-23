@@ -171,7 +171,7 @@ def test_a_run_without_a_response_or_a_setting_is_left_out() -> None:
 def test_what_cannot_be_profiled_says_why() -> None:
     runs = _runs().drop(columns="Block").iloc[:4]
     saturated = {"model_summary": {"formula": "y ~ C(B) * Cat"}}
-    assert "The model leaves 0 residual degrees of freedom" in _spec(runs, saturated).title
+    assert "The model leaves 0 residual degrees of freedom" in _spec(runs, saturated).metadata["reason"]
     with pytest.raises(ValueError, match="Zinc"):
         _spec(runs, {"model_summary": {"formula": "y ~ A + Zinc"}})
     with pytest.raises(
@@ -207,7 +207,8 @@ def test_the_plot_gives_the_analysis_s_lambda_or_refuses_for_its_reason(
     assert found["residual_df"] == residual_df
     assert (found["lambda"] is None) == (residual_df < 2 or response != "noisy")
     if found["lambda"] is None:
-        assert spec.title == f"Box-Cox Plot - {found['note']}"
+        assert spec.title == "Box-Cox Plot - no power can be chosen"
+        assert spec.metadata["reason"] == found["note"]
         assert spec.panels == []
         assert "optimal_lambda" not in spec.metadata
     else:

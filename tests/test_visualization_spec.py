@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import ast
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from process_improve.visualization.adapters import PlotlyAdapter
+from process_improve.experiments.visualization import plots
+from process_improve.experiments.visualization.api import visualize_doe
+from process_improve.visualization.adapters import EChartsAdapter, PlotlyAdapter
 from process_improve.visualization.spec import (
     Annotation,
     ChartSpec,
@@ -324,3 +328,55 @@ class TestPlotlyUnimplementedMembers:
         spec = ChartSpec(panels=[_scatter_panel([ann])])
         with pytest.raises(NotImplementedError, match="label"):
             PlotlyAdapter().render(spec)
+
+
+def _refusal_titles() -> list[str]:
+    """Return the title of each chart the plots do not draw: every ``ChartSpec`` that their code makes without panels.
+
+    The parts of a title that depend on the call are written as ``?``.
+    """
+    titles = []
+    for path in sorted(Path(plots.__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or getattr(node.func, "id", "") != "ChartSpec":
+                continue
+            given = {keyword.arg: keyword.value for keyword in node.keywords}
+            if "panels" in given:
+                continue
+            title = given["title"]
+            parts = title.values if isinstance(title, ast.JoinedStr) else [title]
+            titles.append("".join(str(part.value) if isinstance(part, ast.Constant) else "?" for part in parts))
+    return titles
+
+
+class TestAChartThatIsNotDrawn:
+    """A spec without panels says why in both renderers: Plotly's was a blank figure, without its title."""
+
+    def test_the_plots_refusals_are_found(self) -> None:
+        titles = _refusal_titles()
+        assert len(titles) > 40
+        assert "Box-Cox Plot - no power can be chosen" in titles
+
+    @pytest.mark.parametrize("title", sorted(set(_refusal_titles())))
+    def test_every_refusal_of_every_plot_is_written_by_both(self, title: str) -> None:
+        spec = ChartSpec(title=title)
+        plotly, echarts = PlotlyAdapter().render(spec), EChartsAdapter().render(spec)
+        assert plotly["layout"]["title"]["text"].replace("<br>", " ") == title
+        assert plotly["layout"]["xaxis"]["visible"] is plotly["layout"]["yaxis"]["visible"] is False
+        assert echarts["title"]["text"].replace("\n", " ") == title
+        assert len(title) <= 80
+
+    def test_a_long_reason_is_written_in_lines_below_a_short_title(self) -> None:
+        """An unreplicated 2^3 with its interactions: 300 characters on one line in ECharts, nothing in Plotly."""
+        runs = [{"A": a, "B": b, "C": c, "y": 10.0 + 2 * a + b * c + 0.1 * a * b * c}
+                for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]  # fmt: skip
+        formula = "y ~ (A + B + C) ** 2"
+        analysis = {"model_summary": {"formula": formula, "df_residual": 1, "mse_residual": 0.08, "n_obs": 8}}
+        found = visualize_doe(plot_type="box_cox", analysis_results=analysis, design_data=runs, response_column="y")
+        reason = found["data"]["metadata"]["reason"]
+        assert reason.startswith("The model leaves 1 residual degree of freedom")
+        assert len(found["title"]) < 40
+        [annotation] = found["plotly"]["layout"]["annotations"]
+        for text, break_ in ((annotation["text"], "<br>"), (found["echarts"]["title"]["subtext"], "\n")):
+            assert text.replace(break_, " ") == reason
+            assert max(map(len, text.split(break_))) <= 80
