@@ -20,10 +20,12 @@ from patsy import DesignInfo
 from scipy import stats
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
+from process_improve._linalg import is_negligible
 from process_improve.experiments.designs_utils import BLOCK_COL
 
 from ._shared import has_error_variance, is_block_term, with_percent_of_total
 from .aliasing import _chain_label, alias_chains_of, estimable_effects
+from .diagnostics import _orthonormal
 from .split_plot import sum_coded_matrix
 
 _SATURATED_NOTE = (
@@ -401,8 +403,48 @@ def _significance_columns(ols_result: RegressionResultsWrapper) -> tuple[dict[st
     return columns, {chain[0][0]: _chain_label(chain) for chain in chains if chain[0][0] != "Intercept"}
 
 
-def _term_p_values(ols_result: RegressionResultsWrapper) -> tuple[dict[str, float], list[str]]:
-    """Return each term's p-value under its name or its chain's, and the terms not tested beside every other term.
+def _estimable_parts(
+    columns: dict[str, np.ndarray], order: dict[str, int]
+) -> tuple[dict[str, np.ndarray], dict[str, list[str]], dict[str, int]]:
+    """Return the part of each term the runs can estimate, and the aliases of the terms that have some.
+
+    The terms are taken by the number of their factors, in the model's order. One that lies in the
+    terms before it is left out, and one that lies in them in part keeps the rest of its columns' space.
+    What is kept has full rank and spans what all the terms do, so a term that the runs can tell from
+    all the others stays whole. The split is of the space the columns span, not of the columns, so it
+    does not depend on how the labels sort.
+
+    Returns
+    -------
+    tuple[dict[str, numpy.ndarray], dict[str, list[str]], dict[str, int]]
+        The basis of each term's part, of no columns for a term left out; for each term kept, the
+        later terms whose effect is partly or wholly in it; and the rank of each term alone.
+    """
+    parts: dict[str, np.ndarray] = {}
+    aliases: dict[str, list[str]] = {}
+    ranks: dict[str, int] = {}
+    before = np.empty((len(next(iter(columns.values()))), 0))  # an orthonormal basis of the terms kept so far
+    for name in sorted(columns, key=order.__getitem__):
+        basis = _orthonormal(columns[name])
+        ranks[name] = basis.shape[1]
+        left = basis - before @ (before.T @ basis)
+        _, sines, directions = np.linalg.svd(left, full_matrices=False)  # sines of the angles to the terms before
+        inside = is_negligible(sines, 1.0)
+        if inside.any():
+            shared = basis @ directions[inside].T
+            weights = np.linalg.lstsq(np.hstack(list(parts.values())), shared, rcond=None)[0]
+            at = 0
+            for earlier, part in parts.items():
+                if not is_negligible(weights[at : at + part.shape[1]], 1.0).all():
+                    aliases.setdefault(earlier, []).append(name)
+                at += part.shape[1]
+        parts[name] = basis @ directions[~inside].T if inside.any() else basis
+        before = np.hstack([before, _orthonormal(left @ directions[~inside].T)])
+    return parts, aliases, ranks
+
+
+def _term_p_values(ols_result: RegressionResultsWrapper) -> tuple[dict[str, float], dict[str, list[str]], list[str]]:
+    """Return each term's p-value under its name or its chain's, the aliases of each, and the terms tested in part.
 
     The test is the marginal (Type III) one: the drop in the residual sum of squares when the term
     joins all the others, with the factors of labels in sum-to-zero contrasts, against the fit's
@@ -410,52 +452,48 @@ def _term_p_values(ols_result: RegressionResultsWrapper) -> tuple[dict[str, floa
     patsy gives a factor by default, a coefficient beside its interaction is the effect at the
     factor's first label alone.
 
-    A term that partly or wholly lies in the others is tested beside fewer of them, on the rank it adds:
-    beside the terms that do not contain it, as its ANOVA row is (a factor with empty cells), and where
-    it lies in those too, beside the terms of no more factors than its own (a main effect aliased with
-    the interaction of two other factors). A chain of numeric terms is led by its shortest term for the
-    same reason. These are the names in the list. A term that adds no rank has the p-value NaN, as
-    has every term of a fit without an error.
+    Where the runs cannot tell some terms apart, the tests are made in the one model of full rank that
+    :func:`_estimable_parts` gives. A term that keeps nothing there has the p-value NaN, and so has
+    every term of a fit without an error; the effect of its columns is in the terms it is an alias of.
     """
     columns, chains = _significance_columns(ols_result)
-    lengths = {name: np.linalg.norm(found, axis=0) for name, found in columns.items()}
-    columns = {name: found / np.where(lengths[name] > 0, lengths[name], 1.0) for name, found in columns.items()}
-    factors = {term.name(): frozenset(term.factors) for term in _design_info(ols_result).terms}
+    order = {term.name(): len(term.factors) for term in _design_info(ols_result).terms}
+    parts, aliases, ranks = _estimable_parts(columns, order)
+    shown = {name: chains.get(name, name) for name in parts if name != "Intercept"}
     y = np.asarray(ols_result.model.wendog, dtype=float)
+    rss = _least_squares(np.hstack(list(parts.values())), y)[0]
     known = getattr(ols_result, "prior_sigma", None) is not None
-
-    def added(name: str, others: list[np.ndarray]) -> tuple[float, int]:
-        """Return the drop in the residual sum of squares, and the rank, that a term adds to ``others``."""
-        without = np.hstack(others) if others else np.empty((len(y), 0))
-        rss_without, rank_without = _least_squares(without, y)
-        rss, rank = _least_squares(np.hstack([without, columns[name]]), y)
-        return max(rss_without - rss, 0.0), rank - rank_without
-
     p_values: dict[str, float] = {}
-    beside_some = []
     for name in columns:
-        if name == "Intercept":
+        if name not in shown:
             continue
-        rest = [other for other in columns if other != name]
-        width = _least_squares(columns[name], y)[1]
-        drop, df = added(name, [columns[other] for other in rest])
-        beside_all = df
-        for fewer in (
-            [other for other in rest if not factors[name] <= factors[other]],
-            [other for other in rest if len(factors[other]) <= len(factors[name])],
-        ):
-            if df < width:
-                drop, df = added(name, [columns[other] for other in fewer])
-        if df > beside_all:
-            beside_some.append(chains.get(name, name))
-        if df == 0 or not has_error_variance(ols_result):
-            p_value = np.nan
-        else:
+        df = parts[name].shape[1]
+        p_value = np.nan
+        if df > 0 and has_error_variance(ols_result):
+            rss_without = _least_squares(np.hstack([part for other, part in parts.items() if other != name]), y)[0]
             with np.errstate(divide="ignore", invalid="ignore"):  # a fit of every run has no error to divide by
-                ratio = drop / np.float64(ols_result.scale)
+                ratio = max(rss_without - rss, 0.0) / np.float64(ols_result.scale)
             p_value = stats.chi2.sf(ratio, df) if known else stats.f.sf(ratio / df, df, ols_result.df_resid)
-        p_values[chains.get(name, name)] = float(p_value)
-    return p_values, beside_some
+        p_values[shown[name]] = float(p_value)
+    named = {shown[name]: [shown[other] for other in found] for name, found in aliases.items() if name in shown}
+    in_part = [
+        f"{shown[name]} ({parts[name].shape[1]} of {ranks[name]})"
+        for name in shown
+        if 0 < parts[name].shape[1] < ranks[name]
+    ]
+    return p_values, named, in_part
+
+
+def _alias_note(aliases: dict[str, list[str]], in_part: list[str]) -> str:
+    """Say which terms a verdict cannot be told from, and which terms are tested on part of their columns."""
+    listed = "; ".join(f"{name} from {', '.join(others)}" for name, others in aliases.items())
+    note = (
+        f"These runs cannot tell some terms apart: {listed}. The verdict on the first of each is on it with the "
+        "others taken as absent, so a significant one can be the effect of its aliases."
+    )
+    if in_part:
+        note += f" Tested on the degrees of freedom the other terms leave it: {', '.join(in_part)}."
+    return note
 
 
 def _run_significance(
@@ -466,12 +504,13 @@ def _run_significance(
     Each term of the model has one verdict, under the name its ANOVA row has: a factor of several
     labels is one term, and so is a chain of aliased numeric terms (see :func:`_term_p_values`). A term
     whose p-value is not a number (no residual degrees of freedom, or a term the design cannot
-    estimate) is listed under ``not_estimable_terms`` rather than left out of both lists. The
-    ``blocks`` contrasts are not listed.
+    estimate) is listed under ``not_estimable_terms`` rather than left out of both lists, and
+    ``significance_note`` names the aliases of each verdict that has some. The ``blocks`` contrasts are
+    not listed.
     """
-    p_values, beside_some = _term_p_values(ols_result)
+    p_values, aliases, in_part = _term_p_values(ols_result)
     named = [(n, p) for n, p in p_values.items() if not is_block_term(n, blocks)]
-    beside_some = [name for name in beside_some if not is_block_term(name, blocks)]
+    aliases = {name: found for name, found in aliases.items() if not is_block_term(name, blocks)}
     result: dict[str, Any] = {
         "significant_terms": [n for n, p in named if p < alpha],
         "not_significant_terms": [n for n, p in named if p >= alpha],
@@ -480,11 +519,8 @@ def _run_significance(
     }
     if not has_error_variance(ols_result):
         result["significance_note"] = _SATURATED_NOTE
-    elif beside_some:
-        result["significance_note"] = (
-            f"These runs cannot tell {', '.join(beside_some)} apart from all the other terms of the model together, so "
-            "the test takes the interactions it is aliased with, or that contain it, as absent."
-        )
+    elif aliases:
+        result["significance_note"] = _alias_note(aliases, in_part)
     return result
 
 

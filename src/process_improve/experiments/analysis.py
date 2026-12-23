@@ -1495,10 +1495,11 @@ def analyze_experiment(  # noqa: PLR0913
         ``"significance"`` gives each term one verdict, under the name of its ANOVA row, from the
         test adjusted for every other term (Type III). A factor of labels is averaged over its
         labels in the tests of the terms it interacts with, and all its labels are tested together.
-        The ANOVA is Type II, so the two can differ when the runs are not balanced. A term that lies in
-        the others, as a main effect aliased with an interaction of labels does, is tested with the
-        interactions it is aliased with, or that contain it, taken as absent, and
-        ``significance_note`` names it; one that adds nothing even so is not estimable.
+        The ANOVA is Type II, so the two can differ when the runs are not balanced. Where the runs
+        cannot tell some terms apart, all are tested in one model of full rank: the terms enter by the
+        number of their factors, in the model's order, and each keeps what the terms before it do not
+        already hold. A term that keeps nothing is not estimable, and ``significance_note`` names it
+        beside each term whose verdict can be its effect. Every other term stays whole in the model.
         A factor nested in another, whose levels each fall in one of that other's, leaves
         the model matrix short of full rank: the ANOVA then tests each term on the
         degrees of freedom it adds, gives a term that adds none no test, and says so in
