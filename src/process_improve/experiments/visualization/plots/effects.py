@@ -7,6 +7,7 @@ They operate on raw design data or analysis results.
 from __future__ import annotations
 
 import itertools
+import math
 from typing import Any
 
 import numpy as np
@@ -16,7 +17,7 @@ from scipy import stats
 from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
-from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel, _is_label, labels_of, settled
 from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
 from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
@@ -432,6 +433,9 @@ class ProfilerPlot(BasePlot):
         point = {f: labels[f][0] if f in labels else 0.0 for f in every} | best | self.hold_values
         for f, found in known.items():
             at = point[f] if f in best and f not in self.hold_values else settled(known, f, point[f])
+            # An optimizer gives a bound to rounding: -0.9999999999999974 on one platform, -1.0 on another.
+            if found.ends is not None and not _is_label(at) and math.isclose(abs(at), 1.0, abs_tol=1e-9):
+                at = math.copysign(1.0, at)
             if found.ends is not None and at not in (-1.0, 1.0):
                 raise ValueError(f"The factor {f!r} is held at {point[f]!r}; hold it at one of {labels[f]}.")
             point[f] = at if found.ends is None else labels[f][int(at > 0)]

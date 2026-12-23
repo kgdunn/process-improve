@@ -302,6 +302,25 @@ def test_an_optimizers_factor_of_two_labels_and_its_importance() -> None:
     assert float(desirability) == pytest.approx(best["composite_desirability"], abs=1e-4)
 
 
+def test_an_optimizers_bound_is_a_label_to_rounding() -> None:
+    """One platform gave the low label's -1 as -0.9999999999999974. A setting between the two labels is refused."""
+    df = _runs(labels=("lo", "hi"), scale=5.0)
+    df["z"] = 10 - df["B"] + np.random.default_rng(2).normal(0, 0.3, len(df))
+    fits = [_fit(df.drop(columns="z")), _fit(df.drop(columns="y"), "z")]
+    goals = [
+        {"response": "y", "goal": "maximize", "low": 40, "high": 55},
+        {"response": "z", "goal": "maximize", "low": 8, "high": 12},
+    ]
+    found = optimize_responses(fits, goals=goals, method="desirability")
+    coding = fits[0]["factor_coding"]["C"]
+    for coded, label in ((-0.9999999999999974, coding["low"]), (1.0000000000000002, coding["high"])):
+        found["desirability"]["optimal_coded"]["C"] = coded
+        assert create_plot("profiler", analysis_results=found).to_spec().metadata["point"]["C"] == label
+    found["desirability"]["optimal_coded"]["C"] = -0.99
+    with pytest.raises(ValueError, match=r"'C' is held at -0\.99; hold it at one of \['hi', 'lo'\]"):
+        create_plot("profiler", analysis_results=found).to_spec()
+
+
 def test_the_upper_limit_has_no_legend_entry_of_its_own() -> None:
     spec = create_plot("profiler", analysis_results=_fit(_runs())).to_spec()
     shown = [layer.name for layer in spec.panels[0].layers if layer.style["show_legend"]]
