@@ -46,6 +46,8 @@ Under the logit link, a coefficient is a change in the log-odds of redemption, a
 redemption by 1.18. The result also holds:
 
 - each coefficient's Wald ``z_value``, ``p_value`` and interval;
+- ``likelihood_ratio_tests``, for a binomial or Poisson model: for each term, the rise in the deviance when
+  the term leaves the model, compared with a chi-squared distribution;
 - the ``log_likelihood``, ``deviance`` and ``pearson_chi2``;
 - the ``goodness_of_fit`` tests, with Hosmer and Lemeshow's for a binomial response. Pearson's and the
   deviance's compare the scatter with a known dispersion: 1 for a count, or the ``dispersion`` given as
@@ -56,6 +58,35 @@ redemption by 1.18. The result also holds:
 
 The interval for a mean is worked on the scale of the link and carried back, so a proportion's
 interval stays between 0 and 1, and is not symmetric about the fitted value.
+
+When a factor decides the outcome
+---------------------------------
+
+In a small pass and fail experiment, every unit may pass at one setting of a factor and every unit fail at
+the other. The likelihood then rises for ever as the factor's coefficient grows, so no finite estimate exists,
+and a Wald test at the value where the search stopped is of no use: its standard error grows faster than the
+coefficient. The results are said to *separate*. The same happens when only one label of a factor has all
+passes or all failures, and for a count that is 0 in every run at a label.
+
+.. code-block:: python
+
+   tested = pd.DataFrame({
+       "Seal": [-1, 1, -1, 1, -1, 1, -1, 1],
+       "Speed": [-1, -1, 1, 1, -1, -1, 1, 1],
+       "passed": [0, 1, 0, 1, 0, 1, 0, 1],
+   })
+   out = analyze_experiment(
+       tested, response_column="passed", model="main_effects", analysis_type="glm", family="binomial",
+   )["glm"]
+   print(out["separation"]["terms"])                                    # ['Seal']
+   print(out["coefficients"][1]["p_value"])                             # None
+   print(round(out["likelihood_ratio_tests"][0]["p_value"], 4))         # 0.0009
+
+The call warns, and ``separation`` names the terms that separate the results and the ``coefficients`` with no
+finite estimate, whose standard error, Wald test and interval are None. The likelihood-ratio test needs only
+the largest value of the likelihood, which exists, so read the terms from ``likelihood_ratio_tests``. For few
+runs its chi-squared distribution is an approximation. Runs at settings between the two, where some units pass
+and some fail, give the coefficient a finite estimate.
 
 Families, links and conventions
 -------------------------------

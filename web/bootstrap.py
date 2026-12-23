@@ -4038,10 +4038,6 @@ def _checked_results(y: pd.Series, orders: list[int], spec: dict) -> None:
         raise ValueError(f"{said[float(y.iloc[0])]} in every run, so {label} shows no effect to fit.")
 
 
-#: How near 0, or 1 for a chance, a fitted mean is when the results separate: no finite coefficients reach it.
-SEPARATED = 1e-6
-
-
 def _glm_analysis(
     coded: pd.DataFrame, y: pd.Series, spec: dict, model: tuple[Any, list[str], tuple[str, ...]], runs: pd.DataFrame
 ) -> dict[str, Any]:
@@ -4086,10 +4082,8 @@ def _glm_analysis(
             new_points=points,
         )
     glm = out["glm"]
-    means = np.array([row["predicted"] for row in glm["fitted"]])
-    edge = (means < SEPARATED) | ((means > 1 - SEPARATED) if family == "binomial" else False)
-    if edge.any():
-        runs = sorted(run for run, at in zip(orders, edge, strict=True) if at)
+    if "separation" in glm:  # the library names the runs by their rows in the coded settings
+        runs = sorted(orders[row] for row in glm["separation"]["runs"])
         said = f"run {runs[0]}" if len(runs) == 1 else f"runs {_listed([str(run) for run in runs])}"
         # Its coefficients run off to infinity: the fit stops somewhere along the way, at numbers that mean nothing.
         raise ValueError(

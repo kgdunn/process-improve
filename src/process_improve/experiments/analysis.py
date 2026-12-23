@@ -1404,19 +1404,41 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
     result = run_glm(fit.df, fit.ols.model.formula, spec, alpha=fit.alpha, new_points=points)
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
     if fit.coding == "actual":
+        _warn_of_separation(result)
         return result
     coded_df, coding = fit.factor_coding()
     formula = fit.coefficient_formula()
     if coding or formula != fit.ols.model.formula:
         coded = run_glm(coded_df, formula, spec, alpha=fit.alpha)
         refit, given = ([row["predicted"] for row in found["fitted"]] for found in (coded, result))
-        if not np.allclose(refit, given, rtol=1e-6, atol=1e-10):
+        # Where the results separate, each search stops at its own small distance from 0 or 1.
+        if not np.allclose(refit, given, rtol=1e-6, atol=1e-6 if "separation" in result else 1e-10):
             warnings.warn(_NOT_THE_SAME_MODEL, category=UserWarning, stacklevel=user_stacklevel())
         result["coefficients_actual"] = result["coefficients"]
-        result["coefficients"] = [row | {"term": _readable(row["term"])} for row in coded["coefficients"]]
+        # The tests of the terms are of the coefficients shown, so they are the coded model's too.
+        result |= {key: _readable_terms(coded[key]) for key in _GLM_BY_TERM if key in coded}
     if coding:
         result["factor_coding"] = coding
+    _warn_of_separation(result)
     return result
+
+
+#: The entries of a generalized linear model that name its terms, and so depend on how the factors are coded.
+_GLM_BY_TERM = ("coefficients", "likelihood_ratio_tests", "separation")
+
+
+def _readable_terms(entry: list[dict[str, Any]] | dict[str, Any]) -> list[dict[str, Any]] | dict[str, Any]:
+    """Return an entry of :data:`_GLM_BY_TERM` with its terms named as the coefficients of the other analyses are."""
+    if isinstance(entry, list):
+        return [row | {"term": _readable(row["term"])} for row in entry]
+    named = {key: [_readable(name) for name in entry[key]] for key in ("terms", "coefficients")}
+    return entry | named | {"note": _readable(entry["note"])}
+
+
+def _warn_of_separation(result: dict[str, Any]) -> None:
+    """Warn, once for the two scales, that the results separate, so that some coefficients have no finite estimate."""
+    if "separation" in result:
+        warnings.warn(result["separation"]["note"], category=UserWarning, stacklevel=user_stacklevel())
 
 
 def _no_effects_beside_components() -> dict[str, Any]:
@@ -1687,7 +1709,13 @@ def analyze_experiment(  # noqa: PLR0913
         ``deviance`` and ``pearson_chi2``, the ``goodness_of_fit`` tests (Hosmer and Lemeshow's
         for the binomial family; Pearson's and the deviance's have a p-value only where the dispersion is
         known, as for a count, and ``goodness_of_fit_note`` says so otherwise), and the ``fitted`` mean of
-        each run with its interval; with ``new_points``, ``predictions`` there as well.
+        each run with its interval; with ``new_points``, ``predictions`` there as well. A binomial or
+        Poisson model under a logit, probit, complementary log-log or log link also has
+        ``likelihood_ratio_tests``, one for each term beside its coefficients' Wald tests. When a term
+        decides the outcome, as when every unit fails at one label of a factor, its coefficient has no
+        finite estimate: the result then has ``separation``, which names the ``terms`` and the
+        ``coefficients``, with a warning, and the standard errors, Wald tests and intervals of those
+        coefficients are ``None``. The likelihood-ratio test still holds.
         See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the

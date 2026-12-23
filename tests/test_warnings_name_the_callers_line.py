@@ -639,6 +639,16 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: analyze_experiment(_plackett_burman_runs(), response_column="y", analysis_type="coefficients"),
         r"the main-effects model was fitted instead",
     ),
+    "Analysis: a factor that separates a binomial response": (
+        lambda: analyze_experiment(
+            _two_level("AB", replicates=2).assign(y=lambda d: (d["A"] > 0).astype(float)),
+            response_column="y",
+            model="A + B",
+            analysis_type="glm",
+            family="binomial",
+        ),
+        r"The results separate: through A",
+    ),
     "Analysis: a run with no response": (
         lambda: analyze_experiment(
             _with_response(_two_level("AB", replicates=2)).assign(y=lambda d: d["y"].where(d.index > 0)),
