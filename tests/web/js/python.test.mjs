@@ -124,6 +124,7 @@ describe("the code of one figure", () => {
     assert.match(code, /^import plotly\.graph_objects as go\nfrom process_improve\.experiments import analyze_experiment, visualize_doe\n/);
     assert.match(code, /# The figure "Fitted response surface", as the library draws it/);
     assert.match(code, /X, y, model="quadratic", analysis_type=\["coefficients", "residual_diagnostics"\], coding="actual",/);
+    assert.match(code, /^drawn\.pop\("factor_coding", None\) {2}# X is in coded units/m, "the axes are the page's coded units");
     assert.match(code, /visualize_doe\(\n {4}plot_type="contour",\n {4}factors_to_plot=\["T", "P"\],\n {4}hold_values=\{"F": 0\.6\},\n/);
     assert.match(code, /design_data=X\.assign\(\*\*\{"Yield": y\}\)\.to_dict\("records"\),\n {4}response_column="Yield",/);
     assert.match(code, /figure = go\.Figure\(chart\["plotly"\]\)\nfigure\.show\(\)$/);
@@ -131,6 +132,7 @@ describe("the code of one figure", () => {
 
   test("a figure of the residuals asks for no factors", () => {
     const code = figureCode("Residuals against fitted values", { plot_type: "residuals_vs_fitted" }, "T + P", true, { response: "y" });
+    assert.doesNotMatch(code, /factor_coding/, "no factor is drawn");
     assert.match(code, /visualize_doe\(\n {4}plot_type="residuals_vs_fitted",\n {4}analysis_results=drawn,/);
   });
 

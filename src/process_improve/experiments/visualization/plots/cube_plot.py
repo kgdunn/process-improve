@@ -15,7 +15,11 @@ import numpy as np
 import pandas as pd
 
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.experiments.visualization.plots.surfaces import _FittedModel
+from process_improve.experiments.visualization.plots.surfaces import (
+    _coded_runs,
+    _FittedModel,
+    _warn_of_uncoded_runs,
+)
 from process_improve.visualization.colors import DOE_PALETTE
 from process_improve.visualization.spec import (
     ChartSpec,
@@ -145,9 +149,11 @@ class CubePlot(BasePlot):
         response's column, their mean response (``mean``). With more factors than three
         the runs at one setting of these three differ in the others, and the mean is over them.
         """
-        data = pd.DataFrame(self.design_data)
+        rows = _coded_runs(self)
+        data = pd.DataFrame(rows)
         if not set(trio) <= set(data.columns):
             return None
+        _warn_of_uncoded_runs(rows, trio)
         grouped = data.groupby(list(trio), sort=True)
         points = grouped.size().rename("n_runs").reset_index()
         if self.response_column is not None and self.response_column in data.columns:

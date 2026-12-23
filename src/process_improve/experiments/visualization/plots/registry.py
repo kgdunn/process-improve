@@ -147,9 +147,9 @@ def _ensure_discovery() -> None:
 # ---------------------------------------------------------------------------
 
 
-#: A hold value beyond this many coded units is taken as a sign of actual (uncoded) units; a rotatable or
+#: A hold value, or a run, beyond this many coded units is taken as a sign of actual (uncoded) units; a rotatable or
 #: orthogonal central composite design's axial runs stay inside it for any usual size.
-_CODED_HOLD_LIMIT = 3.0
+_CODED_LIMIT = 3.0
 
 
 def _warn_of_uncoded_hold_values(hold_values: dict[str, Any]) -> None:
@@ -168,12 +168,12 @@ def _warn_of_uncoded_hold_values(hold_values: dict[str, Any]) -> None:
     beyond = {
         name: value
         for name, value in hold_values.items()
-        if isinstance(value, int | float) and abs(value) > _CODED_HOLD_LIMIT
+        if isinstance(value, int | float) and abs(value) > _CODED_LIMIT
     }
     if beyond:
         warnings.warn(
             f"hold_values are in coded units (-1 to +1 over a factor's range), and {beyond} lie beyond "
-            f"{_CODED_HOLD_LIMIT:g} coded units: the plot extrapolates the model that far. If they are in actual "
+            f"{_CODED_LIMIT:g} coded units: the plot extrapolates the model that far. If they are in actual "
             "units, give (value - center) / half the range instead.",
             UserWarning,
             stacklevel=user_stacklevel(),
@@ -191,7 +191,10 @@ class BasePlot(ABC):
     analysis_results : dict or None
         Output from :func:`analyze_experiment`.
     design_data : list[dict] or None
-        Raw design matrix rows.
+        Raw design matrix rows. A plot over the coded box of the factors takes them in coded
+        units or in the factors' own: it codes the second by the ranges in ``analysis_results``
+        or the ``region``, and without those it warns of runs beyond
+        :data:`_CODED_LIMIT` coded units.
     response_column : str or None
         Name of the response column.
     factors_to_plot : list[str] or None
@@ -200,7 +203,7 @@ class BasePlot(ABC):
         Fixed values for non-plotted factors, in coded units (-1 to +1 over a factor's
         range), or a label for a factor of labels. A factor not named is at its center: 0, or
         the average over the levels of a factor of labels. A value beyond
-        :data:`_CODED_HOLD_LIMIT` coded units warns: it reads as a value in actual units,
+        :data:`_CODED_LIMIT` coded units warns: it reads as a value in actual units,
         which the plot would extrapolate to.
     highlight_significant : bool
         Whether to highlight significant effects.

@@ -275,6 +275,19 @@ def test_averages_are_drawn_only_for_factors_at_three_settings_or_fewer(api):
     assert {"perturbation", "surface_3d"} <= set(figures)
 
 
+def test_a_surface_spans_the_page_s_ranges_when_no_run_is_at_their_ends(api):
+    """A space-filling design's runs stop short of the ends; the axes still run from each factor's low to its high."""
+    held = held_of(api.ok("api_make_design", {"design_type": "maximin_lhs", "factors": factors_named("A", "B", "C")}))
+    settings = coded(run_sheet(held), held["spec"]["factors"])
+    assert settings.abs().max().min() < 1, "no run at the end of a range, or this shows nothing"
+    responses = api.ok("api_simulate", {**held, "seed": 1})["responses"]
+    asked = {**held, "responses": responses, "model": "main_effects", "contour_factors": ["A", "B"]}
+    surface = json.loads(api.ok("api_plots", asked)["figures"]["contour"])["data"][0]
+    matrix = np.column_stack([np.ones(len(settings)), settings])
+    intercept, a, b, _ = np.linalg.lstsq(matrix, np.array(responses, dtype=float), rcond=None)[0]
+    assert surface["z"][-1][-1] == pytest.approx(intercept + a + b), "at the high end of A and B, and C's middle"
+
+
 def test_the_true_surface_is_drawn_over_the_same_grid(api, held, simulated):
     """The page gives both surfaces one color scale, which needs a grid of values in each."""
     result = api.ok("api_plots", {**held, "responses": simulated["responses"], "truth": simulated["truth"]})

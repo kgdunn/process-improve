@@ -40,6 +40,7 @@ from process_improve.experiments import (
     optimize_responses,
     read_run_sheet,
     variance_dispersion,
+    visualize_doe,
 )
 from process_improve.interactions import interaction_terms
 from process_improve.monitoring import ControlChart, calculate_cpk
@@ -360,6 +361,16 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "FPCA: more components than the curves support": (
         lambda: FPCA(n_components=9).fit(_curves()),
         r"components were asked for, but 5 curves",
+    ),
+    # Plots of a designed experiment
+    "visualize_doe: runs drawn in actual units": (
+        lambda: visualize_doe(
+            plot_type="contour",
+            analysis_results={"coefficients": [{"term": "A", "coefficient": 1.0}]},
+            design_data=[{"A": 150.0, "B": 1.0}, {"A": 200.0, "B": -1.0}],
+            factors_to_plot=["A", "B"],
+        ),
+        r"beyond 3 coded units",
     ),
     # PLS and its relatives
     "PLS: copy is deprecated": (

@@ -7493,7 +7493,9 @@ class _Figures:
             rows = [{**row, "RunOrder": number} for row, number in zip(rows, self.order, strict=True)]
         figure = create_plot(
             kind,
-            analysis_results=results,
+            # The runs are fitted as the page codes them. Without the ranges the library reads off the runs, its
+            # plots draw -1 to +1 as the page's low and high, whether or not a run is at the end of a range.
+            analysis_results={name: value for name, value in results.items() if name != "factor_coding"},
             design_data=rows,
             response_column=self.spec["response"],
             **options,

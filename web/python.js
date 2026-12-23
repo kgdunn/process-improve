@@ -624,6 +624,7 @@ export function figureCode(title, options, model, complete = true, spec = null) 
       : `    ${X}, ${y}, model=${repr(model)}, analysis_type=["coefficients", "residual_diagnostics"], coding="actual",`,
     ...argLine(levelArg(), 4),
     ")",
+    ...(!asked.factors_to_plot ? [] : ['drawn.pop("factor_coding", None)  # X is in coded units: draw them as they are']),
     ...(order ? ["# Each run's number in the order the runs were made, as the run sheet lists it.", `run_order = ${repr(order)}`] : []),
     "chart = visualize_doe(",
     ...Object.entries(asked).map(([name, value]) => `    ${name}=${repr(value)},`),

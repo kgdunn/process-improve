@@ -66,7 +66,8 @@ class VisualizeDoeInput(BaseModel):
     design_data: list[dict[str, Any]] | None = Field(
         None,
         description=(
-            "Raw design matrix as a list of dicts (one per run). Factor columns should be coded -1/+1; the "
+            "Raw design matrix as a list of dicts (one per run). Factor columns should be coded -1/+1, or in "
+            "the units analysis_results was fitted in, whose factor_coding then codes them; the "
             "components of a mixture are proportions that sum to 1. Beside analysis_results, contour, "
             "surface_3d and cube_plot mark the runs."
         ),
@@ -184,7 +185,7 @@ class VisualizeDoeInput(BaseModel):
         None,
         description=(
             "For contour: the units its axes are drawn in (default 'coded'). 'actual' takes the factors' ranges "
-            "from analysis_results['factor_coding'], or else from region. hold_values and design_data stay coded."
+            "from analysis_results['factor_coding'], or else from region. hold_values stay coded."
         ),
     )
     overlays: list[Literal["stationary_point", "canonical_axes"]] | None = Field(

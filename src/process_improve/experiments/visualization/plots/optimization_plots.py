@@ -744,8 +744,7 @@ class SteepestAscentPathPlot(BasePlot):
                 return path
 
         # Compute from first-order coefficients
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return None
 
         model = _FittedModel(self)
@@ -753,12 +752,8 @@ class SteepestAscentPathPlot(BasePlot):
         if not factors:
             return None
 
-        coef_map = {c["term"]: c["coefficient"] for c in coefficients}
-
-        # Extract linear coefficients as direction vector
-        direction_vec = {}
-        for f in factors:
-            direction_vec[f] = coef_map.get(f, 0.0)
+        # The slopes at the center, per coded unit: a first-order model's linear coefficients.
+        direction_vec = model.slopes_at_center(factors)
 
         norm = sum(v**2 for v in direction_vec.values()) ** 0.5
         if norm == 0:

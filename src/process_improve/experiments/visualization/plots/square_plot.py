@@ -11,7 +11,11 @@ from __future__ import annotations
 import itertools
 
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.experiments.visualization.plots.surfaces import _FittedModel
+from process_improve.experiments.visualization.plots.surfaces import (
+    _coded_runs,
+    _FittedModel,
+    _warn_of_uncoded_runs,
+)
 from process_improve.visualization.colors import DOE_PALETTE
 from process_improve.visualization.spec import (
     ChartSpec,
@@ -128,8 +132,9 @@ class SquarePlot(BasePlot):
         if self.design_data and self.response_column:
             import pandas as pd  # noqa: PLC0415
 
-            df = pd.DataFrame(self.design_data)
+            df = pd.DataFrame(rows := _coded_runs(self))
             if all(c in df.columns for c in [f1, f2, self.response_column]):
+                _warn_of_uncoded_runs(rows, [f1, f2])
                 values = []
                 for v in vertices:
                     mask = (df[f1] == v[0]) & (df[f2] == v[1])
