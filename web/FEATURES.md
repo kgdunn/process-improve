@@ -724,6 +724,9 @@ Also:
   run elsewhere or of a process's records. The app guesses the factors and the responses,
   reads units from the headings, and lets you correct it. It then says which factors moved
   together and what unplanned runs cannot show.
+  - *Details:* A number that names a block, a plot or a level keeps every digit it was typed
+    with: runs of the days 20261201 and 20261202 are in two blocks. A block column with one
+    value in every run makes no blocks, and the study's notes say so.
 - **Bring a design from JMP, Minitab, Design-Expert or MODDE.** Export it as .csv or .xlsx and
   open it here. The app knows each program by the columns it writes, says which program it was,
   and leaves out the columns that only number and code the runs (Minitab's StdOrder, RunOrder,

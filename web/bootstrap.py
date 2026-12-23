@@ -6781,7 +6781,7 @@ def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
         "settings": len(distinct),
         "low": min(numbers) if kind == "number" else None,
         "high": max(numbers) if kind == "number" else None,
-        "levels": [str(v) for v in distinct[: MAX_LEVELS + 1]] if kind == "text" else None,
+        "levels": [_level_text(v) for v in distinct[: MAX_LEVELS + 1]] if kind == "text" else None,
     }
 
 
@@ -6910,13 +6910,18 @@ def _imported_factor(column: dict, values: list) -> dict[str, Any]:
         if not low < high:
             raise ValueError(f"{name} has one setting in every run, so these runs say nothing of it: leave it out.")
         return {"name": name, "type": "numeric", "low": low, "high": high, "units": str(column.get("units") or "")[:32]}
-    levels = list(dict.fromkeys(str(v) if not isinstance(v, float) else f"{v:g}" for v in there))
+    levels = list(dict.fromkeys(map(_level_text, there)))
     if not 2 <= len(levels) <= MAX_LEVELS:
         raise ValueError(
             f"{name} has {len(levels)} different labels, and a categorical factor has 2 to {MAX_LEVELS} levels: "
             "leave it out, or make its column numbers."
         )
     return {"name": name, "type": "categorical", "levels": levels}
+
+
+def _heading(column: dict) -> str:
+    """Name a column of the table as the reader headed it, for a sentence about it."""
+    return str(column.get("heading") or "its column")[:120]
 
 
 def _moved_together(coded: pd.DataFrame) -> list[str]:
@@ -6995,7 +7000,7 @@ def import_study(request: dict) -> dict:
         ],
         "runs": [
             [
-                rows[i][at[id(c)]] if f["type"] == "numeric" else _level_label(rows[i][at[id(c)]])
+                rows[i][at[id(c)]] if f["type"] == "numeric" else _level_text(rows[i][at[id(c)]])
                 for c, f in zip(chosen, factors, strict=True)
             ]
             for i in kept
@@ -7017,6 +7022,11 @@ def import_study(request: dict) -> dict:
         notes.append(
             "These runs were not set out as an experiment: an effect found in them may belong to something else "
             "that changed at the same time. Confirm what matters with runs you plan."
+        )
+    if grouping["block"] and BLOCK not in design["columns"]:
+        notes.append(
+            f"The block column, {_heading(grouping['block'][0])}, has one value in every run, so the study has "
+            "no blocks."
         )
     left_out = [i + 2 for i in range(len(rows)) if i not in set(kept)]  # its line in the table, under the headings
     if left_out:
@@ -7048,15 +7058,10 @@ def import_study(request: dict) -> dict:
     }
 
 
-def _level_label(value: float | str | None) -> str:
-    """Write a categorical factor's setting as its level's label: a number as a spreadsheet shows it."""
-    return f"{value:g}" if isinstance(value, float) else str(value)
-
-
 def _numbered(labels: list) -> list[int]:
     """Give each group of a column a number from 1, in the order they first appear: its blocks or whole plots."""
     order: dict[str, int] = {}
-    return [order.setdefault(_level_label(label), len(order) + 1) for label in labels]
+    return [order.setdefault(_level_text(label), len(order) + 1) for label in labels]
 
 
 def read_workbook(request: dict) -> dict:

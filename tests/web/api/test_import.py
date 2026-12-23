@@ -413,3 +413,56 @@ def test_a_zip_file_that_is_no_workbook_is_refused(api):
     assert api.error("api_read_table", {"xlsx_base64": zipped("notes.txt", 10)}) == (
         "The file could not be read as an Excel workbook (.xlsx)."
     )
+
+
+# --------------------------------------------------------------------------- numbers that are labels
+def two_days(first: str, second: str) -> str:
+    """Return a 2^2 factorial made on each of two days, the second reading 20 units higher, headed by the day."""
+    noise = (0.05, -0.08, 0.02, 0.06, -0.04, 0.07, -0.09, 0.01)
+    runs = [(day, a, b) for day in (0, 1) for a, b in ((1, 10), (2, 10), (1, 20), (2, 20))]
+    return "Block,A,B,y\n" + "\n".join(
+        f"{(first, second)[day]},{a},{b},{10 + a + b / 10 + 20 * day + e}"
+        for (day, a, b), e in zip(runs, noise, strict=True)
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"), [("20261201", "20261202"), ("1234567", "1234568"), ("1.000001", "1.0000012")]
+)
+def test_blocks_whose_numbers_share_six_digits_are_two_blocks(api, first, second):
+    """The analysis is the one of blocks 1 and 2: the 20 units between the days do not go into the noise."""
+    made, plain = (
+        study(api, api.ok("api_read_table", {"text": two_days(*names)}))["campaign"]
+        for names in ((first, second), ("1", "2"))
+    )
+    assert made["design"]["rows"] == plain["design"]["rows"]
+    assert [row[2] for row in made["design"]["rows"]] == [1, 1, 1, 1, 2, 2, 2, 2]
+    numbers = {c["term"]: c["coefficient"] for c in analysed(api, made)["coefficients"]}
+    assert numbers == {c["term"]: c["coefficient"] for c in analysed(api, plain)["coefficients"]}
+
+
+def test_levels_and_plots_whose_numbers_share_six_digits_stay_apart(api):
+    """A factor's column that mixes labels and lot numbers, beside whole plots that are lot numbers too."""
+    lots = {1: "20261201", 2: "20261202", 3: "20261203", 4: "20261204"}
+    text = "Whole plot,Lot,B,y\n" + "\n".join(
+        f"{lots[plot]},{lot},{b},{plot + b / 7 + 0.1 * i}"
+        for i, (plot, lot, b) in enumerate(
+            (plot, lot, b)
+            for plot, lot in ((1, "7654321"), (2, "7654322"), (3, "new"), (4, "7654321"))
+            for b in (10, 20)
+        )
+    )
+    table = api.ok("api_read_table", {"text": text})
+    assert table["columns"][1]["levels"] == ["7654321", "7654322", "new"], "as typed, not 7654321.0"
+    design = study(api, table)["campaign"]["design"]
+    assert design["spec"]["factors"][0]["levels"] == ["7654321", "7654322", "new"]
+    assert [row[2] for row in design["rows"]] == [1, 1, 2, 2, 3, 3, 4, 4]
+
+
+def test_a_block_column_with_one_value_is_said_to_make_no_blocks(api):
+    table = api.ok("api_read_table", {"text": two_days("7", "7")})
+    assert roles(table)["Block"] == "ignore"
+    table["columns"][0]["role"] = "block"
+    made = study(api, table)
+    assert "Block" not in made["campaign"]["design"]["columns"]
+    assert made["notes"] == ["The block column, Block, has one value in every run, so the study has no blocks."]
