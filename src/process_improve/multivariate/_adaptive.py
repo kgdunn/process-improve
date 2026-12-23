@@ -510,19 +510,20 @@ class _AdaptiveModel(_LatentVariableModel):
         rescale = self._norm_xx0 / norm if norm > epsqrt else 1.0  # pragma: no mutate - >= differs only at epsqrt
         return mixed * rescale, f_x, rescale
 
-    def _update_kernel_xx(self, x_scaled: np.ndarray) -> None:
-        """Mix one scaled observation into ``X'X``.
+    def _update_kernel_xx(self, x_scaled: np.ndarray) -> float:
+        """Mix one scaled observation into ``X'X``, and return the factor of its re-scale.
 
         Records the injection weight and the relative size of the change to ``X'X`` for
         the drift diagnostics.
         """
         prev_xx = self.XtX_
-        self.XtX_, self._last_injection, _ = self._mixed_kernel_xx(prev_xx, x_scaled)
+        self.XtX_, self._last_injection, rescale = self._mixed_kernel_xx(prev_xx, x_scaled)
         denom = float(np.linalg.norm(prev_xx))
         # pragma below: an X'X of exactly 0 is out of reach, as the step forgetting all of it leaves rounding (1e-33)
         self._last_kernel_norm = (
             float(np.linalg.norm(self.XtX_ - prev_xx)) / denom if denom > 0 else 0.0  # pragma: no mutate - see above
         )
+        return rescale
 
     def _record(self, scores: np.ndarray, t2: float, spe: float, updated: bool, label: object) -> float:
         """Append one observation's statistics and the model's drift to the history; return the distance.
@@ -1368,10 +1369,13 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         observations with a response, stands beside ``X'Y`` from the first observation without one (#1971).
         """
         every_row_had_a_response = self._XtX_at_responses is self.XtX_
-        self._update_kernel_xx(x_scaled)
+        rescale = self._update_kernel_xx(x_scaled)
         if y_scaled is not None:
-            mixed_xx, injection, rescale = self._mixed_kernel_xx(self._XtX_at_responses, x_scaled)
-            self._XtX_at_responses = self.XtX_ if every_row_had_a_response else mixed_xx
+            injection = self._last_injection  # the same for both X'X: it is the observation's own size
+            if every_row_had_a_response:
+                self._XtX_at_responses = self.XtX_
+            else:
+                self._XtX_at_responses, _, rescale = self._mixed_kernel_xx(self._XtX_at_responses, x_scaled)
             # X'Y takes the injection weight and the re-scale of its X'X, so both kernels weigh every
             # observation alike and neither moves the coefficients. X'Y was held at its own training norm: that
             # scaled the regression by the chance size of the last covariance, and kept a changed gain out (#1971).
