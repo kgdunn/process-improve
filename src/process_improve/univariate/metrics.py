@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import shapiro, t
 
+from process_improve._linalg import is_negligible
 from process_improve._warnings import user_stacklevel
 
 if TYPE_CHECKING:
@@ -15,7 +16,10 @@ if TYPE_CHECKING:
 
     from sklearn.utils import Bunch
 
-__eps = np.finfo(np.float32).eps
+#: The part of a value that a few additions and subtractions of values of its size can leave as rounding error:
+#: a few units in the last place. Far below ``_linalg.DEFAULT_RTOL``, because a real spread can be a very small
+#: part of the values: 1 mHz in 10 MHz is 1e-10 of it.
+ROUNDING_RTOL = 16 * float(np.finfo(float).eps)
 
 
 def _bunch(**fields: Any) -> Bunch:  # noqa: ANN401 - the fields of a result, whatever each holds
@@ -250,7 +254,8 @@ def ttest_independent(
     equal_var: bool = True,
 ) -> dict:
     """Core calculation for a test of differences between the average of A and the average of B.
-    No checking of inputs.
+
+    Missing values are left out, and not counted. The samples are not checked in any other way.
 
     Parameters
     ----------
@@ -301,6 +306,8 @@ def ttest_independent(
     data in hand.
     """
     _check_probability("conflevel", conflevel)
+    # The variance of a Series passes over a missing value and its shape counts it: leave them out of both.
+    sample_A, sample_B = sample_A[~pd.isna(sample_A)], sample_B[~pd.isna(sample_B)]
     axis: Literal[0] = 0
     v1, v2 = sample_A.var(axis=axis, ddof=1), sample_B.var(axis=axis, ddof=1)
     n_A, n_B = sample_A.shape[axis], sample_B.shape[axis]
@@ -499,7 +506,8 @@ def ttest_paired(differences: pd.Series, conflevel: float = 0.995) -> dict:
     Parameters
     ----------
     differences : pd.Series
-        The paired differences (e.g. ``sample_A - sample_B``) for which the test is run.
+        The paired differences (e.g. ``sample_A - sample_B``) for which the test is run. A
+        missing difference, of a pair with a value missing, is left out and not counted.
     conflevel : float, optional
         Value between 0 and 1 (closer to 1.0), that gives the level of confidence required for
         the 2-sided test. Default is 0.995.
@@ -524,6 +532,7 @@ def ttest_paired(differences: pd.Series, conflevel: float = 0.995) -> dict:
         say otherwise. Reading either by name gives a ``DeprecationWarning``.
     """
     _check_probability("conflevel", conflevel)
+    differences = differences[~pd.isna(differences)]
     # A paired t-test needs at least 2 differences (so dof >= 1 and the
     # 1/n term inside sqrt is finite). SEC-24 (#273).
     if differences.shape[0] < 2:
@@ -576,7 +585,10 @@ def ttest_paired_from_df(
     All unique values of the `grouper_column` are used, and t-tests are done between the values
     in the `values_column`.
 
-    When selecting the columns, the number of values per column must be the same.
+    The frame holds no name for the pairs, so each group's rows must be in the same order: the
+    first row of A is paired with the first row of B, the second with the second, and so on. A
+    missing value keeps its row in the frame, so that the pairs after it stay in step; a pair with
+    a value missing on either side is then left out of that comparison, its count and its averages.
 
     Args:
         df (pd.DataFrame): Dataframe of the values and grouping variable.
@@ -609,28 +621,58 @@ def ttest_paired_from_df(
     The columns ``z value`` and ``Standard deviation`` hold the t value and the standard error
     of the mean difference. They are deprecated since 2.1.0 and will be removed in 3.0; a
     column read cannot warn, so this note is the notice.
+
+    Raises
+    ------
+    ValueError
+        If a row with a value has no group label, if two groups have different numbers of rows, or
+        if fewer than 2 complete pairs are left in a comparison. A row with neither a label nor a
+        value, as a spreadsheet leaves after its data, is passed over; only when such rows stand
+        among the rows of two groups or more is there no telling whose they were, and the function
+        raises.
     """
     _check_probability("conflevel", conflevel)  # here, not only per pair: one group has no pair
-    data_subset = df[[grouper_column, values_column]].copy()
-    data_subset = data_subset.dropna()
+    data_subset = df[[grouper_column, values_column]]
+    no_label = data_subset[grouper_column].isna()
+    blank = no_label & data_subset[values_column].isna()
+    unlabelled = data_subset.index[no_label & ~blank]
+    if len(unlabelled) > 0:
+        first = unlabelled.tolist()[0]  # a plain value: a NumPy integer would print as ``np.int64(2)``
+        raise ValueError(
+            f"Paired t-test matches the rows of two groups by their order, so every row needs a group label; "
+            f"{len(unlabelled)} row(s) have none in column {grouper_column!r}, the first at index {first!r}. "
+            "Give each its label, or remove both rows of that pair."
+        )
+    # A blank row after the data, or between two groups, moves no pair. One between two rows of the same group may be
+    # a subject that group has lost. In one group alone the row counts tell; in two they can agree by chance.
+    codes = pd.Series(pd.factorize(data_subset[grouper_column])[0])
+    codes = codes.where(codes >= 0)
+    above, below = codes.ffill(), codes.bfill()
+    if len(set(above[blank.to_numpy() & above.eq(below).to_numpy()])) > 1:
+        raise ValueError(
+            f"Paired t-test matches the rows of two groups by their order, and rows with neither a group label in "
+            f"column {grouper_column!r} nor a value in {values_column!r} stand among the rows of more than one group, "
+            "so later pairs may be out of step. Give each its label, or remove those that stand for no subject."
+        )
+    data_subset = data_subset[~blank]
     output = pd.DataFrame()
-    # Enumerate the groups from the CLEANED data. Taking them from `df` (the
-    # previous behavior) kept groups whose values are all missing, and NaN
-    # group labels, each of which then produced a silent all-NaN comparison
-    # row against an empty sample.
-    groups = list(data_subset[grouper_column].unique())
+    # A group whose values are all missing has no pair to give, and is not compared. Every other
+    # missing value keeps its row until the pairs are formed: dropped first, it would move the rest of
+    # its group up by one and pair them with other subjects.
+    groups = list(data_subset.dropna()[grouper_column].unique())
     while len(groups) > 0:
         groupA_name = groups.pop(0)
         for groupB_name in groups:
             sample_A = data_subset[data_subset[grouper_column].eq(groupA_name)][values_column]
             sample_B = data_subset[data_subset[grouper_column].eq(groupB_name)][values_column]
-            sample_A = sample_A.astype(np.float64)
-            sample_B = sample_B.astype(np.float64)
             if sample_A.shape[0] != sample_B.shape[0]:
                 raise ValueError(
                     "Paired t-test requires both groups to have the same number of samples; "
-                    f"got {sample_A.shape[0]} and {sample_B.shape[0]}."
+                    f"got {sample_A.shape[0]} and {sample_B.shape[0]}, the rows with a missing value included."
                 )
+            complete = sample_A.notna().to_numpy() & sample_B.notna().to_numpy()
+            sample_A = sample_A[complete].astype(np.float64)
+            sample_B = sample_B[complete].astype(np.float64)
             differences = sample_A - sample_B.to_numpy()  # only the values of one vector are needed!
             basic_stats = dict(ttest_paired(differences, conflevel))  # a plain dict: pandas reads every key
             basic_stats.update(
@@ -1030,14 +1072,18 @@ def benjamini_hochberg(p_values: np.ndarray | pd.Series | list, alpha: float = 0
 
 
 def _relative_spread(spread: float, center: float) -> float:
-    """Return ``spread / center``, or NaN when the center is (near) zero.
+    """Return ``spread / center``, or NaN when the center is zero to rounding error.
 
     A relative standard deviation is undefined at a zero center: the division
     gives ``inf`` (or NaN for 0/0) and emits a RuntimeWarning through the
     public API and the agent-facing tools. Report NaN instead, which is what
     "undefined" means to every downstream consumer.
+
+    The center is judged against the spread, not against the largest value: both come from the
+    same data in the same units, so the answer does not depend on the units, and with a robust
+    center and spread one gross outlier does not make an ordinary center look like zero.
     """
-    if not np.isfinite(center) or abs(center) <= __eps:
+    if not np.isfinite(center) or is_negligible(center, spread):
         return float("nan")
     return float(spread / center)
 
@@ -1110,7 +1156,17 @@ def detect_outliers_esd(
     """
     Return a list of indexes of points in the vector `x` which are likely outliers.
 
-    A second output (can be ignored) contains the details of the values used to make the decision.
+    A second output (can be ignored) contains the details of the values used to make the decision:
+    a dict with one entry per point tested in each of the lists ``i``, ``R_i`` (the statistic),
+    ``lambda`` (its critical value), ``R_i_idx`` (the point's index) and ``p-value``, and the
+    position ``cutoff`` of the last point found to be an outlier (-1 for none).
+
+    The ``p-value`` is that of the two-sided Grubbs test for one outlier in the sample that is left
+    at that step (a Bonferroni bound, at most 1). It is at or below ``alpha`` exactly when ``R_i``
+    reaches ``lambda``. It judges its own step only: by the rule of the generalized ESD test, a
+    point is also an outlier when a point tested after it is one. With ``robust_variant=True`` it
+    has no meaning, for the reason given below for the critical values. Up to 2.9.0 it was the
+    one-sided value, half of this one.
 
     Arguments:
         x {list, sequence, NumPy vector/array} -- [A sequence, list or vector which can be
@@ -1201,11 +1257,15 @@ def detect_outliers_esd(
             extra_out["i"].append(i)
 
             if robust_variant:
-                variation = median_absolute_deviation(sample.to_numpy())
-                R = ((sample - sample.median()) / variation).abs()
+                center, variation = sample.median(), median_absolute_deviation(sample.to_numpy())
             else:
-                variation = sample.std()
-                R = ((sample - sample.mean()) / variation).abs()
+                center, variation = sample.mean(), sample.std()
+            deviation = (sample - center).abs()
+            # A point at the center to rounding error is no candidate, and is marked NaN: with a MAD of zero it would
+            # get an infinite R, as a real outlier does. The center sets the scale: the deviations carry the rounding
+            # error of subtracting it, and an outlier, which is what is looked for, would hide the others if it did.
+            deviation = deviation.mask(is_negligible(deviation, center, rtol=ROUNDING_RTOL))
+            R = deviation / variation
 
             # The ESD critical value is defined against the ORIGINAL sample
             # size N (NIST / Rosner), so N is deliberately not refreshed here.
@@ -1222,20 +1282,23 @@ def detect_outliers_esd(
             # a p-value for a larger sample than the statistic came from.
             n_i = int(sample.notna().sum())
             s = g**2 * n_i * (2 - n_i) / (g**2 * n_i - (n_i - 1) ** 2)  # R-function Grubbs formula
-            p_value = 0 if s <= 0 else min(n_i * (1 - t_value_cdf(np.sqrt(s), n_i - 2)), 1)
+            # Twice the upper tail, as in lambda_i above: R is the furthest point on either side.
+            p_value = 0 if s <= 0 else min(2 * n_i * (1 - t_value_cdf(np.sqrt(s), n_i - 2)), 1)
 
-            # R is all-NaN when the spread is zero, so there is no candidate to
+            # The furthest point is the candidate: by its deviation, because with a MAD of zero R is infinite for
+            # every point off the center. R is all-NaN when the points are all equal, so there is no candidate to
             # drop. Record None rather than the -1 sentinel used before, which
             # is not a label in the reset RangeIndex and raised KeyError from
             # the drop below whenever the spread was non-zero (an infinity in
             # the data reaches exactly that state).
-            R_i_idx: Any | None = None if pd.isna(g) else R.idxmax()
+            R_i_idx: Any | None = None if pd.isna(g) else deviation.idxmax()
             extra_out["R_i_idx"].append(R_i_idx)
             extra_out["R_i"].append(g)
             extra_out["p-value"].append(p_value)
 
-            if R_i_idx is not None and variation > __eps:
-                # The variation, if zero or small, will fail to drop this index
+            if R_i_idx is not None:
+                # Also where the MAD is zero, because more than half of the points are equal: R is then infinite
+                # for every other point, and one that was kept would be found again at the next step.
                 sample = sample.drop(R_i_idx)
 
         try:
@@ -1436,7 +1499,12 @@ def variance_decomposition(df: pd.DataFrame, measured: str, repeat: str) -> dict
       the square root of ``max(0, (MS_between - MS_within) / n0)``. Earlier
       versions reported ``sqrt(MS_between)``, which mixes the within-group
       variance into the "between" number.
+    * A row with a missing measurement or a missing ``repeat`` label is left
+      out of every term.
     """
+    # ``groupby`` passes over a row with no label. Left in the total, its degree of freedom and its sum of
+    # squares would come out as "between groups", which is found by difference.
+    df = df.dropna(subset=[repeat])
 
     # Overall statistics:
     total_ms = max(0, df[measured].var())

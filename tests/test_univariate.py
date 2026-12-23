@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import warnings
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -9,6 +10,9 @@ import pytest
 from scipy import stats
 
 import process_improve.univariate.metrics as univariate
+from process_improve.tool_spec import execute_tool_call
+from tests._invariance import assert_unchanged
+from tests._rates import assert_rate
 
 
 class TestTValues:
@@ -316,6 +320,89 @@ def test_paired_t_test_from_df_rejects_groups_of_different_sizes() -> None:
         univariate.ttest_paired_from_df(df, grouper_column="Person", values_column="value")
 
 
+def _before_and_after() -> tuple[np.ndarray, np.ndarray]:
+    """Give six subjects, each about 1 higher after than before, one of the 12 values missing on each side."""
+    before = np.array([10.0, np.nan, 30.0, 40.0, 50.0, 60.0])
+    after = np.array([11.1, 20.9, 31.0, 41.2, np.nan, 60.9])
+    return before, after
+
+
+def test_paired_t_test_from_df_keeps_each_subject_with_itself_when_values_are_missing() -> None:
+    """One value missing in each group leaves two groups of one size, whose rows no longer match (UNI-01, #1972).
+
+    The rows used to be paired after the missing ones were dropped: subject 3 of one group with
+    subject 2 of the other, for a mean difference of the wrong sign and no warning.
+    """
+    before, after = _before_and_after()
+    df = pd.DataFrame({"when": ["before"] * 6 + ["after"] * 6, "value": np.concatenate([before, after])})
+    out = univariate.ttest_paired_from_df(df, grouper_column="when", values_column="value", conflevel=0.95).iloc[0]
+
+    expected = stats.ttest_rel(before, after, nan_policy="omit")
+    assert expected.df == 3
+    complete = ~np.isnan(before) & ~np.isnan(after)
+    assert out["t value"] == pytest.approx(expected.statistic, rel=1e-12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert out["Degrees of freedom"] == expected.df
+    assert out["Differences mean"] == pytest.approx(np.mean(before[complete] - after[complete]))
+    assert (out["Group A number"], out["Group B number"]) == (4, 4)
+    assert out["Group A average"] == pytest.approx(before[complete].mean())
+    assert out["Group B average"] == pytest.approx(after[complete].mean())
+
+
+def test_paired_t_test_from_df_refuses_rows_it_cannot_pair() -> None:
+    """A row that is absent, or has no group label, puts the rows after it out of step: refuse, do not guess."""
+    before, after = _before_and_after()
+    df = pd.DataFrame({"when": ["before"] * 6 + ["after"] * 6, "value": np.concatenate([before, after])})
+    # The row of the missing value left out of the frame: 5 values in each group, but not of the same 5 subjects.
+    with pytest.raises(ValueError, match=r"got 6 and 5, the rows with a missing value included"):
+        univariate.ttest_paired_from_df(df.drop(index=10), "when", "value")
+
+    labels = df["when"].mask(df.index.isin([2, 9]))  # each group loses the label of another subject
+    with pytest.raises(ValueError, match=r"2 row\(s\) have none in column 'when', the first at index 2"):
+        univariate.ttest_paired_from_df(df.assign(when=labels), "when", "value")
+    # The message names the row as the reader wrote it, whatever type the index holds: an index of NumPy
+    # integers printed ``np.int64(2)``, which the rows of CI at the lowest pandas showed.
+    for index, named in ((np.arange(12, dtype=np.int64), "2"), ([f"r{i}" for i in range(12)], "'r2'")):
+        relabelled = df.assign(when=labels).set_axis(index, axis=0)
+        with pytest.raises(ValueError, match=rf"the first at index {named}\. "):
+            univariate.ttest_paired_from_df(relabelled, "when", "value")
+
+
+@pytest.mark.parametrize("blanks_after", [[9], [9, 9, 9], [4], [4, 9], [1], [0, 1, 9]])
+@pytest.mark.parametrize("labels", [["before", "after"], [1, 2]])
+def test_paired_t_test_from_df_passes_over_blank_rows(blanks_after: list[int], labels: list) -> None:
+    """Rows with no label and no value after the data, between the groups or inside one group move no pair."""
+    before, after = np.array([10.0, 20.0, 30.0, 40.0, 50.0]), np.array([11.1, 20.9, 31.0, 41.2, 51.4])
+    rows = list(zip([labels[0]] * 5 + [labels[1]] * 5, [*before, *after], strict=True))
+    for position in sorted(blanks_after, reverse=True):
+        rows.insert(position + 1, (None, np.nan))
+    df = pd.DataFrame(rows, columns=["when", "value"])
+    out = univariate.ttest_paired_from_df(df, "when", "value").iloc[0]
+    expected = stats.ttest_rel(before, after)
+    assert out["Differences mean"] == pytest.approx(-1.12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert out["Degrees of freedom"] == 4
+
+
+@pytest.mark.parametrize("by_subject", [False, True])
+def test_paired_t_test_from_df_refuses_blank_rows_among_two_groups(by_subject: bool) -> None:
+    """A blank row for subject 2 of one group and 5 of the other leaves equal counts of rows that do not match."""
+    before, after = _before_and_after()
+    df = pd.DataFrame({"when": ["before"] * 6 + ["after"] * 6, "value": np.concatenate([before, after])})
+    df["when"] = df["when"].mask(df["value"].isna())
+    if by_subject:
+        df = df.iloc[[row for subject in range(6) for row in (subject, subject + 6)]]
+    with pytest.raises(ValueError, match="stand among the rows of more than one group"):
+        univariate.ttest_paired_from_df(df, "when", "value")
+
+
+def test_paired_t_test_from_df_leaves_out_a_group_with_no_values() -> None:
+    """A group whose values are all missing is not compared, as in ``ttest_independent_from_df``."""
+    df = pd.DataFrame({"g": ["A"] * 3 + ["B"] * 3 + ["C"] * 3, "v": [1.0, 2, 4] + [np.nan] * 3 + [7.0, 8, 9]})
+    out = univariate.ttest_paired_from_df(df, "g", "v")
+    assert list(zip(out["Group A name"], out["Group B name"], strict=True)) == [("A", "C")]
+
+
 @pytest.fixture
 def univariate_summary() -> pd.DataFrame:
     """
@@ -615,6 +702,20 @@ def test_within_between_sd_missing_values() -> None:
     assert out["between_ms"] == 0
     assert out["total_dof"] == 0
     assert out["between_dof"] == 0
+
+
+def test_variance_decomposition_leaves_out_a_row_with_no_group_label() -> None:
+    """A row with no label counted in the total and in no group, and so as "between groups" (UNI-05, #1972)."""
+    groups = [[10.0, 10.2], [12.1, 11.9], [14.0, 14.3]]
+    df = pd.DataFrame({"y": [*np.concatenate(groups), 30.0], "g": ["a", "a", "b", "b", "c", "c", None]})
+    out = univariate.variance_decomposition(df, "y", "g")
+    assert (out["total_dof"], out["within_dof"], out["between_dof"]) == (5, 3, 2)
+    assert out["between_ms"] / out["within_ms"] == pytest.approx(stats.f_oneway(*groups).statistic)
+    assert out == univariate.variance_decomposition(df.dropna(), "y", "g")
+
+    called = execute_tool_call("within_between_variance", {"values": df["y"].tolist(), "groups": df["g"].tolist()})
+    assert called["between_dof"] == 2
+    assert called["between_stddev"] == pytest.approx(out["between_stddev"])
 
 
 @pytest.fixture
@@ -948,6 +1049,48 @@ def test_ttest_independent_matches_scipy_in_both_variance_modes(equal_var: bool)
     assert out["Equal variance assumed"] is equal_var
 
 
+@pytest.mark.parametrize("container", [pd.Series, np.asarray])
+@pytest.mark.parametrize("equal_var", [True, False])
+def test_ttest_independent_does_not_count_missing_values(equal_var: bool, container: Callable) -> None:
+    """The variance passed over a missing value and n counted it, so the interval was too narrow (UNI-02, #1972)."""
+    a = np.array([4.1, np.nan, 5.0, 6.2, np.nan, 3.9, 5.5, np.nan])
+    b = np.array([5.0, 6.1, np.nan, 7.4, 6.6])
+    out = univariate.ttest_independent(container(a), container(b), 0.95, equal_var=equal_var)
+    expected = stats.ttest_ind(b, a, equal_var=equal_var, nan_policy="omit")
+    interval = expected.confidence_interval(0.95)
+    assert (out["Group A number"], out["Group B number"]) == (5, 4)
+    assert out["t value"] == pytest.approx(expected.statistic, rel=1e-12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert out["Degrees of freedom"] == pytest.approx(expected.df, rel=1e-12)
+    assert (out["ConfInt: Lo"], out["ConfInt: Hi"]) == pytest.approx((interval.low, interval.high), rel=1e-9)
+
+
+@pytest.mark.parametrize("container", [pd.Series, np.asarray])
+def test_ttest_paired_does_not_count_missing_differences(container: Callable) -> None:
+    """The degrees of freedom are those of the pairs that have both values (UNI-02, #1972)."""
+    differences = np.array([0.5, np.nan, 1.5, -0.2, np.nan, 0.9, 2.0, np.nan])
+    out = univariate.ttest_paired(container(differences), conflevel=0.95)
+    expected = stats.ttest_1samp(differences, 0.0, nan_policy="omit")
+    interval = expected.confidence_interval(0.95)
+    assert out["Degrees of freedom"] == expected.df == 4
+    assert out["t value"] == pytest.approx(expected.statistic, rel=1e-12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert (out["ConfInt: Lo"], out["ConfInt: Hi"]) == pytest.approx((interval.low, interval.high), rel=1e-9)
+
+    with pytest.raises(ValueError, match="requires at least 2 paired observations; got 1"):
+        univariate.ttest_paired(container(np.array([1.0, np.nan, np.nan])))
+
+
+def test_ttest_paired_keeps_its_error_rate_when_differences_are_missing() -> None:
+    """With 4 of 10 differences missing, a test at the 5% level rejected a true hypothesis in 14% of samples."""
+
+    def rejects(rng: np.random.Generator) -> bool:
+        differences = pd.Series(rng.normal(size=10)).mask(np.arange(10) < 4)
+        return univariate.ttest_paired(differences)["p value"] < 0.05
+
+    assert_rate(rejects, 0.05, draws=1000)
+
+
 def test_ttest_independent_welch_reports_no_pooled_standard_deviation() -> None:
     """#561: Welch estimates no common variance, so `Pooled std dev` is NaN, not a number."""
     a = pd.Series([102.0, 98, 100, 101, 97])
@@ -1077,6 +1220,82 @@ def test_summary_stats_rsd_with_zero_centre() -> None:
     assert normal["rsd_classical"] == pytest.approx(np.std([10.0, 11, 12], ddof=1) / 11.0, rel=1e-12)
 
 
+@pytest.mark.parametrize("factor", [1e-12, 1e-6, 1e6])
+@pytest.mark.parametrize("method", ["robust", "classical"])
+def test_summary_stats_relative_spread_does_not_depend_on_the_units(method: str, factor: float) -> None:
+    """A center below 1.2e-7 was taken for zero, so a length in metres had no RSD at the nanometre scale (UNI-04)."""
+    x = np.random.default_rng(0).normal(10.0, 1.0, 30)
+    assert_unchanged(
+        lambda values: univariate.summary_stats(values, method=method),
+        x,
+        x * factor,
+        read=lambda out: [out["rsd"], out["rsd_classical"], out["std_ddof1"] / out["mean"]],
+    )
+    centered = univariate.summary_stats((x - x.mean()) * factor, method="classical")
+    assert np.isnan(centered["rsd_classical"]), "a mean of rounding errors is zero in any units"
+
+
+def test_summary_stats_keeps_the_relative_spread_beside_a_gross_outlier() -> None:
+    """One value of 1e12 does not make a median of 10 count as zero."""
+    out = univariate.summary_stats(np.array([9.0, 9.5, 10.0, 10.5, 11.0, 12.0, 1e12]))
+    assert out["center"] == 10.5
+    assert out["rsd"] == pytest.approx(out["spread"] / 10.5)
+
+
+@pytest.mark.parametrize("robust_variant", [False, True])
+@pytest.mark.parametrize("factor", [1e-12, 1e-6, 1e6])
+def test_rosner_esd_does_not_depend_on_the_units(factor: float, robust_variant: bool) -> None:
+    """Values with a spread below 1.2e-7 gave the first outlier's index again at every step (UNI-04, #1972)."""
+    x = np.random.default_rng(0).normal(10.0, 1.0, 30)
+    x[[4, 17, 22]] = [30.0, 25.0, 40.0]
+
+    def find(values: np.ndarray) -> tuple:
+        return univariate.detect_outliers_esd(values, max_outliers_detected=5, robust_variant=robust_variant)
+
+    assert find(x * factor)[0] == find(x)[0]
+    assert find(x)[0][:3] == [22, 4, 17]
+    assert_unchanged(find, x, x * factor, read=lambda found: [found[1][key] for key in ("R_i", "R_i_idx")])
+
+
+def test_rosner_esd_finds_a_small_deviation_from_a_large_value() -> None:
+    """A frequency of 10 MHz known to 1 mHz: the spread is 1e-10 of the value, and is not rounding error."""
+    x = 1e7 + 1e-3 * np.random.default_rng(0).normal(size=20)
+    x[7] += 0.02
+    assert univariate.detect_outliers_esd(x, max_outliers_detected=3)[0] == [7]
+
+
+def test_rosner_esd_takes_no_rounding_error_for_an_outlier() -> None:
+    """0.1 + 0.2 is one unit in the last place from 0.3, and not an outlier among them."""
+    outliers, reasons = univariate.detect_outliers_esd([0.3] * 9 + [0.1 + 0.2], max_outliers_detected=2)
+    assert outliers == []
+    assert reasons["R_i_idx"] == [None, None]
+
+
+@pytest.mark.parametrize("robust_variant", [False, True])
+@pytest.mark.parametrize("max_outliers", [1, 3])
+@pytest.mark.parametrize("factor", [1e-9, 1.0, 1e9])
+def test_rosner_esd_takes_no_rounding_error_for_an_outlier_beside_a_real_one(
+    factor: float, max_outliers: int, robust_variant: bool
+) -> None:
+    """The MAD is zero here, so the robust variant gave the rounding error an infinite statistic, and found it first."""
+    sample = np.array([0.3] * 9 + [0.1 + 0.2, 5.0]) * factor
+    outliers, _ = univariate.detect_outliers_esd(
+        sample, max_outliers_detected=max_outliers, robust_variant=robust_variant
+    )
+    assert outliers == [10]
+
+
+def test_rosner_esd_robust_variant_finds_each_outlier_once_when_the_mad_is_zero() -> None:
+    """More than half of the points equal: the MAD is zero, and the first other point was returned at every step."""
+    outliers, reasons = univariate.detect_outliers_esd(
+        [1, 1, 1, 1, 1, 1, 5, 9], max_outliers_detected=3, robust_variant=True
+    )
+    assert outliers == [7, 6], "the furthest first"
+    assert reasons["R_i_idx"] == [7, 6, None]
+    first, _ = univariate.detect_outliers_esd([1, 1, 1, 1, 1, 1, 5, 9], max_outliers_detected=1, robust_variant=True)
+    assert first == [7]
+
+
 def test_rosner_esd_corner_case() -> None:
     """Degenerate inputs return an empty list rather than a spurious outlier."""
     # All values identical: the spread is zero, so there is no candidate.
@@ -1154,12 +1373,38 @@ def test_rosner_esd_pvalue_uses_the_current_sample_size() -> None:
     n_2 = len(remaining)
     g_2 = ((remaining - remaining.mean()) / remaining.std()).abs().max()
     s_2 = g_2**2 * n_2 * (2 - n_2) / (g_2**2 * n_2 - (n_2 - 1) ** 2)
-    expected = 0 if s_2 <= 0 else min(n_2 * (1 - univariate.t_value_cdf(np.sqrt(s_2), n_2 - 2)), 1)
-    assert reasons["p-value"][1] == pytest.approx(expected, rel=1e-10)
+    expected = 0 if s_2 <= 0 else min(2 * n_2 * stats.t.sf(np.sqrt(s_2), n_2 - 2), 1)
+    assert reasons["p-value"][1] == pytest.approx(expected, rel=1e-9)
+
+
+def test_rosner_esd_pvalue_is_that_of_the_two_sided_test() -> None:
+    """The p-value was that of the one-sided test, half of what the two-sided critical value uses (UNI-03, #1972)."""
+    # At a level equal to the p-value the statistic sits on its critical value, at every step.
+    sample = [*np.random.default_rng(3).normal(size=20).tolist(), 3.5, 3.9]
+    for step in range(3):
+        _, reasons = univariate.detect_outliers_esd(sample, max_outliers_detected=3)
+        level = reasons["p-value"][step]
+        assert 0 < level < 1
+        _, at_level = univariate.detect_outliers_esd(sample, max_outliers_detected=3, alpha=level)
+        assert at_level["lambda"][step] == pytest.approx(at_level["R_i"][step], rel=1e-9)
+
+
+def test_rosner_esd_pvalue_is_below_the_level_as_often_as_it_states() -> None:
+    """In clean normal samples the p-value was at or below 0.05 in one sample of ten."""
+
+    def at_or_below(rng: np.random.Generator) -> bool:
+        _, reasons = univariate.detect_outliers_esd(rng.normal(size=15), max_outliers_detected=1)
+        return reasons["p-value"][0] <= 0.05
+
+    assert_rate(at_or_below, 0.05, draws=1000)
 
 
 def test_sequence_compare_r(outliers_data: tuple[list[float], list[float]]) -> None:
-    """Compare it to an R sequence and the Grubb's test there."""
+    """Compare it to an R sequence and the Grubb's test there.
+
+    ``grubbs.test(sequence)`` gives p = 0.02066273 for the alternative that the highest value is an
+    outlier. The test here looks on both sides, so its p-value is twice that.
+    """
     _, sequence = outliers_data
     outliers, reasons_regular = univariate.detect_outliers_esd(
         sequence,
@@ -1168,7 +1413,7 @@ def test_sequence_compare_r(outliers_data: tuple[list[float], list[float]]) -> N
         robust_variant=False,
         alpha=0.05,
     )
-    assert reasons_regular["p-value"][0] == pytest.approx(0.02066273, rel=1e-7)
+    assert reasons_regular["p-value"][0] == pytest.approx(2 * 0.02066273, rel=1e-7)
 
     # Now with the robust version, to check NaN handling.
     outliers, _reasons_robust = univariate.detect_outliers_esd(

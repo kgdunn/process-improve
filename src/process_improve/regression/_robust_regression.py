@@ -10,11 +10,10 @@ from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.exceptions import NotFittedError
 from sklearn.utils import Bunch
 
+from .._linalg import is_negligible
 from .._random import check_random_state
 from .._warnings import user_stacklevel
-from ..univariate.metrics import _check_probability, t_value
-
-__eps = np.finfo(np.float32).eps
+from ..univariate.metrics import ROUNDING_RTOL, _check_probability, t_value
 
 
 def fit_robust_lm(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -569,8 +568,11 @@ def robust_regression(  # noqa: PLR0913, PLR0915
     # around the origin, where x values that are all equal still set a slope.
     spread = out["x_ssq"] if fit_intercept else np.sum(x**2)
 
-    # Handle degenerate case where x has no variation
-    if spread < __eps:
+    # Handle degenerate case where x has no variation: its range (through the origin, its distance from there) is
+    # rounding error at the size of the x values themselves. The spread is in the squared units of x, so a fixed
+    # threshold for it would find no variation in an ordinary x in small units.
+    no_spread = is_negligible(np.ptp(x) if fit_intercept else np.abs(x).max(), x, rtol=ROUNDING_RTOL)
+    if no_spread:
         out["standard_error_intercept"] = np.nan
         out["conf_interval_intercept"] = np.array([np.nan, np.nan])
         out["standard_errors"] = [
@@ -625,12 +627,12 @@ def robust_regression(  # noqa: PLR0913, PLR0915
 
     # With no spread in x, or a non-finite value kept in (SE is then not finite), the NaN intervals above stand
     # whichever intervals is, so the default's change in 3.0 changes nothing.
-    has_intervals = spread >= __eps and np.isfinite(out["SE"])
+    has_intervals = not no_spread and np.isfinite(out["SE"])
     # Nor does it for a perfect fit, whose residuals are rounding errors of a few units in the last place of the
     # line's largest term (at most 6 over 4,000 random exact lines): every resample lies on that line, so both
     # kinds of interval have zero width.
     largest_term = max(np.abs(y).max(), abs(intercept), np.abs(slope * x).max())
-    perfect_fit = out["SE"] <= 16 * np.finfo(float).eps * largest_term
+    perfect_fit = is_negligible(out["SE"], largest_term, rtol=ROUNDING_RTOL)
     if intervals is None and has_intervals and not perfect_fit:
         out["intervals_note"] = (
             "process_improve.regression.robust_regression's default intervals='least_squares' is deprecated since "
@@ -648,7 +650,7 @@ def robust_regression(  # noqa: PLR0913, PLR0915
         new_observations = intercepts[:, None] + slopes[:, None] * pi_range + errors[:, None]
         out["pi_range"] = np.column_stack([pi_range, *np.percentile(new_observations, tails, axis=0)])
 
-    if out["SE"] < __eps:
+    if perfect_fit:  # residuals of rounding error say nothing about any one point
         out["influence"] = out["residuals"] * 0.0
     else:
         out["influence"] = (
@@ -732,6 +734,37 @@ def multiple_linear_regression(
         pi_resolution=pi_resolution,
     )
     return model.fit(X, y).to_dict()
+
+
+def _fits_to_rounding(exog: np.ndarray, y: np.ndarray) -> bool:
+    """Say whether the columns of ``exog`` give ``y`` exactly, so that a fit's residuals are only rounding error.
+
+    The residuals of the fit itself cannot say: solved through the pseudo-inverse, they hold rounding error that
+    grows with the condition number of ``exog``, and can pass for noise. A least-squares solve on columns
+    scaled to one size leaves at most about 100 units in the last place (20,000 random exact fits, with columns
+    up to 1e10 apart in size and nearly collinear ones).
+
+    What sets the scale is ``y`` and the terms that add up to it, whose rounding error the residuals carry.
+
+    Parameters
+    ----------
+    exog : np.ndarray
+        The N x k model matrix, the column of ones included.
+    y : np.ndarray
+        The N responses.
+
+    Returns
+    -------
+    bool
+        True when no residual is above 1e-12 of the largest term.
+    """
+    # shortcut: 1e-12 is measured, not derived, so noise below 1e-12 of the response (or two columns that differ
+    # by less) reads as an exact fit and reports no influence; derive the bound from the condition number of
+    # ``columns`` when such data must be told from an exact fit.
+    sizes = np.abs(exog).max(axis=0)
+    columns = exog / np.where(sizes > 0, sizes, 1.0)
+    terms = columns * np.linalg.lstsq(columns, y, rcond=None)[0]
+    return bool(np.all(is_negligible(y - terms.sum(axis=1), np.append(terms, y), rtol=1e-12)))
 
 
 class OLS(RegressorMixin, BaseEstimator):
@@ -1004,17 +1037,16 @@ class OLS(RegressorMixin, BaseEstimator):
         exog = np.asarray(results.model.exog, dtype=float)
         self.leverage_ = np.einsum("ij,ji->i", exog, np.linalg.pinv(exog))
 
-        eps = np.finfo(np.float32).eps
         residual_room = 1.0 - self.leverage_
         self.influence_ = np.zeros_like(self.leverage_)
-        if self.se_ >= eps:
+        if self.se_ > 0 and not _fits_to_rounding(exog, y_.to_numpy(dtype=float).ravel()):
             # A row with leverage 1 sets its own fitted value, so it has no residual to
             # redistribute and Cook's distance is not defined by the usual ratio. Zero is
             # the reading for that row alone; every other row keeps its own value.
             # np.asarray: results.resid is a Series when y arrives as one, and the
             # documented type of both diagnostics is a plain array.
             resid = np.asarray(results.resid, dtype=float)
-            movable = np.abs(residual_room) >= eps
+            movable = np.abs(residual_room) >= np.finfo(np.float32).eps  # a leverage has no units
             self.influence_[movable] = (
                 np.power(resid[movable] / (residual_room[movable] * self.se_), 2) * self.leverage_[movable] / k_params
             )
