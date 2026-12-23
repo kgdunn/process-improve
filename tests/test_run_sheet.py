@@ -480,9 +480,10 @@ class TestTheRunsThatGoOutComeBack:
         factors = [Factor(name="Coat", type="categorical", levels=levels), *NUMERIC[:others]]
         runs = pd.DataFrame({"Coat": pd.Series(levels * 2, dtype=object), "T": [60.0, 60.0, 100.0, 100.0]})
         sheet = _filled(run_sheet(runs, factors))
+        written = _through(sheet, form, blank_rows=blank_rows)  # before the filter: writing a workbook can warn
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            back = read_run_sheet(_through(sheet, form, blank_rows=blank_rows), factors)  # type: ignore[arg-type]
+            back = read_run_sheet(written, factors)  # type: ignore[arg-type]
         _assert_same_runs(back, sheet)
         assert [type(v) for v in back["Coat"]] == [type(v) for v in levels * 2]
 
