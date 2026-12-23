@@ -338,7 +338,8 @@ are smaller than the residuals of new rows, so the first limit is too tight. On
 simulated data with two latent variables and 16 variables, the full-data limit at
 95% flagged 17% of fresh rows with 30 training rows and 10% with 60, while the
 pseudo-validation limit flagged 4% to 5%. The ``pv_spe_limit_ratio`` column is the
-ratio of the two limits.
+ratio of the two limits. Without a cross-validation, ``model.spe_limit(judged_rows="new")``
+gives a limit for new rows from the fitted rows alone.
 
 With missing values, a row's SPE is summed over its observed cells only, so it is
 smaller than the SPE of the same row with nothing missing. The pseudo-validation limit

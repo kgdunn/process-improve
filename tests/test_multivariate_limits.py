@@ -13,8 +13,15 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from process_improve.multivariate._limits import ellipse_coordinates, hotellings_t2_limit, spe_calculation, spe_limit
-from process_improve.multivariate.methods import PCA, MCUVScaler
+from process_improve.multivariate._limits import (
+    ellipse_coordinates,
+    hotellings_t2_limit,
+    spe_calculation,
+    spe_limit,
+    spe_limit_for,
+)
+from process_improve.multivariate.methods import MBPCA, MBPLS, PCA, PLS, AdaptivePCA, MCUVScaler
+from tests._rates import assert_rate
 
 
 def f_quantile(q: float, dfn: int, dfd: int) -> float:
@@ -127,6 +134,148 @@ def test_the_spe_limit_refuses_a_confidence_level_outside_the_open_interval(conf
     """``conf_level`` must lie strictly between 0 and 1."""
     with pytest.raises(ValueError, match=r"conf_level must lie in \(0, 1\)"):
         spe_calculation(np.array([1.0, 2.0, 3.0]), conf_level)
+
+
+# --------------------------------------------------------------------------- SPE limit for new rows (#1971)
+def two_factor_rows(rng: np.random.Generator, n_rows: int, n_columns: int, loadings: np.ndarray) -> np.ndarray:
+    """Rows of two factors and noise of standard deviation 1."""
+    return rng.normal(size=(n_rows, 2)) * [3.0, 2.0] @ loadings + rng.normal(size=(n_rows, n_columns))
+
+
+def spe_by_svd(train: np.ndarray, rows: np.ndarray, n_components: int) -> np.ndarray:
+    """Return the SPE of ``rows`` against the PCA of ``train``, centered on ``train``, with numpy alone."""
+    centre = train.mean(axis=0)
+    loadings = np.linalg.svd(train - centre, full_matrices=False)[2][:n_components].T
+    centered = rows - centre
+    return np.linalg.norm(centered - centered @ loadings @ loadings.T, axis=1)
+
+
+def test_the_new_row_spe_limit_is_the_limit_of_the_rows_left_out_one_at_a_time():
+    """The limit for new rows is within 2% of the one fitted to each row's SPE against a PCA of the others."""
+    rng = np.random.default_rng(0)
+    X = two_factor_rows(rng, 30, 8, rng.normal(size=(2, 8)))
+    left_out = np.array([spe_by_svd(np.delete(X, i, axis=0), X[[i]], 2)[0] for i in range(30)])
+    model = PCA(n_components=2).fit(pd.DataFrame(X - X.mean(axis=0)))
+    assert model.spe_limit(0.9, judged_rows="new") == pytest.approx(moment_matched_limit(left_out, 0.9), rel=0.02)
+    fitted = moment_matched_limit(spe_by_svd(X, X, 2), 0.9)
+    assert model.spe_limit(0.9, judged_rows="fitted") == model.spe_limit(0.9) == pytest.approx(fitted, rel=1e-10)
+    assert moment_matched_limit(left_out, 0.9) > 1.08 * fitted  # the two are told apart
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("estimator", [PCA, PLS])
+@pytest.mark.parametrize("judged_rows", ["fitted", "new"])
+def test_each_spe_limit_keeps_its_level_on_the_rows_it_judges(estimator, judged_rows):
+    """One fitted row in twenty lies beyond the default 95% limit, and one new row in twenty beyond the other.
+
+    60 rows of 20 centered variables; one row judged per fit. The default limit flags a new row 10% of the time.
+    """
+    loadings = np.random.default_rng(1).normal(size=(2, 20))
+
+    def beyond(rng: np.random.Generator) -> bool:
+        X, new = np.split(two_factor_rows(rng, 61, 20, loadings), [60])
+        centre = X.mean(axis=0)
+        X, new = pd.DataFrame(X - centre), pd.DataFrame(new - centre)
+        if estimator is PCA:
+            model = PCA(n_components=2).fit(X)
+        else:
+            y = X.to_numpy() @ loadings.T @ [[1.0], [0.5]] + rng.normal(size=(60, 1))
+            model = PLS(n_components=2, scale=False).fit(X, pd.DataFrame(y - y.mean()))
+        spe = model.spe_.iloc[0, -1] if judged_rows == "fitted" else np.ravel(model.diagnose(new).spe)[0]
+        return spe > model.spe_limit(judged_rows=judged_rows)
+
+    assert_rate(beyond, 0.05)
+
+
+@pytest.mark.slow
+def test_the_default_spe_limit_is_too_tight_for_new_rows():
+    """The rate the docstring of spe_limit states: 30 autoscaled rows of 20 variables, 3 components, 95%."""
+    rng = np.random.default_rng(2)
+    beyond = {"fitted": [], "new": []}
+    for _ in range(150):
+        loadings = rng.normal(size=(3, 20))
+        rows = pd.DataFrame(rng.normal(size=(130, 3)) * [3, 2, 1.5] @ loadings + rng.normal(size=(130, 20)))
+        scaler = MCUVScaler().fit(rows.iloc[:30])
+        model = PCA(n_components=3).fit(scaler.transform(rows.iloc[:30]))
+        spe = np.ravel(model.diagnose(scaler.transform(rows.iloc[30:])).spe)
+        for judged_rows, rates in beyond.items():
+            rates.append(np.mean(spe > model.spe_limit(judged_rows=judged_rows)))
+    assert np.mean(beyond["fitted"]) == pytest.approx(0.20, abs=0.03)
+    assert np.mean(beyond["new"]) == pytest.approx(0.07, abs=0.015)
+
+
+def test_the_new_row_spe_of_a_weighted_fit_is_that_of_the_rows_it_used():
+    """Weights of 0 and 1 give the limit of the rows of weight 1; the scale of the weights does not matter."""
+    rng = np.random.default_rng(3)
+    spe, t2 = np.sqrt(rng.chisquare(4, size=20)), rng.uniform(0, 5, size=20)
+    # By hand: the leverage 1/N + T2/(N - 1) of the 15 rows used
+    by_hand = moment_matched_limit(spe[5:] / (1 - 1 / 15 - t2[5:] / 14), 0.95)
+    assert spe_limit_for("new", spe[5:], t2[5:], 0.95) == pytest.approx(by_hand, rel=1e-10)
+    weights = np.r_[np.zeros(5), np.ones(15)]
+    assert spe_limit_for("new", spe, t2, 0.95, weights) == pytest.approx(by_hand, rel=1e-10)
+    assert spe_limit_for("new", spe, t2, 0.95, 7 * weights) == pytest.approx(by_hand, rel=1e-10)
+    # Rows with nothing observed have no SPE, and leave the limit as it is without them
+    spe[:5] = np.nan
+    assert spe_limit_for("new", spe, t2, 0.95) == pytest.approx(by_hand, rel=1e-10)
+    assert spe_limit_for("new", spe, t2, 0.95, np.full(20, 0.3)) == pytest.approx(by_hand, rel=1e-10)
+
+
+def test_the_new_row_spe_limit_without_residuals_to_judge_by():
+    """With A + 1 rows every fitted row lies on the model, so no limit is known: inf, as the T2 limit at A = N.
+
+    A row alone on a component has a leverage of 1 and a residual of 0, and is left out of the limit.
+    """
+    rng = np.random.default_rng(4)
+    X = pd.DataFrame(rng.normal(size=(4, 6)))
+    model = PCA(n_components=3).fit(X - X.mean())
+    assert model.spe_limit(judged_rows="new") == float("inf")
+    spe, t2 = np.sqrt(rng.chisquare(4, size=12)), rng.uniform(0, 3, size=12)
+    spe[0], t2[0] = 0.0, 11**2 / 12  # the largest T2 a fitted row can have
+    expected = moment_matched_limit(spe[1:] / (1 - 1 / 12 - t2[1:] / 11), 0.95)
+    assert spe_limit_for("new", spe, t2, 0.95) == pytest.approx(expected, rel=1e-10)
+    # One row with a residual gives no spread to fit a limit to; two do
+    assert spe_limit_for("new", spe[:2], [0.5, 0.0], 0.95) == float("inf")
+    assert np.isfinite(spe_limit_for("new", spe[1:3], [0.0, 0.0], 0.95))
+
+
+@pytest.mark.parametrize("judged_rows", ["both", None])
+def test_the_spe_limit_refuses_rows_it_does_not_know(judged_rows):
+    """``judged_rows`` is "fitted" or "new"; the confidence level is checked for both."""
+    model = PCA(n_components=1).fit(pd.DataFrame(np.random.default_rng(5).normal(size=(10, 3))))
+    with pytest.raises(ValueError, match=f'^judged_rows must be "fitted" or "new"; got {judged_rows!r}\\.$'):
+        model.spe_limit(judged_rows=judged_rows)
+    for kind in ("fitted", "new"):
+        with pytest.raises(ValueError, match=r"conf_level must lie in \(0, 1\)"):
+            model.spe_limit(1.0, judged_rows=kind)
+
+
+@pytest.mark.parametrize("estimator", [MBPCA, MBPLS])
+def test_the_block_spe_limits_take_the_rows_they_judge(estimator):
+    """A block's and the merged block's limit for new rows, by hand from the super T2."""
+    rng = np.random.default_rng(6)
+    rows = pd.DataFrame(two_factor_rows(rng, 25, 9, rng.normal(size=(2, 9))), columns=list("abcdefghi"))
+    blocks = {"one": rows[list("abcd")], "two": rows[list("efghi")]}
+    y = pd.DataFrame({"y": rows.sum(axis=1)})
+    model = estimator(n_components=2).fit(*((blocks,) if estimator is MBPCA else (blocks, y)))
+    kept = 1 - 1 / 25 - model.super_hotellings_t2_.iloc[:, -1].to_numpy() / 24
+    spe = {name: model.block_spe_[name].iloc[:, -1].to_numpy() for name in blocks}
+    for name in blocks:
+        assert model.block_spe_limit(name) == pytest.approx(moment_matched_limit(spe[name], 0.95), rel=1e-10)
+        new = model.block_spe_limit(name, 0.9, judged_rows="new")
+        assert new == pytest.approx(moment_matched_limit(spe[name] / kept, 0.9), rel=1e-10)
+    merged = np.hypot(spe["one"], spe["two"])
+    assert model.super_spe_limit() == pytest.approx(moment_matched_limit(merged, 0.95), rel=1e-10)
+    new = model.super_spe_limit(0.9, judged_rows="new")
+    assert new == pytest.approx(moment_matched_limit(merged / kept, 0.9), rel=1e-10)
+
+
+def test_the_spe_limit_of_an_adaptive_model_is_for_new_rows_already():
+    """Each SPE an adaptive model records was judged before the model learned from the row."""
+    rng = np.random.default_rng(8)
+    rows = two_factor_rows(rng, 60, 6, rng.normal(size=(2, 6)))
+    model = AdaptivePCA(n_components=2).fit(rows[:40]).partial_fit(rows[40:])
+    by_hand = moment_matched_limit(model.spe_.iloc[:, -1].to_numpy(), 0.95)
+    assert model.spe_limit(judged_rows="new") == model.spe_limit() == pytest.approx(by_hand, rel=1e-10)
 
 
 # --------------------------------------------------------------------------- T2 ellipse

@@ -299,6 +299,9 @@ class _AdaptiveModel(_LatentVariableModel):
     # transform scores a row with a missing cell by single-component projection (_scores_and_spe),
     # and keeps no training residuals for TSR, so the contributions split that score.
     _MISSING_CELL_ESTIMATOR: typing.ClassVar[str] = "scp"
+    # spe_ and hotellings_t2_ hold each observation as it was judged, before the model learned from it, so
+    # spe_limit has no fitted residual to correct for a new row (#1971).
+    _RECORDED_WHEN_NEW: typing.ClassVar[bool] = True
 
     if typing.TYPE_CHECKING:  # fitted state set in each subclass's fit()
         mx_: np.ndarray

@@ -111,7 +111,12 @@ residuals for that observation:
 - Column-wise residuals give the per-variable R² (``model.r2_per_variable_``),
   showing which variables are well explained and which are not.
 
-Use ``model.spe_plot()`` and ``model.spe_limit()`` for monitoring.
+Use ``model.spe_plot()`` and ``model.spe_limit()`` to judge the rows the model was
+fitted to, and ``model.spe_limit(judged_rows="new")`` to judge new rows. The loadings
+were chosen to make the residuals of the fitted rows small, so a new row's SPE is
+larger: with 30 rows of 20 variables and 3 components, about 20% of new rows in
+control lie beyond the 95% limit for fitted rows, and about 7% beyond the one for new
+rows. The two draw together as the number of rows grows.
 
 Hotelling's T²
 --------------
@@ -380,7 +385,7 @@ applications. The workflow:
 
       result = model.diagnose(X_new)
 
-      spe_lim = model.spe_limit(conf_level=0.95)
+      spe_lim = model.spe_limit(conf_level=0.95, judged_rows="new")
       t2_lim = model.hotellings_t2_limit(conf_level=0.95, judged_rows="new")
 
       spe_violations = result.spe > spe_lim

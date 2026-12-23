@@ -10,6 +10,7 @@ and the T2 confidence-ellipse coordinates. Depends only on
 
 from __future__ import annotations
 
+import typing
 import warnings
 from typing import Literal
 
@@ -22,9 +23,9 @@ from sklearn.base import BaseEstimator
 from sklearn.utils.validation import check_is_fitted
 
 from ..univariate.metrics import _check_probability
-from ._common import epsqrt, fitted_rows, user_stacklevel, weighted_variance
+from ._common import effective_rows, epsqrt, fitted_rows, user_stacklevel, weighted_variance
 
-#: The rows a Hotelling's T² limit can judge (#978): the rows the model was fitted to, or new rows.
+#: The rows a limit can judge (#978, #1971): the rows the model was fitted to, or new rows.
 JudgedRows = Literal["fitted", "new"]
 
 #: What ``judged_rows=None`` resolves to. It becomes ``"fitted"`` in 3.0, as announced in 2.4.0 (#978).
@@ -173,20 +174,90 @@ def hotellings_t2_limit(
     return _t2_limit(conf_level, n_components, n_rows, kind)
 
 
-def spe_limit(model: BaseEstimator, conf_level: float = 0.95) -> float:
+def spe_as_new_rows(
+    spe_values: np.ndarray | pd.Series, t2_values: np.ndarray | pd.Series, weights: np.ndarray | None = None
+) -> np.ndarray:
+    """Return the SPE each fitted row would have, about, had the model been fitted without it (#1971).
+
+    The loadings are the least-squares fit of the data on the scores, so a row pulls them toward
+    itself by its leverage ``h = 1/N + T²/(N - 1)``, and the residual of a row left out of a
+    least-squares fit is its fitted residual over ``1 - h``. That leaves out the move of the
+    row's own score, a second-order term.
+
+    Parameters
+    ----------
+    spe_values, t2_values : np.ndarray or pd.Series of shape (n_samples,)
+        The SPE and Hotelling's T² of the fitted rows, over the same components.
+    weights : np.ndarray or None, optional
+        The row weights of a weighted fit, as in :func:`spe_calculation`.
+
+    Returns
+    -------
+    np.ndarray of shape (n_samples,)
+        ``NaN`` for a row of leverage 1: it has a component to itself, so
+        its residual is 0 whatever its values, and says nothing about a new row's.
+    """
+    spe, t2 = np.asarray(spe_values, dtype=float), np.asarray(t2_values, dtype=float)
+    weights = np.ones(spe.size) if weights is None else weights
+    n_rows = effective_rows(weights)
+    kept = 1.0 - weights / weights.sum() * (1.0 + t2 * n_rows / (n_rows - 1))
+    return spe / np.where(kept > epsqrt, kept, np.nan)  # pragma: no mutate - >= differs only at exactly epsqrt
+
+
+def spe_limit_for(
+    judged_rows: JudgedRows,
+    spe_values: np.ndarray | pd.Series,
+    t2_values: np.ndarray | pd.Series,
+    conf_level: float,
+    weights: np.ndarray | None = None,
+) -> float:
+    """Return the SPE limit for the kind of row judged, from the fitted rows' SPE and T²; see :func:`spe_limit`."""
+    if judged_rows not in ("fitted", "new"):
+        raise ValueError(f'judged_rows must be "fitted" or "new"; got {judged_rows!r}.')
+    _check_probability("conf_level", conf_level)
+    spe, t2 = np.asarray(spe_values, dtype=float), np.asarray(t2_values, dtype=float)
+    if judged_rows == "new":
+        # A row with nothing observed has no SPE, and had no part in the fit
+        spe, t2, weights = _known(spe, spe, t2, weights)
+        spe = spe_as_new_rows(spe, t2, weights)
+    spe, weights = _known(spe, spe, weights)
+    if judged_rows == "new" and spe.size < 2:
+        return float("inf")  # as many components as the rows allow: no residual says what a new row's is
+    return spe_calculation(spe, conf_level=conf_level, weights=weights)
+
+
+def _known(spe: np.ndarray, *of_each_row: np.ndarray | None) -> tuple[typing.Any, ...]:
+    """Return each array without the rows that have no SPE, and ``None`` for ``None``."""
+    known = ~np.isnan(spe)
+    return tuple(None if values is None else values[known] for values in of_each_row)
+
+
+def spe_limit(model: BaseEstimator, conf_level: float = 0.95, *, judged_rows: JudgedRows = "fitted") -> float:
     """Return the squared prediction error limit at the given level of confidence.
+
+    The rows a model was fitted to and new rows need different limits, as for Hotelling's T²
+    (:func:`hotellings_t2_limit`). The loadings were chosen to make the residuals of the fitted
+    rows small, so a new row's SPE is larger. By default the limit judges the fitted rows.
+    With 30 rows of 20 variables and 3 components, a new row in control lies beyond that 95%
+    limit about 20% of the time, and beyond the one for new rows about 7%.
 
     Parameters
     ----------
     model : BaseEstimator
-        A fitted multivariate model exposing a ``spe_`` attribute and an
-        ``n_components_`` attribute (e.g. a fitted PCA or PLS instance).
-        The fitted ``n_components_`` (with the trailing underscore) is used,
-        not the constructor's ``n_components`` parameter, so a model whose
-        component count was clamped at ``min(n_samples, n_features)`` at fit
-        time is read with the value it actually holds.
+        A fitted multivariate model exposing ``spe_`` and ``hotellings_t2_``
+        (e.g. a fitted PCA or PLS instance). The last column of each is used,
+        that of all the components fitted.
     conf_level : float, optional
         Fractional confidence limit, less that 1.00; by default 0.95
+    judged_rows : {"fitted", "new"}, optional
+        Which rows the limit judges: ``"fitted"``, the default, the rows the model was fitted to
+        (the values in ``spe_``); or ``"new"``, rows it was not fitted to (the SPE from
+        ``diagnose``, a monitored batch). The limit for new rows is fitted to ``SPE / (1 - h)``,
+        with ``h = 1/N + T²/(N - 1)`` the leverage of a fitted row: close to the SPE each would
+        have were the model fitted without it. It does not see the center and spread the data
+        were scaled by, nor how much a limit fitted to few rows varies, so with fewer than
+        about 50 rows it is still low: about 7% to 8% of new rows lie beyond the 95% limit with
+        30 rows, and 10% with 15 rows of 6 variables, against 23% for the default.
 
     Returns
     -------
@@ -194,13 +265,23 @@ def spe_limit(model: BaseEstimator, conf_level: float = 0.95) -> float:
         The SPE limit at the requested confidence level, on the same square-root
         scale as entries of ``model.spe_`` (see :func:`spe_calculation` for the
         chi-square approximation underlying it). Compare an observation's
-        ``spe_`` value directly against the returned limit.
+        ``spe_`` value directly against the returned limit. With no more than ``A + 1``
+        rows every fitted row lies on the model, and the limit for new rows is ``inf``.
+
+    Raises
+    ------
+    ValueError
+        If ``conf_level`` is outside (0, 1), or ``judged_rows`` is not one of its values.
     """
     check_is_fitted(model, "spe_")  # pragma: no mutate - None checks the same fitted state
 
-    return spe_calculation(
-        spe_values=model.spe_.iloc[:, model.n_components_ - 1],
-        conf_level=conf_level,
+    if judged_rows == "new" and getattr(model, "_RECORDED_WHEN_NEW", False):
+        judged_rows = "fitted"  # the rows of an adaptive model's spe_ were new to it when they were judged
+    return spe_limit_for(
+        judged_rows,
+        model.spe_.iloc[:, -1],
+        model.hotellings_t2_.iloc[:, -1],
+        conf_level,
         weights=getattr(model, "_row_weights", None),  # a weighted fit's, over the rows it used (#1149)
     )
 

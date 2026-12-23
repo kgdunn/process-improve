@@ -102,7 +102,8 @@ Diagnostics Shared with PCA
 These diagnostics work identically to PCA (see :doc:`pca`):
 
 - ``model.spe_`` and ``model.spe_limit()`` - conformity to the X-space
-  correlation structure.
+  correlation structure (``judged_rows="new"`` for rows the model was not
+  fitted to; see :doc:`pca`).
 - ``model.hotellings_t2_`` and ``model.hotellings_t2_limit(judged_rows="fitted")``
   - extremity within the model (``judged_rows="new"`` for rows it was not
   fitted to; see :doc:`pca`).

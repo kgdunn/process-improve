@@ -79,6 +79,9 @@ def test_fit_returns_self_and_limits(aligned_nylon: dict) -> None:
     assert model.fit(aligned_nylon) is model
     assert model.hotellings_t2_limit(0.95) > 0
     assert model.spe_limit(0.95) > 0
+    # The limit for new batches is the inner PCA's, wider than the one for the batches fitted to (#1971)
+    assert model.spe_limit(0.95, judged_rows="new") == model._pca.spe_limit(0.95, judged_rows="new")
+    assert model.spe_limit(0.95, judged_rows="new") > model.spe_limit(0.95)
 
 
 def test_injected_fault_is_flagged() -> None:

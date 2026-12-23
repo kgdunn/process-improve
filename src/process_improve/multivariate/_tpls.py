@@ -369,7 +369,9 @@ class TPLS(RegressorMixin, BaseEstimator):
         Nested ``spe_limit[block][group]`` callables. Each is a
         :func:`functools.partial` over :func:`spe_calculation` bound to
         the block's SPE array; call it with a confidence level to obtain
-        the SPE limit. This is a deliberate divergence from the flat
+        the SPE limit. It judges the rows the model was fitted to; the SPE of
+        new rows from ``diagnose`` is larger, and exceeds it more often than
+        the level says. This is a deliberate divergence from the flat
         ``spe_limit`` method on PCA / PLS.
     hotellings_t2 : pd.DataFrame, shape (n_samples, n_components)
         Cumulative Hotelling's T^2 per super-component: column ``a`` holds

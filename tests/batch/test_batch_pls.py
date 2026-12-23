@@ -221,6 +221,7 @@ def test_convenience_forwards(aligned_dryer: dict, dryer_quality: pd.DataFrame) 
     for name in ("score_plot", "spe_plot", "t2_plot"):
         assert isinstance(getattr(model, name)(), go.Figure)
     assert model.spe_limit(conf_level=0.95) > 0
+    assert model.spe_limit(judged_rows="new") > model.spe_limit()  # for batches the model was not fitted to
     assert model.hotellings_t2_limit(conf_level=0.95) > 0
     assert len(model.score_limit(conf_level=0.95)) == 2
     x_ellipse, y_ellipse = model.ellipse_coordinates(score_horiz=1, score_vert=2, n_points=50)

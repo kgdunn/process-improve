@@ -58,7 +58,7 @@ from ._common import (
     y_reach,
 )
 from ._diagnostics import _select_rows, _t2_score_sd, cumulative_block_t2
-from ._limits import spe_calculation
+from ._limits import JudgedRows, spe_limit_for
 from ._mbpca import _validate_blocks
 from ._nipals import quick_regress, ssq
 from ._preprocessing import MCUVScaler
@@ -910,27 +910,32 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         super_t2 = np.cumsum((work.super_scores**2) / super_score_var, axis=1)
         self.super_hotellings_t2_ = pd.DataFrame(super_t2, index=self._sample_index, columns=component_names)
 
-    def block_spe_limit(self, block: str, conf_level: float = 0.95) -> float:
+    def block_spe_limit(self, block: str, conf_level: float = 0.95, *, judged_rows: JudgedRows = "fitted") -> float:
         """SPE limit for one X-block using the Nomikos & MacGregor chi-square approximation.
 
         Operates on the same scale as ``block_spe_[block]`` (sqrt of row sum
-        of squares), so the value can be drawn directly on a SPE plot.
+        of squares), so the value can be drawn directly on a SPE plot. ``judged_rows``
+        says which rows it judges, the fitted ones by default, as in
+        :func:`~process_improve.multivariate.methods.spe_limit`.
         """
         check_is_fitted(self, "block_spe_")
         if block not in self.block_spe_:
             raise KeyError(f"Unknown block '{block}'. Known blocks: {list(self.block_spe_)}.")
         # A row with nothing observed in the block has no SPE there (NaN), and no part in its limit.
-        return spe_calculation(self.block_spe_[block].iloc[:, -1].dropna().to_numpy(), conf_level=conf_level)
+        spe = self.block_spe_[block].iloc[:, -1]
+        return spe_limit_for(judged_rows, spe, self.super_hotellings_t2_.iloc[:, -1], conf_level)
 
-    def super_spe_limit(self, conf_level: float = 0.95) -> float:
+    def super_spe_limit(self, conf_level: float = 0.95, *, judged_rows: JudgedRows = "fitted") -> float:
         """SPE limit for the merged super-block (sum of per-block SPE squared).
 
         A block a row has nothing observed in leaves no residual in that row: its NaN SPE
-        counts as 0 in the sum.
+        counts as 0 in the sum. ``judged_rows`` says which rows it judges, as in
+        :meth:`block_spe_limit`.
         """
         check_is_fitted(self, "block_spe_")
         spe = np.column_stack([self.block_spe_[name].iloc[:, -1].to_numpy() for name in self.block_names_])
-        return spe_calculation(np.sqrt(np.nansum(spe**2, axis=1)), conf_level=conf_level)
+        merged = np.sqrt(np.nansum(spe**2, axis=1))
+        return spe_limit_for(judged_rows, merged, self.super_hotellings_t2_.iloc[:, -1], conf_level)
 
     def spe_contributions(self, X: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         """Per-variable squared residuals for each X-block (SPE contributions).
