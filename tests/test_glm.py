@@ -20,6 +20,7 @@ from process_improve.experiments._analyses.glm import GlmSpec, _separation, run_
 from process_improve.experiments._tools.analyze_experiment import AnalyzeExperimentInput, analyze_experiment_tool
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.tool_spec import execute_tool_call
+from tests._rates import assert_rate
 
 
 def _runs(name: str) -> pd.DataFrame:
@@ -559,3 +560,29 @@ def test_whether_a_gaussian_fit_is_exact_does_not_depend_on_the_units(scale):
     assert run_glm(runs, "y ~ A", "gaussian")["dispersion"] == pytest.approx(0.0125 * scale**2)
     with pytest.raises(ValueError, match="fits every run exactly"):
         run_glm(runs.assign(y=scale * np.array([2.0, 3.0, 2.0, 3.0])), "y ~ A", "gaussian")
+
+
+def _null_wald_p_value(rng: np.random.Generator, replicates: int, formula: str) -> float | None:
+    """Return the Wald p-value given for A in a 2^4 of runs that pass or fail by the toss of a coin."""
+    runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=4)) * replicates, columns=list("ABCD"))
+    y = rng.integers(0, 2, len(runs)).astype(float)
+    return run_glm(runs.assign(y=y), formula, "binomial")["coefficients"][1]["p_value"]
+
+
+@pytest.mark.slow
+def test_with_many_runs_the_wald_test_of_a_null_factor_holds_its_level():
+    """320 runs of one unit each, none of which separates."""
+    assert_rate(lambda rng: _null_wald_p_value(rng, 20, "y ~ A + B + C + D") < 0.05, 0.05, draws=1500)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("formula", ["y ~ A + B + C + D", "y ~ (A + B + C + D) ** 2"], ids=["main", "interactions"])
+def test_in_a_small_design_the_wald_p_values_given_are_not_below_their_level_too_often(formula):
+    """In 16 runs the test does not reach its 5%: 0.6% of the main effects tested, and none beside the interactions.
+
+    It therefore calls few factors real by chance, and has little power to find one that is.
+    """
+    rng = np.random.default_rng(0)
+    given = [p for p in (_null_wald_p_value(rng, 1, formula) for _ in range(300)) if p is not None]
+    assert len(given) > 10
+    assert np.mean(np.array(given) < 0.05) < 0.03
