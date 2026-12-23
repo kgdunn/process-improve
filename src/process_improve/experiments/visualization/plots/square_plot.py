@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import itertools
 
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _coded_runs,
-    _FittedModel,
     _warn_of_uncoded_runs,
 )
 from process_improve.visualization.colors import DOE_PALETTE
@@ -47,7 +47,7 @@ class SquarePlot(BasePlot):
         -------
         ChartSpec
         """
-        model = _FittedModel(self)
+        model = FittedModel(self)
         factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if len(factors) < 2:
             return ChartSpec(title="Square Plot - need exactly 2 factors")
@@ -116,7 +116,7 @@ class SquarePlot(BasePlot):
 
     def _get_vertex_values(
         self,
-        model: _FittedModel,
+        model: FittedModel,
         f1: str,
         f2: str,
         vertices: list[tuple[int, ...]],
@@ -127,7 +127,7 @@ class SquarePlot(BasePlot):
         :class:`CubePlot._get_vertex_values`.
         """
         if model.coefficients:
-            return [model.at({**self.hold_values, f1: float(v[0]), f2: float(v[1])}) for v in vertices]
+            return [model.at(self.hold_values, {f1: float(v[0]), f2: float(v[1])}) for v in vertices]
 
         if self.design_data and self.response_column:
             import pandas as pd  # noqa: PLC0415

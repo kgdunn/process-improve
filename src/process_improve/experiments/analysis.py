@@ -661,16 +661,23 @@ def _add_block_term(df: pd.DataFrame, formula: str, model: str) -> tuple[pd.Data
         rhs = " + ".join(kept)
 
     levels = block_levels(df[BLOCK_COL])
-    df = df.copy()
     names: list[str] = []
-    for k, level in enumerate(levels[:-1], start=1):
+    for k in range(1, len(levels)):
         name = f"{BLOCK_COL}{k}"
         while name in df.columns:
             name += "_"
-        df[name] = np.where(df[BLOCK_COL] == level, 1.0, np.where(df[BLOCK_COL] == levels[-1], -1.0, 0.0))
         names.append(name)
+    df = df.assign(**_block_contrasts(df[BLOCK_COL], levels, names))
     rhs = with_block_contrasts(rhs, names)
     return df, f"{response} ~ {' + '.join([*names, *([rhs] if rhs else [])])}", tuple(names)
+
+
+def _block_contrasts(blocks: pd.Series, levels: list[Any], names: Sequence[str]) -> dict[str, np.ndarray]:
+    """Return the sum contrasts of some blocks: 1 in the block a contrast is for, -1 in the last, else 0."""
+    return {
+        name: np.where(blocks == level, 1.0, np.where(blocks == levels[-1], -1.0, 0.0))
+        for name, level in zip(names, levels[:-1], strict=True)
+    }
 
 
 def _whole_plot_columns(df: pd.DataFrame, whole_plot: str | Sequence[str] | None, types: list[str]) -> tuple[str, ...]:
@@ -1155,6 +1162,7 @@ def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
     if not fit.mixture and (coding := fit.factor_coding()[1]):
         result["factor_coding"] = coding
+    result |= _levels_fitted(fit)
     if analysis == "coefficients":
         result |= _joint_inference(shown, fit.alpha, _readable)
         # The covariance of the estimates over the error variance, in their order: with the residual mean square
@@ -1165,6 +1173,31 @@ def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
             actual = with_error(fit.ols, fit.sigma, fit.error)
             result["coefficients_actual"] = _run_coefficients(actual, fit.alpha)["coefficients"]
     return result
+
+
+def _levels_fitted(fit: _Fit) -> dict[str, dict[str, list[Any]]]:
+    """Return the levels of the model's categories, in the order the fit codes them and as the runs give them.
+
+    They are what the contrasts of the coefficients mean, for whoever evaluates the model from its result.
+    A factor of labels, and the blocks, are under ``factor_levels``; a numeric factor that the formula takes as
+    a category, ``C(x)``, is under ``numeric_levels``. Each is left out when the model has none.
+    """
+    data = fit.ols.model.data
+    info = getattr(data, "model_spec", None) or data.design_info  # design_info before statsmodels 0.15
+    found: dict[str, list[Any]] = {}
+    if fit.blocks:
+        found[BLOCK_COL] = block_levels(fit.df[BLOCK_COL])
+    for factor, how in info.factor_infos.items():
+        column = re.match(r"(?:C\(\s*)?([A-Za-z_]\w*)\s*(?:[,)]|$)", factor.code)
+        if how.type == "categorical" and column and column.group(1) in fit.df:
+            found[column.group(1)] = list(how.categories)
+    plain = {name: [v.item() if isinstance(v, np.generic) else v for v in levels] for name, levels in found.items()}
+    numeric = {name for name in plain if name != BLOCK_COL and _is_numeric(fit.df[name])}
+    levels = {
+        "factor_levels": {name: given for name, given in plain.items() if name not in numeric},
+        "numeric_levels": {name: given for name, given in plain.items() if name in numeric},
+    }
+    return {key: given for key, given in levels.items() if given}
 
 
 def _split_plot(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
@@ -1257,11 +1290,7 @@ def _in_blocks(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
         raise ValueError(
             f"new_points names the blocks {unknown}, which the runs do not have: {list(map(str, levels))}."
         )
-    in_block = {
-        name: np.where(named == level, 1.0, np.where(named == levels[-1], -1.0, 0.0))
-        for name, level in zip(fit.blocks, levels[:-1], strict=True)
-    }
-    return points.assign(**in_block)
+    return points.assign(**_block_contrasts(named, levels, fit.blocks))
 
 
 def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
@@ -1715,7 +1744,10 @@ def analyze_experiment(  # noqa: PLR0913
         be far outside the experiment (0 degC, say), so its sign and p-value can differ.
         ``optimize_responses`` evaluates models at coded settings, so pass it coded
         coefficients. The result reports the scale as ``coding``, and, as ``factor_coding``,
-        the ``low`` and ``high`` that map to -1 and +1 for each factor not already coded.
+        the ``low`` and ``high`` that map to -1 and +1 for each factor not already coded. The levels of
+        each factor of labels in the model, and of its blocks, are under ``factor_levels``, in the order
+        the contrasts code them; those of a numeric factor taken as a category, ``C(x)``, are under
+        ``numeric_levels``.
     new_points : DataFrame or None
         For prediction or confirmation testing, and for the predictions of
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the

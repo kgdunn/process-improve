@@ -13,13 +13,12 @@ from typing import Any
 import numpy as np
 
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
-    _coded_setting,
+    N_GRID,
     _compute_grid,
     _extent,
-    _factor_coding,
-    _FittedModel,
 )
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
@@ -38,9 +37,6 @@ from process_improve.visualization.types import MarkType
 # ---------------------------------------------------------------------------
 # Helpers shared by the desirability and overlay plots
 # ---------------------------------------------------------------------------
-
-#: The points along each axis of the grid the two plots evaluate the responses on.
-_N_GRID = 50
 
 #: The limits that bound a response with a goal. A response to maximize is acceptable from ``low`` up (``high`` is
 #: only where its desirability stops rising), and one to minimize up to ``high``. Any other response is bounded by
@@ -61,7 +57,7 @@ def _asked(plot: BasePlot, **alone: Any) -> tuple[list[dict[str, Any]], dict[str
         if found.get("responses"):
             return list(found["responses"]), dict(found.get("optimal_coded") or {})
     coefficients = plot._get_coefficients()
-    return ([{"coefficients": coefficients, **alone}] if coefficients else []), {}
+    return ([{**plot.analysis_results, **alone}] if coefficients else []), {}
 
 
 def _name(response: dict[str, Any], position: int) -> str:
@@ -80,13 +76,13 @@ def _slice(
     settings. The best settings are on the slice when no ``hold_values`` entry moves a factor away from them.
     """
     held = {name: value for name, value in {**best, **plot.hold_values}.items() if name not in pair}
-    coding = _factor_coding(plot)
+    labels = labels_of(plot)
     extents = (
         max(_extent(plot, pair[0]), abs(best.get(pair[0], 0.0))),
         max(_extent(plot, pair[1]), abs(best.get(pair[1], 0.0))),
     )
     on_slice = all(name in best for name in pair) and all(
-        math.isclose(_coded_setting(coding.get(name), name, held[name]), at, abs_tol=1e-9)
+        name not in plot.hold_values or math.isclose(settled(labels, name, held[name]), at, abs_tol=1e-9)
         for name, at in best.items()
         if name not in pair
     )
@@ -217,8 +213,8 @@ class DesirabilityContourPlot(BasePlot):
 
         pair = (factors[0], factors[1])
         held, extents, on_slice = _slice(self, pair, best)
-        models = [_FittedModel(self, response) for response in responses]
-        grids = [_compute_grid(model, pair, held, _N_GRID, extents) for model in models]
+        models = [FittedModel(self, response) for response in responses]
+        grids = [_compute_grid(model, pair, self.hold_values, extents, best) for model in models]
         x_grid, y_grid, _ = grids[0]
         surfaces = [surface for _, _, surface in grids]
         # A response with no stated specification takes its ramp from the range its model spans here.
@@ -231,7 +227,7 @@ class DesirabilityContourPlot(BasePlot):
             return overall_desirability(each, goals, importances)
 
         z_matrix = [
-            [desirability([surface[j][i] for surface in surfaces]) for i in range(_N_GRID)] for j in range(_N_GRID)
+            [desirability([surface[j][i] for surface in surfaces]) for i in range(N_GRID)] for j in range(N_GRID)
         ]
         layers = [
             LayerSpec(
@@ -253,7 +249,7 @@ class DesirabilityContourPlot(BasePlot):
         found: dict[str, Any] | None = None
         if best:
             predicted = {
-                _name(response, k): model.at(best)
+                _name(response, k): model.at({}, best)
                 for k, (response, model) in enumerate(zip(responses, models, strict=True))
             }
             at_best = desirability(list(predicted.values()))
@@ -349,12 +345,12 @@ class OverlayPlot(BasePlot):
             if not response.get("coefficients"):
                 continue
             name = _name(response, position)
-            model = _FittedModel(self, response)
-            x_grid, y_grid, surface = _compute_grid(model, pair, held, _N_GRID, extents)
+            model = FittedModel(self, response)
+            x_grid, y_grid, surface = _compute_grid(model, pair, self.hold_values, extents, best)
             grid = (x_grid, y_grid)
             low, high = _limits(response, name)
             layers.append(self._response_layer(name, position, (x_grid, y_grid, surface), (low, high), pair))
-            predicted[name] = model.at(best)
+            predicted[name] = model.at({}, best)
             if math.isfinite(low) or math.isfinite(high):
                 z = np.asarray(surface, dtype=float)
                 margins.append(np.minimum(z - low, high - z) / (np.ptp(z) or 1.0))
@@ -480,7 +476,7 @@ class RidgeTracePlot(BasePlot):
         if not self._get_coefficients():
             return ChartSpec(title="Ridge Trace - no coefficients")
 
-        model = _FittedModel(self)
+        model = FittedModel(self)
         factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return ChartSpec(title="Ridge Trace - no factors")
@@ -715,7 +711,7 @@ class SteepestAscentPathPlot(BasePlot):
         if not self._get_coefficients():
             return None
 
-        model = _FittedModel(self)
+        model = FittedModel(self)
         factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return None
@@ -736,7 +732,7 @@ class SteepestAscentPathPlot(BasePlot):
         steps = []
         for step_num in range(n_steps + 1):
             coded = {f: direction_norm[f] * step_size * step_num for f in factors}
-            predicted = model.at({**self.hold_values, **coded})
+            predicted = model.at(self.hold_values, coded)
             steps.append({"step": step_num, "coded": coded, "predicted_response": predicted})
 
         return {

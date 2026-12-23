@@ -7,7 +7,6 @@ They operate on raw design data or analysis results.
 from __future__ import annotations
 
 import itertools
-import re
 from typing import Any
 
 import numpy as np
@@ -17,13 +16,12 @@ from scipy import stats
 from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel, _merged, labels_of, settled
 from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _extent,
-    _factor_coding,
     _factor_range,
-    _FittedModel,
 )
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS
 from process_improve.visualization.spec import (
@@ -328,7 +326,7 @@ class PerturbationPlot(BasePlot):
         if not self._get_coefficients():
             return ChartSpec(title="Perturbation Plot - no coefficients")
 
-        model = _FittedModel(self)
+        model = FittedModel(self)
         factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return ChartSpec(title="Perturbation Plot - no factors")
@@ -339,7 +337,7 @@ class PerturbationPlot(BasePlot):
         layers: list[LayerSpec] = []
 
         for i, factor in enumerate(factors):
-            predicted = model.predict(pd.DataFrame({**self.hold_values, factor: sweep}))
+            predicted = model.predict(self.hold_values, {factor: sweep}, len(sweep))
             data = [{"coded_level": float(x), "predicted": float(y)} for x, y in zip(sweep, predicted, strict=True)]
             color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
             layer = LayerSpec(
@@ -391,9 +389,9 @@ class ProfilerPlot(BasePlot):
 
     A numeric factor is swept across the runs in ``design_data``, coded (see ``extent``), and its
     axis is in its own units when ``analysis_results["factor_coding"]`` or the ``region`` gives its
-    range, else in coded units. A factor of labels is a point at each level: its two labels from
-    ``factor_coding``, or its three or more levels from the terms and ``design_data``. A blocked
-    fit is profiled at the average block. A fit in actual units, or of a mixture, is refused.
+    range, else in coded units. A factor of labels is a point at each level, which the analysis names
+    (``factor_levels``). A blocked fit is profiled at the average block, unless ``hold_values`` names a
+    ``Block``. A fit in actual units, or of a mixture, is refused.
 
     Data sources
     ------------
@@ -415,11 +413,10 @@ class ProfilerPlot(BasePlot):
         Raises
         ------
         ValueError
-            If the fit is in actual units or of a mixture, a factor of three or more labels has no
-            ``design_data`` to name its levels, or a ``hold_values`` entry of a factor of labels is
-            not one of its levels.
+            If the fit is in actual units or of a mixture, or a ``hold_values`` entry of a factor of labels
+            is not one of its levels.
         """
-        responses, best = _asked(self, **self.analysis_results)
+        responses, best = _asked(self)
         if not responses:
             return ChartSpec(title="Prediction Profiler - no coefficients")
         _refuse_unprofiled(responses)
@@ -428,18 +425,19 @@ class ProfilerPlot(BasePlot):
         if not factors:
             return ChartSpec(title="Prediction Profiler - no factors")
         every = list(dict.fromkeys([*names, *factors]))  # the model needs a setting of each factor, plotted or not
-        coding = _factor_coding(self)
-        terms = [entry["term"] for response in responses for entry in response.get("coefficients", [])]
-        labels = {f: found for f in every if (found := self._levels(f, terms, coding))[0]}
+        coding = _merged(self, "factor_coding")
+        known = {f: found for f, found in labels_of(self).items() if f in every}
+        labels = {f: list(found.ends or found.levels) for f, found in known.items()}
         # An optimizer sets a factor of two labels at -1 or +1: its low or its high label.
-        best = {f: labels[f][0][int(v > 0)] if f in labels and not isinstance(v, str) else v for f, v in best.items()}
-        point = {f: labels[f][0][0] if f in labels else 0.0 for f in every} | best | self.hold_values
-        for factor in every:
-            named = labels.get(factor, ([], False))[0]
-            if (point[factor] not in named) if named else isinstance(point[factor], str):
-                wanted = f"one of {named}" if named else "a number, in coded units"
-                raise ValueError(f"The factor {factor!r} is held at {point[factor]!r}; hold it at {wanted}.")
-        traces = {f: self._trace(f, point, labels.get(f, ([], False))[0], coding) for f in factors}
+        point = {f: labels[f][0] if f in labels else 0.0 for f in every} | best | self.hold_values
+        for f, found in known.items():
+            at = point[f] if f in best and f not in self.hold_values else settled(known, f, point[f])
+            if found.ends is not None and at not in (-1.0, 1.0):
+                raise ValueError(f"The factor {f!r} is held at {point[f]!r}; hold it at one of {labels[f]}.")
+            point[f] = at if found.ends is None else labels[f][int(at > 0)]
+        for f in set(every) - set(known):
+            settled(known, f, point[f])  # refuses a label of a factor that has none
+        traces = {f: self._trace(f, point, labels.get(f, []), coding) for f in factors}
         names = [_response_label(r, self.analysis_results.get("response_name")) for r in responses]
         profiles = [self._profile(r, n, traces, point) for r, n in zip(responses, names, strict=True)]
         panels = [
@@ -464,31 +462,6 @@ class ProfilerPlot(BasePlot):
                 "interval": {p["name"]: p["interval"] for p in profiles},
             },
         )
-
-    def _levels(self, factor: str, terms: list[str], coding: dict[str, Any]) -> tuple[list[Any], bool]:
-        """Return the levels of a factor of labels, in the order the analysis codes them ([] for a number).
-
-        The second item is whether its terms are treatment contrasts. Two labels are in ``coding``,
-        low then high. Three or more are sum contrasts ``A[S.x]``, a column for each level but the
-        last, or, from an explicit formula, treatment contrasts ``A[T.x]``, a column for each but the
-        first: the levels in the terms, and the one the runs show beside them.
-        """
-        how = coding.get(factor) or {}
-        if isinstance(how.get("low"), str):
-            return [how["low"], how["high"]], False
-        found = [m.groups() for t in terms for m in re.finditer(rf"\b{re.escape(factor)}\[([ST])\.([^\]]+)\]", t)]
-        named = list(dict.fromkeys(level for _, level in found))
-        treatment = any(kind == "T" for kind, _ in found)
-        shown = [r[factor] for r in self.design_data if pd.notna(r.get(factor))]
-        if not named:
-            return (sorted(set(shown), key=str) if any(isinstance(v, str) for v in shown) else []), False
-        other = [level for level in dict.fromkeys(map(str, shown)) if level not in named]
-        if len(other) != 1:
-            raise ValueError(
-                f"The factor {factor!r} has three or more levels, coded {named} and one more: pass design_data, "
-                "whose runs name that level."
-            )
-        return ([other[0], *named] if treatment else [*named, other[0]]), treatment
 
     def _trace(self, factor: str, point: dict[str, Any], levels: list[Any], coding: dict[str, Any]) -> dict[str, Any]:
         """Return a factor's settings along its trace, and where its axis puts them and the point."""
@@ -516,16 +489,16 @@ class ProfilerPlot(BasePlot):
         """Return a response's prediction and confidence limits along each trace, and at the point."""
         from process_improve.experiments.optimization import _new_run_scatter  # noqa: PLC0415
 
-        model = _FittedModel(self, response)
+        model = FittedModel(self, response)
 
         def predict(settings: pd.DataFrame) -> tuple[np.ndarray, np.ndarray | None]:
             """Return the prediction at each of some settings, and the half-width of its interval (or None)."""
-            matrix, coefficients = model.matrix(settings)
+            matrix = model.matrix(model.settings(settings, n_rows=len(settings)), len(settings))
             scatter = _new_run_scatter(response, matrix, new_run=False)
             if scatter is None:
-                return matrix @ coefficients, None
+                return matrix @ model.values, None
             error, df = scatter
-            return matrix @ coefficients, error * float(stats.t.ppf(0.5 + self.confidence_level / 2, df))
+            return matrix @ model.values, error * float(stats.t.ppf(0.5 + self.confidence_level / 2, df))
 
         along: dict[str, dict[str, Any]] = {}
         for factor, trace in traces.items():

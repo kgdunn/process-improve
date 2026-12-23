@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
+from process_improve.experiments.visualization.plots._fitted_model import _merged
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
@@ -203,7 +204,7 @@ class BasePlot(ABC):
     hold_values : dict or None
         Fixed values for non-plotted factors, in coded units (-1 to +1 over a factor's
         range), or a label for a factor of labels. A factor not named is at its center: 0, or
-        the average over the levels of a factor of labels. A value beyond
+        the average over the levels of a factor of labels, or over the blocks. A value beyond
         :data:`_CODED_LIMIT` coded units warns: it reads as a value in actual units,
         which the plot would extrapolate to.
     highlight_significant : bool
@@ -247,7 +248,7 @@ class BasePlot(ABC):
         design_data: list[dict[str, Any]] | None = None,
         response_column: str | None = None,
         factors_to_plot: list[str] | None = None,
-        hold_values: dict[str, float | str] | None = None,
+        hold_values: dict[str, bool | float | str] | None = None,
         highlight_significant: bool = True,
         confidence_level: float = 0.95,
         factor_labels: dict[str, str] | None = None,
@@ -262,7 +263,9 @@ class BasePlot(ABC):
         self.response_column = response_column
         self.factors_to_plot = factors_to_plot
         self.hold_values: dict[str, Any] = hold_values or {}  # numbers, and labels
-        _warn_of_uncoded_hold_values(self.hold_values)
+        # A block or a level that is a number is not a coded setting.
+        levels = _merged(self, "factor_levels")
+        _warn_of_uncoded_hold_values({name: at for name, at in self.hold_values.items() if name not in levels})
         self.highlight_significant = highlight_significant
         self.confidence_level = confidence_level
         self.factor_labels = factor_labels or {}

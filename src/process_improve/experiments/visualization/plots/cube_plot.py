@@ -14,10 +14,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _coded_runs,
-    _FittedModel,
     _warn_of_uncoded_runs,
 )
 from process_improve.visualization.colors import DOE_PALETTE
@@ -77,7 +77,7 @@ class CubePlot(BasePlot):
         -------
         ChartSpec
         """
-        model = _FittedModel(self)
+        model = FittedModel(self)
         factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if len(factors) < 3:
             return ChartSpec(title="Cube Plot - need exactly 3 factors")
@@ -88,7 +88,7 @@ class CubePlot(BasePlot):
         coefficients = self._get_coefficients()
         runs = self._design_points(trio)
         if coefficients:
-            values = [model.at({**self.hold_values, **dict(zip(trio, corner, strict=True))}) for corner in corners]
+            values = [model.at(self.hold_values, dict(zip(trio, corner, strict=True))) for corner in corners]
         elif runs is not None and "mean" in runs:
             # The mean response of the runs at each corner, and NaN at a corner without a run.
             at_corner = runs.set_index(list(trio))["mean"]

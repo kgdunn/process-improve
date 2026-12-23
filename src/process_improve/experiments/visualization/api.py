@@ -37,7 +37,7 @@ def visualize_doe(  # noqa: PLR0913
     design_data: list[dict[str, Any]] | None = None,
     response_column: str | None = None,
     factors_to_plot: list[str] | None = None,
-    hold_values: dict[str, float | str] | None = None,
+    hold_values: dict[str, bool | float | str] | None = None,
     highlight_significant: bool = True,
     confidence_level: float = 0.95,
     factor_labels: dict[str, str] | None = None,
@@ -58,9 +58,10 @@ def visualize_doe(  # noqa: PLR0913
         Output dict from :func:`analyze_experiment`.  Required for most
         plot types that need fitted model data. A plot of the fitted model draws it over the
         coded range of its factors, also when its coefficients are in actual units
-        (``coding="actual"``). ``"reference_distribution"``
-        takes the output of :func:`~process_improve.experiments.least_squares_means`
-        instead. ``"overlay"``, ``"desirability_contour"`` and ``"profiler"`` take the output of
+        (``coding="actual"``); only ``"profiler"`` and the ``overlays`` of ``"contour"`` refuse those.
+        ``"reference_distribution"`` takes the output of
+        :func:`~process_improve.experiments.least_squares_means` instead. ``"overlay"``,
+        ``"desirability_contour"`` and ``"profiler"`` take the output of
         :func:`~process_improve.experiments.optimize_responses` as it is: they mark the
         best settings, and take each response's limits from its goal (``"maximize"`` is
         bounded by ``low`` alone, ``"minimize"`` by ``high`` alone). ``"overlay"`` also
@@ -86,8 +87,8 @@ def visualize_doe(  # noqa: PLR0913
     hold_values : dict or None
         Fixed values for factors not being plotted, in coded units (-1 to +1 over a
         factor's range; 0, the center, for a factor not named). A factor of labels is held at
-        a label, and one not named is averaged over its levels; a label that no term of the
-        model names (the reference level) needs *design_data*, whose runs name it. A value beyond 3 coded
+        a label, and one not named is averaged over its levels, as the blocks are: ``Block`` is
+        held at one of them. A number that is a label is that label. A value beyond 3 coded
         units warns: it reads as a value in actual units. With an optimizer's result,
         ``"overlay"`` and ``"desirability_contour"`` hold a factor not named at its best
         setting, and mark the best settings only on a slice they are on; ``"profiler"`` draws

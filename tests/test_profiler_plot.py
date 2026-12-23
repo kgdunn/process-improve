@@ -142,9 +142,15 @@ def test_two_labels_come_from_the_fits_coding() -> None:
     assert spec.metadata["point"]["C"] == fit["factor_coding"]["C"]["low"]  # a factor of labels: its first level
 
 
-def test_three_labels_need_the_runs_to_name_the_last() -> None:
-    fit = _fit(_runs(labels=("x", "y", "w")))
-    with pytest.raises(ValueError, match="pass design_data"):
+def test_the_analysis_names_the_levels_of_three_labels() -> None:
+    """The runs named the level that no contrast does; the analysis now gives every level (EX8-02)."""
+    df = _runs(labels=("x", "y", "w"))
+    fit = _fit(df)
+    assert fit["factor_levels"] == {"C": ["w", "x", "y"]}
+    prediction = _layer(create_plot("profiler", analysis_results=fit).to_spec().panels[2], "Prediction")
+    assert [row["x"] for row in prediction.data] == ["w", "x", "y"]
+    del fit["factor_levels"]  # a result without them, and no runs to name the levels: its contrasts mean nothing
+    with pytest.raises(ValueError, match=r"Cannot evaluate the model term\(s\) \['C\[S\.w\]"):
         create_plot("profiler", analysis_results=fit).to_spec()
 
 
