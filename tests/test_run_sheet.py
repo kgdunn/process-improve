@@ -188,6 +188,35 @@ class TestReading:
         assert read_run_sheet(table, FACTORS).attrs["units"] == "actual"
         assert read_run_sheet(table, FACTORS, units="coded")["Catalyst"].tolist() == [200.0, 400.0]
 
+    @pytest.mark.parametrize("kind", ["central composite", "Box-Behnken"])
+    @pytest.mark.parametrize("ends", [(60, 100), (-10, 10), (-0.5, 0.2)], ids=str)
+    def test_the_units_a_reader_states_win_over_the_guess(self, ends: tuple, kind: str) -> None:
+        """A coded sheet comes back as the design, with axial runs and ranges around zero, once its units are said."""
+        factors = [Factor(name=name, low=ends[0], high=ends[1]) for name in ("T", "P", "time")]
+        design_type, options = DESIGNS[kind]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # the axial runs lie outside the ranges
+            design = generate_design(factors, design_type, random_state=3, **options)
+            back = read_run_sheet(run_sheet(design, factors, units="coded"), factors, units="coded")
+        names = [f.name for f in factors]
+        np.testing.assert_allclose(back[names], design.design_actual[names], rtol=1e-12, atol=1e-12)
+        assert back.attrs["units_guessed"] is False
+
+    def test_a_guess_at_the_units_is_said_to_be_one(self) -> None:
+        """Without the units a coded sheet can be read as actual; the result and the warning say it was a guess."""
+        factors = [Factor(name="T", low=-10, high=10)]
+        assert read_run_sheet(pd.DataFrame({"T": [-1.0, 0.0, 1.0]}), factors).attrs["units_guessed"] is True
+        axial = pd.DataFrame({"T": [-1.682, 0.0, 1.682]})
+        factors = [Factor(name="T", low=60, high=100)]
+        with pytest.warns(UserWarning, match=r"outside their ranges.*were taken as actual: pass units='coded'"):
+            read_run_sheet(axial, factors)
+        with pytest.warns(UserWarning, match=r"T from 46.36 to 113.6 \(range 60 to 100\)\.$"):
+            assert read_run_sheet(axial, factors, units="coded")["T"].tolist() == pytest.approx([46.36, 80.0, 113.64])
+
+    def test_labels_have_no_units_to_guess(self) -> None:
+        factor = Factor(name="Mill", type="categorical", levels=["a", "b"])
+        assert read_run_sheet(pd.DataFrame({"Mill": ["a", "b"]}), [factor]).attrs["units_guessed"] is False
+
     def test_settings_outside_the_ranges_are_warned_about(self) -> None:
         table = pd.DataFrame({"NCO_OH": [0.8, 1.0], "Catalyst": [0.0, 500.0], "Supplier": ["north", "south"]})
         with pytest.warns(UserWarning, match=r"NCO_OH from 0.8 to 1 \(range 0.9 to 1.3\); Catalyst from 0 to 500"):
@@ -367,6 +396,7 @@ class TestThroughTheTools:
         )
         json.dumps(back)
         assert back["units_read"] == "coded"
+        assert back["units_guessed"] is True
         assert [r["Catalyst"] for r in back["runs"]] == [r["Catalyst"] for r in runs]
         assert {r["Catalyst"] for r in back["runs_coded"]} == {-1.0, 0.0, 1.0}
         assert back["runs"][0]["Hardness"] == 95.0

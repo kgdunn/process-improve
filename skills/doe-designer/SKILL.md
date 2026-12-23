@@ -191,7 +191,7 @@ calling, rather than guessing at field names.
 | `query_concept_graph` | How the textbook's terms connect, in Cypher: what remedies a symptom, what a method needs, how two ideas are related. Every answer carries the book line. Needs `pip install relate-db` |
 | `generate_design` | Build a design matrix |
 | `write_run_sheet` | The runs as a CSV or Excel sheet for the lab or an upload: actual or coded units, columns named or X01..Xnn, empty response columns |
-| `read_run_sheet` | A filled sheet back into the factors' names and actual units, whichever units and labels it was written in |
+| `read_run_sheet` | A filled sheet back into the factors' names and actual units. State `units` when you know them: `units_guessed` says the tool worked them out |
 | `open_in_factorial` | A link that opens the study's brief (factors, responses, limits, aim) in Factorial, the browser app, for a person with no Python: they check it, and the app makes the design in their browser |
 | `create_factorial_design` | Quick 2^k full factorial |
 | `evaluate_design` | Resolution, aliasing, moment aberration, D/I/G-efficiency, VIF, power |

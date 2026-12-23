@@ -6,7 +6,8 @@ A run sheet is the table that leaves the analysis and comes back filled in: a sp
 the people making the runs, the upload an online study asks for, a CSV from a laboratory system.
 :func:`run_sheet` writes one, in actual or coded units, under the factors' own names or labels
 such as ``X01`` to ``Xnn``, with empty columns for the responses. :func:`read_run_sheet` reads
-one back into the factors' own names and units, whichever units and labels it was written in.
+one back into the factors' own names and units. A sheet does not say which units it was written
+in: state them when you read it, or :func:`read_run_sheet` works them out from the settings.
 """
 
 from __future__ import annotations
@@ -146,7 +147,9 @@ def read_run_sheet(
     units : {"auto", "actual", "coded"}, default "auto"
         The units of the settings. ``"auto"`` reads them as coded when every setting is
         between -1 and +1 and at least one of them cannot be an actual value (it lies
-        outside its factor's range); otherwise as actual.
+        outside its factor's range); otherwise as actual. That is a guess, and two coded
+        sheets are taken for actual ones: one whose factors' ranges all include -1 to +1, and
+        one with axial runs beyond -1 and +1. State the units of a sheet that you know.
 
     Returns
     -------
@@ -154,7 +157,8 @@ def read_run_sheet(
         A column per factor, under its name and in its actual units, then the sheet's other
         columns (responses, run numbers) as they were. Rows with no setting at all are left
         out. An empty cell is a missing setting, unless the factor has the level ``""``.
-        ``attrs["units"]`` says which units the settings were read in, and
+        ``attrs["units"]`` says which units the settings were read in, ``attrs["units_guessed"]``
+        whether ``"auto"`` worked them out from the settings of a numeric factor, and
         ``attrs["columns"]`` maps each factor to the column it was read from.
 
     Raises
@@ -191,9 +195,11 @@ def read_run_sheet(
             column = values[f.name]
             actual[f.name] = (low + high) / 2 + column * (high - low) / 2 if read_as == "coded" else column
     out = pd.DataFrame(actual)
-    _warn_outside(out, numeric)
+    guessed = units == "auto" and bool(numeric)
+    _warn_outside(out, numeric, guessed=guessed)
     out = pd.concat([out, others], axis=1)
     out.attrs["units"] = read_as
+    out.attrs["units_guessed"] = guessed
     out.attrs["columns"] = dict(found)
     return out
 
@@ -421,8 +427,8 @@ def _inside(values: np.ndarray, factor: Factor) -> np.ndarray:
     return (values >= low - slack) & (values <= high + slack)
 
 
-def _warn_outside(actual: pd.DataFrame, factors: Sequence[Factor]) -> None:
-    """Warn about settings outside the factors' ranges, naming each factor and its extremes."""
+def _warn_outside(actual: pd.DataFrame, factors: Sequence[Factor], *, guessed: bool) -> None:
+    """Warn about settings outside the factors' ranges, each with its extremes, and about units that were guessed."""
     outside = []
     for f in factors:
         values = actual[f.name].to_numpy(dtype=float)
@@ -431,8 +437,9 @@ def _warn_outside(actual: pd.DataFrame, factors: Sequence[Factor]) -> None:
                 f"{f.name} from {values.min():.4g} to {values.max():.4g} (range {f.low:.4g} to {f.high:.4g})"
             )
     if outside:
+        guess = " The units were not stated, and were taken as actual: pass units='coded' for a coded sheet."
         warnings.warn(
-            f"The run sheet sets factors outside their ranges: {'; '.join(outside)}.",
+            f"The run sheet sets factors outside their ranges: {'; '.join(outside)}.{guess if guessed else ''}",
             UserWarning,
             stacklevel=user_stacklevel(),
         )

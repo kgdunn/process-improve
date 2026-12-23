@@ -66,8 +66,10 @@ numbers) as they were:
   leading zeros of an ``X`` label, so ``x1`` reads as ``X01``.
 * With ``units="auto"`` (the default), the settings are read as coded when every one of them
   lies between -1 and +1 and at least one cannot be an actual value, because it lies outside
-  its factor's range; otherwise as actual. ``runs.attrs["units"]`` says which. Pass
-  ``units="coded"`` or ``"actual"`` when a sheet could be either.
+  its factor's range; otherwise as actual. ``runs.attrs["units"]`` says which, and
+  ``runs.attrs["units_guessed"]`` that it is a guess. Two coded sheets are taken for actual ones:
+  one whose factors' ranges all include -1 to +1, and one with axial runs beyond -1 and +1, as
+  most central composite designs have. Pass ``units="coded"`` or ``"actual"`` when you know.
 * A setting outside its factor's range is read, with a warning that names the factor and the
   extremes the sheet holds.
 * A categorical factor's levels are read by their text, so ``None``, ``NA`` and ``01`` are

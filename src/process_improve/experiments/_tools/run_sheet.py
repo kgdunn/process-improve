@@ -69,7 +69,9 @@ class ReadRunSheetInput(BaseModel):
         "auto",
         description=(
             "The units of the settings. 'auto' reads them as coded when every setting is between -1 and +1 and "
-            "some cannot be an actual value, otherwise as actual; the reply says which."
+            "some cannot be an actual value, otherwise as actual; the reply says which. That is a guess: state the "
+            "units when you know them, above all for a coded sheet with axial runs beyond -1 and +1, which 'auto' "
+            "takes for actual."
         ),
     )
 
@@ -125,9 +127,10 @@ def write_run_sheet_tool(spec: WriteRunSheetInput) -> dict[str, Any]:
     name="read_run_sheet",
     description=(
         "Read a filled run sheet (CSV text or a base64 Excel workbook) back into the factors' own names and "
-        "actual units, whichever units and labels (X01..Xnn, or the names) it was written in. Returns 'runs' "
+        "actual units, from the labels (X01..Xnn, or the names) and the units it was written in. Returns 'runs' "
         "(the settings in actual units with the sheet's other columns, such as the responses), 'runs_coded', "
-        "'units_read' and 'factor_columns'. Settings outside a factor's range come back with a warning under "
+        "'units_read', 'units_guessed' (true when units='auto' worked them out) and 'factor_columns'. "
+        "Settings outside a factor's range come back with a warning under "
         "library_warnings. Pass 'runs' on to analyze_experiment or recommend_next_step."
     ),
     input_model=ReadRunSheetInput,
@@ -155,6 +158,7 @@ def read_run_sheet_tool(spec: ReadRunSheetInput) -> dict[str, Any]:
                 "runs": runs.to_dict(orient="records"),
                 "runs_coded": pd.concat([coded, runs.drop(columns=names)], axis=1).to_dict(orient="records"),
                 "units_read": runs.attrs["units"],
+                "units_guessed": runs.attrs["units_guessed"],
                 "factor_columns": runs.attrs["columns"],
                 "n_runs": len(runs),
             }
