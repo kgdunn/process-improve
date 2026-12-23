@@ -6707,9 +6707,15 @@ _GROUPED = {
 
 
 class _TwoWays(float):
-    """A number typed so that it can be read two ways, as 1,050 is 1.05 or 1050; ``typed`` is the cell as it stood."""
+    """A number typed so that it can be read two ways, as 1,050 is 1.05 or 1050, or with its thousands apart.
+
+    ``typed`` is the cell as it stood, ``mark`` the decimal mark its own column shows, if it shows one, and
+    ``elsewhere`` what the other columns show.
+    """
 
     typed: str
+    mark: str | None
+    elsewhere: str
 
 
 def _decimal_mark(text: str) -> str | None:
@@ -6725,32 +6731,56 @@ def _decimal_mark(text: str) -> str | None:
 def _csv_cells(text: str) -> list[list[float | str | None]]:
     """Read delimited text. Where its columns are not split by commas, a comma may be a decimal mark in its numbers.
 
-    The table has one decimal mark, the one its unambiguous cells show (:func:`_decimal_mark`), and the other mark
-    separates thousands. When they show none, or both, a comma is read as the decimal mark, and a cell such as 1,050
-    is a :class:`_TwoWays`, for the page to say how it was read.
+    A column's decimal mark is the one its own unambiguous cells show (:func:`_decimal_mark`), and the other mark then
+    separates its thousands. In a column whose cells show none, or both, a comma and a point are each a decimal mark.
+    What another column shows decides nothing, as a time (14.30) or a label (1.1) has a point in any country. A cell
+    that may be a thousand times off is a :class:`_TwoWays`, for the page to say how it was read.
     """
     rows, delimiter = _split_lines(text)
     if delimiter == ",":
         return [[_cell(value) for value in row] for row in rows]
-    shown = {_decimal_mark(value.strip()) for row in rows for value in row} - {None}
-    mark = shown.pop() if len(shown) == 1 else None
-    return [[_marked_cell(value.strip(), mark) for value in row] for row in rows]
+    rows = [row for row in ([value.strip() for value in row] for row in rows) if any(row)]
+    if not rows:
+        return []
+    head, *body = rows
+    columns = list(itertools.zip_longest(*body, fillvalue=""))
+    shown = [{_decimal_mark(value) for value in column} - {None} for column in columns]
+    names = [head[j] if j < len(head) and head[j] else f"Column {j + 1}" for j in range(len(columns))]
+    read = [_marked_column(column, j, shown, names) for j, column in enumerate(columns)]
+    return [[_marked_cell(value, None) for value in head], *map(list, zip(*read, strict=True))]
+
+
+def _marked_column(
+    cells: tuple[str, ...], at: int, shown: list[set[str | None]], names: list[str]
+) -> list[float | str | None]:
+    """Read column ``at`` of a table by the decimal mark it shows, given the marks and the name of every column."""
+    own = shown[at]
+    mark = next(iter(own)) if len(own) == 1 else None
+    others = {m: [names[j] for j, marks in enumerate(shown) if j != at and m in marks] for m in _THOUSANDS}
+    said = [
+        f"the column {_heading({'heading': found[0]})[:40]} writes a decimal {'point' if m == '.' else 'comma'}"
+        for m, found in others.items()
+        if found
+    ]
+    # 1,050 is always in doubt; 1.050, as every English table writes a density, only beside a decimal comma.
+    doubtful = ",." if others[","] or "," in own else ","
+    read = []
+    for text in cells:
+        cell = _marked_cell(text, mark)
+        two_ways = _GROUPED["."].fullmatch(text) or _GROUPED[","].fullmatch(text)
+        apart = mark and _GROUPED[mark].fullmatch(text)
+        if two_ways and isinstance(cell, float) and (apart or (not mark and any(m in text for m in doubtful))):
+            cell = _TwoWays(cell)
+            cell.typed, cell.mark, cell.elsewhere = text, mark, " and ".join(said)
+        read.append(cell)
+    return read
 
 
 def _marked_cell(text: str, mark: str | None) -> float | str | None:
-    """Read one cell of a table whose decimal mark is ``mark``, or that does not show it (None)."""
-    plain = text
+    """Read one cell of a column whose decimal mark is ``mark``, or that does not show it (None)."""
     if mark and _GROUPED[mark].fullmatch(text):
-        plain = text.replace(_THOUSANDS[mark], "")
-    if re.fullmatch(r"[-+]?\d+,\d+", plain):
-        plain = plain.replace(",", ".")
-    number = _cell(plain)
-    # 1,050 where nothing shows the mark, and 1.050 where a comma is the mark: each may be a thousand times off.
-    doubtful = {None: ",", ",": "[.]"}.get(mark)
-    if doubtful and isinstance(number, float) and re.fullmatch(rf"[-+]?[1-9]\d{{0,2}}{doubtful}\d{{3}}", text):
-        number = _TwoWays(number)
-        number.typed = text
-    return number
+        text = text.replace(_THOUSANDS[mark], "")
+    return _cell(text.replace(",", ".") if re.fullmatch(r"[-+]?\d+,\d+", text) else text)
 
 
 def _xlsx_cells(data: bytes, sheet: object) -> tuple[list[list[float | str | None]], list[str], str]:
@@ -6846,20 +6876,26 @@ def _plain_number(heading: str) -> str:
 
 def _read_as(values: list[float | str | None]) -> str | None:
     """Say how a column's cells that can be read two ways were read, and what to do if that is wrong; or None."""
-    cells = {v.typed: _level_text(float(v)) for v in values if isinstance(v, _TwoWays)}
-    if not cells:
-        return None
-    said = [f"{typed} as {read}" for typed, read in itertools.islice(cells.items(), 3)]
-    said = "; ".join([*said, *([f"and {len(cells) - 3} more"] if len(cells) > 3 else [])])
-    if "," in next(iter(cells)):
-        return (
-            f"Read with a decimal comma: {said}. Nothing in the table settles this. If the comma separates thousands, "
-            "take it out of these numbers and read the table again."
-        )
-    return (
-        f"Read with a point between the thousands, as other numbers in the table have a decimal comma: {said}. If the "
-        "point is a decimal mark, write a comma in its place and read the table again."
-    )
+    said = []
+    for mark in _THOUSANDS:  # the decimal mark the cells were read with
+        word, instead = ("point", "comma") if mark == "." else ("comma", "point")
+        doubted = [v for v in values if isinstance(v, _TwoWays) and (v.mark == mark if v.mark else mark in v.typed)]
+        if not (cells := {v.typed: _level_text(float(v)) for v in doubted}):
+            continue
+        listed = [f"{typed} as {read}" for typed, read in itertools.islice(cells.items(), 3)]
+        shown = "; ".join([*listed, *([f"and {len(cells) - 3} more"] if len(cells) > 3 else [])])
+        if doubted[0].mark:
+            said.append(
+                f"Read with a {instead} between the thousands, as the numbers of this column show a decimal {word}: "
+                f"{shown}. If the {instead} is a decimal mark, write a {word} in its place and read the table again."
+            )
+        else:
+            elsewhere = f"; {doubted[0].elsewhere}" if doubted[0].elsewhere else ""
+            said.append(
+                f"Read with a decimal {word}: {shown}. Nothing in this column settles this{elsewhere}. If the {word} "
+                "separates thousands, take it out of these numbers and read the table again."
+            )
+    return " ".join(said) or None
 
 
 def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
@@ -7189,7 +7225,7 @@ def import_study(request: dict) -> dict:
             "no blocks."
         )
     notes += [
-        f"{_heading(c)}: {str(c['read_as'])[:500]}" for c in columns if c.get("read_as") and c["role"] != "ignore"
+        f"{_heading(c)}: {str(c['read_as'])[:1000]}" for c in columns if c.get("read_as") and c["role"] != "ignore"
     ]
     unsaid = [c for c in columns if c["role"] == "ignore"] if not orders else []
     notes += [

@@ -167,4 +167,7 @@ def test_a_cell_that_can_be_read_two_ways_is_pointed_out_before_the_study_opens(
     page.fill("#import-text", paste_again)
     page.click("#import-read")
     page.get_by_text("numbers, 950.5 to 1310, at 4 settings").wait_for()
-    assert column(page, "y").locator(".import-check").is_hidden(), "950.5 shows that the point is the decimal mark"
+    said = column(page, "y").locator(".import-check").text_content()
+    assert said.startswith(
+        "Read with a comma between the thousands, as the numbers of this column show a decimal point"
+    )

@@ -727,10 +727,13 @@ Also:
   - *Details:* Text is split at the mark that splits every line, the headings included, into the
     same number of cells: a tab, then a semicolon, a comma or a bar. So a table whose numbers
     have a decimal comma is read as it stands when a tab, a semicolon or a bar is between them.
-    Such a table has one decimal mark, the one its numbers show: beside 980.5 the cell 1,240 is
-    1240, and beside 950,25 it is 1.24. When no number shows the mark, the comma is read as the
-    decimal mark, and the list and the study's notes say which cells were read so, for you to
-    check.
+    In such a table a column's own numbers show its decimal mark: beside 980.5 the cell 1,240 is
+    1240, and beside 950,25 it is 1.24 and the cell 1.050 is 1050. The cells 1,234,567 and
+    1,050.5 are numbers too, and 1.050,5 is 1050.5. When its numbers do not show the mark, 1,050
+    is read as 1.05, and what another column shows is told and decides nothing. The list and the
+    study's notes name each cell read with its thousands apart, each cell such as 1,050 in a
+    column that does not show the mark, and each such as 1.050 there when the table has a decimal
+    comma, with how it was read, for you to check.
     A number that names a block, a plot or a level keeps every digit it was typed
     with: runs of the days 20261201 and 20261202 are in two blocks. A block column with one
     value in every run makes no blocks, and the study's notes say so.

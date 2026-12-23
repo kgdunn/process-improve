@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 
 import numpy as np
 import pytest
@@ -693,22 +694,59 @@ def results(*cells: str, mark: str = "\t") -> str:
         "old",
     ],
 )
-def test_the_unambiguous_numbers_of_a_table_show_its_decimal_mark(api, mark, cells, read):
-    """One mark for the table, and nothing to check: each cell is what a reader in that country typed."""
+def test_the_unambiguous_numbers_of_a_column_show_its_decimal_mark(api, mark, cells, read):
+    """Each cell is what a reader in that country typed, and a cell that lost the mark of its thousands is told."""
     table = api.ok("api_read_table", {"text": results(*cells, mark=mark)})
     assert [row[1] for row in table["rows"]] == list(read)
-    assert [c["read_as"] for c in table["columns"]] == [None, None]
-    assert study(api, table)["notes"] == []
-
-
-def test_the_mark_is_the_table_s_whichever_column_shows_it(api):
-    """The pressures have a point, so the yield's comma separates thousands."""
-    text = "P\ty\n1.5\t1,050\n2.5\t1,120\n1.5\t990\n2.5\t1,310\n"
-    assert [row[1] for row in api.ok("api_read_table", {"text": text})["rows"]] == [1050, 1120, 990, 1310]
+    apart = [c for c, v in zip(cells, read, strict=True) if abs(v) >= 1000 and re.match(r"-?\d{1,3}[.,]\d{3}", c)]
+    told = table["columns"][1]["read_as"]
+    assert all(f"{cell} as " in told for cell in apart) if apart else told is None
+    assert study(api, table)["notes"] == ([f"y: {told}"] if apart else [])
 
 
 @pytest.mark.parametrize(
-    "extra", [(), ("12.5", "9,75")], ids=["no number shows the mark", "the numbers show both marks"]
+    ("heading", "cells"),
+    [
+        ("Uhrzeit", ("14.30", "15.10", "16.40", "17.20")),
+        ("Plot", ("1.1", "1.2", "2.1", "2.2")),
+        ("pH", ("7", "8", "7", "8.5")),
+    ],
+)
+def test_another_column_s_point_is_told_and_decides_nothing(api, heading, cells):
+    """A time, a label or one stray setting has a point in any country: a density of 1,050 there is still 1.05."""
+    densities = ("1,050", "1,310", "1,120", "1,405")
+    text = f"{heading};Temp;Dichte\n" + "\n".join(
+        f"{cell};{temp};{y}" for cell, temp, y in zip(cells, (20, 40, 20, 40), densities, strict=True)
+    )
+    table = api.ok("api_read_table", {"text": text})
+    assert [row[2] for row in table["rows"]] == [1.05, 1.31, 1.12, 1.405]
+    told = table["columns"][2]["read_as"]
+    assert f"settles this; the column {heading} writes a decimal point. If the comma separates thousands," in told
+    assert f"Dichte: {told}" in study(api, table)["notes"]
+
+
+def test_a_point_and_three_digits_is_in_doubt_only_beside_a_decimal_comma(api):
+    """1.050 is a density in every English table, so nothing is said of it until a column shows a decimal comma."""
+    text = "P;y\n{};1.050\n{};1.310\n"
+    english, german = (
+        api.ok("api_read_table", {"text": text.format(*settings)}) for settings in (("1.5", "2.5"), ("1,5", "2,5"))
+    )
+    assert [row[1] for row in english["rows"]] == [row[1] for row in german["rows"]] == [1.05, 1.31]
+    assert english["columns"][1]["read_as"] is None
+    assert german["columns"][1]["read_as"] == (
+        "Read with a decimal point: 1.050 as 1.05; 1.310 as 1.31. Nothing in this column settles this; the column P "
+        "writes a decimal comma. If the point separates thousands, take it out of these numbers and read the table "
+        "again."
+    )
+
+
+def test_a_column_s_own_numbers_decide_against_another_s(api):
+    text = "P;y\n1.5;950,25\n2.5;1.050\n1.5;1.120\n2.5;860\n"
+    assert [row[1] for row in api.ok("api_read_table", {"text": text})["rows"]] == [950.25, 1050, 1120, 860]
+
+
+@pytest.mark.parametrize(
+    "extra", [(), ("12.5", "9,75")], ids=["no number shows the mark", "its numbers show both marks"]
 )
 def test_a_number_that_can_be_read_two_ways_is_read_as_before_and_said(api, extra):
     cells = ("950", "1,050", "1,120", "1,310", "990", "1,000", *extra)
@@ -716,7 +754,7 @@ def test_a_number_that_can_be_read_two_ways_is_read_as_before_and_said(api, extr
     column = table["columns"][1]
     assert [row[1] for row in table["rows"]][:6] == [950, 1.05, 1.12, 1.31, 990, 1]
     assert column["read_as"] == (
-        "Read with a decimal comma: 1,050 as 1.05; 1,120 as 1.12; 1,310 as 1.31; and 1 more. Nothing in the table "
+        "Read with a decimal comma: 1,050 as 1.05; 1,120 as 1.12; 1,310 as 1.31; and 1 more. Nothing in this column "
         "settles this. If the comma separates thousands, take it out of these numbers and read the table again."
     )
     made = study(api, table)
@@ -728,7 +766,7 @@ def test_a_point_between_thousands_beside_a_decimal_comma_is_said(api):
     table = api.ok("api_read_table", {"text": results("950,25", "1.050", "1.120", "860")})
     assert [row[1] for row in table["rows"]] == [950.25, 1050, 1120, 860]
     assert table["columns"][1]["read_as"] == (
-        "Read with a point between the thousands, as other numbers in the table have a decimal comma: 1.050 as 1050; "
+        "Read with a point between the thousands, as the numbers of this column show a decimal comma: 1.050 as 1050; "
         "1.120 as 1120. If the point is a decimal mark, write a comma in its place and read the table again."
     )
 
