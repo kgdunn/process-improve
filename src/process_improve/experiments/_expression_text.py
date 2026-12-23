@@ -144,7 +144,8 @@ def refuse_shallow_stack(needed: int, *, overflowed: bool = False) -> None:
 
     ``overflowed`` says that the reading has run out of them, whatever ``needed`` was put at.
 
-    The formula is not at fault then, and the message says so: it gives the depth of the call.
+    The formula is not at fault then, and the message says so: it gives the depth of the call. Where ``needed`` is
+    more than the whole limit, it says that instead, and does not advise a shallower call.
     """
     used, frame = 0, inspect.currentframe()
     while frame is not None:
@@ -152,6 +153,11 @@ def refuse_shallow_stack(needed: int, *, overflowed: bool = False) -> None:
     limit = sys.getrecursionlimit()
     if overflowed:
         needed = max(needed, limit - used + 1)
+    if needed > limit:  # no caller is shallow enough, so do not send the reader to look for one
+        raise CallTooDeepError(
+            f"The text is within the limits, but reading it needs about {needed:,} frames, and Python's recursion "
+            f"limit is {limit:,}: no call is shallow enough for it. Use fewer terms in a row, or {_SHORT_FORM}."
+        )
     if needed > limit - used:
         raise CallTooDeepError(
             f"This call is too deep to read the text, which is itself within the limits. The call is {used:,} frames "

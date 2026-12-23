@@ -6,7 +6,7 @@
     term of a sum or operator in a row). The message gives the number and the limit, the same wherever it is called.
   - The call is too deep: a sum of n terms needs about `2 n + 40` frames of Python's recursion limit, and the message
     gives the frames used, needed and free. A sum of 99 terms, the most the default setting allows, is read from a
-    caller 700 frames deep.
+    caller 700 frames deep. A text that needs more frames than the whole limit is told that no call is shallow enough.
 
   Where `max_formula_terms` is raised, write every pair of 40 factors as `(x1 + ... + x40)**2`, which fits; its 820
   terms written out need more stack than Python gives.

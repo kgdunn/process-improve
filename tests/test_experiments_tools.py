@@ -288,7 +288,7 @@ class TestEvaluateDesign:
         ("model", "refusal"),
         [
             ("interaction", "neither a named model (main_effects, interactions, quadratic"),
-            ("A + " * 600 + "B", "call is too deep to read the text"),  # patsy's evaluator recursed
+            ("A + " * 600 + "B", "no call is shallow enough"),  # patsy's evaluator recursed
             (
                 "(" * 250 + "A" + ")" * 250,
                 "250 parentheses open at once, and the limit is 199",

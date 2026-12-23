@@ -502,7 +502,10 @@ class TestLongText:
     @pytest.mark.parametrize("modes", [{}, {"allow_transforms": True, "allow_numpy": True}])
     def test_a_text_past_a_limit_is_told_the_number_and_the_limit_at_any_depth(self, modes: dict[str, bool]) -> None:
         for text, told in (
-            ("A**" * 1000 + "A", "call is too deep to read the text"),
+            (
+                "A**" * 1000 + "A",
+                r"within the limits, but reading it needs about 2,0\d\d frames, .* no call is shallow enough",
+            ),
             ("A**" * 3000 + "A", r"nests 3,000 levels deep.* the limit is 1,000.*\(x1 \+ \.\.\. \+ x40\)\*\*2"),
             ("A^" * 3000 + "A", "nests 3,000 levels deep.* the limit is 1,000"),
             ("A + " * 1001 + "B", "nests 1,001 levels deep.* the limit is 1,000"),
@@ -577,6 +580,15 @@ class TestLongText:
         assert fits[200, 200]
         assert not any(fits[terms, 700] for terms in (200, 240, 380, 450, 475))
 
+    def test_a_text_that_needs_more_than_the_whole_limit_is_not_sent_to_a_shallower_call(self) -> None:
+        """A sum of 600 terms needs some 1,240 frames of the 1,000 that Python has: no caller is shallow enough."""
+        runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "B": [-1.0, -1.0, 1.0, 1.0], "y": [1.0, 2.0, 3.0, 5.0]})
+        told = r"within the limits, but reading it needs about 1,2\d\d frames, .* is 1,000: no call is shallow enough"
+        with pytest.raises(CallTooDeepError, match=told) as refused:
+            lm("y ~ " + "A + " * 600 + "B", runs)
+        assert "shallower" not in str(refused.value)
+        assert "(x1 + ... + x40)**2" in str(refused.value)
+
     def test_the_walk_of_a_deep_expression_that_runs_out_of_stack(self) -> None:
         """What recurses without being measured first says the same: the call is too deep, and not the text."""
         for error in (ValueError, UnsafeFormulaError):
@@ -635,7 +647,7 @@ class TestLongText:
         fitted = lm(f"y ~ ({' + '.join(_FORTY)})**2", runs)._OLS.params
         assert len(fitted) == 821
         assert (fitted["x0"], fitted["x3:x39"]) == pytest.approx((3, -2))
-        with pytest.raises(UnsafeFormulaError, match=r"call is too deep.* \(x1 \+ \.\.\. \+ x40\)\*\*2"):
+        with pytest.raises(UnsafeFormulaError, match=r"no call is shallow enough.* \(x1 \+ \.\.\. \+ x40\)\*\*2"):
             lm(f"y ~ {' + '.join(_ALL_PAIRS)}", runs)
 
     def test_a_text_that_is_no_string(self) -> None:
