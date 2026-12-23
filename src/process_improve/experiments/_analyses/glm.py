@@ -47,7 +47,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-from patsy import build_design_matrices, dmatrices
+from patsy import ModelDesc, build_design_matrices, dmatrices, dmatrix
 from scipy import linalg, optimize, stats
 
 from process_improve._linalg import is_negligible
@@ -233,24 +233,49 @@ def _null_space(rows: np.ndarray) -> np.ndarray:
     return linalg.null_space(rows) if rows.size else np.eye(rows.shape[1])
 
 
+def _design(formula: str, df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame, pd.DataFrame]:
+    """Return the response, the model matrix and the runs of ``df`` in it: patsy leaves out a run without a value."""
+    response, exog = dmatrices(formula, df.reset_index(drop=True), eval_env=sum_coding_env(), return_type="dataframe")
+    fitted = df.iloc[exog.index]
+    exog.index = fitted.index  # by position until here, as a row label can stand for more than one run
+    return response.iloc[:, 0].to_numpy(dtype=float), exog, fitted
+
+
+def _without_term(exog: pd.DataFrame, runs: pd.DataFrame, name: str) -> np.ndarray:
+    """Return the matrix of the model without a term, as the formula without it gives.
+
+    That is not the matrix without the term's columns: patsy codes ``L:M`` with a column more for each label of M
+    when ``L`` is not in the model, so ``M + L:M`` spans what ``L*M`` does.
+    """
+    left = [term for term in exog.design_info.terms if term.name() != name]
+    return np.asarray(dmatrix(ModelDesc([], left), runs, eval_env=sum_coding_env()), dtype=float)
+
+
 def _separation_result(
-    exog: pd.DataFrame, mean_seen: np.ndarray, ends: tuple[int, ...], family: str
+    exog: pd.DataFrame,
+    as_given: tuple[pd.DataFrame, pd.DataFrame],
+    mean_seen: np.ndarray,
+    ends: tuple[int, ...],
+    family: str,
 ) -> tuple[dict[str, Any], np.ndarray]:
     """Return the ``separation`` entry of the result, if there is one, and the coefficients with no finite estimate.
 
     ``terms_without_finite_estimate`` are the terms with a coefficient that has none, and
-    ``terms_whose_removal_ends_it`` those of them without which every estimate is finite. There may be none of the
-    second: when either of two terms would separate the results, they still separate without the one or the other.
-    ``mean_seen`` is each run's result as a mean, and ``ends`` those of :data:`_OPEN_ENDS`.
+    ``terms_whose_removal_ends_it`` those without which, in the formula, every estimate is finite. There may be
+    none of the second: when either of two terms would separate the results, they still separate without the one
+    or the other. The terms are taken from the formula as the caller gave it: ``as_given`` is its model matrix and
+    its runs, which ``exog`` can code in another way. ``mean_seen`` is each run's result as a mean, and ``ends``
+    those of :data:`_OPEN_ENDS`.
     """
     sides = np.where((mean_seen == 0) & (0 in ends), -1, np.where((mean_seen == 1) & (1 in ends), 1, 0))
     matrix = exog.to_numpy(dtype=float)
     diverging, separated = _separation(matrix, sides)
     if not diverging.any():
         return {}, diverging
-    places = {name: place for name, place in exog.design_info.term_name_slices.items() if name != "Intercept"}
-    held = [name for name, place in places.items() if diverging[place].any()]
-    ending = [name for name in held if not _separation(np.delete(matrix, np.r_[places[name]], axis=1), sides)[0].any()]
+    places = exog.design_info.term_name_slices.items()
+    held = [name for name, place in places if name != "Intercept" and diverging[place].any()]
+    terms = [name for name in as_given[0].design_info.term_names if name != "Intercept"]
+    ending = [name for name in terms if not _separation(_without_term(*as_given, name), sides)[0].any()]
     found = {
         "terms_without_finite_estimate": held,
         "terms_whose_removal_ends_it": ending,
@@ -304,6 +329,7 @@ def run_glm(
     spec: GlmSpec | str,
     alpha: float = 0.05,
     new_points: pd.DataFrame | None = None,
+    as_given: tuple[str, pd.DataFrame] | None = None,
 ) -> dict[str, Any]:
     """Fit a generalized linear model and report its coefficients, fit and fitted means with their intervals.
 
@@ -332,6 +358,9 @@ def run_glm(
         One less the confidence level of the intervals.
     new_points : DataFrame or None
         Settings at which to predict the mean as well, with its interval.
+    as_given : tuple of (str, DataFrame), or None
+        The formula and the runs as the caller gave them, where *formula* and *df* code them in another
+        way: a term is taken out of that formula to see whether the results still separate.
 
     Returns
     -------
@@ -370,8 +399,8 @@ def run_glm(
     family_class, canonical = FAMILIES[family]
     link_name = link or canonical
     glm_family = family_class(LINKS[link_name]())
-    response, exog = dmatrices(formula, df, eval_env=sum_coding_env(), return_type="dataframe")
-    y = response.iloc[:, 0].to_numpy(dtype=float)
+    y, exog, runs = _design(formula, df)
+    given = (exog, runs) if as_given is None else _design(*as_given)[1:]
     n = _trials(df, trials)
     _refuse_only_zero_counts(family, y)
     weights = np.ones(len(y)) if n is None else n
@@ -386,7 +415,7 @@ def run_glm(
     proportion = y if n is None else y / n
     pearson = float(np.sum(weights * (proportion - mu) ** 2 / glm_family.variance(mu)))
     open_ends = _OPEN_ENDS.get((family, link_name), ())
-    separation, diverging = _separation_result(exog, proportion, open_ends, family)
+    separation, diverging = _separation_result(exog, given, proportion, open_ends, family)
     phi, method = _dispersion(
         dispersion,
         family,
@@ -427,7 +456,7 @@ def run_glm(
         "dispersion_method": method,
         "information": information,
         "coefficients": _coefficients(
-            exog.columns, params, cov, z_crit, link_name in ("log", "logit"), diverging | (phi is None)
+            list(exog.columns), params, cov, z_crit, link_name in ("log", "logit"), diverging | (phi is None)
         ),
         "log_likelihood": log_likelihood,
         "deviance": float(fitted.deviance),

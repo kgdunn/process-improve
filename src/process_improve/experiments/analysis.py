@@ -1409,7 +1409,7 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
     coded_df, coding = fit.factor_coding()
     formula = fit.coefficient_formula()
     if coding or formula != fit.ols.model.formula:
-        coded = run_glm(coded_df, formula, spec, alpha=fit.alpha)
+        coded = run_glm(coded_df, formula, spec, alpha=fit.alpha, as_given=(fit.ols.model.formula, fit.df))
         refit, given = ([row["predicted"] for row in found["fitted"]] for found in (coded, result))
         # Where the results separate, each search stops at its own small distance from 0 or 1.
         if not np.allclose(refit, given, rtol=1e-6, atol=1e-6 if "separation" in result else 1e-10):

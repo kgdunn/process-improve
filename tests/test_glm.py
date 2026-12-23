@@ -436,6 +436,64 @@ def test_a_factor_that_separates_nothing_is_not_said_to(model, ending):
     assert ("No single term is what separates the results" in separation["note"]) == (not ending)
 
 
+def test_a_parent_of_an_interaction_of_labels_does_not_end_the_separation():
+    """36 runs of L by M with one cell all 0: the formula without L codes L:M in full, and spans the same model."""
+    runs = pd.DataFrame(list(itertools.product("ab", "pqr")) * 6, columns=["L", "M"])
+    runs["y"] = np.random.default_rng(1).integers(0, 2, 36).astype(float)
+    runs.loc[(runs["L"] == "a") & (runs["M"] == "p"), "y"] = 0.0
+    separation = _separated(runs, model="y ~ L * M", family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == ["L:M"]
+    assert "The results do not separate without L:M." in separation["note"]
+    assert "separation" in run_glm(runs, "y ~ M + L:M", "binomial")
+    assert "separation" in run_glm(runs, "y ~ L + L:M", "binomial")
+
+
+@pytest.mark.slow
+def test_the_terms_that_end_a_separation_are_those_a_refit_without_them_finds():
+    """Random designs of a numeric factor and two of labels with an interaction, each refitted without each term."""
+    rng = np.random.default_rng(31)
+    compared = {True: 0, False: 0}
+    for draw in range(150):
+        n = int(rng.integers(8, 33))
+        runs = pd.DataFrame(
+            {"A": rng.uniform(-1, 1, n), "L": rng.choice(list("pqr"), n), "M": rng.choice(list("uv"), n)}
+        )
+        chance = 1 / (1 + np.exp(-(draw % 4) * 2 * runs["A"] + rng.normal(0, 0.5, n)))
+        runs["y"] = (rng.random(n) < chance).astype(float)
+        terms = [["A", "L", "M", "L:M"], ["A", "L", "A:L"]][draw % 2]
+        try:
+            found = run_glm(runs, f"y ~ {' + '.join(terms)}", "binomial")
+        except ValueError:  # a cell without a run
+            continue
+        if "separation" not in found:
+            continue
+        for term in terms:
+            left = " + ".join(t for t in terms if t != term)
+            try:
+                ends = "separation" not in run_glm(runs, f"y ~ {left}", "binomial")
+            except ValueError:
+                continue
+            assert (term in found["separation"]["terms_whose_removal_ends_it"]) == ends, (draw, term)
+            compared[ends] += 1
+    assert min(compared.values()) >= 20
+
+
+def test_the_terms_are_judged_on_the_runs_that_were_fitted():
+    """np.log(x) has no value in the first run, which is left out; without that term it would come back."""
+    runs = pd.DataFrame({
+        "x": [-1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "B": [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0],
+        "y": [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    }, index=[0, 0, 1, 2, 3, 4, 5])  # fmt: skip
+    found = run_glm(runs, "y ~ np.log(x) + B", "binomial")
+    assert found["separation"]["terms_whose_removal_ends_it"] == ["np.log(x)"]
+    assert len(found["fitted"]) == 6
+
+
+def test_a_model_of_one_term_and_no_intercept_can_lose_it():
+    runs = pd.DataFrame({"x": [-1.0, -2.0, 1.0, 2.0], "y": [0.0, 0.0, 1.0, 1.0]})
+    assert run_glm(runs, "y ~ x - 1", "binomial")["separation"]["terms_whose_removal_ends_it"] == ["x"]
+
+
 def test_results_that_are_all_the_same_are_not_laid_on_a_term():
     found = _separated(pd.concat([SQUARE] * 2).assign(y=0.0), family="binomial")
     assert found["separation"]["terms_whose_removal_ends_it"] == []
