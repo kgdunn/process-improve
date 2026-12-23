@@ -592,15 +592,22 @@ class TestLongText:
         assert "shallower" not in str(refused.value)
         assert "(x1 + ... + x40)**2" in str(refused.value)
 
-    def test_the_walk_of_a_deep_expression_that_runs_out_of_stack(self) -> None:
+    @pytest.mark.parametrize("error", [ValueError, UnsafeFormulaError])
+    @pytest.mark.parametrize(
+        ("text", "ran_out", "told"),
+        [
+            ("A + B", RecursionError, "call is too deep"),
+            ("A" + "+B" * 1200, RecursionError, "nests 1,200 levels"),
+            ("A + B", MemoryError, "too deep for Python's parser"),
+        ],
+        ids=["the call is deep", "the text is deep", "the parser gives up"],
+    )
+    def test_the_walk_of_a_deep_expression_that_runs_out_of_stack(
+        self, error: type[Exception], text: str, ran_out: type[BaseException], told: str
+    ) -> None:
         """What recurses without being measured first says the same: the call is too deep, and not the text."""
-        for error in (ValueError, UnsafeFormulaError):
-            with pytest.raises(error, match="call is too deep"), refuse_unreadable("A + B", error):
-                raise RecursionError
-            with pytest.raises(error, match="nests 1,200 levels"), refuse_unreadable("A" + "+B" * 1200, error):
-                raise RecursionError
-            with pytest.raises(error, match="too deep for Python's parser"), refuse_unreadable("A + B", error):
-                raise MemoryError
+        with pytest.raises(error, match=told), refuse_unreadable(text, error):
+            raise ran_out
 
     @pytest.mark.parametrize(
         ("text", "parentheses", "levels"),

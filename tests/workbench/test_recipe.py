@@ -521,6 +521,7 @@ def test_the_advice_followed_to_the_end_keeps_the_rows_that_were_meant(
     expression: str, accepted: str, meant: list[int]
 ) -> None:
     """``status & t > 1`` was led, one message at a time, to ``(status > 0) & (t > 0) > 1``, which keeps no row."""
+    kept = None
     for _ in range(5):
         try:
             kept = FilterRows(expression).apply(TABLE)
@@ -534,6 +535,7 @@ def test_the_advice_followed_to_the_end_keeps_the_rows_that_were_meant(
             advice = told.rsplit("as in ", 1)[1]
             expression = re.sub(rf"(?<![\w`]){re.escape(side)}(?!\w)", advice, expression)
     assert expression == accepted
+    assert kept is not None, "five messages did not lead to an expression that runs"
     assert list(kept.index) == meant
 
 
