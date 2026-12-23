@@ -758,6 +758,9 @@ def _fits_to_rounding(exog: np.ndarray, y: np.ndarray) -> bool:
     bool
         True when no residual is above 1e-12 of the largest term.
     """
+    # shortcut: 1e-12 is measured, not derived, so noise below 1e-12 of the response (or two columns that differ
+    # by less) reads as an exact fit and reports no influence; derive the bound from the condition number of
+    # ``columns`` when such data must be told from an exact fit.
     sizes = np.abs(exog).max(axis=0)
     columns = exog / np.where(sizes > 0, sizes, 1.0)
     terms = columns * np.linalg.lstsq(columns, y, rcond=None)[0]
