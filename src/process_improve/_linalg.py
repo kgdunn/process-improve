@@ -13,17 +13,89 @@ from __future__ import annotations
 
 import contextlib
 import threading
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from process_improve._warnings import user_stacklevel
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from numpy.typing import ArrayLike
 
 #: A matrix whose 2-norm condition number exceeds this is treated as singular.
 #: ``1 / eps`` (~4.5e15) is the standard threshold beyond which a double-precision
 #: solve has effectively no significant digits left.
 DEFAULT_COND_LIMIT: float = 1.0 / np.finfo(float).eps
+
+
+#: The relative size below which a quantity computed from data is rounding error: the square root of
+#: machine epsilon (about 1.5e-8), half of the sixteen digits a double carries.
+DEFAULT_RTOL: float = float(np.sqrt(np.finfo(float).eps))
+
+
+class IllConditionedWarning(UserWarning):
+    """A matrix was inverted near singularity: few digits of what is computed from its inverse are right."""
+
+
+def relative_tolerance(relative_to: ArrayLike, *, rtol: float = DEFAULT_RTOL) -> float:
+    """Return the size below which a quantity is rounding error, in the units of *relative_to*.
+
+    An absolute threshold such as ``1e-8`` is a different test for a response in tonnes and for the
+    same response in milligrams, so a result that uses one changes with the units of the data.
+    This threshold is a fraction of the largest value in the data it is compared with, and so
+    moves with the units.
+
+    Parameters
+    ----------
+    relative_to : array-like
+        The data that set the scale: the values the quantity was computed from, or is compared
+        with. Values that are not finite are passed over.
+    rtol : float, default :data:`DEFAULT_RTOL`
+        The fraction of the largest absolute value of *relative_to* that counts as rounding error.
+
+    Returns
+    -------
+    float
+        ``rtol`` times the largest finite absolute value of *relative_to*; 0.0 when there is none,
+        so that only an exact zero is then rounding error.
+    """
+    sizes = np.abs(np.asarray(relative_to, dtype=float))
+    sizes = sizes[np.isfinite(sizes)]
+    return rtol * float(sizes.max()) if sizes.size else 0.0
+
+
+def is_negligible(values: ArrayLike, relative_to: ArrayLike, *, rtol: float = DEFAULT_RTOL) -> Any:  # noqa: ANN401
+    """Say which of *values* are zero to rounding error, at the scale of *relative_to*.
+
+    Use it in place of ``np.allclose(values, 0)`` or ``abs(value) < 1e-8``, which compare with an
+    absolute threshold and so change their answer when the data change units.
+
+    Parameters
+    ----------
+    values : array-like
+        The quantities to test. A value that is not finite is never negligible.
+    relative_to : array-like
+        The data that set the scale; see :func:`relative_tolerance`.
+    rtol : float, default :data:`DEFAULT_RTOL`
+        The fraction of the scale that counts as rounding error.
+
+    Returns
+    -------
+    numpy.ndarray or numpy.bool_
+        True where the absolute value is at or below the tolerance, in the shape of *values*.
+    """
+    return np.abs(np.asarray(values, dtype=float)) <= relative_tolerance(relative_to, rtol=rtol)
+
+
+def _condition_number(matrix: np.ndarray) -> float:
+    """Return the 2-norm condition number of *matrix*; infinity when it is not square or not finite."""
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1] or not np.all(np.isfinite(matrix)):
+        return float("inf")
+    condition = float(np.linalg.cond(matrix))
+    return condition if np.isfinite(condition) else float("inf")
 
 
 def is_singular(matrix: np.ndarray, *, cond_limit: float = DEFAULT_COND_LIMIT) -> bool:
@@ -37,13 +109,7 @@ def is_singular(matrix: np.ndarray, *, cond_limit: float = DEFAULT_COND_LIMIT) -
         Condition-number threshold; above this the matrix is considered
         numerically singular. Defaults to :data:`DEFAULT_COND_LIMIT`.
     """
-    a = np.asarray(matrix, dtype=float)
-    if a.ndim != 2 or a.shape[0] != a.shape[1]:
-        return True
-    if not np.all(np.isfinite(a)):
-        return True
-    cond = np.linalg.cond(a)
-    return (not np.isfinite(cond)) or cond > cond_limit
+    return _condition_number(np.asarray(matrix, dtype=float)) > cond_limit
 
 
 def safe_inverse(
@@ -51,6 +117,7 @@ def safe_inverse(
     *,
     what: str = "matrix",
     cond_limit: float = DEFAULT_COND_LIMIT,
+    warn_above: float | None = None,
 ) -> np.ndarray:
     """Invert *matrix*, raising a clear error if it is singular or ill-conditioned.
 
@@ -67,6 +134,12 @@ def safe_inverse(
         Human-readable description of the matrix, used in the error message.
     cond_limit:
         Condition-number threshold; see :func:`is_singular`.
+    warn_above:
+        A lower condition number from which the inverse is returned with an
+        :class:`IllConditionedWarning`. *cond_limit* refuses only a matrix with no correct digit
+        left; a caller that reports standard errors, intervals or p-values from the inverse
+        passes the condition number above which too few digits are left for those (``1e10``
+        leaves about six). The default gives no warning.
 
     Raises
     ------
@@ -74,7 +147,8 @@ def safe_inverse(
         If *matrix* is non-square, non-finite, singular, or ill-conditioned.
     """
     a = np.asarray(matrix, dtype=float)
-    if is_singular(a, cond_limit=cond_limit):
+    condition = _condition_number(a)
+    if condition > cond_limit:
         raise np.linalg.LinAlgError(
             f"{what} is singular or ill-conditioned (condition number exceeds "
             f"{cond_limit:.2e}); cannot invert reliably. Likely causes, in the "
@@ -86,6 +160,15 @@ def safe_inverse(
             "that the cross-product loses precision (center and scale first). "
             "Reduce the number of components/terms or remove the offending "
             "columns."
+        )
+    if warn_above is not None and condition > warn_above:
+        warnings.warn(
+            f"{what} is ill-conditioned (condition number {condition:.1e}): about "
+            f"{max(0, round(16 - np.log10(condition)))} of a double's 16 digits are left in what is computed from its "
+            "inverse. The usual causes are columns that are nearly collinear, and columns on very different scales "
+            "(center and scale them first).",
+            IllConditionedWarning,
+            stacklevel=user_stacklevel(),
         )
     return np.linalg.inv(a)
 
