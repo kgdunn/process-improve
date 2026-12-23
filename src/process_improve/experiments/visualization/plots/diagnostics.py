@@ -804,7 +804,7 @@ class BoxCoxPlot(BasePlot):
         rhs = formula.split("~", 1)[1]
         stand_ins = stand_ins_for(rhs, data.columns)
         rhs, data = with_stand_ins(rhs, stand_ins), data.rename(columns=stand_ins)
-        data = _safe_formula_data(rhs, data, list(data.columns))
+        data = _safe_formula_data(rhs, data, list(data.columns), stand_ins)
         with np.errstate(all="ignore"):  # a log of a setting below 0: refused just below
             exog = dmatrix(rhs, data, eval_env=sum_coding_env(), return_type="dataframe")
         self._check_runs(rhs, data, exog)
