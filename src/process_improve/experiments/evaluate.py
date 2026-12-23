@@ -58,6 +58,7 @@ from process_improve.experiments._formula import (
     block_levels,
     check_term_count,
     named_levels,
+    pairwise_rhs,
     real_names,
     stand_ins_for,
     validate_contrast_levels,
@@ -359,10 +360,10 @@ def _model_rhs(design_df: pd.DataFrame, model: str | None, factor_names: list[st
     if model == "main_effects":
         rhs = joined
     elif model == "interactions":
-        rhs = f"({joined}) ** 2"
+        rhs = pairwise_rhs(factor_names)
     elif model == "quadratic":
         squared = " + ".join(f"I({f} ** 2)" for f in numeric_factors)
-        rhs = f"({joined}) ** 2 + {squared}" if squared else f"({joined}) ** 2"
+        rhs = pairwise_rhs(factor_names) + (f" + {squared}" if squared else "")
     elif model in SCHEFFE_MODELS:
         rhs = scheffe_formula_rhs(factor_names, model)
     elif "~" in model:
@@ -2905,7 +2906,7 @@ def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[
     nor is a term confounded with the blocks in whole or in part, which is returned third.
     """
     names = [name for name in ctx.factor_names if name != "Block"]
-    rhs = f"({' + '.join(names)}) ** 2" if len(names) > 1 else names[0]
+    rhs = pairwise_rhs(names)
     dm = dmatrix(
         rhs, _patsy_data(ctx.design_df[names], ctx.categorical_coding, ctx.reduced_rank), return_type="dataframe"
     )

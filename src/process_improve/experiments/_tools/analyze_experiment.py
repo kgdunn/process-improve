@@ -46,6 +46,9 @@ class AnalyzeExperimentInput(BaseModel):
             "Model type ('main_effects', 'interactions' default, or 'quadratic') "
             "or an explicit Wilkinson formula string (e.g. 'y ~ A*B', or 'y ~ np.log(A) + B' with an element-wise "
             "numpy transform such as np.log, np.log10, np.sqrt or np.reciprocal). "
+            "Write a square as 'I(A ** 2)': 'A**2' crosses A with itself, which is A, and is refused; "
+            "'(A + B)**2' is A, B and A:B, without squares. A run where a term has no value, as np.log(A) at an A "
+            "below 0, is left out of the fit, and library_warnings names the term and the runs. "
             "Formulas are validated by validate_formula_is_safe at the dispatch site."
         ),
     )

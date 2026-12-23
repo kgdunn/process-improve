@@ -29,6 +29,7 @@ from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.layouts import tukey_nonadditivity
+from process_improve.experiments.model_comparison import group_test
 from process_improve.experiments.models import (
     Model,
     UnsafeFormulaError,
@@ -39,6 +40,7 @@ from process_improve.experiments.models import (
     validate_identifier_is_safe,
 )
 from process_improve.multivariate import ASCA
+from process_improve.tool_spec import execute_tool_call
 
 _COLUMNS = ["A", "B", "C", "y", "d"]
 #: No column C beside a formula that calls C(): patsy would find the column first (see TestColumnNamedLikeACall).
@@ -53,7 +55,7 @@ class TestValidateFormulaIsSafe:
             "y ~ A + B + C",
             "y ~ A*B",
             "y ~ A:B + C",
-            "y ~ (A + B)^2",
+            "y ~ (A + B)**2",
             "y ~ A + B - 1",
             "  y ~ A + B  ",
         ],
@@ -89,6 +91,137 @@ class TestValidateFormulaIsSafe:
     def test_dunder_is_rejected_first(self) -> None:
         with pytest.raises(UnsafeFormulaError, match="dunder"):
             validate_formula_is_safe("y ~ A.__class__", _COLUMNS)
+
+
+#: A square written as in Python, or a term crossed with itself. Patsy reads each as the term, with no square.
+_SELF_CROSSINGS = [
+    "y ~ A + B + A**2",
+    "y ~ B + A ** 3",
+    "y ~ A:A",
+    "y ~ A*A",
+    "y ~ A:B:A",
+    "y ~ A*A:B",
+    "y ~ (A + B)*A",
+    "y ~ (A)**2",
+    "y ~ (A - B)**2",
+    "y ~ (A + 1)**2",
+    "y ~ (A:B)**2",
+    "y ~ (B**2 + A)**2",
+    "y**2 ~ A",
+]
+
+
+class TestSelfCrossing:
+    """INF-27: ``A**2`` is ``A`` in a formula, so the square a caller meant was dropped without notice."""
+
+    @pytest.mark.parametrize("formula", _SELF_CROSSINGS)
+    def test_refused_with_what_to_write(self, formula: str) -> None:
+        with pytest.raises(UnsafeFormulaError, match=r"put the power in a column of the data"):
+            validate_formula_is_safe(formula, _COLUMNS)
+        with pytest.raises(UnsafeFormulaError, match=r"Write I\(.* \*\* [23]\) for it"):
+            validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True)
+
+    @pytest.mark.parametrize("formula", ["y ~ A/A", "y ~ np.log(A)**2", "y ~ C(d):C(d)", "y ~ I(A ** 2)*I(A ** 2)"])
+    def test_refused_for_a_transform_and_for_nesting(self, formula: str) -> None:
+        with pytest.raises(UnsafeFormulaError, match="crosses a term with itself"):
+            validate_formula_is_safe(formula, _CATEGORICAL_COLUMNS, allow_transforms=True, allow_numpy=True)
+
+    @pytest.mark.parametrize(
+        "formula",
+        ["y ~ (A + B + C)**2", "y ~ (A + B)*(A + C)", "y ~ A**1", "y ~ A*B - A:B", "y ~ A + A:B", "y ~ 0 + A*B*C"],
+    )
+    def test_a_crossing_of_groups_passes(self, formula: str) -> None:
+        validate_formula_is_safe(formula, _COLUMNS)
+        validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True)
+
+    @pytest.mark.parametrize("formula", ["y ~ B + A^2", "y ~ (A + B)^2", "y ~ I(A ^ 2)"])
+    def test_a_caret_is_refused(self, formula: str) -> None:
+        """Patsy hands ``A^2`` to Python, which works out the bitwise exclusive or of integers."""
+        with pytest.raises(UnsafeFormulaError, match=r"'\^' is not a power"):
+            validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True)
+        if "I(" not in formula:
+            with pytest.raises(UnsafeFormulaError, match=r"'\^' is not a power"):
+                validate_formula_is_safe(formula, _COLUMNS)
+
+    def test_every_entry_point_refuses_it(self) -> None:
+        runs = pd.DataFrame({"A": [1, 1, 1, 2, 2, 2, 3, 3, 3], "B": [1, 2, 3] * 3})
+        runs["y"] = 10 + 2 * runs["A"] + runs["B"] - 5 * runs["A"] ** 2
+        fitted, coded = lm("y ~ A + B + I(A ** 2)", runs), runs[["A", "B"]] - 2
+        calls: list[Callable[[], object]] = [
+            lambda: lm("y ~ A + B + A**2", runs),
+            lambda: analyze_experiment(runs, response_column="y", model="A + B + A**2"),
+            lambda: evaluate_design(runs[["A", "B"]], model="A + B + A**2"),
+            lambda: augment_design(coded, "add_runs_optimal", target_model="A + A**2", n_additional_runs=2),
+            lambda: tukey_nonadditivity(runs, "y ~ A + A**2"),
+            lambda: group_test(fitted, "A**2"),
+            lambda: ASCA(model="A + A**2").fit(runs[["y"]], runs[["A", "B"]]),
+        ]
+        for call in calls:
+            with pytest.raises(UnsafeFormulaError, match="crosses a term with itself"):
+                call()
+        records = runs.to_dict("records")
+        for tool, inputs in (
+            ("analyze_experiment", {"design_matrix": records, "response_column": "y", "model": "A + B + A**2"}),
+            ("evaluate_design", {"design_matrix": runs[["A", "B"]].to_dict("records"), "model": "A + B + A**2"}),
+            ("fit_linear_model", {"data": records, "formula": "y ~ A + B + A**2"}),
+        ):
+            assert "crosses a term with itself" in execute_tool_call(tool, inputs)["error"]
+
+    @pytest.mark.parametrize("model", ["interactions", "quadratic"])
+    def test_a_named_model_of_one_factor_still_fits(self, model: str) -> None:
+        """The names were written ``(A) ** 2``, which is now refused, so they are written ``A``."""
+        runs = pd.DataFrame({"A": [-1.0, -1, 0, 0, 1, 1], "y": [1.0, 1.2, 2, 2.1, 5, 5.3]})
+        found = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+        terms = ["Intercept", "A", *(["I(A ** 2)"] if model == "quadratic" else [])]
+        assert [row["term"] for row in found["coefficients"]] == terms
+        assert "error" not in evaluate_design(runs[["A"]], model=model)
+        assert len(augment_design(runs[["A"]], "add_runs_optimal", target_model=model, n_additional_runs=2)) > 0
+
+
+class TestRunsLeftOut:
+    """INF-28: a run a term has no value at was left out of the fit without notice."""
+
+    RUNS = pd.DataFrame({"A": [1, 1, 1, 2, 2, 2, 3, 3, 3], "B": [1, 2, 3] * 3, "y": np.arange(9.0) ** 2})
+
+    @pytest.mark.parametrize("term", ["np.log(A - 1.5)", "np.sqrt(A - 2)", "I((A - 2) ** 0.5)"])
+    def test_a_warning_names_the_term_and_the_runs(self, term: str) -> None:
+        told = rf"^3 run\(s\), labelled \[0, 1, 2\], were left out of the fit: {re.escape(term)} has no value there"
+        with pytest.warns(UserWarning, match=told), np.errstate(invalid="ignore"):
+            assert lm(f"y ~ {term} + B", self.RUNS)._OLS.nobs == 6
+        output = execute_tool_call(
+            "analyze_experiment",
+            {
+                "design_matrix": self.RUNS.to_dict("records"),
+                "response_column": "y",
+                "model": f"y ~ {term} + B",
+                "analysis_type": "coefficients",
+            },
+        )
+        assert output["model_summary"]["n_obs"] == 6
+        assert any(re.match(told, record["message"]) for record in output["library_warnings"])
+
+    def test_a_transformed_response_with_no_value(self) -> None:
+        with (
+            pytest.warns(UserWarning, match=r"1 run\(s\), labelled \[0\].*np.log\(y - 0.5\) has no value there"),
+            np.errstate(invalid="ignore"),
+        ):
+            lm("np.log(y - 0.5) ~ A", self.RUNS)
+
+    def test_a_term_with_no_value_at_any_run_is_refused(self) -> None:
+        for fit in (
+            lambda: lm("y ~ np.log(A - 5) + B", self.RUNS),
+            lambda: analyze_experiment(self.RUNS, response_column="y", model="np.log(A - 5) + B"),
+        ):
+            with pytest.raises(ValueError, match=r"No run has a value for every term .*np.log\(A - 5\)"):
+                fit()
+
+    def test_a_run_with_a_missing_value_is_counted(self) -> None:
+        runs = self.RUNS.assign(y=self.RUNS["y"].where(self.RUNS.index != 4))
+        output = execute_tool_call(
+            "fit_linear_model",
+            {"formula": "y ~ A + B", "data": runs.astype(object).where(runs.notna(), None).to_dict("records")},
+        )
+        assert [r["message"][:8] for r in output["library_warnings"]] == ["1 run(s)"]
 
 
 class TestValidateFormulaAllowTransforms:

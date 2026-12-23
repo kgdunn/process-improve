@@ -4173,10 +4173,10 @@ class TestNoCodedScale:
             analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
 
     @pytest.mark.parametrize("model", ["np.sqrt(xi)", "I(xi ** 0.5)"])
-    def test_a_run_where_a_term_is_nan_is_left_out(self, model: str) -> None:
-        """At xi = -1 the root is NaN, and that run is left out of the fit, as patsy leaves out a missing setting."""
+    def test_a_run_where_a_term_is_nan_is_left_out_with_a_warning(self, model: str) -> None:
+        """At xi = -1 the root is NaN, and that run is left out of the fit, as a run with a missing setting is."""
         data = self.DATA.assign(xi=self.DATA["xi"] - 1.5)
-        with np.errstate(invalid="ignore"):
+        with np.errstate(invalid="ignore"), pytest.warns(UserWarning, match=r"^1 run\(s\), labelled \[0\], were left"):
             found = analyze_experiment(data, response_column="Y", model=model, analysis_type="coefficients")
         assert found["model_summary"]["n_obs"] == 4
 

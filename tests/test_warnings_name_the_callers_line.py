@@ -42,6 +42,7 @@ from process_improve.experiments import (
     variance_dispersion,
     visualize_doe,
 )
+from process_improve.experiments.models import lm
 from process_improve.interactions import interaction_terms
 from process_improve.monitoring import ControlChart, calculate_cpk
 from process_improve.multivariate._projection import operator_for_pattern
@@ -645,6 +646,22 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
             model="A + B",
         ),
         r"1 run\(s\) with a missing response, factor setting or weight were left out",
+    ),
+    "Analysis: a run where a term has no value": (
+        lambda: analyze_experiment(
+            _with_response(_two_level("AB", replicates=2)).assign(A=lambda d: d["A"] + 3.0 * (d.index > 0)),
+            response_column="y",
+            model="I(A ** 0.5) + B",
+            analysis_type="coefficients",
+        ),
+        r"^1 run\(s\), labelled \[0\], were left out of the fit",
+    ),
+    "Linear model: a run with no response": (
+        lambda: lm(
+            "y ~ A + B",
+            _with_response(_two_level("AB", replicates=2)).assign(y=lambda d: d["y"].where(d.index > 0)),
+        ),
+        r"^1 run\(s\) with a missing response",
     ),
     "Analysis: a Block column that an explicit formula leaves out": (
         lambda: analyze_experiment(

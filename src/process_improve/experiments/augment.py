@@ -35,6 +35,7 @@ from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._blocking import confounding_blocks, exchange_blocks, is_regular_two_level
 from process_improve.experiments._formula import (
+    pairwise_rhs,
     real_names,
     stand_ins_for,
     validate_contrast_levels,
@@ -854,9 +855,10 @@ def _build_model_rhs(factor_names: list[str], model: str, squared: list[str] | N
     if model == "main_effects":
         rhs = joined
     elif model == "interactions":
-        rhs = f"({joined}) ** 2"
+        rhs = pairwise_rhs(factor_names)
     elif model == "quadratic":
-        rhs = f"({joined}) ** 2" + "".join(f" + I({f} ** 2)" for f in (factor_names if squared is None else squared))
+        squares = factor_names if squared is None else squared
+        rhs = pairwise_rhs(factor_names) + "".join(f" + I({f} ** 2)" for f in squares)
     else:
         rhs = model
 
