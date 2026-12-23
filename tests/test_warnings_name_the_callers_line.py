@@ -647,7 +647,7 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
             analysis_type="glm",
             family="binomial",
         ),
-        r"The results separate: through A",
+        r"The results separate: the model takes",
     ),
     "Analysis: a run with no response": (
         lambda: analyze_experiment(

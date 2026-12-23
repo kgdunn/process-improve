@@ -229,8 +229,9 @@ def _separation_result(
 ) -> tuple[dict[str, Any], np.ndarray]:
     """Return the ``separation`` entry of the result, if there is one, and the coefficients with no finite estimate.
 
-    ``terms`` are the terms that separate the results: those without which every estimate is finite. When no
-    single term is, as when either of two would do, they are all those with a coefficient that is not finite.
+    ``terms_without_finite_estimate`` are the terms with a coefficient that has none, and
+    ``terms_whose_removal_ends_it`` those of them without which every estimate is finite. There may be none of the
+    second: when either of two terms would separate the results, they still separate without the one or the other.
     ``mean_seen`` is each run's result as a mean, and ``ends`` those of :data:`_OPEN_ENDS`.
     """
     sides = np.where((mean_seen == 0) & (0 in ends), -1, np.where((mean_seen == 1) & (1 in ends), 1, 0))
@@ -240,25 +241,30 @@ def _separation_result(
         return {}, diverging
     places = {name: place for name, place in exog.design_info.term_name_slices.items() if name != "Intercept"}
     held = [name for name, place in places.items() if diverging[place].any()]
-    decisive = [
-        name for name in held if not _separation(np.delete(matrix, np.r_[places[name]], axis=1), sides)[0].any()
-    ]
-    alike = bool(np.all(sides == sides[0]))  # every result is at one bound: no term is needed to separate them
-    terms = [] if alike else decisive or held
-    names = [str(name) for name, no_estimate in zip(exog.columns, diverging, strict=True) if no_estimate]
-    found = {"terms": terms, "coefficients": names, "runs": _run_labels(exog.index[separated])[0]}
-    return {"separation": found | {"note": separation_note(found, family)}}, diverging
+    ending = [name for name in held if not _separation(np.delete(matrix, np.r_[places[name]], axis=1), sides)[0].any()]
+    found = {
+        "terms_without_finite_estimate": held,
+        "terms_whose_removal_ends_it": ending,
+        "runs": _run_labels(exog.index[separated])[0],
+    }
+    return {"separation": found | {"note": _separation_note(found, family, alike=np.ptp(sides) == 0)}}, diverging
 
 
-def separation_note(separation: dict[str, Any], family: str) -> str:
-    """Say which terms separate the results, what has no estimate, and what to read or do instead."""
+def _separation_note(separation: dict[str, Any], family: str, *, alike: bool) -> str:
+    """Say which terms have no finite estimate, and what separates the results; ``alike`` is that they are all one."""
     outcome = "a chance of exactly 0 or 1" if family == "binomial" else "a mean of exactly 0"
-    cause = f"through {', '.join(separation['terms'])}" if separation["terms"] else "as every result is the same"
+    held, ending = separation["terms_without_finite_estimate"], separation["terms_whose_removal_ends_it"]
+    if alike:
+        cause = "Every result is the same."
+    elif ending:
+        cause = f"They do not without {' or without '.join(ending)}."
+    else:
+        cause = "No single term is what separates the results: with any one term left out, they still separate."
     return (
-        f"The results separate: {cause}, the model takes {len(separation['runs'])} run(s) to {outcome}, so the "
-        f"coefficients of {', '.join(separation['coefficients'])} have no finite estimate. The coefficient given for "
-        "each is where the search stopped, and it has no standard error, Wald test or interval (None). Fit "
-        "a smaller model, or add runs where the outcome varies."
+        f"The results separate: the model takes {len(separation['runs'])} run(s) to {outcome}, so these terms have no "
+        f"finite estimate: {', '.join(held) or 'the intercept'}. {cause} The coefficient given for each is where the "
+        "search stopped, and it has no standard error, Wald test or interval (None). Fit a smaller model, or add runs "
+        "where the outcome varies."
     )
 
 
@@ -330,9 +336,10 @@ def run_glm(
         approximation for large counts: with one trial per run the two tests say nothing of the fit.
 
         When the terms of a binomial or Poisson model separate
-        the results (see the module's text) there is also ``separation``: the ``terms`` that do, the
-        ``coefficients`` with no finite estimate, whose standard error, Wald test and interval are None, the
-        ``runs`` (row labels) whose mean goes to 0 or 1, and a ``note``.
+        the results (see the module's text) there is also ``separation``: the
+        ``terms_without_finite_estimate``, whose coefficients have None for their standard error, Wald test and
+        interval; the ``terms_whose_removal_ends_it``, of which there may be none; the ``runs`` (row labels)
+        whose mean goes to 0 or 1; and a ``note``.
     """
     spec = GlmSpec(spec) if isinstance(spec, str) else spec
     family, link, trials, dispersion, information = (

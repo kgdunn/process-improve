@@ -351,8 +351,8 @@ def test_a_factor_that_decides_the_outcome_is_named_and_not_given_a_wald_p_value
     """Its p-value was 0.9992."""
     runs = SQUARE.loc[np.repeat(range(4), 3)].reset_index(drop=True).assign(y=lambda d: (d["A"] > 0) * 1.0)
     found = _separated(runs.assign(A=runs["A"] + 300), family="binomial", coding=coding)
-    assert found["separation"]["terms"] == ["A"]
-    assert found["separation"]["coefficients"] == ["Intercept", "A", "B"], "with every run at 0 or 1, nothing is left"
+    assert found["separation"]["terms_whose_removal_ends_it"] == ["A"]
+    assert found["separation"]["terms_without_finite_estimate"] == ["A", "B"], "with every run at 0 or 1, none is left"
     assert found["separation"]["runs"] == list(range(12))
     for row in found["coefficients"]:
         assert [row[key] for key in (*WITHHELD, "exp_ci_low", "exp_ci_high")] == [None] * 7
@@ -365,8 +365,8 @@ def test_a_cell_that_is_all_0_or_all_1_leaves_the_other_estimates_as_the_other_r
     runs = pd.DataFrame(list(itertools.product(["cold", "hot", "mid"], [-1.0, 1.0])), columns=["T", "B"])
     runs["y"] = np.where(runs["T"] == "hot", cell, 9.0 + 2 * runs["B"])
     found = _separated(runs, family="binomial", trials=20, link=link)
-    assert found["separation"]["terms"] == ["T"]
-    assert found["separation"]["coefficients"] == ["Intercept", "T[S.cold]", "T[S.hot]"]
+    assert found["separation"]["terms_whose_removal_ends_it"] == ["T"]
+    assert found["separation"]["terms_without_finite_estimate"] == ["T"]
     assert found["separation"]["runs"] == [2, 3]
     rows = {row["term"]: row for row in found["coefficients"]}
     assert all(rows["T[S.hot]"][key] is None for key in WITHHELD)
@@ -384,7 +384,7 @@ def test_a_cell_of_counts_of_zero_separates_a_poisson_model():
     runs = pd.concat([SQUARE] * 2, ignore_index=True)
     runs["y"] = np.where(runs["A"] > 0, 0.0, 6.0 + runs["B"])
     found = _separated(runs, family="poisson")
-    assert (found["separation"]["terms"], found["separation"]["coefficients"]) == (["A"], ["Intercept", "A"])
+    assert found["separation"]["terms_without_finite_estimate"] == ["A"]
     assert "a mean of exactly 0" in found["separation"]["note"]
     assert found["coefficients"][2]["std_error"] == pytest.approx(np.sqrt((1 / 10 + 1 / 14) / 4), rel=1e-4)
 
@@ -395,25 +395,52 @@ def test_a_count_of_one_and_a_chance_of_one_under_the_log_link_are_no_ends():
     counts["y"] = np.where(counts["A"] > 0, 1.0, 5.0)
     assert "separation" not in run_glm(counts, "y ~ A + B", "poisson")
     passed = pd.DataFrame({"A": [-1.0, -1.0, 1.0, 1.0], "y": [8.0, 9.0, 0.0, 0.0]})
-    assert run_glm(passed, "y ~ A", GlmSpec("binomial", link="log", trials=20))["separation"]["terms"] == ["A"]
+    assert run_glm(passed, "y ~ A", GlmSpec("binomial", link="log", trials=20))["separation"][
+        "terms_whose_removal_ends_it"
+    ] == ["A"]
 
 
-def test_two_terms_that_separate_only_together_are_both_named():
-    runs = SQUARE.loc[np.repeat(range(4), 2)].reset_index(drop=True).assign(y=lambda d: (d["A"] + d["B"] > 0) * 1.0)
-    assert _separated(runs, family="binomial")["separation"]["terms"] == ["A", "B"]
+def test_two_terms_that_separate_only_together_each_end_it():
+    """The outcome is the sign of A + B, and neither factor alone puts the passes to one side."""
+    runs = pd.DataFrame({"A": [-1.0, 0.5, 1.0, -0.5], "B": [0.5, -1.0, -0.5, 1.0], "y": [0.0, 0.0, 1.0, 1.0]})
+    separation = _separated(runs, family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == ["A", "B"]
+    assert "They do not without A or without B." in separation["note"]
 
 
-def test_two_terms_that_each_separate_alone_are_both_named():
-    """Without either one the other still separates the results, so neither is the one that does."""
-    runs = pd.DataFrame({"A": [-1.0, -0.8, -0.9, 0.9, 0.8, 1.0], "B": [-1.0, -0.7, -0.8, 1.0, 0.8, 0.7]})
-    found = _separated(runs.assign(y=[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]), family="binomial")
-    assert found["separation"]["terms"] == ["A", "B"]
+def test_one_corner_that_passes_separates_without_either_factor():
+    """Every run passes at A and B high and fails elsewhere: at A low alone, every run fails."""
+    runs = pd.concat([SQUARE] * 2, ignore_index=True).assign(y=lambda d: (d["A"] + d["B"] > 0) * 1.0)
+    separation = _separated(runs, family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == []
+    assert separation["terms_without_finite_estimate"] == ["A", "B"]
+
+
+@pytest.mark.parametrize(("model", "ending"), [("main_effects", []), ("A + B", ["A"])])
+def test_a_factor_that_separates_nothing_is_not_said_to(model, ending):
+    """A decides the outcome, C goes up with A, and B has no part in it; "through A, B, C" was the note."""
+    runs = pd.DataFrame({
+        "A": [-1.0, -0.9, -0.8, -0.7, 0.7, 0.8, 0.9, 1.0],
+        "B": [1.0, -1.0] * 4,
+        "C": [-1.0, -0.5, -1.0, -0.2, 0.5, 1.0, 0.2, 1.0],
+    })  # fmt: skip
+    separation = _separated(runs.assign(y=(runs["A"] > 0) * 1.0), model=model, family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == ending
+    assert separation["terms_without_finite_estimate"] == [*("AB" if ending else "ABC")]
+    assert "through" not in separation["note"]
+    assert ("No single term is what separates the results" in separation["note"]) == (not ending)
 
 
 def test_results_that_are_all_the_same_are_not_laid_on_a_term():
     found = _separated(pd.concat([SQUARE] * 2).assign(y=0.0), family="binomial")
-    assert found["separation"]["terms"] == []
-    assert "as every result is the same" in found["separation"]["note"]
+    assert found["separation"]["terms_whose_removal_ends_it"] == []
+    assert "Every result is the same." in found["separation"]["note"]
+
+
+def test_a_model_of_the_intercept_alone_separates_when_every_result_is_the_same():
+    separation = run_glm(SQUARE.assign(y=1.0), "y ~ 1", "binomial")["separation"]
+    assert separation["terms_without_finite_estimate"] == []
+    assert "no finite estimate: the intercept." in separation["note"]
 
 
 def test_one_factor_separates_when_its_ranges_for_0_and_1_meet_in_a_point_at_most():

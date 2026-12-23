@@ -76,13 +76,15 @@ passes or all failures, and for a count that is 0 in every run at a label.
    out = analyze_experiment(
        tested, response_column="passed", model="main_effects", analysis_type="glm", family="binomial",
    )["glm"]
-   print(out["separation"]["terms"])                                    # ['Seal']
+   print(out["separation"]["terms_whose_removal_ends_it"])              # ['Seal']
+   print(out["separation"]["terms_without_finite_estimate"])            # ['Seal', 'Speed']
    print(out["coefficients"][1]["p_value"])                             # None
 
-The call warns, and ``separation`` names the terms that separate the results and the ``coefficients`` with no
-finite estimate, whose standard error, Wald test and interval are None.
-Runs at settings between the two, where some units pass
-and some fail, give the coefficient a finite estimate.
+The call warns. ``separation`` names the terms without a finite estimate, whose standard error, Wald test and
+interval are None: Speed is among them, as with every run at 0 or 1 nothing is left to estimate it from. It also
+names the terms whose removal ends the separation, here Seal. There may be none, as when either of two factors
+would separate the results. Runs at settings between the two, where some units pass and some fail, give the
+coefficient a finite estimate.
 
 Families, links and conventions
 -------------------------------

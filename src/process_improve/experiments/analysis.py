@@ -1430,7 +1430,7 @@ def _readable_terms(entry: list[dict[str, Any]] | dict[str, Any]) -> list[dict[s
     """Return an entry of :data:`_GLM_BY_TERM` with its terms named as the coefficients of the other analyses are."""
     if isinstance(entry, list):
         return [row | {"term": _readable(row["term"])} for row in entry]
-    named = {key: [_readable(name) for name in entry[key]] for key in ("terms", "coefficients")}
+    named = {key: [_readable(name) for name in names] for key, names in entry.items() if key.startswith("terms_")}
     return entry | named | {"note": _readable(entry["note"])}
 
 
@@ -1710,9 +1710,9 @@ def analyze_experiment(  # noqa: PLR0913
         known, as for a count, and ``goodness_of_fit_note`` says so otherwise), and the ``fitted`` mean of
         each run with its interval; with ``new_points``, ``predictions`` there as well. When a term
         decides the outcome, as when every unit fails at one label of a factor, its coefficient has no
-        finite estimate: the result then has ``separation``, which names the ``terms`` and the
-        ``coefficients``, with a warning, and the standard errors, Wald tests and intervals of those
-        coefficients are ``None``.
+        finite estimate: the result then has ``separation``, with a warning. It names the
+        ``terms_without_finite_estimate``, whose standard errors, Wald tests and intervals are ``None``, and
+        the ``terms_whose_removal_ends_it``: those without which the results do not separate, which may be none.
         See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the
