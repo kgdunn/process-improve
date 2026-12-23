@@ -151,6 +151,14 @@ def test_a_trials_column_with_a_zero_is_refused_as_a_list_with_one_is(coupons):
             analyze_experiment(coupons, trials=trials, **options)
 
 
+@pytest.mark.parametrize("link", ["log", "identity", "sqrt"])
+def test_a_poisson_response_of_zeros_alone_is_refused(link):
+    """The fit stopped on statsmodels' "The first guess on the deviance function returned a nan"."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "y": [0, 0, 0, 0]})
+    with pytest.raises(ValueError, match="Every count is 0, so a Poisson model has no rate to estimate"):
+        analyze_experiment(runs, response_column="y", model="A", analysis_type="glm", family="poisson", link=link)
+
+
 def test_the_trials_column_is_not_a_factor(coupons):
     out = analyze_experiment(
         coupons, response_column="redeemed", model="main_effects", analysis_type="glm", family="binomial", trials="n"

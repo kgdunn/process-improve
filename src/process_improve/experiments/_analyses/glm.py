@@ -125,6 +125,15 @@ def _trials(df: pd.DataFrame, trials: str | float | Sequence[float] | None) -> n
     return found
 
 
+def _refuse_only_zero_counts(family: str, y: np.ndarray) -> None:
+    """Refuse a Poisson response with no count above 0: its mean, 0, is where the family's likelihood ends."""
+    if family == "poisson" and not np.any(y):
+        raise ValueError(
+            "Every count is 0, so a Poisson model has no rate to estimate and no effect to test: add runs, or observe "
+            "each for longer, until some counts are above 0."
+        )
+
+
 def _ml_dispersion(family: sm.families.Family, y: np.ndarray, mu: np.ndarray, weights: np.ndarray) -> float:
     """Return the dispersion that maximizes the likelihood at the fitted means."""
 
@@ -218,9 +227,9 @@ def _null_space(rows: np.ndarray) -> np.ndarray:
 
 
 def _separation_result(
-    exog: pd.DataFrame, mean_seen: np.ndarray, ends: tuple[int, ...]
-) -> tuple[dict[str, Any] | None, np.ndarray]:
-    """Return the ``separation`` entry of the result, or None, and the coefficients with no finite estimate.
+    exog: pd.DataFrame, mean_seen: np.ndarray, ends: tuple[int, ...], family: str
+) -> tuple[dict[str, Any], np.ndarray]:
+    """Return the ``separation`` entry of the result, if there is one, and the coefficients with no finite estimate.
 
     ``terms`` are the terms that separate the results: those without which every estimate is finite. When no
     single term is, as when either of two would do, they are all those with a coefficient that is not finite.
@@ -230,7 +239,7 @@ def _separation_result(
     matrix = exog.to_numpy(dtype=float)
     diverging, separated = _separation(matrix, sides)
     if not diverging.any():
-        return None, diverging
+        return {}, diverging
     places = {name: place for name, place in exog.design_info.term_name_slices.items() if name != "Intercept"}
     held = [name for name, place in places.items() if diverging[place].any()]
     decisive = [
@@ -239,7 +248,8 @@ def _separation_result(
     alike = bool(np.all(sides == sides[0]))  # every result is at one bound: no term is needed to separate them
     terms = [] if alike else decisive or held
     names = [str(name) for name, no_estimate in zip(exog.columns, diverging, strict=True) if no_estimate]
-    return {"terms": terms, "coefficients": names, "runs": _run_labels(exog.index[separated])[0]}, diverging
+    found = {"terms": terms, "coefficients": names, "runs": _run_labels(exog.index[separated])[0]}
+    return {"separation": found | {"note": separation_note(found, family)}}, diverging
 
 
 def separation_note(separation: dict[str, Any], family: str) -> str:
@@ -379,6 +389,7 @@ def run_glm(
     response, exog = dmatrices(formula, df, eval_env=sum_coding_env(), return_type="dataframe")
     y = response.iloc[:, 0].to_numpy(dtype=float)
     n = _trials(df, trials)
+    _refuse_only_zero_counts(family, y)
     weights = np.ones(len(y)) if n is None else n
     endog = y if n is None else np.column_stack([y, n - y])
     model = sm.GLM(endog, exog, family=glm_family)
@@ -396,7 +407,7 @@ def run_glm(
     )
     params = fitted.params.to_numpy(dtype=float)
     open_ends = _OPEN_ENDS.get((family, link_name), ())
-    separation, diverging = _separation_result(exog, proportion, open_ends)
+    separation, diverging = _separation_result(exog, proportion, open_ends, family)
     cov = np.linalg.inv(-model.hessian(params, scale=phi, observed=information == "observed"))
     z_crit = float(stats.norm.ppf(1 - alpha / 2))
 
@@ -448,8 +459,7 @@ def run_glm(
         result["likelihood_ratio_tests"] = _likelihood_ratio_tests(
             partial(_deviance, endog, family, link_name), exog, float(fitted.deviance), phi, df_error
         )
-    if separation:
-        result["separation"] = separation | {"note": separation_note(separation, family)}
+    result |= separation
     if new_points is not None:
         rows = build_design_matrices([exog.design_info], new_points, return_type="dataframe")[0]
         refuse_lost_points(rows.index, new_points)
