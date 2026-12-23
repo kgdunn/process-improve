@@ -188,10 +188,9 @@ class Expression:
         if isinstance(getattr(node, "op", None), _COMBINES_CONDITIONS):
             for child, operand in zip(children, operands, strict=True):
                 if not is_condition(operand):
-                    shown = self._shown(child)
                     raise ValueError(
-                        f"{shown!r} in {self.text!r} is not a condition: it must be true or false on each row to be "
-                        f"combined with others. Compare it with a value, in parentheses, as in '({shown} > 0)'."
+                        f"{self._shown(child)!r} in {self.text!r} is not a condition: it must be true or false on each "
+                        f"row to be combined with others. {self._condition_advice(node, child, operand, frame)}"
                     )
         try:
             result = _computed(function, operands)
@@ -201,6 +200,34 @@ class Expression:
         if past:
             raise ValueError(f"{self._shown(node)!r} {past}.")
         return result
+
+    def _condition_advice(self, node: ast.expr, child: ast.expr, operand: object, frame: pd.DataFrame) -> str:
+        """Say what to write in place of ``child``, a side of ``node`` that is not a condition."""
+        if isinstance(node, ast.BinOp) and isinstance(child, ast.Constant):  # t > 1 & s: Python reads t > (1 & s)
+            for outer in ast.walk(self._tree):
+                if isinstance(outer, ast.Compare) and node in (outer.left, outer.comparators[0]):
+                    before = node is outer.comparators[0]  # the comparison is before the & or |, or after it
+                    near, far = (node.left, node.right) if before else (node.right, node.left)
+                    sides = [outer.left, near] if before else [near, outer.comparators[0]]
+                    compared = ast.Compare(sides[0], outer.ops, [sides[1]])
+                    parts = [f"({self._shown(compared)})", self._as_condition(far, self._value(far, frame))]
+                    symbol = f" {_BINARY[type(node.op)][1]} "
+                    written = symbol.join(parts if before else parts[::-1])
+                    return f"'&' and '|' bind before a comparison, so put each comparison in parentheses: {written}"
+            return "'&' and '|' bind before a comparison: write 'and' and 'or' for them, which bind after it."
+        if not isinstance(operand, pd.Series):
+            return "It is the same on every row: leave it out."
+        return f"Compare it with a value, as in {self._as_condition(child, operand)}"
+
+    def _as_condition(self, node: ast.expr, value: object) -> str:
+        """Write ``node`` as a condition, in parentheses: itself, or a comparison with a value of its own kind."""
+        shown = self._shown(node)
+        if is_condition(value):
+            return f"({shown})"
+        if isinstance(value, pd.Series) and not pd.api.types.is_numeric_dtype(value):
+            texts = [entry for entry in value if isinstance(entry, str)]
+            return f"({shown} == {python_literal(texts[0] if texts else 1)})"  # 1 is True, in a column with gaps
+        return f"({shown} > 0)"
 
     def to_code(self, frame: str = "df") -> str:
         """Return the pandas code that computes the expression over the table named ``frame``.

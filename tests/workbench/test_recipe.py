@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import random
+import re
 import warnings
 from typing import TYPE_CHECKING
 
@@ -464,7 +465,7 @@ def test_a_column_of_numbers_is_not_a_condition(expression: str, dtype: str) -> 
     """Pandas combines integers bit by bit: ``t > 1 and status`` kept status 1 and 3, and dropped 2 (INF-15)."""
     frame = STATUS.astype({"status": dtype})
     for step in (FilterRows(expression), AddColumn("new", expression)):
-        with pytest.raises(ValueError, match=r"'status' in .* is not a condition: .* as in '\(status > 0\)'"):
+        with pytest.raises(ValueError, match=r"'status' in .* is not a condition: .* as in \(status > 0\)"):
             step.apply(frame)
 
 
@@ -473,3 +474,47 @@ def test_conditions_combine_as_python_combines_them_row_by_row() -> None:
     kept = FilterRows("t > 1 and status > 0 and not done or status == 0").apply(frame)
     rows = zip(frame["t"], frame["status"], frame["done"], strict=True)
     assert list(kept.index) == [i for i, (t, s, d) in enumerate(rows) if (t > 1 and s > 0 and not d) or s == 0]
+
+
+@pytest.mark.parametrize(
+    ("expression", "accepted"),
+    [
+        ("t > 1 & status", "(t > 1) & (status > 0)"),  # Python reads t > (1 & status)
+        ("status & 1 < t", "(status > 0) & (1 < t)"),
+        ("t > 1 & lot", '(t > 1) & (lot == "a")'),
+        ("t > 1 | done", "(t > 1) | (done)"),
+        ("t > 1 & status & lot", 't > 1 and (status > 0) and (lot == "a")'),
+        ("t > 1 and status", "t > 1 and (status > 0)"),
+        ("t > 1 and lot", 't > 1 and (lot == "a")'),
+        ("not t + status", "not (t + status > 0)"),
+        ("t > 1 and gaps", "t > 1 and (gaps == 1)"),
+        ("t > 1 and `my lot`", "t > 1 and (`my lot` > 0)"),
+    ],
+)
+def test_what_the_refusal_says_to_write_is_accepted(expression: str, accepted: str) -> None:
+    """Followed as a reader would, one message at a time, the advice ends in an expression that runs."""
+    frame = STATUS.assign(
+        lot=list("abaab"), done=[True, False, True, True, False], gaps=[True, None, False, True, None]
+    )
+    frame["my lot"] = frame["status"]
+    for _ in range(5):
+        try:
+            FilterRows(expression).apply(frame)
+            break
+        except ValueError as error:
+            told = str(error)
+        side = re.match(r"'(.*?)' in ", told).group(1)
+        if "put each comparison" in told:
+            expression = told.rsplit("in parentheses: ", 1)[1]
+        elif "write 'and'" in told:
+            expression = expression.replace("&", "and").replace("|", "or")
+        else:
+            advice = told.rsplit("as in ", 1)[1]
+            expression = re.sub(rf"(?<![\w`]){re.escape(side)}(?!\w)", advice, expression)
+    assert expression == accepted
+
+
+def test_a_side_that_is_the_same_on_every_row_is_said_to_be_left_out() -> None:
+    for expression in ("t > 1 and 1", "(t > 1) & (1 < 2)"):
+        with pytest.raises(ValueError, match="same on every row: leave it out"):
+            FilterRows(expression).apply(STATUS)
