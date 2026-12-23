@@ -211,6 +211,10 @@ def run_glm(
         ``fitted``, the mean of each run with its interval, and ``predictions`` at *new_points*.
         For the binomial family with trials, ``log_likelihood_trials`` is the log-likelihood of the
         individual trials (without the binomial coefficients), which some commercial software prints.
+        The ``pearson`` and ``deviance`` tests need a known dispersion: 1 for a count, or the number
+        given, which divides the statistic. For a family whose dispersion is estimated their
+        ``p_value`` is None and ``goodness_of_fit_note`` says why. The chi-squared distribution is an
+        approximation for large counts: with one trial per run the two tests say nothing of the fit.
     """
     spec = GlmSpec(spec) if isinstance(spec, str) else spec
     family, link, trials, dispersion, information = (
@@ -255,6 +259,8 @@ def run_glm(
         ]
 
     # No weights: the family has held the trials since the fit, and its log density counts them (#1969).
+    # A count is tested against its family's dispersion of 1 even when the standard errors use an estimate.
+    known = phi if method == "fixed" else 1.0 if family in _FIXED_DISPERSION else None
     log_likelihood = float(glm_family.loglike(proportion, mu, scale=phi))
     result: dict[str, Any] = {
         "family": family,
@@ -269,9 +275,15 @@ def run_glm(
         "pearson_chi2": pearson,
         "df_residual": float(fitted.df_resid),
         "aic": float(-2 * log_likelihood + 2 * (len(params) + (method != "fixed"))),
-        "goodness_of_fit": _chi_squared_tests(pearson, float(fitted.deviance), float(fitted.df_resid)),
+        "goodness_of_fit": _chi_squared_tests(pearson, float(fitted.deviance), float(fitted.df_resid), known),
         "fitted": means(exog.to_numpy(dtype=float)),
     }
+    if known is None:
+        result["goodness_of_fit_note"] = (
+            f"The dispersion of the {family} family is estimated from these runs, so the Pearson and deviance "
+            "statistics measure the size of the error and not the fit of the model: they have no p-value. Give a "
+            "dispersion known from elsewhere, dispersion=<value>, to test the fit."
+        )
     if family == "binomial":
         result["goodness_of_fit"]["hosmer_lemeshow"] = _hosmer_lemeshow(
             proportion * weights, weights, mu, exog.to_numpy(dtype=float)
@@ -367,9 +379,19 @@ def _coefficients(
     return rows
 
 
-def _chi_squared_tests(pearson: float, deviance: float, df_resid: float) -> dict[str, dict[str, float]]:
-    """Return Pearson's and the deviance goodness-of-fit tests, each on the residual degrees of freedom."""
+def _chi_squared_tests(
+    pearson: float, deviance: float, df_resid: float, dispersion: float | None
+) -> dict[str, dict[str, float | None]]:
+    """Return Pearson's and the deviance goodness-of-fit tests, each on the residual degrees of freedom.
+
+    Each statistic is distributed as the dispersion times a chi-squared, so it is divided by a known
+    dispersion. With ``dispersion`` None, for one estimated from these runs, there is no p-value.
+    """
     return {
-        name: {"statistic": value, "df": df_resid, "p_value": float(stats.chi2.sf(value, df_resid))}
+        name: {
+            "statistic": value if dispersion is None else value / dispersion,
+            "df": df_resid,
+            "p_value": None if dispersion is None else float(stats.chi2.sf(value / dispersion, df_resid)),
+        }
         for name, value in (("pearson", pearson), ("deviance", deviance))
     }

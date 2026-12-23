@@ -47,7 +47,11 @@ redemption by 1.18. The result also holds:
 
 - each coefficient's Wald ``z_value``, ``p_value`` and interval;
 - the ``log_likelihood``, ``deviance`` and ``pearson_chi2``;
-- the ``goodness_of_fit`` tests, with Hosmer and Lemeshow's for a binomial response;
+- the ``goodness_of_fit`` tests, with Hosmer and Lemeshow's for a binomial response. Pearson's and the
+  deviance's compare the scatter with a known dispersion: 1 for a count, or the ``dispersion`` given as
+  a number. When the dispersion is estimated from the runs, as for a gamma response, there is nothing
+  left to compare it with, and their ``p_value`` is None. Both need counts that are not small: with one
+  trial per run they say nothing of the fit;
 - the ``fitted`` mean of each run with its interval.
 
 The interval for a mean is worked on the scale of the link and carried back, so a proportion's
