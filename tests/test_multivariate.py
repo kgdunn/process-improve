@@ -10698,9 +10698,12 @@ def test_select_n_components_consensus_by_hand(
 
 
 def _parallel_analysis_by_hand(
-    X: np.ndarray, n_simulations: int, quantile: float, surrogate: str, seed: int
+    X: np.ndarray, n_simulations: int, quantile: float, surrogate: str, seed: int, *, scaled: bool = False
 ) -> tuple[np.ndarray, np.ndarray, int]:
-    """Horn (1965), written out: covariance eigenvalues of X against a quantile of those of random blocks."""
+    """Horn (1965), written out: covariance eigenvalues of X against a quantile of those of random blocks.
+
+    ``scaled`` says X has unit variances, so its covariance is a correlation matrix: the normal blocks' are too.
+    """
     n, p = X.shape
 
     def eigenvalues(block: np.ndarray) -> np.ndarray:
@@ -10710,7 +10713,8 @@ def _parallel_analysis_by_hand(
     null = []
     for _ in range(n_simulations):
         if surrogate == "normal":
-            null.append(eigenvalues(rng.standard_normal((n, p))))
+            draw = rng.standard_normal((n, p))
+            null.append(eigenvalues(draw / draw.std(axis=0, ddof=1) if scaled else draw))
         else:
             null.append(eigenvalues(np.column_stack([rng.permutation(X[:, j]) for j in range(p)])))
     observed = eigenvalues(X)
@@ -10735,7 +10739,7 @@ def test_parallel_analysis_by_hand(surrogate: str) -> None:
     assert result.n_components == retained
     assert result.surrogate == surrogate
     scaled = MCUVScaler().fit_transform(pd.DataFrame(X)).to_numpy()
-    observed, threshold, retained = _parallel_analysis_by_hand(scaled, 200, 0.95, surrogate, seed=6)
+    observed, threshold, retained = _parallel_analysis_by_hand(scaled, 200, 0.95, surrogate, seed=6, scaled=True)
     result = PCA.parallel_analysis(X, surrogate=surrogate, random_state=6)
     np.testing.assert_allclose(result.observed_eigenvalues, observed, rtol=1e-10)
     np.testing.assert_allclose(result.null_threshold, threshold, rtol=1e-10)

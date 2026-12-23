@@ -10,9 +10,11 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import t as t_dist
 from sklearn.model_selection import KFold, LeaveOneOut
 
-from process_improve.multivariate.methods import MBPLS, PLS
+from process_improve.multivariate.methods import MBPLS, PCA, PLS
+from tests._rates import assert_rate
 
 
 def _two_responses(rows: int = 40, *, missing: int = 20) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -86,3 +88,63 @@ class TestTheErrorIsOverTheObservedCells:
         table = PLS.compare_cv_criteria(X, Y[["y2"]], random_state=0, n_cv_permutations=0, **settings)
         selected = PLS.select_n_components(X, Y[["y2"]], **settings)
         assert table.recommendations.loc["q2_1se", "n_components"] == selected.n_components
+
+
+def _table(rng: np.random.Generator, shape: tuple[int, int], real: int = 0, strength: float = 1.5) -> np.ndarray:
+    """Return independent normal columns, plus ``real`` orthogonal components of standard deviation ``strength``."""
+    rows, columns = shape
+    axes = np.linalg.qr(rng.standard_normal((columns, max(real, 1))))[0][:, :real]
+    return rng.standard_normal(shape) + strength * rng.standard_normal((rows, real)) @ axes.T
+
+
+class TestParallelAnalysisComparesLikeWithLike:
+    """The null of scaled data was the covariance of unscaled draws, whose eigenvalues spread wider (#1978)."""
+
+    def test_the_threshold_of_two_columns_has_a_closed_form(self) -> None:
+        """Two columns' correlation matrix has eigenvalues 1 + |r| and 1 - |r|, and r is a t statistic.
+
+        For 10 rows of independent normal values |r| has a 95% point of 0.632, the tabulated critical
+        correlation at 8 degrees of freedom, so the first threshold is 1.632. It was 2.34.
+        """
+        X = np.random.default_rng(0).standard_normal((10, 2))
+        t = t_dist.ppf(0.975, 8)
+        critical_r = t / np.sqrt(8 + t**2)
+        assert critical_r == pytest.approx(0.632, abs=5e-4)
+        result = PCA.parallel_analysis(X, n_simulations=4000, random_state=0)
+        assert result.null_threshold[0] == pytest.approx(1 + critical_r, abs=0.03)
+        # The second eigenvalue is 1 - |r|, whose 95% point is where |r| is small.
+        small = t_dist.ppf(0.525, 8)
+        assert result.null_threshold[1] == pytest.approx(1 - small / np.sqrt(8 + small**2), abs=0.01)
+
+    def test_a_constant_column_adds_nothing_to_the_null(self) -> None:
+        """X's scaled eigenvalues add up to its number of varying columns, and so do each null draw's."""
+        X = np.column_stack([np.random.default_rng(1).standard_normal((12, 3)), np.full(12, 5.0)])
+        result = PCA.parallel_analysis(X, n_simulations=1, random_state=0)
+        assert result.observed_eigenvalues.sum() == pytest.approx(3.0, rel=1e-12)
+        assert result.null_threshold.sum() == pytest.approx(3.0, rel=1e-12)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("shape", [(15, 4), (30, 6)])
+    def test_noise_keeps_a_component_at_the_stated_rate(self, shape: tuple[int, int]) -> None:
+        """At a 95% quantile, one table of noise in twenty keeps a component; it was fewer than one in a hundred.
+
+        The null of this surrogate is the same for every table of one shape, so it is drawn once.
+        """
+        null = PCA.parallel_analysis(np.eye(*shape), n_simulations=4000, random_state=0).null_threshold
+
+        def keeps_one(rng: np.random.Generator) -> bool:
+            result = PCA.parallel_analysis(_table(rng, shape), n_simulations=1, random_state=0)
+            return bool(result.observed_eigenvalues[0] > null[0])
+
+        assert_rate(keeps_one, 0.05)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("real", [2, 3])
+    def test_the_real_components_are_found(self, real: int) -> None:
+        """Two or three real components among ten columns and 40 rows: the count is right four times in five."""
+        rng = np.random.default_rng(real)
+        counts = [
+            PCA.parallel_analysis(_table(rng, (40, 10), real, 3.0), n_simulations=99, random_state=k).n_components
+            for k in range(100)
+        ]
+        assert np.mean(np.equal(counts, real)) >= 0.8
