@@ -658,6 +658,26 @@ class TestResidualDiagnostics:
         n = len(df)
         assert len(result["residual_diagnostics"]["cooks_distance"]) == n
 
+    def test_cooks_distance_of_an_aliased_model_is_that_of_the_terms_it_estimates(self) -> None:
+        """2^(4-1), D = ABC, twice: 11 terms of rank 8. Each run is deleted and the fit made again."""
+        x = np.vstack([_full_factorial(3)] * 2)
+        runs = pd.DataFrame(x, columns=list("ABC")).assign(D=x.prod(axis=1))
+        runs["y"] = 10 + 3 * runs["A"] + np.random.default_rng(6).standard_normal(16)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = analyze_experiment(
+                runs, response_column="y", model="interactions", analysis_type="residual_diagnostics"
+            )
+        assert (found["model_summary"]["n_terms"], found["model_summary"]["model_rank"]) == (11, 8)
+        exog = np.column_stack([np.ones(16), runs[list("ABCD")], *(runs["A"] * runs[other] for other in "BCD")])
+        y = runs["y"].to_numpy()
+        fitted = exog @ np.linalg.lstsq(exog, y)[0]
+        mean_square = np.sum((y - fitted) ** 2) / 8
+        for run, distance in enumerate(found["residual_diagnostics"]["cooks_distance"]):
+            rest = np.arange(16) != run
+            without = exog @ np.linalg.lstsq(exog[rest], y[rest])[0]
+            assert distance == pytest.approx(np.sum((fitted - without) ** 2) / (8 * mean_square), rel=1e-8)
+
     def test_studentized_residuals(self) -> None:
         """Each residual over its standard error, with s from all the runs and from the others."""
         df = _two_factor_replicated()

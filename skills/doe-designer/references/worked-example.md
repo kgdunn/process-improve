@@ -158,7 +158,7 @@ of freedom every residual has the same size), and adjusted
 R-squared 0.9996.
 
 One caution: with a saturated model, every point has identical Cook's distance
-(0.517 here) and leverage. That is a property of the design, not a signal
+(1.0 here) and leverage. That is a property of the design, not a signal
 about the data, and the Shapiro-Wilk test on residuals from a saturated fit is
 not meaningful either. Do not over-read diagnostics when there are barely any
 residual degrees of freedom; the half-normal plot is more informative.

@@ -303,9 +303,10 @@ def _run_residual_diagnostics(
     breusch_pagan, bp_note = _breusch_pagan(ols_result)
     note = " ".join(filter(None, [order_note, bp_note, labels_note]))
 
-    # Cook's distance
+    # Cook's distance, per term the runs can estimate: statsmodels divides by the number of columns of the model
+    # matrix, which counts an aliased term again.
     influence = ols_result.get_influence()
-    cooks_d = influence.cooks_distance[0]
+    cooks_d = influence.cooks_distance[0] * (ols_result.model.exog.shape[1] / ols_result.model.rank)
 
     # Leverage
     leverage = influence.hat_matrix_diag
