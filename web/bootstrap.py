@@ -6663,20 +6663,44 @@ def _cell(value: object, *, decimal_comma: bool = False) -> float | str | None:
     return number if number is not None else text[:64]
 
 
-def _csv_cells(text: str) -> list[list[float | str | None]]:
-    """Read delimited text: commas, semicolons, tabs or bars, found from its first lines; a decimal comma where
-    the columns are not split by commas.
+def _split_lines(text: str) -> tuple[list[list[str]], str]:
+    """Split delimited text into cells, and say which mark splits it: a tab, a semicolon, a comma or a bar.
+
+    It is the mark that splits every line, the headings included, into the same number of cells, two or more. Of
+    several, a comma comes after a tab and a semicolon, as it may be a decimal mark inside their cells. When no mark
+    does, as in a table with a short line, it is the one most often found in the first lines, of those that split
+    the headings: decimal commas are in the numbers, not in the headings.
     """
     import csv  # noqa: PLC0415 - only a reader's own table needs it
 
+    split: dict[str, list[list[str]]] = {}
+    unclosed: dict[str, csv.Error] = {}
+    heads = []  # the marks that split the line of headings
+    for mark in "\t;,|":
+        try:
+            split[mark] = list(csv.reader(io.StringIO(text), delimiter=mark))
+        except csv.Error as err:
+            unclosed[mark] = err
+            continue
+        lines = [row for row in split[mark] if any(map(str.strip, row))]
+        if lines and len(lines[0]) > 1:
+            heads.append(mark)
+            # A mark at the end of every line splits nothing: two columns or more hold something.
+            alike = len({len(row) for row in lines}) == 1
+            if alike and sum(any(map(str.strip, column)) for column in zip(*lines, strict=True)) > 1:
+                return split[mark], mark
     sample = "\n".join(text.splitlines()[:20])
-    delimiter = max(",;\t|", key=sample.count) if sample else ","
-    try:
-        rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
-    except csv.Error as err:
+    delimiter = max([mark for mark in ",;\t|" if mark in heads or mark in unclosed] or ",;\t|", key=sample.count)
+    if delimiter in unclosed:
         raise ValueError(
             "The table could not be split into columns: look for a quote that is opened and never closed."
-        ) from err
+        ) from unclosed[delimiter]
+    return split[delimiter], delimiter
+
+
+def _csv_cells(text: str) -> list[list[float | str | None]]:
+    """Read delimited text, with a decimal comma where the columns are not split by commas."""
+    rows, delimiter = _split_lines(text)
     return [[_cell(value, decimal_comma=delimiter != ",") for value in row] for row in rows]
 
 

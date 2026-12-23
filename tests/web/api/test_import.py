@@ -610,3 +610,52 @@ def test_a_column_that_may_be_the_order_made_is_left_out_with_a_word(api, headin
         "These runs are taken as they were given, in that order, which the page takes as the order they were made in: "
         "the page made none of them."
     )
+
+
+# --------------------------------------------------------------------------- the mark that splits the columns
+#: A 2^2 factorial in which every number has a decimal, so a line holds more decimal commas than delimiters.
+DECIMALS = [["A", "B", "y"], ["1.5", "2.5", "3.5"], ["1.5", "3.5", "4.5"], ["2.5", "2.5", "5.1"], ["2.5", "3.5", "6.2"]]
+
+
+def written(mark: str, *, decimal: str = ".", lines: list[list[str]] = DECIMALS) -> str:
+    """Write a table's lines with their cells split by ``mark`` and their numbers with the ``decimal`` mark."""
+    return "\n".join(mark.join(cell.replace(".", decimal) for cell in line) for line in lines) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("mark", "decimal"), [("\t", ","), (";", ","), ("|", ","), ("\t", "."), (";", "."), (",", ".")]
+)
+def test_the_columns_are_split_by_the_mark_that_splits_every_line_alike(api, mark, decimal):
+    table = api.ok("api_read_table", {"text": written(mark, decimal=decimal)})
+    assert roles(table) == {"A": "factor", "B": "factor", "y": "response"}
+    assert table["rows"] == [[float(cell) for cell in line] for line in DECIMALS[1:]]
+
+
+@pytest.mark.parametrize("mark", ["\t", ";"])
+def test_a_short_line_does_not_make_the_decimal_comma_the_delimiter(api, mark):
+    """The last results are not in yet, and nothing marks their place: the headings still show the delimiter."""
+    lines = [*DECIMALS[:-1], DECIMALS[-1][:2]]
+    table = api.ok("api_read_table", {"text": written(mark, decimal=",", lines=lines)})
+    assert [c["heading"] for c in table["columns"]] == ["A", "B", "y"]
+    assert table["rows"][-1] == [2.5, 3.5, None]
+
+
+def test_commas_inside_the_cells_of_a_tab_table_split_nothing_even_in_every_line(api):
+    text = "T, degC\tP, bar\n" + "1,5\t2,5\n2,5\t3,5\n1,5\t4,5\n"
+    table = api.ok("api_read_table", {"text": text})
+    assert table["rows"] == [[1.5, 2.5], [2.5, 3.5], [1.5, 4.5]]
+
+
+def test_a_mark_that_ends_every_line_is_no_delimiter(api):
+    for mark in ("\t", ";"):
+        text = "\n".join(line + mark for line in written(",").splitlines())
+        table = api.ok("api_read_table", {"text": text})
+        assert [c["heading"] for c in table["columns"]][:2] == ["A", "B"]
+        assert [row[:2] for row in table["rows"]] == [[1.5, 2.5], [1.5, 3.5], [2.5, 2.5], [2.5, 3.5]]
+
+
+def test_a_quoted_cell_keeps_the_marks_in_it(api):
+    text = 'A,"y; first\tpart"\n"a;b\tc",1\n"d;e\tf",2\n"a;b\tc",3\n'
+    table = api.ok("api_read_table", {"text": text})
+    assert [c["heading"] for c in table["columns"]] == ["A", "y; first\tpart"]
+    assert [row[0] for row in table["rows"]] == ["a;b\tc", "d;e\tf", "a;b\tc"]

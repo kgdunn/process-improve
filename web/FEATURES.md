@@ -724,7 +724,10 @@ Also:
   run elsewhere or of a process's records. The app guesses the factors and the responses,
   reads units from the headings, and lets you correct it. It then says which factors moved
   together and what unplanned runs cannot show.
-  - *Details:* A number that names a block, a plot or a level keeps every digit it was typed
+  - *Details:* Text is split at the mark that splits every line, the headings included, into the
+    same number of cells: a tab, then a semicolon, a comma or a bar. So a table whose numbers
+    have a decimal comma is read as it stands when a tab, a semicolon or a bar is between them.
+    A number that names a block, a plot or a level keeps every digit it was typed
     with: runs of the days 20261201 and 20261202 are in two blocks. A block column with one
     value in every run makes no blocks, and the study's notes say so.
     A column headed Run order is guessed as the order the runs were made in. The run sheet lists
