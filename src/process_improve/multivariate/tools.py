@@ -265,8 +265,10 @@ class FitPlsInput(BaseModel):
         "Fit a Projection to Latent Structures (PLS) regression model linking an X matrix to "
         "a Y matrix (or vector). The data is automatically mean-centered and scaled to unit "
         "variance (MCUV) before fitting. "
-        "Returns R-squared statistics, RMSE, regression coefficients, and serialized model "
-        "parameters that can be passed to pls_predict for scoring new observations. "
+        "Returns r2x_cumulative and r2y_cumulative, the fractions of the X and of the Y variation explained "
+        "after each component; r2_per_component, what each component adds to the fraction of Y; RMSE, "
+        "regression coefficients, and serialized model parameters that can be passed to pls_predict for "
+        "scoring new observations. "
         "Use this when you want to build a predictive model from a multivariate X to one or "
         "more Y responses."
     ),
@@ -320,7 +322,9 @@ def fit_pls(spec: FitPlsInput) -> dict[str, Any]:
 
         result: dict[str, Any] = {
             "n_components": spec.n_components,
-            "r2x_cumulative": model.r2_cumulative_.values.tolist(),
+            # SPE is the length of a row's X residual, so its squares add up to the X variation left.
+            "r2x_cumulative": (1 - (model.spe_**2).sum() / np.nansum(X_scaled**2)).tolist(),
+            "r2y_cumulative": model.r2_cumulative_.values.tolist(),
             "r2_per_component": model.r2_per_component_.values.tolist(),
             "rmse": model.rmse_.values.tolist(),
             "coefficients": model.beta_coefficients_.values.tolist(),

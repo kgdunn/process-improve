@@ -727,8 +727,30 @@ class TestFitPls:
         )
         assert "error" not in result, f"Got error: {result.get('error')}"
         assert result["n_components"] == 2
-        assert "r2x_cumulative" in result
         assert "model_params" in result
+
+    def test_each_r2_is_of_the_block_its_key_names(self) -> None:
+        """``r2x_cumulative`` held the R2 of Y: 0.99 where the model explains 0.55 of X (MV2-01)."""
+        rng = np.random.default_rng(1)
+        x_data = rng.standard_normal((25, 5))
+        y_data = x_data[:, 0] + 0.1 * rng.standard_normal(25)
+        given = {"x_data": x_data.tolist(), "y_data": y_data.tolist(), "n_components": 2}
+        result = execute_tool_call("fit_pls", given)
+
+        # By hand: with orthogonal scores t, regressing a block on t takes out what t explains of it.
+        x = (x_data - x_data.mean(axis=0)) / x_data.std(axis=0, ddof=1)
+        y = (y_data - y_data.mean()) / y_data.std(ddof=1)
+        scores = x @ np.array(result["model_params"]["direct_weights"])
+        x_left, y_left, r2x, r2y = x, y, [], []
+        for t in scores.T:
+            x_left = x_left - np.outer(t, t @ x_left) / (t @ t)
+            y_left = y_left - t * (t @ y_left) / (t @ t)
+            r2x.append(1 - np.sum(x_left**2) / np.sum(x**2))
+            r2y.append(1 - np.sum(y_left**2) / np.sum(y**2))
+        assert result["r2x_cumulative"] == pytest.approx(r2x)
+        assert result["r2y_cumulative"] == pytest.approx(r2y)
+        assert np.cumsum(result["r2_per_component"]) == pytest.approx(r2y)
+        assert r2y[-1] - r2x[-1] > 0.3  # the two blocks are far enough apart to tell
 
     def test_with_column_names(self) -> None:
         """Verify PLS fitting works with column names."""
