@@ -181,7 +181,8 @@ def _hosmer_lemeshow(successes: np.ndarray, trials: np.ndarray, p: np.ndarray, p
     for g in labels:
         at = groups == g
         n, observed, expected = trials[at].sum(), successes[at].sum(), (trials[at] * p[at]).sum()
-        if observed != expected:  # a group fitted at a chance of exactly 0 or 1 adds nothing, and has no spread
+        # A group fitted at a chance of 0 or 1 to rounding adds nothing, and has no spread to divide by.
+        if not is_negligible(observed - expected, n, rtol=1e-12):
             statistic += (observed - expected) ** 2 / (expected * (1 - expected / n))
     df = len(labels) - 2
     return {"statistic": float(statistic), "df": df, "p_value": float(stats.chi2.sf(statistic, df)) if df > 0 else None}
@@ -281,7 +282,7 @@ def _separation_note(separation: dict[str, Any], family: str, *, alike: bool) ->
     if alike:
         cause = "Every result is the same."
     elif ending:
-        cause = f"They do not without {' or without '.join(ending)}."
+        cause = f"The results do not separate without {' or without '.join(ending)}."
     else:
         cause = "No single term is what separates the results: with any one term left out, they still separate."
     return (
@@ -418,11 +419,12 @@ def run_glm(
         half = z_crit * np.sqrt(np.einsum("ij,jk,ik->i", matrix, cov, matrix))
         inverse = glm_family.link.inverse
         with np.errstate(over="ignore"):  # a run whose mean goes to 0 or 1 has the whole range as its interval
+            middle = inverse(eta)
             ends = np.sort(np.column_stack([inverse(eta - half), inverse(eta + half)]), axis=1)
         return [
             {"predicted": float(m)}
             | (dict.fromkeys(("ci_low", "ci_high")) if phi is None else {"ci_low": float(lo), "ci_high": float(hi)})
-            for m, (lo, hi) in zip(inverse(eta), ends, strict=True)
+            for m, (lo, hi) in zip(middle, ends, strict=True)
         ]
 
     # No weights: the family has held the trials since the fit, and its log density counts them (#1969).

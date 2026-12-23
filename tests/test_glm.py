@@ -410,7 +410,7 @@ def test_two_terms_that_separate_only_together_each_end_it():
     runs = pd.DataFrame({"A": [-1.0, 0.5, 1.0, -0.5], "B": [0.5, -1.0, -0.5, 1.0], "y": [0.0, 0.0, 1.0, 1.0]})
     separation = _separated(runs, family="binomial")["separation"]
     assert separation["terms_whose_removal_ends_it"] == ["A", "B"]
-    assert "They do not without A or without B." in separation["note"]
+    assert "The results do not separate without A or without B." in separation["note"]
 
 
 def test_one_corner_that_passes_separates_without_either_factor():
