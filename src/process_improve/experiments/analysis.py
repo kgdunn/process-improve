@@ -1711,7 +1711,7 @@ def analyze_experiment(  # noqa: PLR0913
         each run with its interval; with ``new_points``, ``predictions`` there as well. When a term
         decides the outcome, as when every unit fails at one label of a factor, its coefficient has no
         finite estimate: the result then has ``separation``, with a warning. It names the
-        ``terms_without_finite_estimate``, whose standard errors, Wald tests and intervals are ``None``, and
+        ``terms_without_finite_estimate``, whose coefficients, standard errors and tests are ``None``, and
         the ``terms_whose_removal_ends_it``: those without which the results do not separate, which may be none.
         Neither the size of such an effect nor a p-value can be estimated from the runs, and that they
         separate is not evidence of an effect: in a small design a response that no factor affects often

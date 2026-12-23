@@ -356,10 +356,11 @@ def test_a_factor_that_decides_the_outcome_is_named_and_not_given_a_wald_p_value
     assert found["separation"]["terms_without_finite_estimate"] == ["A", "B"], "with every run at 0 or 1, none is left"
     assert found["separation"]["runs"] == list(range(12))
     for row in found["coefficients"]:
-        assert [row[key] for key in (*WITHHELD, "exp_ci_low", "exp_ci_high")] == [None] * 7
+        assert {value for key, value in row.items() if key != "term"} == {None}, "22.6 was where the search stopped"
     note = found["separation"]["note"]
     assert "Neither the size of their effects nor a p-value can be estimated from these runs" in note
     assert "not evidence of an effect" in note
+    assert "No other run is left to settle a coefficient, so none has an estimate, the intercept's included." in note
     assert "give the passes out of trials, or fit a model with fewer terms" in note
 
 
@@ -374,7 +375,8 @@ def test_a_cell_that_is_all_0_or_all_1_leaves_the_other_estimates_as_the_other_r
     assert found["separation"]["terms_without_finite_estimate"] == ["T"]
     assert found["separation"]["runs"] == [2, 3]
     rows = {row["term"]: row for row in found["coefficients"]}
-    assert all(rows["T[S.hot]"][key] is None for key in WITHHELD)
+    assert all(rows["T[S.hot]"][key] is None for key in ("coefficient", *WITHHELD))
+    assert "The intercept rests on those runs too, and has no estimate either." in found["separation"]["note"]
     rest = runs[runs["T"] != "hot"]
     alone = analyze_experiment(
         rest, response_column="y", model="main_effects", analysis_type="glm", family="binomial", trials=20, link=link

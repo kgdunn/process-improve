@@ -80,10 +80,10 @@ passes or all failures, and for a count that is 0 in every run at a label.
    print(out["separation"]["terms_without_finite_estimate"])            # ['Seal', 'Speed']
    print(out["coefficients"][1]["p_value"])                             # None
 
-The call warns. ``separation`` names the terms without a finite estimate, whose standard error, Wald test and
-interval are None: Speed is among them, as with every run at 0 or 1 nothing is left to estimate it from. It also
-names the terms whose removal ends the separation, here Seal. There may be none, as when either of two factors
-would separate the results.
+The call warns. ``separation`` names the terms without a finite estimate, whose coefficient, standard error,
+Wald test and interval are None: Speed is among them, as with every run at 0 or 1 nothing is left to estimate it
+from. It also names the terms whose removal ends the separation, here Seal. There may be none, as when either of
+two factors would separate the results.
 
 Neither the size of these effects nor a p-value for them can be estimated from such runs. Do not take the
 separation itself for evidence. With few runs for the terms of the model, a response that no factor affects often

@@ -284,11 +284,26 @@ def _separation_result(
         "terms_whose_removal_ends_it": ending,
         "runs": _run_labels(exog.index[separated])[0],
     }
-    return {"separation": found | {"note": _separation_note(found, family, alike=np.ptp(sides) == 0)}}, diverging
+    return {
+        "separation": found
+        | {
+            "note": _separation_note(
+                found,
+                family,
+                n_runs=len(sides),
+                alike=np.ptp(sides) == 0,
+                intercept=bool(diverging[exog.columns == "Intercept"].any()),
+            )
+        }
+    }, diverging
 
 
-def _separation_note(separation: dict[str, Any], family: str, *, alike: bool) -> str:
-    """Say which terms have no finite estimate, and what separates the results; ``alike`` is that they are all one."""
+def _separation_note(separation: dict[str, Any], family: str, *, n_runs: int, alike: bool, intercept: bool) -> str:
+    """Say which terms have no finite estimate, and what separates the results.
+
+    ``n_runs`` is the number of runs in the fit, ``alike`` that every one has the same result, and
+    ``intercept`` that the intercept has no finite estimate, which the list of terms does not say.
+    """
     outcome = "a chance of exactly 0 or 1" if family == "binomial" else "a mean of exactly 0"
     remedy = (
         "replicate the runs, or test more units in each and give the passes out of trials"
@@ -302,12 +317,18 @@ def _separation_note(separation: dict[str, Any], family: str, *, alike: bool) ->
         cause = f"The results do not separate without {' or without '.join(ending)}."
     else:
         cause = "No single term is what separates the results: with any one term left out, they still separate."
+    rest = ""
+    if len(separation["runs"]) == n_runs:
+        also = ", the intercept's included" if intercept else ""
+        rest = f"No other run is left to settle a coefficient, so none has an estimate{also}. "
+    elif intercept:
+        rest = "The intercept rests on those runs too, and has no estimate either. "
     return (
         f"The results separate: the model takes {len(separation['runs'])} run(s) to {outcome}, so these terms have no "
         f"finite estimate: {', '.join(held) or 'the intercept'}. {cause} Neither the size of "
-        "their effects nor a p-value can be estimated from these runs: the coefficient given is where the search "
-        "stopped, and its standard error, Wald test and interval are None. That the results separate is not evidence "
-        "of an effect: with few runs for the terms of the model, a response that no factor affects often separates "
+        "their effects nor a p-value can be estimated from these runs, and their coefficients, standard errors, Wald "
+        f"tests and intervals are None. {rest}That the results separate is not evidence of an effect: with few runs "
+        "for the terms of the model, a response that no factor affects often separates "
         f"too. For an answer, {remedy}, or fit a model with fewer terms."
     )
 
@@ -385,8 +406,8 @@ def run_glm(
 
         When the terms of a binomial or Poisson model separate
         the results (see the module's text) there is also ``separation``: the
-        ``terms_without_finite_estimate``, whose coefficients have None for their standard error, Wald test and
-        interval; the ``terms_whose_removal_ends_it``, of which there may be none; the ``runs`` (row labels)
+        ``terms_without_finite_estimate``, whose coefficients are None, with their standard errors, Wald tests
+        and intervals; the ``terms_whose_removal_ends_it``, of which there may be none; the ``runs`` (row labels)
         whose mean goes to 0 or 1; and a ``note``. A dispersion to estimate, ``"pearson"`` or
         ``"deviance"``, is then None, as is every standard error, Wald test and interval, and
         ``dispersion_note`` says why.
@@ -457,7 +478,7 @@ def run_glm(
         "dispersion_method": method,
         "information": information,
         "coefficients": _coefficients(
-            list(exog.columns), params, cov, z_crit, link_name in ("log", "logit"), diverging | (phi is None)
+            list(exog.columns), params, cov, z_crit, link_name in ("log", "logit"), diverging, tested=phi is not None
         ),
         "log_likelihood": log_likelihood,
         "deviance": float(fitted.deviance),
@@ -561,10 +582,13 @@ def _coefficients(
     z_crit: float,
     exponentiate: bool,
     diverging: np.ndarray,
+    *,
+    tested: bool,
 ) -> list[dict[str, Any]]:
     """Return each coefficient with its Wald test and interval, and, under a log or logit link, their exponentials.
 
-    A coefficient with no finite estimate, ``diverging``, has None in place of all that rests on its standard error.
+    A coefficient with no finite estimate, ``diverging``, has None for all of them and for itself: what the search
+    gives is where it stopped. Without ``tested``, all but the coefficients and their exponentials are None.
     """
     rows = []
     for term, b, s, no_estimate in zip(terms, params, np.sqrt(np.diag(cov)), diverging, strict=True):
@@ -584,8 +608,9 @@ def _coefficients(
                     "exp_ci_low": float(np.exp(b - z_crit * s)),
                     "exp_ci_high": float(np.exp(b + z_crit * s)),
                 }
-        if no_estimate:
-            row |= dict.fromkeys(row.keys() - {"term", "coefficient", "exp_coefficient"})
+        if no_estimate or not tested:
+            kept = {"term"} if no_estimate else {"term", "coefficient", "exp_coefficient"}
+            row |= dict.fromkeys(row.keys() - kept)
         rows.append(row)
     return rows
 
