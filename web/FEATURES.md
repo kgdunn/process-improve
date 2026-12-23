@@ -736,7 +736,7 @@ Also:
     column that does not show the mark, and each such as 1.050 there when the table has a decimal
     comma, with how it was read, for you to check.
     Two different numbers that name a block, a plot or a level stay two: runs of the days
-    20261201 and 20261202 are in two blocks. A whole number keeps all its digits, however many,
+    20261201 and 20261202 are in two blocks. A whole number keeps all its digits,
     and a decimal its first 15. A whole number of so many digits that it cannot be kept as a
     number, 17 for example, is read as a label; two levels of a factor that differ only past
     what a number keeps are refused, as a spreadsheet would make them one. A block column with one
