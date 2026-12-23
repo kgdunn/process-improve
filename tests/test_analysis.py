@@ -3518,7 +3518,79 @@ class TestTestsAtTheCentre:
             {"T": [150.0, 200.0] * 4, "S": ["Dry"] * 4 + ["Wet"] * 4, "y": [10, 18, 11, 20, 14, 22, 15, 24.0]}
         )
         result = analyze_experiment(data, response_column="y", model="y ~ T * S", analysis_type="significance")
-        assert set(result["significant_terms"] + result["not_significant_terms"]) == {"T", "S[T.Wet]", "T:S[T.Wet]"}
+        assert result["significant_terms"] + result["not_significant_terms"] == ["S", "T", "T:S"], "as in the ANOVA"
+
+
+class TestSignificanceWithLabels:
+    """The significance analysis tests a term on average over the labels of a categorical factor, as the ANOVA does."""
+
+    @staticmethod
+    def _runs(slopes: dict[str, float]) -> pd.DataFrame:
+        """T, P and one factor of labels, in duplicate: T's slope is given for each label."""
+        rows = [(T, P, label) for _ in range(2) for T in (-1.0, 1.0) for P in (-1.0, 1.0) for label in slopes]
+        runs = pd.DataFrame(rows, columns=["T", "P", "cat"])
+        noise = np.random.default_rng(5).standard_normal(len(runs))
+        return runs.assign(y=50 + runs["cat"].map(slopes) * runs["T"] + noise)
+
+    @staticmethod
+    def _lists(runs: pd.DataFrame, **options: object) -> dict:
+        options = {"model": "interactions", "analysis_type": ["significance", "anova", "coefficients"], **options}
+        return analyze_experiment(runs, response_column="y", **options)
+
+    def test_the_verdict_on_a_slope_does_not_depend_on_which_label_sorts_first(self) -> None:
+        """T has no effect at a and a large one at b: the test at the first label left T out, or not."""
+        runs = self._runs({"a": 0.0, "b": 6.0})
+        found = self._lists(runs)
+        swapped = self._lists(runs.assign(cat=runs["cat"].map({"a": "b", "b": "a"})))
+        assert found["significant_terms"] == swapped["significant_terms"] == ["T", "T:cat"]
+        # A balanced design: the ANOVA's rows and the coefficients' t-tests are the same tests.
+        assert found["significant_terms"] == [r["source"] for r in found["anova_table"] if (r["p_value"] or 1) < 0.05]
+        p_values = {row["term"]: row["p_value"] for row in found["coefficients"]}
+        assert [t for t in ("T", "P", "cat", "T:P", "T:cat", "P:cat") if p_values[t] < 0.05] == ["T", "T:cat"]
+
+    @pytest.mark.parametrize(
+        "model", ["interactions", "y ~ (T + P + cat)**2", "y ~ (T + P + C(cat, Treatment('c')))**2"]
+    )
+    def test_a_factor_of_three_labels_is_one_term(self, model: str) -> None:
+        """One verdict on its two degrees of freedom, not one for each contrast with the first label."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).drop(index=[3, 10])  # not balanced: the tests are marginal
+        found = self._lists(runs, model=model)
+        name = "C(cat, Treatment('c'))" if "Treatment" in model else "cat"
+        assert found["significant_terms"] == ["T", f"T:{name}"]
+        assert set(found["not_significant_terms"]) == {name, "P", "T:P", f"P:{name}"}
+
+    def test_the_p_values_are_the_marginal_tests_under_sum_to_zero_contrasts(self) -> None:
+        """The Type III table of the sum-coded model in statsmodels, on unbalanced runs, decides each term."""
+        runs = self._runs({"a": 0.0, "b": 3.0, "c": 6.0}).drop(index=[3, 10])
+        fit = smf.ols("y ~ (T + P + C(cat, Sum))**2", runs).fit()
+        expected = sm.stats.anova_lm(fit, typ=3)["PR(>F)"].drop(["Intercept", "Residual"])
+        for name, p_value in expected.items():
+            term = name.replace("C(cat, Sum)", "cat")
+            assert term in self._lists(runs, significance_level=p_value * 1.0001)["significant_terms"]
+            assert term in self._lists(runs, significance_level=p_value * 0.9999)["not_significant_terms"]
+
+    @pytest.mark.parametrize("known", [{"sigma": 1.3}, {"error": (1.69, 7)}])
+    def test_an_error_known_from_elsewhere_judges_all_the_labels_together(self, known: dict) -> None:
+        """The F test's numerator is the drop in the residual sum of squares, over the error given."""
+        runs = self._runs({"a": 0.0, "b": 0.8, "c": 1.6})
+        rss = [smf.ols(f"y ~ {rhs}", runs).fit().ssr for rhs in ("T + P + cat", "T * cat + P")]
+        ratio = (rss[0] - rss[1]) / 2 / 1.69
+        p_value = stats.chi2.sf(2 * ratio, 2) if "sigma" in known else stats.f.sf(ratio, 2, 7)
+        for level, where in ((p_value * 1.0001, "significant_terms"), (p_value * 0.9999, "not_significant_terms")):
+            found = self._lists(runs, model="y ~ T * cat + P", significance_level=level, **known)
+            assert "T:cat" in found[where]
+
+    def test_an_interaction_aliased_through_a_factor_of_labels_is_not_estimable(self) -> None:
+        """2^(4-1) with D = ABC a label: A:B and C:D are one contrast, which each was tested as."""
+        x = np.vstack([_full_factorial(3)] * 2)
+        runs = pd.DataFrame(x, columns=list("ABC")).assign(D=np.where(x.prod(axis=1) > 0, "q", "p"))
+        runs["y"] = 10 + 3 * x[:, 0] + 2 * x[:, 0] * x[:, 1] + np.random.default_rng(1).standard_normal(16)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = self._lists(runs)
+        assert found["significant_terms"] == ["A"]
+        assert set(found["not_significant_terms"]) == {"B", "C", "D"}
+        assert set(found["not_estimable_terms"]) == {r["source"] for r in found["anova_table"] if r["df"] == 0}
 
 
 # The coefficients' scale: coding="actual", "coded", or ranges (#513)

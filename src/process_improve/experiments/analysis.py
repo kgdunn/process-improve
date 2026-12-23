@@ -1469,6 +1469,9 @@ def analyze_experiment(  # noqa: PLR0913
         factors (``I(x ** 0.5)``, ``np.log(x)``, ``I(z2 - 0.2 * z1)``), is tested as given. The
         ANOVA and significance list exactly aliased terms once, as their alias chain
         (``"A:B + C:D"``), as the effects do; the coefficients keep one entry per term.
+        ``"significance"`` gives each term one verdict, under the name of its ANOVA row, from the
+        test adjusted for every other term (Type III). A factor of labels is averaged over its
+        labels in the tests of the terms it interacts with, and all its labels are tested together.
         A factor nested in another, whose levels each fall in one of that other's, leaves
         the model matrix short of full rank: the ANOVA then tests each term on the
         degrees of freedom it adds, gives a term that adds none no test, and says so in
