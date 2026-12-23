@@ -799,7 +799,7 @@ def model_terms_at_runs(
             f"No run has a value for every term of the model: {terms} is not defined at the settings of the runs, as "
             "np.log(x) is not where x is below 0. Shift or scale the factor inside the term, or leave the term out."
         )
-    runs = list(columns.index[left_out])
+    runs = columns.index[left_out].tolist()
     warnings.warn(
         f"{len(runs)} run(s), labelled {runs[:5]}{' and more' if len(runs) > 5 else ''}, were left out of the fit: "
         f"{terms} has no value there, as np.log(x) has none where x is below 0.",
@@ -911,10 +911,10 @@ _MOST_TERMS_LISTED = 2**14
 _MOST_PARENTHESES_OPEN = 200
 
 
-#: Line breaks that patsy cannot read, and fails on with an error that is not its own: a carriage return (or a form
-#: feed) with a name or a number after it, which patsy hands to Python as code that starts with a line break, and a
-#: line continued with a backslash.
-_UNREADABLE_BREAKS = re.compile(r"\S\s*[\r\f\v]\s*[^\s+\-*:/)~,]|\\[\r\n]")
+#: Line breaks that patsy cannot read, and fails on with an error that is not its own: a Windows line end (or a form
+#: feed) with a name or a number after it, which patsy hands to Python as code that starts with a line break; a
+#: carriage return on its own; and a line continued with a backslash.
+_UNREADABLE_BREAKS = re.compile(r"\S\s*[\r\f\v]\s*[^\s+\-*:/)~,]|\r(?!\n)\s*\S|\\[\r\n]")
 
 
 def _parsed_formula(formula: str) -> ParseNode:

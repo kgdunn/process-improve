@@ -792,7 +792,7 @@ def _check_formula(
     infinite = np.isinf(columns.to_numpy(dtype=float))
     if infinite.any():
         term = real_names(str(columns.columns[infinite.any(axis=0)][0]), stand_ins)
-        runs = list(columns.index[infinite.any(axis=1)])
+        runs = columns.index[infinite.any(axis=1)].tolist()
         raise ValueError(
             f"The term {term} is infinite at the run(s) labelled {runs[:5]}{' and more' if len(runs) > 5 else ''}, "
             "as np.log(x) is where x is 0. Leave those runs out, or shift the factor, as in np.log(x + 1)."

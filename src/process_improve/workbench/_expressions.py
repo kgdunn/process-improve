@@ -225,7 +225,7 @@ class Expression:
         if is_condition(value):
             return f"({shown})"
         if isinstance(value, pd.Series) and not pd.api.types.is_numeric_dtype(value):
-            texts = [entry for entry in value if isinstance(entry, str)]
+            texts = [str(entry) for entry in value if isinstance(entry, str)]
             return f"({shown} == {python_literal(texts[0] if texts else 1)})"  # 1 is True, in a column with gaps
         return f"({shown} > 0)"
 
