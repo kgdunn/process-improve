@@ -90,9 +90,12 @@ _OPEN_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
     ("binomial", "log"): (0,),
     ("poisson", "log"): (0,),
 }
-#: A count's deviance is zero when it is at most this fraction of the deviance of the model of the mean alone, or
-#: this number where that is below 1: the search for the estimates stops at a change in the deviance of 1e-8.
-_ZERO_DEVIANCE = 1e-8
+#: Pearson's statistic of counts at or below this is rounding. It has no unit, and is about the residual degrees of
+#: freedom for a model that fits, whatever the number of trials: a chi-squared on one is below 1e-10 in 1 draw of
+#: 100,000. An exact fit leaves the squares of the rounding of each mean, 1e-19 at 1e12 trials, and of the last step of
+#: the search, below 1e-16. The deviance cannot be judged so: its terms are as large as the counts and cancel, which
+#: leaves 1e-3 of an exact fit at 1e12 trials.
+_ZERO_PEARSON = 1e-10
 #: At most this many distinct runs are each their own Hosmer-Lemeshow group; more are put in ten.
 _HL_GROUPS = 10
 
@@ -422,9 +425,7 @@ def run_glm(
         {"pearson": pearson, "deviance": float(fitted.deviance)},
         float(fitted.df_resid),
         lambda: _ml_dispersion(glm_family, proportion, mu, weights),
-        exact=float(fitted.deviance) <= _ZERO_DEVIANCE * max(float(fitted.null_deviance), 1.0)
-        if family in _FIXED_DISPERSION
-        else fits_exactly(proportion - mu, proportion),
+        exact=pearson <= _ZERO_PEARSON if family in _FIXED_DISPERSION else fits_exactly(proportion - mu, proportion),
         separated=bool(separation),
     )
     scale = 1.0 if phi is None else phi  # without one, nothing that rests on it is reported

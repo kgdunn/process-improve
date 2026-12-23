@@ -599,12 +599,23 @@ def test_beside_a_separated_label_an_estimated_dispersion_gives_no_test(dispersi
 @pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
 def test_counts_that_the_model_fits_exactly_are_refused_wherever_the_search_stops(dispersion):
     """The chances 0.2, 0.5 and 0.8 lie on a logistic line in x; no run is at 0 or 1, so nothing separates."""
-    for trials in (10, 1000, 100_000):
+    for trials in (1, 10, 1e4, 1e8, 1e10, 1e12):
         runs = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "y": np.array([0.2, 0.5, 0.8] * 2) * trials})
         with pytest.raises(ValueError, match="fits every run exactly, so the dispersion"):
             run_glm(runs, "y ~ x", GlmSpec("binomial", trials=trials, dispersion=dispersion))
         with pytest.raises(ValueError, match="fits every run exactly, so the dispersion"):
             run_glm(runs.assign(y=0.3 * trials), "y ~ x", GlmSpec("binomial", trials=trials, dispersion=dispersion))
+
+
+@pytest.mark.parametrize("trials", [1, 1e4, 1e8, 1e10, 1e12])
+def test_a_good_fit_of_large_counts_is_not_taken_for_an_exact_one(trials):
+    """Binomial noise on the same line: at 1e8 trials the fit was refused, though its dispersion is about 1."""
+    chance = np.array([0.2, 0.5, 0.8] * 4)
+    noise = np.random.default_rng(0).normal(size=12) * np.sqrt(chance * (1 - chance) * trials)
+    y = np.array([1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1.0]) if trials == 1 else np.round(chance * trials + noise)
+    runs = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 4, "y": y})
+    found = run_glm(runs, "y ~ x", GlmSpec("binomial", trials=trials, dispersion="pearson"))
+    assert 0.2 < found["dispersion"] < 3
 
 
 @pytest.mark.parametrize("scale", [1e-12, 1.0, 1e12])
