@@ -1716,8 +1716,8 @@ def analyze_experiment(  # noqa: PLR0913
         Neither the size of such an effect nor a p-value can be estimated from the runs, and that they
         separate is not evidence of an effect: in a small design a response that no factor affects often
         does so too. Replicate the runs, give the passes out of ``trials``, or fit fewer terms.
-        A ``dispersion`` to estimate, ``"pearson"`` or ``"deviance"``, has no estimate when every run
-        separates: it is then ``None``, as is every standard error, and ``dispersion_note`` says why.
+        A ``dispersion`` to estimate, ``"pearson"`` or ``"deviance"``, is not estimated where the
+        results separate: it is ``None``, as is every standard error, and ``dispersion_note`` says why.
         See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the

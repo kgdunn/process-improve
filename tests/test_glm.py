@@ -516,30 +516,26 @@ def test_no_separated_fit_reads_its_dispersion_off_rounding(dispersion, trials):
             withheld += 1
             assert found["dispersion"] is None
             assert found["dispersion_method"] == dispersion
-            assert found["dispersion_note"].startswith("The dispersion cannot be estimated from these runs")
+            assert found["dispersion_note"].startswith("The dispersion is not estimated where the results separate")
             assert {row[key] for row in found["coefficients"] for key in WITHHELD} == {None}
             assert {row[key] for row in found["fitted"] for key in ("ci_low", "ci_high")} == {None}
     assert withheld == 102
 
 
-def test_a_dispersion_is_estimated_on_the_runs_that_do_not_separate():
-    """The runs of the label that all fail are fitted exactly and add nothing: the fit without them gives the same."""
-    runs = pd.DataFrame(list(itertools.product(["cold", "hot", "mid"], [-1.0, 1.0])) * 2, columns=["T", "B"])
-    runs["y"] = [4.0, 13.0, 0.0, 0.0, 9.0, 12.0, 9.0, 11.0, 0.0, 0.0, 5.0, 16.0]
-    spec = GlmSpec("binomial", trials=20, dispersion="pearson")
-    found = run_glm(runs, "y ~ T + B", spec)
-    alone = run_glm(runs[runs["T"] != "hot"], "y ~ T + B", spec)
-    assert found["dispersion"] == pytest.approx(alone["dispersion"], rel=1e-6)
-    b, expected = found["coefficients"][-1], alone["coefficients"][-1]
-    for key in ("coefficient", *WITHHELD):
-        assert b[key] == pytest.approx(expected[key], rel=1e-4)
-
-
-def test_runs_beside_the_separated_ones_that_are_fitted_exactly_leave_no_dispersion():
-    runs = pd.DataFrame({"T": ["a", "a", "b", "b"], "y": [0.0, 0.0, 7.0, 7.0]})
-    found = _separated(runs, family="binomial", trials=20, dispersion="deviance")
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_beside_a_separated_label_an_estimated_dispersion_gives_no_test(dispersion):
+    """One degree of freedom is left in the other runs, and a null B came out below 0.05 in 28% of draws."""
+    runs = pd.DataFrame(list(itertools.product("abc", [-1.0, 1.0])), columns=["T", "B"])
+    runs["y"] = [9.0, 12.0, 0.0, 0.0, 8.0, 13.0]
+    found = _separated(runs, family="binomial", trials=20, dispersion=dispersion)
+    fixed = _separated(runs, family="binomial", trials=20)
     assert found["dispersion"] is None
-    assert "dispersion_note" in found
+    assert found["dispersion_note"].startswith("The dispersion is not estimated where the results separate")
+    assert {row[key] for row in found["coefficients"] for key in WITHHELD} == {None}
+    assert {row[key] for row in found["fitted"] for key in ("ci_low", "ci_high")} == {None}
+    assert found["coefficients"][-1]["coefficient"] == pytest.approx(fixed["coefficients"][-1]["coefficient"])
+    assert fixed["coefficients"][-1]["p_value"] is not None, "with the dispersion fixed, B is tested"
+    assert "dispersion_note" not in fixed
 
 
 @pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
