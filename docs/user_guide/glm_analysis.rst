@@ -83,8 +83,16 @@ passes or all failures, and for a count that is 0 in every run at a label.
 The call warns. ``separation`` names the terms without a finite estimate, whose standard error, Wald test and
 interval are None: Speed is among them, as with every run at 0 or 1 nothing is left to estimate it from. It also
 names the terms whose removal ends the separation, here Seal. There may be none, as when either of two factors
-would separate the results. Runs at settings between the two, where some units pass and some fail, give the
-coefficient a finite estimate.
+would separate the results.
+
+Neither the size of these effects nor a p-value for them can be estimated from such runs. Do not take the
+separation itself for evidence. With few runs for the terms of the model, a response that no factor affects often
+separates by chance: of the 254 outcomes of eight runs of three factors that are not all alike, 40% separate
+completely, with every run at 0 or 1. To get an answer:
+
+- replicate the runs, or make runs at settings between the two, where some units pass and some fail;
+- test several units in each run, and give the number that passed with ``trials``;
+- fit a model with fewer terms.
 
 Families, links and conventions
 -------------------------------

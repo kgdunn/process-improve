@@ -356,6 +356,10 @@ def test_a_factor_that_decides_the_outcome_is_named_and_not_given_a_wald_p_value
     assert found["separation"]["runs"] == list(range(12))
     for row in found["coefficients"]:
         assert [row[key] for key in (*WITHHELD, "exp_ci_low", "exp_ci_high")] == [None] * 7
+    note = found["separation"]["note"]
+    assert "Neither the size of their effects nor a p-value can be estimated from these runs" in note
+    assert "not evidence of an effect" in note
+    assert "give the passes out of trials, or fit a model with fewer terms" in note
 
 
 @pytest.mark.parametrize("link", ["logit", "probit", "cloglog"])
@@ -481,3 +485,13 @@ def test_the_tool_passes_the_separation_on_and_gives_no_p_value():
     assert found["glm"]["coefficients"][1]["p_value"] is None
     assert [w["message"] for w in found["library_warnings"]] == [found["glm"]["separation"]["note"]]
     json.dumps(found)
+
+
+def test_a_null_response_separates_as_often_as_the_guide_says():
+    """All 254 outcomes of a 2^3 that are not all alike, each as likely as another when no factor has an effect."""
+    cube = np.array(list(itertools.product([-1.0, 1.0], repeat=3)))
+    exog = np.column_stack([np.ones(8), cube])
+    outcomes = [np.array(y) for y in itertools.product([-1, 1], repeat=8) if len(set(y)) > 1]
+    complete = [_separation(exog, sides)[1].all() for sides in outcomes]
+    assert len(outcomes) == 254
+    assert np.mean(complete) == pytest.approx(0.40, abs=0.005)

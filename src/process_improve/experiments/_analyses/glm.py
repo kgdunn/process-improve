@@ -30,7 +30,11 @@ line and every failure on the other, or a whole cell of a factor holds only fail
 The likelihood then rises for ever along that combination, so the coefficients in it have no finite
 estimate (Albert and Anderson, 1984), and a Wald test of one, at whatever value the search stopped,
 divides by a standard error that grows faster than the coefficient (Hauck and Donner, 1977): the
-factor that decides the outcome came out at p = 0.999 (#1969).
+factor that decides the outcome came out at p = 0.999 (#1969). Neither the size of such an effect nor a
+p-value for it can be estimated from the runs. That the results separate is itself no evidence of an
+effect: with few runs for the model's terms, a response that no factor affects often separates too. Of
+the 254 outcomes of a 2^3 with one unit in each run that are not all alike, 40% separate completely
+under the main effects alone.
 """
 
 from __future__ import annotations
@@ -253,6 +257,11 @@ def _separation_result(
 def _separation_note(separation: dict[str, Any], family: str, *, alike: bool) -> str:
     """Say which terms have no finite estimate, and what separates the results; ``alike`` is that they are all one."""
     outcome = "a chance of exactly 0 or 1" if family == "binomial" else "a mean of exactly 0"
+    remedy = (
+        "replicate the runs, or test more units in each and give the passes out of trials"
+        if family == "binomial"
+        else "replicate the runs, or observe each for longer, so that fewer counts are 0"
+    )
     held, ending = separation["terms_without_finite_estimate"], separation["terms_whose_removal_ends_it"]
     if alike:
         cause = "Every result is the same."
@@ -262,9 +271,11 @@ def _separation_note(separation: dict[str, Any], family: str, *, alike: bool) ->
         cause = "No single term is what separates the results: with any one term left out, they still separate."
     return (
         f"The results separate: the model takes {len(separation['runs'])} run(s) to {outcome}, so these terms have no "
-        f"finite estimate: {', '.join(held) or 'the intercept'}. {cause} The coefficient given for each is where the "
-        "search stopped, and it has no standard error, Wald test or interval (None). Fit a smaller model, or add runs "
-        "where the outcome varies."
+        f"finite estimate: {', '.join(held) or 'the intercept'}. {cause} Neither the size of "
+        "their effects nor a p-value can be estimated from these runs: the coefficient given is where the search "
+        "stopped, and its standard error, Wald test and interval are None. That the results separate is not evidence "
+        "of an effect: with few runs for the terms of the model, a response that no factor affects often separates "
+        f"too. For an answer, {remedy}, or fit a model with fewer terms."
     )
 
 

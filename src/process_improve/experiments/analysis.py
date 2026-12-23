@@ -1713,6 +1713,9 @@ def analyze_experiment(  # noqa: PLR0913
         finite estimate: the result then has ``separation``, with a warning. It names the
         ``terms_without_finite_estimate``, whose standard errors, Wald tests and intervals are ``None``, and
         the ``terms_whose_removal_ends_it``: those without which the results do not separate, which may be none.
+        Neither the size of such an effect nor a p-value can be estimated from the runs, and that they
+        separate is not evidence of an effect: in a small design a response that no factor affects often
+        does so too. Replicate the runs, give the passes out of ``trials``, or fit fewer terms.
         See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the
