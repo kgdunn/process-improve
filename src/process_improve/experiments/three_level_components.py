@@ -14,7 +14,9 @@ written 0, 1 or 2, and its sum of squares is that of the three group totals:
 
 A component and its square group the runs alike, so each is written with its first exponent 1, as
 in :mod:`~process_improve.experiments.designs_three_level`. In a full factorial, replicated or not,
-the components of an interaction add up to its sum of squares.
+the components of an interaction add up to its sum of squares. In a regular fraction each component
+is aliased with others, which group the runs as it does and share its sum of squares. In runs of any
+other kind, as with one lost, a component's totals hold parts of the other effects.
 
 Yates named the components of a two-factor interaction I and J, and those of a three-factor
 interaction W, X, Y and Z: :math:`I(AB) = AB^2` and :math:`J(AB) = AB`, and
@@ -65,14 +67,18 @@ def interaction_components(data: pd.DataFrame, response: str, factors: Sequence[
         interactions of two, three and more factors: ``effect`` (``"AB"``), ``component``
         (``"AB2"``, Montgomery's form, or ``"Temp*Feed^2"`` when a name is longer than one
         letter), ``yates`` (``"I(AB)"`` or ``"W(ABC)"``, and empty for an interaction of more
-        than three factors, which Yates did not name), ``df`` (2) and ``sum_of_squares``.
+        than three factors, which Yates did not name), ``df`` (2) and ``sum_of_squares``. In a
+        regular fraction the components aliased with one another have one sum of squares, and a
+        component that is the same in every run, as the fraction's defining one is, has 0 ``df``
+        and no sum of squares (NaN).
 
     Raises
     ------
     ValueError
         If the response or a factor is not a column, a factor is named twice or does not have
-        exactly three settings, the response is named as a factor, or the response is missing or
-        not finite in a run.
+        exactly three settings, the response is named as a factor, the response is missing or
+        not finite in a run, or the runs are neither the full factorial, each run equally often, nor a
+        regular fraction of it.
 
     Examples
     --------
@@ -92,19 +98,23 @@ def interaction_components(data: pd.DataFrame, response: str, factors: Sequence[
     """
     names = list(factors)
     levels, y = _levels(data, response, names)
+    sets = [chosen for size in range(1, len(names) + 1) for chosen in itertools.combinations(range(len(names)), size)]
+    words = {chosen: _words(len(names), chosen) for chosen in sets}
+    _check_balanced(levels, names, [word for chosen in sets for word in words[chosen]])
     rows: list[dict[str, object]] = []
-    for size in range(1, len(names) + 1):
-        for chosen in itertools.combinations(range(len(names)), size):
-            effect = _effect(chosen, names)
-            rows.extend(
+    for chosen in sets:
+        effect = _effect(chosen, names)
+        for word in words[chosen]:
+            groups = levels @ word % MODULUS
+            estimated = np.ptp(groups) > 0  # not a fraction's defining component, the same in every run
+            rows.append(
                 {
                     "effect": effect,
                     "component": _component(word, names),
                     "yates": _yates(word, chosen, effect),
-                    "df": MODULUS - 1,
-                    "sum_of_squares": _sum_of_squares(levels @ word % MODULUS, y),
+                    "df": MODULUS - 1 if estimated else 0,
+                    "sum_of_squares": _sum_of_squares(groups, y) if estimated else np.nan,
                 }
-                for word in _words(len(names), chosen)
             )
     return pd.DataFrame(rows, columns=["effect", "component", "yates", "df", "sum_of_squares"])
 
@@ -131,6 +141,32 @@ def _levels(data: pd.DataFrame, response: str, names: list[str]) -> tuple[np.nda
             raise ValueError(msg)
         columns.append(column.map({s: i for i, s in enumerate(settings)}).to_numpy(dtype=int))
     return np.column_stack(columns), y
+
+
+def _check_balanced(levels: np.ndarray, names: list[str], words: list[np.ndarray]) -> None:
+    """Refuse runs in which the sum of squares of some component holds parts of the others.
+
+    A component's sum of squares is its own when its three groups hold as many runs each, and each other
+    component either is orthogonal to it, every pair of their groups sharing a ninth of the runs, or groups the
+    runs just as it does, and so is its alias. A full factorial run equally often and a regular fraction of one
+    are so. In a 3^2 that lost a run, a response that A alone sets gave B and the interaction sums of squares of
+    their own (#1969). A component that puts every run in one group is a fraction's defining one, with no
+    estimate, and disturbs none.
+    """
+    groups = np.stack([levels @ word % MODULUS for word in words])
+    marks = np.concatenate([groups == level for level in range(MODULUS)]).astype(np.int64)
+    shared = marks @ marks.T  # the runs that two groups share; on the diagonal, those of one group
+    n_runs = len(levels)
+    if np.isin(MODULUS**2 * shared, [0, n_runs, MODULUS * n_runs, MODULUS**2 * n_runs]).all():
+        return
+    k, different = len(names), len(np.unique(levels, axis=0))
+    msg = (
+        f"interaction_components needs the runs of the full {MODULUS}^{k} factorial in {names} equally often, or of a "
+        f"regular fraction of it; the design has {n_runs} runs, {different} of them different, in which the sum of "
+        "squares of one component holds parts of the others. Average replicates first; with a run lost, use the ANOVA "
+        "of analyze_experiment, which adjusts each effect for the others."
+    )
+    raise ValueError(msg)
 
 
 def _words(k: int, chosen: tuple[int, ...]) -> list[np.ndarray]:

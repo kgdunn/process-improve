@@ -21,7 +21,8 @@ class InteractionComponentsInput(BaseModel):
         ...,
         min_length=3,
         description=(
-            "One dict per run: the factors' settings and the response. Replicates and fractions are fine. "
+            "One dict per run: the factors' settings and the response. Equal replicates and regular fractions are "
+            "fine; runs that are not balanced, as with one lost, are refused. "
             "Example: [{'A': 15, 'B': 125, 'y': -2}, {'A': 15, 'B': 125, 'y': -1}, ...]"
         ),
     )
@@ -47,7 +48,8 @@ class InteractionComponentsInput(BaseModel):
         "ABC, ABC^2, AB^2C and AB^2C^2 for three (Z, Y, X and W). Each component groups the runs by a sum of the "
         "factors' levels modulo 3, and its sum of squares is that of the three group totals. Returns "
         "'components', one row per main effect and per component: 'effect', 'component' (Montgomery's name, "
-        "AB2), 'yates' (I(AB) or W(ABC); empty beyond three factors), 'df' (2) and 'sum_of_squares'. Use it to "
+        "AB2), 'yates' (I(AB) or W(ABC); empty beyond three factors), 'df' (2) and 'sum_of_squares'. In a fraction, "
+        "aliased components have one sum of squares, and the defining one has df 0 and none (null). Use it to "
         "see which component carries an interaction, or what a design that confounds a component with blocks "
         "or with another effect leaves; for the ANOVA itself use analyze_experiment."
     ),
