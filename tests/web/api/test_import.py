@@ -433,7 +433,14 @@ def two_days(first: str, second: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("first", "second"), [("20261201", "20261202"), ("1234567", "1234568"), ("1.000001", "1.0000012")]
+    ("first", "second"),
+    [
+        ("20261201", "20261202"),
+        ("1234567", "1234568"),
+        ("1.000001", "1.0000012"),
+        ("9007199254740992", "9007199254740993"),
+        ("12345678901234567", "12345678901234568"),
+    ],
 )
 def test_blocks_whose_numbers_share_six_digits_are_two_blocks(api, first, second):
     """The analysis is the one of blocks 1 and 2: the 20 units between the days do not go into the noise."""
@@ -463,6 +470,38 @@ def test_levels_and_plots_whose_numbers_share_six_digits_stay_apart(api):
     design = study(api, table)["campaign"]["design"]
     assert design["spec"]["factors"][0]["levels"] == ["7654321", "7654322", "new"]
     assert [row[2] for row in design["rows"]] == [1, 1, 2, 2, 3, 3, 4, 4]
+
+
+def test_whole_numbers_that_no_float_holds_name_each_plot_by_all_their_digits(api):
+    """Pasted, and as text in a workbook, whose own numbers hold 15 digits; as levels, the page refuses such twins."""
+    lots = [12345678901234567 + i for i in range(4)]
+    head = ["Plot row", "Plot column", "A", "B", "y"]
+    rows = [
+        [lots[row], lots[3 - column], row, column, 10 * row + column + again / 7]
+        for row in (0, 1)
+        for column in (0, 1)
+        for again in (1, 2)
+    ]
+    text = "\n".join("\t".join(map(str, line)) for line in [head, *rows])
+    for asked in (
+        {"text": text},
+        {"xlsx_base64": workbook([head, *([str(row[0]), str(row[1]), *row[2:]] for row in rows)])},
+    ):
+        table = api.ok("api_read_table", asked)
+        assert table["columns"][0]["levels"] == [str(lots[0]), str(lots[1])]
+        design = study(api, table)["campaign"]["design"]
+        assert [row[2:4] for row in design["rows"]] == [[1, 1], [1, 1], [1, 2], [1, 2], [2, 1], [2, 1], [2, 2], [2, 2]]
+        table["columns"][0].update(role="factor", name="Lot")
+        table["columns"][1]["role"] = table["columns"][2]["role"] = "ignore"
+        assert api.error("api_import_study", {"columns": table["columns"], "rows": table["rows"]}) == (
+            f"Factor Lot: {lots[1]} and {lots[0]} read as the same number; its levels must differ."
+        )
+
+
+@pytest.mark.parametrize("count", ["100000000000000000", "9007199254740992", "1e300"])
+def test_a_large_number_a_float_holds_is_still_a_number(api, count):
+    table = api.ok("api_read_table", {"text": f"A,y\n1,{count}\n2,5\n"})
+    assert table["rows"][0][1] == float(count)
 
 
 def test_a_block_column_with_one_value_is_said_to_make_no_blocks(api):

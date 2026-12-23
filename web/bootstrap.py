@@ -6646,7 +6646,10 @@ NOT_SEPARABLE = 0.95
 
 
 def _cell(value: object) -> float | str | None:
-    """Read one cell of a table: a finite number, a label, or None for a blank. Nothing in it is ever evaluated."""
+    """Read one cell of a table: a finite number, a label, or None for a blank. Nothing in it is ever evaluated.
+
+    A whole number typed with more digits than a float holds is a label, so that two of them stay two.
+    """
     if value is None or isinstance(value, bool):
         return None if value is None else str(value)
     if isinstance(value, (int, float)):
@@ -6658,7 +6661,8 @@ def _cell(value: object) -> float | str | None:
     if text.lower() in _BLANK_CELLS:
         return None
     number = _number(text) if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", text) else None
-    return number if number is not None else text[:64]
+    whole = number is not None and re.fullmatch(r"[-+]?\d+", text)
+    return text[:64] if number is None or (whole and int(text) != int(number)) else number
 
 
 def _is_number(text: str, *, comma: bool) -> bool:
