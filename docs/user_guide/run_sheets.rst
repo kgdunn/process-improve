@@ -66,7 +66,12 @@ numbers) as they were:
   ``units="coded"`` or ``"actual"`` when a sheet could be either.
 * A setting outside its factor's range is read, with a warning that names the factor and the
   extremes the sheet holds.
-* Rows with no setting at all, such as blank rows at the end of a workbook, are left out.
+* A categorical factor's levels are read by their text, so ``None``, ``NA`` and ``01`` are
+  labels like any other. An empty cell is a missing setting, unless the factor has the level
+  ``""``. A label that a spreadsheet has rewritten is matched by its value: ``1.0`` or ``1`` for
+  ``01``, ``TRUE`` for ``True``.
+* Rows with no setting at all, such as blank rows at the end of a workbook, are left out. A row
+  left out that holds a result, or any other value beside its number, gives a warning.
 
 Both are MCP tools too, ``write_run_sheet`` and ``read_run_sheet``. They exchange the sheet as
 CSV text or a base64 ``.xlsx`` workbook, so no tool reads or writes a file.

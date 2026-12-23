@@ -15,6 +15,7 @@ import pytest
 from process_improve.experiments import Factor, generate_design, read_run_sheet, run_sheet
 from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call
+from tests._invariance import assert_unchanged, shuffle_rows
 
 FACTORS = [
     Factor(name="NCO_OH", low=0.9, high=1.3),
@@ -136,6 +137,41 @@ class TestReading:
         table = pd.DataFrame({"NCO_OH": [1.1, None], "Catalyst": [0.0, None], "Supplier": ["south", None]})
         assert len(read_run_sheet(table, FACTORS)) == 1
 
+    @pytest.mark.parametrize(
+        ("levels", "cells"),
+        [
+            ([1, 2], [1.0, 2.0]),
+            (["01", "02"], [1, 2]),
+            (["1e3", "2e3"], [1000, 2000]),
+            (["True", "no"], ["TRUE", "no"]),
+        ],
+        ids=str,
+    )
+    def test_a_label_that_a_spreadsheet_rewrote_is_matched_by_its_value(self, levels: list, cells: list) -> None:
+        """A spreadsheet that opens a CSV drops the zero of "01" and writes "True" in capitals."""
+        factor = Factor(name="Mill", type="categorical", levels=levels)
+        assert read_run_sheet(pd.DataFrame({"Mill": cells}), [factor])["Mill"].tolist() == levels
+
+    def test_a_value_that_two_labels_write_is_neither(self) -> None:
+        factor = Factor(name="Mill", type="categorical", levels=["01", "1.0"])
+        with pytest.raises(ValueError, match=r"takes the levels \['01', '1.0'\]; the run sheet has 1"):
+            read_run_sheet(pd.DataFrame({"Mill": [1]}), [factor])
+
+    def test_a_missing_label_is_not_the_label_nan(self) -> None:
+        factors = [Factor(name="Coat", type="categorical", levels=["nan", "Wax"]), Factor(name="T", low=60, high=100)]
+        with pytest.raises(ValueError, match="an empty cell"):
+            read_run_sheet(pd.DataFrame({"Coat": [None, "Wax"], "T": [60.0, 100.0]}), factors)
+
+    def test_a_row_with_a_result_and_no_setting_is_not_dropped_without_a_word(self) -> None:
+        """A numbered row still to fill in is dropped silently; one that holds a result, such as an average, is said."""
+        factor = Factor(name="T", low=60, high=100)
+        table = pd.DataFrame({"Run": [1, 2, 3], "T": [60.0, 100.0, None], "y": [4.0, 6.0, None]})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert len(read_run_sheet(table, [factor])) == 2
+        with pytest.warns(UserWarning, match=r"1 row\(s\) with a value but no setting .* the first is row 3 under"):
+            assert len(read_run_sheet(table.assign(y=[4.0, 6.0, 5.0]), [factor])) == 2
+
     def test_settings_inside_both_scales_are_read_as_actual(self) -> None:
         """0 and 1 ppm of catalyst are actual settings; no coded value is out of a range here."""
         table = pd.DataFrame({"NCO_OH": [1.0, 1.0], "Catalyst": [0.0, 1.0], "Supplier": ["north", "south"]})
@@ -170,6 +206,114 @@ class TestReading:
             read_run_sheet(b"not a workbook", FACTORS)
         with pytest.raises(ValueError, match="units must be"):
             read_run_sheet(pd.DataFrame(), FACTORS, units="metric")  # type: ignore[arg-type]
+
+
+#: Kinds of design, with the arguments that make one: with runs outside the cube, and in blocks.
+DESIGNS = {
+    "full factorial": ("full_factorial", {"n_center_points": 2}),
+    "blocked": ("full_factorial", {"n_blocks": 2}),
+    "fractional factorial": ("fractional_factorial", {"n_replicates": 2}),
+    "central composite": ("ccd", {"alpha": "rotatable"}),
+    "Box-Behnken": ("box_behnken", {"n_center_points": 3}),
+}
+NUMERIC = [Factor(name="T", low=60, high=100), Factor(name="P", low=1, high=5), Factor(name="time", low=2, high=9)]
+#: Levels that a reader of files can take for something else: a missing value, a number or a truth value.
+LEVELS = [
+    ["None", "Wax"],
+    ["NA", "NB"],
+    ["null", "nan"],
+    ["N/A", "n/a"],
+    ["", "Wax"],
+    ["1", "2"],
+    [1, 2],
+    [1.5, 2.0],
+    ["01", "02"],
+    ["1", "1.0"],
+    ["1e3", "2e3"],
+    ["True", "False"],
+    ["TRUE", "no"],
+    [True, False],
+]
+
+
+def _filled(sheet: pd.DataFrame) -> pd.DataFrame:
+    return sheet.assign(y=np.arange(len(sheet)) + 0.5)
+
+
+def _through(sheet: pd.DataFrame, form: str, *, blank_rows: int = 0) -> object:
+    """Send a sheet through a file, with rows of empty cells at its end."""
+    if form == "csv":
+        blank = "," * (len(sheet.columns) - 1) + "\n"
+        return io.StringIO(sheet.to_csv(index=False) + blank * blank_rows)
+    if form == "frame":
+        return sheet.reindex(range(len(sheet) + blank_rows))
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as book:
+        sheet.to_excel(book, index=False)
+        for row in range(blank_rows):  # a cell that holds only a format, as a cleared row leaves
+            book.sheets["Sheet1"].cell(len(sheet) + 2 + row, 1).number_format = "0.00"
+    return buf.getvalue()
+
+
+def _assert_same_runs(back: pd.DataFrame, sheet: pd.DataFrame) -> None:
+    """Compare what came back with the sheet that went out, cell for cell; a workbook keeps 16 digits of a number."""
+    assert sorted(back.columns) == sorted(sheet.columns)
+    assert len(back) == len(sheet)
+    for column in sheet.columns:
+        read, wrote = back[column].tolist(), sheet[column].tolist()
+        if pd.api.types.is_float_dtype(sheet[column]):
+            wrote = pytest.approx(wrote, rel=1e-14)
+        assert read == wrote, column
+
+
+class TestTheRunsThatGoOutComeBack:
+    @pytest.mark.parametrize("form", ["csv", "xlsx", "frame"])
+    @pytest.mark.parametrize("blank_rows", [0, 2])
+    @pytest.mark.parametrize("kind", DESIGNS)
+    def test_a_design_of_numeric_factors(self, kind: str, blank_rows: int, form: str) -> None:
+        """Every run and factor, and the block and the plots each run belongs to."""
+        design_type, options = DESIGNS[kind]
+        design = generate_design(NUMERIC, design_type, random_state=3, **options)
+        actual = design.design_actual.reset_index(drop=True)
+        sheet = _filled(run_sheet(design, NUMERIC))
+        grouping = [c for c in actual.columns if c not in {"RunOrder", *(f.name for f in NUMERIC)}]
+        assert list(sheet.columns) == ["Run", *grouping, "T", "P", "time", "y"]
+        for column in [*grouping, "T", "P", "time"]:
+            assert sheet[column].tolist() == actual[column].tolist()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # the axial runs lie outside the ranges, and it says so
+            back = read_run_sheet(_through(sheet, form, blank_rows=blank_rows), NUMERIC)  # type: ignore[arg-type]
+        _assert_same_runs(back, sheet)
+
+    @pytest.mark.parametrize("form", ["csv", "xlsx", "frame"])
+    @pytest.mark.parametrize("blank_rows", [0, 2])
+    @pytest.mark.parametrize("others", [0, 1], ids=["alone", "beside a numeric factor"])
+    @pytest.mark.parametrize("levels", LEVELS, ids=str)
+    def test_a_label_is_read_as_it_was_written(self, levels: list, others: int, blank_rows: int, form: str) -> None:
+        """A label such as "None" or "01" is a label, whichever value a file reader takes it for."""
+        factors = [Factor(name="Coat", type="categorical", levels=levels), *NUMERIC[:others]]
+        runs = pd.DataFrame({"Coat": pd.Series(levels * 2, dtype=object), "T": [60.0, 60.0, 100.0, 100.0]})
+        sheet = _filled(run_sheet(runs, factors))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            back = read_run_sheet(_through(sheet, form, blank_rows=blank_rows), factors)  # type: ignore[arg-type]
+        _assert_same_runs(back, sheet)
+        assert [type(v) for v in back["Coat"]] == [type(v) for v in levels * 2]
+
+    @pytest.mark.parametrize("form", ["csv", "xlsx"])
+    def test_a_mixture(self, form: str) -> None:
+        factors = [Factor(name=n, type="mixture") for n in ("water", "oil", "wax")]
+        sheet = _filled(run_sheet(generate_design(factors, "mixture", random_state=1), factors))
+        _assert_same_runs(read_run_sheet(_through(sheet, form), factors), sheet)  # type: ignore[arg-type]
+
+    def test_the_order_of_the_rows_changes_no_run(self) -> None:
+        design = generate_design(NUMERIC, "full_factorial", random_state=3)
+        sheet = _filled(run_sheet(design, NUMERIC))
+        assert_unchanged(
+            lambda table: read_run_sheet(_through(table, "csv"), NUMERIC).sort_values("Run"),  # type: ignore[arg-type]
+            sheet,
+            shuffle_rows(sheet),
+        )
 
 
 class TestThroughTheTools:
