@@ -533,7 +533,7 @@
   {
    "id": "residuals",
    "status": "concern",
-   "reason": "For the planned model and all 16 runs, the residual of run 7 stands far from the others. With run 7 set aside and the day left out, the residuals follow the day: they depend on one another in run order (lag-1 autocorrelation 0.60) and are not normal (Shapiro-Wilk p-value 0.026). With run 7 set aside and the day in the model, they support the model: Shapiro-Wilk p-value 0.29, Breusch-Pagan p-value 0.51.",
+   "reason": "For the planned model and all 16 runs, the residual of run 7 stands far from the others. With run 7 set aside and the day left out, the residuals follow the day: they depend on one another in run order (lag-1 autocorrelation 0.60) and are not normal (Shapiro-Wilk p-value 0.026). With run 7 set aside and the day in the model, they support the model: Shapiro-Wilk p-value 0.29, Breusch-Pagan p-value 0.78.",
    "evidence": [
     {
      "value": 0.60,
@@ -566,7 +566,7 @@
      "data": "D1"
     },
     {
-     "value": 0.51,
+     "value": 0.78,
      "call": "T5",
      "key": [
       "residual_diagnostics",

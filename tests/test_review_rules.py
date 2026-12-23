@@ -14,6 +14,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from process_improve.review import rules, schema
@@ -357,6 +358,31 @@ def test_a_fit_that_uses_every_run_is_not_told_that_it_fits_well_or_that_its_res
         "y: the model uses every run, so it fits the results exactly. Nothing is left to show whether it lacks a term."
     )
     assert exact["residuals"]["reason"].endswith("Every residual is zero, and says nothing of the noise.")
+
+
+@pytest.mark.slow
+def test_the_spread_of_the_residuals_is_called_even_only_where_it_was_tested() -> None:
+    """Each corner run twice, and a term for each: the spread always tested as uneven, whatever the responses."""
+    corners = product((-1, 1), repeat=3)
+    halves = (0.3, 0.9, 0.5, 1.2, 0.2, 0.7, 1.0, 0.4)
+    twice = [[a, b, 10 + 2 * a + b + c * way] for (a, b, c), way in zip(corners, halves, strict=True)]
+    residuals = reviewed({"columns": columns(A="factor", B="factor", y="response"), "rows": twice})["residuals"]
+    assert (residuals["status"], residuals["reason"]) == (
+        "ok",
+        "y: the residuals raise no doubt: close to normal.",
+    )
+
+
+@pytest.mark.slow
+def test_runs_in_duplicate_raise_no_doubt_of_the_spread_by_themselves() -> None:
+    """Pure noise about one effect: chi-squared gave p = 0.024 here, and a doubt in a quarter of such tables."""
+    noise = np.random.default_rng(14).standard_normal(16)
+    twice = list(product((-1, 1), repeat=3)) * 2
+    rows = [[*run, round(float(10 + 2 * run[0] + noise[at]), 2)] for at, run in enumerate(twice)]
+    residuals = reviewed({"columns": columns(**dict.fromkeys("ABC", "factor"), y="response"), "rows": rows})[
+        "residuals"
+    ]
+    assert residuals["reason"] == "y: the residuals raise no doubt: close to normal, of even spread."
 
 
 @pytest.mark.slow

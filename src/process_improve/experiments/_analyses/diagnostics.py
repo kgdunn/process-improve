@@ -13,6 +13,7 @@ from scipy import stats
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 from statsmodels.stats.stattools import durbin_watson
 
+from process_improve._linalg import is_negligible
 from process_improve.univariate.classical import autocorrelation
 
 logger = logging.getLogger(__name__)
@@ -131,6 +132,90 @@ def _run_labels(index: pd.Index) -> tuple[list[Any], str | None]:
     )
 
 
+#: The most responses of pure noise the Breusch-Pagan statistic is compared with: a p-value of 0.05 is then
+#: known to 0.002. Many runs take fewer, down to a tenth of this, to draw about ten million numbers at most.
+_NULL_DRAWS = 10_000
+#: The draws stop early once this many statistics are as large as the response's: the p-value is then known to
+#: a twentieth of itself, and is well above any level a test is made at unless most of the draws were needed.
+_NULL_AS_LARGE = 400
+
+
+def _orthonormal(columns: np.ndarray) -> np.ndarray:
+    """Return an orthonormal basis of the space ``columns`` span, each scaled to unit length for the rank."""
+    lengths = np.linalg.norm(columns, axis=0)
+    u, sizes, _ = np.linalg.svd(columns / np.where(lengths > 0, lengths, 1.0), full_matrices=False)
+    return u[:, sizes > sizes.max(initial=0.0) * max(columns.shape) * np.finfo(float).eps]
+
+
+def _breusch_pagan_p_value(exog: np.ndarray, statistic: float) -> float | None:
+    """Return the fraction of responses of pure noise on these runs with a statistic as large, or None if none can vary.
+
+    The statistic does not depend on the coefficients or on the size of the error, so its
+    distribution for normal errors of constant variance depends on the design alone. The draws are
+    seeded by the size of the design, and its rows are put in one order first, so the same runs
+    have the same p-value in any order.
+
+    shortcut: the order of the rows follows that of the model's terms, so the same model with its terms
+    written in another order gives another estimate, within the error of the draws (0.03 at a p-value of 0.5,
+    0.005 at 0.05). Ordering the terms by name would make the p-value depend on the names of the factors, and
+    by their values on the units; draw more, or find an order that depends on neither, if two decimals must agree.
+
+    The draws take 1 to 6 ms for 16 runs, 4 to 30 ms for 100 and 0.04 to 0.34 s for 1000, the most where
+    the p-value is small.
+    """
+    n = len(exog)
+    basis = _orthonormal(exog[np.lexsort(exog.T)])
+    rng = np.random.default_rng([n, basis.shape[1]])
+    most = int(np.clip(10_000_000 // n, _NULL_DRAWS // 10, _NULL_DRAWS))
+    batch = min(1000, max(1_000_000 // n, 1))
+    draws = as_large = 0
+    while draws < most and (draws < 1000 or as_large < _NULL_AS_LARGE):
+        squared = rng.standard_normal((min(batch, most - draws), n))
+        squared = (squared - squared @ basis @ basis.T) ** 2
+        centered = squared - squared.mean(axis=1, keepdims=True)
+        total = np.sum(centered**2, axis=1)
+        if is_negligible(np.sqrt(total / np.sum(squared**2, axis=1)), 1.0).any():
+            return None  # one residual degree of freedom in a two-level design: the residuals are all of one size
+        found = n * np.sum((centered @ basis) ** 2, axis=1) / total
+        if draws == 0 and is_negligible(np.ptp(found), n):
+            return None
+        draws += len(found)
+        as_large += int(np.sum(found >= statistic * (1 - 1e-9)))
+    # The response itself is counted among the noise, so that no p-value is zero.
+    return (1 + as_large) / (1 + draws)
+
+
+def _breusch_pagan(ols_result: RegressionResultsWrapper) -> tuple[dict[str, float | None], str | None]:
+    """Return the Breusch-Pagan test of constant variance, and a note when this design cannot give one.
+
+    The statistic is Koenker's studentized one, the runs times the R² of the squared residuals on the
+    model matrix. It is a chi-squared variable only for many runs. In a design run in duplicate the
+    squared residuals come in like pairs, and chi-squared then rejects a constant variance far too
+    often: in a third of cases at the 5% level for the interactions of a duplicated 2³ (#1969). The
+    p-value is therefore the fraction of responses of pure noise on these runs with a statistic as large.
+    """
+    untested: dict[str, float | None] = {"statistic": None, "p_value": None}
+    # The test can legitimately fail to compute (singular exog, too few residuals); record None but log so
+    # the failure is not silent, and do not swallow unexpected error types.
+    try:
+        from statsmodels.stats.diagnostic import het_breuschpagan  # noqa: PLC0415
+
+        statistic = float(het_breuschpagan(ols_result.resid.values, ols_result.model.exog)[0])
+        p_value = _breusch_pagan_p_value(np.asarray(ols_result.model.exog, dtype=float), statistic)
+    except (ImportError, ValueError, ZeroDivisionError, np.linalg.LinAlgError) as exc:
+        logger.warning("Breusch-Pagan test could not be computed: %s", exc)
+        return untested, None
+    if p_value is None:
+        return untested, (
+            "The Breusch-Pagan test of constant variance cannot be made with this model on these runs: its statistic "
+            "has the same value whatever the responses are, as the squared residuals are all equal or are fitted "
+            "exactly by the model, for example with every setting run twice and a term for every setting."
+        )
+    if not np.isfinite(statistic):  # residuals of exactly zero have no spread to test
+        return untested, None
+    return {"statistic": statistic, "p_value": p_value}, None
+
+
 def _run_residual_diagnostics(
     ols_result: RegressionResultsWrapper, run_order: pd.Series | Sequence[float] | None = None
 ) -> dict[str, Any]:
@@ -161,6 +246,10 @@ def _run_residual_diagnostics(
     out for a missing value has no entry, and the others keep their labels. A label that JSON
     cannot write is given as its text, and a ``note`` says when the index repeats a label
     (see :func:`_run_labels`).
+
+    ``breusch_pagan`` tests whether the variance changes with the model's terms. Its ``p_value`` is the
+    fraction of responses of pure noise, on the same runs, whose statistic is as large (see
+    :func:`_breusch_pagan`), and is ``None``, with a ``note``, where the statistic cannot vary.
 
     A saturated model (no residual degrees of freedom) fits every run exactly, so its
     residuals are rounding noise: the tests are then not run, their entries are
@@ -222,22 +311,15 @@ def _run_residual_diagnostics(
     # Durbin-Watson (independence), in the rows' order; the run order is checked below.
     dw = float(durbin_watson(residuals))
     in_run_order, order_note = _in_run_order(residuals, run_order)
-    note = " ".join(filter(None, [order_note, labels_note]))
 
-    # Breusch-Pagan (homoscedasticity). The test can legitimately fail to compute
-    # (singular exog, too few residuals); record None but log so the failure is
-    # not silent, and do not swallow unexpected error types.
-    try:
-        from statsmodels.stats.diagnostic import het_breuschpagan  # noqa: PLC0415
+    # Breusch-Pagan (homoscedasticity)
+    breusch_pagan, bp_note = _breusch_pagan(ols_result)
+    note = " ".join(filter(None, [order_note, bp_note, labels_note]))
 
-        bp_stat, bp_p, _bp_f, _bp_fp = het_breuschpagan(residuals, ols_result.model.exog)
-    except (ImportError, ValueError, ZeroDivisionError, np.linalg.LinAlgError) as exc:
-        logger.warning("Breusch-Pagan test could not be computed: %s", exc)
-        bp_stat, bp_p = None, None
-
-    # Cook's distance
+    # Cook's distance, per term the runs can estimate: statsmodels divides by the number of columns of the model
+    # matrix, which counts an aliased term again.
     influence = ols_result.get_influence()
-    cooks_d = influence.cooks_distance[0]
+    cooks_d = influence.cooks_distance[0] * (ols_result.model.exog.shape[1] / ols_result.model.rank)
 
     # Leverage
     leverage = influence.hat_matrix_diag
@@ -253,10 +335,7 @@ def _run_residual_diagnostics(
             },
             "durbin_watson": dw,
             "run_order": in_run_order,
-            "breusch_pagan": {
-                "statistic": float(bp_stat) if bp_stat is not None else None,
-                "p_value": float(bp_p) if bp_p is not None else None,
-            },
+            "breusch_pagan": breusch_pagan,
             "cooks_distance": [float(c) for c in cooks_d],
             "studentized_residuals": [float(r) for r in influence.resid_studentized_internal],
             "externally_studentized_residuals": [float(r) for r in influence.resid_studentized_external],

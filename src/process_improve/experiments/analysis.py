@@ -1538,7 +1538,15 @@ def analyze_experiment(  # noqa: PLR0913
         run's leverage, Cook's distance and studentized residuals, with ``run_labels``, each
         run's row label in ``design_matrix`` (its index), so that a run left out for a missing
         value does not move the others. A label that JSON cannot write, such as a ``Timestamp``,
-        is given as its text, and a ``note`` says when the index repeats a label. Its ``durbin_watson`` is
+        is given as its text, and a ``note`` says when the index repeats a label. The Breusch-Pagan
+        statistic is Koenker's, the runs times the R² of the squared residuals on the model matrix; its
+        ``p_value`` is the fraction of responses of pure noise on the same runs whose statistic is as
+        large, since the usual chi-squared distribution rejects a constant variance far too often in a
+        small design run in duplicate. It draws 1,000 to 10,000 responses, the most where the p-value is
+        small, and 1,000 above 10,000 runs; the draws are fixed by the design, and the order of the rows
+        does not matter. They add about a twentieth to the time of a call for these diagnostics alone,
+        and up to a half where the p-value is small. Where the statistic has one
+        value whatever the responses are, both are ``None`` and a ``note`` says so. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),
         and the Durbin-Watson statistic in run order, and ``positions``, each residual's place in
@@ -1591,8 +1599,10 @@ def analyze_experiment(  # noqa: PLR0913
         coded scale it compares a level of a factor of labels with the geometric mean over the
         levels, and with ``coding="actual"`` with the first level, as before 2.9.0), the ``log_likelihood``,
         ``deviance`` and ``pearson_chi2``, the ``goodness_of_fit`` tests (Hosmer and Lemeshow's
-        for the binomial family), and the ``fitted`` mean of each run with its interval; with
-        ``new_points``, ``predictions`` there as well. See :func:`~process_improve.experiments._analyses.glm.run_glm`.
+        for the binomial family; Pearson's and the deviance's have a p-value only where the dispersion is
+        known, as for a count, and ``goodness_of_fit_note`` says so otherwise), and the ``fitted`` mean of
+        each run with its interval; with ``new_points``, ``predictions`` there as well.
+        See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the
         model only with its main effects, and a square only with its main effect. The blocks

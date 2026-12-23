@@ -12,6 +12,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve.experiments import reference_catalogue
 from process_improve.experiments._analyses.glm import GlmSpec, run_glm
@@ -265,3 +266,57 @@ def test_a_model_that_coding_changes_is_named(mixed_factors):
         analyze_experiment(
             mixed_factors, response_column="y", model="y ~ S + T:S", analysis_type="glm", family="poisson"
         )
+
+
+def test_the_log_likelihood_of_counts_is_the_binomial_one_and_not_multiplied_by_the_trials():
+    """Each run's log probability enters once: scipy's binomial mass at the fitted means, trials unequal."""
+    signs = np.array([[a, b, c] for a in (-1.0, 1.0) for b in (-1.0, 1.0) for c in (-1.0, 1.0)])
+    trials = np.array([8.0, 40, 12, 25, 30, 9, 16, 21])
+    runs = pd.DataFrame(signs, columns=list("ABC")).assign(n=trials, passed=[3.0, 22, 5, 9, 21, 5, 8, 17])
+    singles = pd.DataFrame(
+        [{"A": r.A, "B": r.B, "C": r.C, "y": float(i < r.passed)} for r in runs.itertuples() for i in range(int(r.n))]
+    )
+    gaps = {}
+    for rhs, p in (("A + B + C", 4), ("(A + B + C)**2", 7)):
+        out = run_glm(runs, f"passed ~ {rhs}", GlmSpec("binomial", trials="n"))
+        means = [row["predicted"] for row in out["fitted"]]
+        expected = stats.binom.logpmf(runs["passed"], trials, means).sum()
+        assert out["log_likelihood"] == pytest.approx(expected, rel=1e-9)
+        assert out["aic"] == pytest.approx(-2 * expected + 2 * p, rel=1e-9)
+        # The binomial coefficients do not depend on the model, so one row per trial compares models alike.
+        gaps[rhs] = out["aic"] - run_glm(singles, f"y ~ {rhs}", "binomial")["aic"]
+    assert gaps["A + B + C"] == pytest.approx(gaps["(A + B + C)**2"], rel=1e-7)
+
+
+@pytest.mark.parametrize("family", ["gaussian", "gamma", "inverse_gaussian"])
+def test_a_family_whose_dispersion_is_estimated_has_no_chi_squared_test_of_its_fit(family):
+    """The statistic is the dispersion times a chi-squared, so its p-value gave the units of the response."""
+    rng = np.random.default_rng(4)
+    x = np.repeat([-1.0, 1.0], 8)
+    runs = pd.DataFrame({"x": x, "y": 50 + 3 * x + rng.standard_normal(16)})
+    out = run_glm(runs, "y ~ x", GlmSpec(family, link="log"))
+    for name, value in (("pearson", out["pearson_chi2"]), ("deviance", out["deviance"])):
+        assert out["goodness_of_fit"][name] == {"statistic": value, "df": 14.0, "p_value": None}
+    assert "dispersion" in out["goodness_of_fit_note"]
+
+
+def test_a_known_dispersion_gives_a_test_of_the_fit_that_does_not_depend_on_the_units():
+    """With sigma squared given, the gaussian statistic over it is chi-squared: the same p-value in any units."""
+    rng = np.random.default_rng(4)
+    x = np.repeat([-1.0, 1.0], 8)
+    runs = pd.DataFrame({"x": x, "y": 50 + 3 * x + rng.standard_normal(16)})
+    rss = float(np.sum((runs["y"] - runs.groupby("x")["y"].transform("mean")) ** 2))
+    for unit in (0.01, 1.0, 100.0):
+        scaled = runs.assign(y=runs["y"] * unit)
+        out = run_glm(scaled, "y ~ x", GlmSpec("gaussian", dispersion=unit**2))
+        assert out["goodness_of_fit"]["pearson"]["p_value"] == pytest.approx(stats.chi2.sf(rss, 14), rel=1e-6)
+        assert "goodness_of_fit_note" not in out
+
+
+def test_an_over_dispersed_count_is_still_tested_against_a_dispersion_of_1():
+    """Estimating the dispersion of a count does not change the question its fit is tested on."""
+    defects = _runs("montgomery-grill-defects-glm")
+    fixed = run_glm(defects, "c ~ D + F", "poisson")
+    estimated = run_glm(defects, "c ~ D + F", GlmSpec("poisson", dispersion="pearson"))
+    assert estimated["goodness_of_fit"] == fixed["goodness_of_fit"]
+    assert fixed["goodness_of_fit"]["pearson"]["p_value"] is not None

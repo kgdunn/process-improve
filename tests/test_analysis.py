@@ -16,11 +16,12 @@ import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from scipy import stats
+from statsmodels.stats.diagnostic import het_breuschpagan
 
 from process_improve.experiments import Factor, TrueProcess, generate_design
 from process_improve.experiments._analyses._shared import with_block_contrasts
 from process_improve.experiments._analyses.box_cox import _recommendation, box_cox_transform
-from process_improve.experiments._analyses.diagnostics import _in_run_order
+from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
 from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank
@@ -31,6 +32,8 @@ from process_improve.experiments.analysis import (
     build_formula,
 )
 from process_improve.experiments.reference_catalogue import reference_experiments
+from tests._invariance import assert_unchanged, shuffle_rows
+from tests._rates import assert_rate
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -656,6 +659,26 @@ class TestResidualDiagnostics:
         )
         n = len(df)
         assert len(result["residual_diagnostics"]["cooks_distance"]) == n
+
+    def test_cooks_distance_of_an_aliased_model_is_that_of_the_terms_it_estimates(self) -> None:
+        """2^(4-1), D = ABC, twice: 11 terms of rank 8. Each run is deleted and the fit made again."""
+        x = np.vstack([_full_factorial(3)] * 2)
+        runs = pd.DataFrame(x, columns=list("ABC")).assign(D=x.prod(axis=1))
+        runs["y"] = 10 + 3 * runs["A"] + np.random.default_rng(6).standard_normal(16)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = analyze_experiment(
+                runs, response_column="y", model="interactions", analysis_type="residual_diagnostics"
+            )
+        assert (found["model_summary"]["n_terms"], found["model_summary"]["model_rank"]) == (11, 8)
+        exog = np.column_stack([np.ones(16), runs[list("ABCD")], *(runs["A"] * runs[other] for other in "BCD")])
+        y = runs["y"].to_numpy()
+        fitted = exog @ np.linalg.lstsq(exog, y)[0]
+        mean_square = np.sum((y - fitted) ** 2) / 8
+        for run, distance in enumerate(found["residual_diagnostics"]["cooks_distance"]):
+            rest = np.arange(16) != run
+            without = exog @ np.linalg.lstsq(exog[rest], y[rest])[0]
+            assert distance == pytest.approx(np.sum((fitted - without) ** 2) / (8 * mean_square), rel=1e-8)
 
     def test_studentized_residuals(self) -> None:
         """Each residual over its standard error, with s from all the runs and from the others."""
@@ -3062,6 +3085,87 @@ class TestSaturatedModel:
         assert diagnostics["breusch_pagan"]["p_value"] is None
         assert diagnostics["run_order"]["lag1_autocorrelation"] is None
         assert "no residual degrees of freedom" in diagnostics["note"]
+
+
+class TestConstantVarianceTest:
+    """The Breusch-Pagan p-value against the test's distribution on this design, not the large-sample one."""
+
+    @staticmethod
+    def _duplicated_cube() -> pd.DataFrame:
+        return pd.DataFrame(np.vstack([_full_factorial(3)] * 2), columns=list("ABC"))
+
+    @staticmethod
+    def _p_value(runs: pd.DataFrame, rhs: str) -> float | None:
+        return _run_residual_diagnostics(smf.ols(f"y ~ {rhs}", runs).fit())["residual_diagnostics"]["breusch_pagan"][
+            "p_value"
+        ]
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("rhs", ["(A + B + C)**2", "A + B"])
+    def test_it_rejects_a_constant_variance_at_the_stated_rate(self, rhs: str) -> None:
+        """In duplicate, the interactions model was found to have an uneven spread in a third of pure noise."""
+        runs = self._duplicated_cube()
+
+        def rejected(rng: np.random.Generator) -> bool:
+            return self._p_value(runs.assign(y=rng.standard_normal(16)), rhs) < 0.05
+
+        assert_rate(rejected, 0.05, draws=300)
+
+    def test_a_spread_that_grows_with_a_factor_is_found(self) -> None:
+        x = np.repeat([-1.0, 0.0, 1.0], 12)
+        runs = pd.DataFrame({"x": x, "y": np.exp(1.5 * x) * np.random.default_rng(2).standard_normal(36)})
+        assert self._p_value(runs, "x") < 0.01
+        assert self._p_value(runs, "x") == self._p_value(runs, "x"), "the same design has the same reference"
+
+    @pytest.mark.parametrize("seed", [83, 84, 85])
+    def test_the_order_of_the_rows_does_not_change_the_p_value(self, seed: int) -> None:
+        """The same 16 runs in another order gave 0.0449 to 0.0525: the noise went to other settings."""
+        runs = self._duplicated_cube().assign(y=np.random.default_rng(seed).standard_normal(16))
+        for order in range(5):
+            shuffled = shuffle_rows(runs, seed=order)
+            assert_unchanged(lambda table: self._p_value(table, "(A + B + C)**2"), runs, shuffled, rtol=0.0)
+
+    def test_the_p_value_is_that_of_the_statistic_simulated_through_statsmodels(self) -> None:
+        """Another simulation, of the statistic statsmodels gives, on a design that is not balanced.
+
+        The reference has 200,000 draws, so what is left is the error of the package's own draws. It stops, a
+        thousand draws at a time, once 400 statistics are as large; the two are compared at 4 standard errors
+        of that count: 0.06 for a p-value near 0.5, 0.01 near 0.05. (At a fixed 0.05, with a reference of 2,000
+        draws, one response in fifty failed by chance, and a p-value near the level could be 0.05 off.)
+        """
+        rng = np.random.default_rng(11)
+        runs = pd.DataFrame(rng.uniform(-1, 1, (12, 2)), columns=["A", "B"]).assign(y=0.0)
+        exog = smf.ols("y ~ A * B", runs).fit().model.exog
+        basis = np.linalg.qr(exog)[0]
+
+        def statistics(responses: np.ndarray) -> np.ndarray:
+            squared = (responses - responses @ basis @ basis.T) ** 2
+            centered = squared - squared.mean(axis=1, keepdims=True)
+            return 12 * ((centered @ basis) ** 2).sum(axis=1) / (centered**2).sum(axis=1)
+
+        some = rng.standard_normal((20, 12))
+        assert statistics(some) == pytest.approx([het_breuschpagan(y - basis @ (basis.T @ y), exog)[0] for y in some])
+        noise = statistics(rng.standard_normal((200_000, 12)))
+        for seed in range(8):
+            y = np.random.default_rng(seed).standard_normal(12)
+            as_large = float(np.mean(noise >= statistics(y[None, :])[0]))
+            draws = min(1000 * np.ceil(0.4 / as_large), 10_000)
+            four_errors = 4 * np.sqrt(as_large * (1 - as_large) / draws)
+            assert self._p_value(runs.assign(y=y), "A * B") == pytest.approx(as_large, abs=four_errors)
+
+    @pytest.mark.parametrize("rhs", ["A * B * C", "(A + B + C)**3 - A:B:C + I(A * B * C)"])
+    def test_a_model_of_every_setting_in_duplicate_cannot_be_tested(self, rhs: str) -> None:
+        """The two residuals of a setting are +e and -e: their squares are fitted exactly, whatever the response."""
+        runs = self._duplicated_cube().assign(y=np.random.default_rng(3).standard_normal(16))
+        found = _run_residual_diagnostics(smf.ols(f"y ~ {rhs}", runs).fit())["residual_diagnostics"]
+        assert found["breusch_pagan"] == {"statistic": None, "p_value": None}
+        assert "same value whatever the responses" in found["note"]
+        assert found["shapiro_wilk"]["p_value"] is not None
+
+    def test_one_residual_degree_of_freedom_cannot_be_tested(self) -> None:
+        """The interactions model of one 2^3 leaves one contrast: every residual has the same size."""
+        runs = pd.DataFrame(_full_factorial(3), columns=list("ABC")).assign(y=[60, 72, 54, 68, 52, 83, 45, 80.0])
+        assert self._p_value(runs, "(A + B + C)**2") is None
 
 
 class TestLenthDefinition:
