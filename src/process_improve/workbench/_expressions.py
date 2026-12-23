@@ -171,8 +171,11 @@ class Expression:
             raise ValueError(f"The expression names {missing!r}, which is not a column.")
         return name
 
-    def evaluate(self, frame: pd.DataFrame) -> Any:  # noqa: ANN401 - a Series, or a number for a constant expression
+    def evaluate(self, frame: pd.DataFrame, *, bitwise: bool = False) -> Any:  # noqa: ANN401 - a Series, or a number for a constant expression
         """Return the expression's value over ``frame``: a Series, one value per row.
+
+        ``bitwise`` lets ``&``, ``|`` and ``~`` work on the bits of integers, as the rules of
+        :func:`~process_improve.experiments.covering_array` do. A recipe's steps refuse it.
 
         Raises
         ------
@@ -183,6 +186,7 @@ class Expression:
             of ``and``, ``or``, ``not``, ``&``, ``|`` or ``~`` is not true or false on each row.
         """
         with refuse_unreadable(self.text):
+            self._bitwise = bitwise
             return self._value(self._tree, frame)
 
     def _value(self, node: ast.expr, frame: pd.DataFrame) -> Any:  # noqa: ANN401
@@ -192,7 +196,7 @@ class Expression:
             return frame[self._names[node.id]]
         function, _, children = cast("_Operation", _operation(node))  # _check admitted it
         operands = [self._value(child, frame) for child in children]
-        if isinstance(getattr(node, "op", None), _COMBINES_CONDITIONS):
+        if not self._bitwise and isinstance(getattr(node, "op", None), _COMBINES_CONDITIONS):
             for child, operand in zip(children, operands, strict=True):
                 if not is_condition(operand):
                     raise self._not_a_condition(child, self._condition_advice(node, child, operand, frame))

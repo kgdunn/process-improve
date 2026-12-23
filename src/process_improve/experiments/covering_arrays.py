@@ -709,7 +709,7 @@ def _ruled(rule: str, names: list[str], values: list[list[Hashable]]) -> list[tu
         {name: np.int64 for name in table if table[name].dtype.kind in "iu" and table[name].max() <= wide}
     )
     try:
-        holds = expression.evaluate(table)
+        holds = expression.evaluate(table, bitwise=True)  # _check_condition has read what it joins
     except (TypeError, ValueError, ArithmeticError) as err:
         raise ValueError(
             f"The disallowed rule {rule!r} cannot be worked out on the levels: {str(err).rstrip('.')}."

@@ -322,6 +322,7 @@ def refuse_self_crossing(formula: str, *, allow_transforms: bool = True) -> None
         tree = _parsed_formula(one_line(formula))
     except PatsyError:
         return
+    _refuse_deep_tree(tree, formula)
     for node, operands, _ in _term_bounds(tree):
         if node.type not in {"**", ":", "*", "/"}:
             continue
@@ -934,10 +935,7 @@ def _parsed_formula(formula: str) -> ParseNode:
     for side in sides:
         if side.strip() and _parsed_side(side) is None:
             raise UnsafeFormulaError(f"formula side {side.strip()!r} is not a valid expression.")
-    tree = parse_formula(formula)
-    if _nesting(tree) > _levels_patsy_can_take():
-        raise UnsafeFormulaError(too_deep(formula))
-    return tree
+    return parse_formula(formula)
 
 
 #: The frames patsy's evaluator puts on the stack for each level of a formula: ``eval`` and the operator's function.
@@ -954,12 +952,13 @@ def _levels_patsy_can_take() -> int:
     return (sys.getrecursionlimit() - used - _FRAMES_TO_SPARE) // _FRAMES_A_LEVEL
 
 
-def _nesting(root: ParseNode) -> int:
-    """Return the number of levels of a parse tree, one for each term of a sum as patsy reads it."""
+def _refuse_deep_tree(root: ParseNode, formula: str) -> None:
+    """Raise ``UnsafeFormulaError`` if a parse tree has more levels, one for each term of a sum, than patsy can take."""
     level, nodes = 0, [root]
     while nodes:
         level, nodes = level + 1, [arg for node in nodes for arg in node.args]
-    return level
+    if level > _levels_patsy_can_take():
+        raise UnsafeFormulaError(too_deep(formula))
 
 
 def _refuse_deep_nesting(formula: str) -> None:
@@ -983,6 +982,7 @@ def check_term_count(formula: str) -> None:
     tree = _parsed_formula(formula)
     bound = _term_bound(tree.args[-1] if tree.type == "~" else tree)[0] + 1
     if bound <= cap:
+        _refuse_deep_tree(tree, formula)
         return
     if bound > _MOST_TERMS_LISTED:
         raise ValueError(
