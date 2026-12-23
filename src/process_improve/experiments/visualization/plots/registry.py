@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
@@ -384,37 +385,31 @@ class BasePlot(ABC):
     def _get_factor_names(self) -> list[str]:
         """Infer factor names from analysis results or design data.
 
+        The response, and the columns that a generated design adds (``RunOrder``, ``Block`` and
+        ``WholePlot``), are never factors.
+
         Returns
         -------
         list[str]
         """
+        not_factors = {self.response_column, *RESERVED_COLUMN_NAMES}
+
         # From model summary
         if "model_summary" in self.analysis_results:
             formula = self.analysis_results["model_summary"].get("formula", "")
             if "~" in formula:
                 rhs = formula.split("~")[1].strip()
-                # Extract bare factor names (before : or ** or I(...))
                 import re  # noqa: PLC0415
 
-                names = re.findall(r"\b([A-Za-z_]\w*)\b", rhs)
-                # SEC-33 (#282): the previous static reserved-word filter
-                # ``{"I", "np", "power"}`` missed transforms like ``Q``,
-                # ``center``, ``standardize``, etc. The right test is
-                # 'does this name actually correspond to a design column?'
-                # -- cross-reference against the design data when available
-                # and fall back to the static blocklist otherwise.
-                if self.design_data:
-                    real_cols = set(self.design_data[0].keys())
-                    return list(dict.fromkeys(n for n in names if n in real_cols))
-                reserved = {"I", "np", "power", "Q", "center", "standardize"}
-                return list(dict.fromkeys(n for n in names if n not in reserved))
+                # Every name in the formula but a function's or a module's: C(...), np.log(...). A name that is no
+                # column of the runs, nor a factor of the analysis, is not a factor either (SEC-33, #282).
+                names = dict.fromkeys(re.findall(r"\b([A-Za-z_]\w*)\b(?!\s*[(.])", rhs))
+                columns = self.design_data[0] if self.design_data else self.analysis_results.get("factor_names")
+                return [name for name in names if name not in not_factors and (not columns or name in columns)]
 
         # From design data
         if self.design_data:
-            all_cols = list(self.design_data[0].keys())
-            if self.response_column and self.response_column in all_cols:
-                all_cols.remove(self.response_column)
-            return all_cols
+            return [name for name in self.design_data[0] if name not in not_factors]
 
         return []
 
