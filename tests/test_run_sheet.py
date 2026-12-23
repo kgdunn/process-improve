@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import warnings
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import pytest
 
 from process_improve.experiments import Factor, analyze_experiment, generate_design, read_run_sheet, run_sheet
 from process_improve.tool_safety import ToolInputInvalidError
-from process_improve.tool_spec import execute_tool_call
+from process_improve.tool_spec import execute_tool_call, get_tool_specs
 from tests._invariance import assert_unchanged, shuffle_rows
 
 FACTORS = [
@@ -164,7 +165,9 @@ class TestReading:
         """Its row is named: the value could be a note, or a sign that the row lost its place."""
         path = tmp_path / "runs.csv"
         path.write_text("Run,T,y\n1,10,5,\n2,30,6,late\n", encoding="utf-8")
-        with pytest.raises(ValueError, match="row 2 under the header has 4 cells and the header has 3"):
+        with pytest.raises(
+            ValueError, match=r"Row 2 under the header .* has 4 cells and the header \['Run', 'T', 'y'\] has 3"
+        ):
             read_run_sheet(path, [Factor(name="T", low=0, high=100)])
 
     def test_a_message_writes_a_numpy_value_as_a_plain_one(self) -> None:
@@ -174,10 +177,43 @@ class TestReading:
         with pytest.raises(ValueError, match=r"takes the levels \[1, 2\]; the run sheet has 3\."):
             read_run_sheet(pd.DataFrame({"Mill": cells}), [factor])
 
-    def test_a_sheet_with_a_run_order_of_its_own_keeps_it(self) -> None:
-        table = pd.DataFrame({"Run": [7, 8], "RunOrder": [2, 1], "T": [60.0, 100.0]})
+    @pytest.mark.parametrize("name", ["Run", "run", "RUN", "Run Order", "RunOrder", "runorder"])
+    def test_the_run_number_is_found_as_a_factor_is(self, name: str) -> None:
+        table = pd.DataFrame({name: [2, 1], "T": [60.0, 100.0], "block": [1, 2], "Whole plot": [1, 2]})
         back = read_run_sheet(table, [Factor(name="T", low=60, high=100)])
-        assert back.to_dict("list") == table.to_dict("list")
+        assert list(back.columns) == ["T", "RunOrder", "Block", "WholePlot"]
+        assert back["RunOrder"].tolist() == [2, 1]
+
+    @pytest.mark.parametrize("names", [("Run", "RunOrder"), ("run", "RUN"), ("Block", "block")], ids=str)
+    def test_two_columns_that_could_be_one_of_the_designs_are_refused(self, names: tuple) -> None:
+        """The analysis would take the second for a factor."""
+        table = pd.DataFrame({names[0]: [7, 8], names[1]: [2, 1], "T": [60.0, 100.0]})
+        with pytest.raises(ValueError, match=rf"\['{names[0]}', '{names[1]}'\] .* keep one of them"):
+            read_run_sheet(table, [Factor(name="T", low=60, high=100)])
+
+    def test_a_factor_named_run_is_that_factor(self) -> None:
+        table = pd.DataFrame({"Run": [1, 2], "run": [60.0, 100.0]})
+        back = read_run_sheet(table, [Factor(name="run", low=60, high=100)])
+        assert back.to_dict("list") == {"run": [60.0, 100.0], "RunOrder": [1, 2]}
+
+    @pytest.mark.parametrize(
+        ("text", "line", "separator"),
+        [
+            ("Run;T;y\n1;60,5;1\n2;70;2\n", 1, "semicolons"),
+            ("T;y\n60,5;1\n", 1, "semicolons"),
+            ("Run\tT\ty\n1\t60\t1\n", 1, "tabs"),
+            ("Trial 7\nRun,T,y\n1,60,1\n2,70,2\n", 2, "commas"),
+            ("Trial 7,,\nby KD,,\nRun,T,y\n1,60,1\n", 3, "commas"),
+            ("Trial 7\n\nRun;T;y\n1;60,5;1\n", 3, "semicolons"),
+        ],
+    )
+    def test_a_file_laid_out_in_another_way_is_told_how_to_save_it(self, text: str, line: int, separator: str) -> None:
+        with pytest.raises(ValueError, match=rf"Line {line} names the factors' columns, separated by {separator}: "):
+            read_run_sheet(io.StringIO(text), [Factor(name="T", low=60, high=100)])
+
+    def test_a_sheet_without_the_column_says_what_it_has(self) -> None:
+        with pytest.raises(ValueError, match=r"no column for \['T'\]; its columns are \['a;b'\]\.$"):
+            read_run_sheet(io.StringIO("a;b\n60,5;1\n"), [Factor(name="T", low=60, high=100)])
 
     def test_blank_rows_are_left_out(self) -> None:
         table = pd.DataFrame({"NCO_OH": [1.1, None], "Catalyst": [0.0, None], "Supplier": ["south", None]})
@@ -482,6 +518,42 @@ class TestThroughTheTools:
     def test_the_sheet_is_given_once(self) -> None:
         with pytest.raises(ToolInputInvalidError, match="Give the run sheet once"):
             execute_tool_call("read_run_sheet", {"csv_text": "a\n1", "xlsx_base64": "", "factors": self._factors()})
+
+    @pytest.mark.parametrize("hardness_measured", [True, False])
+    def test_two_responses_and_an_operator_as_the_descriptions_say(self, hardness_measured: bool) -> None:
+        """The tools are called as their descriptions say: each response gets the fit of the design with it alone."""
+        said = next(t for t in get_tool_specs() if t["name"] == "read_run_sheet")["description"]
+        kept = re.search(r"keep in each run only the keys of 'factor_columns', (.*) and that one response", said)
+        assert kept is not None
+        columns = re.findall(r"'(\w+)'", kept.group(1))
+        factors = [f.model_dump(exclude_none=True) for f in NUMERIC]
+        options = {"budget": 12, "hard_to_change": ["T"], "random_state": 3}
+        runs = execute_tool_call("generate_design", {"factors": factors, "design_type": "d_optimal", **options})
+        runs = runs["design_actual"]
+        asked = {"runs": runs, "factors": factors, "responses": ["Yield", "Hardness"]}
+        sheet = pd.read_csv(io.StringIO(execute_tool_call("write_run_sheet", asked)["csv"]))
+        rng = np.random.default_rng(0)
+        results = {"Yield": rng.normal(size=len(runs)), "Hardness": rng.normal(size=len(runs))}
+        measured = results if hardness_measured else {"Yield": results["Yield"]}
+        sheet = sheet.assign(**measured, Operator=["Ann", "Bo"] * (len(runs) // 2))
+        back = execute_tool_call(
+            "read_run_sheet", {"csv_text": sheet.to_csv(index=False), "factors": factors, "units": "actual"}
+        )
+        for response, values in measured.items():
+            keep = {*back["factor_columns"], *columns, response}
+            tables = [
+                [{k: v for k, v in run.items() if k in keep} for run in back["runs"]],
+                [run | {response: value} for run, value in zip(runs, values.tolist(), strict=True)],
+            ]
+            fits = [
+                execute_tool_call(
+                    "analyze_experiment",
+                    {"design_matrix": table, "response_column": response, "analysis_type": "split_plot"},
+                )["split_plot"]["coefficients"]
+                for table in tables
+            ]
+            assert [row["term"] for row in fits[0]] == [row["term"] for row in fits[1]]
+            assert [r["p_value"] for r in fits[0]] == pytest.approx([r["p_value"] for r in fits[1]], rel=1e-9, abs=1e-9)
 
     def test_errors_are_reported(self) -> None:
         result = execute_tool_call("read_run_sheet", {"csv_text": "a,b\n1,2", "factors": self._factors()})

@@ -59,11 +59,26 @@ Reading the results back
 
 ``read_run_sheet`` takes a path to a ``.csv``, ``.xlsx`` or ``.xls`` file, the bytes of a
 workbook, a file object holding CSV, or a DataFrame. It returns a column per factor under its
-own name and in its actual units, then the sheet's other columns. The ``Run`` column comes back
-as ``RunOrder``, its name in a design, so ``runs`` goes to
-:func:`~process_improve.experiments.analyze_experiment` as it is and gives the design's own fit.
-There, any column that is not a factor of the design (an operator, a second response) is taken
-for one: drop it first. In such a column the words ``None`` and ``NA`` are read as missing.
+own name and in its actual units, then the sheet's other columns. The ``Run`` column, in any
+case, comes back as ``RunOrder``, its name in a design, so ``runs`` goes to
+:func:`~process_improve.experiments.analyze_experiment` as it is, with the response named in
+``response_column``, and gives the design's own fit. A sheet with both a ``Run`` and a
+``RunOrder`` column is refused: keep one of them.
+
+``analyze_experiment`` takes any other column for a factor. When the sheet has a second response,
+or a column such as the operator, leave them out. The keys of ``runs.attrs["columns"]`` are the
+factors:
+
+.. code-block:: python
+
+   from process_improve.experiments import analyze_experiment
+
+   design_columns = [*runs.attrs["columns"], "RunOrder", "Block", "WholePlot", "SubPlot", "Row", "Column"]
+   keep = [column for column in runs.columns if column in {*design_columns, "Hardness"}]
+   result = analyze_experiment(runs[keep], response_column="Hardness")
+
+In a column that is not a factor's, the words ``None`` and ``NA`` are read as missing. The rest
+of the reading:
 
 * A factor's column is found under its label or its own name, ignoring case, spaces and the
   leading zeros of an ``X`` label, so ``x1`` reads as ``X01``. Factors named ``T`` and ``t``

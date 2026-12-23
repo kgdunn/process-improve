@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import itertools
 import re
 import warnings
 import zipfile
@@ -157,10 +158,13 @@ def read_run_sheet(
     -------
     pandas.DataFrame
         A column per factor, under its name and in its actual units, then the sheet's other
-        columns (the block and the plots, the responses) as they were. The ``Run`` column comes
-        back as ``RunOrder``, the name it has in a design, so that
+        columns (the block and the plots, the responses) as they were. The ``Run`` column, in any
+        case, comes back as ``RunOrder``, the name it has in a design, so that
         :func:`~process_improve.experiments.analyze_experiment` takes the frame as it does the
-        design's: a column of any other name is a factor to it. Rows with no setting at all are left
+        design's, with the response named in ``response_column``. A column of any other name is a
+        factor to it, so when the sheet has a second response, or a column such as the operator,
+        pass on the columns of the factors (the keys of ``attrs["columns"]``), ``RunOrder``,
+        ``Block``, the plots and that one response. Rows with no setting at all are left
         out. An empty cell is a missing setting, unless the factor has the level ``""``.
         ``attrs["units"]`` says which units the settings were read in, ``attrs["units_guessed"]``
         whether ``"auto"`` worked them out from the settings of a numeric factor, and
@@ -170,7 +174,7 @@ def read_run_sheet(
     ------
     ValueError
         If the source cannot be read, a row has a value beyond the last column, a factor has no
-        column or could have either of two, a setting is not a number
+        column or could have either of two, two columns could number the runs, a setting is not a number
         (or not one of a categorical factor's levels), or ``units`` is unknown.
 
     Warns
@@ -191,8 +195,7 @@ def read_run_sheet(
     others = others[[c for c in others.columns if not str(c).startswith("Unnamed: ") or _filled(others[[c]]).any()]]
     keep = _runs_of(settings, others, factors)
     settings, others = settings[keep].reset_index(drop=True), others[keep].reset_index(drop=True)
-    if RUN_ORDER not in table.columns:
-        others = others.rename(columns={RUN: RUN_ORDER})
+    others = _as_a_design_names_them(others)
     numeric = [f for f in factors if f.type != FactorType.categorical]
     values = {f.name: _numbers(settings[f.name], f.name) for f in numeric}
     read_as = _units_of(values, numeric) if units == "auto" else units
@@ -299,17 +302,44 @@ def _tables(
         content: str | bytes = path.read_bytes()
     else:
         content = source.read()
-
+    if isinstance(content, bytes):
+        try:
+            content = content.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"The run sheet could not be read as CSV: {exc}") from exc
     try:
-        text = content if isinstance(content, str) else content.decode("utf-8-sig")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", pd.errors.ParserWarning)  # of the cells _refuse_loose_cells looks at
             # without index_col=False, a comma at the end of each row moves every setting one column to the left
-            tables = tuple(pd.read_csv(io.StringIO(text), index_col=False, **how) for how in ({}, _AS_WRITTEN))
-        _refuse_loose_cells(text)
-    except (ValueError, csv.Error) as exc:
-        raise ValueError(f"The run sheet could not be read as CSV: {exc}") from exc
+            tables = tuple(pd.read_csv(io.StringIO(content), index_col=False, **how) for how in ({}, _AS_WRITTEN))
+    except ValueError as exc:
+        where = _where_the_header_is(content, factors, labels)
+        raise ValueError(f"The run sheet could not be read as CSV: {exc}{where}") from exc
+    try:
+        _find_columns(tables[0], factors, labels)
+    except ValueError as exc:
+        raise ValueError(f"{exc}{_where_the_header_is(content, factors, labels)}") from exc
+    _refuse_loose_cells(content)
     return tables
+
+
+def _where_the_header_is(text: str, factors: Sequence[Factor], labels: Labels) -> str:
+    """Say which line of a text names the factors' columns, and what to change so that it is read; "" for none."""
+    for separator, name in ((",", "commas"), (";", "semicolons"), ("\t", "tabs")):
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator)
+        try:
+            for row in itertools.islice(reader, 50):
+                try:
+                    _find_columns(pd.DataFrame(columns=row), factors, labels)
+                except ValueError:
+                    continue
+                return (
+                    f" Line {reader.line_num} names the factors' columns, separated by {name}: make it the first line, "
+                    "and save the file with commas between the columns and a point in each decimal number."
+                )
+        except csv.Error:
+            continue
+    return ""
 
 
 def _refuse_loose_cells(text: str) -> None:
@@ -319,8 +349,8 @@ def _refuse_loose_cells(text: str) -> None:
     for number, row in enumerate(rows, start=1):
         if not all(map(_empty, row[len(header) :])):
             raise ValueError(
-                f"row {number} under the header has {len(row)} cells and the header has {len(header)}, so a value "
-                "has no column; name the column, or remove the value"
+                f"Row {number} under the header of the run sheet has {len(row)} cells and the header {header} has "
+                f"{len(header)}, so a value has no column; name the column, or remove the value."
             )
 
 
@@ -340,7 +370,10 @@ def _workbook(
         except ValueError:
             continue
         return sheet, written[name]
-    raise ValueError(f"No sheet of the workbook ({', '.join(map(str, sheets))}) has a column for every factor.")
+    raise ValueError(
+        f"No sheet of the workbook ({', '.join(map(str, sheets))}) has a column for every factor "
+        "in its first row, which names the columns."
+    )
 
 
 def _empty(cell: object) -> bool:
@@ -377,6 +410,24 @@ def _runs_of(settings: pd.DataFrame, others: pd.DataFrame, factors: Sequence[Fac
             stacklevel=user_stacklevel(),
         )
     return runs
+
+
+def _as_a_design_names_them(others: pd.DataFrame) -> pd.DataFrame:
+    """Give the columns of the run number, the block and the whole plot the names a design has for them.
+
+    They are found without regard to case and spaces, as the factors' columns are, and two that could be one are
+    refused as theirs are: :func:`~process_improve.experiments.analyze_experiment` would take the second for a factor.
+    """
+    names: dict[Any, str] = {}
+    for name in RESERVED_COLUMN_NAMES:
+        keys = {_key(name), _key(RUN)} if name == RUN_ORDER else {_key(name)}
+        matches = [column for column in others.columns if _key(column) in keys]
+        if len(matches) > 1:
+            raise ValueError(
+                f"The columns {matches} of the run sheet could each be the design's {name!r}: keep one of them."
+            )
+        names |= dict.fromkeys(matches, name)
+    return others.rename(columns=names)
 
 
 def _key(text: object) -> str:

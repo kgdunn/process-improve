@@ -132,7 +132,11 @@ def write_run_sheet_tool(spec: WriteRunSheetInput) -> dict[str, Any]:
         "'RunOrder', which is no factor to the other tools), 'runs_coded', "
         "'units_read', 'units_guessed' (true when units='auto' worked them out) and 'factor_columns'. "
         "Settings outside a factor's range come back with a warning under "
-        "library_warnings. Pass 'runs' on to analyze_experiment or recommend_next_step."
+        "library_warnings. Pass 'runs' on to recommend_next_step, or to analyze_experiment as its design_matrix, with "
+        "the response's name as its response_column. analyze_experiment takes every other column for a factor, so with "
+        "two responses, or a column such as an operator's, first keep in each run only the keys of 'factor_columns', "
+        "'RunOrder', 'Block', 'WholePlot', 'SubPlot', 'Row', 'Column' and that one response, and make one call for "
+        "each response."
     ),
     input_model=ReadRunSheetInput,
     examples="""
