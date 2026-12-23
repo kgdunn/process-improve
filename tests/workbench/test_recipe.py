@@ -549,6 +549,14 @@ def test_a_comparison_between_two_joined_sides_is_told_what_to_do(expression: st
         FilterRows(expression).apply(TABLE)
 
 
+@pytest.mark.parametrize("expression", ["lot == 'a' & t", "t & 'a' == lot", "lot == 'a' | 'b'"])
+def test_a_text_joined_to_a_condition_is_told_to_put_the_comparison_in_parentheses(expression: str) -> None:
+    """Python reads ``lot == ('a' & t)``, and the reader was told only that 'a' is not allowed."""
+    with pytest.raises(ValueError, match="parentheses"):
+        FilterRows(expression).apply(TABLE)
+    assert list(FilterRows("(lot == 'a') & (t > 0)").apply(TABLE).index) == [0, 2]
+
+
 def test_a_column_with_no_value_to_show_is_not_given_one() -> None:
     frame = TABLE.assign(day=pd.date_range("2026-12-23", periods=5), empty=None)
     for expression in ("t > 1 and day", "t > 1 & empty"):
