@@ -9,9 +9,11 @@ model is first fitted (#1235).
 from __future__ import annotations
 
 import ast
+import inspect
 import itertools
 import keyword
 import re
+import sys
 import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any, TypeVar, cast
@@ -24,6 +26,7 @@ from patsy.missing import NAAction
 from patsy.parse_formula import ParseNode, parse_formula
 
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._expression_text import one_line, refuse_unreadable, too_deep
 
 
 class UnsafeFormulaError(ValueError):
@@ -36,9 +39,6 @@ class UnsafeFormulaError(ValueError):
     ever reaches patsy.
     """
 
-
-#: Why a formula too long or too deeply nested for the parsers is refused.
-FORMULA_TOO_DEEP = "formula has too many terms or parentheses in a row to be read; write it with fewer."
 
 # Characters permitted in a safe Wilkinson formula: column-name characters,
 # whitespace, and the structural operators (~ + - * : ^) plus grouping parens.
@@ -92,23 +92,6 @@ _NUMPY_ALLOWED_FUNCS = frozenset(
         "tanh",
     }
 )
-
-
-#: A quoted text, which keeps its white space (it is a level's label), or a run of white space.
-_QUOTED_OR_SPACE = re.compile(r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|\s+""", re.DOTALL)
-
-
-def one_line(formula: str) -> str:
-    """Write *formula* on one line: each run of white space outside quotes becomes one space.
-
-    A formula pasted from an editor or typed over lines holds line ends, tabs or no-break spaces, which mean no more
-    than a space does, and which patsy and Python's parser do not all read. Every function that takes a formula
-    checks and fits this text of it. White space is what ``str.isspace`` says; a character that only looks like
-    it, as the zero-width space, stays and is refused.
-    """
-    if not isinstance(formula, str):  # validate_formula_is_safe refuses it
-        return formula
-    return _QUOTED_OR_SPACE.sub(lambda match: match.group(1) or " ", formula)
 
 
 def validate_identifier_is_safe(name: object) -> None:
@@ -382,11 +365,12 @@ def _refuse_caret(
     formula: str, allowed: set[str], *, allow_transforms: bool = False, allow_numpy: bool = False
 ) -> None:
     """Refuse a formula that holds ``^``, saying what to write: what a reader of ``^`` as a power would mean."""
+    as_powers = formula.replace("^", "**")
     try:
-        validate_formula_is_safe(
-            formula.replace("^", "**"), allowed, allow_transforms=allow_transforms, allow_numpy=allow_numpy
-        )
+        validate_formula_is_safe(as_powers, allowed, allow_transforms=allow_transforms, allow_numpy=allow_numpy)
     except UnsafeFormulaError as error:
+        if str(error) == too_deep(as_powers):
+            raise UnsafeFormulaError(too_deep(formula)) from None
         instead = f"Written with '**' instead: {error}"
     else:
         instead = "Write '**' in its place."
@@ -410,13 +394,11 @@ def _validate_formula_ast(formula: str, allowed: set[str], *, allow_numpy: bool)
         expr = side.replace(":", "*").strip()
         if not expr:
             continue
-        try:
-            tree = ast.parse(expr, mode="eval")
+        tree = _python_tree(expr, formula)
+        if tree is None:
+            raise UnsafeFormulaError(f"formula side {side.strip()!r} is not a valid expression.")
+        with refuse_unreadable(formula, UnsafeFormulaError):
             _check_formula_node(tree.body, allowed, allow_numpy=allow_numpy)
-        except SyntaxError as exc:
-            raise UnsafeFormulaError(f"formula side {side.strip()!r} is not a valid expression.") from exc
-        except RecursionError as exc:
-            raise UnsafeFormulaError(FORMULA_TOO_DEEP) from exc
         _check_no_column_hides_a_call(tree, allowed)
 
 
@@ -452,16 +434,25 @@ def _check_no_column_hides_a_call(tree: ast.AST, columns: set[str]) -> None:
         )
 
 
+def _python_tree(source: str, formula: str) -> ast.Expression | None:
+    """Parse *source*, a part of *formula*, as Python; None when it is no expression, a refusal when it is too deep.
+
+    Every part of a formula that Python's parser reads is read here.
+    """
+    with refuse_unreadable(formula, UnsafeFormulaError):
+        try:
+            return ast.parse(source.encode(errors="surrogatepass"), mode="eval")
+        except (SyntaxError, ValueError, OverflowError):
+            return None
+
+
 def _parsed_side(side: str) -> ast.Expression | None:
     """Parse one side of a formula as Python, or return None when it does not parse.
 
     ``:`` becomes ``*`` as in :func:`_validate_formula_ast`, and the side is parsed in parentheses, so it may
     start with a space or run over lines. Every name keeps its place in ``side``, one byte on in its first line.
     """
-    try:
-        return ast.parse(f"({side.replace(':', '*')})".encode(), mode="eval")
-    except (SyntaxError, ValueError):
-        return None
+    return _python_tree(f"({side.replace(':', '*')})", side)
 
 
 def numpy_arguments(formula: str) -> set[str]:
@@ -941,19 +932,40 @@ def _parsed_formula(formula: str) -> ParseNode:
     if len(sides) > 2:
         raise UnsafeFormulaError("formula may contain at most one '~'.")
     for side in sides:
-        try:
-            readable = not side.strip() or _parsed_side(side) is not None
-        except (RecursionError, MemoryError) as error:
-            raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
-        if not readable:
+        if side.strip() and _parsed_side(side) is None:
             raise UnsafeFormulaError(f"formula side {side.strip()!r} is not a valid expression.")
-    return parse_formula(formula)
+    tree = parse_formula(formula)
+    if _nesting(tree) > _levels_patsy_can_take():
+        raise UnsafeFormulaError(too_deep(formula))
+    return tree
+
+
+#: The frames patsy's evaluator puts on the stack for each level of a formula: ``eval`` and the operator's function.
+_FRAMES_A_LEVEL = 2
+#: Frames kept free between here, where a formula is checked, and the deepest call that hands it to patsy.
+_FRAMES_TO_SPARE = 40
+
+
+def _levels_patsy_can_take() -> int:
+    """Return how many levels of a formula patsy's evaluator, which recurses, can take from the present stack."""
+    used, frame = 0, inspect.currentframe()
+    while frame is not None:
+        used, frame = used + 1, frame.f_back
+    return (sys.getrecursionlimit() - used - _FRAMES_TO_SPARE) // _FRAMES_A_LEVEL
+
+
+def _nesting(root: ParseNode) -> int:
+    """Return the number of levels of a parse tree, one for each term of a sum as patsy reads it."""
+    level, nodes = 0, [root]
+    while nodes:
+        level, nodes = level + 1, [arg for node in nodes for arg in node.args]
+    return level
 
 
 def _refuse_deep_nesting(formula: str) -> None:
     """Raise ``UnsafeFormulaError`` if more parentheses are open at once than Python's tokenizer reads."""
     if max(itertools.accumulate((char == "(") - (char == ")") for char in formula), default=0) > _MOST_PARENTHESES_OPEN:
-        raise UnsafeFormulaError(FORMULA_TOO_DEEP)
+        raise UnsafeFormulaError(too_deep(formula))
 
 
 def check_term_count(formula: str) -> None:
@@ -977,10 +989,8 @@ def check_term_count(formula: str) -> None:
             f"formula {formula!r} expands to more than {_MOST_TERMS_LISTED} terms; the SEC-19 cap is "
             f"settings.max_formula_terms={cap}."
         )
-    try:
+    with refuse_unreadable(formula, UnsafeFormulaError):
         n_terms = len(ModelDesc.from_formula(formula).rhs_termlist)
-    except RecursionError as error:
-        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
     if n_terms > cap:
         raise ValueError(
             f"formula {formula!r} expanded to {n_terms} terms; the SEC-19 cap is settings.max_formula_terms={cap}."

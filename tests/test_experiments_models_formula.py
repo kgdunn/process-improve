@@ -8,9 +8,11 @@ Python expressions.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import keyword
 import re
+import timeit
 from collections.abc import Callable
 
 import numpy as np
@@ -19,6 +21,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from process_improve.config import settings
+from process_improve.experiments._expression_text import one_line
 from process_improve.experiments._lm import (
     real_names,
     stand_ins_for,
@@ -431,6 +435,86 @@ class TestWhiteSpace:
     def test_a_line_end_hides_nothing_from_the_checks(self, formula: str) -> None:
         with pytest.raises(UnsafeFormulaError):
             validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True, allow_numpy=True)
+
+
+#: Text that makes a pattern which gives up on an open quote, or on a run of characters, start over: n characters.
+_HOSTILE: dict[str, Callable[[int], str]] = {
+    "escaped quotes after an open one": lambda n: "A + '" + "\\'" * (n // 2),
+    "quotes of both kinds": lambda n: "'\"" * (n // 2),
+    "backslashes": lambda n: "'" + "\\" * n,
+    "white space and names": lambda n: "A \t\r\n\u00a0" * (n // 6),
+}
+
+
+class TestLongText:
+    """A long formula costs a time in proportion to its length, and one too deep to read is refused."""
+
+    @pytest.mark.parametrize("shape", _HOSTILE)
+    def test_one_line_reads_each_character_once(self, shape: str) -> None:
+        """Eight times the text takes about 8 times as long; the pattern that started over took 64 times.
+
+        The fastest of nine calls is compared, which another process on the machine does not make slower unless it
+        is in the way each time, and the bound of 30 is far from both.
+        """
+
+        def fastest(text: str) -> float:
+            return min(timeit.repeat(lambda: one_line(text), number=1, repeat=9))
+
+        assert fastest(_HOSTILE[shape](160_000)) < 30 * fastest(_HOSTILE[shape](20_000))
+
+    def test_an_open_quote_runs_to_the_end_of_the_text(self) -> None:
+        """What makes the reading linear: the text after an open quote is one piece, kept as it is."""
+        for text in ("a  +  'b\\'  c", "a  +  'b  c", 'a  +  "b  \\'):
+            assert one_line(text) == "a + " + text[6:]
+
+    @pytest.mark.slow
+    @pytest.mark.filterwarnings("ignore")
+    @pytest.mark.parametrize("tool", _FORMULA_TOOLS)
+    def test_a_tool_refuses_text_that_is_too_long_to_read(self, tool: str) -> None:
+        """Flat and nested, each operator, up to the 100,000 characters that the safe mode lets through."""
+        texts = [
+            *("A" + f"{operator}B" * n for operator in ("+", "-", "*", ":", "/", "**", "^") for n in (440, 700, 3000)),
+            *("-" * n + "A" for n in (900, 3000)),
+            *("I(" + "A+" * n + "B)" for n in (900, 3000)),
+            *(f"I({'-' * n}A)" for n in (900, 3000)),
+            *("(" * n + "A" + ")" * n for n in (150, 250, 3000)),
+            *("np.log(" * n + "A" + ")" * n for n in (90, 250)),
+            *("A^" * n + "2" for n in (900, 3000)),
+            *("A^" + "-" * n + "A" for n in (900, 3000)),
+            *("A" + "+B" * 49_000, "A" + "^B" * 49_000, "[" * 99_000),
+            *(text(99_000) for text in _HOSTILE.values()),
+        ]
+        for text in texts:
+            for formula in (text, f"y ~ {text}"):
+                output = execute_tool_call(tool, _FORMULA_TOOLS[tool](formula))  # a refusal is returned, never raised
+                assert output.get("error", "fitted"), formula[:40]
+
+    def test_the_refusal_gives_the_length(self) -> None:
+        for text in ("A**" * 3000 + "A", "A^" * 3000 + "A", "A+" * 3000 + "B"):
+            for modes in ({}, {"allow_transforms": True, "allow_numpy": True}):
+                with pytest.raises(UnsafeFormulaError, match=rf"of {len(text):,} characters, has too many terms"):
+                    validate_formula_is_safe(text, _COLUMNS, **modes)
+
+    def test_a_sum_of_four_hundred_terms_is_read(self) -> None:
+        """The parsers recurse once or twice a term, and give out at about 480 terms of a sum written out."""
+        names = [f"x{i}" for i in range(28)]
+        terms = [*names, *(f"{a}:{b}" for a, b in itertools.combinations(names, 2))][:400]
+        validate_formula_is_safe(" + ".join(terms), names)
+        validate_formula_is_safe(" + ".join(terms), names, allow_transforms=True, allow_numpy=True)
+
+    @pytest.mark.slow
+    def test_every_interaction_of_forty_factors(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Written ``(x0 + ...)**2`` it fits. Written out, its 820 terms gave a RecursionError and are refused."""
+        monkeypatch.setitem(settings._cache, "max_formula_terms", 1000)
+        names = [f"x{i}" for i in range(40)]
+        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (900, 40)), columns=names)
+        runs["y"] = 3 * runs["x0"] - 2 * runs["x3"] * runs["x39"]
+        fitted = lm(f"y ~ ({' + '.join(names)})**2", runs)._OLS.params
+        assert len(fitted) == 821
+        assert (fitted["x0"], fitted["x3:x39"]) == pytest.approx((3, -2))
+        written_out = " + ".join([*names, *(f"{a}:{b}" for a, b in itertools.combinations(names, 2))])
+        with pytest.raises(UnsafeFormulaError, match="too many terms"):
+            lm(f"y ~ {written_out}", runs)
 
 
 def _as_text(result: object) -> str:

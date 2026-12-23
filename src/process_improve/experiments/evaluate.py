@@ -52,8 +52,8 @@ from scipy import stats
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._expression_text import refuse_unreadable
 from process_improve.experiments._formula import (
-    FORMULA_TOO_DEEP,
     UnsafeFormulaError,
     block_levels,
     check_term_count,
@@ -334,10 +334,8 @@ def _build_model_matrix(
     validate_contrast_levels(rhs, design_df)
     # A transform that is not defined at a run (I(A ** 0.5) at A = -1) must not drop the run unsaid.
     data = _patsy_data(design_df, categorical_coding, reduced_rank)
-    try:
+    with refuse_unreadable(rhs, UnsafeFormulaError):  # patsy's evaluator recurses once a term
         dm = dmatrix(rhs, data, NA_action="raise", return_type="dataframe")
-    except RecursionError as error:  # patsy's evaluator recurses once a term: 600 of them are too many
-        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
     X = np.asarray(dm, dtype=float)
     column_names = list(dm.columns)
     return X, column_names, dm.design_info
@@ -485,10 +483,8 @@ def _has_intercept(rhs: str) -> bool:
     components sum to 1 and take it already, so the blocks are then coded in ``L - 1`` columns, as
     a mixture-process model codes its categorical factors.
     """
-    try:
+    with refuse_unreadable(rhs, UnsafeFormulaError):
         return INTERCEPT in ModelDesc.from_formula(rhs).rhs_termlist
-    except RecursionError as error:
-        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
 
 
 def _build_context(req: _EvalRequest) -> _EvalContext:
