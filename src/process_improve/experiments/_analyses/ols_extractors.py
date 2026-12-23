@@ -2,9 +2,9 @@
 """Thin extractors over a fitted OLS result: ANOVA, effects, coefficients,
 significance, and confidence intervals (ENG-02).
 
-The ANOVA takes a fit with one column per alias chain
+The ANOVA and the significance of numeric factors take a fit with one column per alias chain
 (:func:`~.aliasing.chain_reduced_fit`) and a ``labels`` map that renames each chain's
-leader to the chain, so exactly aliased terms are tested once, as in the effects and the significance.
+leader to the chain, so exactly aliased terms are tested once, as in the effects.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
-from patsy import DesignInfo
+from patsy import DesignInfo, EvalFactor, ModelDesc
 from scipy import stats
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
@@ -24,13 +24,19 @@ from process_improve._linalg import is_negligible
 from process_improve.experiments.designs_utils import BLOCK_COL
 
 from ._shared import has_error_variance, is_block_term, with_percent_of_total
-from .aliasing import _chain_label, alias_chains_of, estimable_effects
+from .aliasing import _chain_label, estimable_effects
 from .diagnostics import _orthonormal
 from .split_plot import sum_coded_matrix
 
 _SATURATED_NOTE = (
     "Saturated model - no residual degrees of freedom, so no term can be tested. "
     "Use analysis_type='lenth_method' for an unreplicated two-level design, or fit fewer terms."
+)
+
+_INSEPARABLE_NOTE = (
+    "These runs cannot separate every term of this model: the terms in not_estimable_terms have no test of their own, "
+    "and those in partially_tested_terms are tested on part of their degrees of freedom. To test the former, fit a "
+    "smaller model, for example model='main_effects', or leave out what they are confounded with."
 )
 
 
@@ -381,136 +387,131 @@ def _joint_inference(
     }
 
 
-def _significance_columns(ols_result: RegressionResultsWrapper) -> tuple[dict[str, np.ndarray], dict[str, str]]:
-    """Return each term's columns with the factors of labels sum-coded, and the chain each leader's name stands for.
+def has_labels(ols_result: RegressionResultsWrapper) -> bool:
+    """Whether the model has a factor of labels: a categorical column, or a numeric one taken as levels, ``C(T)``."""
+    return any(how.type == "categorical" for how in _design_info(ols_result).factor_infos.values())
 
-    Terms of numeric factors alone that are exact aliases are one entry, the chain's leader; a term
-    aliased with the intercept has none. An alias that involves labels stays: it is seen in the rank.
+
+def _sum_coded_columns(ols_result: RegressionResultsWrapper) -> dict[str, np.ndarray]:
+    """Return each term's columns, its factors of labels in sum-to-zero contrasts, a 2-label factor -1 then +1.
+
+    The sign is the one the effects have, so an alias chain has the same name in both.
     """
     info = _design_info(ols_result)
-    columns = {name: found for name, (_, found) in _term_columns(ols_result).items()}
     summed = sum_coded_matrix(info, ols_result.model.data.frame)
-    if summed is not None:
+    if summed is None:
+        columns = {name: found for name, (_, found) in _term_columns(ols_result).items()}
+    else:
         root = np.sqrt(np.asarray(ols_result.model.weights, dtype=float))[:, None]  # ones for ordinary least squares
-        slices = summed.design_info.term_slices.values()
-        columns = {name: root * np.asarray(summed)[:, place] for name, place in zip(columns, slices, strict=True)}
-    labelled = {factor for factor, how in info.factor_infos.items() if how.type == "categorical"}
-    numeric = [t.name() for t in info.terms if not labelled & set(t.factors) and columns[t.name()].shape[1] == 1]
-    chains = alias_chains_of(np.hstack([columns[name] for name in numeric]), numeric) if numeric else []
-    for chain in chains:
-        for name, _ in chain[1:]:
-            del columns[name]
-    return columns, {chain[0][0]: _chain_label(chain) for chain in chains if chain[0][0] != "Intercept"}
+        places = summed.design_info.term_slices.values()
+        columns = {t.name(): root * np.asarray(summed)[:, place] for t, place in zip(info.terms, places, strict=True)}
+    # patsy's Sum gives the first label +1; a factor that brings its own contrast (a subclass) gives it -1 already.
+    pairs = {f for f, how in info.factor_infos.items() if type(f) is EvalFactor and len(how.categories or ()) == 2}
+    return {t.name(): (-1.0) ** sum(f in pairs for f in t.factors) * columns[t.name()] for t in info.terms}
 
 
-def _estimable_parts(
-    columns: dict[str, np.ndarray], order: dict[str, int]
-) -> tuple[dict[str, np.ndarray], dict[str, list[str]], dict[str, int]]:
-    """Return the part of each term the runs can estimate, and the aliases of the terms that have some.
+def _outside(basis: np.ndarray, others: list[np.ndarray]) -> np.ndarray:
+    """Return an orthonormal basis of what ``basis``, itself orthonormal, holds beyond the span of ``others``."""
+    if not others or basis.shape[1] == 0:
+        return basis
+    span = _orthonormal(np.hstack(others))
+    left = basis - span @ (span.T @ basis)
+    left -= span @ (span.T @ left)  # once more, for the digits the first subtraction lost
+    directions, sines, _ = np.linalg.svd(left, full_matrices=False)  # sines of the angles to that span
+    return directions[:, ~is_negligible(sines, 1.0)]
 
-    The terms are taken by the number of their factors, in the model's order. One that lies in the
-    terms before it is left out, and one that lies in them in part keeps the rest of its columns' space.
-    What is kept has full rank and spans what all the terms do, so a term that the runs can tell from
-    all the others stays whole. The split is of the space the columns span, not of the columns, so it
-    does not depend on how the labels sort.
 
-    Returns
-    -------
-    tuple[dict[str, numpy.ndarray], dict[str, list[str]], dict[str, int]]
-        The basis of each term's part, of no columns for a term left out; for each term kept, the
-        later terms whose effect is partly or wholly in it; and the rank of each term alone.
+def _alias_groups(columns: dict[str, np.ndarray], bases: dict[str, np.ndarray], order: list[str]) -> list[list[str]]:
+    """Return the terms grouped by the space they span, each group led by its term of fewest factors.
+
+    ``order`` is the terms as the formula has them, which breaks a tie between two leaders.
     """
-    parts: dict[str, np.ndarray] = {}
-    aliases: dict[str, list[str]] = {}
-    ranks: dict[str, int] = {}
-    before = np.empty((len(next(iter(columns.values()))), 0))  # an orthonormal basis of the terms kept so far
-    for name in sorted(columns, key=order.__getitem__):
-        basis = _orthonormal(columns[name])
-        ranks[name] = basis.shape[1]
-        left = basis - before @ (before.T @ basis)
-        _, sines, directions = np.linalg.svd(left, full_matrices=False)  # sines of the angles to the terms before
-        inside = is_negligible(sines, 1.0)
-        if inside.any():
-            shared = basis @ directions[inside].T
-            weights = np.linalg.lstsq(np.hstack(list(parts.values())), shared, rcond=None)[0]
-            at = 0
-            for earlier, part in parts.items():
-                if not is_negligible(weights[at : at + part.shape[1]], 1.0).all():
-                    aliases.setdefault(earlier, []).append(name)
-                at += part.shape[1]
-        parts[name] = basis @ directions[~inside].T if inside.any() else basis
-        before = np.hstack([before, _orthonormal(left @ directions[~inside].T)])
-    return parts, aliases, ranks
+    groups: list[list[str]] = []
+    for name in sorted(columns, key=lambda term: (term != "Intercept", term.count(":"), order.index(term))):
+        rank = bases[name].shape[1]
+        for group in groups:
+            same_rank = rank > 0 and bases[group[0]].shape[1] == rank
+            if same_rank and _outside(bases[name], [bases[group[0]]]).shape[1] == 0:
+                group.append(name)
+                break
+        else:
+            groups.append([name])
+    return groups
 
 
-def _term_p_values(ols_result: RegressionResultsWrapper) -> tuple[dict[str, float], dict[str, list[str]], list[str]]:
-    """Return each term's p-value under its name or its chain's, the aliases of each, and the terms tested in part.
+def _tests_with_labels(
+    ols_result: RegressionResultsWrapper, blocks: tuple[str, ...] = ()
+) -> tuple[dict[str, float], dict[str, dict[str, int]]]:
+    """Return the p-value of each term of a model with a factor of labels, and the terms tested in part.
 
-    The test is the marginal (Type III) one: the drop in the residual sum of squares when the term
-    joins all the others, with the factors of labels in sum-to-zero contrasts, against the fit's
-    error. On one degree of freedom it is the coefficient's t-test. Under the treatment contrasts
-    patsy gives a factor by default, a coefficient beside its interaction is the effect at the
-    factor's first label alone.
+    A term has one verdict, under the name of its ANOVA row, whatever its number of labels. It is
+    tested on what its columns hold that no other term of the model can reproduce, the blocks and the
+    intercept among them: the extra sum of squares of the term given all the others (Type III), with the
+    factors of labels in sum-to-zero contrasts, against the fit's error. The test depends on the spaces
+    the terms span alone, and so not on the order of the terms, nor on that of the labels. Under the
+    treatment contrasts patsy gives a factor by default, a coefficient beside its interaction is the
+    effect at the factor's first label alone (#1969).
 
-    Where the runs cannot tell some terms apart, the tests are made in the one model of full rank that
-    :func:`_estimable_parts` gives. A term that keeps nothing there has the p-value NaN, and so has
-    every term of a fit without an error; the effect of its columns is in the terms it is an alias of.
+    Terms that span one space are one entry, the alias chain (``A:B + C:D``), tested given the terms
+    outside it. A term that the others reproduce wholly, but no single chain does, or that is aliased with
+    the blocks or the intercept, has the p-value NaN, and so has every term of a fit without an error.
+    One that they reproduce in part is tested on the rest, and is in the second dict with its degrees of
+    freedom: ``df_tested`` of the ``df_term`` it has alone.
     """
-    columns, chains = _significance_columns(ols_result)
-    order = {term.name(): len(term.factors) for term in _design_info(ols_result).terms}
-    parts, aliases, ranks = _estimable_parts(columns, order)
-    shown = {name: chains.get(name, name) for name in parts if name != "Intercept"}
+    columns = _sum_coded_columns(ols_result)
+    bases = {name: _orthonormal(found) for name, found in columns.items()}
+    order = [term.name() for term in ModelDesc.from_formula(str(ols_result.model.formula)).rhs_termlist]
     y = np.asarray(ols_result.model.wendog, dtype=float)
-    rss = _least_squares(np.hstack(list(parts.values())), y)[0]
     known = getattr(ols_result, "prior_sigma", None) is not None
     p_values: dict[str, float] = {}
-    for name in columns:
-        if name not in shown:
+    partial: dict[str, dict[str, int]] = {}
+    leaders: dict[str, str] = {}
+    for group in _alias_groups(columns, bases, order):
+        fixed = [name for name in group if name == "Intercept" or is_block_term(name, blocks)]
+        if fixed:  # the effect of the others is that of the blocks, or of the mean
+            for name in set(group) - set(fixed):
+                leaders[name], p_values[name] = name, np.nan
             continue
-        df = parts[name].shape[1]
-        p_value = np.nan
-        if df > 0 and has_error_variance(ols_result):
-            rss_without = _least_squares(np.hstack([part for other, part in parts.items() if other != name]), y)[0]
-            with np.errstate(divide="ignore", invalid="ignore"):  # a fit of every run has no error to divide by
-                ratio = max(rss_without - rss, 0.0) / np.float64(ols_result.scale)
-            p_value = stats.chi2.sf(ratio, df) if known else stats.f.sf(ratio / df, df, ols_result.df_resid)
-        p_values[shown[name]] = float(p_value)
-    named = {shown[name]: [shown[other] for other in found] for name, found in aliases.items() if name in shown}
-    in_part = [
-        f"{shown[name]} ({parts[name].shape[1]} of {ranks[name]})"
-        for name in shown
-        if 0 < parts[name].shape[1] < ranks[name]
-    ]
-    return p_values, named, in_part
+        lead = columns[group[0]]
+        signs = [float(np.sum(lead * columns[name])) if lead.shape[1] == 1 else 1.0 for name in group]
+        entry = _chain_label(list(zip(group, signs, strict=True)))
+        leaders[entry] = group[0]
+        own = _outside(bases[group[0]], [basis for name, basis in bases.items() if name not in group])
+        df = own.shape[1]
+        if df == 0 or not has_error_variance(ols_result):
+            p_values[entry] = np.nan
+            continue
+        with np.errstate(divide="ignore", invalid="ignore"):  # a fit of every run has no error to divide by
+            ratio = float(np.sum((own.T @ y) ** 2)) / np.float64(ols_result.scale)
+        p_values[entry] = float(stats.chi2.sf(ratio, df) if known else stats.f.sf(ratio / df, df, ols_result.df_resid))
+        if df < bases[group[0]].shape[1]:
+            partial[entry] = {"df_tested": df, "df_term": bases[group[0]].shape[1]}
+    names = list(columns)  # the order of the ANOVA's rows
+    entries = sorted(leaders, key=lambda entry: names.index(leaders[entry]))
+    return {entry: p_values[entry] for entry in entries}, partial
 
 
-def _alias_note(aliases: dict[str, list[str]], in_part: list[str]) -> str:
-    """Say which terms a verdict cannot be told from, and which terms are tested on part of their columns."""
-    listed = "; ".join(f"{name} from {', '.join(others)}" for name, others in aliases.items())
-    note = (
-        f"These runs cannot tell some terms apart: {listed}. The verdict on the first of each is on it with the "
-        "others taken as absent, so a significant one can be the effect of its aliases."
-    )
-    if in_part:
-        note += f" Tested on the degrees of freedom the other terms leave it: {', '.join(in_part)}."
-    return note
-
-
-def _run_significance(
+def _run_significance_of_labels(
     ols_result: RegressionResultsWrapper, alpha: float = 0.05, blocks: tuple[str, ...] = ()
 ) -> dict[str, Any]:
-    """Split the terms into significant and not significant, and list those that cannot be tested.
+    """Split the terms of a model with a factor of labels by their p-values (:func:`_tests_with_labels`).
 
-    Each term of the model has one verdict, under the name its ANOVA row has: a factor of several
-    labels is one term, and so is a chain of aliased numeric terms (see :func:`_term_p_values`). A term
-    whose p-value is not a number (no residual degrees of freedom, or a term the design cannot
-    estimate) is listed under ``not_estimable_terms`` rather than left out of both lists, and
-    ``significance_note`` names the aliases of each verdict that has some. The ``blocks`` contrasts are
-    not listed.
+    ``partially_tested_terms`` is there only when it has a term, and ``significance_note`` says when the
+    runs cannot separate every term.
     """
-    p_values, aliases, in_part = _term_p_values(ols_result)
-    named = [(n, p) for n, p in p_values.items() if not is_block_term(n, blocks)]
-    aliases = {name: found for name, found in aliases.items() if not is_block_term(name, blocks)}
+    p_values, partial = _tests_with_labels(ols_result, blocks)
+    result = _significance_lists(list(p_values.items()), alpha, ols_result)
+    if partial:
+        result["partially_tested_terms"] = partial
+    if has_error_variance(ols_result) and (partial or result["not_estimable_terms"]):
+        result["significance_note"] = _INSEPARABLE_NOTE
+    return result
+
+
+def _significance_lists(
+    named: list[tuple[str, float]], alpha: float, ols_result: RegressionResultsWrapper
+) -> dict[str, Any]:
+    """Return the terms by their p-values: below ``alpha``, not below it, and not a number."""
     result: dict[str, Any] = {
         "significant_terms": [n for n, p in named if p < alpha],
         "not_significant_terms": [n for n, p in named if p >= alpha],
@@ -519,9 +520,26 @@ def _run_significance(
     }
     if not has_error_variance(ols_result):
         result["significance_note"] = _SATURATED_NOTE
-    elif aliases:
-        result["significance_note"] = _alias_note(aliases, in_part)
     return result
+
+
+def _run_significance(
+    ols_result: RegressionResultsWrapper,
+    alpha: float = 0.05,
+    labels: dict[str, str] | None = None,
+    blocks: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Split the terms of a model of numeric factors into significant and not significant, by their t-tests.
+
+    A term whose p-value is not a number (no residual degrees of freedom, or a term the
+    design cannot estimate) is listed under ``not_estimable_terms`` rather than left out
+    of both lists. The ``blocks`` contrasts are not listed. A model with a factor of labels goes to
+    :func:`_run_significance_of_labels`.
+    """
+    labels = labels or {}
+    pvals = ols_result.pvalues.drop("Intercept", errors="ignore")
+    named = [(labels.get(str(n), str(n)), float(p)) for n, p in pvals.items() if not is_block_term(str(n), blocks)]
+    return _significance_lists(named, alpha, ols_result)
 
 
 def _run_confidence_intervals(ols_result: RegressionResultsWrapper, alpha: float = 0.05) -> dict[str, Any]:

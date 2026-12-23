@@ -80,6 +80,8 @@ from process_improve.experiments._analyses.ols_extractors import (
     _run_confidence_intervals,
     _run_effects,
     _run_significance,
+    _run_significance_of_labels,
+    has_labels,
 )
 from process_improve.experiments._analyses.prediction import _run_confirmation_test, _run_prediction
 from process_improve.experiments._analyses.split_plot import (
@@ -1098,6 +1100,14 @@ def _effects(fit: _Fit, *, lenth: bool) -> dict[str, Any]:
     return result
 
 
+def _significance(fit: _Fit) -> dict[str, Any]:
+    """Return the terms by their tests at the center of the design: t-tests, or tests of whole factors of labels."""
+    if has_labels(fit.ols):
+        return _run_significance_of_labels(with_error(fit.centered(), fit.sigma, fit.error), fit.alpha, fit.blocks)
+    reduced, labels = fit.reduced()
+    return _run_significance(with_error(reduced, fit.sigma, fit.error), fit.alpha, labels=labels, blocks=fit.blocks)
+
+
 def _rank(fit: RegressionResultsWrapper) -> int:
     return int(getattr(fit.model, "rank", np.linalg.matrix_rank(fit.model.exog)))
 
@@ -1322,9 +1332,7 @@ def _handlers(
         ),
         "effects": lambda: _effects(fit, lenth=False),
         "coefficients": lambda: _coefficients(fit, "coefficients"),
-        "significance": lambda: _run_significance(
-            with_error(fit.centered(), fit.sigma, fit.error), fit.alpha, blocks=fit.blocks
-        ),
+        "significance": lambda: _significance(fit),
         "residual_diagnostics": lambda: _run_residual_diagnostics(fit.ols, fit.df.get("RunOrder")),
         "lack_of_fit": lambda: _run_lack_of_fit(fit.ols, fit.df, fit.response_col, fit.group_cols, fit.alpha),
         "curvature_test": curvature,
@@ -1490,16 +1498,18 @@ def analyze_experiment(  # noqa: PLR0913
         degC and kelvin. A model that coding would change, such as an interaction without
         its main effects or a term that is not a product of whole powers of the
         factors (``I(x ** 0.5)``, ``np.log(x)``, ``I(z2 - 0.2 * z1)``), is tested as given. The
-        ANOVA and significance list exactly aliased terms once, as their alias chain
+        ANOVA and significance list exactly aliased numeric terms once, as their alias chain
         (``"A:B + C:D"``), as the effects do; the coefficients keep one entry per term.
-        ``"significance"`` gives each term one verdict, under the name of its ANOVA row, from the
-        test adjusted for every other term (Type III). A factor of labels is averaged over its
-        labels in the tests of the terms it interacts with, and all its labels are tested together.
-        The ANOVA is Type II, so the two can differ when the runs are not balanced. Where the runs
-        cannot tell some terms apart, all are tested in one model of full rank: the terms enter by the
-        number of their factors, in the model's order, and each keeps what the terms before it do not
-        already hold. A term that keeps nothing is not estimable, and ``significance_note`` names it
-        beside each term whose verdict can be its effect. Every other term stays whole in the model.
+        With numeric factors, ``"significance"`` reads the coefficients' t-tests, each term adjusted for
+        every other. With a factor of labels it gives each term one verdict, whatever its number of
+        labels, on what its columns hold that no other term can reproduce, the blocks among them
+        (Type III, with sum-to-zero contrasts, so averaged over the labels). The ANOVA is Type II, so
+        the two can differ when the runs are not balanced. Terms that are aliased whole are one entry
+        there too, their alias chain, where the ANOVA has a row without a test for each. A term that the
+        others reproduce, by no single chain, is in ``not_estimable_terms``: fit a smaller model, such as
+        ``"main_effects"``, to test it. One that they reproduce in part is tested on the rest:
+        ``partially_tested_terms``, there only when it has a term, gives its ``df_tested`` and the
+        ``df_term`` it has alone, and ``significance_note`` says that the terms are not all separate.
         A factor nested in another, whose levels each fall in one of that other's, leaves
         the model matrix short of full rank: the ANOVA then tests each term on the
         degrees of freedom it adds, gives a term that adds none no test, and says so in

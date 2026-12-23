@@ -15,9 +15,7 @@ import pandas as pd
 import pytest
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
-from patsy import dmatrix
 from scipy import stats
-from scipy.linalg import null_space
 from statsmodels.stats.diagnostic import het_breuschpagan
 
 from process_improve.experiments import Factor, TrueProcess, generate_design
@@ -26,7 +24,7 @@ from process_improve.experiments._analyses.box_cox import _recommendation, box_c
 from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
-from process_improve.experiments._analyses.ols_extractors import _term_p_values, _type_ii_by_rank
+from process_improve.experiments._analyses.ols_extractors import _tests_with_labels, _type_ii_by_rank
 from process_improve.experiments._analyses.prediction import _in_response_units
 from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
@@ -3635,131 +3633,145 @@ class TestSignificanceWithLabels:
         assert term in above["significant_terms"]
         assert term in self._quiet(runs, significance_level=p_value * 0.9999, **options)["not_significant_terms"]
 
-    def test_a_main_effect_aliased_with_interactions_of_labels_keeps_its_verdict(self) -> None:
-        """Nine runs of three factors at three labels, twice: each main effect lies in the other two's interaction.
-
-        A main effect has the test of its own sum of squares against the error of the fit, and the note
-        names the interactions it cannot be told from. Eight degrees of freedom: the main effects take six
-        and the two that C leaves of A:B the rest.
-        """
+    @staticmethod
+    def _nine_runs_twice() -> pd.DataFrame:
         cells = [(i, j, (i + j) % 3) for _ in range(2) for i in range(3) for j in range(3)]
-        runs = pd.DataFrame(cells, columns=list("ABC")).map(lambda level: "xyz"[level])
+        return pd.DataFrame(cells, columns=list("ABC")).map(lambda level: "xyz"[level])
+
+    def test_what_no_term_holds_alone_is_not_estimable_and_a_smaller_model_tests_it(self) -> None:
+        """Nine runs of three factors at three labels, twice: each term lies in the others, and none in one other."""
+        runs = self._nine_runs_twice()
         runs["y"] = 5 * (runs["A"] == "z") + np.random.default_rng(8).standard_normal(18)
         found = self._quiet(runs)
-        assert (found["significant_terms"], found["not_significant_terms"]) == (["A"], ["B", "C", "A:B"])
-        assert found["not_estimable_terms"] == ["A:C", "B:C"]
-        for said in ("A from B:C", "B from A:C", "C from A:B", "A:B from A:C, B:C", "leave it: A:B (2 of 4)."):
-            assert said in found["significance_note"]
-        error = np.sum((runs["y"] - runs.groupby(["A", "B"])["y"].transform("mean")) ** 2) / 9
-        for name in "BC":
-            between = 6 * np.sum((runs.groupby(name)["y"].mean() - runs["y"].mean()) ** 2) / 2
-            self._assert_p_value(runs, name, stats.f.sf(between / error, 2, 9))
+        assert (found["significant_terms"], found["not_significant_terms"]) == ([], [])
+        assert found["not_estimable_terms"] == ["A", "B", "C", "A:B", "A:C", "B:C"]
+        assert "main_effects" in found["significance_note"]
+        assert "partially_tested_terms" not in found
+        smaller = self._quiet(runs, model="main_effects")
+        assert (smaller["significant_terms"], smaller["not_significant_terms"]) == (["A"], ["B", "C"])
+        assert "significance_note" not in smaller
 
-    def test_a_factor_beside_empty_cells_is_tested_beside_what_can_be_estimated(self) -> None:
-        """With two of the nine cells of L and K empty, part of L:K lies in the main effects and the rest stays."""
-        rows = [(a, x, k) for _ in range(2) for a in (-1.0, 1.0) for x in "pqr" for k in "uvw"]
-        runs = pd.DataFrame([row for row in rows if row[1:] not in {("r", "w"), ("r", "v")}], columns=["A", "L", "K"])
-        runs["y"] = 3 * runs["A"] + (runs["K"] == "u") + np.random.default_rng(9).standard_normal(len(runs))
-        y = runs["y"].to_numpy()
-
-        def matrix(rhs: str) -> np.ndarray:
-            return np.asarray(dmatrix(rhs, runs))
-
-        both = matrix("0 + C(L, Sum):C(K, Sum) + C(L, Sum) + C(K, Sum)")[:, -4:]
-        main = matrix("C(L, Sum) + C(K, Sum)")
-        weights = null_space(np.hstack([both, main]))[:4]  # the combinations of L:K that the main effects make
-        rest = both @ null_space((both @ weights).T @ both)  # what is left of L:K, at right angles to them
-        others = np.hstack([matrix("(A + C(L, Sum))**2"), matrix("0 + A:C(K, Sum)"), rest])
-        rss = [
-            np.sum((y - columns @ np.linalg.lstsq(columns, y)[0]) ** 2)
-            for columns in (others, np.hstack([others, matrix("C(K, Sum)")]))
-        ]
-        df_resid = len(y) - np.linalg.matrix_rank(np.hstack([others, matrix("C(K, Sum)")]))
-        self._assert_p_value(runs, "K", stats.f.sf((rss[0] - rss[1]) / 2 / (rss[1] / df_resid), 2, df_resid))
-        assert "L:K (2 of 4)" in self._quiet(runs)["significance_note"]
-
-    def test_interactions_aliased_through_a_factor_of_labels_have_one_verdict(self) -> None:
-        """2^(4-1) with D = ABC a label: A:B and C:D are one contrast, tested once, where each had a verdict."""
-        x = np.vstack([_full_factorial(3)] * 2)
-        runs = pd.DataFrame(x, columns=list("ABC")).assign(D=np.where(x.prod(axis=1) > 0, "q", "p"))
-        runs["y"] = 10 + 3 * x[:, 0] + 2 * x[:, 0] * x[:, 1] + np.random.default_rng(1).standard_normal(16)
-        found = self._quiet(runs)
-        assert len(found["significant_terms"]) == 2
-        assert set(found["not_estimable_terms"]) | {"A"} | set(found["not_significant_terms"]) >= {"B", "C", "D"}
-        pairs = [{"A:B", "C:D"}, {"A:C", "B:D"}, {"B:C", "A:D"}]
-        tested = {*found["significant_terms"], *found["not_significant_terms"]} - set("ABCD")
-        assert [len(pair & tested) for pair in pairs] == [1, 1, 1]
-        assert pairs[0] & set(found["significant_terms"])
-        numeric = analyze_experiment(
-            runs.assign(D=x.prod(axis=1)), response_column="y", model="interactions", analysis_type="significance"
+    def test_a_term_held_in_part_by_others_is_tested_on_the_rest_and_a_key_says_so(self) -> None:
+        """One of the nine cells of L and K is empty: one contrast of the eight is common to L, K and L:K."""
+        rows = [(a, x, k) for _ in range(2) for a in (-1.0, 1.0) for x in "pqr" for k in "uvw" if x + k != "rw"]
+        runs = pd.DataFrame(rows, columns=["A", "L", "K"])
+        runs["y"] = (
+            3 * runs["A"] + (runs["L"] + runs["K"] == "qv") + np.random.default_rng(9).standard_normal(len(runs))
         )
-        assert "significance_note" not in numeric, "a chain of numeric terms carries its aliases in its name"
-        assert numeric["significant_terms"] == ["A", "A:B + C:D"]
+        found = self._quiet(runs)
+        assert found["partially_tested_terms"] == {
+            "L": {"df_tested": 1, "df_term": 2},
+            "K": {"df_tested": 1, "df_term": 2},
+            "L:K": {"df_tested": 3, "df_term": 4},
+        }
+        assert "partially_tested_terms" in found["significance_note"]
+        full, without = (smf.ols(f"y ~ A*L + A*K {more}", runs).fit() for more in ("+ L:K", ""))
+        assert without.df_resid - full.df_resid == 3
+        ratio = (without.ssr - full.ssr) / 3 / full.mse_resid
+        self._assert_p_value(runs, "L:K", stats.f.sf(ratio, 3, full.df_resid))
+
+    @pytest.mark.parametrize(
+        ("labels", "tested"), [("pqrs", {"L": {"df_tested": 2, "df_term": 3}}), ("pr", None)], ids=["part", "whole"]
+    )
+    def test_the_effect_of_a_block_is_not_that_of_a_factor_of_labels(self, labels: str, tested: dict | None) -> None:
+        """L holds the difference of the blocks, which alone act, in part or wholly: L keeps what is within them."""
+        rows = [(t, x) for _ in range(3) for t in (-1.0, 1.0) for x in labels]
+        runs = pd.DataFrame(rows, columns=["T", "L"]).assign(Block=lambda d: np.where(d["L"].isin(["p", "q"]), 1, 2))
+        runs["y"] = 9.0 * runs["Block"] + np.random.default_rng(1).standard_normal(len(runs))
+        found = self._quiet(runs, model="main_effects")
+        assert found["significant_terms"] == []
+        assert found.get("partially_tested_terms") == tested
+        assert found["not_estimable_terms"] == ([] if tested else ["L"])
+        if tested:
+            full, without = (smf.ols(f"y ~ T + C(Block) {more}", runs).fit() for more in ("+ L", ""))
+            ratio = (without.ssr - full.ssr) / 2 / full.mse_resid
+            self._assert_p_value(runs, "L", stats.f.sf(ratio, 2, full.df_resid), model="main_effects")
+
+    @pytest.mark.parametrize("word", [["A", "B", "C"], ["A", "B"]])
+    def test_a_chain_aliased_through_a_factor_of_labels_is_one_entry(self, word: list[str]) -> None:
+        """D = ABC, and D = AB, as a label: the lists are those of the numeric D, under the names of the effects."""
+        x = np.vstack([_full_factorial(3)] * 2)
+        runs = pd.DataFrame(x, columns=list("ABC"))
+        runs["y"] = 10 + 3 * x[:, 0] + 2 * x[:, 0] * x[:, 1] + np.random.default_rng(1).standard_normal(16)
+        numeric = runs.assign(D=runs[word].prod(axis=1))
+        both = ["significance", "effects"]
+        expected = self._quiet(numeric, analysis_type=both)
+        found = self._quiet(numeric.assign(D=np.where(numeric["D"] > 0, "q", "p")), analysis_type=both)
+        for key in ("significant_terms", "not_significant_terms", "not_estimable_terms"):
+            assert set(found[key]) == set(expected[key])
+        assert set(found["significant_terms"] + found["not_significant_terms"]) == set(found["effects"])
+        assert "significance_note" not in found
+
+    @pytest.mark.parametrize("active", ["D:E", "A"])
+    def test_a_chain_is_tested_beside_an_interaction_it_is_not_aliased_with(self, active: str) -> None:
+        """A = BC, B and C labels, D:E correlated with A: the chain is tested given D:E, as with B and C numeric."""
+        b, c = np.repeat([-1.0, -1, 1, 1], 8), np.repeat([-1.0, 1, -1, 1], 8)
+        d = np.tile([-1.0, 1], 16)
+        runs = pd.DataFrame(
+            {"A": b * c, "B": b, "C": c, "D": d, "E": d * b * c * np.tile([1, 1, 1, 1, 1, 1, -1, -1], 4)}
+        )
+        runs["y"] = 2 * (runs["D"] * runs["E"] if active == "D:E" else runs["A"])
+        runs["y"] += np.random.default_rng(3).standard_normal(32)
+        model = "y ~ A + B + C + D + E + B:C + D:E"
+        labelled = runs.assign(B=np.where(b > 0, "q", "p"), C=np.where(c > 0, "q", "p"))
+        found = self._quiet(labelled, model=model)
+        assert found["significant_terms"] == [{"A": "A + B:C"}.get(active, active)]
+        t_test = smf.ols("y ~ A + B + C + D + E + D:E", runs).fit().pvalues["A"]
+        self._assert_p_value(labelled, "A + B:C", t_test, model=model)
 
     @pytest.mark.slow
-    @pytest.mark.parametrize("design", ["correlated", "random"])
-    def test_an_inert_main_effect_is_not_found_through_an_interaction_it_is_not_aliased_with(self, design: str) -> None:
-        """A = BC, B and C labels, and only D:E active: the test of A dropped D:E too, and A was always found."""
-        b, c = np.repeat([-1, -1, 1, 1], 8), np.repeat([-1, 1, -1, 1], 8)
-        d = np.tile([-1, 1], 16)
-        e = d * b * c * np.tile([1, 1, 1, 1, 1, 1, -1, -1], 4)  # D:E and A have a correlation of 0.5
-
+    @pytest.mark.parametrize("design", ["aliased", "blocks", "unbalanced"])
+    def test_a_term_without_effect_is_found_at_the_stated_rate(self, design: str) -> None:
         def found(rng: np.random.Generator) -> bool:
-            signs = np.array([b, c, d, e]) if design == "correlated" else rng.choice([-1, 1], (4, 20))
-            while (
-                np.linalg.matrix_rank(
-                    np.vstack([np.ones(signs.shape[1]), signs, signs[0] * signs[1], signs[2] * signs[3]])
-                )
-                < 7
-            ):
-                signs = rng.choice([-1, 1], (4, 20))  # some other term was aliased
-            runs = pd.DataFrame(dict(zip("BCDE", signs, strict=True))).assign(A=signs[0] * signs[1])
-            runs["y"] = 4.0 * runs["D"] * runs["E"] + rng.standard_normal(len(runs))
-            runs = runs.assign(B=np.where(runs["B"] > 0, "hi", "lo"), C=np.where(runs["C"] > 0, "hi", "lo"))
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                p_values, aliases, in_part = _term_p_values(smf.ols("y ~ A + B + C + D + E + B:C + D:E", runs).fit())
-            assert (aliases, in_part) == ({"A": ["B:C"]}, [])
-            assert p_values["D:E"] < 0.05
-            return p_values["A"] < 0.05
+            if design == "blocks":  # four labels over two blocks, which act
+                runs = pd.DataFrame({"T": np.tile([-1.0, 1], 12), "L": np.tile(list("ppqqrrss"), 3)})
+                block = np.where(runs["L"].isin(["p", "q"]), -1.0, 1.0)
+                rhs, inert, signal = "Block1 + T + L", "L", 3 * block
+                runs = runs.assign(Block1=block)
+            else:
+                b, c, d, e = rng.choice([-1.0, 1], (4, 24))
+                runs = pd.DataFrame({"A": b * c, "B": np.where(b > 0, "q", "p"), "C": np.where(c > 0, "q", "p")})
+                runs = runs.assign(D=d, E=e, L=rng.choice(list("xyz"), 24))
+                inert = "A + B:C" if design == "aliased" else "L"
+                rhs, signal = "A + B + C + D + E + B:C + D:E" + " + L" * (design == "unbalanced"), 4 * d * e
+            fit = smf.ols(f"y ~ {rhs}", runs.assign(y=signal + rng.standard_normal(24))).fit()
+            return _tests_with_labels(fit, blocks=("Block1",))[0][inert] < 0.05
 
-        assert_rate(found, 0.05, draws=1000)
-
-    @pytest.mark.slow
-    def test_a_plackett_burman_design_does_not_find_a_factor_without_effect(self) -> None:
-        """Numeric terms aliased in part: with A, B and A:B active, E was found in every one of 60 responses."""
-        first = [1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1]
-        twelve = np.array([np.roll(first, by) for by in range(11)] + [[-1] * 11], dtype=float)[:, :5]
-        design = pd.DataFrame(np.vstack([twelve] * 2), columns=list("ABCDE"))
-        signal = 3 * design["A"] + 3 * design["B"] + 3 * design["A"] * design["B"]
-
-        def found(rng: np.random.Generator) -> bool:
-            runs = design.assign(y=signal + rng.standard_normal(24))
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                p_values, aliases, _ = _term_p_values(smf.ols("y ~ (A + B + C + D + E)**2", runs).fit())
-            assert "A:B" not in aliases["E"]
-            return p_values["E"] < 0.05
-
-        assert_rate(found, 0.05, draws=400)
-
-    @pytest.mark.parametrize("p", [1, 2, 3])
-    def test_a_regular_fraction_of_numeric_factors_has_the_t_tests_of_its_chains(self, p: int) -> None:
-        """2^(6-p): one verdict a chain, by the t-test of its leader in the model of the leaders alone."""
-        x = np.vstack([_full_factorial(6 - p)] * 2)
-        runs = pd.DataFrame(x, columns=list("ABCDEF")[: 6 - p])
-        for name, word in zip("FED"[:p], ([0, 1, 2], [0, 1], [0, 2]) if p > 1 else ([0, 1, 2, 3],), strict=False):
-            runs[name] = x[:, word].prod(axis=1)
-        runs["y"] = 2 * runs["A"] + np.random.default_rng(p).standard_normal(len(runs))
-        rhs = f"({' + '.join('ABCDEF')})**2"
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            fit = smf.ols(f"y ~ {rhs}", runs).fit()
-            p_values, aliases, in_part = _term_p_values(fit)
-        leaders = [name.split(" ")[0] for name in p_values]
-        expected = smf.ols(f"y ~ {' + '.join(leaders)}", runs).fit().pvalues[leaders]
-        np.testing.assert_allclose(list(p_values.values()), expected, rtol=1e-10, atol=1e-14)
-        assert (aliases, in_part) == ({}, [])
+            assert_rate(found, 0.05, draws=600)
+
+    @pytest.mark.parametrize("design", ["nine runs", "chains", "random", "blocks"])
+    def test_the_order_of_the_factors_the_rows_and_the_labels_changes_nothing(self, design: str) -> None:
+        rng = np.random.default_rng(12)
+        if design == "nine runs":
+            runs = self._nine_runs_twice()
+        elif design == "chains":
+            x = np.vstack([_full_factorial(3)] * 2)
+            runs = pd.DataFrame(x, columns=list("ABC")).assign(D=np.where(x.prod(axis=1) > 0, "q", "p"))
+        else:
+            runs = pd.DataFrame(rng.choice([-1.0, 1], (18, 4)), columns=list("ABCD"))
+            runs["L"] = rng.choice(list("xyz"), 18)
+        blocks = "Block1 + " if design == "blocks" else ""
+        runs["Block1"] = rng.choice([-1.0, 1], len(runs))
+        runs["y"] = rng.standard_normal(len(runs)) + 2 * pd.factorize(runs["A"])[0]
+
+        def p_values(table: pd.DataFrame) -> pd.Series:
+            """Return each entry's p-value, the entries and the factors in them in one order, without signs."""
+            factors = " + ".join(name for name in table if name not in {"y", "Block1"})
+            fit = smf.ols(f"y ~ {blocks}({factors}){'' if blocks else '**2'}", table).fit()
+            found = _tests_with_labels(fit, blocks=("Block1",))[0]
+            chains = [[":".join(sorted(term.split(":"))) for term in re.split(" [+-] ", entry)] for entry in found]
+            return pd.Series(found.values(), index=[" + ".join(sorted(chain)) for chain in chains]).sort_index()
+
+        swap = {"x": "z", "z": "x", "p": "q", "q": "p"}
+        labelled = [name for name in runs if not pd.api.types.is_numeric_dtype(runs[name])]
+        swapped = runs.assign(**{name: runs[name].map(lambda label: swap.get(label, label)) for name in labelled})
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for changed in (runs[list(runs)[::-1]], shuffle_rows(runs), swapped):
+                pd.testing.assert_index_equal(p_values(changed).index, p_values(runs).index)
+                assert_unchanged(p_values, runs, changed, rtol=1e-7)
 
 
 # The coefficients' scale: coding="actual", "coded", or ranges (#513)
