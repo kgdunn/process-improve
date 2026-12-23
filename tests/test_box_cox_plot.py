@@ -171,13 +171,47 @@ def test_a_run_without_a_response_or_a_setting_is_left_out() -> None:
 def test_what_cannot_be_profiled_says_why() -> None:
     runs = _runs().drop(columns="Block").iloc[:4]
     saturated = {"model_summary": {"formula": "y ~ C(B) * Cat"}}
-    assert "no residual degrees of freedom" in _spec(runs, saturated).title
+    assert "The model leaves 0 residual degrees of freedom" in _spec(runs, saturated).title
     with pytest.raises(ValueError, match="Zinc"):
         _spec(runs, {"model_summary": {"formula": "y ~ A + Zinc"}})
     with pytest.raises(
         ValueError, match="dunder access"
     ):  # the formula is evaluated, and can come from a tool's caller
         _spec(runs, {"model_summary": {"formula": "y ~ I(__import__('os').getpid())"}})
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")  # a saturated fit divides by its zero degrees of freedom
+@pytest.mark.parametrize(
+    ("model", "residual_df", "response"),
+    [
+        ("A * B * C", 0, "noisy"),
+        ("(A + B + C) ** 2", 1, "noisy"),
+        ("A * B + A:C + C", 2, "noisy"),
+        ("A * B + C", 3, "noisy"),
+        ("A + B + C", 4, "on the plane"),
+        ("A + B + C", 4, "constant"),
+    ],
+)
+def test_the_plot_gives_the_analysis_s_lambda_or_refuses_for_its_reason(
+    model: str, residual_df: int, response: str
+) -> None:
+    runs = pd.DataFrame(list(itertools.product((-1.0, 1.0), repeat=3)), columns=list("ABC"))
+    noise = np.random.default_rng(5).normal(0, 0.1, 8)
+    runs["y"] = {
+        "noisy": np.exp(3 + 0.3 * runs["A"] + 0.2 * runs["B"] + noise),
+        "on the plane": 10 + 2 * runs["A"] + runs["B"],
+        "constant": 5.0 + 0 * runs["A"],
+    }[response]
+    analysis = analyze_experiment(runs, response_column="y", model=model, analysis_type="box_cox")
+    found, spec = analysis["box_cox"], _spec(runs, analysis)
+    assert found["residual_df"] == residual_df
+    assert (found["lambda"] is None) == (residual_df < 2 or response != "noisy")
+    if found["lambda"] is None:
+        assert spec.title == f"Box-Cox Plot - {found['note']}"
+        assert spec.panels == []
+        assert "optimal_lambda" not in spec.metadata
+    else:
+        assert spec.metadata["optimal_lambda"] == pytest.approx(found["lambda"], abs=1e-6)
 
 
 def test_a_peak_at_the_end_of_the_range_is_named_as_one() -> None:

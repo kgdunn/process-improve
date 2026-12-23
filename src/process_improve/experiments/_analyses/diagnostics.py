@@ -16,6 +16,8 @@ from statsmodels.stats.stattools import durbin_watson
 from process_improve._linalg import is_negligible
 from process_improve.univariate.classical import autocorrelation
 
+from ._shared import fits_exactly
+
 logger = logging.getLogger(__name__)
 
 #: The run-order check when it is not run: no order known, or no residual to check.
@@ -253,7 +255,9 @@ def _run_residual_diagnostics(
 
     A saturated model (no residual degrees of freedom) fits every run exactly, so its
     residuals are rounding noise: the tests are then not run, their entries are
-    ``None``, and a ``note`` says why. ``run_order`` still gives ``known`` and ``positions``.
+    ``None``, and a ``note`` says why. So it is with a model that fits every run exactly with
+    degrees of freedom to spare, as one does whose response is the same in every run. ``run_order``
+    still gives ``known`` and ``positions``.
 
     Parameters
     ----------
@@ -271,7 +275,8 @@ def _run_residual_diagnostics(
     residuals = ols_result.resid.values
     fitted = ols_result.fittedvalues.values
     labels, labels_note = _run_labels(ols_result.resid.index)
-    if ols_result.df_resid <= 0:
+    saturated = ols_result.df_resid <= 0
+    if saturated or fits_exactly(residuals, ols_result.model.endog):
         return {
             "residual_diagnostics": {
                 "shapiro_wilk": {"statistic": None, "p_value": None},
@@ -293,6 +298,9 @@ def _run_residual_diagnostics(
                                 "Saturated model - no residual degrees of freedom, so the residuals are rounding "
                                 "noise and the residual tests are not run. Fit fewer terms, or use "
                                 "analysis_type='lenth_method'."
+                                if saturated
+                                else "The model fits every run exactly, so the residuals are rounding noise and the "
+                                "residual tests are not run."
                             ),
                             labels_note,
                         ],

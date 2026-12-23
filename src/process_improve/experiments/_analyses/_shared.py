@@ -11,10 +11,12 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
+from numpy.typing import ArrayLike
 from patsy import ModelDesc, Term
 from scipy import stats
 from statsmodels.regression.linear_model import OLS, OLSResults, RegressionResultsWrapper
 
+from process_improve._linalg import is_negligible
 from process_improve.experiments.designs_utils import BLOCK_COL
 
 
@@ -249,6 +251,18 @@ def with_error(
 def has_error_variance(ols_result: RegressionResultsWrapper) -> bool:
     """Return whether the fit has an error variance to test its terms against: a prior sigma, or degrees of freedom."""
     return getattr(ols_result, "prior_sigma", None) is not None or int(ols_result.df_resid) > 0
+
+
+def fits_exactly(residuals: ArrayLike, response: ArrayLike) -> bool:
+    """Return whether the residuals are rounding error, so that the fit has no error to judge anything by.
+
+    They are when each is negligible beside the spread of the response, or beside the response itself where it
+    does not vary, or is no larger than the last digits of the response's largest value.
+    """
+    y = np.asarray(response, dtype=float)
+    spread = y - y.mean() if np.ptp(y) > 0 else y
+    last_digits = 100 * np.finfo(float).eps
+    return bool(is_negligible(residuals, spread).all() or is_negligible(residuals, y, rtol=last_digits).all())
 
 
 def critical_value(ols_result: RegressionResultsWrapper, alpha: float) -> float:

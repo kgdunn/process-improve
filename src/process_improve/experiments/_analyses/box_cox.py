@@ -20,6 +20,15 @@ stays below a critical value, and three conventions set that value:
 - ``"chi2_residual"``: S_min exp(chi2_1 / nu), the likelihood ratio's rule with the nu residual
   degrees of freedom in place of the n runs, as Box and Draper (2007, Eq. 8.4.5) write it:
   ln S(lambda) - ln S(lambda_hat) <= chi2(1) / nu.
+
+The likelihood is -n/2 ln S(lambda), and S is the squared length of nu numbers, the residuals in the
+nu dimensions the model leaves. With nu = 0 it is zero at every power. With nu = 1 it is the square of
+one number, which passes through zero at some power as a rule: the likelihood has no maximum there, and
+the power says only where that number vanishes. A curve in two dimensions or more passes beside the
+origin, so S has a least value above zero. Choosing one power therefore needs nu >= 2, and choosing a
+power and a shift, a surface of two parameters, nu >= 3. In runs simulated from a log-linear model, the
+``"t"`` interval of 95% holds the true power in 95% of cases at nu = 2 and in 51% at nu = 1, where
+half of the likelihood ratio's intervals have no width (#1969).
 """
 
 from __future__ import annotations
@@ -31,6 +40,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 from scipy import optimize, stats
+
+from ._shared import fits_exactly
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -55,6 +66,30 @@ def _scaled_power(y: np.ndarray, lmbda: float, log_gm: float) -> np.ndarray:
     return np.expm1(lmbda * log_y) / lmbda * np.exp((1.0 - lmbda) * log_gm)
 
 
+#: What to do when the runs cannot choose a power.
+_REMEDY = "Fit a smaller model or add runs, or name the transform, such as transform='log' or ('box_cox', lambda)."
+
+
+def _no_choice(residual_df: int, parameters: int, *, exact: bool) -> str | None:
+    """Say why the runs cannot choose this many ``parameters`` of the transform, or return None when they can.
+
+    See the module's text for the least residual degrees of freedom, one more than the parameters.
+    """
+    if residual_df <= parameters:
+        chosen = "a power" if parameters == 1 else "a power and a shift"
+        return (
+            f"The model leaves {residual_df} residual degree{'' if residual_df == 1 else 's'} of freedom, and choosing "
+            f"{chosen} by the likelihood needs {parameters + 1} or more: with fewer, some choice takes the residuals "
+            f"to zero whatever the responses are. {_REMEDY}"
+        )
+    if exact:
+        return (
+            "The model fits every run exactly on the transformed scale, so no residual is left to choose "
+            f"a power by. {_REMEDY}"
+        )
+    return None
+
+
 @dataclass(frozen=True)
 class _Profile:
     """SSE(lambda) of the scaled power over the searched range: its least value, where it is, and the grid's values."""
@@ -66,6 +101,12 @@ class _Profile:
     sse: Callable[[float], float]
     grid: np.ndarray
     values: np.ndarray
+    exact: bool
+
+    @property
+    def withheld(self) -> str | None:
+        """Why the runs cannot choose a power, as the analysis, the transform and the plot say; None when they can."""
+        return _no_choice(self.residual_df, 1, exact=self.exact)
 
 
 def _profile(y: np.ndarray, exog: np.ndarray) -> _Profile:
@@ -89,7 +130,9 @@ def _profile(y: np.ndarray, exog: np.ndarray) -> _Profile:
     hi = float(grid[min(best + 1, len(grid) - 1)])
     refined = optimize.minimize_scalar(sse, bounds=(lo, hi), method="bounded")
     lmbda = float(refined.x) if refined.success and sse(float(refined.x)) <= values[best] else float(grid[best])
-    return _Profile(lmbda, sse(lmbda), len(y), len(y) - basis.shape[1], sse, grid, values)
+    scaled = _scaled_power(y, lmbda, log_gm)
+    exact = fits_exactly(scaled - basis @ (basis.T @ scaled), scaled)
+    return _Profile(lmbda, sse(lmbda), len(y), len(y) - basis.shape[1], sse, grid, values, exact)
 
 
 def check_alpha(alpha: float) -> None:
@@ -113,8 +156,6 @@ def _critical_sse(
     if interval == "likelihood":
         return s_min * float(np.exp(chi2 / n_runs))
     nu = residual_df
-    if nu < 1:
-        raise ValueError(f"The {interval!r} interval needs residual degrees of freedom; the model leaves none.")
     if interval == "chi2_residual":
         return s_min * float(np.exp(chi2 / nu))
     if parameters == 1:  # t^2 is F on 1 and nu, which the books print as t
@@ -166,11 +207,13 @@ def box_cox_profile(
     Raises
     ------
     ValueError
-        If ``alpha`` is not between 0 and 1, ``interval`` is not one of :data:`INTERVALS`, or ``interval`` is
-        ``"t"`` or ``"chi2_residual"`` for a model that leaves no residual degrees of freedom.
+        If ``alpha`` is not between 0 and 1, ``interval`` is not one of :data:`INTERVALS`, or the runs cannot
+        choose a power: the model leaves fewer than two residual degrees of freedom, or fits every run exactly.
     """
     check_alpha(alpha)
     profile = _profile(y, exog)
+    if profile.withheld:
+        raise ValueError(profile.withheld)
     critical = _critical_sse(profile.s_min, profile.n_runs, profile.residual_df, alpha, interval)
     return profile.lmbda, _limits(profile, critical)
 
@@ -303,10 +346,11 @@ def box_cox_shifted_profile(
         ``lambda`` and ``shift``, the pair chosen; ``sse``, its S, on ``residual_df`` degrees of freedom;
         ``at_end``, ``"lower"`` or ``"upper"`` when the pair is at that end of ``shifts``, or None;
         ``confidence_level``; ``regions``, keyed by convention, each with its ``critical_sse`` and
-        ``unshifted_inside`` (None when a response is 0 or less, so no shift is not possible), or None for
-        a convention on the residual degrees of freedom when the model leaves none, and None as a whole
-        with ``at_end``; and ``lambdas``, ``shifts`` and ``sse_grid``, S at each shift (a row) and power
-        (a column), to draw the regions' contours.
+        ``unshifted_inside`` (None when a response is 0 or less, so no shift is not possible), and None as a
+        whole with ``at_end``; and ``lambdas``, ``shifts`` and ``sse_grid``, S at each shift (a row) and power
+        (a column), to draw the regions' contours. When the runs cannot choose a pair, as the model leaves
+        fewer than three residual degrees of freedom or fits every run exactly, ``lambda``, ``shift``,
+        ``sse``, ``at_end`` and ``regions`` are None and a ``note`` says why.
 
     Raises
     ------
@@ -332,14 +376,20 @@ def box_cox_shifted_profile(
     shift, at_end = _least_shift(y, basis, lambdas, grid, values.min(axis=1))
     power, s_min = _least_power(y, basis, lambdas, shift)
     residual_df = len(y) - basis.shape[1]
+    scaled = _scaled_power(y + shift, power, float(np.mean(np.log(y + shift))))
+    reason = _no_choice(residual_df, 2, exact=fits_exactly(scaled - basis @ (basis.T @ scaled), scaled))
     unshifted = None if y.min() <= 0 else _least_power(y, basis, lambdas, 0.0)[1]
+    drawn = {
+        "lambdas": [float(v) for v in lambdas],
+        "shifts": [float(v) for v in grid],
+        "sse_grid": values.tolist(),
+    }
+    if reason:
+        withheld = dict.fromkeys(("lambda", "shift", "sse", "at_end", "regions"))
+        return {**withheld, "residual_df": residual_df, "confidence_level": 1.0 - alpha, "note": reason, **drawn}
     regions: dict[str, Any] = {}
     for name in INTERVALS:
-        try:
-            critical = _critical_sse(s_min, len(y), residual_df, alpha, name, parameters=2)
-        except ValueError:  # a convention on the residual df, for a model that leaves none
-            regions[name] = None
-            continue
+        critical = _critical_sse(s_min, len(y), residual_df, alpha, name, parameters=2)
         inside = None if unshifted is None else bool(unshifted <= critical)
         regions[name] = {"critical_sse": critical, "unshifted_inside": inside}
     return {
@@ -350,9 +400,7 @@ def box_cox_shifted_profile(
         "at_end": at_end,
         "confidence_level": 1.0 - alpha,
         "regions": None if at_end else regions,
-        "lambdas": [float(v) for v in lambdas],
-        "shifts": [float(v) for v in grid],
-        "sse_grid": values.tolist(),
+        **drawn,
     }
 
 
@@ -405,10 +453,12 @@ def _run_box_cox(
         ``{"box_cox": {...}}`` with ``lambda``; ``lambda_ci``, the likelihood ratio's interval;
         ``confidence_level``; ``sse``, the least residual sum of squares of the scaled power, on
         ``residual_df`` degrees of freedom; ``intervals``, each convention's ``lambda_ci`` and its
-        ``critical_sse``, keyed by name (``"t"`` and ``"chi2_residual"`` are None when the model
-        leaves no residual degrees of freedom); ``transformed_values`` and ``recommendation``; and,
-        with ``shifts``, ``shifted``, the power and the shift chosen together. Or an ``error``, beside
-        ``shifted`` when a response is 0 or less and the shifts make every one positive.
+        ``critical_sse``, keyed by name; ``transformed_values`` and ``recommendation``; and,
+        with ``shifts``, ``shifted``, the power and the shift chosen together. When the runs cannot
+        choose a power, as the model leaves fewer than two residual degrees of freedom or fits every
+        run exactly, each of these but the level and ``residual_df`` is None (``intervals`` one None
+        for each convention), and a ``note`` says why. Or an ``error``, beside ``shifted`` when a
+        response is 0 or less and the shifts make every one positive.
     """
     y = np.asarray(design_df[response_col], dtype=float)
     model_matrix = np.ones((len(y), 1)) if exog is None else np.asarray(exog, dtype=float)
@@ -418,13 +468,15 @@ def _run_box_cox(
         return {"box_cox": {"error": "Box-Cox requires all positive response values.", **shifted}}
 
     profile = _profile(y, model_matrix)
+    if profile.withheld:
+        withheld = dict.fromkeys(("lambda", "lambda_ci", "sse", "transformed_values", "recommendation"))
+        kept = {"confidence_level": 1.0 - alpha, "residual_df": profile.residual_df}
+        return {
+            "box_cox": {**withheld, **kept, "intervals": dict.fromkeys(INTERVALS), "note": profile.withheld, **shifted}
+        }
     intervals: dict[str, Any] = {}
     for name in INTERVALS:
-        try:
-            critical = _critical_sse(profile.s_min, profile.n_runs, profile.residual_df, alpha, name)
-        except ValueError:  # a convention on the residual df, for a model that leaves none
-            intervals[name] = None
-            continue
+        critical = _critical_sse(profile.s_min, profile.n_runs, profile.residual_df, alpha, name)
         intervals[name] = {"lambda_ci": list(_limits(profile, critical)), "critical_sse": critical}
     ci = intervals["likelihood"]["lambda_ci"]
 

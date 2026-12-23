@@ -4772,10 +4772,9 @@ def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str
     ``lambda`` and its 95% interval ``ci``; ``suggests``, the transform of :data:`TRANSFORMS` the interval
     holds nearest lambda (``log`` at 0, ``sqrt`` at 0.5, ``inverse`` at -1), or None when it holds 1, the
     results as they are, or none of them; and ``current``, the transform fitted. None when the method
-    cannot be used: a result at 0 or below, or no residual degrees of freedom to judge a fit by.
+    cannot be used: a result at 0 or below, or too few residual degrees of freedom to choose a power by,
+    as the library judges.
     """
-    if not (raw > 0).all() or fit["out"]["model_summary"]["df_residual"] < 1:
-        return None
     try:
         with _listening():
             found = doe.analyze_experiment(
@@ -4789,7 +4788,7 @@ def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str
     except (ValueError, np.linalg.LinAlgError):
         return None
     found = found.get("box_cox") or {}
-    if "lambda" not in found:
+    if found.get("lambda") is None:  # the results or the model's residuals cannot choose one
         return None
     low, high = found["lambda_ci"]
     inside = [t for t, power in BOX_COX_POWERS.items() if low <= power <= high]

@@ -562,7 +562,7 @@ Also:
   analyze the log, the square root or the inverse of the response, and gives its answers in
   the response's own units.
   - *Details:* The response as measured, or its log, square root or inverse. Box-Cox's
-    interval offers the transform.
+    interval offers the transform, when the model leaves two residual degrees of freedom or more.
 - **Effects that cannot be told apart are shown as one.** Neither is given the credit alone.
   - *Details:* Aliased terms are estimated once, as their chain (`T + P·F`).
 - **A design with no spare runs is still judged.**

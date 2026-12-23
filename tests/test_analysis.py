@@ -789,6 +789,36 @@ def _residual_diagnostics(df: pd.DataFrame) -> dict:
     return found["residual_diagnostics"]
 
 
+class TestResidualsOfAnExactFit:
+    """A model can fit every run exactly with degrees of freedom to spare: its residuals are then rounding (EX5-23)."""
+
+    @pytest.mark.parametrize("scale", [1e-9, 1.0, 1e9])
+    @pytest.mark.parametrize("model", ["main_effects", "A"])
+    def test_a_constant_response_or_an_exact_plane_has_no_residual_to_test(self, model: str, scale: float) -> None:
+        """Shapiro and Wilk's statistic of y = 5 in every run was 0.849, with a p-value of 0.093."""
+        df = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        df["y"] = scale * (5.0 + (0.3 * df["A"] if model == "A" else 0.0))
+        found = analyze_experiment(df, response_column="y", model=model, analysis_type="residual_diagnostics")
+        assert found["model_summary"]["df_residual"] > 0
+        rd = found["residual_diagnostics"]
+        assert rd["shapiro_wilk"] == rd["breusch_pagan"] == {"statistic": None, "p_value": None}
+        assert rd["durbin_watson"] is None
+        assert rd["externally_studentized_residuals"] == rd["cooks_distance"] == [None] * 8
+        assert rd["note"].startswith("The model fits every run exactly")
+
+    @pytest.mark.parametrize("offset", [0.0, 1e6])
+    def test_small_residuals_that_are_not_rounding_are_tested(self, offset: float) -> None:
+        df = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        noise = np.random.default_rng(1).normal(size=8)
+        df["y"] = offset + 100 * df["A"] + 1e-3 * noise
+        rd = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")[
+            "residual_diagnostics"
+        ]
+        residuals = sm.OLS(noise, sm.add_constant(df[list("ABC")])).fit().resid
+        assert rd["shapiro_wilk"]["statistic"] == pytest.approx(stats.shapiro(residuals).statistic, rel=1e-4)
+        assert rd["durbin_watson"] is not None
+
+
 class TestResidualsInRunOrder:
     """#802 G3: the residuals' lag-1 autocorrelation in run order, which is why BHH randomize."""
 

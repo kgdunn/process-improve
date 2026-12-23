@@ -518,6 +518,15 @@ class TestStudentizedResiduals:
             assert spec.panels == []
             assert spec.plot_type == plot_type
 
+    def test_a_fit_of_every_run_exactly_is_said_to_leave_no_residual(self) -> None:
+        runs = _FACTORIAL.iloc[:8].assign(y=5.0)
+        found = analyze_experiment(
+            runs, response_column="y", model="y ~ A + B", analysis_type=["anova", "residual_diagnostics"]
+        )
+        spec = create_plot("residuals_vs_order", analysis_results=found, studentized=True).to_spec()
+        assert spec.title.endswith("the model fits every run exactly, so there is no residual to judge")
+        assert spec.panels == []
+
     def test_without_the_model_summary_there_are_no_degrees_of_freedom_to_go_by(self, delivery: dict[str, Any]) -> None:
         bare = {"residual_diagnostics": delivery["residual_diagnostics"]}
         spec = create_plot("residuals_vs_order", analysis_results=bare, studentized=True).to_spec()

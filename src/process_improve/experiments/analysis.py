@@ -1625,7 +1625,8 @@ def analyze_experiment(  # noqa: PLR0913
         small, and 1,000 above 10,000 runs; the draws are fixed by the design, and the order of the rows
         does not matter. They add about a twentieth to the time of a call for these diagnostics alone,
         and up to a half where the p-value is small. Where the statistic has one
-        value whatever the responses are, both are ``None`` and a ``note`` says so. Its ``durbin_watson`` is
+        value whatever the responses are, both are ``None`` and a ``note`` says so. A model that fits every
+        run exactly has no residual to test, so every test is ``None``, with a ``note``. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),
         and the Durbin-Watson statistic in run order, and ``positions``, each residual's place in
@@ -1633,6 +1634,12 @@ def analyze_experiment(  # noqa: PLR0913
         is more than twice its standard error, a sign that successive runs are serially
         dependent, which is why Box, Hunter and Hunter randomize the run order. Without one,
         ``run_order["known"]`` is ``False``.
+
+        ``"box_cox"`` chooses the power of the response by the profile likelihood of the model:
+        ``lambda``, its interval ``lambda_ci`` and a ``recommendation``. The model must leave two
+        residual degrees of freedom or more, and not fit every run exactly: with fewer, some power
+        takes the residuals to zero whatever the responses are. These are ``None`` otherwise, and a
+        ``note`` says why.
 
         ``"split_plot"`` is for a design whose hard-to-change factors change only
         between whole plots. Every other analysis is ordinary least squares, which
@@ -1717,7 +1724,9 @@ def analyze_experiment(  # noqa: PLR0913
         fitted on the transformed response, so predictions and intervals are on that
         scale (reported as ``prediction_scale`` / ``scale``), and confirmation runs are
         transformed the same way before they are compared. ``"box_cox"`` alone chooses ``lambda``
-        by the profile likelihood of the model. A response outside the transform's
+        by the profile likelihood of the model, and raises ``ValueError`` when the runs cannot choose one:
+        when the model leaves fewer than two residual degrees of freedom, where some power takes the
+        residuals to zero whatever the responses are, or fits every run exactly. A response outside the transform's
         domain raises ``ValueError``, and so does a parameter that takes it past double precision.
     coding : {"auto", "actual", "coded"}, dict or None, default "auto"
         The scale of the ``"coefficients"``, the ``"confidence_intervals"`` and the

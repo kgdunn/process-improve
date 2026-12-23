@@ -403,6 +403,15 @@ def test_a_fit_that_uses_every_run_is_not_told_that_it_fits_well_or_that_its_res
 
 
 @pytest.mark.slow
+def test_a_response_the_same_in_every_run_leaves_no_residual_to_judge() -> None:
+    """Degrees of freedom are left, and the residuals are rounding: they were called close to normal."""
+    rows = [[a, b, 5.0] for a, b, _ in CORNERS * 2]
+    residuals = reviewed({"columns": columns(A="factor", B="factor", y="response"), "rows": rows})["residuals"]
+    assert residuals["status"] == "cannot_tell"
+    assert residuals["reason"].endswith("The model fits every run exactly, so its residuals say nothing of the noise.")
+
+
+@pytest.mark.slow
 def test_the_spread_of_the_residuals_is_called_even_only_where_it_was_tested() -> None:
     """Each corner run twice, and a term for each: the spread always tested as uneven, whatever the responses."""
     corners = product((-1, 1), repeat=3)

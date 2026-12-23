@@ -586,6 +586,9 @@ def _residuals(name: str, fit: Fit, call: str) -> Answer | None:
         return Answer("cannot_tell", f"{name}: {EXACT}. Every residual is zero, and says nothing of the noise.")
     if not checks:
         return None
+    if "shapiro_wilk" in checks and (checks["shapiro_wilk"] or {}).get("statistic") is None:
+        said = "The model fits every run exactly, so its residuals say nothing of the noise."
+        return Answer("cannot_tell", f"{name}: {said}")
     here, serial = "residual_diagnostics", checks.get("run_order") or {}
     doubts, cited = [], []
     tests = {"shapiro_wilk": "they are not close to normal", "breusch_pagan": "their spread changes with the factors"}

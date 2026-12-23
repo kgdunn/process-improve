@@ -79,7 +79,8 @@ class AnalyzeExperimentInput(BaseModel):
             "Optional response transform before fitting: a name, or a list of a name and its parameters. "
             "['power', p]: y ** p (p not 0). ['box_cox', lambda]: Box-Cox at the lambda given, not chosen from "
             "the runs. ['box_cox', lambda, shift]: Box-Cox of y + shift, the shifted family. ['angular', n]: "
-            "arcsin(sqrt(y / n)) for counts out of n trials. 'box_cox' alone chooses lambda from the runs."
+            "arcsin(sqrt(y / n)) for counts out of n trials. 'box_cox' alone chooses lambda from the runs, and is "
+            "refused when the model leaves fewer than two residual degrees of freedom to choose it by."
         ),
     )
     coding: Literal["actual", "coded", "auto"] | dict[str, dict[str, float]] | None = Field(
@@ -241,7 +242,9 @@ class AnalyzeExperimentInput(BaseModel):
         "look serially dependent), "
         "lack-of-fit test, curvature test (center points vs factorial points, compared within the blocks), "
         "stepwise model selection with effect heredity (AICc by default, AIC or BIC, or by p-value: forward, "
-        "backward or mixed, with the search's own error rate on pure noise), Box-Cox transformation, "
+        "backward or mixed, with the search's own error rate on pure noise), Box-Cox transformation (its "
+        "lambda is null, with a note, when the model leaves fewer than two residual degrees of freedom or fits every "
+        "run exactly), "
         "Lenth's method (PSE for unreplicated factorials), confidence intervals, "
         "prediction with prediction intervals, confirmation run testing, and the REML analysis of "
         "split-plot designs (hard-to-change factors) with Satterthwaite degrees of freedom, and "
