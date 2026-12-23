@@ -22,7 +22,7 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve.experiments.designs_utils import BLOCK_COL
 
-from ._shared import has_error_variance, is_block_term, with_percent_of_total
+from ._shared import critical_value, has_error_variance, is_block_term, with_percent_of_total
 from .aliasing import ALIASED_SINE, _chain_label, estimable_effects
 from .diagnostics import _orthonormal
 from .split_plot import sum_coded_matrix
@@ -270,11 +270,8 @@ def _effect_limits(ols_result: RegressionResultsWrapper, std_errors: dict[str, f
     known = getattr(ols_result, "prior_sigma", None) is not None  # sigma is not estimated: the normal's quantiles
     df = None if known else int(ols_result.df_resid)
     n_effects = len(std_errors)
-
-    def critical(level: float) -> float:
-        return float(stats.norm.ppf(1 - level / 2) if df is None else stats.t.ppf(1 - level / 2, df))
-
-    individual_critical, bonferroni_critical = critical(alpha), critical(alpha / max(n_effects, 1))
+    individual_critical = critical_value(ols_result, alpha)
+    bonferroni_critical = critical_value(ols_result, alpha / max(n_effects, 1))
     return {
         "alpha": alpha,
         "df": df,

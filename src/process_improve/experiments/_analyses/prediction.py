@@ -14,9 +14,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from patsy import build_design_matrices
-from scipy import stats
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
+from ._shared import critical_value
 from .transforms import to_model_scale, to_original_scale
 
 
@@ -126,20 +126,22 @@ def _mean_tests(
     """Test the mean of the runs at each distinct setting against the prediction interval for such a mean.
 
     The interval for the mean of ``m`` new runs at a point is
-    ``predicted +/- t(df) sqrt(se_fit**2 + s**2 / m)``, with ``se_fit`` the standard
-    error of the fitted mean there and ``s**2`` the residual mean square. ``observed``
-    holds the runs on the response's own scale and on the model's. With ``weights`` the
-    runs' mean is weighted and ``m`` is the sum of their weights.
+    ``predicted +/- q sqrt(se_fit**2 + s**2 / m)``, with ``se_fit`` the standard error of the
+    fitted mean there, ``s**2`` the error variance (the residual mean square, or the ``error``
+    or ``sigma`` given in its place) and ``q`` the critical value that the interval for one run
+    has too (:func:`~._shared.critical_value`). ``observed`` holds the runs on the response's
+    own scale and on the model's. With ``weights`` the runs' mean is weighted and ``m`` is the
+    sum of their weights.
     """
     raw, on_scale = observed
     counts = np.ones(len(new_points)) if weights is None else np.asarray(weights, dtype=float)
     settings = new_points if weights is None else new_points.drop(columns=weights.name)
-    t_crit = float(stats.t.ppf(1.0 - alpha / 2.0, ols_result.df_resid)) if ols_result.df_resid > 0 else np.nan
+    critical = critical_value(ols_result, alpha)
     tests = []
     for members in _groups_of_settings(settings):
         first = summary.iloc[members[0]]
         predicted = float(first["mean"])
-        half = t_crit * float(np.sqrt(first["mean_se"] ** 2 + ols_result.scale / counts[members].sum()))
+        half = critical * float(np.sqrt(first["mean_se"] ** 2 + ols_result.scale / counts[members].sum()))
         observed_mean = float(np.average(on_scale[members], weights=counts[members]))
         record: dict[str, Any] = {
             "settings": settings.iloc[members[0]].to_dict(),
@@ -175,8 +177,9 @@ def _run_confirmation_test(
     (``mean_tests``). Requiring every run to fall inside its own 95% interval fails a
     correct model about one time in seven with three runs (``1 - 0.95**3``, a little
     less as the runs share the fitted mean), and more often with more runs; the test of
-    the mean keeps the stated 5% false alarm per setting. ``confirmed`` is None when the
-    model has no residual degrees of freedom, so no interval exists. In a weighted fit each
+    the mean keeps the stated 5% false alarm per setting. ``confirmed`` and ``all_within_PI``
+    are None when the fit has no error variance (no residual degrees of freedom, and neither
+    a ``sigma`` nor an ``error`` given), so no interval exists. In a weighted fit each
     run's interval is for a run of its ``weights``, 1 without them.
     """
     observed_raw = np.asarray(observed, dtype=float).reshape(-1)
@@ -201,7 +204,7 @@ def _run_confirmation_test(
             "predicted": float(row["mean"]),
             "pi_low": pi_low,
             "pi_high": pi_high,
-            "within_PI": bool(pi_low <= on_scale <= pi_high),
+            "within_PI": bool(pi_low <= on_scale <= pi_high) if np.isfinite(pi_high - pi_low) else None,
         }
         if transformed:
             record["observed_transformed"] = on_scale
@@ -211,12 +214,13 @@ def _run_confirmation_test(
         ols_result, new_points, summary, (observed_raw, observed_model if transformed else observed_raw), alpha, weights
     )
     verdicts = [test["within_PI"] for test in mean_tests]
+    each = [result["within_PI"] for result in results]
     return {
         "confirmation_test": {
             "confirmed": None if None in verdicts else all(verdicts),
             "mean_tests": mean_tests,
             "results": results,
-            "all_within_PI": all(r["within_PI"] for r in results),
+            "all_within_PI": None if None in each else all(each),
             "confidence_level": 1.0 - alpha,
             "scale": _scale_label(transform_info),
         }

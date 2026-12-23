@@ -12,6 +12,7 @@ import pandas as pd
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from patsy import ModelDesc, Term
+from scipy import stats
 from statsmodels.regression.linear_model import OLS, OLSResults, RegressionResultsWrapper
 
 from process_improve.experiments.designs_utils import BLOCK_COL
@@ -248,6 +249,18 @@ def with_error(
 def has_error_variance(ols_result: RegressionResultsWrapper) -> bool:
     """Return whether the fit has an error variance to test its terms against: a prior sigma, or degrees of freedom."""
     return getattr(ols_result, "prior_sigma", None) is not None or int(ols_result.df_resid) > 0
+
+
+def critical_value(ols_result: RegressionResultsWrapper, alpha: float) -> float:
+    """Return the two-sided critical value at ``alpha`` that the fit's tests and intervals read.
+
+    It is the normal's when the error is a prior sigma, which is not estimated, and otherwise the t's on the
+    error's degrees of freedom. Not a number when the fit has no error variance (:func:`has_error_variance`).
+    """
+    if not has_error_variance(ols_result):
+        return float("nan")
+    known = getattr(ols_result, "prior_sigma", None) is not None
+    return float(stats.norm.isf(alpha / 2) if known else stats.t.isf(alpha / 2, ols_result.df_resid))
 
 
 def is_block_term(label: str, block_names: tuple[str, ...] | list[str]) -> bool:

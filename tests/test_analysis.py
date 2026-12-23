@@ -19,13 +19,13 @@ from scipy import stats
 from statsmodels.stats.diagnostic import het_breuschpagan
 
 from process_improve.experiments import Factor, TrueProcess, generate_design
-from process_improve.experiments._analyses._shared import with_block_contrasts
+from process_improve.experiments._analyses._shared import with_block_contrasts, with_error
 from process_improve.experiments._analyses.box_cox import _recommendation, box_cox_transform
 from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
 from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank, marginal_tests
-from process_improve.experiments._analyses.prediction import _in_response_units
+from process_improve.experiments._analyses.prediction import _in_response_units, _run_confirmation_test
 from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
     analyze_experiment,
@@ -1901,6 +1901,51 @@ class TestConfirmationTest:
             observed_at_new=[60.0, 61.0, 59.0],
         )["confirmation_test"]
         assert ct["confirmed"] is False
+
+    @pytest.mark.parametrize("model", ["main_effects", "y ~ A * B * C"], ids=["main effects", "saturated"])
+    @pytest.mark.parametrize("n_runs", [1, 2, 3, 8])
+    def test_with_a_known_sigma_the_mean_is_judged_on_the_normal_distribution(self, model: str, n_runs: int) -> None:
+        """The interval is z sqrt(se_fit**2 + sigma**2 / m), so never wider than one run's (EX5-09, #1969)."""
+        runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        runs["y"] = 10 + 2 * runs["A"] + np.random.default_rng(1).normal(size=8)
+        new = pd.DataFrame({"A": [1.0], "B": [1.0], "C": [1.0]}).loc[[0] * n_runs].reset_index(drop=True)
+        ct = analyze_experiment(
+            runs, response_column="y", model=model, analysis_type="confirmation_test", sigma=1.0,
+            new_points=new, observed_at_new=[12.0] * n_runs,
+        )["confirmation_test"]  # fmt: skip
+        [test] = ct["mean_tests"]
+        leverage = (4 if model == "main_effects" else 8) / 8  # p / n in an orthogonal design
+        half = stats.norm.ppf(0.975) * np.sqrt(leverage + 1 / n_runs)
+        assert (test["pi_high"] - test["pi_low"]) / 2 == pytest.approx(half)
+        assert test["pi_high"] - test["pi_low"] <= (ct["results"][0]["pi_high"] - ct["results"][0]["pi_low"]) * (
+            1 + 1e-12
+        )
+        assert ct["confirmed"] is test["within_PI"] is not None
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("formula", ["y ~ A + B + C", "y ~ A * B * C"], ids=["main effects", "saturated"])
+    def test_a_true_model_with_a_known_sigma_fails_to_confirm_at_the_stated_rate(self, formula: str) -> None:
+        """Read from t on the 4 residual degrees of freedom, the rate was 0.006, and saturated there was no verdict."""
+        runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        new = pd.DataFrame({"A": [1.0] * 3, "B": [1.0] * 3, "C": [1.0] * 3})
+
+        def not_confirmed(rng: np.random.Generator) -> bool:
+            fit = smf.ols(formula, data=runs.assign(y=10 + 2 * runs["A"] + rng.normal(size=8))).fit()
+            ct = _run_confirmation_test(with_error(fit, 1.0), new, list(12 + rng.normal(size=3)))["confirmation_test"]
+            return ct["confirmed"] is False
+
+        assert_rate(not_confirmed, 0.05, draws=1000)
+
+    def test_a_fit_without_an_error_gives_no_verdict_on_the_runs(self) -> None:
+        """A saturated fit has no interval: neither the mean nor a run of its own is judged against one."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the saturated fit divides by its zero degrees of freedom
+            ct = analyze_experiment(
+                _two_factor_data(), response_column="y", model="interactions", analysis_type="confirmation_test",
+                new_points=pd.DataFrame({"A": [0.0], "B": [0.0]}), observed_at_new=[28.0],
+            )["confirmation_test"]  # fmt: skip
+        assert (ct["confirmed"], ct["all_within_PI"]) == (None, None)
+        assert [r["within_PI"] for r in ct["results"]] == [None]
 
     def test_confirmation_missing_args(self) -> None:
         """Verify confirmation test returns error when args missing."""
