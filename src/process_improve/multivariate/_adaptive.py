@@ -130,8 +130,13 @@ from ._preprocessing import MCUVScaler
 #: Steps of 6, 8 and 10 SD start at 1.5, 2.0 and 2.4 times the 95% SPE limit. No step is in rows 301 to 600 too.
 #: The 95% SPE limit of AdaptivePCA alone flags 5.4% of an unchanged process at 0.002, 5.9% at 0.02 and 9.9% at 0.2
 #: (40 processes of random loadings, 600 rows); a step of 10 SD on those is flagged in 44%, 51% and 70% of rows 301
-#: to 600. That of AdaptivePLS(2) costs more: 5.9% at 0.002 and 8.0% at 0.02 for the loadings above, 5.5% and 6.4%
-#: for random ones (30 streams of 400 rows). 0.02 detects a sustained step far more often than 0.002 for that cost.
+#: to 600. AdaptivePLS(2) has the same rate, 5.5% at 0.02, when the response follows both factors. When it follows one,
+#: X'Y hardly determines the second component: it wanders, factor 2 leaks into the SPE, whose tail is then heavier
+#: than a chi-squared one, and 8.0% are flagged (6.0% at 0.002). That is the component's doing, not this limit's.
+#:
+#: Not implemented, for the maintainer: correcting the window's moments for the cut (about 15 lines; sound for PCA,
+#: partial for PLS, T2 not corrected) would allow 0.2: 11.5% flagged with no step, not 10.7%, and 81% of rows 21-100
+#: of the step of 6 SD, not 32% (a separate simulation of 40 streams, whose rates at 0.02 differ from the table's).
 _LEARN_TAIL = 0.02
 
 
@@ -840,13 +845,14 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
         more and more.
 
         This trades the detection of a sustained fault for fewer false alarms. A fault
-        of up to about 1.5 times the 95% SPE limit is absorbed within tens of observations,
-        a larger one more slowly, and any slow drift is learned as it goes. In a simulated process of 8 columns
+        whose observations lie within the wider limits is learned as the new normal, a larger
+        one more slowly, and any slow drift is learned as it goes. In a simulated process of 8 columns
         and 2 components, a step of 6 noise standard deviations in one column, which
         starts at 1.5 times the limit, was flagged in 92% of its first 20 observations and
-        in 27% of the next 80, where 10% are flagged without a fault; it went quiet after
-        about 35. A step of 8 (2 times the limit) was flagged in 95% of observations 21 to
-        100 and went quiet after about 250, and one of 20 was never learned from.
+        in 27% of the next 80, where 10% are flagged without a fault. A step of 8 (2 times
+        the limit) was flagged in 95% of observations 21 to 100, and none of the first 300 of
+        a step of 20 was learned from. How soon a step is absorbed depends on the loadings
+        and on the column, not on its size alone.
 
         The ``updated`` field of an update says that the model learned from an
         observation, also from a flagged one; :attr:`center_shift_` and :attr:`distance_`
@@ -859,10 +865,11 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
         observations within the wider limits of ``update_when_out_of_control``; otherwise
         keep the fixed limit from the training model. The fixed limit does not follow the
         errors of a model refitted to about ``1 / forgetting_factor`` observations, and at 95% it
-        flags more than 5% of an unchanged process: about 7% (:class:`AdaptivePCA`) and 11%
-        (:class:`AdaptivePLS`) with 8 columns, 8% and 14% with 50. The rolling limit flags 5% to
-        6% (:class:`AdaptivePCA`) and 6% to 8% (:class:`AdaptivePLS`) with 8 columns, 6% and 8%
-        with 50.
+        flags more than 5% of an unchanged process: about 7% in a simulated one of 8 columns
+        and 2 factors, and 8% to 14% in one of 50 columns, where the rolling limit flags about
+        5.5%, and 6% to 8%. In :class:`AdaptivePLS` both rates also rise with a component that
+        the response does not determine, which wanders as the model adapts: to about 11% and 8%
+        when the response follows one of the 2 factors and both components are fitted.
     spe_limit_window : int, default=200
         Length of the rolling SPE window when ``adaptive_spe_limit`` is True. At least
         ``max(20, n_components + 2)``, the fewest SPE values the rolling limit is fitted to;

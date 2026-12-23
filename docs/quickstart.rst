@@ -120,10 +120,10 @@ one observation at a time.
 
 The model learns from an observation up to limits wider than the ones that flag it
 (99.9% for the default 95%), so that it does not flag more and more of a process that
-does not change. The price is that a slow drift, and a sustained fault of up to about twice
-the 95% SPE limit, are learned as the new normal. The alarms of such a fault stop: after
-some 35 observations for a step of 1.5 times the limit in a simulated process, after some
-250 for one of twice the limit. Act on the first alarms, watch ``result.updated`` and
+does not change. The price is that a slow drift, and a sustained fault within the wider
+limits, are learned as the new normal, and the alarms of such a fault stop. For example, in
+one simulated process a step that started at 1.5 times the 95% SPE limit was flagged in 92%
+of its first 20 observations and in 27% of the next 80. Act on the first alarms, watch ``result.updated`` and
 ``center_shift_``, or run a model that does not adapt beside it.
 
 ``AdaptivePLS`` does the same for regression and soft sensing, and supports
