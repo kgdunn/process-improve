@@ -357,9 +357,37 @@ def test_paired_t_test_from_df_refuses_rows_it_cannot_pair() -> None:
     with pytest.raises(ValueError, match=r"got 6 and 5, the rows with a missing value included"):
         univariate.ttest_paired_from_df(df.drop(index=10), "when", "value")
 
-    labels = df["when"].mask(df.index.isin([1, 10]))  # each group loses the label of another subject
-    with pytest.raises(ValueError, match=r"2 row\(s\) have none in column 'when', the first at index 1"):
+    labels = df["when"].mask(df.index.isin([2, 9]))  # each group loses the label of another subject
+    with pytest.raises(ValueError, match=r"2 row\(s\) have none in column 'when', the first at index 2"):
         univariate.ttest_paired_from_df(df.assign(when=labels), "when", "value")
+
+
+@pytest.mark.parametrize("blanks_after", [[9], [9, 9, 9], [4], [4, 9], [1], [0, 1, 9]])
+@pytest.mark.parametrize("labels", [["before", "after"], [1, 2]])
+def test_paired_t_test_from_df_passes_over_blank_rows(blanks_after: list[int], labels: list) -> None:
+    """Rows with no label and no value after the data, between the groups or inside one group move no pair."""
+    before, after = np.array([10.0, 20.0, 30.0, 40.0, 50.0]), np.array([11.1, 20.9, 31.0, 41.2, 51.4])
+    rows = list(zip([labels[0]] * 5 + [labels[1]] * 5, [*before, *after], strict=True))
+    for position in sorted(blanks_after, reverse=True):
+        rows.insert(position + 1, (None, np.nan))
+    df = pd.DataFrame(rows, columns=["when", "value"])
+    out = univariate.ttest_paired_from_df(df, "when", "value").iloc[0]
+    expected = stats.ttest_rel(before, after)
+    assert out["Differences mean"] == pytest.approx(-1.12)
+    assert out["p value"] == pytest.approx(expected.pvalue, rel=1e-9)
+    assert out["Degrees of freedom"] == 4
+
+
+@pytest.mark.parametrize("by_subject", [False, True])
+def test_paired_t_test_from_df_refuses_blank_rows_among_two_groups(by_subject: bool) -> None:
+    """A blank row for subject 2 of one group and 5 of the other leaves equal counts of rows that do not match."""
+    before, after = _before_and_after()
+    df = pd.DataFrame({"when": ["before"] * 6 + ["after"] * 6, "value": np.concatenate([before, after])})
+    df["when"] = df["when"].mask(df["value"].isna())
+    if by_subject:
+        df = df.iloc[[row for subject in range(6) for row in (subject, subject + 6)]]
+    with pytest.raises(ValueError, match="stand among the rows of more than one group"):
+        univariate.ttest_paired_from_df(df, "when", "value")
 
 
 def test_paired_t_test_from_df_leaves_out_a_group_with_no_values() -> None:

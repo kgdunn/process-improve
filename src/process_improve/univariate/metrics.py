@@ -625,18 +625,35 @@ def ttest_paired_from_df(
     Raises
     ------
     ValueError
-        If a row has no group label (the pairs after it would be out of step), if two groups have
-        different numbers of rows, or if fewer than 2 complete pairs are left in a comparison.
+        If a row with a value has no group label, if two groups have different numbers of rows, or
+        if fewer than 2 complete pairs are left in a comparison. A row with neither a label nor a
+        value, as a spreadsheet leaves after its data, is passed over; only when such rows stand
+        among the rows of two groups or more is there no telling whose they were, and the function
+        raises.
     """
     _check_probability("conflevel", conflevel)  # here, not only per pair: one group has no pair
     data_subset = df[[grouper_column, values_column]]
-    unlabelled = data_subset.index[data_subset[grouper_column].isna()]
+    no_label = data_subset[grouper_column].isna()
+    blank = no_label & data_subset[values_column].isna()
+    unlabelled = data_subset.index[no_label & ~blank]
     if len(unlabelled) > 0:
         raise ValueError(
             f"Paired t-test matches the rows of two groups by their order, so every row needs a group label; "
             f"{len(unlabelled)} row(s) have none in column {grouper_column!r}, the first at index {unlabelled[0]!r}. "
             "Give each its label, or remove both rows of that pair."
         )
+    # A blank row after the data, or between two groups, moves no pair. One between two rows of the same group may be
+    # a subject that group has lost. In one group alone the row counts tell; in two they can agree by chance.
+    codes = pd.Series(pd.factorize(data_subset[grouper_column])[0])
+    codes = codes.where(codes >= 0)
+    above, below = codes.ffill(), codes.bfill()
+    if len(set(above[blank.to_numpy() & above.eq(below).to_numpy()])) > 1:
+        raise ValueError(
+            f"Paired t-test matches the rows of two groups by their order, and rows with neither a group label in "
+            f"column {grouper_column!r} nor a value in {values_column!r} stand among the rows of more than one group, "
+            "so later pairs may be out of step. Give each its label, or remove those that stand for no subject."
+        )
+    data_subset = data_subset[~blank]
     output = pd.DataFrame()
     # A group whose values are all missing has no pair to give, and is not compared. Every other
     # missing value keeps its row until the pairs are formed: dropped first, it would move the rest of
