@@ -193,6 +193,11 @@ PCA defaults to ``"min"``; PLS defaults to ``"1se"``.
        whose predictive ability is statistically indistinguishable from the
        lowest-RMSECV one, at significance level ``alpha``.
 
+Read ``q2`` before the recommendation. When no component count has a
+:math:`Q^2` above 0, none predicts a held-out value better than the column mean
+does: ``PCA.select_n_components`` then returns 1, the smallest model there is, and
+warns that cross-validation supports no component.
+
 .. note::
 
    The original Wold PRESS-ratio cutoff, the ``threshold`` argument of

@@ -343,6 +343,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: PCA.select_n_components(RANK_THREE, max_components=2, cv=5, cv_scheme="ekf", random_state=0),
         r"did not turn over",
     ),
+    "PCA: cross-validation that supports no component": (
+        lambda: PCA.select_n_components(X, random_state=0),
+        r"Cross-validation supports no component",
+    ),
     "PCA ekf: data that are already autoscaled": (
         lambda: PCA.select_n_components(STANDARDISED, max_components=2, cv=5, cv_scheme="ekf", random_state=0),
         r"X is already centered and unit-variance scaled",

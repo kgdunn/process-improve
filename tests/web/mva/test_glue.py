@@ -220,6 +220,17 @@ def test_a_one_component_model_has_no_ellipse(glue) -> None:
     assert len(result["scores"]) == 1
 
 
+def test_a_model_with_every_component_sends_no_spe_limit(glue) -> None:
+    """#1978: its SPE is rounding error, so the page gets null and draws no limit line."""
+    content = base64.b64encode(b"a,b\n1,2\n2,1\n3,5\n4,3\n5,4\n").decode()
+    recipe = ask(glue, "api_open", {"name": "two.csv", "content": content})["recipe"]
+    settings = {"kind": "PCA", "excluded": [], "x_columns": []}
+    both = ask(glue, "api_fit", {"recipe": recipe, "variant": settings | {"n_components": 2}})
+    one = ask(glue, "api_fit", {"recipe": recipe, "variant": settings | {"n_components": 1}})
+    assert [both["limits"][level]["SPE"] for level in ("0.95", "0.99")] == [None, None]
+    assert one["limits"]["0.95"]["SPE"] > 0
+
+
 def test_the_version_is_named_even_in_a_checkout_that_was_never_installed(glue, monkeypatch) -> None:
     def missing(_name: str) -> str:
         raise glue.PackageNotFoundError

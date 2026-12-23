@@ -162,6 +162,32 @@ def test_auto_takes_the_number_cross_validation_recommends(table: pd.DataFrame) 
     assert result["session"]["models"][0]["variant"]["n_components"] == model["n_components"]
 
 
+def test_auto_on_noise_says_that_no_component_is_supported() -> None:
+    """#1978: 20 rows of 5 independent columns got all 5 components, and a row "outside" an SPE limit of 2e-15."""
+    noise = pd.DataFrame(np.random.default_rng(0).normal(size=(20, 5)), columns=list("abcde"))
+    model = call("mva_fit", session=opened(noise)["session"], name="M1", kind="PCA", n_components="auto")["model"]
+    assert model["n_components"] == 1
+    assert "supports no component" in model["cross_validation"]["note"]
+    assert model["limits"]["SPE"] > 0.1
+
+
+def test_a_model_with_every_component_has_no_spe_to_judge(table: pd.DataFrame) -> None:
+    """Its SPE is rounding error: no limit is given, no row is beyond it, and the report says so."""
+    settings = {"name": "M1", "kind": "PCA", "x_columns": ["a", "b", "c"], "cross_validate": False}
+    session = opened(table)["session"]
+    every = call("mva_fit", session=session, n_components=3, **settings)
+    assert every["model"]["limits"]["SPE"] is None
+    assert "no SPE to judge" in every["model"]["note"]
+    assert all(row["beyond"] == ["T2"] for row in every["model"]["rows_outside"])
+    fit = Variant(kind="PCA", n_components=3, x_columns=("a", "b", "c")).fit(table)
+    assert every["model"]["n_rows_outside"] == (fit.rows()["T2"] > fit.limits()["T2"]).sum()
+    assert call("mva_predict", session=every["session"], model="M1", rows=["r0"])["limits"]["SPE"] is None
+
+    fewer = call("mva_fit", session=session, n_components=2, **settings)["model"]
+    assert fewer["limits"]["SPE"] > 0
+    assert "note" not in fewer
+
+
 def test_a_script_rebuilds_its_model(table: pd.DataFrame, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = opened(table)["session"]
     session = call("mva_fit", session=session, name="M1", kind="PCA", n_components=2, cross_validate=False)["session"]

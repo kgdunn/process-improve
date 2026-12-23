@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pandas as pd
 
+from process_improve._linalg import is_negligible
 from process_improve.multivariate import PCA, PLS, MCUVScaler
 
 from ._expressions import python_literal
@@ -278,16 +279,23 @@ class Fit:
         cumulative = [1.0 - r / total for r in residual]
         return [cumulative[0], *np.diff(cumulative).tolist()]
 
+    @property
+    def has_residual(self) -> bool:
+        """Whether the components leave anything of the fitted rows: with every component there is, SPE is rounding."""
+        spe = self.model.spe_.iloc[:, -1]
+        return not bool(np.all(is_negligible(spe.dropna(), self.x_scaled.loc[spe.index])))
+
     def limits(self, conf_level: float = 0.95) -> dict[str, float]:
         """Return the T² and SPE limits at ``conf_level``.
 
         ``"T2"`` judges the rows the model was fitted to, by the beta law, and ``"T2 new rows"``
-        the rows it left out or never saw, by the F law (#978).
+        the rows it left out or never saw, by the F law (#978). ``"SPE"`` is NaN when the model
+        :attr:`has no residual <has_residual>`: there is no SPE to judge.
         """
         return {
             "T2": float(self.model.hotellings_t2_limit(conf_level, judged_rows="fitted")),
             "T2 new rows": float(self.model.hotellings_t2_limit(conf_level, judged_rows="new")),
-            "SPE": float(self.model.spe_limit(conf_level=conf_level)),
+            "SPE": float(self.model.spe_limit(conf_level=conf_level)) if self.has_residual else float("nan"),
         }
 
     def explain_group(
@@ -372,7 +380,8 @@ class CrossValidation:
     q2_se : pd.Series
         One standard error of ``q2``, from the spread over the folds.
     n_components : int
-        The number of components the selector's rule recommends.
+        The number of components the selector's rule recommends. It is 1 or more, so read
+        :attr:`predicts` first.
     rule : str
         That rule: ``"min"`` (the lowest prediction error) or ``"1se"`` (the fewest
         components within one standard error of it).
@@ -393,6 +402,12 @@ class CrossValidation:
     held_out: str
     folds: int
     random_state: int
+
+    @property
+    def predicts(self) -> bool:
+        """Whether some number of components predicts held-out values better than the column means: a Q² above 0."""
+        q2 = self.q2.dropna()
+        return bool(((q2 > 0) & ~is_negligible(q2, 1.0)).any())
 
     def to_python(self) -> str:
         """Return the code that repeats this cross-validation, after the variant's code defines ``X`` and ``Y``."""

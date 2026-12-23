@@ -7,13 +7,15 @@ judges by is the error of a cell that was observed (#1978).
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import t as t_dist
 from sklearn.model_selection import KFold, LeaveOneOut
 
-from process_improve.multivariate.methods import MBPLS, PCA, PLS
+from process_improve.multivariate.methods import MBPLS, PCA, PLS, SpecificationWarning
 from tests._rates import assert_rate
 
 
@@ -148,3 +150,41 @@ class TestParallelAnalysisComparesLikeWithLike:
             for k in range(100)
         ]
         assert np.mean(np.equal(counts, real)) >= 0.8
+
+
+class TestCrossValidationThatSupportsNoComponent:
+    """On noise the lowest PRESS was that of every component there is, which is no prediction at all (#1978)."""
+
+    @pytest.mark.parametrize("selection_rule", ["min", "1se", "q2_increment"])
+    def test_a_table_of_noise_gets_the_smallest_model_and_a_warning(self, selection_rule: str) -> None:
+        """All 6 components had a Q2 of 0 by construction, above the negative Q2 of every smaller count."""
+        X = _table(np.random.default_rng(0), (30, 6))
+        with pytest.warns(SpecificationWarning, match="Cross-validation supports no component"):
+            result = PCA.select_n_components(X, selection_rule=selection_rule, random_state=0)
+        assert result.n_components == 1
+        assert abs(result.q2[6]) < 1e-12
+        assert (result.q2[:5] < 0).all()
+
+    def test_a_block_with_no_variation_has_no_q2_to_judge(self) -> None:
+        """Every column constant: Q2 is undefined, and the warning about it would say something untrue."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", SpecificationWarning)
+            result = PCA.select_n_components(np.ones((8, 3)), random_state=0)
+        assert result.q2.isna().all()
+        assert result.n_components == 1
+
+    @pytest.mark.slow
+    def test_the_choice_on_noise_and_on_real_components(self) -> None:
+        """Forty tables each: noise is called noise, and two real components are found and not warned of."""
+        warned, found = 0, 0
+        rng = np.random.default_rng(1)
+        for _ in range(40):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                noise = PCA.select_n_components(_table(rng, (30, 6)), random_state=0)
+            warned += noise.n_components == 1 and any("supports no component" in str(w.message) for w in caught)
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", SpecificationWarning)
+                found += PCA.select_n_components(_table(rng, (60, 10), 2, 3.0), random_state=0).n_components == 2
+        assert warned >= 38
+        assert found >= 36
