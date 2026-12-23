@@ -5,6 +5,8 @@ The study is one of runs as given, so Run lists the table's runs with their resu
 
 from __future__ import annotations
 
+import pytest
+
 from tests.web.api.test_import_whole_plots import paper_table
 from tests.web.e2e._page import calls, generate, headers, reveal, set_levels, settled, status, study_menu
 
@@ -186,3 +188,35 @@ def test_two_long_block_numbers_stay_two_blocks_through_the_page(fresh_page):
     settled(page)
     reveal(page, "#runs")
     assert headers(page)[2] == "Block"
+
+
+@pytest.mark.parametrize(
+    ("first", "title", "caption"),
+    [
+        ("1st", "Residuals in the order of the table", "The order the runs were made in is not known"),
+        ("1", "Residuals in the order the runs were made", "A drift or a step says something changed while"),
+    ],
+    ids=["not known", "known"],
+)
+def test_the_chart_by_run_claims_the_order_made_only_where_it_is_known(fresh_page, first, title, caption):
+    page = fresh_page
+    lines = DESIGNED.splitlines()
+    paste(
+        page,
+        "\n".join([f"RunOrder,{lines[0]}", *(f"{first if i == 1 else i},{x}" for i, x in enumerate(lines[1:], 1))]),
+    )
+    page.click("#import-open")
+    page.wait_for_function("document.querySelector('#workspace').dataset.phase === 'learn'")
+    settled(page)
+    page.locator("#more-charts summary").click()
+    card = page.locator("figure[data-chart=residuals_order]")
+    card.locator(".js-plotly-plot").wait_for()
+    assert card.locator("h3").text_content() == title
+    assert card.locator("figcaption").text_content().startswith(caption)
+    words = "in the order of the table" if first == "1st" else "in the order made"
+    assert card.locator(".plot").evaluate("(p) => p.layout.xaxis.title.text") == f"Run, {words}"
+    reveal(page, "#factors")
+    set_levels(page.locator("#factors tbody tr").nth(2), ["A", "B", "C"])
+    page.evaluate("document.activeElement.blur()")
+    generate(page)
+    assert calls(page, "api_make_design")[-1]["payload"].get("order_unknown", False) is (first == "1st")

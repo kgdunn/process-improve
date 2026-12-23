@@ -1714,8 +1714,12 @@ export const CHARTS = {
   },
   residuals_order: {
     title: "Residuals in the order the runs were made",
+    unordered: "Residuals in the order of the table", // its title in a study whose order made is not known (chartTitle)
     more: true,
-    caption: "A drift or a step says something changed while the runs were made, which the model does not know of.",
+    caption: (_, { unordered = false } = {}) =>
+      unordered
+        ? "The order the runs were made in is not known: a drift or a step here is along the rows of the table, and need not be one in time."
+        : "A drift or a step says something changed while the runs were made, which the model does not know of.",
   },
   prediction_variance: {
     title: "Where the predictions are least certain",
@@ -1865,6 +1869,12 @@ export const WHY = {
     how: "Look at what your results call for: confirm the best settings with a run, move toward better ones, or stop.",
   },
 };
+
+/** Whether the order a study's runs were made in is not known, as its import said (bootstrap.ORDER_UNKNOWN). */
+export const orderUnknown = (spec) => spec?.options?.order_unknown === true;
+
+/** A chart's heading in the study of ``spec``: one that names the order made does not where that is not known. */
+export const chartTitle = (key, spec) => (orderUnknown(spec) && CHARTS[key].unordered) || CHARTS[key].title;
 
 /** Each chart's heading, and what each shows and how to read it: read from CHARTS. */
 export const TITLES = Object.fromEntries(Object.entries(CHARTS).map(([key, chart]) => [key, chart.title]));

@@ -360,6 +360,14 @@ LIMIT_TOLERANCE = 1e-9
 #: What a design of given runs says of itself. It names no factor, so a renaming keeps it.
 GIVEN_NOTE = "These runs are taken as they were given, in that order: the page made none of them."
 
+#: The option of a study of runs as given whose order was not known (true), and what its notes then say in place of
+#: :data:`GIVEN_NOTE`. The page's words for the residuals by run read it: ``orderUnknown`` in logic.js.
+ORDER_UNKNOWN = "order_unknown"
+UNKNOWN_ORDER_NOTE = (
+    "These runs are taken as they were given, in that order, and the order they were made in is not known: the page "
+    "made none of them."
+)
+
 #: Mixture designs: the factors are the components of a blend, each a proportion between its lower and upper
 #: bounds, and the proportions of every run sum to 1. Each is ``generate_design(design_type="mixture")``, built
 #: for the Scheffé model its options name, but extreme vertices up to a chosen face dimension, which are the
@@ -2104,6 +2112,7 @@ def _given_design(spec: dict) -> dict:
         "options": {
             **({"n_blocks": len(set(blocks))} if blocks else {}),
             **({"random_state": int(spec["random_state"])} if "random_state" in spec else {}),
+            **({ORDER_UNKNOWN: True} if spec.get(ORDER_UNKNOWN) is True else {}),
             **plot_kinds,
         },
         **_stored_responses(responses),
@@ -2130,7 +2139,7 @@ def _given_design(spec: dict) -> dict:
     )
     relation, words = _relation_of_runs(coded, names) if len(names) > 1 else ([], 0)
     notes = [
-        GIVEN_NOTE,
+        UNKNOWN_ORDER_NOTE if ORDER_UNKNOWN in stored["options"] else GIVEN_NOTE,
         *([_relation_sentence(relation, words)] if relation else []),
         said,
         *([_blocks_sentence(coded, blocks, stored)] if blocks else []),
@@ -7211,21 +7220,15 @@ def _correlation_words(size: float) -> str:
 
 
 def _order_made(
-    rows: list[list], kept: list[int], at: int | None, block: int | None, heading: str, *, unknown: bool
+    rows: list[list], kept: list[int], at: int | None, block: int | None, heading: str
 ) -> tuple[list[int], str]:
     """Return the runs ``kept``, by their row, in the order they were made, and the note that says where it is from.
 
     Column ``at`` holds each run's place in that order, and ``block`` the block of each run, if a column does. The
     places are read as the review page reads them: gaps are nothing, two runs in one place are refused, and places
     that start again in each block take the blocks in the order the table gives them. Without that column the runs are
-    in the table's order, which is the order made as far as the page can tell, unless a column that was left out says
-    that it is ``unknown``.
+    in the table's order, which is the order made as far as the page can tell.
     """
-    if at is None and unknown:
-        return kept, (
-            "These runs are taken as they were given, in that order, and the order they were made in is not known: the "
-            "page made none of them."
-        )
     if at is None:
         return kept, (
             "These runs are taken as they were given, in that order, which the page takes as the order they were made "
@@ -7291,7 +7294,6 @@ def import_study(request: dict) -> dict:
         at[id(orders[0])] if orders else None,
         at[id(grouping["block"][0])] if grouping["block"] else None,
         _heading(orders[0]) if orders else "",
-        unknown=bool(unsaid),
     )
     # The groups are numbered as they come in the table, whatever order the runs were made in, as levels are listed.
     groups = {
@@ -7318,6 +7320,7 @@ def import_study(request: dict) -> dict:
             ]
             for i in made
         ],
+        ORDER_UNKNOWN: bool(unsaid),
         **{key: [numbers[i] for i in made] for key, numbers in groups.items()},
     }
     design = _given_design(spec)
@@ -7353,7 +7356,8 @@ def import_study(request: dict) -> dict:
         notes.append(
             f"{len(left_out)} of the table's {len(rows)} runs had no setting for some factor, and were left out."
         )
-    design["facts"]["notes"] = [taken, *design["facts"]["notes"][1:], *notes]  # in place of GIVEN_NOTE
+    first, *others = design["facts"]["notes"]  # GIVEN_NOTE, or that the order is not known
+    design["facts"]["notes"] = [first if unsaid else taken, *others, *notes]
     results = {str(c.get("name") or "").strip(): [rows[i][at[id(c)]] for i in made] for c in measured}
     first, *others = [r["name"] for r in _responses(stored)]
     sources = {name: ["entered" if v is not None else None for v in values] for name, values in results.items()}
@@ -8309,6 +8313,16 @@ def _dress_interaction(figure: dict, w: dict) -> None:
     _titled(figure["layout"], "yaxis", _with_units(f"Average {w['scaled']}", w["scale_units"]))
 
 
+def _order_unknown(spec: dict) -> bool:
+    """Say whether the order a study's runs were made in is not known, as its import said (:data:`ORDER_UNKNOWN`)."""
+    return (spec.get("options") or {}).get(ORDER_UNKNOWN) is True
+
+
+def _dress_in_order(figure: dict, w: dict) -> None:
+    order = "in the order of the table" if w["order_unknown"] else "in the order made"
+    _dress_residuals(f"Run, {order}")(figure, w)
+
+
 def _dress_residuals(axis_title: str) -> Callable[[dict, dict], None]:
     def dress(figure: dict, w: dict) -> None:
         _titled(figure["layout"], "xaxis", axis_title)
@@ -8345,7 +8359,7 @@ MORE_CHARTS: dict[str, _Chart] = {
     "normal_probability": _Chart(
         "normal_probability", _dress_residuals("Expected, were the residuals normally distributed")
     ),
-    "residuals_order": _Chart("residuals_vs_order", _dress_residuals("Run, in the order made")),
+    "residuals_order": _Chart("residuals_vs_order", _dress_in_order),
     "prediction_variance": _Chart("prediction_variance", _dress_prediction_variance, scaled=False, on_surface=True),
     "surface_3d": _Chart("surface_3d", _dress_surface_3d, on_surface=True),
     "cube": _Chart("cube_plot", _dress_cube, scaled=False),
@@ -8365,6 +8379,7 @@ def _dressed_more(figure: dict, kind: str, spec: dict, drawn: list[str], transfo
     scaled, scale_units = (_scale_words(label, transform), "") if transform else (label, units)
     factors = {f["name"]: f for f in spec["factors"]}
     words = {"label": label, "units": units, "scaled": scaled, "scale_units": scale_units, "transform": transform}
+    words[ORDER_UNKNOWN] = _order_unknown(spec)
     figure.setdefault("data", [])
     _BY_PLOT[kind].dress(figure, {**words, "drawn": [factors[name] for name in drawn]})
     if _BY_PLOT[kind].legend_above:
@@ -14285,6 +14300,7 @@ def add_runs(request: dict) -> dict:
             **({"random_state": int(seed)} if seed is not None else {}),
             **({"n_blocks": n_blocks} if n_blocks > 1 else {}),
             **({WIDENED: True} if spec.get("options", {}).get(WIDENED) else {}),
+            **({ORDER_UNKNOWN: True} if _order_unknown(spec) else {}),
         },
     }
     extended = _design_runs(sheet)

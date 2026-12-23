@@ -862,6 +862,8 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
   ![](chart-pictures/normal_probability.webp)
 - **Residuals in the order the runs were made.** To see a drift over time. *More charts.*
   ![](chart-pictures/residuals_order.webp)
+  - *Details:* In a study of an imported table whose order made is not known, the chart is named
+    "Residuals in the order of the table", and its caption, its axis and its Python code say so.
 - **Where the predictions are least certain.** *More charts.*
   ![](chart-pictures/prediction_variance.webp)
 - **Fitted response surface, in three dimensions.** The fitted response surface's other view,

@@ -3,6 +3,7 @@
 // so the code copied from any one of them runs as it is, in a script or a notebook.
 
 import { DEFAULT_COLOUR_MAP, colourMap, colourMapFlipped } from "./charts.js";
+import { orderUnknown } from "./logic.js";
 import { DEFAULT_SIGNIFICANCE, confidencePercent, significance, withUnits } from "./numbers.js";
 
 /**
@@ -625,7 +626,7 @@ export function figureCode(title, options, model, complete = true, spec = null) 
     ...argLine(levelArg(), 4),
     ")",
     ...(!asked.factors_to_plot ? [] : ['drawn.pop("factor_coding", None)  # X is in coded units: draw them as they are']),
-    ...(order ? ["# Each run's number in the order the runs were made, as the run sheet lists it.", `run_order = ${repr(order)}`] : []),
+    ...(order ? [`# Each run's number in the order ${orderUnknown(spec) ? "of the table" : "the runs were made"}, as the run sheet lists it.`, `run_order = ${repr(order)}`] : []),
     "chart = visualize_doe(",
     ...Object.entries(asked).map(([name, value]) => `    ${name}=${repr(value)},`),
     ...(given

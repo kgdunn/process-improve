@@ -4,5 +4,5 @@
   the order that column gives, inside each block when its numbers start again there, and the import has a role for it,
   "The run order". A column headed Run or Order whose numbers do not follow the rows is pointed out. So is a column
   headed RunOrder that holds text, a date or a blank, with the reason it is left out, and the study's notes then say
-  that the order made is not known. The second-opinion page now also takes Design-Expert's Run column as the run order
-  (#1970).
+  that the order made is not known; the chart is then named "Residuals in the order of the table". The second-opinion
+  page now also takes Design-Expert's Run column as the run order (#1970).

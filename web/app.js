@@ -168,6 +168,8 @@ import {
   PLOT_COLUMN,
   CAPTIONS,
   CHARTS,
+  chartTitle,
+  orderUnknown,
   MORE_CHARTS,
   chartHeight,
   correlationWords,
@@ -2706,6 +2708,7 @@ async function generate({ randomState } = {}) {
     runs: $("#design-type").value === GIVEN ? givenRuns() : undefined,
     blocks: $("#design-type").value === GIVEN ? givenBlocks() : undefined,
     ...($("#design-type").value === GIVEN ? givenPlots() : {}),
+    ...($("#design-type").value === GIVEN && orderUnknown(state.design?.spec) ? { order_unknown: true } : {}),
     random_state: seeded,
   };
   const reply = await call("api_make_design", spec);
@@ -6306,7 +6309,8 @@ function chartCard(key, caption, wide = false) {
   const card = el("figure", wide ? "chart wide" : "chart", "");
   card.dataset.chart = key;
   const plot = el("div", "plot", "");
-  const { title: words, glossary } = CHARTS[key];
+  const { glossary } = CHARTS[key];
+  const words = chartTitle(key, state.design?.spec);
   const title = el("h3", "", glossary ? "" : words);
   if (glossary) title.append(term(words, { key: glossary, alone: true }));
   card.append(title, plot, ...(caption ? [el("figcaption", "hint", caption)] : []));
@@ -6495,6 +6499,7 @@ async function drawCharts(request, mine, given = null) {
     limits.averaged = Boolean(figures.main_effects?.data.some((trace) => trace.meta === "interval"));
     // A factor whose middle average holds other factors' curvature: its axis is starred, and the caption says why.
     limits.middle = Object.entries(figures.main_effects?.layout ?? {}).some(([key, axis]) => key.startsWith("xaxis") && axis.title?.text?.endsWith(" *"));
+    limits.unordered = orderUnknown(state.design?.spec);
     const captions = plots.held_best ? { ...CAPTIONS, contour: bestContourCaption } : CAPTIONS;
     const captioned = (key) => {
       const caption = typeof captions[key] === "function" ? captions[key](plots.contour_factors, limits) : captions[key];
@@ -6550,7 +6555,7 @@ function figureAlone(key, plots = null) {
   const { formula, model, coefficients, lenth } = state.analysis;
   const spec = shownSpec();
   const complete = designComplete() && !asideRuns().length;
-  if (options) return figureCode(CHARTS[key].title, options, formula ?? model, complete, spec);
+  if (options) return figureCode(chartTitle(key, spec), options, formula ?? model, complete, spec);
   if (key === "effects") {
     const worth = Number(spec.response_info?.smallest_change);
     return ownFigureCode(key, CHARTS.coefficients.title, spec, { change: worth > 0 ? worth : null });
@@ -6571,7 +6576,7 @@ function figureAlone(key, plots = null) {
     // The best blend the triangle stars, as drawCharts finds it.
     best: plots?.held_best && blendStudy() && state.best?.settings ? state.best.coded : null,
   };
-  return ownFigureCode(key, CHARTS[key].title, spec, about);
+  return ownFigureCode(key, chartTitle(key, spec), spec, about);
 }
 
 /**
@@ -6587,7 +6592,7 @@ const figureAfter = (step, lines) => () => {
 function figuresCharted() {
   if (!state.charted || !state.analysis) return null;
   const { keys, plots } = state.charted;
-  const codes = keys.map((key) => ({ title: CHARTS[key].title, code: figureAlone(key, plots) }));
+  const codes = keys.map((key) => ({ title: chartTitle(key, state.design?.spec), code: figureAlone(key, plots) }));
   return { response: state.shown, codes: codes.filter(({ code }) => code) };
 }
 

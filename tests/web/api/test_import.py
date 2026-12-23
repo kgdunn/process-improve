@@ -990,3 +990,37 @@ def test_a_table_of_delimiters_alone_has_no_headings(api):
     assert api.error("api_read_table", {"text": ";;\n;;\n;;\n"}) == (
         "The table needs a line of headings and at least two runs below it."
     )
+
+
+@pytest.mark.parametrize(
+    ("places", "words"),
+    [
+        (("3rd", "1st", "2nd", "4th", "5th", "6th"), "in the order of the table"),
+        ((3, 1, 2, 4, 5, 6), "in the order made"),
+    ],
+    ids=["not known", "known"],
+)
+def test_the_residuals_by_run_say_which_order_they_are_in_however_the_study_is_kept(api, places, words):
+    """The import's own study, that study saved in a workbook, made again as its runs are given, and with runs added."""
+    pytest.importorskip("plotly")
+    runs = [(1, 1, 5.1), (2, 1, 6.3), (1, 2, 7.2), (2, 2, 9.9), (1, 1, 5.4), (2, 2, 9.1)]
+    text = "RunOrder,A,B,y\n" + "\n".join(f"{p},{a},{b},{y}" for p, (a, b, y) in zip(places, runs, strict=True))
+    campaign = study(api, api.ok("api_read_table", {"text": text}))["campaign"]
+    design, unknown = campaign["design"], words == "in the order of the table"
+    held = {key: design[key] for key in ("spec", "columns", "rows")}
+    y = campaign["responses"]
+    spec = design["spec"]
+    in_book = api.ok("api_read_workbook", api.ok("api_workbook", {**held, "responses": y}))
+    given = {"design_type": "given", "factors": spec["factors"], "runs": [row[2:4] for row in design["rows"]]}
+    again = api.ok("api_make_design", {**given, "response": "y", "order_unknown": unknown})
+    more = api.ok("api_add_runs", {**held, "kind": "replicate", "responses": y})
+    for kept in (held, in_book, again, more):
+        assert (kept["spec"]["options"].get("order_unknown") is True) is unknown
+        asked = {key: kept[key] for key in ("spec", "columns", "rows")}
+        asked["responses"] = [*y, *[None] * (len(kept["rows"]) - len(y))]
+        figures = api.ok("api_plots", {**asked, "model": "main_effects"})["figures"]
+        title = json.loads(figures["residuals_order"])["layout"]["xaxis"]["title"]["text"]
+        assert title == f"Run, {words}"
+    note = "and the order they were made in is not known"
+    assert (note in design["facts"]["notes"][0]) is unknown
+    assert (note in again["facts"]["notes"][0]) is unknown
