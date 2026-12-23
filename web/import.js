@@ -44,9 +44,7 @@ export function holdsWords(column) {
  */
 export function checkWords(column, columns) {
   if (column.role !== "ignore" && column.read_as) return column.read_as;
-  if (column.role === "ignore" && column.may_be_order && !columns.some((c) => c.role === "order")) {
-    return 'If this is the order the runs were made in, choose "The run order": the rows of the table are not in this order.';
-  }
+  if (column.role === "ignore" && column.order_left_out && !columns.some((c) => c.role === "order")) return column.order_left_out;
   return "";
 }
 

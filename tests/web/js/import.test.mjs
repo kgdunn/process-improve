@@ -38,10 +38,9 @@ describe("a table of the reader's own", () => {
   });
 
   test("a column left out that may be the run order is named, until a column is the run order", () => {
-    const run = { heading: "Run", name: "Run", units: "", kind: "number", settings: 16, role: "ignore", may_be_order: true };
-    const said = 'If this is the order the runs were made in, choose "The run order": the rows of the table are not in this order.';
-    assert.equal(checkWords(run, [run, temp, yieldOf]), said);
-    assert.equal(checkWords({ ...run, may_be_order: false }, [run, temp, yieldOf]), "", "the rows are in its order");
+    const run = { heading: "Run", name: "Run", units: "", kind: "number", settings: 16, role: "ignore", order_left_out: "If this is the order..." };
+    assert.equal(checkWords(run, [run, temp, yieldOf]), "If this is the order...");
+    assert.equal(checkWords({ ...run, order_left_out: null }, [run, temp, yieldOf]), "", "the rows are in its order");
     assert.equal(checkWords(run, [run, { ...run, role: "order" }, temp, yieldOf]), "", "another column is the order");
     assert.equal(checkWords({ ...run, role: "factor" }, [run, temp, yieldOf]), "", "the reader has said what it is");
     assert.deepEqual(importProblems([{ ...run, role: "order" }, { ...run, heading: "Trial", role: "order" }, temp, yieldOf]), [

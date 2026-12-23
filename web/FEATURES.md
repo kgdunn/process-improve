@@ -744,7 +744,10 @@ Also:
     An order that starts again in each block is yours to choose, and takes the blocks one after
     the other. Two runs with one place are refused. A column headed Run or Order whose numbers do
     not follow the rows is left out, and the list and the study's notes ask you whether it is the
-    run order. With no run order chosen, the runs are in the table's order, and the notes say so.
+    run order. A column headed Run order that holds text, a date or a blank is left out, and the
+    list and the notes say why; number the runs in the order they were made to use it. The notes
+    then say that the order made is not known. With no such column, the runs are in the table's
+    order, which the notes say the app takes as the order they were made in.
 - **Bring a design from JMP, Minitab, Design-Expert or MODDE.** Export it as .csv or .xlsx and
   open it here. The app knows each program by the columns it writes, says which program it was,
   takes the runs in the order its run order column gives, and leaves out the columns that only

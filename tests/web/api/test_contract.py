@@ -189,7 +189,7 @@ READS: dict[str, list[str]] = {
         "columns[].kind: str",
         "columns[].settings: int",
         "columns[].role: str",
-        "columns[].may_be_order: bool",
+        "columns[].order_left_out: str?",
         "columns[].read_as: str?",
         "columns[].low: number?",
         "columns[].high: number?",

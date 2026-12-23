@@ -7017,11 +7017,44 @@ def _guess_run_order(columns: list[dict[str, Any]], n_rows: int, program: str | 
             return
 
 
+def _order_unread(label: str, values: list[float | str | None]) -> str | None:
+    """Say what stops a column headed as the run order from being it: a cell that is blank or text. None without one.
+
+    A date or a time that is text is no place either. It could be sorted, but 03/04 is in March or in April, runs of
+    one day share a date, and the review page takes numbers alone; the reader who numbers the runs settles all three.
+    """
+    if not _RUN_ORDER.match(label):
+        return None
+    if words := next((v for v in values if isinstance(v, str)), None):
+        return f"it holds text, such as {words[:40]}, and a run's place is a number"
+    return "it has no number for some of the runs" if None in values else None
+
+
 def _may_be_run_order(label: str, values: list[float | str | None]) -> bool:
-    """Say whether a column may hold a run order that the table's rows are not in: numbers that do not only rise."""
+    """Say whether a column may hold a run order that the table's rows are not in: it does not hold rising numbers.
+
+    A column headed "Run" or "Order" is one only if it holds numbers, as labels under such a heading are treatments.
+    """
+    if _order_unread(label, values):
+        return True
     if not _MAYBE_RUN_ORDER.match(label) or not any(isinstance(v, float) for v in values):
         return False
     return not all(isinstance(v, float) for v in values) or any(b <= a for a, b in itertools.pairwise(values))
+
+
+def _order_left_out(label: str, values: list[float | str | None]) -> str | None:
+    """Say in the list what to do about a column left out that may hold the run order; None when there is nothing."""
+    if why := _order_unread(label, values):
+        return (
+            f"This column is headed as the order the runs were made in, but {why}. Number the runs 1, 2, 3 in the "
+            "order they were made and read the table again."
+        )
+    if _may_be_run_order(label, values):
+        return (
+            'If this is the order the runs were made in, choose "The run order": the rows of the table are not in this '
+            "order."
+        )
+    return None
 
 
 def read_table(request: dict) -> dict:
@@ -7033,8 +7066,8 @@ def read_table(request: dict) -> dict:
     the reader to correct, and sends them back to :func:`import_study`. Nothing in the table is evaluated. A
     design exported from JMP, Minitab, Design-Expert or MODDE is known by its headings: ``exported_from`` names
     the program, and ``set_aside`` the columns it numbers and places the runs with, which are left out. A column's
-    ``may_be_order`` says that it may hold the order the runs were made in, and that the rows are not in that order;
-    its ``read_as`` says how its cells that can be read two ways were read, such as 1,050.
+    ``order_left_out`` says what to do when it is left out and may hold the order the runs were made in, an order the
+    rows are not in; its ``read_as`` says how its cells that can be read two ways were read, such as 1,050.
     """
     headings, rows, sheets, sheet = _table_of(request)
     columns = [_column(heading, [row[j] for row in rows]) for j, heading in enumerate(headings)]
@@ -7044,7 +7077,7 @@ def read_table(request: dict) -> dict:
         _design_expert_roles(columns, frozenset(aside))
     _guess_run_order(columns, len(rows), program)
     for j, c in enumerate(columns):
-        c["may_be_order"] = _may_be_run_order(c["label"], [row[j] for row in rows])
+        c["order_left_out"] = _order_left_out(c["label"], [row[j] for row in rows])
     return {
         "columns": columns,
         "rows": rows,
@@ -7126,14 +7159,21 @@ def _correlation_words(size: float) -> str:
 
 
 def _order_made(
-    rows: list[list], kept: list[int], at: int | None, block: int | None, heading: str
+    rows: list[list], kept: list[int], at: int | None, block: int | None, heading: str, *, unknown: bool
 ) -> tuple[list[int], str]:
     """Return the runs ``kept``, by their row, in the order they were made, and the note that says where it is from.
 
     Column ``at`` holds each run's place in that order, and ``block`` the block of each run, if a column does. The
     places are read as the review page reads them: gaps are nothing, two runs in one place are refused, and places
-    that start again in each block take the blocks in the order the table gives them.
+    that start again in each block take the blocks in the order the table gives them. Without that column the runs are
+    in the table's order, which is the order made as far as the page can tell, unless a column that was left out says
+    that it is ``unknown``.
     """
+    if at is None and unknown:
+        return kept, (
+            "These runs are taken as they were given, in that order, and the order they were made in is not known: the "
+            "page made none of them."
+        )
     if at is None:
         return kept, (
             "These runs are taken as they were given, in that order, which the page takes as the order they were made "
@@ -7185,12 +7225,19 @@ def import_study(request: dict) -> dict:
     factors = [_imported_factor(c, [rows[i][at[id(c)]] for i in kept]) for c in chosen]
     if text := next((c for c in measured if any(isinstance(rows[i][at[id(c)]], str) for i in kept)), None):
         raise ValueError(f"The response {text.get('name')} holds text in some runs: a response is a number.")
+    unsaid = [] if orders else [c for c in columns if c["role"] == "ignore"]
+    unsaid = [
+        (c, values)
+        for c in unsaid
+        if _may_be_run_order(str(c.get("label") or ""), values := [row[at[id(c)]] for row in rows])
+    ]
     made, taken = _order_made(
         rows,
         kept,
         at[id(orders[0])] if orders else None,
         at[id(grouping["block"][0])] if grouping["block"] else None,
         _heading(orders[0]) if orders else "",
+        unknown=bool(unsaid),
     )
     # The groups are numbered as they come in the table, whatever order the runs were made in, as levels are listed.
     groups = {
@@ -7239,12 +7286,13 @@ def import_study(request: dict) -> dict:
     notes += [
         f"{_heading(c)}: {str(c['read_as'])[:1000]}" for c in columns if c.get("read_as") and c["role"] != "ignore"
     ]
-    unsaid = [c for c in columns if c["role"] == "ignore"] if not orders else []
     notes += [
-        f"The column {_heading(c)} was left out. If it holds the order the runs were made in, this study is not in "
-        "that order: import the table again with it as the run order."
-        for c in unsaid
-        if _may_be_run_order(str(c.get("label") or ""), [row[at[id(c)]] for row in rows])
+        f"The column {_heading(c)} was left out: {why}. The runs are in the order of the table, and nothing says "
+        "whether they were made in that order."
+        if (why := _order_unread(str(c.get("label") or ""), values))
+        else f"The column {_heading(c)} was left out. If it holds the order the runs were made in, this study is not "
+        "in that order: import the table again with it as the run order."
+        for c, values in unsaid
     ]
     left_out = [i + 2 for i in range(len(rows)) if i not in set(kept)]  # its line in the table, under the headings
     if left_out:

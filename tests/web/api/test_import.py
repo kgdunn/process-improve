@@ -475,6 +475,11 @@ def test_a_block_column_with_one_value_is_said_to_make_no_blocks(api):
 
 
 # --------------------------------------------------------------------------- the order the runs were made in
+#: What the list says of a column left out that may be the run order.
+CHOOSE = (
+    'If this is the order the runs were made in, choose "The run order": the rows of the table are not in this order.'
+)
+
 #: The place of each run of a 2^3 factorial made twice, listed in standard order, as an export lists them.
 PLACES = (14, 2, 5, 8, 11, 16, 1, 9, 3, 12, 7, 15, 6, 10, 4, 13)
 SETTINGS = [(a, b, c) for a in (0, 10) for b in (0, 10) for c in (0, 10)] * 2
@@ -543,7 +548,7 @@ def test_an_order_numbered_inside_each_block_takes_the_blocks_one_after_the_othe
     )
     table = api.ok("api_read_table", {"text": text})
     order = table["columns"][1]
-    assert (order["role"], order["may_be_order"]) == ("ignore", True)
+    assert (order["role"], order["order_left_out"]) == ("ignore", CHOOSE)
     left = study(api, table)
     assert left["notes"] == [
         (
@@ -604,13 +609,50 @@ def test_a_column_that_may_be_the_order_made_is_left_out_with_a_word(api, headin
     table = api.ok("api_read_table", {"text": drifting(heading, places).replace("StdOrder", "Id")})
     column = table["columns"][1]
     column["role"] = "ignore"  # the last one is headed as no numbering is
-    assert column["may_be_order"] is may_be
+    assert column["order_left_out"] == (CHOOSE if may_be else None)
     made = study(api, table)
     assert any(f"The column {heading} was left out. If it holds the order" in n for n in made["notes"]) is may_be
-    assert made["campaign"]["design"]["facts"]["notes"][0] == (
-        "These runs are taken as they were given, in that order, which the page takes as the order they were made in: "
-        "the page made none of them."
+    takes = (
+        "and the order they were made in is not known"
+        if may_be
+        else "which the page takes as the order they were made in"
     )
+    assert made["campaign"]["design"]["facts"]["notes"][0] == (
+        f"These runs are taken as they were given, in that order, {takes}: the page made none of them."
+    )
+
+
+@pytest.mark.parametrize(
+    ("heading", "places", "why"),
+    [
+        ("RunOrder", ("3rd", "1st", "2nd", "4th"), "it holds text, such as 3rd, and a run's place is a number"),
+        (
+            "Run order",
+            ("2026-12-03", "2026-12-01", "2026-12-02", "2026-12-04"),
+            "it holds text, such as 2026-12-03, and a",
+        ),
+        ("run_order", ("09:30", "08:10", "11:00", "12:15"), "it holds text, such as 09:30, and a run's place"),
+        ("RunOrder", ("3", "", "2", "4"), "it has no number for some of the runs"),
+        ("RunOrder", ("", "", "", ""), "it has no number for some of the runs"),
+        ("RunOrder", ("1", "2", "3", ""), "it has no number for some of the runs"),
+    ],
+    ids=["words", "dates", "times", "a blank", "all blank", "a blank at the end"],
+)
+def test_a_run_order_that_cannot_be_used_is_left_out_with_the_reason(api, heading, places, why):
+    text = f"{heading},A,B,y\n" + "\n".join(
+        f"{place},{a},{b},{y}"
+        for place, (a, b, y) in zip(places, ((1, 10, 5), (2, 10, 6), (1, 20, 7), (2, 20, 9)), strict=True)
+    )
+    table = api.ok("api_read_table", {"text": text})
+    column = table["columns"][0]
+    assert column["role"] == "ignore"
+    assert f"headed as the order the runs were made in, but {why}" in column["order_left_out"]
+    made = study(api, table)
+    said = next(note for note in made["notes"] if note.startswith(f"The column {heading} was left out: {why}"))
+    assert said.endswith("nothing says whether they were made in that order.")
+    first = made["campaign"]["design"]["facts"]["notes"][0]
+    assert "the order they were made in is not known" in first
+    assert "takes as the order" not in first
 
 
 # --------------------------------------------------------------------------- the mark that splits the columns
