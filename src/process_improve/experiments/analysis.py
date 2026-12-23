@@ -1587,7 +1587,11 @@ def analyze_experiment(  # noqa: PLR0913
         quantiles, which ``ME`` and ``SME`` keep as published, are 2.57 and 5.22. For the
         t-ratio every contrast is put on one variance; the effects of a design with
         squares do not have one, and ``lenth_note`` then says to read the t-ratios.
-        The curvature test uses pure error from the replicated runs.
+        The curvature test uses pure error from the replicated runs. It compares the center with the
+        two-level runs within the blocks and at the same labels of a categorical factor, whose center
+        points are those with every numeric factor at 0; ``curvature_test`` has a ``note`` when that
+        makes the ``difference`` another than that of the two means, and an ``error`` when no block holds
+        both kinds of run.
 
         Each of the ``"coefficients"`` carries its ``std_error``, ``t_value``, ``p_value``, its
         interval ``ci_low`` to ``ci_high`` at the ``confidence_level`` of 1 - ``significance_level``,

@@ -467,6 +467,21 @@ def test_centre_runs_in_line_with_the_others_are_no_sign_of_curvature() -> None:
 
 
 @pytest.mark.slow
+def test_centre_runs_are_compared_within_the_blocks_or_said_to_show_nothing() -> None:
+    """Centre runs in a block of their own differ from the corners by the shift between the blocks as well."""
+    blocked = columns(Block="block", A="factor", B="factor", y="response")
+    centres = [13.0, 13.2, 12.9]
+    apart = [*([1, *row] for row in CORNERS), *([2, 0, 0, y] for y in centres)]
+    curvature = reviewed({"columns": blocked, "rows": apart})["curvature"]
+    assert curvature["status"] == "cannot_tell"
+    assert "No block holds both center points and factorial points" in curvature["reason"]
+    later = [*([1, *row] for row in [*CORNERS, *([0, 0, y] for y in centres)]), *([2, 0, 0, y + 5] for y in centres)]
+    curvature = reviewed({"columns": blocked, "rows": later})["curvature"]
+    assert curvature["status"] == "ok", "a shift of 5 between the blocks is not curvature"
+    assert "with the blocks and the factors' own effects allowed for" in curvature["reason"]
+
+
+@pytest.mark.slow
 def test_a_factor_at_three_settings_lets_the_runs_see_curvature_with_no_centre_run() -> None:
     noise = (0.1, -0.2, 0.05, 0.15, -0.1, 0.2, -0.05, 0.1, -0.15)
     grid = [[a, b, 10 + 2 * a + b + noise[at]] for at, (a, b) in enumerate(product((-1, 0, 1), repeat=2))]

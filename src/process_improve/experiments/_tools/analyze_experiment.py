@@ -239,7 +239,7 @@ class AnalyzeExperimentInput(BaseModel):
         "residual diagnostics (Shapiro-Wilk, Durbin-Watson, Breusch-Pagan, Cook's distance, and, when design_matrix "
         "has a RunOrder column, the residuals' lag-1 autocorrelation in run order with a note when successive runs "
         "look serially dependent), "
-        "lack-of-fit test, curvature test (center points vs factorial points), "
+        "lack-of-fit test, curvature test (center points vs factorial points, compared within the blocks), "
         "stepwise model selection with effect heredity (AICc by default, AIC or BIC, or by p-value: forward, "
         "backward or mixed, with the search's own error rate on pure noise), Box-Cox transformation, "
         "Lenth's method (PSE for unreplicated factorials), confidence intervals, "

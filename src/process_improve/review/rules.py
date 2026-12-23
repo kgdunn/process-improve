@@ -536,11 +536,14 @@ def _design_checks(runs: Runs, design: dict[str, Any], trend: dict[str, Any], tr
 # --------------------------------------------------------------------------- the checks of one response's fit
 def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
     curve = fit.get("curvature_test") or {}
+    if isinstance(curve.get("error"), str):  # asked only of runs with centre runs, so they are not missing
+        return Answer("cannot_tell", f"{name}: the centre runs cannot show curvature. {curve['error']}")
     difference, p_value = curve.get("difference"), curve.get("p_value")
     if not isinstance(difference, int | float) or not isinstance(p_value, int | float):
         return None
     side = "more" if difference < 0 else "less"
     words = f"{name}: the centre runs average {_figures(abs(difference)):g} {side} than the other runs"
+    words += ", with the blocks and the factors' own effects allowed for" if curve.get("note") else ""
     cited = (
         _cited(difference, call, "curvature_test", "difference"),
         _cited(p_value, call, "curvature_test", "p_value"),

@@ -21,6 +21,7 @@ from statsmodels.stats.diagnostic import het_breuschpagan
 from process_improve.experiments import Factor, TrueProcess, generate_design
 from process_improve.experiments._analyses._shared import with_block_contrasts, with_error
 from process_improve.experiments._analyses.box_cox import _recommendation, box_cox_transform
+from process_improve.experiments._analyses.curvature import _run_curvature_test
 from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
@@ -1059,6 +1060,102 @@ class TestCurvatureTest:
         df = pd.DataFrame(runs, columns=["A", "B"]).assign(y=np.arange(len(runs), dtype=float) ** 0.5)
         ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")
         assert (ct["curvature_test"]["n_center_points"], ct["curvature_test"]["n_factorial_points"]) == (3, 4)
+
+    @staticmethod
+    def _composite_in_two_blocks() -> pd.DataFrame:
+        """Return a two-factor composite design: 4 corner and 3 center runs, then 4 axial and 3 center runs."""
+        corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+        axial = [(-1.414, 0.0), (1.414, 0.0), (0.0, -1.414), (0.0, 1.414)]
+        runs = pd.DataFrame([*corners, *[(0.0, 0.0)] * 3, *axial, *[(0.0, 0.0)] * 3], columns=["A", "B"])
+        return runs.assign(Block=[1] * 7 + [2] * 7)
+
+    def test_the_contrast_is_made_within_the_blocks(self) -> None:
+        """The center runs of the axial block say nothing of curvature: it is block 1's corners less its centers."""
+        df = self._composite_in_two_blocks()
+        rng = np.random.default_rng(2)
+        df["y"] = 10 + df["A"] + 5.0 * (df["Block"] == 2) + rng.normal(0, 0.3, len(df))
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        y = df["y"].to_numpy()
+        difference = y[:4].mean() - y[4:7].mean()
+        pure = ((y[4:7] - y[4:7].mean()) ** 2).sum() + ((y[11:] - y[11:].mean()) ** 2).sum()
+        t = difference / np.sqrt(pure / 4 * (1 / 4 + 1 / 3))
+        assert (ct["difference"], ct["df_pure_error"]) == (pytest.approx(difference), 4)
+        assert ct["t_statistic"] == pytest.approx(t)
+        assert ct["p_value"] == pytest.approx(2 * stats.t.sf(abs(t), 4))
+        assert ct["F_statistic"] == pytest.approx(ct["ss_curvature"] / ct["ms_pure_error"])
+        assert "adjusted for the shifts between the blocks" in ct["note"]
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("shift", [0.0, 2.0, 5.0])
+    def test_a_shift_between_the_blocks_is_not_read_as_curvature(self, shift: float) -> None:
+        """EX5-19 (#1969): without curvature, 5% are significant at any shift; it was 22% at 2 sd and 82% at 5."""
+        df = self._composite_in_two_blocks()
+
+        def significant(rng: np.random.Generator) -> bool:
+            runs = df.assign(y=df["A"] + shift * (df["Block"] == 2) + rng.normal(size=len(df)))
+            ct = _run_curvature_test(runs, "y", ["A", "B"], group_cols=["A", "B", "Block"])["curvature_test"]
+            return ct["significant"]
+
+        assert_rate(significant, 0.05, draws=500)
+
+    @pytest.mark.parametrize("centers", [(2, 2), (3, 3)])
+    def test_blocks_with_the_two_kinds_of_run_in_one_proportion_change_nothing(self, centers: tuple[int, int]) -> None:
+        """A 2^3 in two blocks confounded with ABC, with as many center runs in each: the difference of the means."""
+        corners = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        corners["Block"] = np.where(corners.prod(axis=1) > 0, 2, 1)
+        added = pd.DataFrame({"A": 0.0, "B": 0.0, "C": 0.0, "Block": [1] * centers[0] + [2] * centers[1]})
+        df = pd.concat([corners, added], ignore_index=True)
+        df["y"] = 3 * df["A"] + 4.0 * df["Block"] + np.random.default_rng(3).normal(size=len(df))
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        n_center = sum(centers)
+        assert ct["difference"] == pytest.approx(df["y"][:8].mean() - df["y"][8:].mean())
+        assert ct["std_error"] == pytest.approx(np.sqrt(ct["ms_pure_error"] * (1 / 8 + 1 / n_center)))
+        assert "note" not in ct
+
+    def test_a_lost_corner_run_does_not_put_the_main_effects_into_the_contrast(self) -> None:
+        """The corners' mean is then off the center by the main effects: on an exact plane there is no curvature."""
+        df = pd.DataFrame({"A": [-1, 1, -1, 0, 0, 0], "B": [-1, -1, 1, 0, 0, 0]})
+        df["y"] = 10.0 + 5 * df["A"] + 3 * df["B"] + [0, 0, 0, -0.1, 0.0, 0.1]
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert ct["difference"] == pytest.approx(0.0, abs=1e-12)
+        assert ct["factorial_point_mean"] - ct["center_point_mean"] == pytest.approx(-8 / 3)
+
+    def test_center_runs_that_share_no_block_with_a_corner_give_no_verdict(self) -> None:
+        df = _two_factor_with_center().assign(Block=[1, 1, 1, 1, 2, 2, 2])
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert set(ct) == {"error"}
+        assert ct["error"].startswith("No block holds both center points and factorial points")
+
+    def test_a_factor_of_labels_has_its_center_points_in_the_numeric_factors(self) -> None:
+        """EX5-10 (#1969): a 2^2 with three center runs at each supplier was said to have no center points."""
+        corners = [(a, b) for b in (150.0, 200.0) for a in (1.0, 3.0)]
+        one = pd.DataFrame([*corners, *[(2.0, 175.0)] * 3], columns=["A", "B"])
+        df = pd.concat([one.assign(supplier="old"), one.assign(supplier="new")], ignore_index=True)
+        corner = df["A"] != 2
+        df["y"] = 4.0 * (df["supplier"] == "new") + 3.0 * corner + np.random.default_rng(5).normal(0, 0.1, len(df))
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert (ct["n_center_points"], ct["n_factorial_points"], ct["df_pure_error"]) == (6, 8, 4)
+        assert ct["difference"] == pytest.approx(df["y"][corner].mean() - df["y"][~corner].mean())
+        assert ct["significant"] is True
+        # Center runs at one supplier and corners at the other: their difference may be the suppliers'.
+        apart = df[corner == (df["supplier"] == "new")]
+        ct = analyze_experiment(apart, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert "never at the same labels" in ct["error"]
+        only = pd.DataFrame({"supplier": ["old", "old", "new", "new"], "y": [1.0, 2.0, 3.0, 5.0]})
+        ct = analyze_experiment(only, response_column="y", model="main_effects", analysis_type="curvature_test")
+        assert ct["curvature_test"] == {"error": "No center points in design."}
 
     def test_curvature_needs_replicated_runs(self) -> None:
         """One center run gives no pure error to test the curvature against."""
