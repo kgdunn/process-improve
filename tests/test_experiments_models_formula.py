@@ -468,9 +468,9 @@ class TestLongText:
 
     @pytest.mark.parametrize("shape", _HOSTILE)
     def test_one_line_does_not_start_over_at_each_quote(self, shape: str) -> None:
-        """It takes a millisecond or so; a second is far above that on any machine, and far below what it took."""
-        text = _HOSTILE[shape](40_000)
-        assert min(timeit.repeat(lambda: one_line(text), number=1, repeat=3)) < 1.0
+        """It takes a millisecond or two, and once took 0.05 s of a machine at four times its load; it took 38 s."""
+        text = _HOSTILE[shape](80_000)
+        assert min(timeit.repeat(lambda: one_line(text), number=1, repeat=3)) < 3.0
 
     def test_an_open_quote_runs_to_the_end_of_the_text(self) -> None:
         """What makes the reading linear: the text after an open quote is one piece, kept as it is."""
