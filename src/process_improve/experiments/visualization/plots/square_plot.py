@@ -11,7 +11,7 @@ from __future__ import annotations
 import itertools
 
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
-from process_improve.experiments.visualization.plots.surfaces import _build_coef_map, _evaluate_model
+from process_improve.experiments.visualization.plots.surfaces import _FittedModel
 from process_improve.visualization.colors import DOE_PALETTE
 from process_improve.visualization.spec import (
     ChartSpec,
@@ -43,14 +43,15 @@ class SquarePlot(BasePlot):
         -------
         ChartSpec
         """
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = _FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if len(factors) < 2:
             return ChartSpec(title="Square Plot - need exactly 2 factors")
 
         f1, f2 = factors[0], factors[1]
 
         vertices = list(itertools.product([-1, 1], repeat=2))
-        vertex_values = self._get_vertex_values(f1, f2, vertices)
+        vertex_values = self._get_vertex_values(model, f1, f2, vertices)
 
         if vertex_values is None:
             return ChartSpec(title="Square Plot - cannot compute vertex values")
@@ -111,6 +112,7 @@ class SquarePlot(BasePlot):
 
     def _get_vertex_values(
         self,
+        model: _FittedModel,
         f1: str,
         f2: str,
         vertices: list[tuple[int, ...]],
@@ -120,16 +122,8 @@ class SquarePlot(BasePlot):
         Tries model prediction first, then raw-data lookup, mirroring
         :class:`CubePlot._get_vertex_values`.
         """
-        coefficients = self._get_coefficients()
-        if coefficients:
-            coef_map = _build_coef_map(coefficients)
-            values = []
-            for v in vertices:
-                point = dict(self.hold_values)
-                point[f1] = float(v[0])
-                point[f2] = float(v[1])
-                values.append(_evaluate_model(coef_map, point))
-            return values
+        if model.coefficients:
+            return [model.at({**self.hold_values, f1: float(v[0]), f2: float(v[1])}) for v in vertices]
 
         if self.design_data and self.response_column:
             import pandas as pd  # noqa: PLC0415

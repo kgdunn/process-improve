@@ -80,11 +80,13 @@ def visualize_doe(  # noqa: PLR0913
         ``"ternary"``).
     hold_values : dict or None
         Fixed values for factors not being plotted, in coded units (-1 to +1 over a
-        factor's range; 0, the center, for a factor not named). A value beyond 3 coded
+        factor's range; 0, the center, for a factor not named). A factor of labels is held at
+        a label, and one not named is averaged over its levels; a label that no term of the
+        model names (the reference level) needs *design_data*, whose runs name it. A value beyond 3 coded
         units warns: it reads as a value in actual units. With an optimizer's result,
         ``"overlay"`` and ``"desirability_contour"`` hold a factor not named at its best
         setting, and mark the best settings only on a slice they are on; ``"profiler"`` draws
-        every trace through the best settings, and a factor of labels is held at a label. For
+        every trace through the best settings, or through a factor of labels' first level. For
         ``"ternary"`` they are the proportions of the components not drawn; one not named
         is held at the reference blend's.
     highlight_significant : bool

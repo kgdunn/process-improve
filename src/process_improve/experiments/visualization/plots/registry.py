@@ -198,8 +198,10 @@ class BasePlot(ABC):
         Factor subset to display.
     hold_values : dict or None
         Fixed values for non-plotted factors, in coded units (-1 to +1 over a factor's
-        range). A value beyond :data:`_CODED_HOLD_LIMIT` coded units warns: it reads as a
-        value in actual units, which the plot would extrapolate to.
+        range), or a label for a factor of labels. A factor not named is at its center: 0, or
+        the average over the levels of a factor of labels. A value beyond
+        :data:`_CODED_HOLD_LIMIT` coded units warns: it reads as a value in actual units,
+        which the plot would extrapolate to.
     highlight_significant : bool
         Whether to highlight significant effects.
     confidence_level : float
@@ -255,7 +257,7 @@ class BasePlot(ABC):
         self.design_data = design_data or []
         self.response_column = response_column
         self.factors_to_plot = factors_to_plot
-        self.hold_values: dict[str, Any] = hold_values or {}  # numbers, and labels for the profiler
+        self.hold_values: dict[str, Any] = hold_values or {}  # numbers, and labels
         _warn_of_uncoded_hold_values(self.hold_values)
         self.highlight_significant = highlight_significant
         self.confidence_level = confidence_level

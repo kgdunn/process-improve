@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
 
 from process_improve.experiments._analyses.transforms import to_model_scale
 from process_improve.experiments.visualization.plots.registry import BasePlot, RandomEffectsOption, register_plot
@@ -39,71 +40,165 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
-def _evaluate_model(
-    coef_map: dict[str, float],
-    point: dict[str, float],
-) -> float:
-    """Evaluate a polynomial model at a single point.
-
-    Parameters
-    ----------
-    coef_map : dict[str, float]
-        Term name → coefficient value (from ``analysis_results["coefficients"]``).
-    point : dict[str, float]
-        Factor name → coded value.
-
-    Returns
-    -------
-    float
-        Predicted response.
-    """
-    y_hat = coef_map.get("Intercept", 0.0)
-
-    for term, coef in coef_map.items():
-        if term == "Intercept":
-            continue
-
-        # Quadratic: ``I(A ** 2)`` (older statsmodels) or
-        # ``np.power(A, 2)`` / ``power(A, 2)`` (newer). SEC-27 (#276).
-        m = re.match(r"I\((\w+)\s*\*\*\s*2\)", term) or re.match(r"(?:np\.)?power\((\w+)\s*,\s*2\)", term)
-        if m:
-            name = m.group(1)
-            y_hat += coef * point.get(name, 0.0) ** 2
-            continue
-
-        # Interaction: A:B
-        if ":" in term:
-            parts = term.split(":")
-            val = 1.0
-            for p in parts:
-                val *= point.get(p, 0.0)
-            y_hat += coef * val
-            continue
-
-        # Linear: plain factor name
-        y_hat += coef * point.get(term, 0.0)
-
-    return y_hat
-
-
 #: A power of a factor as a model term: ``I(A ** 2)`` or ``np.power(A, 2)``.
 _POWER_TERM = re.compile(r"I\(\w+\s*\*\*\s*\d+\)|(?:np\.)?power\(\w+\s*,\s*\d+\)")
 
+#: A contrast column of a factor of labels: ``C[S.x]`` (sum) or ``C[T.x]`` (treatment), or ``C(C)[T.x]`` in a formula.
+_CONTRAST = re.compile(r"(?:C\((\w+)\)|(\w+))\[([ST])\.([^\]]+)\]")
 
-def _build_coef_map(coefficients: list[dict[str, Any]]) -> dict[str, float]:
-    """Extract a term → coefficient dict from analysis results, for a plot that draws the model over a box.
+
+def _factor_coding(plot: BasePlot) -> dict[str, dict[str, Any]]:
+    """Return how each factor was coded for the fit, or for the fit of each response of an optimizer's result."""
+    results = plot.analysis_results
+    merged: dict[str, dict[str, Any]] = {}
+    for key in ("optimization", "desirability"):
+        for response in (results.get(key) or {}).get("responses") or []:
+            merged |= response.get("factor_coding") or {}
+    return merged | (results.get("factor_coding") or {})
+
+
+def _coded_setting(how: dict[str, Any] | None, factor: str, value: Any) -> float:  # noqa: ANN401
+    """Return a factor's setting as a coded number: a number as it is, and either of two labels as -1 or +1.
 
     Raises
     ------
     ValueError
-        If the model is a Scheffe model of a blend: no intercept, no power of a factor, and
-        cross-products of its components. Its components sum to 1, so a plot over the coded
-        box of the factors would hold a component at 0 and draw negative proportions.
+        If the setting is a label, and not one of the two that the fit coded.
     """
-    coef_map = {c["term"]: c["coefficient"] for c in coefficients}
-    crossed = any(":" in term for term in coef_map)
-    powered = any(_POWER_TERM.search(term) for term in coef_map)
-    if crossed and not powered and "Intercept" not in coef_map:
+    if not isinstance(value, str):
+        return float(value)
+    labels = [how["low"], how["high"]] if how and isinstance(how["low"], str) else []
+    if value not in labels:
+        wanted = f"one of {labels}, or a number from -1 to 1" if labels else "a number, in coded units"
+        raise ValueError(f"The factor {factor!r} is held at {value!r}; hold it at {wanted}.")
+    return -1.0 if value == labels[0] else 1.0
+
+
+class _FittedModel:
+    """A fitted model at any settings: the one evaluation behind every plot that draws a model.
+
+    A setting is a coded number, or a label for a factor of labels. A factor that a setting does not
+    name is at its center: 0 for a number, the average over its levels for a factor of labels, and the
+    average block for the block contrasts, whichever contrasts the fit coded them with. The model is
+    evaluated by ``optimization._matrix_over``, as the optimizer and ``feasible_region`` evaluate it.
+
+    Parameters
+    ----------
+    plot : BasePlot
+        The plot, for the coding of its ``analysis_results`` and the labels in its ``design_data``.
+    response : dict or None
+        One response of several, with its ``coefficients``. None takes ``plot.analysis_results``.
+
+    Raises
+    ------
+    ValueError
+        If the model is of a blend: its components sum to 1, so a plot over the coded box of the
+        factors would hold a component at 0 and draw negative proportions.
+    """
+
+    def __init__(self, plot: BasePlot, response: dict[str, Any] | None = None) -> None:
+        from process_improve.experiments.optimization import _monomials  # noqa: PLC0415
+
+        self.response = plot.analysis_results if response is None else response
+        self.coefficients = list(self.response.get("coefficients") or [])
+        self.coding = _factor_coding(plot) | (self.response.get("factor_coding") or {})
+        terms = [entry["term"] for entry in self.coefficients]
+        _refuse_blend(terms)
+        # Each factor of labels with its contrast columns: (column, "S" or "T", level).
+        self.contrasts: dict[str, list[tuple[str, str, str]]] = {}
+        for part in dict.fromkeys(part.strip() for term in terms for part in term.split(":")):
+            if found := _CONTRAST.fullmatch(part):
+                factor = found.group(1) or found.group(2)
+                self.contrasts.setdefault(factor, []).append((part, found.group(3), found.group(4)))
+        # The level without a contrast of its own is named by the coding of two labels, else by the runs.
+        self.other_level = {factor: self._other_level(factor, plot.design_data) for factor in self.contrasts}
+        parts = dict.fromkeys(part for term in terms for product, _ in _monomials(term) for part in product)
+        self.numbers = [part for part in parts if not re.search(r"[()\[\]]", part)]
+
+    @property
+    def factors(self) -> list[str]:
+        """The factors the model's terms name, and its block contrasts."""
+        return [*self.numbers, *self.contrasts]
+
+    def _other_level(self, factor: str, rows: list[dict[str, Any]]) -> str | None:
+        """Return the level that has no contrast column of its own, or None when nothing names it."""
+        named = {level for _, _, level in self.contrasts[factor]}
+        how = self.coding.get(factor)
+        known = [how["low"], how["high"]] if how else [row[factor] for row in rows if row.get(factor) is not None]
+        others = {str(level) for level in known} - named
+        return others.pop() if len(others) == 1 else None
+
+    def sweepable(self, names: Sequence[str]) -> list[str]:
+        """Return the factors with a coded range to draw along: all but those of three or more labels."""
+        return [name for name in names if len(self.contrasts.get(name, [])) < 2]
+
+    def _fractions(self, factor: str, value: Any) -> dict[str | None, float]:  # noqa: ANN401
+        """Return how much of each level a setting of a factor of labels is; None is the level without a contrast."""
+        named = [level for _, _, level in self.contrasts[factor]]
+        levels: list[str | None] = [*named, None]
+        if value == "" or pd.isna(value):  # not named: the average
+            return dict.fromkeys(levels, 1.0 / len(levels))
+        if str(value) in named or str(value) == self.other_level[factor]:
+            at = str(value) if str(value) in named else None
+            return {level: float(level == at) for level in levels}
+        how = self.coding.get(factor)
+        if len(named) == 1 and how and not isinstance(value, str):  # two labels, on their coded scale
+            of_named = (1.0 + float(value) * (1.0 if named[0] == str(how["high"]) else -1.0)) / 2.0
+            return {named[0]: of_named, None: 1.0 - of_named}
+        other = self.other_level[factor]
+        raise ValueError(
+            f"The factor {factor!r} has labels, not a coded range, and {value!r} is not one of those known: "
+            f"{[*named, *([other] if other else [])]}"
+            + (". " if other else " and one more, which design_data names when it is given. ")
+            + "Hold it at one of its labels, and draw the plot over other factors."
+        )
+
+    def columns(self, settings: pd.DataFrame) -> pd.DataFrame:
+        """Return the columns the model's terms multiply together, a row for each of some settings."""
+        columns: dict[str, np.ndarray] = {}
+        for name in self.numbers:
+            given = settings[name].tolist() if name in settings else [0.0] * len(settings)
+            columns[name] = np.array([_coded_setting(self.coding.get(name), name, value) for value in given])
+        for factor, contrasts in self.contrasts.items():
+            given = settings[factor].tolist() if factor in settings else [""] * len(settings)
+            of_each = {value: self._fractions(factor, value) for value in dict.fromkeys(given)}
+            for column, kind, level in contrasts:
+                # A sum contrast is -1 at the level without one, a treatment contrast 0.
+                columns[column] = np.array([of_each[v][level] - (kind == "S") * of_each[v][None] for v in given])
+        return pd.DataFrame(columns, index=range(len(settings)))
+
+    def matrix(self, settings: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+        """Return the model matrix at some settings, a column for each term, and the coefficients.
+
+        Raises
+        ------
+        ValueError
+            If a term is not a product of whole powers of the factors, such as ``np.log(A)``, or a
+            factor of labels is at a label it does not have.
+        """
+        from process_improve.experiments.optimization import _matrix_over  # noqa: PLC0415
+
+        columns = self.columns(settings)
+        model = {"coefficients": self.coefficients, "factor_names": list(columns)}
+        return _matrix_over(model, columns, str(self.response.get("name") or self.response.get("response_name") or "y"))
+
+    def predict(self, settings: pd.DataFrame) -> np.ndarray:
+        """Return the model's prediction at each of some settings: 0 for a response without a model."""
+        if not self.coefficients:
+            return np.zeros(len(settings))
+        matrix, coefficients = self.matrix(settings)
+        return matrix @ coefficients
+
+    def at(self, point: dict[str, Any]) -> float:
+        """Return the model's prediction at one point."""
+        return float(self.predict(pd.DataFrame([point]))[0])
+
+
+def _refuse_blend(terms: list[str]) -> None:
+    """Refuse a Scheffe model of a blend: no intercept, no power of a factor, and cross-products of its components."""
+    crossed = any(":" in term for term in terms)
+    powered = any(_POWER_TERM.search(term) for term in terms)
+    if crossed and not powered and "Intercept" not in terms:
         msg = (
             "The model is a Scheffe model of a blend (no intercept and no squared terms): its components sum to 1. "
             "This plot draws a model over the coded box of its factors, from -1 to +1 each, where a component "
@@ -113,17 +208,6 @@ def _build_coef_map(coefficients: list[dict[str, Any]]) -> dict[str, float]:
             "mixture region)."
         )
         raise ValueError(msg)
-    return coef_map
-
-
-def _model_factors(coef_map: dict[str, float]) -> set[str]:
-    """Return the factors a model's terms name: those of ``A``, ``A:B``, ``I(A ** 2)`` and ``np.power(A, 2)``."""
-    names: set[str] = set()
-    for term in coef_map:
-        for part in term.split(":"):
-            power = re.match(r"I\((\w+)\s*\*\*|(?:np\.)?power\((\w+)\s*,", part)
-            names.add((power.group(1) or power.group(2)) if power else part)
-    return names - {"Intercept"}
 
 
 def _extent(plot: BasePlot, factor: str) -> float:
@@ -155,9 +239,9 @@ def _factor_range(plot: BasePlot, factor: str) -> tuple[float, float] | None:
 
 
 def _compute_grid(
-    coef_map: dict[str, float],
+    model: _FittedModel,
     axes: tuple[str, str],
-    hold_values: dict[str, float],
+    hold_values: dict[str, Any],
     n_grid: int = 50,
     extents: tuple[float, float] = (1.0, 1.0),
 ) -> tuple[list[float], list[float], list[list[float]]]:
@@ -165,12 +249,12 @@ def _compute_grid(
 
     Parameters
     ----------
-    coef_map : dict[str, float]
-        Coefficient map.
+    model : _FittedModel
+        The fitted model.
     axes : tuple[str, str]
         The two factors to sweep, along x and along y.
-    hold_values : dict[str, float]
-        Fixed values for all other factors.
+    hold_values : dict[str, float or str]
+        Fixed values for all other factors; one not named is at its center.
     n_grid : int
         Grid resolution per axis.
     extents : tuple[float, float]
@@ -181,21 +265,11 @@ def _compute_grid(
     tuple[list[float], list[float], list[list[float]]]
         x_grid, y_grid, z_matrix (row-major).
     """
-    factor_x, factor_y = axes
-    x_grid = np.linspace(-extents[0], extents[0], n_grid).tolist()
-    y_grid = np.linspace(-extents[1], extents[1], n_grid).tolist()
-
-    z_matrix = []
-    for y_val in y_grid:
-        row = []
-        for x_val in x_grid:
-            point = dict(hold_values)
-            point[factor_x] = x_val
-            point[factor_y] = y_val
-            row.append(_evaluate_model(coef_map, point))
-        z_matrix.append(row)
-
-    return x_grid, y_grid, z_matrix
+    x_grid = np.linspace(-extents[0], extents[0], n_grid)
+    y_grid = np.linspace(-extents[1], extents[1], n_grid)
+    gx, gy = np.meshgrid(x_grid, y_grid)
+    settings = pd.DataFrame({**hold_values, axes[0]: gx.ravel(), axes[1]: gy.ravel()})
+    return x_grid.tolist(), y_grid.tolist(), model.predict(settings).reshape(gx.shape).tolist()
 
 
 def _limit_slack(
@@ -409,11 +483,11 @@ class ContourPlot(BasePlot):
         -------
         ChartSpec
         """
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return ChartSpec(title="Contour Plot - no coefficients")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = _FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if len(factors) < 2:
             return ChartSpec(title="Contour Plot - need at least 2 factors")
 
@@ -422,9 +496,8 @@ class ContourPlot(BasePlot):
         y_title = self._axis_title(factor_y)
         shown = (self._to_axis(factor_x), self._to_axis(factor_y))
 
-        coef_map = _build_coef_map(coefficients)
         extents = (_extent(self, factor_x), _extent(self, factor_y))
-        x_grid, y_grid, z_matrix = _compute_grid(coef_map, (factor_x, factor_y), self.hold_values, extents=extents)
+        x_grid, y_grid, z_matrix = _compute_grid(model, (factor_x, factor_y), self.hold_values, extents=extents)
         grid_shown = (shown[0](x_grid), shown[1](y_grid))
 
         contour_layer = LayerSpec(
@@ -756,18 +829,17 @@ class Surface3DPlot(BasePlot):
         -------
         ChartSpec
         """
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return ChartSpec(title="3D Surface - no coefficients")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = _FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if len(factors) < 2:
             return ChartSpec(title="3D Surface - need at least 2 factors")
 
         factor_x, factor_y = factors[0], factors[1]
-        coef_map = _build_coef_map(coefficients)
         x_grid, y_grid, z_matrix = _compute_grid(
-            coef_map,
+            model,
             (factor_x, factor_y),
             self.hold_values,
             extents=(_extent(self, factor_x), _extent(self, factor_y)),
@@ -799,7 +871,7 @@ class Surface3DPlot(BasePlot):
             },
         )
 
-        runs = self._runs_layer(coef_map, (factor_x, factor_y))
+        runs = self._runs_layer(model, (factor_x, factor_y))
         panel = PanelSpec(
             layers=[surface_layer, *([runs] if runs else [])],
             title=f"Response Surface: {factor_x} x {factor_y}",
@@ -821,9 +893,9 @@ class Surface3DPlot(BasePlot):
             },
         )
 
-    def _runs_layer(self, coef_map: dict[str, float], pair: tuple[str, str]) -> LayerSpec | None:
+    def _runs_layer(self, model: _FittedModel, pair: tuple[str, str]) -> LayerSpec | None:
         """Return the runs on the slice drawn as points at their measured response, or None when there is none."""
-        others = _model_factors(coef_map) - set(pair)
+        others = set(model.factors) - set(pair)
         summary = self.analysis_results.get("model_summary") or {}
 
         def height(row: dict[str, Any]) -> float:
@@ -831,13 +903,14 @@ class Surface3DPlot(BasePlot):
             measured = row.get(self.response_column) if self.response_column else None
             if isinstance(measured, int | float) and math.isfinite(measured):
                 return float(to_model_scale(np.array([measured]), summary)[0])
-            return _evaluate_model(coef_map, row)
+            return model.at(row)
 
         def on_slice(row: dict[str, Any]) -> bool:
             """Report whether a run has both plotted factors, and every other factor of the model where it is held."""
-            return all(name in row for name in (*pair, *others)) and all(
-                math.isclose(float(row[name]), float(self.hold_values.get(name, 0.0)), abs_tol=1e-9) for name in others
-            )
+            if not all(name in row for name in (*pair, *others)):
+                return False
+            drawn = {**self.hold_values, **{name: row[name] for name in pair}}
+            return np.allclose(model.columns(pd.DataFrame([row])), model.columns(pd.DataFrame([drawn])), atol=1e-9)
 
         data = [
             {
@@ -906,7 +979,6 @@ class PredictionVariancePlot(RandomEffectsOption, BasePlot):
             column the design lacks, a ratio that is not a finite number of at least 0, or
             runs with no group label.
         """
-        import pandas as pd  # noqa: PLC0415
         from patsy import build_design_matrices  # noqa: PLC0415
 
         from process_improve.experiments.evaluate import _prediction_variance_at_points  # noqa: PLC0415

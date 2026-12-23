@@ -15,10 +15,11 @@ import numpy as np
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
-    _build_coef_map,
+    _coded_setting,
     _compute_grid,
-    _evaluate_model,
     _extent,
+    _factor_coding,
+    _FittedModel,
 )
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
@@ -70,7 +71,7 @@ def _name(response: dict[str, Any], position: int) -> str:
 
 def _slice(
     plot: BasePlot, pair: tuple[str, str], best: dict[str, float]
-) -> tuple[dict[str, float], tuple[float, float], bool]:
+) -> tuple[dict[str, Any], tuple[float, float], bool]:
     """Return what the factors not plotted are held at, how far each axis reaches, and whether ``best`` is drawn.
 
     A factor not plotted is held at its ``hold_values`` entry, else at its best setting, else at 0 (the center):
@@ -79,12 +80,15 @@ def _slice(
     settings. The best settings are on the slice when no ``hold_values`` entry moves a factor away from them.
     """
     held = {name: value for name, value in {**best, **plot.hold_values}.items() if name not in pair}
+    coding = _factor_coding(plot)
     extents = (
         max(_extent(plot, pair[0]), abs(best.get(pair[0], 0.0))),
         max(_extent(plot, pair[1]), abs(best.get(pair[1], 0.0))),
     )
     on_slice = all(name in best for name in pair) and all(
-        math.isclose(held[name], at, abs_tol=1e-9) for name, at in best.items() if name not in pair
+        math.isclose(_coded_setting(coding.get(name), name, held[name]), at, abs_tol=1e-9)
+        for name, at in best.items()
+        if name not in pair
     )
     return held, extents, on_slice
 
@@ -213,7 +217,7 @@ class DesirabilityContourPlot(BasePlot):
 
         pair = (factors[0], factors[1])
         held, extents, on_slice = _slice(self, pair, best)
-        models = [_build_coef_map(response.get("coefficients", [])) for response in responses]
+        models = [_FittedModel(self, response) for response in responses]
         grids = [_compute_grid(model, pair, held, _N_GRID, extents) for model in models]
         x_grid, y_grid, _ = grids[0]
         surfaces = [surface for _, _, surface in grids]
@@ -249,7 +253,7 @@ class DesirabilityContourPlot(BasePlot):
         found: dict[str, Any] | None = None
         if best:
             predicted = {
-                _name(response, k): _evaluate_model(model, best)
+                _name(response, k): model.at(best)
                 for k, (response, model) in enumerate(zip(responses, models, strict=True))
             }
             at_best = desirability(list(predicted.values()))
@@ -345,12 +349,12 @@ class OverlayPlot(BasePlot):
             if not response.get("coefficients"):
                 continue
             name = _name(response, position)
-            model = _build_coef_map(response["coefficients"])
+            model = _FittedModel(self, response)
             x_grid, y_grid, surface = _compute_grid(model, pair, held, _N_GRID, extents)
             grid = (x_grid, y_grid)
             low, high = _limits(response, name)
             layers.append(self._response_layer(name, position, (x_grid, y_grid, surface), (low, high), pair))
-            predicted[name] = _evaluate_model(model, best)
+            predicted[name] = model.at(best)
             if math.isfinite(low) or math.isfinite(high):
                 z = np.asarray(surface, dtype=float)
                 margins.append(np.minimum(z - low, high - z) / (np.ptp(z) or 1.0))
@@ -479,7 +483,8 @@ class RidgeTracePlot(BasePlot):
         if not factors:
             return ChartSpec(title="Ridge Trace - no factors")
 
-        coef_map = _build_coef_map(coefficients)
+        _FittedModel(self)  # refuses a blend's model
+        coef_map = {c["term"]: c["coefficient"] for c in coefficients}
         b0, b_vec, b_mat = self._extract_b_and_B(coef_map, factors)
 
         # Solve the ridge exactly, rather than scanning multipliers and rescaling
@@ -743,11 +748,12 @@ class SteepestAscentPathPlot(BasePlot):
         if not coefficients:
             return None
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = _FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return None
 
-        coef_map = _build_coef_map(coefficients)
+        coef_map = {c["term"]: c["coefficient"] for c in coefficients}
 
         # Extract linear coefficients as direction vector
         direction_vec = {}
@@ -767,16 +773,8 @@ class SteepestAscentPathPlot(BasePlot):
         steps = []
         for step_num in range(n_steps + 1):
             coded = {f: direction_norm[f] * step_size * step_num for f in factors}
-            point = dict(self.hold_values)
-            point.update(coded)
-            predicted = _evaluate_model(coef_map, point)
-            steps.append(
-                {
-                    "step": step_num,
-                    "coded": coded,
-                    "predicted_response": float(predicted),
-                }
-            )
+            predicted = model.at({**self.hold_values, **coded})
+            steps.append({"step": step_num, "coded": coded, "predicted_response": predicted})
 
         return {
             "direction": "ascent",

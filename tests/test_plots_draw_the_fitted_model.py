@@ -1,0 +1,228 @@
+# (c) Kevin Dunn, 2010-2026. MIT License.
+"""Each plot of a fitted model draws that model's own prediction.
+
+The oracle is statsmodels, called on the same formula and the same runs in their own units: its
+``predict`` at a setting is what a plot must draw there, whatever the terms, the contrasts or the scale
+the coefficients are on.
+"""
+
+from __future__ import annotations
+
+import itertools
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+import statsmodels.formula.api as smf
+
+from process_improve.experiments import analyze_experiment
+from process_improve.experiments.visualization.plots import create_plot
+
+#: Two factors in their own units, with the settings at coded -1 and +1.
+RANGES = {"Temp": (150.0, 200.0), "Time": (10.0, 30.0)}
+
+
+def _runs() -> pd.DataFrame:
+    """Return a replicated 4 x 3 x 3 factorial: Temp, Time and a catalyst of three labels, in five blocks."""
+    rows = list(itertools.product((150.0, 165.0, 185.0, 200.0), (10.0, 20.0, 30.0), "uvw")) * 2
+    runs = pd.DataFrame(rows, columns=["Temp", "Time", "Cat"])
+    x, z = (runs["Temp"] - 175) / 25, (runs["Time"] - 20) / 10
+    cat = runs["Cat"].map({"u": 0.0, "v": 4.0, "w": -7.0})
+    slope = runs["Cat"].map({"u": 1.0, "v": -3.0, "w": 6.0})
+    runs["Block"] = np.arange(len(runs)) % 5 + 1
+    noise = np.random.default_rng(3).normal(0, 0.4, len(runs))
+    runs["y"] = 60 + 2 * x + 3 * z + 4 * x**2 * z - 5 * x**2 + cat + slope * x + 0.8 * runs["Block"] + noise
+    return runs
+
+
+def _actual(name: str, coded: float | np.ndarray) -> float | np.ndarray:
+    """Return the setting in its own units of a coded one."""
+    low, high = RANGES[name]
+    return (low + high) / 2 + (high - low) / 2 * coded
+
+
+#: The model fitted, the same model as statsmodels reads it, and the setting of each factor not drawn, for both.
+MODELS = {
+    "a square times a factor": ("Temp * Time + I(Temp ** 2) + I(Temp ** 2):Time", None, {}, [{}]),
+    "a cube": ("Temp + I(Temp ** 2) + I(Temp ** 3) + Time", None, {}, [{}]),
+    "labels, held at the last": ("Temp * Cat + Time", None, {"Cat": "w"}, [{"Cat": "w"}]),
+    "labels, held at the first": ("Temp * Cat + Time", None, {"Cat": "u"}, [{"Cat": "u"}]),
+    "labels written C()": ("Temp + C(Cat) + Time", None, {"Cat": "v"}, [{"Cat": "v"}]),
+    "labels, not held": ("Temp * Cat + Time", None, {}, [{"Cat": c} for c in "uvw"]),
+    "a named model of labels": (
+        "interactions",
+        "C(Block) + (Temp + Time + Cat) ** 2",
+        {"Cat": "w"},
+        [{"Cat": "w", "Block": b} for b in range(1, 6)],
+    ),
+    "a named model, labels not held": (
+        "interactions",
+        "C(Block) + (Temp + Time + Cat) ** 2",
+        {},
+        [{"Cat": c, "Block": b} for c in "uvw" for b in range(1, 6)],
+    ),
+    "blocks": ("Temp + Time + Block", "Temp + Time + C(Block)", {}, [{"Block": b} for b in range(1, 6)]),
+    "blocks written C()": ("Temp + Time + C(Block)", None, {}, [{"Block": b} for b in range(1, 6)]),
+}
+
+
+@pytest.fixture(params=list(MODELS))
+def fitted(request: pytest.FixtureRequest) -> tuple[dict[str, Any], Any, dict[str, Any], list[dict[str, Any]]]:
+    """Return the analysis, what statsmodels predicts at coded settings, and the plot's options."""
+    model, same, held, over = MODELS[request.param]
+    runs = _runs()
+    if "Block" not in (same or model) and model != "interactions":
+        runs = runs.drop(columns="Block")
+    analysis = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+    oracle = smf.ols(f"y ~ {same or model}", runs).fit()
+
+    def predict(temp: np.ndarray, time: np.ndarray) -> np.ndarray:
+        """Return the prediction at coded settings, averaged over the levels of what is not held."""
+        at = pd.DataFrame({"Temp": _actual("Temp", np.ravel(temp)), "Time": _actual("Time", np.ravel(time))})
+        return np.mean([oracle.predict(at.assign(**other)).to_numpy() for other in over], axis=0)
+
+    return analysis, predict, held, runs.to_dict("records")
+
+
+def _draw(kind: str, fitted: tuple, **options: Any) -> Any:  # noqa: ANN401
+    analysis, _, held, runs = fitted
+    options = {"factors_to_plot": ["Temp", "Time"], "hold_values": held, **options}
+    labels = [{"Cat": run["Cat"]} for run in runs]  # what names the levels, and no run to draw
+    return create_plot(kind, analysis_results=analysis, design_data=labels, **options).to_spec()
+
+
+@pytest.mark.parametrize("kind", ["contour", "surface_3d", "overlay"])
+def test_a_grid_is_the_fitted_models_prediction(fitted: tuple, kind: str) -> None:
+    style = next(layer.style for layer in _draw(kind, fitted).panels[0].layers if "z_matrix" in layer.style)
+    x, y = np.meshgrid(style["x_grid"], style["y_grid"])
+    np.testing.assert_allclose(np.ravel(style["z_matrix"]), fitted[1](x, y), rtol=1e-8)
+
+
+def test_the_corners_and_traces_are_the_fitted_models_prediction(fitted: tuple) -> None:
+    predict = fitted[1]
+    corners = _draw("square_plot", fitted).metadata["vertices"]
+    levels = np.array([corner["levels"] for corner in corners], dtype=float)
+    np.testing.assert_allclose([c["value"] for c in corners], predict(levels[:, 0], levels[:, 1]), rtol=1e-8)
+
+    temp, time = _draw("perturbation", fitted).panels[0].layers
+    at = np.array([row["coded_level"] for row in temp.data])
+    np.testing.assert_allclose([row["predicted"] for row in temp.data], predict(at, 0 * at), rtol=1e-8)
+    np.testing.assert_allclose([row["predicted"] for row in time.data], predict(0 * at, at), rtol=1e-8)
+
+    path = _draw("steepest_ascent_path", fitted)
+    response, (along_temp, along_time) = path.panels[0].layers[0].data, path.panels[1].layers
+    coded = [np.array([row["coded_level"] for row in layer.data]) for layer in (along_temp, along_time)]
+    np.testing.assert_allclose([row["predicted"] for row in response], predict(*coded), rtol=1e-8)
+
+
+def test_the_cube_holds_a_factor_of_labels_and_draws_the_fitted_prediction() -> None:
+    runs = _runs().drop(columns="Block")
+    runs["pH"] = np.where(np.arange(len(runs)) % 2, 7.0, 5.0)
+    runs["y"] += 2.0 * (runs["pH"] - 6)
+    model = "Temp * Cat + Time * pH"
+    analysis = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+    drawn = create_plot(
+        "cube_plot", analysis_results=analysis, design_data=runs.to_dict("records"), hold_values={"Cat": "w"}
+    ).to_spec()
+    assert drawn.metadata["factors"] == ["Temp", "Time", "pH"]  # the factor of three labels has no range to draw
+    levels = np.array([corner["levels"] for corner in drawn.metadata["vertices"]], dtype=float)
+    at = pd.DataFrame({"Temp": _actual("Temp", levels[:, 0]), "Time": _actual("Time", levels[:, 1])})
+    expected = smf.ols(f"y ~ {model}", runs).fit().predict(at.assign(pH=6 + levels[:, 2], Cat="w"))
+    np.testing.assert_allclose([corner["value"] for corner in drawn.metadata["vertices"]], expected, rtol=1e-8)
+
+
+def test_two_labels_are_held_by_name_or_by_their_code() -> None:
+    runs = _runs().query("Cat != 'v'").drop(columns="Block")
+    analysis = analyze_experiment(runs, response_column="y", model="Temp * Cat + Time", analysis_type="coefficients")
+    oracle = smf.ols("y ~ Temp * Cat + Time", runs).fit()
+    for held, label in (("w", "w"), (1.0, "w"), ("u", "u"), (-1.0, "u")):
+        square = create_plot(
+            "square_plot", analysis_results=analysis, factors_to_plot=["Temp", "Time"], hold_values={"Cat": held}
+        ).to_spec()
+        expected = float(oracle.predict(pd.DataFrame({"Temp": [200.0], "Time": [30.0], "Cat": [label]})).iloc[0])
+        assert square.metadata["vertices"][-1]["value"] == pytest.approx(expected, rel=1e-9)
+
+
+def test_the_response_drawn_is_on_the_scale_the_model_was_fitted_on() -> None:
+    runs = _runs().drop(columns="Block")
+    analysis = analyze_experiment(
+        runs, response_column="y", model="Temp * Cat + Time", analysis_type="coefficients", transform="log"
+    )
+    square = create_plot(
+        "square_plot",
+        analysis_results=analysis,
+        design_data=[{"Cat": label} for label in "uvw"],
+        factors_to_plot=["Temp", "Time"],
+        hold_values={"Cat": "w"},
+    ).to_spec()
+    oracle = smf.ols("np.log(y) ~ Temp * Cat + Time", runs).fit()
+    expected = float(oracle.predict(pd.DataFrame({"Temp": [200.0], "Time": [30.0], "Cat": ["w"]})).iloc[0])
+    assert square.metadata["vertices"][-1]["value"] == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("kind", ["contour", "surface_3d", "square_plot", "perturbation", "steepest_ascent_path"])
+def test_a_term_that_cannot_be_evaluated_is_refused_by_name(kind: str) -> None:
+    terms = {"Intercept": 1.0, "A": 2.0, "B": 1.0, "np.log(A)": 3.0}
+    coefficients = [{"term": term, "coefficient": value} for term, value in terms.items()]
+    with pytest.raises(ValueError, match=r"np\.log\(A\)"):
+        create_plot(kind, analysis_results={"coefficients": coefficients}, factors_to_plot=["A", "B"]).to_spec()
+
+
+@pytest.mark.parametrize(
+    ("held", "rows", "message"),
+    [
+        ({"Cat": "z"}, True, r"'z' is not one of those known: \['u', 'v', 'w'\]"),
+        ({"Cat": "w"}, False, "design_data names"),  # no term names the last level
+        ({"Cat": 1.0}, True, "Hold it at one of its labels"),
+        ({"Time": "hot"}, True, "hold it at a number, in coded units"),
+    ],
+)
+def test_a_setting_a_factor_does_not_have_is_refused(held: dict, rows: bool, message: str) -> None:
+    runs = _runs().drop(columns="Block")
+    analysis = analyze_experiment(runs, response_column="y", model="interactions", analysis_type="coefficients")
+    plot = create_plot(
+        "perturbation",
+        analysis_results=analysis,
+        design_data=runs[["Cat"]].to_dict("records") if rows else None,
+        factors_to_plot=["Temp"],
+        hold_values=held,
+    )
+    with pytest.raises(ValueError, match=message):
+        plot.to_spec()
+
+
+def test_a_run_is_on_the_surface_when_it_has_the_label_held() -> None:
+    runs = _runs().drop(columns="Block")
+    coded = runs.assign(Temp=(runs["Temp"] - 175) / 25, Time=(runs["Time"] - 20) / 10)
+    analysis = analyze_experiment(coded, response_column="y", model="Temp * Cat + Time", analysis_type="coefficients")
+    options = {
+        "analysis_results": analysis,
+        "design_data": coded.to_dict("records"),
+        "response_column": "y",
+        "factors_to_plot": ["Temp", "Time"],
+    }
+    held = create_plot("surface_3d", hold_values={"Cat": "v"}, **options).to_spec()
+    assert held.metadata["n_runs"] == (runs["Cat"] == "v").sum()
+    assert "n_runs" not in create_plot("surface_3d", **options).to_spec().metadata, "no run is at the average catalyst"
+
+
+def test_the_best_settings_are_on_the_slice_held_at_their_label() -> None:
+    """An optimizer sets a factor of two labels at -1 or +1, and the plot holds it by its name."""
+    terms = {"Intercept": 10.0, "A": 1.0, "B": 2.0, "C": 3.0}
+    response = {
+        "name": "y",
+        "goal": "maximize",
+        "low": 5.0,
+        "high": 16.0,
+        "coefficients": [{"term": term, "coefficient": value} for term, value in terms.items()],
+        "factor_coding": {"C": {"low": "hi", "high": "lo"}},
+    }
+    found = {"desirability": {"responses": [response], "optimal_coded": {"A": 1.0, "B": 1.0, "C": 1.0}}}
+    for label, drawn in (("lo", True), ("hi", False)):
+        spec = create_plot(
+            "overlay", analysis_results=found, factors_to_plot=["A", "B"], hold_values={"C": label}
+        ).to_spec()
+        assert spec.metadata["best_settings"]["drawn"] is drawn
+        surface = next(layer for layer in spec.panels[0].layers if layer.name == "y")
+        assert surface.style["z_matrix"][-1][-1] == pytest.approx(16.0 if drawn else 10.0)

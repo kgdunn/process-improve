@@ -17,14 +17,13 @@ from scipy import stats
 from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
-from process_improve.experiments.visualization.plots.design_quality import _BLOCK_CONTRAST
 from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
-    _build_coef_map,
-    _evaluate_model,
     _extent,
+    _factor_coding,
     _factor_range,
+    _FittedModel,
 )
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS
 from process_improve.visualization.spec import (
@@ -326,28 +325,22 @@ class PerturbationPlot(BasePlot):
         -------
         ChartSpec
         """
-        coefficients = self._get_coefficients()
-        if not coefficients:
+        if not self._get_coefficients():
             return ChartSpec(title="Perturbation Plot - no coefficients")
 
-        factors = self.factors_to_plot or self._get_factor_names()
+        model = _FittedModel(self)
+        factors = self.factors_to_plot or model.sweepable(self._get_factor_names())
         if not factors:
             return ChartSpec(title="Perturbation Plot - no factors")
 
         # The model is evaluated at each point's full setting, as the contour and surface plots do it:
         # a held factor then keeps its own square and its interactions with the other held factors.
-        coef_map = _build_coef_map(coefficients)
         sweep = np.linspace(-1, 1, 50)
         layers: list[LayerSpec] = []
 
         for i, factor in enumerate(factors):
-            data = [
-                {
-                    "coded_level": float(x),
-                    "predicted": float(_evaluate_model(coef_map, {**self.hold_values, factor: x})),
-                }
-                for x in sweep
-            ]
+            predicted = model.predict(pd.DataFrame({**self.hold_values, factor: sweep}))
+            data = [{"coded_level": float(x), "predicted": float(y)} for x, y in zip(sweep, predicted, strict=True)]
             color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
             layer = LayerSpec(
                 mark=MarkType.line,
@@ -435,8 +428,7 @@ class ProfilerPlot(BasePlot):
         if not factors:
             return ChartSpec(title="Prediction Profiler - no factors")
         every = list(dict.fromkeys([*names, *factors]))  # the model needs a setting of each factor, plotted or not
-        coding = {f: how for r in responses for f, how in (r.get("factor_coding") or {}).items()}
-        coding |= self.analysis_results.get("factor_coding") or {}
+        coding = _factor_coding(self)
         terms = [entry["term"] for response in responses for entry in response.get("coefficients", [])]
         labels = {f: found for f in every if (found := self._levels(f, terms, coding))[0]}
         # An optimizer sets a factor of two labels at -1 or +1: its low or its high label.
@@ -449,7 +441,7 @@ class ProfilerPlot(BasePlot):
                 raise ValueError(f"The factor {factor!r} is held at {point[factor]!r}; hold it at {wanted}.")
         traces = {f: self._trace(f, point, labels.get(f, ([], False))[0], coding) for f in factors}
         names = [_response_label(r, self.analysis_results.get("response_name")) for r in responses]
-        profiles = [self._profile(r, n, traces, point, labels) for r, n in zip(responses, names, strict=True)]
+        profiles = [self._profile(r, n, traces, point) for r, n in zip(responses, names, strict=True)]
         panels = [
             self._panel(f, traces[f], profile, row, column)
             for row, profile in enumerate(profiles)
@@ -520,23 +512,16 @@ class ProfilerPlot(BasePlot):
         name: str,
         traces: dict[str, dict[str, Any]],
         point: dict[str, Any],
-        labels: dict[str, tuple[list[Any], bool]],
     ) -> dict[str, Any]:
         """Return a response's prediction and confidence limits along each trace, and at the point."""
-        from process_improve.experiments.optimization import _matrix_over, _new_run_scatter  # noqa: PLC0415
+        from process_improve.experiments.optimization import _new_run_scatter  # noqa: PLC0415
 
-        # A blocked fit's contrasts are 0 at the average block, which the prediction is for.
-        blocks = dict.fromkeys(
-            (e["term"] for e in response.get("coefficients", []) if _BLOCK_CONTRAST.fullmatch(e["term"])), 0.0
-        )
+        model = _FittedModel(self, response)
 
         def predict(settings: pd.DataFrame) -> tuple[np.ndarray, np.ndarray | None]:
             """Return the prediction at each of some settings, and the half-width of its interval (or None)."""
-            coded = _coded_settings(settings, labels)
-            coded = coded.assign(**{term: 0.0 for term in blocks if term not in coded.columns})
-            model = {**response, "factor_names": list(coded.columns)}
-            matrix, coefficients = _matrix_over(model, coded, name)
-            scatter = _new_run_scatter(model, matrix, new_run=False)
+            matrix, coefficients = model.matrix(settings)
+            scatter = _new_run_scatter(response, matrix, new_run=False)
             if scatter is None:
                 return matrix @ coefficients, None
             error, df = scatter
@@ -593,22 +578,6 @@ class ProfilerPlot(BasePlot):
             y_title=f"{profile['name']} = {profile['at_point']:.4g}" if column == 0 else "",
             backend_hints={"share_y": f"row {row}"},
         )
-
-
-def _coded_settings(settings: pd.DataFrame, labels: dict[str, tuple[list[Any], bool]]) -> pd.DataFrame:
-    """Return settings as the model's columns: a factor of labels as the analysis codes it, a number as it is."""
-    from process_improve.experiments.true_process import _label_columns  # noqa: PLC0415
-
-    columns: dict[str, np.ndarray] = {}
-    for factor in settings.columns:
-        levels, treatment = labels.get(factor, ([], False))
-        if treatment:  # an explicit formula's treatment contrasts: 1 at the level each names, else 0
-            columns |= {f"{factor}[T.{level}]": (settings[factor] == level).to_numpy(float) for level in levels[1:]}
-        elif levels:
-            columns |= _label_columns(pd.Series(pd.Categorical(settings[factor], categories=levels), name=factor))
-        else:
-            columns[factor] = settings[factor].to_numpy(dtype=float)
-    return pd.DataFrame(columns)
 
 
 def _refuse_unprofiled(responses: list[dict[str, Any]]) -> None:

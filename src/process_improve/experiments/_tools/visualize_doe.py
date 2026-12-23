@@ -86,8 +86,9 @@ class VisualizeDoeInput(BaseModel):
         None,
         description=(
             "Coded values for factors not being plotted (default 0 = center; for overlay and "
-            "desirability_contour of an optimizer's result, the best settings). E.g. {'C': 0.5}. For profiler, a "
-            "factor of labels is held at one of its labels, e.g. {'Catalyst': 'B'}. For ternary: the "
+            "desirability_contour of an optimizer's result, the best settings). E.g. {'C': 0.5}. A factor of "
+            "labels is held at one of its labels, e.g. {'Catalyst': 'B'} (default: the average over its levels; "
+            "for profiler, its first level); pass design_data too, whose runs name its levels. For ternary: the "
             "proportions of the components not drawn (default: the reference blend's)."
         ),
     )
