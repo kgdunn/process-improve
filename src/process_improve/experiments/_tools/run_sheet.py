@@ -39,7 +39,8 @@ class WriteRunSheetInput(BaseModel):
         min_length=1,
         description=(
             "The runs in the factors' actual units, one dict per run: generate_design's 'design_actual', or the "
-            "'runs' recommend_next_step returns. A 'Block' value is kept."
+            "'runs' recommend_next_step returns. The block and the plots of a run ('Block', 'WholePlot', 'SubPlot', "
+            "'Row', 'Column') are kept."
         ),
     )
     factors: list[dict[str, Any]] = Field(..., min_length=1, max_length=MAX_DESIGN_FACTORS, description=_FACTORS)
@@ -68,7 +69,9 @@ class ReadRunSheetInput(BaseModel):
         "auto",
         description=(
             "The units of the settings. 'auto' reads them as coded when every setting is between -1 and +1 and "
-            "some cannot be an actual value, otherwise as actual; the reply says which."
+            "some cannot be an actual value, otherwise as actual; the reply says which. That is a guess: state the "
+            "units when you know them, above all for a coded sheet with axial runs beyond -1 and +1, which 'auto' "
+            "takes for actual."
         ),
     )
 
@@ -124,10 +127,16 @@ def write_run_sheet_tool(spec: WriteRunSheetInput) -> dict[str, Any]:
     name="read_run_sheet",
     description=(
         "Read a filled run sheet (CSV text or a base64 Excel workbook) back into the factors' own names and "
-        "actual units, whichever units and labels (X01..Xnn, or the names) it was written in. Returns 'runs' "
-        "(the settings in actual units with the sheet's other columns, such as the responses), 'runs_coded', "
-        "'units_read' and 'factor_columns'. Settings outside a factor's range come back with a warning under "
-        "library_warnings. Pass 'runs' on to analyze_experiment or recommend_next_step."
+        "actual units, from the labels (X01..Xnn, or the names) and the units it was written in. Returns 'runs' "
+        "(the settings in actual units with the sheet's other columns, such as the responses; 'Run' comes back as "
+        "'RunOrder', which is no factor to the other tools), 'runs_coded', "
+        "'units_read', 'units_guessed' (true when units='auto' worked them out) and 'factor_columns'. "
+        "Settings outside a factor's range come back with a warning under "
+        "library_warnings. Pass 'runs' on to recommend_next_step, or to analyze_experiment as its design_matrix, with "
+        "the response's name as its response_column. analyze_experiment takes every other column for a factor, so with "
+        "two responses, or a column such as an operator's, first keep in each run only the keys of 'factor_columns', "
+        "'RunOrder', 'Block', 'WholePlot', 'SubPlot', 'Row', 'Column' and that one response, and make one call for "
+        "each response."
     ),
     input_model=ReadRunSheetInput,
     examples="""
@@ -154,6 +163,7 @@ def read_run_sheet_tool(spec: ReadRunSheetInput) -> dict[str, Any]:
                 "runs": runs.to_dict(orient="records"),
                 "runs_coded": pd.concat([coded, runs.drop(columns=names)], axis=1).to_dict(orient="records"),
                 "units_read": runs.attrs["units"],
+                "units_guessed": runs.attrs["units_guessed"],
                 "factor_columns": runs.attrs["columns"],
                 "n_runs": len(runs),
             }

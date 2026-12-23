@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import base64
 import copy
+import itertools
 import json
 import re
 import subprocess
@@ -557,6 +558,185 @@ def test_the_link_puts_each_column_in_the_factors_own_units() -> None:
     assert factor == {"name": "Film", "type": "categorical", "levels": ["A", "B"], "units": ""}
     assert values == ["A", "B"]
     assert factorial_link.factor_of("Supplier", ["X", "Y", "X"], None)[0]["levels"] == ["X", "Y"]
+
+
+#: Designs in coded units: two levels, three with a centre, axial runs outside and at the ends, and one short of an end.
+CODED = {
+    "two levels": [-1, 1, -1, 1],
+    "with a centre": [-1, 0, 1, 0],
+    "rotatable": [-1, 1, -1.682, 1.682, 0, 0],
+    "far axial": [-1, 1, -2, 2, 0],
+    "inscribed": [-1, 1, -0.707, 0.707, 0],
+    "one end missing": [-1, 0, -1, 0],
+}
+#: A factor's two levels in the document's units; the first four are far from any numbering of the levels.
+ENDS = [(140, 160), (0.3, 0.8), (-10, 10), (30, 400), (0, 1), (2, 4), (-0.4, 0.3), (-2, 2), (-1, 1), (-1, 3), (1, 2)]
+#: How a call can hold a factor's settings, with the levels each is tried on. Levels numbered 1 and 2 where the document
+#: has 1 and 2 are the document's settings, to anyone who reads the record.
+HELD = [
+    *itertools.product(["own units", "coded"], ENDS),
+    *itertools.product(["another unit", "numbered from 1", "numbered from 0", "from 0 to 1"], ENDS[:4]),
+]
+
+
+def opened(held: list, read: dict) -> tuple[list, str, str]:
+    """Return what the link opens of one factor, with its units, and what the link says of it."""
+    rows = [{"T": setting, "y": 1.0} for setting in held]
+    review = {"reading": {"factors": [read], "responses": [{"name": "y"}]}}
+    asked, _, said = factorial_link.asked_of(review, rows, "y")
+    return [run[0] for run in asked["runs"]], asked["factors"][0]["units"], said
+
+
+@pytest.mark.parametrize("coded", CODED.values(), ids=CODED)
+@pytest.mark.parametrize("levels_read", ["the factor's", "the axial runs'"])
+@pytest.mark.parametrize(("held_as", "ends"), HELD, ids=str)
+def test_the_link_opens_the_settings_that_were_run_or_says_it_cannot_tell(
+    coded: list, levels_read: str, held_as: str, ends: tuple
+) -> None:
+    """However a call holds the settings, the link opens those that were run, or names the factor as uncertain."""
+    low, high = ends
+    run = [(low + high) / 2 + c * (high - low) / 2 for c in coded]
+    place = [sorted(set(coded)).index(c) for c in coded]
+    held = {
+        "own units": run,
+        "coded": coded,
+        "another unit": [setting / 1000 for setting in run],
+        "numbered from 1": [k + 1 for k in place],
+        "numbered from 0": place,
+        "from 0 to 1": [(c + 1) / 2 for c in coded],
+    }[held_as]
+    read_as = (min(run), max(run)) if levels_read == "the axial runs'" else ends
+    read = {"name": "T", "low": repr(read_as[0]), "high": repr(read_as[1]), "units": "u"}
+    settings, units, said = opened(held, read)
+    if "(" not in said:
+        assert settings == pytest.approx(run, abs=1e-9)
+        assert (said, units) == (f"{len(run)} runs", "u")
+    elif "units not known" in said:
+        assert (settings, units) == (held, "")
+    else:
+        assert said == f"{len(run)} runs (units worked out: T)"
+
+
+@pytest.mark.parametrize("ends", [(140, 160), (0.2, 0.8), (0, 1), (0, 400)], ids=str)
+@pytest.mark.parametrize(
+    ("coded", "certain"),
+    [([-1, 1], True), ([-1, 0, 1], True), ([-1, -1.682, 0, 1, 1.682], False), ([-1, -0.5, 1], False)],
+    ids=str,
+)
+def test_a_coded_column_goes_back_to_its_units(coded: list, certain: bool, ends: tuple) -> None:
+    """Its axial runs too; and there the link says so, for the levels read can be the axial runs' own."""
+    low, high = ends
+    settings, units, said = opened(coded, {"name": "T", "low": str(low), "high": str(high), "units": "u"})
+    assert settings == pytest.approx([(low + high) / 2 + c * (high - low) / 2 for c in coded])
+    assert units == "u"
+    assert said == f"{len(coded)} runs" + ("" if certain else " (units worked out: T)")
+
+
+@pytest.mark.parametrize(
+    ("held", "low", "high"),
+    [
+        ([1, 2, 1, 2], 140, 160),  # levels numbered
+        ([0, 1, 0, 1], 140, 160),  # levels coded 0 and 1
+        ([1.0, 1.5, 2.0], 60, 120),  # hours, for minutes
+        ([0.0, 1.0, 2.0], 1, 100),  # the logarithm
+        ([1.2, 1.5, 1.8], 1200, 1800),  # g/L, for mg/L
+        ([1.0, 1.5, 2.0], 3, 5),  # other settings than planned
+        ([-1, 1], 150, 150),  # one level is no scale
+        ([-2, -1, 0, 1, 2], -2, 2),  # coded with axial runs at 2, or run from -2 to 2
+    ],
+)
+def test_a_column_on_neither_scale_is_opened_as_it_is_and_the_link_says_so(held: list, low: float, high: float) -> None:
+    settings, units, said = opened(held, {"name": "T", "low": str(low), "high": str(high), "units": "u"})
+    assert (settings, units) == (held, "")
+    assert said == f"{len(held)} runs (units not known: T)"
+
+
+@pytest.mark.parametrize("held", [[0.2, 0.5, 0.8], [0.21, 0.5, 0.79], [0.0757, 0.2, 0.5, 0.8, 0.9243]], ids=str)
+def test_settings_in_the_documents_units_are_opened_as_they_are(held: list) -> None:
+    """The planned levels, levels measured near them, and a central composite design around them."""
+    read = {"name": "T", "low": "0.2", "high": "0.8", "units": "mol/L"}
+    assert opened(held, read) == (held, "mol/L", f"{len(held)} runs")
+
+
+@pytest.mark.parametrize("held", [[-1, 0, 1], [-1, 1]], ids=str)
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [("-2", "2"), ("-10", "10"), ("-1", "3"), ("0.1", "10"), ("160", "140")],  # its own, its logarithm, turned round
+)
+def test_a_conversion_that_the_record_does_not_settle_is_said(held: list, low: str, high: str) -> None:
+    """-1, 0 and +1 are coded levels, or settings that were run from -2 to 2: the link opens the first and says so."""
+    settings, units, said = opened(held, {"name": "T", "low": low, "high": high, "units": "u"})
+    middle, half = (float(low) + float(high)) / 2, (float(high) - float(low)) / 2
+    assert settings == pytest.approx([middle + v * half for v in held])
+    assert (units, said) == ("u", f"{len(held)} runs (units worked out: T)")
+
+
+@pytest.mark.parametrize(
+    ("listed", "certain"),
+    [([140, 150, 160], True), ([140, 145, 160], False), ([-1, 0, 1], True), (["140", "150", "160"], True), ([], True)],
+    ids=str,
+)
+def test_a_conversion_to_settings_the_document_does_not_list_is_said(listed: list, certain: bool) -> None:
+    """Its table lists 140, 145 and 160, so the middle level was not 150; a coded table says nothing either way."""
+    table = {"columns": ["Run", "T (C)"], "rows": [[at, setting] for at, setting in enumerate(listed)]}
+    read = {"name": "Temperature", "column": "T (C)", "low": "140", "high": "160"}
+    review = {"reading": {"factors": [read], "responses": [], "datasets": [table]}}
+    said = factorial_link.asked_of(review, [{"T_C": v, "y": 1.0} for v in (-1, 0, 1)], "y")[2]
+    assert said == "3 runs" + ("" if certain else " (units worked out: Temperature)")
+
+
+@pytest.mark.parametrize(
+    "held",
+    [[140, 150], [140.6, 159.2], [140, 150, 160, 165], [150, 150], [135, 165]],
+    ids=["high set aside", "measured", "one past the end", "one setting", "a quarter outside"],
+)
+@pytest.mark.parametrize("levels", [("140", "160"), ("140 °C", "160 °C")], ids=str)
+def test_settings_in_the_documents_range_keep_their_units(held: list, levels: tuple) -> None:
+    read = {"name": "T", "low": levels[0], "high": levels[1], "units": "°C"}
+    assert opened(held, read) == (held, "°C", f"{len(held)} runs")
+
+
+@pytest.mark.parametrize(
+    ("held", "low", "high"),
+    [
+        ([1, 2], "0", "10"),  # levels numbered
+        ([0, 0.5, 1], "0", "2"),  # coded from 0 to 1
+        ([0.0, 0.2, 0.4], "0", "400"),  # grams, for milligrams
+        ([134, 150], "140", "160"),  # more than a quarter of the range outside
+        ([-1, 0.5, 1, 1.7], "-5", "5"),  # coded, with one axial run lost
+    ],
+)
+def test_settings_in_the_range_that_a_code_gives_too_are_not_known(held: list, low: str, high: str) -> None:
+    settings, units, said = opened(held, {"name": "T", "low": low, "high": high, "units": "u"})
+    assert (settings, units, said) == (held, "", f"{len(held)} runs (units not known: T)")
+
+
+def test_a_factor_is_found_under_the_name_a_call_gives_its_column() -> None:
+    """The review reads "Cooling time (s)"; a formula needs a column named Cooling_time_s."""
+    rows = [{"Cooling_time_s": v, "y": 1.0} for v in (-1, 1)]
+    review = {"reading": {"factors": [{"name": "Cooling time (s)", "low": "10", "high": "20"}], "responses": []}}
+    asked, _, said = factorial_link.asked_of(review, rows, "y")
+    assert (asked["runs"], said) == ([[10.0], [20.0]], "2 runs")
+
+
+def test_a_column_the_review_did_not_read_as_a_factor_is_named_as_uncertain() -> None:
+    """Nothing says which units its settings are in, though a table of the document has a column of that name."""
+    reading = {"factors": [], "responses": [], "datasets": [{"columns": ["Speed"], "rows": [[10], [20]]}]}
+    asked, _, said = factorial_link.asked_of({"reading": reading}, [{"Speed": v, "y": 1.0} for v in (-1, 1)], "y")
+    assert (asked["runs"], said) == ([[-1], [1]], "2 runs (units not known: Speed)")
+
+
+def test_the_whole_link_says_when_the_units_are_not_known(review: dict, calls: list) -> None:
+    """The example's Temperature, numbered 1 and 2 in the calls, opens as numbered, and the words beside it say so."""
+    changed = json.loads(json.dumps(calls))
+    for call in changed:
+        for row in call["input"].get("design_matrix") or []:
+            row["Temperature"] = {140: 1, 150: 1.5, 160: 2, -1: 1, 0: 1.5, 1: 2}[row["Temperature"]]
+    link, said = factorial_link.link(review, changed, ROOT)
+    assert said == "12 runs (units not known: Temperature)"
+    packed = link.partition("#c=")[2]
+    study = json.loads(zlib.decompress(base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4)), -15))
+    assert {row[2] for row in study["design"]["rows"]} == {1, 1.5, 2}
 
 
 def test_the_link_keeps_the_blocks_of_the_runs() -> None:

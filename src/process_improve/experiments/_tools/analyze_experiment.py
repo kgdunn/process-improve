@@ -25,7 +25,8 @@ class AnalyzeExperimentInput(BaseModel):
         min_length=2,
         description=(
             "List of dicts, one per run. Must contain factor columns and "
-            "optionally the response column. A RunOrder column, the order the runs were made in, is not a factor; "
+            "optionally the response column. Any other column is taken for a factor: leave out a second response or an "
+            "operator's name. A RunOrder column, the order the runs were made in, is not a factor; "
             "residual_diagnostics checks the residuals for serial dependence in that order, and gives each run's "
             "position in this list, from 0, as its run_labels: to leave a run out and keep the positions of the "
             "others, set its response to null rather than delete it. A Block column of two or more blocks enters "

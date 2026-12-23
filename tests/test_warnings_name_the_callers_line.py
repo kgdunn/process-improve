@@ -589,6 +589,12 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: read_run_sheet(pd.DataFrame({"T": [100.0, 200.0]}), [Factor(name="T", low=100, high=150)]),
         r"The run sheet sets factors outside their ranges",
     ),
+    "Design: a run sheet with a result and no setting": (
+        lambda: read_run_sheet(
+            pd.DataFrame({"T": [100.0, None], "y": [1.0, 2.0]}), [Factor(name="T", low=100, high=150)]
+        ),
+        r"The run sheet has 1 row\(s\) with a value but no setting",
+    ),
     # Designed experiments: augmenting a design
     "Augment: metrics that cannot be computed": (
         lambda: augment_design(_two_level("AB").rename(columns={"A": "feed rate"}), "replicate"),

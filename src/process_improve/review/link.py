@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import re
 import sys
 from collections import Counter
@@ -42,6 +43,12 @@ NOT_FACTORS = {"RunOrder", "WholePlot"}
 #: Why a review has no link: it checked no table of runs; or the app did not take its runs, and said why.
 NO_RUNS = "the review checked no table of runs, so there is no study to open"
 REFUSED = "Factorial does not open these runs"
+#: The fraction of the range between two levels by which a setting may miss a level and still be at it.
+SLACK = 0.02
+#: How far outside the document's range a setting may lie and be the document's still, as a fraction of the range.
+NEAR = 0.25
+#: What a link says of the factors whose units the review's record does not settle, by :func:`scale_of`'s answer.
+UNSURE = {"worked out": "units worked out", "unknown": "units not known"}
 
 
 def load(path: Path) -> ModuleType:
@@ -72,23 +79,107 @@ def number(text: object) -> float | None:
         return None
 
 
+def levels_of(read: dict[str, Any] | None) -> tuple[float | None, float | None]:
+    """Return a factor's low and high level as numbers, also where the review wrote the units with them."""
+    if read is None:
+        return None, None
+    low, high = (number(str(read[end]).removesuffix(read.get("units") or "")) for end in ("low", "high"))
+    return low, high
+
+
+def on_scale(values: list[float], first: float, last: float) -> bool:
+    """Whether settings are a design's on a scale whose two levels are ``first`` and ``last``.
+
+    They hold both levels, and lie between them; or go beyond them, as axial runs do, at one distance on either side.
+    """
+    low, high = sorted((first, last))
+    slack = SLACK * (high - low)
+    if not all(min(abs(v - level) for v in values) <= slack for level in (low, high)):
+        return False
+    beyond = [v for v in values if not low - slack <= v <= high + slack]
+    middle = (low + high) / 2
+    distances = [abs(v - middle) for v in beyond]
+    return not beyond or (min(beyond) < middle < max(beyond) and max(distances) - min(distances) <= 2 * slack)
+
+
+def in_range(values: list[float], low: float, high: float) -> bool:
+    """Whether settings are the document's for lying in its range, though they do not hold both of its levels.
+
+    Runs can be set aside, or miss their target, so a setting may lie outside by ``NEAR`` of the range. Settings that
+    a code gives too are not the document's for that: -1 and +1, or levels numbered from -1, 0 or 1. Nor are those
+    less than ``NEAR`` of the range's larger end in size, as when a call holds grams for the document's milligrams.
+    """
+    slack = NEAR * (high - low)
+    numbered = min(values) in (-1, 0, 1) and max(values) <= len(set(values))
+    size = max(map(abs, values)) >= NEAR * max(abs(low), abs(high))
+    inside = low - slack <= min(values) and max(values) <= high + slack
+    return inside and size and not numbered and not {-1, 1} <= set(values)
+
+
+def coding_is_settled(values: list[float], low: float, high: float, listed: list[float]) -> bool:
+    """Whether the record leaves only one reading of settings that hold -1 and +1: that they are coded.
+
+    It does not when they can be the document's own (its range holds -1 and +1) or their logarithm, when they go to
+    other levels than -1, 0 and +1 (the two levels read can be those of the axial runs), or when the settings they
+    stand for are not among those the document lists.
+    """
+    if low > high or (low <= -1 and high >= 1) or (low > 0 and on_scale([math.log10(low), math.log10(high)], -1, 1)):
+        return False
+    if not all(min(abs(v - level) for level in (-1, 0, 1)) <= 2 * SLACK for v in values):
+        return False
+    if not listed or set(values) >= set(listed):  # the document lists nothing, or lists the coded settings
+        return True
+    stands_for = [(low + high) / 2 + v * (high - low) / 2 for v in values]
+    return all(min(abs(v - level) for level in listed) <= 2 * SLACK * (high - low) for v in stands_for)
+
+
+def scale_of(values: list[Any], read: dict[str, Any] | None, listed: list[float] | None = None) -> str:
+    """Say what scale a column's settings are on: a key of ``UNSURE``, or "own", "coded" or "labels".
+
+    The record of a call does not say, so this rests on the levels the review read, and on the settings ``listed`` in
+    the tables of the document. "own" is the document's units, "coded" is -1, 0 and +1. "worked out" is a column that
+    holds the coded levels where another reading is possible too (:func:`coding_is_settled`); a column on neither
+    scale, such as levels numbered 1 and 2, is "unknown".
+
+    shortcut: a fit of the cube's runs only, where the review read the levels of the axial runs, is taken for coded at
+    those levels; the record would have to hold the axial distance.
+    """
+    if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in values):
+        return "labels"
+    low, high = levels_of(read)
+    if low is None or high is None:
+        return "labels" if read and {-1, 1} >= set(values) else "unknown"
+    own, coded = on_scale(values, low, high), on_scale(values, -1, 1) and low != high
+    if own and (not coded or (low, high) == (-1, 1)):
+        return "own"
+    if coded and not own:
+        return "coded" if coding_is_settled(values, low, high, listed or []) else "worked out"
+    return "own" if not coded and in_range(values, *sorted((low, high))) else "unknown"
+
+
+def app_name(text: str) -> str:
+    """Return a name the app takes: one that can name a column."""
+    return re.sub(r"\W+", "_", text).strip("_")
+
+
 def factor_of(column: str, values: list[Any], read: dict[str, Any] | None) -> tuple[dict[str, Any], list[Any]]:
     """Return the app's factor for one column of the runs, and its settings in the factor's own units.
 
-    ``read`` is the factor as the review read it. A column coded -1 to +1 is put back in its units.
+    ``read`` is the factor as the review read it. A coded column is put back in its units, its axial runs beyond -1
+    and +1 too. A column whose scale is unknown (:func:`scale_of`) keeps its settings, and is given no units.
     """
     name, units = (read["name"], read.get("units") or "") if read else (column, "")
-    name = re.sub(r"\W+", "_", name).strip("_") or "factor"  # the app takes names that can name a column
-    numeric = all(isinstance(v, int | float) and not isinstance(v, bool) for v in values)
-    low, high = (number(read["low"]), number(read["high"])) if read else (None, None)
-    if numeric and low is not None and high is not None and max(map(abs, values)) <= 1:
+    name = app_name(name) or "factor"
+    scale = scale_of(values, read)
+    if scale == "labels":
+        if read and {-1, 1} >= set(values):  # a coded column of a factor with two labels
+            values = [read["low"] if v < 0 else read["high"] for v in values]
+        return {"name": name, "type": "categorical", "levels": list(dict.fromkeys(values)), "units": ""}, values
+    low, high = levels_of(read)
+    if scale in ("coded", "worked out") and low is not None and high is not None:
         values = [(low + high) / 2 + v * (high - low) / 2 for v in values]
-    elif numeric and read and {-1, 1} >= set(values):  # a coded column of a factor with two labels
-        values = [read["low"] if v < 0 else read["high"] for v in values]
-        numeric = False
-    if numeric:
-        return {"name": name, "low": min(values), "high": max(values), "units": units}, values
-    return {"name": name, "type": "categorical", "levels": list(dict.fromkeys(values)), "units": ""}, values
+    units = "" if scale == "unknown" else units
+    return {"name": name, "low": min(values), "high": max(values), "units": units}, values
 
 
 def runs_to_open(review: dict[str, Any], calls: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None] | None:
@@ -108,6 +199,46 @@ def runs_to_open(review: dict[str, Any], calls: list[dict[str, Any]]) -> tuple[l
     return (max(reversed(tables), key=lambda t: len(t[0])), None) if tables else None
 
 
+def by_column(factors_read: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Return the factors the review read by the column of each, named as a call's table names it."""
+    return {app_name(f.get("column") or f["name"]): f for f in factors_read}
+
+
+def columns_of(rows: list[dict[str, Any]], response: str | None) -> tuple[list[str], str | None]:
+    """Return the columns of the runs that are factors, and the one that holds the blocks."""
+    columns = [k for k in rows[0] if k != response and k not in NOT_FACTORS]
+    block = next((k for k in columns if k.lower() in BLOCK_NAMES), None)
+    return [k for k in columns if k != block], block
+
+
+def listed_in(datasets: list[dict[str, Any]], factor: dict[str, Any] | None) -> list[float]:
+    """Return the settings of a factor that the document's tables hold, as the review read them."""
+    if factor is None:
+        return []
+    names = {app_name(factor["name"]), app_name(factor.get("column") or factor["name"])}
+    cells = [
+        row[at]
+        for table in datasets
+        for at, column in enumerate(table["columns"])
+        if app_name(column) in names
+        for row in table["rows"]
+        if at < len(row)
+    ]
+    return [setting for setting in map(number, cells) if setting is not None]
+
+
+def units_said(rows: list[dict[str, Any]], response: str | None, reading: dict[str, Any]) -> str:
+    """Name the factors whose units the review's record does not settle, for the words of the link; "" for none."""
+    read = by_column(reading["factors"])
+    found: dict[str, list[str]] = {}
+    for column in columns_of(rows, response)[0]:
+        factor = read.get(app_name(column))
+        scale = scale_of([row[column] for row in rows], factor, listed_in(reading.get("datasets") or [], factor))
+        found.setdefault(scale, []).append(factor["name"] if factor else column)
+    told = [f"{words}: {', '.join(found[scale])}" for scale, words in UNSURE.items() if scale in found]
+    return f" ({'; '.join(told)})" if told else ""
+
+
 def given_design(
     rows: list[dict[str, Any]], response: str | None, factors_read: list[dict[str, Any]], named: str = "response"
 ) -> dict[str, Any]:
@@ -115,10 +246,9 @@ def given_design(
 
     ``response`` is the column of the results, which is no factor; ``named`` is what the app calls the response.
     """
-    read = {f.get("column") or f["name"]: f for f in factors_read}
-    columns = [k for k in rows[0] if k != response and k not in NOT_FACTORS]
-    block = next((k for k in columns if k.lower() in BLOCK_NAMES), None)
-    made = [factor_of(k, [row[k] for row in rows], read.get(k)) for k in columns if k != block]
+    read = by_column(factors_read)
+    columns, block = columns_of(rows, response)
+    made = [factor_of(k, [row[k] for row in rows], read.get(app_name(k))) for k in columns]
     asked: dict[str, Any] = {
         "design_type": "given",
         "factors": [factor for factor, _ in made],
@@ -138,11 +268,13 @@ def asked_of(
 
     ``rows`` and ``response`` are what :func:`runs_to_open` gave. The app's own code makes the design: from a
     checkout here (:func:`link`), and in a browser's tab where the page has it (``web/second-opinion/bootstrap.py``).
+    What the link says names each factor whose units had to be worked out, or could not be.
     """
     named = response or next((r["name"] for r in review["reading"]["responses"]), "response")
     asked = given_design(rows, response, review["reading"]["factors"], named)
     results = [row[response] for row in rows] if response else [None] * len(rows)
-    return asked, results, f"{len(rows)} runs" if response else f"{len(rows)} planned runs"
+    said = f"{len(rows)} runs" if response else f"{len(rows)} planned runs"
+    return asked, results, said + units_said(rows, response, review["reading"])
 
 
 def pack(study: dict[str, Any], site: str = SITE) -> str:

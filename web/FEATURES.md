@@ -1555,7 +1555,8 @@ What a careful reader, or an organization, asks before using a tool.
     the first time it is called, and the status line says so. A review that its check refuses is
     corrected part by part, not written again whole, and the status line names the part. The
     review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
-    reproduces every number, and the record of the calls to keep. A document with no designed
+    reproduces every number, and the record of the calls to keep. The button names each factor whose units had
+    to be worked out, or are not known, from what the review recorded. A document with no designed
     experiment in it, a production schedule for one, gets a short review headed "No designed
     experiment to review": no tool is run, and the table of calculations says so. The review's headline is drawn in
     the colour of its most serious finding: red when the conclusions or the plan do not hold, ochre when they hold with
