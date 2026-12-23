@@ -427,7 +427,7 @@ class ProfilerPlot(BasePlot):
         every = list(dict.fromkeys([*names, *factors]))  # the model needs a setting of each factor, plotted or not
         coding = _merged(self, "factor_coding")
         known = {f: found for f, found in labels_of(self).items() if f in every}
-        labels = {f: list(found.ends or found.levels) for f, found in known.items()}
+        labels = {f: found.known for f, found in known.items()}
         # An optimizer sets a factor of two labels at -1 or +1: its low or its high label.
         point = {f: labels[f][0] if f in labels else 0.0 for f in every} | best | self.hold_values
         for f, found in known.items():

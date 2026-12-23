@@ -43,10 +43,16 @@ class Labels(NamedTuple):
 
     levels: list[Any]
     ends: tuple[Any, Any] | None
+    unused: Sequence[Any] = ()
+
+    @property
+    def known(self) -> list[Any]:
+        """The levels that some run has: the two ends, or every level but the categories no run is in."""
+        return list(self.ends or [at for at in self.levels if not any(_is_same(at, other) for other in self.unused)])
 
     def find(self, value: Any) -> Any:  # noqa: ANN401
         """Return the level that ``value`` is, or None: text is matched as text, and a number as a number."""
-        return next((level for level in (*(self.ends or ()), *self.levels) if _is_same(level, value)), None)
+        return next((level for level in self.known if _is_same(level, value)), None)
 
 
 def _is_label(value: Any) -> bool:  # noqa: ANN401
@@ -76,8 +82,11 @@ def labels_of(plot: BasePlot) -> dict[str, Labels]:
         shown = {row[name] for row in plot.design_data if name in row and not _is_missing(row[name])}
         if name not in levels and name != plot.response_column and shown and all(map(_is_label, shown)):
             levels[name] = sorted(shown, key=str)
+    unused = _merged(plot, "levels_without_runs")
     return {
-        name: Labels(given, (coding[name]["low"], coding[name]["high"]) if name in coding else None)
+        name: Labels(
+            given, (coding[name]["low"], coding[name]["high"]) if name in coding else None, unused.get(name, ())
+        )
         for name, given in levels.items()
     }
 
@@ -106,14 +115,11 @@ def settled(labels: dict[str, Labels], factor: str, value: Any) -> Any:  # noqa:
             return float(value)
         raise ValueError(f"The factor {factor!r} is held at {value!r}; hold it at a number, in coded units.")
     level = known.find(value)
-    if known.ends is None:
-        if level is not None:
-            return level
-    elif level is not None and any(_is_same(end, level) for end in known.ends):
-        return -1.0 if _is_same(known.ends[0], level) else 1.0
-    elif not _is_label(value):
+    if level is not None:
+        return level if known.ends is None else -1.0 if _is_same(known.ends[0], level) else 1.0
+    if known.ends is not None and not _is_label(value):
         return float(value)
-    names = [level.item() if isinstance(level, np.generic) else level for level in known.levels]
+    names = [level.item() if isinstance(level, np.generic) else level for level in known.known]
     between = "" if known.ends is None else ", or at a number from -1 to 1"
     raise ValueError(f"The factor {factor!r} is held at {value!r}; hold it at one of {names}{between}.")
 
@@ -166,6 +172,7 @@ class FittedModel:
         }
         self.blocks: list[str] = []
         self.names = self._names()
+        self._levels_from_runs(plot)
         self.design = self._design_info() if "~" in self.summary.get("formula", "") else None
         if self.design is None:
             self._read_terms()
@@ -181,12 +188,52 @@ class FittedModel:
         contrasts = {"Treatment", "Sum", "Poly", "Helmert", "Diff"} - set(self.response.get("factor_names") or [])
         return [name for name in found if name not in contrasts]
 
+    def _levels_from_runs(self, plot: BasePlot) -> None:
+        """Take the levels that a result saved before it named them lacks, from the runs it was fitted to.
+
+        They are those of a number the formula takes as a category, and of the blocks. The names of the
+        design's columns are compared with the terms, so runs that lack a level do not pass for the fit's.
+        """
+        from process_improve.experiments._formula import block_levels  # noqa: PLC0415
+        from process_improve.experiments.designs_utils import BLOCK_COL  # noqa: PLC0415
+        from process_improve.experiments.visualization.plots.surfaces import _own_runs  # noqa: PLC0415
+
+        self._find_blocks()
+        self.as_categories = set(re.findall(r"\bC\(\s*([A-Za-z_]\w*)", self.summary.get("formula", "")))
+        wanted = self.as_categories | ({BLOCK_COL} if self.blocks else set())
+        wanted -= self.labels.keys() | self.steps.keys()
+        runs = pd.DataFrame(_own_runs(plot)) if wanted else pd.DataFrame()
+        for name in wanted:
+            levels = block_levels(runs[name].dropna()) if name in runs else []
+            levels = [level.item() if isinstance(level, np.generic) else level for level in levels]
+            if name == BLOCK_COL and levels and len(self.blocks) in (0, len(levels) - 1):
+                self.labels[name] = Labels(levels, None)
+            elif name != BLOCK_COL and levels:
+                center, half = self._span(name)
+                own = self.in_actual_units or name not in self.coding
+                self.steps[name] = [level if own else (level - center) / half for level in levels]
+
     def _read_terms(self) -> None:
-        """Take the names from the terms themselves, for a model without a formula that gives them."""
+        """Take the names from the terms themselves, for a model without a formula that gives them.
+
+        Raises
+        ------
+        ValueError
+            If a term is a contrast between levels, which its name alone does not say how to evaluate.
+        """
         from process_improve.experiments.optimization import _monomials  # noqa: PLC0415
 
+        if contrasts := [term for term in self.terms if "[" in term]:
+            raise ValueError(
+                f"Cannot evaluate the model term(s) {contrasts}: they are contrasts between a factor's levels, and "
+                "the result does not give the levels with the formula. A result saved before analyze_experiment named "
+                "them ('factor_levels', 'numeric_levels') lacks them: pass the runs it was fitted to as design_data, "
+                "or run the analysis again."
+            )
         parts = dict.fromkeys(part for term in self.terms for product, _ in _monomials(term) for part in product)
         self.names = [part for part in parts if not re.search(r"[()\[\]]", part)]
+        # A factor that is a term as it stands was a number in the fit, whatever the runs call its levels.
+        self.labels = {n: at for n, at in self.labels.items() if n not in self.names or at.ends is not None}
         self._find_blocks()
 
     def _find_blocks(self) -> None:
@@ -218,7 +265,6 @@ class FittedModel:
         )
         from process_improve.experiments.analysis import _NAMED_MODELS  # noqa: PLC0415
 
-        self._find_blocks()
         formula = f"y ~{self.summary['formula'].partition('~')[2]}"
         self.stand_ins = stand_ins_for(formula, self.names)
         formula = with_stand_ins(formula, self.stand_ins)
@@ -228,6 +274,8 @@ class FittedModel:
         if several and self.summary.get("model") in _NAMED_MODELS and not self.in_actual_units:
             formula = sum_coded(formula, [self.stand_ins.get(name, name) for name in several])
         every = {name: self._levels(name) for name in self.names}
+        if any(len(every[name]) < 2 for name in self.as_categories):
+            return None  # nothing says between which levels its contrasts are
         longest = max((len(levels) for levels in every.values()), default=1)
         sample = {name: levels or [1.0] for name, levels in every.items()}
         frame = self._frame(sample, longest)
@@ -236,10 +284,7 @@ class FittedModel:
             return None
         codes = [factor.code for factor, info in design.factor_infos.items() if info.type == "categorical"]
         self.categories = {
-            name
-            for name in self.names
-            for code in codes
-            if re.search(rf"(?<![\w.]){re.escape(self.stand_ins.get(name, name))}(?!\w)", code)
+            name for name in self.names for code in codes if _names_column(code, self.stand_ins.get(name, name))
         }
         return design
 
@@ -295,7 +340,7 @@ class FittedModel:
             as_labels = name in self.labels and (self.labels[name].ends is None or self.in_actual_units)
             if as_labels:
                 levels = self.labels[name].levels
-                place = {value: i for i, level in enumerate(levels) for value in values if _is_same(level, value)}
+                place = {v: i for i, level in enumerate(levels) for v in dict.fromkeys(values) if _is_same(level, v)}
                 codes = np.resize([place[value] for value in values], n_rows)
                 frame[self.stand_ins.get(name, name)] = pd.Categorical.from_codes(codes, categories=pd.Index(levels))
             else:
@@ -304,8 +349,8 @@ class FittedModel:
                 )
         return pd.DataFrame(frame, index=range(n_rows))
 
-    def _fractions(self, name: str, settings: list[Any]) -> list[tuple[Any, np.ndarray]]:
-        """Return each stored level of a category, with how much of it each setting is: all, a part, or none.
+    def _fractions(self, name: str, settings: list[Any]) -> tuple[list[Any], np.ndarray]:
+        """Return a category's stored levels, and how much of each a setting is: a row a setting, a column a level.
 
         A setting between two levels is a part of each, as a coded column is between -1 and +1; one that
         is not set is an equal part of every level.
@@ -313,9 +358,10 @@ class FittedModel:
         levels, known = self._levels(name), self.labels.get(name)
         parts = np.zeros((len(settings), len(levels)))
         if known is not None and known.ends is None:
+            has_runs = [known.find(level) is not None for level in levels]
             for row, value in zip(parts, settings, strict=True):
-                row[:] = 1 / len(levels) if value is None else [_is_same(level, value) for level in levels]
-            return list(zip(levels, parts.T, strict=True))
+                row[:] = has_runs if value is None else [_is_same(level, value) for level in levels]
+            return levels, parts / parts.sum(axis=1, keepdims=True)
         if known is not None and self.in_actual_units:  # the two labels coded, of however many categories
             levels, at = list(known.ends or ()), np.array([-1.0, 1.0])
             parts = parts[:, :2]
@@ -343,7 +389,7 @@ class FittedModel:
                     f"drawn at the coded setting {float(value):.4g}. Hold it at one of them, in coded units, and draw "
                     "the plot over other factors."
                 )
-        return list(zip(levels, parts.T, strict=True))
+        return levels, parts
 
     def settings(
         self, held: dict[str, Any] | pd.DataFrame, coded: dict[str, Any] | None = None, n_rows: int = 1
@@ -370,7 +416,7 @@ class FittedModel:
             if name in coded:
                 if name in self.labels and self.labels[name].ends is None:
                     raise ValueError(
-                        f"The factor {name!r} has the labels {self.labels[name].levels} and no coded range to draw "
+                        f"The factor {name!r} has the labels {self.labels[name].known} and no coded range to draw "
                         "along. Hold it at one of them, and draw the plot over other factors."
                     )
                 found[name] = np.broadcast_to(np.asarray(coded[name], dtype=float), n_rows).tolist()
@@ -408,28 +454,58 @@ class FittedModel:
         categories = [] if self.design is None else [name for name in self.names if name in self.categories]
         for name in self.names:
             if name not in self.blocks and name not in categories:
-                if name in self.labels and self.labels[name].ends is None:
-                    continue  # no formula, so its contrasts are refused by name below
                 coded = np.array([0.0 if value is None else value for value in settings[name]], dtype=float)
                 numbers_at[name] = coded if name in self.labels else self._stored(name, coded)
         if self.design is None:
             model = {"coefficients": self.coefficients, "factor_names": list(numbers_at)}
             return _matrix_over(model, pd.DataFrame(numbers_at, index=range(n_rows)), "y")[0]
 
-        # shortcut: one design matrix for each combination of the levels averaged over; expand the terms instead
-        # when a model has a dozen such factors.
+        # A category that is at one level at every point is a column of the frame. One between its levels, or averaged
+        # over them, is spread: the matrix is then a weighted sum over its levels.
+        spread: dict[str, tuple[list[Any], np.ndarray]] = {}
+        columns: dict[str, Any] = dict(numbers_at)
+        for name in categories:
+            levels, parts = self._fractions(name, settings[name])
+            if np.isin(parts, (0.0, 1.0)).all():
+                columns[name] = [levels[i] for i in parts.argmax(axis=1)]
+            else:
+                spread[name] = (levels, parts)
+                columns[name] = levels[:1]
+        # A term's columns depend on the factors in it alone, so it is summed over the levels of those, and not over
+        # every combination of all the levels: seven factors of three have 21 levels, and 2187 combinations.
         matrix = np.zeros((n_rows, len(self.terms)))
-        for combination in itertools.product(*(self._fractions(name, settings[name]) for name in categories)):
-            weight = np.prod([part for _, part in combination], axis=0) * np.ones(n_rows)
-            if not weight.any():
-                continue
-            at_levels = {name: [level] for name, (level, _) in zip(categories, combination, strict=True)}
+        for names, (design, where) in self._by_factors(self.design, tuple(spread)).items():
+            combinations = list(itertools.product(*(range(len(spread[name][0])) for name in names)))
+            at_levels = {name: np.repeat(np.array(combinations)[:, k], n_rows).tolist() for k, name in enumerate(names)}
+            frame = self._frame(
+                columns | {name: [spread[name][0][i] for i in at] for name, at in at_levels.items()},
+                len(combinations) * n_rows,
+            )
             with np.errstate(all="ignore"):  # a log of a setting below 0 is NaN, which is not drawn
-                (part,) = build_design_matrices(
-                    [self.design], self._frame({**numbers_at, **at_levels}, n_rows), NA_action=NAAction(NA_types=[])
-                )
-            matrix += weight[:, None] * np.asarray(part, dtype=float)
+                (built,) = build_design_matrices([design], frame, NA_action=NAAction(NA_types=[]))
+            weights = np.ones((len(combinations), n_rows))
+            for k, name in enumerate(names):
+                weights *= spread[name][1].T[[at[k] for at in combinations]]
+            by_level = np.asarray(built, dtype=float).reshape(len(combinations), n_rows, -1)
+            matrix[:, where] = np.einsum("cn,cnk->nk", weights, by_level)
         return matrix
+
+    def _by_factors(
+        self, design: DesignInfo, spread: tuple[str, ...]
+    ) -> dict[tuple[str, ...], tuple[DesignInfo, list[int]]]:
+        """Return the design split by the spread factors in each term: for each set, its terms' design and columns."""
+        groups: dict[tuple[str, ...], list[Any]] = {}
+        for term in design.terms:
+            codes = " ".join(factor.code for factor in term.factors)
+            names = tuple(name for name in spread if _names_column(codes, self.stand_ins.get(name, name)))
+            groups.setdefault(names, []).append(term)
+        return {
+            names: (
+                design.subset(terms),
+                [i for term in terms for i in range(*design.term_slices[term].indices(len(self.terms)))],
+            )
+            for names, terms in groups.items()
+        }
 
     def predict(self, held: dict[str, Any], coded: dict[str, Any] | None = None, n_rows: int = 1) -> np.ndarray:
         """Return the model's prediction at some points (see :meth:`settings`): 0 for a response without a model."""
@@ -494,6 +570,12 @@ class FittedModel:
         for (i, j), value in zip(pairs, cross @ self.values, strict=True):
             b_mat[i, j] = b_mat[j, i] = value / 2
         return float(center @ self.values), linear @ self.values, b_mat
+
+
+def _names_column(code: str, name: str) -> bool:
+    """Report whether the code of a formula's factor names a column, outside the quotes of a contrast's level."""
+    unquoted = re.sub(r"'[^']*'|\"[^\"]*\"", "", code)
+    return re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", unquoted) is not None
 
 
 def _refuse_blend(terms: list[str], model: str | None) -> None:

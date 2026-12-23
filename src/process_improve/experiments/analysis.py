@@ -1192,7 +1192,8 @@ def _levels_fitted(fit: _Fit) -> dict[str, dict[str, list[Any]]]:
 
     They are what the contrasts of the coefficients mean, for whoever evaluates the model from its result.
     A factor of labels, and the blocks, are under ``factor_levels``; a numeric factor that the formula takes as
-    a category, ``C(x)``, is under ``numeric_levels``. Each is left out when the model has none.
+    a category, ``C(x)``, is under ``numeric_levels``. The levels of a pandas category that no run has are under
+    ``levels_without_runs`` too: they have a contrast, and no estimate. Each is left out when the model has none.
     """
     data = fit.ols.model.data
     info = getattr(data, "model_spec", None) or data.design_info  # design_info before statsmodels 0.15
@@ -1205,9 +1206,13 @@ def _levels_fitted(fit: _Fit) -> dict[str, dict[str, list[Any]]]:
             found[column.group(1)] = list(how.categories)
     plain = {name: [v.item() if isinstance(v, np.generic) else v for v in levels] for name, levels in found.items()}
     numeric = {name for name in plain if name != BLOCK_COL and _is_numeric(fit.df[name])}
+    shown = {name: set(fit.df[name].dropna().tolist()) for name in plain}
     levels = {
         "factor_levels": {name: given for name, given in plain.items() if name not in numeric},
         "numeric_levels": {name: given for name, given in plain.items() if name in numeric},
+        "levels_without_runs": {
+            name: unused for name, given in plain.items() if (unused := [v for v in given if v not in shown[name]])
+        },
     }
     return {key: given for key, given in levels.items() if given}
 
@@ -1759,7 +1764,8 @@ def analyze_experiment(  # noqa: PLR0913
         the ``low`` and ``high`` that map to -1 and +1 for each factor not already coded. The levels of
         each factor of labels in the model, and of its blocks, are under ``factor_levels``, in the order
         the contrasts code them; those of a numeric factor taken as a category, ``C(x)``, are under
-        ``numeric_levels``.
+        ``numeric_levels``, and the levels of a pandas category that no run has are named again under
+        ``levels_without_runs``.
     new_points : DataFrame or None
         For prediction or confirmation testing, and for the predictions of
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the

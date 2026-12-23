@@ -305,3 +305,121 @@ def test_a_factor_named_as_a_function_of_the_formula(names: tuple[str, str, str]
         ).to_spec()
         corners = [corner["value"] for corner in square.metadata["vertices"]]
         assert [corners[0], corners[-1]] == pytest.approx(expected, rel=1e-8)
+
+
+def _by_hand(**terms: float) -> dict[str, Any]:
+    names = {"Intercept": 1.0, "A": 2.0, "B": 1.0, **terms}
+    return {"coefficients": [{"term": term, "coefficient": value} for term, value in names.items()]}
+
+
+def _three_values() -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Return runs with a number at 1, 2 and 3, and the analysis of a model that takes it as a category."""
+    runs = pd.DataFrame(list(itertools.product((-1.0, 1.0), (-1.0, 1.0), (1, 2, 3))) * 2, columns=["A", "B", "x"])
+    runs["y"] = 50 + 2 * runs["A"] + 3 * runs["B"] + runs["x"] ** 2 + np.random.default_rng(0).normal(0, 0.1, 24)
+    return runs, analyze_experiment(runs, response_column="y", model="A + B + C(x)", analysis_type="coefficients")
+
+
+def test_a_number_taken_as_a_category_has_no_setting_between_its_values() -> None:
+    _, analysis = _three_values()
+    with pytest.raises(ValueError, match=r"takes 'x' at the 3 values \[1\.0, 2\.0, 3\.0\] and no others"):
+        create_plot(
+            "square_plot", analysis_results=analysis, factors_to_plot=["A", "B"], hold_values={"x": 0.4}
+        ).to_spec()
+
+
+@pytest.mark.parametrize("coding", ["auto", "actual"])
+def test_a_result_saved_before_the_levels_were_named_takes_them_from_the_runs(coding: str) -> None:
+    runs, _ = _three_values()
+    runs["L"] = np.tile(["u", "v", "w"], 8)[np.random.default_rng(1).permutation(24)]
+    runs["Block"] = np.tile([1, 2, 3, 4], 6)
+    for model in ("A + B + C(x)", "A + B + L", "A + B + C(x) + C(Block)", "A + B + Block"):
+        new = analyze_experiment(
+            runs if "Block" in model else runs.drop(columns="Block"),
+            response_column="y",
+            model=model,
+            analysis_type="coefficients",
+            coding=coding,
+        )
+        old = {key: value for key, value in new.items() if key not in ("factor_levels", "numeric_levels")}
+        coded = runs.assign(x=runs["x"] - 2.0)
+        asked = {"factors_to_plot": ["A", "B"], "hold_values": {"Block": 3} if "Block" in model else {}}
+        expected = create_plot("square_plot", analysis_results=new, **asked).to_spec().metadata["vertices"]
+        for rows in (runs, coded) if coding == "auto" else (runs,):
+            drawn = create_plot(
+                "square_plot", analysis_results=old, design_data=rows.to_dict("records"), response_column="y", **asked
+            ).to_spec()
+            assert [c["value"] for c in drawn.metadata["vertices"]] == pytest.approx([c["value"] for c in expected])
+        if model == "A + B + Block":
+            with pytest.raises(ValueError, match="'Block' cannot be held at 3"):
+                create_plot("square_plot", analysis_results=old, **asked).to_spec()
+            continue
+        some = runs[runs["x"] != 3].to_dict("records") if model == "A + B + C(x)" else None  # not every level
+        for rows in (None, some):
+            with pytest.raises(ValueError, match="pass the runs it was fitted to as design_data, or run the analysis"):
+                create_plot("square_plot", analysis_results=old, design_data=rows, **asked).to_spec()
+
+
+def test_a_contrast_written_by_hand_is_refused_and_a_number_so_named_is_drawn() -> None:
+    rows = [{"A": 1.0, "B": 1.0, "L": label} for label in "uvw"]
+    asked = {"factors_to_plot": ["A", "B"], "design_data": rows}
+    with pytest.raises(ValueError, match=r"\['L\[T\.v\]'\]: they are contrasts"):
+        create_plot("square_plot", analysis_results=_by_hand(**{"L[T.v]": 3.0}), **asked).to_spec()
+    number = create_plot("square_plot", analysis_results=_by_hand(L=3.0), hold_values={"L": 1.0}, **asked).to_spec()
+    assert number.metadata["vertices"][-1]["value"] == 7.0
+
+
+def test_a_formula_that_is_not_the_coefficients_does_not_lend_them_its_columns() -> None:
+    _, analysis = _three_values()
+    renamed = [{**row, "term": "other" if row["term"] == "B" else row["term"]} for row in analysis["coefficients"]]
+    with pytest.raises(ValueError, match="they are contrasts between a factor's levels"):
+        create_plot(
+            "contour", analysis_results={**analysis, "coefficients": renamed}, factors_to_plot=["A", "B"]
+        ).to_spec()
+    polynomial = {**_by_hand(), "model_summary": {"formula": "y ~ A + B + A:B"}}
+    square = create_plot("square_plot", analysis_results=polynomial, factors_to_plot=["A", "B"]).to_spec()
+    assert [corner["value"] for corner in square.metadata["vertices"]] == [-2.0, 0.0, 2.0, 4.0]
+
+
+def test_a_response_without_a_model_counts_as_zero_in_the_desirability() -> None:
+    goal = {"goal": "maximize", "low": -4.0, "high": 4.0}
+    responses = [{"name": "p", **_by_hand(), **goal}, {"name": "q", "coefficients": [], **goal}]
+    spec = create_plot(
+        "desirability_contour",
+        analysis_results={"optimization": {"responses": responses}},
+        factors_to_plot=["A", "B"],
+    ).to_spec()
+    # At (+1, +1) the first is at its high limit, 4, and the second at 0, half of its ramp: sqrt(1 * 1/2).
+    assert spec.panels[0].layers[0].style["z_matrix"][-1][-1] == pytest.approx(np.sqrt(0.5))
+
+
+def test_the_profiler_holds_two_labels_at_one_of_them_and_needs_no_residual_variance() -> None:
+    runs, _ = _three_values()
+    runs = runs.assign(x=np.where(runs["x"] > 1, "hi", "lo"))
+    analysis = analyze_experiment(runs, response_column="y", model="A + B + x", analysis_type="coefficients")
+    with pytest.raises(ValueError, match=r"held at 0\.5; hold it at one of \['hi', 'lo'\]"):
+        create_plot("profiler", analysis_results=analysis, hold_values={"x": 0.5}).to_spec()
+    by_hand = create_plot("profiler", analysis_results=_by_hand(), factors_to_plot=["A", "B"]).to_spec()
+    assert by_hand.metadata["predicted"] == {"Response": 1.0}
+    assert by_hand.metadata["interval"] == {"Response": None}
+
+
+def test_a_run_without_a_response_is_on_the_surface() -> None:
+    spec = create_plot(
+        "surface_3d", analysis_results=_by_hand(), factors_to_plot=["A", "B"], design_data=[{"A": 1.0, "B": -1.0}]
+    ).to_spec()
+    assert [row["z"] for row in spec.panels[0].layers[-1].data] == [2.0]
+
+
+def test_a_block_held_is_the_analysis_s_own_prediction_in_that_block() -> None:
+    asked = {"response_column": "y", "model": "interactions"}
+    analysis = analyze_experiment(_runs(), analysis_type="coefficients", **asked)
+    points = pd.DataFrame({"Temp": 200.0, "Time": 30.0, "Cat": "v", "Block": [1, 3, 5]})
+    found = analyze_experiment(_runs(), analysis_type="prediction", new_points=points, **asked)["predictions"]
+    for block, expected in zip(points["Block"].tolist(), found, strict=True):
+        square = create_plot(
+            "square_plot",
+            analysis_results=analysis,
+            factors_to_plot=["Temp", "Time"],
+            hold_values={"Cat": "v", "Block": block},
+        ).to_spec()
+        assert square.metadata["vertices"][-1]["value"] == pytest.approx(expected["predicted"], rel=1e-9)
