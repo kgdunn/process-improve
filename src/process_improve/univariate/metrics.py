@@ -1456,7 +1456,12 @@ def variance_decomposition(df: pd.DataFrame, measured: str, repeat: str) -> dict
       the square root of ``max(0, (MS_between - MS_within) / n0)``. Earlier
       versions reported ``sqrt(MS_between)``, which mixes the within-group
       variance into the "between" number.
+    * A row with a missing measurement or a missing ``repeat`` label is left
+      out of every term.
     """
+    # ``groupby`` passes over a row with no label. Left in the total, its degree of freedom and its sum of
+    # squares would come out as "between groups", which is found by difference.
+    df = df.dropna(subset=[repeat])
 
     # Overall statistics:
     total_ms = max(0, df[measured].var())

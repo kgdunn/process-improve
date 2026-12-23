@@ -673,7 +673,8 @@ class WithinBetweenVarianceInput(BaseModel):
         ...,
         min_length=3,
         description=(
-            "Group label for each observation (same length as values). Can be strings, integers, or any hashable type."
+            "Group label for each observation (same length as values). Can be strings, integers, or any hashable type. "
+            "An observation whose label is null is left out."
         ),
     )
 

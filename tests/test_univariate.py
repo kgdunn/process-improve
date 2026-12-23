@@ -10,6 +10,7 @@ import pytest
 from scipy import stats
 
 import process_improve.univariate.metrics as univariate
+from process_improve.tool_spec import execute_tool_call
 from tests._rates import assert_rate
 
 
@@ -666,6 +667,20 @@ def test_within_between_sd_missing_values() -> None:
     assert out["between_ms"] == 0
     assert out["total_dof"] == 0
     assert out["between_dof"] == 0
+
+
+def test_variance_decomposition_leaves_out_a_row_with_no_group_label() -> None:
+    """A row with no label counted in the total and in no group, and so as "between groups" (UNI-05, #1972)."""
+    groups = [[10.0, 10.2], [12.1, 11.9], [14.0, 14.3]]
+    df = pd.DataFrame({"y": [*np.concatenate(groups), 30.0], "g": ["a", "a", "b", "b", "c", "c", None]})
+    out = univariate.variance_decomposition(df, "y", "g")
+    assert (out["total_dof"], out["within_dof"], out["between_dof"]) == (5, 3, 2)
+    assert out["between_ms"] / out["within_ms"] == pytest.approx(stats.f_oneway(*groups).statistic)
+    assert out == univariate.variance_decomposition(df.dropna(), "y", "g")
+
+    called = execute_tool_call("within_between_variance", {"values": df["y"].tolist(), "groups": df["g"].tolist()})
+    assert called["between_dof"] == 2
+    assert called["between_stddev"] == pytest.approx(out["between_stddev"])
 
 
 @pytest.fixture
