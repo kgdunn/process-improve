@@ -218,7 +218,7 @@ def test_distance_stays_at_a_without_updates(synthetic_pca_data: pd.DataFrame) -
 
 
 def test_gamma_zero_recovers_plain_recursion(synthetic_pca_data: pd.DataFrame) -> None:
-    """gamma=0 makes the kernel update the plain (1-mu) X'X + mu x x' recursion."""
+    """gamma=0 makes the kernel update the plain (1-mu) X'X + mu (N-1) x x' recursion."""
     stream = synthetic_pca_data.iloc[:20]
     # Freeze the EWMA preprocessing (lambda = alpha = 0) so the scaled observation
     # is a fixed function of the raw row and the recursion is reproducible here.
@@ -237,9 +237,52 @@ def test_gamma_zero_recovers_plain_recursion(synthetic_pca_data: pd.DataFrame) -
     for _, row in stream.iterrows():
         x = np.nan_to_num((row.to_numpy() - model.mx_) / model.sx_)
         model.update(row.to_numpy())
-        kernel = (1 - mu) * kernel + mu * np.outer(x, x)
+        kernel = (1 - mu) * kernel + mu * (len(synthetic_pca_data) - 1) * np.outer(x, x)
         kernel *= norm0 / float(np.trace(kernel))
     np.testing.assert_allclose(model.XtX_, kernel, atol=1e-8)
+
+
+@pytest.mark.parametrize("n_train", [30, 1000])
+@pytest.mark.parametrize("cls", [AdaptivePCA, AdaptivePLS])
+def test_the_kernels_forget_the_training_rows_at_the_forgetting_factor(cls: type, n_train: int) -> None:
+    """After a change of the process the kernels follow C <- (1 - mu) C + mu x x', whatever N is (#1971).
+
+    In training, columns 0 and 1 move together, and y with them; afterwards columns 2 and 3 do. The
+    covariance matrices of the oracle are kept here and never re-scaled, so a row's weight in them differs a
+    little from the model's: the two are compared to 20%, each over its own size. The new row entered with
+    a weight of mu, not mu (N - 1): with 1000 training rows ``distance_`` read 1.000, no drift, after 200.
+    """
+    rng = np.random.default_rng(4)
+    mu = 0.02
+    factor = rng.standard_normal((n_train + 200, 1))
+    X = 0.3 * rng.standard_normal((n_train + 200, 4))
+    X[:n_train, :2] += factor[:n_train]
+    X[n_train:, 2:] += factor[n_train:]
+    y = factor + 0.1 * rng.standard_normal((n_train + 200, 1))
+    # Columns 2 and 3 are noise in training, so give every column the same spread in both parts
+    X[:n_train] /= X[:n_train].std(axis=0, ddof=1)
+    X[n_train:] /= X[n_train:].std(axis=0, ddof=1)
+    frozen = {"lambda_center": 0.0, "alpha_scale": 0.0, "update_when_out_of_control": True}
+    if cls is AdaptivePLS:
+        frozen |= {"lambda_center_y": 0.0, "alpha_scale_y": 0.0}
+    model = cls(n_components=1, forgetting_factor=mu, gamma=0.0, **frozen)
+    train, y_train = X[:n_train], y[:n_train]
+    model.fit(*((train,) if cls is AdaptivePCA else (train, y_train)))
+    both = np.hstack([X - train.mean(axis=0), y - y_train.mean(axis=0)])
+    both /= both[:n_train].std(axis=0, ddof=1)
+    covariance = both[:n_train].T @ both[:n_train] / (n_train - 1)
+
+    def apart(kernel: np.ndarray, expected: np.ndarray) -> float:
+        return float(np.linalg.norm(kernel / np.linalg.norm(kernel) - expected / np.linalg.norm(expected)))
+
+    for i in range(n_train, n_train + 200):
+        model.update(X[i], y[i])
+        covariance = (1 - mu) * covariance + mu * np.outer(both[i], both[i])
+        assert apart(model.XtX_, covariance[:4, :4]) < 0.2
+        if cls is AdaptivePLS:
+            assert apart(model.XtY_, covariance[:4, 4:]) < 0.2
+    assert apart(model.XtX0_, covariance[:4, :4]) > 0.5  # the process has changed
+    assert model.distance_.iloc[-1] < 0.2
 
 
 def test_gamma_improves_conditioning_under_quiet_operation() -> None:
@@ -322,7 +365,9 @@ def test_adaptive_tracks_mean_drift_where_frozen_alarms() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _stream_of_a_process_that_does_not_change(cls: type, seed: int, **parameters: object) -> list[Bunch]:
+def _stream_of_a_process_that_does_not_change(
+    cls: type, seed: int, *, with_response: bool = True, **parameters: object
+) -> list[Bunch]:
     """Fit to 300 rows of a two-factor process, and return the updates of 1500 more, less the first 500."""
     rng = np.random.default_rng(seed)
     loadings = rng.standard_normal((2, 8))
@@ -330,7 +375,8 @@ def _stream_of_a_process_that_does_not_change(cls: type, seed: int, **parameters
     X = factors @ loadings + rng.standard_normal((1800, 8))
     y = factors[:, [0]] + 0.3 * rng.standard_normal((1800, 1))
     model = cls(n_components=2, **parameters).fit(*((X[:300],) if cls is AdaptivePCA else (X[:300], y[:300])))
-    return [model.update(row, response) for row, response in zip(X[300:], y[300:], strict=True)][500:]
+    responses = y[300:] if with_response else [None] * 1500
+    return [model.update(row, response) for row, response in zip(X[300:], responses, strict=True)][500:]
 
 
 @pytest.mark.slow
@@ -343,6 +389,7 @@ def _stream_of_a_process_that_does_not_change(cls: type, seed: int, **parameters
         ({"forgetting_factor": 0.0, "lambda_center": 0.0, "alpha_scale": 0.0}, 0.05),
         ({"adaptive_spe_limit": False}, 0.05),
         ({"update_when_out_of_control": True}, 0.05),
+        ({"with_response": False}, 0.05),
     ],
 )
 def test_the_limits_keep_their_level_on_a_process_that_does_not_change(
@@ -412,9 +459,15 @@ def test_a_model_pickled_before_the_wider_limits_learns_up_to_them(
     model = cls(n_components=2).fit(*((X,) if cls is AdaptivePCA else (X, Y)))
     expected = model._t2_learn_limit
     del model._t2_learn_limit, model._spe_learn_limit_0
+    if cls is AdaptivePLS:  # the X'X of the rows with a response was not kept either
+        del model._XtX_at_responses
     restored = pickle.loads(pickle.dumps(model))  # noqa: S301
     assert restored._t2_learn_limit == expected
     assert restored._spe_learn_limit_0 == model._spe_limit_0
+    model = cls(n_components=2).fit(*((X,) if cls is AdaptivePCA else (X, Y)))
+    row, response = X.iloc[0].to_numpy(), Y.iloc[0].to_numpy()
+    assert restored.update(row, response).spe == model.update(row, response).spe
+    np.testing.assert_array_equal(restored._loadings, model._loadings)
 
 
 # --------------------------------------------------------------------------- #
@@ -455,6 +508,70 @@ def test_adaptive_pls_infrequent_y(synthetic_pls_data: tuple[pd.DataFrame, pd.Da
     # X'Y did change at the lab points.
     assert not np.allclose(model.XtY_, xty_initial)
     assert model.predictions_.shape[0] == 60
+
+
+def test_a_row_without_a_response_holds_the_regression_and_moves_the_loadings(
+    synthetic_pls_data: tuple[pd.DataFrame, pd.DataFrame],
+) -> None:
+    """Rows without a response hold W, R and beta; P and the score spread are read from the X'X of every row.
+
+    P is then the least-squares loading of the moved X'X on the scores X R, by hand (#1971). At the next
+    response the regression is the kernel PLS of X'Y and the X'X of the rows with a response alone.
+    """
+    X, Y = synthetic_pls_data
+    frozen = {"lambda_center": 0.0, "alpha_scale": 0.0, "lambda_center_y": 0.0, "alpha_scale_y": 0.0}
+    mu, n = 0.05, len(X)
+    model = AdaptivePLS(n_components=2, forgetting_factor=mu, gamma=0.0, update_when_out_of_control=True, **frozen)
+    model.fit(X, Y)
+    xs, ys = ((frame - frame.mean()) / frame.std() for frame in (X, Y))
+    xs, ys = xs.to_numpy(), ys.to_numpy()
+    kernel_xx, kernel_xy = xs.T @ xs, xs.T @ ys
+    held = [part.copy() for part in (model._weights, model._direct, model._beta_scaled)]
+    trained = model._loadings.copy()
+
+    def mixed(kernel: np.ndarray, new: np.ndarray, size: float) -> np.ndarray:
+        kernel = (1 - mu) * kernel + mu * (n - 1) * new
+        return kernel * size / np.linalg.norm(kernel, "nuc")
+
+    every_row = kernel_xx
+    for i in range(3):
+        model.update(X.iloc[i].to_numpy())
+        every_row = mixed(every_row, np.outer(xs[i], xs[i]), np.trace(kernel_xx))
+    for part, before in zip((model._weights, model._direct, model._beta_scaled), held, strict=True):
+        np.testing.assert_allclose(part, before, rtol=1e-10)
+    scores_ssq = held[1].T @ every_row @ held[1]
+    np.testing.assert_allclose(model._loadings, every_row @ held[1] @ np.linalg.inv(scores_ssq), rtol=1e-8)
+    assert not np.allclose(model._loadings, trained, rtol=1e-3)
+    np.testing.assert_allclose(model.explained_variance_, np.diag(scores_ssq) / (n - 1), rtol=1e-10)
+
+    model.update(X.iloc[3].to_numpy(), Y.iloc[3].to_numpy())
+    with_response = mixed(kernel_xx, np.outer(xs[3], xs[3]), np.trace(kernel_xx))
+    kernel_xy = mixed(kernel_xy, np.outer(xs[3], ys[3]), np.linalg.norm(kernel_xy, "nuc"))
+    _, _, direct, y_loadings, _ = _kernel_pls(with_response, kernel_xy, 2)
+    np.testing.assert_allclose(model._beta_scaled, direct @ y_loadings.T, rtol=1e-8, atol=1e-10)
+
+
+@pytest.mark.slow
+def test_a_rare_response_costs_the_soft_sensor_little() -> None:
+    """With one response in ten rows of an unchanged process, the prediction error stays near a frozen model's (#1971).
+
+    Read from an X'X that had moved on and an X'Y that had not, the regression's error was twice as large.
+    """
+    ratios = []
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        loadings = rng.standard_normal((3, 30))
+        factors = rng.standard_normal((900, 3)) * [3, 2, 1.5]
+        X = factors @ loadings + rng.standard_normal((900, 30))
+        y = factors.sum(axis=1, keepdims=True) + 0.5 * rng.standard_normal((900, 1))
+        errors = []
+        for forgetting_factor in (0.02, 0.0):
+            model = AdaptivePLS(n_components=3, forgetting_factor=forgetting_factor).fit(X[:500], y[:500])
+            for i in range(500, 900):
+                model.update(X[i], y[i] if i % 10 == 0 else None)
+            errors.append(np.std(model.predictions_.to_numpy()[100:] - y[600:]))
+        ratios.append(errors[0] / errors[1])
+    assert np.mean(ratios) < 1.25
 
 
 def test_out_of_control_does_not_update_by_default(synthetic_pca_data: pd.DataFrame) -> None:
@@ -1013,10 +1130,11 @@ def test_one_update_of_adaptive_pca_by_hand(synthetic_pca_data: pd.DataFrame) ->
     """One in-control observation, then one out of control, from the method's equations and numpy.
 
     The first is monitored with the training model, then moves the center and scale (equations 1a
-    and 2a), and the kernel by (1 - mu) X'X + mu x x' + f X'X_0 with f = gamma mu ||x||^2 / trace(X'X_0),
-    rescaled to the training trace; x is scaled with the moved vectors. The loadings are the
-    kernel's eigenvectors, signed to agree with the ones before. The second is not learned from:
-    the model and its drift stay put, and its injection and kernel change are 0.
+    and 2a), and the kernel by (1 - mu) X'X + w x x' + f X'X_0 with w = mu (N - 1) and
+    f = gamma w ||x||^2 / trace(X'X_0), rescaled to the training trace; x is scaled with the
+    moved vectors. The loadings are the kernel's eigenvectors, signed to agree with the ones
+    before. The second is not learned from: the model and its drift stay put, and its injection
+    and kernel change are 0.
     """
     X = synthetic_pca_data
     mu, gamma, lam, alpha = 0.1, 0.3, 0.2, 0.4
@@ -1040,8 +1158,9 @@ def test_one_update_of_adaptive_pca_by_hand(synthetic_pca_data: pd.DataFrame) ->
     np.testing.assert_allclose(model.sx_, new_scale, rtol=1e-14)
     np.testing.assert_allclose(model.mx_, new_centre, rtol=1e-14)
     x_new = (x - new_centre) / new_scale
-    injection = gamma * mu * float(x_new @ x_new) / np.trace(kernel)
-    moved = (1 - mu) * kernel + mu * np.outer(x_new, x_new) + injection * kernel
+    weight = mu * (len(X) - 1)
+    injection = gamma * weight * float(x_new @ x_new) / np.trace(kernel)
+    moved = (1 - mu) * kernel + weight * np.outer(x_new, x_new) + injection * kernel
     moved *= np.trace(kernel) / np.trace(moved)
     np.testing.assert_allclose(model.XtX_, moved, rtol=1e-12)
     eigenvalues, eigenvectors = np.linalg.eigh(moved)
@@ -1515,7 +1634,7 @@ def test_an_update_with_a_missing_value_puts_it_at_the_centre_in_the_kernel(synt
     new_centre = centre + 0.02 * (row - centre)
     x = np.nan_to_num((row - new_centre) / new_scale)
     assert x[2] == 0.0
-    moved = (1 - mu) * kernel + mu * np.outer(x, x)
+    moved = (1 - mu) * kernel + mu * (len(X) - 1) * np.outer(x, x)
     np.testing.assert_allclose(model.XtX_, moved * np.trace(kernel) / np.trace(moved), rtol=1e-12)
 
 
@@ -1643,11 +1762,12 @@ def test_one_update_of_adaptive_pls_by_hand(ldpe_data: tuple[pd.DataFrame, pd.Da
     np.testing.assert_allclose(model.sy_, h["new_y_scale"], rtol=1e-14)
     x_new = (h["x"] - h["new_centre"]) / h["new_scale"]
     y_new = (h["y"] - h["new_y_centre"]) / h["new_y_scale"]
-    injection = gamma * mu * np.linalg.norm(x_new) * np.linalg.norm(y_new) / _nuclear(h["kernel_xy"])
-    moved_xy = (1 - mu) * h["kernel_xy"] + mu * np.outer(x_new, y_new) + injection * h["kernel_xy"]
+    weight = mu * 39  # N - 1
+    injection = gamma * weight * np.linalg.norm(x_new) * np.linalg.norm(y_new) / _nuclear(h["kernel_xy"])
+    moved_xy = (1 - mu) * h["kernel_xy"] + weight * np.outer(x_new, y_new) + injection * h["kernel_xy"]
     moved_xy *= _nuclear(h["kernel_xy"]) / _nuclear(moved_xy)
     np.testing.assert_allclose(model.XtY_, moved_xy, rtol=1e-10, atol=1e-12)
-    injection_xx = gamma * mu * float(x_new @ x_new) / np.trace(h["kernel_xx"])
+    injection_xx = gamma * weight * float(x_new @ x_new) / np.trace(h["kernel_xx"])
     np.testing.assert_allclose(model.injection_ratio_, [injection_xx], rtol=1e-12)
 
     weights, loadings, direct, y_loadings, ssq = _kernel_pls(model.XtX_, moved_xy, 3)

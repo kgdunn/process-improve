@@ -21,13 +21,18 @@ it less variable than it is, and flags more and more of it. Three design choices
 
 1. **A forgetting factor** ``forgetting_factor`` (mu) sets how strongly a new
    observation is mixed into the kernel, trading detection speed against
-   stability.
+   stability. The kernel is a sum over the ``N`` training observations, so a new
+   one enters it as ``N - 1`` of its kind: the kernel over ``N - 1`` is then the
+   covariance matrix ``C <- (1 - mu) C + mu x x'``, whose memory is about
+   ``1 / mu`` observations, however many the model was trained on.
 2. **An injection term** ``gamma`` re-adds a scaled portion of the *original*
    kernel to every update, in proportion to the new observation's information
    content. This gives perpetual excitation, guards the kernel against
    ill-conditioning under prolonged quiet operation, and pulls the adapting
-   model gently back toward its starting subspace. ``gamma = 0`` recovers the
-   textbook recursive update.
+   model gently back toward its starting subspace: in the long run the original
+   kernel makes up about ``gamma / (1 + gamma)`` of the current one. ``gamma = 0``
+   recovers the textbook recursive update (Li et al., 2000), re-scaled to the
+   training total variance.
 3. **A distance metric** ``distance_`` (after Krzanowski's between-group
    comparison of principal components) reports, in units of components, how much
    the current subspace still overlaps the original one. It ranges from the
@@ -62,7 +67,10 @@ metric follows Krzanowski, "Between-groups comparison of principal components",
 *Journal of the American Statistical Association*, 74, 703-707, 1979. The
 chi-squared moment-matched SPE limit follows Nomikos and MacGregor, "Multivariate
 SPC charts for monitoring batch processes", *Technometrics*, 37, 41-59, 1995,
-and is reused from :mod:`process_improve.multivariate._limits`.
+and is reused from :mod:`process_improve.multivariate._limits`. The recursive
+update of the covariance matrix is that of Li, Yue, Valle-Cervantes and Qin,
+"Recursive PCA for adaptive process monitoring", *Journal of Process Control*, 10,
+471-486, 2000.
 """
 
 from __future__ import annotations
@@ -333,6 +341,7 @@ class _AdaptiveModel(_LatentVariableModel):
         One pickled before #1144 kept no label count, so it is read off its labels. One pickled before
         #1971 kept no wider limits to learn up to: that of T2 is worked out, and that of the SPE, used
         only while the SPE limit stays at the training rows', is the SPE limit itself, as it was then.
+        Nor did it keep the X'X of the observations with a response, which starts from that of them all.
         """
         if "_spe_limit_0" in state and "_spe_learn_limit_0" not in state:
             t2_learn_limit = _hotellings_t2_limit(
@@ -342,6 +351,8 @@ class _AdaptiveModel(_LatentVariableModel):
                 judged_rows="new",
             )
             state = {**state, "_t2_learn_limit": t2_learn_limit, "_spe_learn_limit_0": state["_spe_limit_0"]}
+        if "XtY_" in state and "_XtX_at_responses" not in state:
+            state = {**state, "_XtX_at_responses": state["XtX_"]}
         if "_hist_index" in state and (
             "_next_label" not in state  # pragma: no mutate - the count kept and the one its labels give number alike
         ):
@@ -451,30 +462,42 @@ class _AdaptiveModel(_LatentVariableModel):
         self.mx_, self.sx_ = _ewma_step(self.mx_, self.sx_, x0, self.lambda_center_, self.alpha_scale_)
         return np.nan_to_num((x0 - self.mx_) / self.sx_)
 
+    def _new_row_weight(self) -> float:
+        """Return the weight of a new row's cross-product: ``mu (N - 1)``, as the kernels are ``N - 1`` covariances.
+
+        With a weight of ``mu`` alone the kernel forgot at a rate of about ``mu / (N - 1)`` (#1971).
+        """
+        return self.forgetting_factor * (self.n_samples_ - 1)
+
+    def _mixed_kernel_xx(self, kernel: np.ndarray, x_scaled: np.ndarray) -> tuple[np.ndarray, float]:
+        """Return ``kernel``, an ``X'X``, with one scaled observation mixed in at the training trace.
+
+        Also returns the weight of the injection term.
+        """
+        update = self._new_row_weight() * np.outer(x_scaled, x_scaled)
+        # Nuclear norm (= trace for the PSD X'X) throughout, for consistency with the
+        # re-scale below; the rank-1 update's trace equals its Frobenius norm.
+        # The training trace is not 0: fit refuses an X with no variance (#1144)
+        f_x = self.gamma * float(np.trace(update)) / self._norm_xx0
+        mixed = (1.0 - self.forgetting_factor) * kernel + update + f_x * self.XtX0_
+        norm = float(np.trace(mixed))
+        if norm > epsqrt:  # pragma: no mutate - >= differs only at a trace of exactly epsqrt
+            mixed = mixed * (self._norm_xx0 / norm)
+        return mixed, f_x
+
     def _update_kernel_xx(self, x_scaled: np.ndarray) -> None:
-        """Mix one scaled observation into ``X'X``, with the injection term, at the training trace.
+        """Mix one scaled observation into ``X'X``.
 
         Records the injection weight and the relative size of the change to ``X'X`` for
         the drift diagnostics.
         """
-        mu = self.forgetting_factor
         prev_xx = self.XtX_
-        update_xx = mu * np.outer(x_scaled, x_scaled)
-        # Nuclear norm (= trace for the PSD X'X) throughout, for consistency with the
-        # re-scale below; the rank-1 update's trace equals its Frobenius norm.
-        # The training trace is not 0: fit refuses an X with no variance (#1144)
-        f_x = self.gamma * float(np.trace(update_xx)) / self._norm_xx0
-        new_xx = (1.0 - mu) * prev_xx + update_xx + f_x * self.XtX0_
-        norm_xx = float(np.trace(new_xx))
-        if norm_xx > epsqrt:  # pragma: no mutate - >= differs only at a trace of exactly epsqrt
-            new_xx = new_xx * (self._norm_xx0 / norm_xx)
-        self._last_injection = f_x
+        self.XtX_, self._last_injection = self._mixed_kernel_xx(prev_xx, x_scaled)
         denom = float(np.linalg.norm(prev_xx))
         # pragma below: an X'X of exactly 0 is out of reach, as the step forgetting all of it leaves rounding (1e-33)
         self._last_kernel_norm = (
-            float(np.linalg.norm(new_xx - prev_xx)) / denom if denom > 0 else 0.0  # pragma: no mutate - see above
+            float(np.linalg.norm(self.XtX_ - prev_xx)) / denom if denom > 0 else 0.0  # pragma: no mutate - see above
         )
-        self.XtX_ = new_xx
 
     def _record(self, scores: np.ndarray, t2: float, spe: float, updated: bool, label: object) -> float:
         """Append one observation's statistics and the model's drift to the history; return the distance.
@@ -771,7 +794,8 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
         Number of principal components ``A``.
     forgetting_factor : float, default=0.02
         The kernel forgetting factor ``mu`` in ``[0, 1]``. ``0`` freezes the
-        kernel (no adaptation); larger values adapt faster but are less stable.
+        kernel (no adaptation); larger values adapt faster but are less stable. The
+        kernel's memory is about ``1 / mu`` observations, 50 for the default.
     gamma : float, default=0.1
         The injection weight in ``[0, 1]``. Re-adds ``gamma`` times the original
         kernel, scaled by the new observation's relative information content,
@@ -1010,8 +1034,9 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
     by the Dayal-MacGregor algorithm after each update.
 
     A response row may be omitted (``y_row=None``): the X-space model
-    (centering / scaling and ``X'X``) still adapts, but the ``X'Y`` kernel and the
-    regression part are held until a response arrives. This matches a
+    (centering / scaling, ``X'X``, the loadings and the score spread) still adapts, but
+    the ``X'Y`` kernel and the regression part (the weights and the coefficients on
+    scaled data) are held until a response arrives. This matches a
     soft-sensor whose reference laboratory value is available only occasionally,
     while the process tags stream continuously.
 
@@ -1020,7 +1045,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
     n_components : int
         Number of latent variables ``A``.
     forgetting_factor : float, default=0.02
-        The kernel forgetting factor ``mu`` in ``[0, 1]``.
+        The kernel forgetting factor ``mu`` in ``[0, 1]`` (see :class:`AdaptivePCA`).
     gamma : float, default=0.1
         The injection weight in ``[0, 1]`` (see :class:`AdaptivePCA`).
     lambda_center, alpha_scale : float or array-like
@@ -1061,6 +1086,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         _direct: np.ndarray
         _y_loadings: np.ndarray
         _beta_scaled: np.ndarray
+        _XtX_at_responses: np.ndarray
         my_: np.ndarray
         sy_: np.ndarray
         lambda_center_y_: np.ndarray
@@ -1182,6 +1208,7 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         self._norm_xx0 = float(np.trace(self.XtX0_))
         self._norm_xy0 = float(np.linalg.norm(self.XtY0_, "nuc"))
 
+        self._XtX_at_responses = self.XtX_
         self._recompute_from_kernels(align_to=None)
         self.weights0_ = self._weights.copy()
 
@@ -1235,8 +1262,16 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         return y_static, y_prep - y_static, y_full - y_prep
 
     def _recompute_from_kernels(self, align_to: np.ndarray | None) -> None:
-        """Recompute W, P, R, C and beta from the current kernels; sign-align if asked."""
-        W, P, R, C, score_ssq = _kernel_pls(self.XtX_, self.XtY_, self.n_components_)
+        """Recompute W, P, R, C and beta from the current kernels; sign-align if asked.
+
+        The regression part (W, R, C and beta) is read from X'Y and the X'X of the same observations.
+        """
+        W, P, R, C, score_ssq = _kernel_pls(self._XtX_at_responses, self.XtY_, self.n_components_)
+        if self._XtX_at_responses is not self.XtX_:
+            # Observations came without a response: the loadings and the score spread follow the X'X of them all
+            cross = self.XtX_ @ R
+            P = cross @ np.linalg.pinv(R.T @ cross)
+            score_ssq = np.sum(R * cross, axis=0)
         if align_to is not None:
             signs = _sign_align(P, align_to)
             W, P, R, C = (part * signs for part in (W, P, R, C))  # pragma: no mutate - signs are +1, -1: / is *
@@ -1285,14 +1320,24 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
         return _subspace_distance(self.weights0_, self._weights)
 
     def _recompute(self, x_scaled: np.ndarray, y_scaled: np.ndarray | None) -> None:
-        """Update the kernels with one scaled observation and recompute the model."""
+        """Update the kernels with one scaled observation and recompute the model.
+
+        ``X'X`` takes every observation, and ``X'Y`` those with a response. With an ``X'X`` of other
+        observations than its ``X'Y`` a regression is a poor one, so a second ``X'X``, of the
+        observations with a response, stands beside ``X'Y`` from the first observation without one (#1971).
+        """
+        every_row_had_a_response = self._XtX_at_responses is self.XtX_
         self._update_kernel_xx(x_scaled)
         if y_scaled is not None:
-            mu = self.forgetting_factor
-            # The nuclear norm (the sum of singular values) throughout, as for X'X: the rank-1
-            # update's is mu ||x|| ||y||, as are its Frobenius and spectral norms.
-            f_y = self.gamma * mu * float(np.linalg.norm(x_scaled) * np.linalg.norm(y_scaled)) / self._norm_xy0
-            self.XtY_ = (1.0 - mu) * self.XtY_ + mu * np.outer(x_scaled, y_scaled) + f_y * self.XtY0_
+            self._XtX_at_responses = (
+                self.XtX_ if every_row_had_a_response else self._mixed_kernel_xx(self._XtX_at_responses, x_scaled)[0]
+            )
+            weight = self._new_row_weight()
+            # The nuclear norm (the sum of singular values) throughout, as for X'X: that of the rank-1
+            # outer(x, y) is ||x|| ||y||, as are its Frobenius and spectral norms.
+            f_y = self.gamma * weight * float(np.linalg.norm(x_scaled) * np.linalg.norm(y_scaled)) / self._norm_xy0
+            kept = (1.0 - self.forgetting_factor) * self.XtY_
+            self.XtY_ = kept + weight * np.outer(x_scaled, y_scaled) + f_y * self.XtY0_
             norm_xy = float(np.linalg.norm(self.XtY_, "nuc"))
             if norm_xy > epsqrt:  # pragma: no mutate - >= differs only at a norm of exactly epsqrt
                 self.XtY_ *= self._norm_xy0 / norm_xy
