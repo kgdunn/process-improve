@@ -130,6 +130,25 @@ import pytest
 def test_loads_real_data(): ...
 ```
 
+### Shared test helpers
+
+Two helpers turn a claim about numbers into a test of three lines. Use them before writing a case by hand.
+
+- `tests/_rates.py`: `assert_rate(event, stated)` draws many cases with a fixed seed and fails when the
+  rate at which `event` happens is not the stated one. A limit that claims 95%, a test at the 5% level and
+  an interval's coverage are each checked this way; one favourable case cannot show any of them.
+- `tests/_invariance.py`: `assert_unchanged(compute, original, changed)` fails when a result depends on
+  something it must not. `shuffle_rows`, `scale_column` and `shift_column` make the changed data: rows in
+  another order, a column in other units, a response from another zero.
+
+`tests/test_tool_row_order.py` applies the row-order check to every `@tool_spec` tool, from the sample
+input that `tests/test_tool_reproducibility.py` requires of each. A tool that fails it is fixed, or
+entered in one of that file's tables with its reason.
+
+In the library, compare with `_linalg.is_negligible(values, relative_to)` and not with an absolute
+threshold (`np.allclose(values, 0)`, `abs(value) < 1e-8`): an absolute threshold gives another answer
+when the data change units.
+
 ### Mutation testing
 
 Coverage says a line ran; mutation testing says a test would notice if that line were wrong.
