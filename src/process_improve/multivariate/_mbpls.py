@@ -19,7 +19,7 @@ from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, RegressorMixin, _fit_context, clone
+from sklearn.base import BaseEstimator, RegressorMixin, _fit_context
 from sklearn.metrics import r2_score
 from sklearn.model_selection import BaseCrossValidator, RepeatedKFold
 from sklearn.utils import Bunch
@@ -695,14 +695,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         self._unobserved_columns = {name: unobserved_columns(X[name], f'X["{name}"]') for name in self.block_names_}
         self._unobserved_targets = unobserved_columns(y, "Y")
         algo = self._resolve_algorithm(X, y)
-        # The resolved settings reach the loop. They used to be computed here and dropped,
-        # so the caller's loop settings were validated and then ignored (#588).
-        settings = resolve_loop_settings(
-            tol=self.tol,
-            max_iter=self.max_iter,
-            missing_data_settings=self.missing_data_settings,
-            estimator_name="MBPLS",
-        )
+        settings = self._loop_settings()
 
         x_blocks_pp, y_pp = self._preprocess(X, y)
         # Nothing to explain leaves every weight 0, so a new row would have no score: refused, as PLS does (#1075)
@@ -714,17 +707,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             constant_columns(X[name], f'X["{name}"]', self)
         constant_columns(y, "Y", self)
         self.block_informative_widths_: dict[str, int] = informative_widths(x_blocks_pp)
-        context = _MBPLSLoopContext(
-            algo=algo,
-            block_names=self.block_names_,
-            # Algorithmic block weighting: X_b / sqrt(K_b), K_b counting the columns that vary (#913)
-            sqrt_kb=self._block_scale(),
-            # A row with nothing observed in a block has no score *for that block*; it still has a
-            # super score, estimated from the blocks it does have.
-            block_has_data={name: _rows_with_data(values) for name, values in x_blocks_pp.items()},
-            tol=float(settings["md_tol"]),
-            max_iter=int(settings["md_max_iter"]),
-        )
+        context = self._loop_context(algo, settings, x_blocks_pp)
 
         work = _MBPLSArrays.allocate(self.block_widths_, self.n_samples_, self.n_targets_, self.n_components_)
         initial = _InitialSumsOfSquares.of(x_blocks_pp, y_pp)
@@ -752,6 +735,31 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         self._store_explained_variation(work)
         self._store_diagnostics(work)
         return self
+
+    def _loop_settings(self) -> dict[str, typing.Any]:
+        """Return the loop's settings, refusing those that cannot be used, as they reach the loop (#588)."""
+        return resolve_loop_settings(
+            tol=self.tol,
+            max_iter=self.max_iter,
+            missing_data_settings=self.missing_data_settings,
+            estimator_name="MBPLS",
+        )
+
+    def _loop_context(
+        self, algo: str, settings: dict[str, typing.Any], x_blocks_pp: dict[str, np.ndarray]
+    ) -> _MBPLSLoopContext:
+        """Return what every component of this model is fitted with, from the preprocessed blocks."""
+        return _MBPLSLoopContext(
+            algo=algo,
+            block_names=self.block_names_,
+            # Algorithmic block weighting: X_b / sqrt(K_b), K_b counting the columns that vary (#913)
+            sqrt_kb=self._block_scale(),
+            # A row with nothing observed in a block has no score *for that block*; it still has a
+            # super score, estimated from the blocks it does have.
+            block_has_data={name: _rows_with_data(values) for name, values in x_blocks_pp.items()},
+            tol=float(settings["md_tol"]),
+            max_iter=int(settings["md_max_iter"]),
+        )
 
     def _block_scale(self) -> dict[str, float]:
         """Return what each block is divided by: the square root of its count of varying columns (#913).
@@ -1639,11 +1647,16 @@ def randomization_test_mbpls(
     r"""Randomization (permutation) test for component significance in MBPLS.
 
     For each component ``a``, the null hypothesis is "there is no real
-    relationship between X and Y at this component"; the test permutes the
-    rows of ``y``, refits the model to them with its own settings (a clone of
-    ``model``, with as many components as it was fitted with), and recomputes
-    the test statistic. The risk is the fraction of permutations whose
-    statistic equals or exceeds the original model's.
+    relationship between X and Y beyond the ``a - 1`` components before it".
+    The test takes the blocks and Y as the model's first ``a - 1`` components
+    leave them, permutes the rows of that Y, fits one component with the
+    model's own settings, and recomputes the test statistic. The risk is the
+    fraction of permutations whose statistic equals or exceeds the original
+    model's. This is the sequence of tests behind ``cov_perm_p`` in
+    :meth:`PLS.compare_cv_criteria`: a component is compared with the first
+    one that chance finds in what is left, not with the ``a``-th one that chance
+    finds in all of Y, which is weaker. Read the risks in order and stop at the
+    first component that is not significant.
 
     Statistic: per-component absolute correlation between the super X-score
     and the super Y-score, ``|t_super(:,a)' u_super(:,a)| / (||t|| * ||u||)``.
@@ -1708,30 +1721,31 @@ def randomization_test_mbpls(
         raise TypeError(f"randomization_test_mbpls() got an unexpected keyword argument {next(iter(deprecated))!r}")
     rng = check_random_state(random_state)
     a_components = model.n_components_
-    # Every setting of the model under test (#1072), and n_components_, not the parameter, which
-    # set_params can have changed since the fit.
-    permuted_model = clone(model).set_params(n_components=a_components)
 
-    def _objective(mod: MBPLS) -> np.ndarray:
-        t = mod.super_scores_.values
-        u = mod.super_y_scores_.values
-        out = np.zeros(t.shape[1])
-        for a in range(t.shape[1]):
-            num = float(np.abs(t[:, a] @ u[:, a]))
-            denom = float(np.linalg.norm(t[:, a]) * np.linalg.norm(u[:, a]))
-            # SEC-33 (#282): float ``==`` zero only catches the exact-zero
-            # case; a sub-eps near-zero denom produced a meaningless ratio
-            # that the permutation test treated as an observed statistic.
-            out[a] = 0.0 if denom <= epsqrt else num / denom
-        return out
+    def _association(t: np.ndarray, u: np.ndarray) -> float:
+        denom = float(np.linalg.norm(t) * np.linalg.norm(u))
+        # SEC-33 (#282): float ``==`` zero only catches the exact-zero
+        # case; a sub-eps near-zero denom produced a meaningless ratio
+        # that the permutation test treated as an observed statistic.
+        return 0.0 if denom <= epsqrt else float(np.abs(t @ u)) / denom
 
-    observed = _objective(model)
+    super_scores, super_y_scores = model.super_scores_.to_numpy(), model.super_y_scores_.to_numpy()
+    observed = np.array([_association(super_scores[:, a], super_y_scores[:, a]) for a in range(a_components)])
     n_exceed = np.zeros(a_components)
-    # fit reads the blocks and Y by position, never aligning their row labels, so the
-    # permuted rows of Y meet the blocks' rows as they stand.
-    for _ in range(int(n_permutations)):
-        permuted_model.fit(X, y.iloc[rng.permutation(len(y))])
-        n_exceed += _objective(permuted_model) >= observed
+    x_def = {name: model._scaled_block(name, X[name]) for name in model.block_names_}
+    y_def = model.y_preproc_.transform(y).to_numpy()
+    context = model._loop_context(model.algorithm_, model._loop_settings(), x_def)
+    # Each permutation is drawn once and used for every component. Rows are taken by position,
+    # as fit reads them, never by label.
+    orders = [rng.permutation(len(y)) for _ in range(int(n_permutations))]
+    for a in range(a_components):
+        for order in orders:
+            chance = _fit_one_component(x_def, y_def[order], context)
+            n_exceed[a] += _association(chance.super_score, chance.super_y_score) >= observed[a]
+        for name in model.block_names_:
+            loadings = model.block_loadings_[name].to_numpy()[:, a]
+            x_def[name] = x_def[name] - np.outer(super_scores[:, a], loadings)
+        y_def = y_def - np.outer(super_scores[:, a], model.super_y_loadings_.to_numpy()[:, a])
 
     component_names = list(range(1, a_components + 1))
     # See the `risk_pct` note in the docstring for why both sides carry the + 1.

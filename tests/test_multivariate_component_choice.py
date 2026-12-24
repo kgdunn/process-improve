@@ -15,7 +15,14 @@ import pytest
 from scipy.stats import t as t_dist
 from sklearn.model_selection import KFold, LeaveOneOut
 
-from process_improve.multivariate.methods import ASCA, MBPLS, PCA, PLS, SpecificationWarning
+from process_improve.multivariate.methods import (
+    ASCA,
+    MBPLS,
+    PCA,
+    PLS,
+    SpecificationWarning,
+    randomization_test_mbpls,
+)
 from tests._rates import assert_rate
 
 
@@ -243,3 +250,41 @@ class TestAscaTestsHoldTheirLevel:
             for _ in range(100)
         ]
         assert np.mean(found) >= 0.8
+
+
+class TestTheMultiblockRandomizationTestIsSequential:
+    """Component 2 was compared with the second component of a permuted Y, a weaker one (#1978).
+
+    Two blocks, of 4 and 6 columns, 40 rows, one response, and 19 permutations: a component is
+    flagged at 5% when its association is above all 19.
+    """
+
+    def _risks(self, rng: np.random.Generator, strength: float, second: float = 0.0) -> np.ndarray:
+        """Return both components' risks; Y is on one latent variable, or on two where ``second`` is not 0."""
+        latent, signs = rng.standard_normal((40, 2)), np.tile([1.0, -1.0], 5)
+        X = pd.DataFrame(
+            strength * latent[:, [0]] + second * np.outer(latent[:, 1], signs) + rng.standard_normal((40, 10))
+        )
+        y = pd.DataFrame(latent[:, [0]] + (second > 0) * latent[:, [1]] + 0.5 * rng.standard_normal((40, 1)))
+        blocks = {"a": X.iloc[:, :4], "b": X.iloc[:, 4:]}
+        model = MBPLS(n_components=2).fit(blocks, y)
+        return randomization_test_mbpls(model, blocks, y, n_permutations=19, random_state=rng)["risk_pct"].to_numpy()
+
+    @pytest.mark.slow
+    def test_a_second_component_of_noise_is_flagged_at_the_stated_rate(self) -> None:
+        """With a first component that X shows clearly, 5% of the second ones are flagged."""
+        assert_rate(lambda rng: bool(self._risks(rng, 4.0)[1] <= 5), 0.05, draws=600)
+
+    @pytest.mark.slow
+    def test_a_weak_first_component_does_not_make_the_second_look_real(self) -> None:
+        """With a first component weaker than the noise in X, 33% of the second ones were flagged."""
+        rng = np.random.default_rng(1)
+        risks = np.array([self._risks(rng, 0.4) for _ in range(200)])
+        assert np.mean(risks[:, 0] <= 5) >= 0.8  # the first component is real
+        assert np.mean(risks[:, 1] <= 5) <= 0.05
+
+    @pytest.mark.slow
+    def test_a_real_second_component_is_found(self) -> None:
+        """Y depends on a second latent variable, which half of the noise's size carries into X."""
+        rng = np.random.default_rng(2)
+        assert np.mean([self._risks(rng, 2.0, 0.5)[1] <= 5 for _ in range(100)]) >= 0.8
