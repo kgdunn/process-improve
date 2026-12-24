@@ -291,6 +291,11 @@ class TestTheOrderOfATerm:
             left = columns - base @ np.linalg.lstsq(base, columns, rcond=None)[0]
             np.testing.assert_allclose(found["matrix"], np.corrcoef(left, rowvar=False), atol=1e-12)
 
+    def test_a_term_too_deep_to_read_is_refused_in_words(self) -> None:
+        """Each sign is a level of the expression: the reading of the order runs out of stack and says so."""
+        with pytest.raises(ValueError, match="recursion limit"):
+            evaluate_design(self._runs(), model=f"A + B + I({'A+' * 900}B)", metric="correlation")
+
     def test_a_term_that_is_no_polynomial_counts_its_factors(self) -> None:
         """I(A ** 0.5) bends one factor, and C(T, Treatment('A')) is one label factor, whatever its label is called."""
         runs = self._runs().assign(A=lambda d: d["A"].abs(), T=np.tile(["A", "q", "r"], 20))

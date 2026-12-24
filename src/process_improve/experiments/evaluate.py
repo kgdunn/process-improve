@@ -851,7 +851,10 @@ def _term_degree(term: Term, names: set[str]) -> int | None:
     degree = 0
     for factor in term.factors:
         code = getattr(factor, "code", None)
-        part = _expression_degree(ast.parse(code, mode="eval").body, names) if isinstance(code, str) else None
+        if not isinstance(code, str):
+            return None
+        with refuse_unreadable(code, UnsafeFormulaError):  # the walk recurses once a level
+            part = _expression_degree(ast.parse(code, mode="eval").body, names)
         if part is None:
             return None
         degree += part
@@ -3017,9 +3020,10 @@ def _note_beyond_full_aliases(ctx: _EvalContext) -> dict[str, str]:
     if partial.size:
         notes.append(
             f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions are partly "
-            f"aliased: their columns are correlated, |r| up to {partial.max():.3g}. Only full aliases are listed. "
-            "For the partial ones, evaluate the main-effects model with the metrics alias_matrix (the bias of each "
-            "main effect by each interaction) and column_correlation (the correlation of each pair)."
+            f"aliased: their columns are correlated, |r| up to {partial.max():.3g}. alias_structure and confounding "
+            "list full aliases only. For the partial ones, evaluate the main-effects model with the metrics "
+            "alias_matrix (the bias of each main effect by each interaction) and column_correlation (the "
+            "correlation of each pair)."
         )
     return {"note": " ".join(notes)} if notes else {}
 
