@@ -2,7 +2,8 @@
 // step, written from the page's state. Each panel shows its step after the steps it builds on,
 // so the code copied from any one of them runs as it is, in a script or a notebook.
 
-import { DEFAULT_COLOUR_MAP, colourMap, colourMapFlipped } from "./charts.js";
+import { DEFAULT_COLOUR_MAP, campaignOrder, colourMap, colourMapFlipped } from "./charts.js";
+import { orderUnknown } from "./logic.js";
 import { DEFAULT_SIGNIFICANCE, confidencePercent, significance, withUnits } from "./numbers.js";
 
 /**
@@ -625,7 +626,7 @@ export function figureCode(title, options, model, complete = true, spec = null) 
     ...argLine(levelArg(), 4),
     ")",
     ...(!asked.factors_to_plot ? [] : ['drawn.pop("factor_coding", None)  # X is in coded units: draw them as they are']),
-    ...(order ? ["# Each run's number in the order the runs were made, as the run sheet lists it.", `run_order = ${repr(order)}`] : []),
+    ...(order ? [`# Each run's number in the order ${orderUnknown(spec) ? "of the table" : "the runs were made"}, as the run sheet lists it.`, `run_order = ${repr(order)}`] : []),
     "chart = visualize_doe(",
     ...Object.entries(asked).map(([name, value]) => `    ${name}=${repr(value)},`),
     ...(given
@@ -2430,10 +2431,11 @@ export function failedLimitCode(spec, failed, aside, proposed) {
  * response's ``label`` and ``units`` with its ``goal`` and ``target``. The code stands alone: the runs are of
  * several studies, so they are written out.
  */
-export function campaignRunsCode(runs, { label, units = "", goal = "", target = null }) {
+export function campaignRunsCode(runs, { label, units = "", goal = "", target = null, unordered = false }) {
   const aimed = goal === "target" && target !== "" && target !== null && Number.isFinite(Number(target));
-  const best =
-    goal === "maximize"
+  const best = unordered // no best so far without an order, as on the chart
+    ? []
+    : goal === "maximize"
       ? [`runs["Best so far"] = runs[${repr(label)}].cummax()`]
       : goal === "minimize"
         ? [`runs["Best so far"] = runs[${repr(label)}].cummin()`]
@@ -2447,7 +2449,7 @@ export function campaignRunsCode(runs, { label, units = "", goal = "", target = 
     "import pandas as pd",
     "import plotly.graph_objects as go",
     "",
-    "# Every run of the campaign that has a result, in the order they were made: its round, its run of that round,",
+    `# Every run of the campaign that has a result, ${campaignOrder(unordered)}: its round, its run of that round,`,
     "# and its result.",
     `runs = pd.DataFrame(${repr({ Round: runs.map((run) => run.round), Run: runs.map((run) => run.run + 1), [label]: runs.map((run) => run.value) })})`,
     ...best,
@@ -2456,7 +2458,7 @@ export function campaignRunsCode(runs, { label, units = "", goal = "", target = 
     `    fig.add_scatter(x=made.index + 1, y=made[${repr(label)}], mode="markers", name=f"Round {name}")`,
     ...(best.length ? ['fig.add_scatter(x=runs.index + 1, y=runs["Best so far"], mode="lines", line_shape="hv", name="Best so far")'] : []),
     ...(aimed ? [`fig.add_hline(y=${Number(target)}, line_dash="dash")  # the target`] : []),
-    `fig.update_layout(xaxis_title="Runs, in the order they were made", yaxis_title=${repr(withUnits(label, units))})`,
+    `fig.update_layout(xaxis_title="Runs, ${campaignOrder(unordered)}", yaxis_title=${repr(withUnits(label, units))})`,
     "fig.show()",
   ].join("\n");
 }

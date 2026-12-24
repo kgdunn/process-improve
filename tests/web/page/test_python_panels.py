@@ -1695,6 +1695,16 @@ def test_the_campaign_s_code_draws_the_runs_and_each_round_s_model_as_the_page_d
             assert "Best so far" not in made["runs"], "a goal that names no best has no line of it"
         else:
             assert made["runs"]["Best so far"].tolist() == pytest.approx(best), goal
+        assert made["fig"].layout.xaxis.title.text == "Runs, in the order they were made"
+        assert "in the order they were made: its round" in code
+
+    # With a round whose order is not known, no order is named and there is no best so far.
+    words = {"label": "Yield", "goal": "maximize", "unordered": True}
+    (code,) = javascript(node, source("python.js"), [("campaignRunsCode", [results, words])])
+    made = run(code)
+    assert "Best so far" not in made["runs"]
+    assert made["fig"].layout.xaxis.title.text == "Runs, round by round"
+    assert "the order they were made" not in code
 
 
 # --------------------------------------------------------------------------- the code of each figure

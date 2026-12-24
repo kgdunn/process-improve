@@ -644,7 +644,7 @@ def test_a_table_is_read_by_the_apps_own_python_and_each_column_is_guessed(
         assert read["ok"], read.get("error")
         assert [column["role"] for column in read["columns"]] == GUESSED[example["name"]], example["name"]
         assert read["rows"] == example["review"]["reading"]["datasets"][0]["rows"]
-        assert set(read["columns"][0]) == {"name", "units", "role", "kind", "settings"}
+        assert set(read["columns"][0]) == {"name", "units", "role", "kind", "settings", "read_as"}
 
     text = "Temperature (°C),Whole plot,Yield [%]\n140,1,51.2\n160,1,60.5\n140,2,50.9\n"
     headed = ask(glue, "api_table", {"text": text})
@@ -664,6 +664,15 @@ def test_a_table_is_read_by_the_apps_own_python_and_each_column_is_guessed(
     # An order that starts again in each block, or has a blank, is the reader's to name.
     text = "Day,Run order,Temperature,Yield\n1,1,140,51.2\n1,2,160,60.5\n2,1,140,50.9\n2,2,160,61.0\n"
     assert "order" not in [column["role"] for column in ask(glue, "api_table", {"text": text})["columns"]]
+    # A cell that can be read two ways comes with how it was read, for the form to say.
+    thousands = ask(glue, "api_table", {"text": "A\ty\n1\t1,050\n2\t1,120\n1\t950\n2\t990\n"})["columns"]
+    assert thousands[0]["read_as"] is None
+    assert thousands[1]["read_as"].startswith("Read with a decimal comma: 1,050 as 1.05; 1,120 as 1.12. ")
+    # A whole number that no float holds is still a result.
+    long = ask(glue, "api_table", {"text": "A,y\n1,12345678901234567\n2,1.5\n1,2.5\n2,3.5\n"})
+    assert [row[1] for row in long["rows"]] == [12345678901234567.0, 1.5, 2.5, 3.5]
+    kept = rules.read({"columns": long["columns"], "rows": long["rows"]}).rows
+    assert [run["y"] for run in kept] == [12345678901234567.0, 1.5, 2.5, 3.5]
     refused = ask(glue, "api_table", {"text": "   "})
     assert not refused["ok"]
     assert refused["error"] == "There is no table to read: paste one, or choose a .csv or .xlsx file."

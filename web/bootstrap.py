@@ -360,6 +360,14 @@ LIMIT_TOLERANCE = 1e-9
 #: What a design of given runs says of itself. It names no factor, so a renaming keeps it.
 GIVEN_NOTE = "These runs are taken as they were given, in that order: the page made none of them."
 
+#: The option of a study of runs as given whose order was not known (true), and what its notes then say in place of
+#: :data:`GIVEN_NOTE`. The page's words for the residuals by run read it: ``orderUnknown`` in logic.js.
+ORDER_UNKNOWN = "order_unknown"
+UNKNOWN_ORDER_NOTE = (
+    "These runs are taken as they were given, in that order, and the order they were made in is not known: the page "
+    "made none of them."
+)
+
 #: Mixture designs: the factors are the components of a blend, each a proportion between its lower and upper
 #: bounds, and the proportions of every run sum to 1. Each is ``generate_design(design_type="mixture")``, built
 #: for the Scheffé model its options name, but extreme vertices up to a chosen face dimension, which are the
@@ -1100,14 +1108,23 @@ def _categorical_factor(name: str, raw: object) -> Factor:
     for level in levels:
         key = _number(level) if _number(level) is not None else level
         if key in seen:
-            same = "is listed twice" if seen[key] == level else f"and {seen[key]} read as the same number"
-            raise ValueError(f"Factor {name}: {level} {same}; its levels must differ.")
+            if seen[key] == level:
+                raise ValueError(f"Factor {name}: {level} is listed twice; its levels must differ.")
+            raise ValueError(
+                f"Factor {name}: {level} and {seen[key]} read as the same number; its levels must differ. To keep "
+                f"both, put a letter before each, such as L{level}."
+            )
         seen[key] = level
     return Factor(name=name, type="categorical", levels=levels)
 
 
 def _level_text(value: object) -> str:
-    """Write a level as the label it is: a number a spreadsheet read back, such as 2.0, as the 2 it was."""
+    """Write a level as the label it is: a number a spreadsheet read back, such as 2.0, as the 2 it was.
+
+    A long whole number of a table is the digits typed (:class:`_Typed`).
+    """
+    if isinstance(value, _Typed) and value.digits:
+        return value.digits
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value).strip()
@@ -2095,6 +2112,7 @@ def _given_design(spec: dict) -> dict:
         "options": {
             **({"n_blocks": len(set(blocks))} if blocks else {}),
             **({"random_state": int(spec["random_state"])} if "random_state" in spec else {}),
+            **({ORDER_UNKNOWN: True} if spec.get(ORDER_UNKNOWN) is True else {}),
             **plot_kinds,
         },
         **_stored_responses(responses),
@@ -2121,7 +2139,7 @@ def _given_design(spec: dict) -> dict:
     )
     relation, words = _relation_of_runs(coded, names) if len(names) > 1 else ([], 0)
     notes = [
-        GIVEN_NOTE,
+        UNKNOWN_ORDER_NOTE if ORDER_UNKNOWN in stored["options"] else GIVEN_NOTE,
         *([_relation_sentence(relation, words)] if relation else []),
         said,
         *([_blocks_sentence(coded, blocks, stored)] if blocks else []),
@@ -2203,7 +2221,9 @@ def _blocks_sentence(coded: np.ndarray, blocks: list, spec: dict) -> str:
     frame = pd.DataFrame(coded, columns=names).assign(**{BLOCK: list(blocks)})
     terms = _model_terms(spec["model"], names, categorical)
     sizes = pd.Series(list(blocks)).value_counts().sort_index().tolist()
-    return _blocking_sentence(sizes, [_pretty(t) for t in _confounded_with_blocks(frame, terms, categorical)])
+    confounded = [_pretty(t) for t in _confounded_with_blocks(frame, terms, categorical)]
+    in_turn = len(list(itertools.groupby(blocks))) == len(sizes)
+    return _blocking_sentence(sizes, confounded, in_turn=in_turn)
 
 
 def _given_blocks(raw: object, n_runs: int) -> list[int]:
@@ -3682,11 +3702,15 @@ def _listed(items: list[str], last: str = "and") -> str:
     return f"{', '.join(items[:-1])} {last} {items[-1]}" if len(items) > 1 else "".join(items)
 
 
-def _blocking_sentence(sizes: list[int], confounded: list[str]) -> str:
-    """Say how the runs are split into blocks, and which effects the split confounds with them."""
+def _blocking_sentence(sizes: list[int], confounded: list[str], *, in_turn: bool = True) -> str:
+    """Say how the runs are split into blocks, and which effects the split confounds with them.
+
+    ``in_turn`` says that each block's runs are listed together, as every design the page makes lists them.
+    """
     of = f"{sizes[0]} runs each" if len(set(sizes)) == 1 else f"{_listed([str(n) for n in sizes])} runs"
+    turn = "one block after another" if in_turn else "whose runs are mixed in the order listed"
     text = (
-        f"The runs are made in {len(sizes)} blocks of {of}, one block after another, as the {BLOCK} column says; "
+        f"The runs are made in {len(sizes)} blocks of {of}, {turn}, as the {BLOCK} column says; "
         "the analysis fits the blocks, so a shift between them does not inflate the error."
     )
     if confounded:
@@ -6578,8 +6602,9 @@ FEW_SETTINGS = 5
 #: Cells a spreadsheet or a logger writes for "no value".
 _BLANK_CELLS = {"", "na", "n/a", "nan", "null", "none", "-", "--", "?"}
 
-#: What a column of a table can be in a study: a factor, a response, the runs' block or one of their plots, or neither.
-TABLE_ROLES = ("factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "ignore")
+#: What a column of a table can be in a study: a factor, a response, the runs' block or one of their plots, the order
+#: the runs were made in, or none of them.
+TABLE_ROLES = ("factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "order", "ignore")
 
 #: The specification's key for the runs as given of each column that groups them, by its role.
 GROUPING_KEYS = {
@@ -6600,7 +6625,14 @@ _GROUPING = {
 }
 
 #: Headings of columns that number or date the runs: no factor and no response.
-_BOOKKEEPING = re.compile(r"(?i)^(run|runs|std|standard|order|run ?order|std ?order|id|index|no\.?|#|obs\w*|date)$")
+_BOOKKEEPING = re.compile(
+    r"(?i)^(run|runs|std|standard|order|run[ _-]?order|std[ _-]?order|id|index|no\.?|#|obs\w*|date)$"
+)
+
+#: The heading of a column that holds the order the runs were made in, as Minitab and others head it; and those that
+#: may hold it. "Run" alone is left to the reader, as a table numbers its runs in many orders.
+_RUN_ORDER = re.compile(r"(?i)^run[ _-]?order$")
+_MAYBE_RUN_ORDER = re.compile(r"(?i)^(runs?|order|run[ _-]?order)$")
 
 #: The columns each DOE program writes beside a design's factors and responses, to number and place its runs, as
 #: (headings that name the program, any set of them; the program's bookkeeping columns), each heading compared
@@ -6637,7 +6669,26 @@ MOVED_TOGETHER = 0.7
 NOT_SEPARABLE = 0.95
 
 
-def _cell(value: object, *, decimal_comma: bool = False) -> float | str | None:
+class _Typed(float):
+    """A number of a table, with its ``digits`` as typed when it is a whole number that no float holds exactly.
+
+    It is a number wherever a number is asked for, and its digits wherever the column names a block, a plot or a
+    level, so that 12345678901234567 and 12345678901234568 stay two.
+    """
+
+    digits: str | None = None
+
+
+def _with_digits(number: float, text: str) -> float:
+    """Return a number read from ``text`` with its digits, when it is a whole number that a float does not hold."""
+    if not re.fullmatch(r"[-+]?\d+", text) or int(text) == int(number):
+        return number
+    typed = _Typed(number)
+    typed.digits = str(int(text))
+    return typed
+
+
+def _cell(value: object) -> float | str | None:
     """Read one cell of a table: a finite number, a label, or None for a blank. Nothing in it is ever evaluated."""
     if value is None or isinstance(value, bool):
         return None if value is None else str(value)
@@ -6649,27 +6700,146 @@ def _cell(value: object, *, decimal_comma: bool = False) -> float | str | None:
     text = str(value).strip()
     if text.lower() in _BLANK_CELLS:
         return None
-    if decimal_comma and re.fullmatch(r"[-+]?\d+,\d+", text):
-        text = text.replace(",", ".")
     number = _number(text) if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", text) else None
-    return number if number is not None else text[:64]
+    return text[:64] if number is None else _with_digits(number, text)
 
 
-def _csv_cells(text: str) -> list[list[float | str | None]]:
-    """Read delimited text: commas, semicolons, tabs or bars, found from its first lines; a decimal comma where
-    the columns are not split by commas.
+def _is_number(text: str, *, comma: bool) -> bool:
+    """Say whether a cell is a number, one with a comma in it (1,5 or 1,050.5) where ``comma`` says it may be."""
+    marked = [r"[-+]?\d+,\d+", *_GROUPED.values()] if comma else []
+    return isinstance(_cell(text), float) or any(re.fullmatch(pattern, text) for pattern in marked)
+
+
+def _split_lines(text: str) -> tuple[list[list[str]], str]:
+    """Split delimited text into cells, and say which mark splits it: a tab, a semicolon, a comma or a bar.
+
+    It is the mark that splits every line, the headings included, into the same number of cells, two or more. Of
+    several, it is the one that leaves the most of the runs' cells numbers, and of those that leave as many the first
+    of a tab, a semicolon, a comma and a bar. A fraction would not do: a wrong split makes fewer and longer cells. A bar
+    is also typed inside a cell (10|20), so it is out unless it makes more columns than every other such mark, and then
+    wins a tie. When no mark does, as in a table with a short line, it is the one most often found in the first lines,
+    of those that split the headings: decimal commas are in the numbers, not in the headings.
     """
     import csv  # noqa: PLC0415 - only a reader's own table needs it
 
+    split: dict[str, list[list[str]]] = {}
+    unclosed: dict[str, csv.Error] = {}
+    wide = {}  # the marks that split the line of headings, with into how many
+    alike = {}  # those that split every line into as many cells, with how many of the runs' cells are numbers
+    for mark in "\t;,|":
+        try:
+            split[mark] = list(csv.reader(io.StringIO(text), delimiter=mark))
+        except csv.Error as err:
+            unclosed[mark] = err
+            continue
+        lines = [row for row in split[mark] if any(map(str.strip, row))]
+        if lines and len(lines[0]) > 1:
+            wide[mark] = len(lines[0])
+            # A mark at the end of every line splits nothing: two columns or more hold something.
+            as_many = len({len(row) for row in lines}) == 1
+            if as_many and sum(any(map(str.strip, column)) for column in zip(*lines, strict=True)) > 1:
+                alike[mark] = sum(_is_number(cell.strip(), comma=mark != ",") for row in lines[1:] for cell in row)
+    if "|" in alike and any(wide[mark] >= wide["|"] for mark in alike if mark != "|"):
+        del alike["|"]
+    if alike:
+        mark = max(alike, key=lambda m: (alike[m], m == "|"))  # a bar still here makes the most columns, and wins a tie
+        return split[mark], mark
     sample = "\n".join(text.splitlines()[:20])
-    delimiter = max(",;\t|", key=sample.count) if sample else ","
-    try:
-        rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
-    except csv.Error as err:
+    delimiter = max([mark for mark in ",;\t|" if mark in wide or mark in unclosed] or ",;\t|", key=sample.count)
+    if delimiter in unclosed:
         raise ValueError(
             "The table could not be split into columns: look for a quote that is opened and never closed."
-        ) from err
-    return [[_cell(value, decimal_comma=delimiter != ",") for value in row] for row in rows]
+        ) from unclosed[delimiter]
+    return split[delimiter], delimiter
+
+
+#: The other mark, by a number's decimal mark: the one that may separate its thousands.
+_THOUSANDS = {".": ",", ",": "."}
+
+#: A number with its thousands apart, by its decimal mark: 1,050 and 1,234,567.5 for a point.
+_GROUPED = {
+    mark: re.compile(rf"[-+]?[1-9]\d{{0,2}}(?:{re.escape(other)}\d{{3}})+(?:{re.escape(mark)}\d+)?")
+    for mark, other in _THOUSANDS.items()
+}
+
+
+class _TwoWays(_Typed):
+    """A number typed so that it can be read two ways, as 1,050 is 1.05 or 1050, or with its thousands apart.
+
+    ``typed`` is the cell as it stood, ``mark`` the decimal mark its own column shows, if it shows one, and
+    ``elsewhere`` what the other columns show.
+    """
+
+    typed: str
+    mark: str | None
+    elsewhere: str
+
+
+def _decimal_mark(text: str) -> str | None:
+    """Say which decimal mark a cell shows: a point in 12.5, 1,050.5 and 1,234,567, a comma in 950,25, none in 1,050."""
+    for mark, other in _THOUSANDS.items():
+        if _GROUPED[mark].fullmatch(text) and (mark in text or text.count(other) > 1):
+            return mark
+        if re.fullmatch(rf"[-+]?\d*{re.escape(mark)}\d+([eE][-+]?\d+)?", text) and not _GROUPED[other].fullmatch(text):
+            return mark
+    return None
+
+
+def _csv_cells(text: str) -> list[list[float | str | None]]:
+    """Read delimited text. Where its columns are not split by commas, a comma may be a decimal mark in its numbers.
+
+    A column's decimal mark is the one its own unambiguous cells show (:func:`_decimal_mark`), and the other mark then
+    separates its thousands. In a column whose cells show none, or both, a comma and a point are each a decimal mark.
+    What another column shows decides nothing, as a time (14.30) or a label (1.1) has a point in any country. A cell
+    that may be a thousand times off is a :class:`_TwoWays`, for the page to say how it was read.
+    """
+    rows, delimiter = _split_lines(text)
+    if delimiter == ",":
+        return [[_cell(value) for value in row] for row in rows]
+    rows = [row for row in ([value.strip() for value in row] for row in rows) if any(row)]
+    if not rows:
+        return []
+    head, *body = rows
+    columns = list(itertools.zip_longest(*body, fillvalue=""))
+    shown = [{_decimal_mark(value) for value in column} - {None} for column in columns]
+    names = [head[j] if j < len(head) and head[j] else f"Column {j + 1}" for j in range(len(columns))]
+    read = [_marked_column(column, j, shown, names) for j, column in enumerate(columns)]
+    return [[_marked_cell(value, None) for value in head], *map(list, zip(*read, strict=True))]
+
+
+def _marked_column(
+    cells: tuple[str, ...], at: int, shown: list[set[str | None]], names: list[str]
+) -> list[float | str | None]:
+    """Read column ``at`` of a table by the decimal mark it shows, given the marks and the name of every column."""
+    own = shown[at]
+    mark = next(iter(own)) if len(own) == 1 else None
+    others = {m: [names[j] for j, marks in enumerate(shown) if j != at and m in marks] for m in _THOUSANDS}
+    said = [
+        f"the column {_heading({'heading': found[0]})[:40]} writes a decimal {'point' if m == '.' else 'comma'}"
+        for m, found in others.items()
+        if found
+    ]
+    # 1,050 is always in doubt; 1.050, as every English table writes a density, only beside a decimal comma.
+    doubtful = ",." if others[","] or "," in own else ","
+    read = []
+    for text in cells:
+        cell = _marked_cell(text, mark)
+        two_ways = _GROUPED["."].fullmatch(text) or _GROUPED[","].fullmatch(text)
+        apart = mark and _GROUPED[mark].fullmatch(text)
+        if two_ways and isinstance(cell, float) and (apart or (not mark and any(m in text for m in doubtful))):
+            digits = getattr(cell, "digits", None)
+            cell = _TwoWays(cell)
+            cell.digits = digits
+            cell.typed, cell.mark, cell.elsewhere = text, mark, " and ".join(said)
+        read.append(cell)
+    return read
+
+
+def _marked_cell(text: str, mark: str | None) -> float | str | None:
+    """Read one cell of a column whose decimal mark is ``mark``, or that does not show it (None)."""
+    if mark and _GROUPED[mark].fullmatch(text):
+        text = text.replace(_THOUSANDS[mark], "")
+    return _cell(text.replace(",", ".") if re.fullmatch(r"[-+]?\d+,\d+", text) else text)
 
 
 def _xlsx_cells(data: bytes, sheet: object) -> tuple[list[list[float | str | None]], list[str], str]:
@@ -6763,6 +6933,30 @@ def _plain_number(heading: str) -> str:
     return heading[:-2] if re.fullmatch(r"\d+\.0", heading) else heading
 
 
+def _read_as(values: list[float | str | None]) -> str | None:
+    """Say how a column's cells that can be read two ways were read, and what to do if that is wrong; or None."""
+    said = []
+    for mark in _THOUSANDS:  # the decimal mark the cells were read with
+        word, instead = ("point", "comma") if mark == "." else ("comma", "point")
+        doubted = [v for v in values if isinstance(v, _TwoWays) and (v.mark == mark if v.mark else mark in v.typed)]
+        if not (cells := {v.typed: _level_text(v) for v in doubted}):
+            continue
+        listed = [f"{typed} as {read}" for typed, read in itertools.islice(cells.items(), 3)]
+        shown = "; ".join([*listed, *([f"and {len(cells) - 3} more"] if len(cells) > 3 else [])])
+        if doubted[0].mark:
+            said.append(
+                f"Read with a {instead} between the thousands, as the numbers of this column show a decimal {word}: "
+                f"{shown}. If the {instead} is a decimal mark, write a {word} in its place and read the table again."
+            )
+        else:
+            elsewhere = f"; {doubted[0].elsewhere}" if doubted[0].elsewhere else ""
+            said.append(
+                f"Read with a decimal {word}: {shown}. Nothing in this column settles this{elsewhere}. If the {word} "
+                "separates thousands, take it out of these numbers and read the table again."
+            )
+    return " ".join(said) or None
+
+
 def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
     """Describe one column of a table: what it holds, and the name and units its heading gives a factor or response."""
     there = [v for v in values if v is not None]
@@ -6770,7 +6964,7 @@ def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
     kind = "number" if there and len(numbers) == len(there) else "text" if there else "empty"
     with_units = _WITH_UNITS.match(heading)
     words, units = (with_units[1], with_units[2]) if with_units and with_units[1] else (heading, "")
-    distinct = list(dict.fromkeys(there))
+    distinct = list(dict.fromkeys(map(_level_text, there)))
     return {
         "heading": heading,
         "name": suggest_identifier(words),
@@ -6781,7 +6975,8 @@ def _column(heading: str, values: list[float | str | None]) -> dict[str, Any]:
         "settings": len(distinct),
         "low": min(numbers) if kind == "number" else None,
         "high": max(numbers) if kind == "number" else None,
-        "levels": [str(v) for v in distinct[: MAX_LEVELS + 1]] if kind == "text" else None,
+        "levels": distinct[: MAX_LEVELS + 1] if kind == "text" else None,
+        "read_as": _read_as(there),
     }
 
 
@@ -6857,6 +7052,58 @@ def _guess_roles(columns: list[dict[str, Any]], aside: frozenset[str] = frozense
         c["role"] = "ignore"
 
 
+def _guess_run_order(columns: list[dict[str, Any]], n_rows: int, program: str | None) -> None:
+    """Mark the column that holds the order the runs were made in: one headed so, with a place of its own for each run.
+
+    Design-Expert heads it "Run". An order that starts again in each block, or has a blank, is the reader's to name.
+    """
+    for c in columns:
+        named = _RUN_ORDER.match(c["label"]) or (program == "Design-Expert" and c["label"].lower() == "run")
+        if named and c["kind"] == "number" and c["settings"] == n_rows:
+            c["role"] = "order"
+            return
+
+
+def _order_unread(label: str, values: list[float | str | None]) -> str | None:
+    """Say what stops a column headed as the run order from being it: a cell that is blank or text. None without one.
+
+    A date or a time that is text is no place either. It could be sorted, but 03/04 is in March or in April, runs of
+    one day share a date, and the review page takes numbers alone; the reader who numbers the runs settles all three.
+    """
+    if not _RUN_ORDER.match(label):
+        return None
+    if words := next((v for v in values if isinstance(v, str)), None):
+        return f"it holds text, such as {words[:40]}, and a run's place is a number"
+    return "it has no number for some of the runs" if None in values else None
+
+
+def _may_be_run_order(label: str, values: list[float | str | None]) -> bool:
+    """Say whether a column may hold a run order that the table's rows are not in: it does not hold rising numbers.
+
+    A column headed "Run" or "Order" is one only if it holds numbers, as labels under such a heading are treatments.
+    """
+    if _order_unread(label, values):
+        return True
+    if not _MAYBE_RUN_ORDER.match(label) or not any(isinstance(v, float) for v in values):
+        return False
+    return not all(isinstance(v, float) for v in values) or any(b <= a for a, b in itertools.pairwise(values))
+
+
+def _order_left_out(label: str, values: list[float | str | None]) -> str | None:
+    """Say in the list what to do about a column left out that may hold the run order; None when there is nothing."""
+    if why := _order_unread(label, values):
+        return (
+            f"This column is headed as the order the runs were made in, but {why}. Number the runs 1, 2, 3 in the "
+            "order they were made and read the table again."
+        )
+    if _may_be_run_order(label, values):
+        return (
+            'If this is the order the runs were made in, choose "The run order": the rows of the table are not in this '
+            "order."
+        )
+    return None
+
+
 def read_table(request: dict) -> dict:
     """Read a table of the reader's own, pasted or in a .csv or .xlsx file, and guess what each column is.
 
@@ -6865,7 +7112,10 @@ def read_table(request: dict) -> dict:
     what :func:`_column` says of it with a guessed ``role`` (see :func:`_guess_roles`): the page shows them for
     the reader to correct, and sends them back to :func:`import_study`. Nothing in the table is evaluated. A
     design exported from JMP, Minitab, Design-Expert or MODDE is known by its headings: ``exported_from`` names
-    the program, and ``set_aside`` the columns it numbers and places the runs with, which are left out.
+    the program, and ``set_aside`` the columns it numbers and places the runs with, which are left out. A column's
+    ``order_left_out`` says what to do when it is left out and may hold the order the runs were made in, an order the
+    rows are not in; its ``read_as`` says how its cells that can be read two ways were read, such as 1,050; and its
+    ``digits`` holds, by the row, each whole number that a float does not hold, as it was typed.
     """
     headings, rows, sheets, sheet = _table_of(request)
     columns = [_column(heading, [row[j] for row in rows]) for j, heading in enumerate(headings)]
@@ -6873,6 +7123,11 @@ def read_table(request: dict) -> dict:
     _guess_roles(columns, frozenset(aside))
     if program == "Design-Expert":
         _design_expert_roles(columns, frozenset(aside))
+    _guess_run_order(columns, len(rows), program)
+    for j, c in enumerate(columns):
+        c["order_left_out"] = _order_left_out(c["label"], [row[j] for row in rows])
+        typed = {str(i): row[j].digits for i, row in enumerate(rows) if isinstance(row[j], _Typed) and row[j].digits}
+        c["digits"] = typed or None
     return {
         "columns": columns,
         "rows": rows,
@@ -6880,7 +7135,7 @@ def read_table(request: dict) -> dict:
         "sheets": sheets,
         "sheet": sheet,
         "exported_from": program,
-        "set_aside": aside,
+        "set_aside": [c["heading"] for c in columns if c["heading"] in aside and c["role"] != "order"],
     }
 
 
@@ -6897,7 +7152,15 @@ def _sent_table(request: dict) -> tuple[list[dict], list[list]]:
         or not all(value is None or isinstance(value, (int, float, str)) for row in rows for value in row)
     ):
         raise ValueError("The page sent a table this page did not read.")
-    return columns, [[_cell(value) for value in row] for row in rows]
+    cells = [[_cell(value) for value in row] for row in rows]
+    for j, column in enumerate(columns):
+        digits = column.get("digits")
+        for i, row in enumerate(cells if isinstance(digits, dict) else []):
+            text, value = digits.get(str(i)), row[j]
+            # The digits are the page's to send back, so they count only where they are of the number beside them.
+            if isinstance(text, str) and re.fullmatch(r"-?\d{1,309}", text) and value == _number(text):
+                row[j] = _with_digits(value, text)
+    return columns, cells
 
 
 def _imported_factor(column: dict, values: list) -> dict[str, Any]:
@@ -6907,16 +7170,27 @@ def _imported_factor(column: dict, values: list) -> dict[str, Any]:
     if all(isinstance(v, float) for v in there):
         low, high = _number(column.get("low")), _number(column.get("high"))
         low, high = (min(there) if low is None else low), (max(there) if high is None else high)
+        labels = list(dict.fromkeys(map(_level_text, there)))
+        if not low < high and len(labels) > len(set(there)):  # set at two numbers that no float tells apart
+            raise ValueError(
+                f"Factor {name}: {labels[0]} and {labels[1]} read as the same number. To keep both, put a letter "
+                f"before each, such as L{labels[0]}, and read the table again."
+            )
         if not low < high:
             raise ValueError(f"{name} has one setting in every run, so these runs say nothing of it: leave it out.")
         return {"name": name, "type": "numeric", "low": low, "high": high, "units": str(column.get("units") or "")[:32]}
-    levels = list(dict.fromkeys(str(v) if not isinstance(v, float) else f"{v:g}" for v in there))
+    levels = list(dict.fromkeys(map(_level_text, there)))
     if not 2 <= len(levels) <= MAX_LEVELS:
         raise ValueError(
             f"{name} has {len(levels)} different labels, and a categorical factor has 2 to {MAX_LEVELS} levels: "
             "leave it out, or make its column numbers."
         )
     return {"name": name, "type": "categorical", "levels": levels}
+
+
+def _heading(column: dict) -> str:
+    """Name a column of the table as the reader headed it, for a sentence about it."""
+    return str(column.get("heading") or "its column")[:120]
 
 
 def _moved_together(coded: pd.DataFrame) -> list[str]:
@@ -6948,6 +7222,34 @@ def _correlation_words(size: float) -> str:
     return f"{size:.2f}" if size < 0.995 else "above 0.99"
 
 
+def _order_made(
+    rows: list[list], kept: list[int], at: int | None, block: int | None, heading: str
+) -> tuple[list[int], str]:
+    """Return the runs ``kept``, by their row, in the order they were made, and the note that says where it is from.
+
+    Column ``at`` holds each run's place in that order, and ``block`` the block of each run, if a column does. The
+    places are read as the review page reads them: gaps are nothing, two runs in one place are refused, and places
+    that start again in each block take the blocks in the order the table gives them. Without that column the runs are
+    in the table's order, which is the order made as far as the page can tell.
+    """
+    if at is None:
+        return kept, (
+            "These runs are taken as they were given, in that order, which the page takes as the order they were made "
+            "in: the page made none of them."
+        )
+    from process_improve.review.rules import _in_order  # noqa: PLC0415 - only a table with a run order needs it
+
+    # A block is known by its label, so that two long numbers are two blocks.
+    runs = [(i + 1, [_level_text(v) if j == block else v for j, v in enumerate(rows[i])]) for i in kept]
+    made = [number - 1 for number, _ in _in_order(runs, at, block)]
+    restarts = len({rows[i][at] for i in kept}) < len(kept)
+    again = ", a block at a time, as its numbers start again in each block" if restarts else ""
+    return made, (
+        f"These runs are taken as they were given, in the order they were made, which the column {heading} gives"
+        f"{again}: the page made none of them."
+    )
+
+
 def import_study(request: dict) -> dict:
     """Make a study of a table of the reader's own: its factors and responses as chosen, its runs as given.
 
@@ -6955,7 +7257,8 @@ def import_study(request: dict) -> dict:
     left it, and for a factor or a response the ``name``, ``units`` and (a numeric factor) the ``low`` and
     ``high`` they gave. A run with no setting for some factor is left out, and ``left_out`` lists those by
     their line in the table. The design is :data:`GIVEN`, made by :func:`_given_design`, so everything the
-    page does with a design's runs it does with these.
+    page does with a design's runs it does with these. With a column whose role is ``order``, the runs are listed in
+    the order it gives (see :func:`_order_made`); without one, in the table's.
 
     ``campaign`` is the study as the page opens one (``checkCampaign`` in campaign.js): the design, and each
     response's results with their sources. The design's notes say what the runs can and cannot show: which
@@ -6969,10 +7272,11 @@ def import_study(request: dict) -> dict:
     if not chosen or not measured:
         raise ValueError("A study needs at least one factor and one response: choose which columns they are.")
     grouping = {role: [c for c in columns if c["role"] == role] for role in GROUPING_KEYS}
-    if any(len(found) > 1 for found in grouping.values()):
+    orders = [c for c in columns if c["role"] == "order"]
+    if any(len(found) > 1 for found in (*grouping.values(), orders)):
         raise ValueError(
-            "Choose one column at most as the block, and one at most as each kind of plot: the whole plot, the "
-            "sub-plot, the plot row and the plot column."
+            "Choose one column at most as the block, one at most as the run order, and one at most as each kind of "
+            "plot: the whole plot, the sub-plot, the plot row and the plot column."
         )
     needed = [*chosen, *(c for found in grouping.values() for c in found)]
     kept = [i for i, row in enumerate(rows) if all(row[at[id(c)]] is not None for c in needed)]
@@ -6981,6 +7285,25 @@ def import_study(request: dict) -> dict:
     factors = [_imported_factor(c, [rows[i][at[id(c)]] for i in kept]) for c in chosen]
     if text := next((c for c in measured if any(isinstance(rows[i][at[id(c)]], str) for i in kept)), None):
         raise ValueError(f"The response {text.get('name')} holds text in some runs: a response is a number.")
+    unsaid = [] if orders else [c for c in columns if c["role"] == "ignore"]
+    unsaid = [
+        (c, values)
+        for c in unsaid
+        if _may_be_run_order(str(c.get("label") or ""), values := [row[at[id(c)]] for row in rows])
+    ]
+    made, taken = _order_made(
+        rows,
+        kept,
+        at[id(orders[0])] if orders else None,
+        at[id(grouping["block"][0])] if grouping["block"] else None,
+        _heading(orders[0]) if orders else "",
+    )
+    # The groups are numbered as they come in the table, whatever order the runs were made in, as levels are listed.
+    groups = {
+        GROUPING_KEYS[role]: dict(zip(kept, _numbered([rows[i][at[id(c)]] for i in kept]), strict=True))
+        for role, found in grouping.items()
+        for c in found
+    }
     spec = {
         "design_type": GIVEN,
         "factors": factors,
@@ -6995,16 +7318,13 @@ def import_study(request: dict) -> dict:
         ],
         "runs": [
             [
-                rows[i][at[id(c)]] if f["type"] == "numeric" else _level_label(rows[i][at[id(c)]])
+                rows[i][at[id(c)]] if f["type"] == "numeric" else _level_text(rows[i][at[id(c)]])
                 for c, f in zip(chosen, factors, strict=True)
             ]
-            for i in kept
+            for i in made
         ],
-        **{
-            GROUPING_KEYS[role]: _numbered([rows[i][at[id(c)]] for i in kept])
-            for role, found in grouping.items()
-            for c in found
-        },
+        ORDER_UNKNOWN: bool(unsaid),
+        **{key: [numbers[i] for i in made] for key, numbers in groups.items()},
     }
     design = _given_design(spec)
     stored = design["spec"]
@@ -7018,13 +7338,30 @@ def import_study(request: dict) -> dict:
             "These runs were not set out as an experiment: an effect found in them may belong to something else "
             "that changed at the same time. Confirm what matters with runs you plan."
         )
+    if grouping["block"] and BLOCK not in design["columns"]:
+        notes.append(
+            f"The block column, {_heading(grouping['block'][0])}, has one value in every run, so the study has "
+            "no blocks."
+        )
+    notes += [
+        f"{_heading(c)}: {str(c['read_as'])[:1000]}" for c in columns if c.get("read_as") and c["role"] != "ignore"
+    ]
+    notes += [
+        f"The column {_heading(c)} was left out: {why}. The runs are in the order of the table, and nothing says "
+        "whether they were made in that order."
+        if (why := _order_unread(str(c.get("label") or ""), values))
+        else f"The column {_heading(c)} was left out. If it holds the order the runs were made in, this study is not "
+        "in that order: import the table again with it as the run order."
+        for c, values in unsaid
+    ]
     left_out = [i + 2 for i in range(len(rows)) if i not in set(kept)]  # its line in the table, under the headings
     if left_out:
         notes.append(
             f"{len(left_out)} of the table's {len(rows)} runs had no setting for some factor, and were left out."
         )
-    design["facts"]["notes"] = [*design["facts"]["notes"], *notes]
-    results = {str(c.get("name") or "").strip(): [rows[i][at[id(c)]] for i in kept] for c in measured}
+    first, *others = design["facts"]["notes"]  # GIVEN_NOTE, or that the order is not known
+    design["facts"]["notes"] = [first if unsaid else taken, *others, *notes]
+    results = {str(c.get("name") or "").strip(): [rows[i][at[id(c)]] for i in made] for c in measured}
     first, *others = [r["name"] for r in _responses(stored)]
     sources = {name: ["entered" if v is not None else None for v in values] for name, values in results.items()}
     return {
@@ -7048,15 +7385,10 @@ def import_study(request: dict) -> dict:
     }
 
 
-def _level_label(value: float | str | None) -> str:
-    """Write a categorical factor's setting as its level's label: a number as a spreadsheet shows it."""
-    return f"{value:g}" if isinstance(value, float) else str(value)
-
-
 def _numbered(labels: list) -> list[int]:
     """Give each group of a column a number from 1, in the order they first appear: its blocks or whole plots."""
     order: dict[str, int] = {}
-    return [order.setdefault(_level_label(label), len(order) + 1) for label in labels]
+    return [order.setdefault(_level_text(label), len(order) + 1) for label in labels]
 
 
 def read_workbook(request: dict) -> dict:
@@ -7984,6 +8316,19 @@ def _dress_interaction(figure: dict, w: dict) -> None:
     _titled(figure["layout"], "yaxis", _with_units(f"Average {w['scaled']}", w["scale_units"]))
 
 
+def _order_unknown(spec: dict) -> bool:
+    """Say whether the order a study's runs were made in is not known, as its import said (:data:`ORDER_UNKNOWN`).
+
+    Only runs as given can say so: a design the page made has its order, whatever a link or a file says.
+    """
+    return spec.get("design_type") == GIVEN and (spec.get("options") or {}).get(ORDER_UNKNOWN) is True
+
+
+def _dress_in_order(figure: dict, w: dict) -> None:
+    order = "in the order of the table" if w["order_unknown"] else "in the order made"
+    _dress_residuals(f"Run, {order}")(figure, w)
+
+
 def _dress_residuals(axis_title: str) -> Callable[[dict, dict], None]:
     def dress(figure: dict, w: dict) -> None:
         _titled(figure["layout"], "xaxis", axis_title)
@@ -8020,7 +8365,7 @@ MORE_CHARTS: dict[str, _Chart] = {
     "normal_probability": _Chart(
         "normal_probability", _dress_residuals("Expected, were the residuals normally distributed")
     ),
-    "residuals_order": _Chart("residuals_vs_order", _dress_residuals("Run, in the order made")),
+    "residuals_order": _Chart("residuals_vs_order", _dress_in_order),
     "prediction_variance": _Chart("prediction_variance", _dress_prediction_variance, scaled=False, on_surface=True),
     "surface_3d": _Chart("surface_3d", _dress_surface_3d, on_surface=True),
     "cube": _Chart("cube_plot", _dress_cube, scaled=False),
@@ -8040,6 +8385,7 @@ def _dressed_more(figure: dict, kind: str, spec: dict, drawn: list[str], transfo
     scaled, scale_units = (_scale_words(label, transform), "") if transform else (label, units)
     factors = {f["name"]: f for f in spec["factors"]}
     words = {"label": label, "units": units, "scaled": scaled, "scale_units": scale_units, "transform": transform}
+    words[ORDER_UNKNOWN] = _order_unknown(spec)
     figure.setdefault("data", [])
     _BY_PLOT[kind].dress(figure, {**words, "drawn": [factors[name] for name in drawn]})
     if _BY_PLOT[kind].legend_above:
@@ -13960,6 +14306,7 @@ def add_runs(request: dict) -> dict:
             **({"random_state": int(seed)} if seed is not None else {}),
             **({"n_blocks": n_blocks} if n_blocks > 1 else {}),
             **({WIDENED: True} if spec.get("options", {}).get(WIDENED) else {}),
+            **({ORDER_UNKNOWN: True} if _order_unknown(spec) else {}),
         },
     }
     extended = _design_runs(sheet)
@@ -13970,6 +14317,8 @@ def add_runs(request: dict) -> dict:
         notes.append(_blocks_sentence(coded.to_numpy(dtype=float), extended[BLOCK].tolist(), stored))
     if spec.get("constraints") and _runnable(spec, coded.to_numpy(dtype=float)):
         notes.append(INSIDE_LIMITS)
+    if _order_unknown(spec):
+        notes.append("The order the runs of the table were made in is not known; the runs added since have theirs.")
     factors = _factors(spec)
     return {
         "n_runs": len(rows),

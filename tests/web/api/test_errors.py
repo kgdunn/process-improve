@@ -374,7 +374,10 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
     "levels that read as the same number": (
         "api_make_design",
         _make(factors=[FACTORS[0], {"name": "S", "type": "categorical", "levels": ["1", "1.0"]}]),
-        "Factor S: 1.0 and 1 read as the same number; its levels must differ.",
+        (
+            "Factor S: 1.0 and 1 read as the same number; its levels must differ. To keep both, put a letter before "
+            "each, such as L1.0."
+        ),
     ),
     "levels that are no list": (
         "api_make_design",
@@ -1309,6 +1312,20 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         },
         "A has one setting in every run, so these runs say nothing of it: leave it out.",
     ),
+    "a factor set at two numbers that no float tells apart": (
+        "api_import_study",
+        lambda _: {
+            "columns": [
+                {"role": "factor", "name": "Lot", "digits": {"0": "12345678901234567", "2": "12345678901234567"}},
+                {"role": "response", "name": "y"},
+            ],
+            "rows": [[12345678901234568, 2], [12345678901234568, 4], [12345678901234568, 5]],
+        },
+        (
+            "Factor Lot: 12345678901234567 and 12345678901234568 read as the same number. To keep both, put a letter "
+            "before each, such as L12345678901234567, and read the table again."
+        ),
+    ),
     "a factor of too many labels": (
         "api_import_study",
         lambda _: {
@@ -1332,8 +1349,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
             "rows": [[1, 1, 1, 2], [1, 1, 1, 4], [2, 2, 2, 5], [2, 2, 2, 6]],
         },
         (
-            "Choose one column at most as the block, and one at most as each kind of plot: the whole plot, the "
-            "sub-plot, the plot row and the plot column."
+            "Choose one column at most as the block, one at most as the run order, and one at most as each kind of "
+            "plot: the whole plot, the sub-plot, the plot row and the plot column."
         ),
     ),
     "a response of text": (

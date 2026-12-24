@@ -2165,12 +2165,19 @@ const roundColour = (round) => COMPONENT_COLOURS[(round - 1) % COMPONENT_COLOURS
 export const CAMPAIGN_MARKS = { best: "Best so far", target: "Target", range: "its ranges" };
 
 /**
+ * How a campaign's runs are listed: in the order they were made, or, with a round whose order is not known (logic.js
+ * orderUnknown), round by round only.
+ */
+export const campaignOrder = (unordered) => (unordered ? "round by round" : "in the order they were made");
+
+/**
  * Every run of a campaign in the order they were made (campaign.js campaignRuns): a mark each, colored by its
  * round, with the best result so far as a stepped line (campaign.js bestSoFar gives ``best``; nulls draw none) and
  * the target as a level line when the goal is one. ``words`` is the response's ``label`` and ``units``, with its
- * ``goal`` and ``target``.
+ * ``goal`` and ``target``. ``unordered`` says that the order of some round is not known: a best so far would then
+ * depend on an order nobody knows, and is not drawn.
  */
-export function campaignRunsFigure(runs, best, { label, units = "", goal = "", target = null }, colours = palette()) {
+export function campaignRunsFigure(runs, best, { label, units = "", goal = "", target = null, unordered = false }, colours = palette()) {
   const place = runs.map((_, i) => i + 1);
   const rounds = [...new Set(runs.map((run) => run.round))];
   const data = rounds.map((round) => {
@@ -2186,7 +2193,7 @@ export function campaignRunsFigure(runs, best, { label, units = "", goal = "", t
       hovertemplate: `Round ${round}, run %{customdata}<br>${label}: %{y:.4g}${units ? ` ${units}` : ""}<extra></extra>`,
     };
   });
-  if (best.some((value) => value !== null)) {
+  if (!unordered && best.some((value) => value !== null)) {
     data.push({ type: "scatter", mode: "lines", name: CAMPAIGN_MARKS.best, x: place, y: best, line: { shape: "hv", width: 2, color: colours.fg }, hoverinfo: "skip" });
   }
   const aimed = goal === "target" && Number.isFinite(Number(target)) && target !== "" && target !== null;
@@ -2197,7 +2204,7 @@ export function campaignRunsFigure(runs, best, { label, units = "", goal = "", t
   return {
     data,
     layout: {
-      xaxis: { title: { text: "Runs, in the order they were made" }, range: [0.5, runs.length + 0.5], dtick: Math.max(1, Math.ceil(runs.length / 12)), tick0: 1 },
+      xaxis: { title: { text: `Runs, ${campaignOrder(unordered)}` }, range: [0.5, runs.length + 0.5], dtick: Math.max(1, Math.ceil(runs.length / 12)), tick0: 1 },
       yaxis: { title: { text: withUnits(label, units) } },
       legend: LEGEND_ABOVE,
       showlegend: true,

@@ -208,6 +208,47 @@ def test_a_run_order_that_starts_again_in_each_block_takes_the_blocks_in_the_ord
     assert rules.read(table).numbers == [2, 3, 1, 4], "a place for each run: the order over the blocks"
 
 
+def test_the_table_a_review_quotes_keeps_the_digits_that_tell_two_runs_apart() -> None:
+    table = {
+        "columns": columns(Block="block", A="factor", y="response"),
+        "rows": [
+            [20261201.0, 1.0, 1234.5678],
+            [20261202.0, 0.1 + 0.2, 1.1 * 3],
+            [20261202, "a", None],
+            [1e300, -0.0, 1e-7],
+        ],
+    }
+    assert rules.text_of(table).splitlines() == [
+        "Block\tA\ty",
+        "20261201\t1\t1234.5678",
+        "20261202\t0.3\t3.3",
+        "20261202\ta\t",
+        "1e+300\t0\t1e-07",
+    ]
+
+
+def test_a_whole_number_past_what_a_float_holds_is_quoted_with_no_digit_nobody_typed() -> None:
+    cells = [
+        float(text) for text in ("12345678901234567", "12345678901234568", "9007199254740992", "-9007199254740992")
+    ]
+    cells.append(12345678901234568)  # as the page's JSON writes the first two
+    table = {"columns": columns(Block="block"), "rows": [[cell] for cell in cells]}
+    quoted = rules.text_of(table).splitlines()[1:]
+    assert quoted == [
+        "1.23456789012346e+16",
+        "1.23456789012346e+16",
+        "9007199254740992",
+        "-9007199254740992",
+        "1.23456789012346e+16",
+    ]
+
+
+def test_a_factor_s_range_is_read_without_the_noise_of_a_computed_setting() -> None:
+    table = {"columns": columns(A="factor", y="response"), "rows": [[0.1 + 0.2, 1.0], [1.1 * 3, 2.0], [1.8, 3.0]]}
+    factor = rules._reading(rules.read(table), table, {}, "reviewed")["factors"][0]
+    assert (factor["low"], factor["high"]) == ("0.3", "3.3")
+
+
 def test_a_categorical_factor_is_read_from_its_first_value_to_its_last_in_the_table_not_in_the_run_order() -> None:
     table = {
         "columns": columns(A="factor", Colour="factor", y="response", Order="order"),
@@ -226,8 +267,9 @@ def test_a_categorical_factor_is_read_from_its_first_value_to_its_last_in_the_ta
         ([1, 2, float("nan"), 4], "Row 3 of the table has no number in its run order"),
         ([1, 2, 2.0, 4], "Rows 2 and 3 of the table have the same place in the run order, 2"),
         ([1, 2, float("inf"), 4], "Row 3 of the table has no number in its run order"),
+        ([20261201.0, 2, 20261201.0, 4], "Rows 1 and 3 of the table have the same place in the run order, 20261201: "),
     ],
-    ids=["empty", "words", "a tick", "not a number", "one place twice", "no end"],
+    ids=["empty", "words", "a tick", "not a number", "one place twice", "no end", "a long place twice"],
 )
 def test_a_run_order_that_is_no_order_is_refused_in_words(places: list[Any], said: str) -> None:
     rows = [[*row, place] for row, place in zip(small()["rows"], places, strict=True)]

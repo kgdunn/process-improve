@@ -794,6 +794,7 @@ function drawColumns() {
     choice.append(...Object.entries(ROLES).map(([role, words]) => new Option(words, role, role === column.role, role === column.role)));
     const [row, name, last] = [document.createElement("tr"), Object.assign(worded("th", named(column)), { scope: "row" }), document.createElement("td")];
     name.append(worded("span", sample(runs.read.rows, at), "hint"));
+    if (column.read_as) name.append(worded("span", column.read_as, "hint todo")); // cells that can be read two ways
     last.append(choice);
     row.append(name, last);
     return row;

@@ -102,7 +102,10 @@ def test_whole_plots_numbered_afresh_in_each_block_are_numbered_apart(api):
 
 def test_two_columns_as_the_whole_plot_are_refused(api):
     error = api.error("api_import_study", {**_two_plot_columns(api)})
-    assert "Choose one column at most as the block, and one at most as each kind of plot" in error
+    assert (
+        "Choose one column at most as the block, one at most as the run order, and one at most as each kind of plot"
+        in error
+    )
 
 
 def _two_plot_columns(api) -> dict:

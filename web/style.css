@@ -2862,7 +2862,7 @@ dialog.import { width: min(860px, 100vw - 32px); }
 #import-columns { display: grid; gap: 10px; justify-items: start; }
 #import-columns .scroll { width: 100%; }
 .import-table th[scope="row"] { text-align: left; font-weight: 600; }
-.import-holds { display: block; font-weight: 400; }
+.import-holds, .import-check { display: block; font-weight: 400; }
 .import-table input[type="text"] { width: 9em; }
 .import-table input[type="number"] { width: 6em; }
 .import-range { white-space: nowrap; }

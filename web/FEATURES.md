@@ -724,15 +724,45 @@ Also:
   run elsewhere or of a process's records. The app guesses the factors and the responses,
   reads units from the headings, and lets you correct it. It then says which factors moved
   together and what unplanned runs cannot show.
+  - *Details:* Text is split at the mark that splits every line, the headings included, into the
+    same number of cells: a tab, a semicolon, a comma or a bar. When several do, it is the one that
+    leaves the most cells numbers, and a bar only where it makes the most columns, as a bar is
+    typed inside a cell too (10|20). So a table whose numbers have a decimal comma is read as it
+    stands when a tab or a semicolon is between them, or a bar, unless the commas too split every
+    line into the same number of cells, and into as many as the bars or more.
+    In such a table a column's own numbers show its decimal mark: beside 980.5 the cell 1,240 is
+    1240, and beside 950,25 it is 1.24 and the cell 1.050 is 1050. The cells 1,234,567 and
+    1,050.5 are numbers too, and 1.050,5 is 1050.5. When its numbers do not show the mark, 1,050
+    is read as 1.05, and what another column shows is told and decides nothing. The list and the
+    study's notes name each cell read with its thousands apart, each cell such as 1,050 in a
+    column that does not show the mark, and each such as 1.050 there when the table has a decimal
+    comma, with how it was read, for you to check.
+    Two different numbers that name a block, a plot or a level stay two: runs of the days
+    20261201 and 20261202 are in two blocks. A whole number keeps all its digits,
+    also where 17 are too many for a number to hold, and a decimal its first 15. As a result or a
+    setting such a whole number is a number, to the nearest that can be held; two levels of a
+    factor that differ only past that are refused, as a spreadsheet would make them one: put a letter before each. A block column with one
+    value in every run makes no blocks, and the study's notes say so.
+    A column headed Run order is guessed as the order the runs were made in. The run sheet lists
+    the runs in that order, with their results, so the chart of the residuals in the order the
+    runs were made shows a drift however the table was sorted. Gaps in the numbers do not matter.
+    An order that starts again in each block is yours to choose, and takes the blocks one after
+    the other. Two runs with one place are refused. A column headed Run or Order whose numbers do
+    not follow the rows is left out, and the list and the study's notes ask you whether it is the
+    run order. A column headed Run order that holds text, a date or a blank is left out, and the
+    list and the notes say why; number the runs in the order they were made to use it. The notes
+    then say that the order made is not known. With no such column, the runs are in the table's
+    order, which the notes say the app takes as the order they were made in.
 - **Bring a design from JMP, Minitab, Design-Expert or MODDE.** Export it as .csv or .xlsx and
   open it here. The app knows each program by the columns it writes, says which program it was,
-  and leaves out the columns that only number and code the runs (Minitab's StdOrder, RunOrder,
-  CenterPt or PtType; JMP's Pattern; Design-Expert's Std Order, Run Order and point types;
-  MODDE's Exp No, Exp Name, Run Order and Incl/Excl). A column headed Block is kept as the runs'
-  blocks.
+  takes the runs in the order its run order column gives, and leaves out the columns that only
+  number and code the runs (Minitab's StdOrder, CenterPt or PtType; JMP's Pattern;
+  Design-Expert's Std Order and point types; MODDE's Exp No, Exp Name and Incl/Excl). A column
+  headed Block is kept as the runs' blocks.
   - *Details:* Design-Expert marks each factor with its letter ("A:Temp"), so every lettered
     column is a factor, named without its letter, and the rest are responses. Its workbook's
-    lines of "Factor 1" above the headings and of units below them are read as such. Its Group
+    lines of "Factor 1" above the headings and of units below them are read as such. Its column
+    Run is the run order in the versions that head it so. Its Group
     column is the whole plot of a split-plot design. A design exported before it was run opens
     with its responses still to measure.
 - **A split-plot experiment run elsewhere.** Mark the column that says which group of runs
@@ -834,6 +864,8 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
   ![](chart-pictures/normal_probability.webp)
 - **Residuals in the order the runs were made.** To see a drift over time. *More charts.*
   ![](chart-pictures/residuals_order.webp)
+  - *Details:* In a study of an imported table whose order made is not known, the chart is named
+    "Residuals in the order of the table", and its caption, its axis and its Python code say so.
 - **Where the predictions are least certain.** *More charts.*
   ![](chart-pictures/prediction_variance.webp)
 - **Fitted response surface, in three dimensions.** The fitted response surface's other view,
@@ -1052,7 +1084,8 @@ Also:
   every run in the order they were made, with the best result so far.
   - *Details:* A box marks each round's ranges, and one scale of color serves every round.
     The two factors are those of the map beside the run sheet. A choice shows the campaign as it
-    stood after an earlier round. A target is a level line. Each chart opens large and shows
+    stood after an earlier round. A target is a level line. With a round whose order made is not
+    known, an imported one, the runs are listed round by round, with no best so far. Each chart opens large and shows
     Python that draws it.
 
 ## Around the study
@@ -1507,7 +1540,8 @@ What a careful reader, or an organization, asks before using a tool.
     spreadsheet, or choose a .csv or .xlsx file. The page reads it as the app reads a table
     into a study, and guesses what each column is: a factor, a result, the block, the run
     order, or not used. You correct the guesses, and say whether the rows are in the order the
-    runs were made. A column named as the run order says it for each run, and the runs are
+    runs were made. A column named as the run order (or Design-Expert's Run) says it for each run,
+    and the runs are
     taken in that order, a block at a time when the order starts again in each block: a table
     sorted by its factors is then checked for a drift too.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,

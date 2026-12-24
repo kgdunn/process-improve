@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { ROLES, holdsWords, importProblems, isWorkbook, openedWords, readWords, takesRange } from "../../../web/import.js";
+import { ROLES, checkWords, holdsWords, importProblems, isWorkbook, openedWords, readWords, takesRange } from "../../../web/import.js";
 import { MAX_RESPONSES } from "../../../web/logic.js";
 
 const temp = { heading: "Temp (degC)", name: "Temp", units: "degC", kind: "number", settings: 2, low: 150, high: 200, role: "factor" };
@@ -11,8 +11,8 @@ const catalyst = { heading: "Catalyst", name: "Catalyst", units: "", kind: "text
 const yieldOf = { heading: "Yield (%)", name: "Yield", units: "%", kind: "number", settings: 16, low: 51, high: 68, role: "response" };
 
 describe("a table of the reader's own", () => {
-  test("a column is a factor, a response, the block, one of the runs' plots, or left out", () => {
-    const roles = ["factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "ignore"];
+  test("a column is a factor, a response, the block, one of the runs' plots, the run order, or left out", () => {
+    const roles = ["factor", "response", "block", "whole_plot", "sub_plot", "plot_row", "plot_column", "order", "ignore"];
     assert.deepEqual(ROLES.map(([value]) => value), roles, "as bootstrap.TABLE_ROLES");
   });
 
@@ -28,13 +28,32 @@ describe("a table of the reader's own", () => {
     const columns = [temp, catalyst, yieldOf];
     assert.equal(readWords({ n_rows: 16, columns }), "Read 16 runs in 3 columns. Check what each column is, then open the study.");
     assert.equal(
-      readWords({ n_rows: 6, columns, exported_from: "Minitab", set_aside: ["StdOrder", "RunOrder", "CenterPt"] }),
-      "Read 6 runs in 3 columns exported from Minitab; its own StdOrder, RunOrder, and CenterPt columns are left out. Check what each column is, then open the study.",
+      readWords({ n_rows: 6, columns, exported_from: "Minitab", set_aside: ["StdOrder", "PtType", "CenterPt"] }),
+      "Read 6 runs in 3 columns exported from Minitab; its own StdOrder, PtType, and CenterPt columns are left out. Check what each column is, then open the study.",
     );
     assert.equal(
       readWords({ n_rows: 6, columns, exported_from: "JMP", set_aside: ["Pattern"] }),
       "Read 6 runs in 3 columns exported from JMP; its own Pattern column is left out. Check what each column is, then open the study.",
     );
+  });
+
+  test("a column left out that may be the run order is named, until a column is the run order", () => {
+    const run = { heading: "Run", name: "Run", units: "", kind: "number", settings: 16, role: "ignore", order_left_out: "If this is the order..." };
+    assert.equal(checkWords(run, [run, temp, yieldOf]), "If this is the order...");
+    assert.equal(checkWords({ ...run, order_left_out: null }, [run, temp, yieldOf]), "", "the rows are in its order");
+    assert.equal(checkWords(run, [run, { ...run, role: "order" }, temp, yieldOf]), "", "another column is the order");
+    assert.equal(checkWords({ ...run, role: "factor" }, [run, temp, yieldOf]), "", "the reader has said what it is");
+    assert.deepEqual(importProblems([{ ...run, role: "order" }, { ...run, heading: "Trial", role: "order" }, temp, yieldOf]), [
+      "Choose one column at most as the run order.",
+    ]);
+    assert.deepEqual(importProblems([{ ...run, name: "", role: "order" }, temp, yieldOf]), [], "and it needs no name");
+  });
+
+  test("a column in use whose cells can be read two ways says how they were read", () => {
+    const read_as = "Read with a decimal comma: 1,050 as 1.05.";
+    assert.equal(checkWords({ ...yieldOf, read_as }, [temp, yieldOf]), read_as);
+    assert.equal(checkWords({ ...yieldOf, read_as, role: "ignore" }, [temp, yieldOf]), "", "nothing of it is used");
+    assert.equal(checkWords({ ...yieldOf, read_as: null }, [temp, yieldOf]), "");
   });
 
   test("only a numeric factor takes a range", () => {
@@ -69,6 +88,14 @@ describe("a table of the reader's own", () => {
     assert.deepEqual(importProblems([{ ...temp, low: 200, high: 150 }, yieldOf]), ["Temp: the low value must be below the high value."]);
     assert.deepEqual(importProblems([{ ...temp, low: null }, yieldOf]), ["Temp: the low value must be below the high value."]);
     assert.deepEqual(importProblems([temp, { ...yieldOf, kind: "empty" }]), [], "a design not yet run has no results");
+  });
+
+  test("two settings that no number tells apart are named, with what to do", () => {
+    const lot = { ...temp, heading: "Lot", name: "Lot", low: 12345678901234568, high: 12345678901234568, digits: { 0: "12345678901234567" } };
+    assert.deepEqual(importProblems([lot, yieldOf]), [
+      "Lot: 12345678901234567 and its other numbers read as the same number. To keep each, put a letter before it, such as L12345678901234567, and read the table again.",
+    ]);
+    assert.deepEqual(importProblems([{ ...lot, settings: 1 }, yieldOf]), ["Lot: the low value must be below the high value."]);
   });
 
   test("one column at most is the block, and one the whole plot; neither needs a name", () => {

@@ -16,6 +16,7 @@ export const ROLES = [
   ["sub_plot", "The sub-plot"],
   ["plot_row", "The plot row"],
   ["plot_column", "The plot column"],
+  ["order", "The run order"],
   ["ignore", "Leave it out"],
 ];
 
@@ -34,6 +35,17 @@ export function holdsWords(column) {
     return `labels: ${column.levels.join(", ")}${more}`;
   }
   return "empty";
+}
+
+/**
+ * What the reader should check about one of the table's ``columns``, or "" for nothing: how the cells of a column in
+ * use were read when they can be read two ways, such as 1,050; and a column left out that may hold the order the runs
+ * were made in, when no column is that order and the rows are not in it.
+ */
+export function checkWords(column, columns) {
+  if (column.role !== "ignore" && column.read_as) return column.read_as;
+  if (column.role === "ignore" && column.order_left_out && !columns.some((c) => c.role === "order")) return column.order_left_out;
+  return "";
 }
 
 /** A numeric factor's range is typed; a categorical one's levels are its labels. */
@@ -70,6 +82,13 @@ export function importProblems(columns) {
   for (const column of factors.filter(takesRange)) {
     const typed = (value) => (value === null || value === undefined || value === "" ? NaN : Number(value)); // a blank is no number
     const [low, high] = [typed(column.low), typed(column.high)];
+    if (low === high && column.digits && column.settings > 1) {
+      const [digits] = Object.values(column.digits);
+      problems.push(
+        `${column.name || column.heading}: ${digits} and its other numbers read as the same number. To keep each, put a letter before it, such as L${digits}, and read the table again.`,
+      );
+      continue;
+    }
     if (!(low < high)) problems.push(`${column.name || column.heading}: the low value must be below the high value.`);
   }
   return [...new Set(problems)];
@@ -118,6 +137,7 @@ async function base64Of(file) {
 export function installImport({ call, open }) {
   const dialog = $("#import-dialog");
   let table = null; // what api_read_table returned, its columns as the reader has left them
+  let checks = new Map(); // each column's line that says what to check about it
   let source = null; // what was read: {text} or {xlsx_base64}, to read another sheet of
 
   const say = (words, error = false) => {
@@ -126,6 +146,10 @@ export function installImport({ call, open }) {
   };
 
   function showProblems() {
+    for (const [column, line] of checks) {
+      line.textContent = checkWords(column, table.columns);
+      line.hidden = !line.textContent;
+    }
     const problems = table ? importProblems(table.columns) : [];
     $("#import-problems").textContent = problems.join(" ");
     $("#import-problems").hidden = !problems.length;
@@ -168,10 +192,12 @@ export function installImport({ call, open }) {
       td.dataset.label = label;
       return td;
     };
+    const check = make("span", { className: "hint todo import-check" });
+    checks.set(column, check);
     const row = make(
       "tr",
       {},
-      make("th", { scope: "row" }, column.heading, make("span", { className: "hint import-holds" }, holdsWords(column))),
+      make("th", { scope: "row" }, column.heading, make("span", { className: "hint import-holds" }, holdsWords(column)), check),
       cell("It is", role),
       cell("Name", name),
       cell("Units", units),
@@ -183,6 +209,7 @@ export function installImport({ call, open }) {
 
   function showTable(result, title) {
     table = result;
+    checks = new Map();
     $("#import-rows").replaceChildren(...table.columns.map(columnRow));
     $("#import-title").value = title ?? $("#import-title").value;
     const sheets = $("#import-sheet");

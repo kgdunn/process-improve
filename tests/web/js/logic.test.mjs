@@ -29,6 +29,8 @@ import {
   fractionText,
   withBounds,
   CAPTIONS,
+  chartTitle,
+  orderUnknown,
   MORE_CHARTS,
   chartHeight,
   simplerWords,
@@ -750,6 +752,15 @@ describe("words and numbers", () => {
     assert.match(CAPTIONS.contour(["F", "T"], { chosen: true }), /^Drawn over the two factors you chose, with the others/);
     assert.doesNotMatch(CAPTIONS.contour(["T", "P"]), /T and P/);
     assert.equal(CAPTIONS.surface_3d, "The same surface, as a shape to turn: drag it.");
+    const imported = { design_type: "given", options: { order_unknown: true } };
+    assert.equal(chartTitle("residuals_order", { options: {} }), "Residuals in the order the runs were made");
+    assert.equal(chartTitle("residuals_order", undefined), "Residuals in the order the runs were made");
+    assert.equal(chartTitle("residuals_order", imported), "Residuals in the order of the table");
+    assert.equal(chartTitle("residuals", imported), TITLES.residuals, "no other chart names the order");
+    assert.match(CAPTIONS.residuals_order([]), /^A drift or a step says something changed while the runs were made/);
+    assert.match(CAPTIONS.residuals_order([], { unordered: true }), /^The order the runs of the table were made in is not known: .* need not be one in time\.$/);
+    assert.ok(!orderUnknown({ design_type: "given", options: { order_unknown: "false" } }), "only true says so");
+    assert.ok(!orderUnknown({ design_type: "full_factorial", options: { order_unknown: true } }), "a design the page made has its order");
     const both = [{ name: "T" }, { name: "P" }];
     assert.equal(CAPTIONS.contour(["T", "P"], { factors: both }), "Drawn over both factors.", "none to hold");
     assert.deepEqual([chartHeight("contour"), chartHeight("cube")], [340, 420]);
