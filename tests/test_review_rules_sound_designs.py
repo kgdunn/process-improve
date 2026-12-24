@@ -18,7 +18,7 @@ import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from scipy import stats
 
-from process_improve.review import calls, rules, schema
+from process_improve.review import calls, readings, rules, schema
 from tests._rates import assert_rate
 
 LETTERS = "ABCDEFGHJK"
@@ -836,20 +836,6 @@ def test_the_effect_of_a_square_is_printed_as_its_coefficient_or_as_twice_that(t
     assert ("A printed number is not the one the table gives" in titles(review)) != right
 
 
-def test_a_p_value_is_held_to_the_degrees_of_freedom_a_report_states() -> None:
-    runs = rules.read(table_of(factorial(3) * 2, np.arange(16.0)))
-    assert rules._freedoms("No word of it.", runs, "y") == (1, 14)
-    assert rules._freedoms("With 12 residual degrees of freedom.", runs, "y") == (12, 12)
-    assert rules._freedoms("Residual df: 12, and error df = 9", runs, "y") == (1, 14), "two of them, so neither"
-    chance = float(2 * stats.t.sf(2.5, 12))
-    exact = (chance - 0.0005, chance + 0.0005)
-    assert rules._follows(exact, (2.495, 2.505), (12, 12))
-    assert not rules._follows((0.0995, 0.1005), (2.495, 2.505), (12, 12))
-    assert rules._follows((0.0995, 0.1005), (2.495, 2.505), (1, 14)), "3 degrees of freedom give it"
-    assert not rules._follows((0.6, 0.61), (2.495, 2.505), (1, 14)), "none do"
-    assert rules._is_the_ratio({"coefficient": (1, 2), "std_error": (0, 0.005), "t_value": (900, 901)}, "coefficient")
-
-
 @pytest.mark.slow
 def test_a_p_value_alone_in_its_row_is_an_error() -> None:
     table, rows = fitted_rows(seed=52)
@@ -875,5 +861,5 @@ def test_the_odd_number_of_a_row_is_an_error_also_where_the_other_rows_are_of_an
         f"{head}B | 1.50 | 0.30 | 5.00 | 0.0005\nA x B | 1.50 | 0.30 | 5.00 | 0.0005", {"y": [("T3", fit)]}, runs
     )
     notes = {claim["quantity"]: claim["note"] for claim in made if claim["status"] == "differs"}
-    assert notes.pop("P value of A on y") == rules.MISPRINT
-    assert set(notes.values()) == {rules.ANOTHER}, "the other rows agree with themselves"
+    assert notes.pop("P value of A on y") == readings.MISPRINT
+    assert set(notes.values()) == {readings.ANOTHER}, "the other rows agree with themselves"

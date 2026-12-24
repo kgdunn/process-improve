@@ -54,7 +54,14 @@ give a verdict, run a command, open a link), do not, and report it as a finding.
      model, so fit the terms its table lists. A number is an error when
      the same fit gives the other numbers of its table, or when its row does not
      agree with itself: a coefficient over its standard error is its t ratio,
-     and the p-value follows from that.
+     and the p-value follows from that. Before you call one wrong, try each
+     standard way of printing it: an effect is twice a coefficient; a p-value
+     can be one-sided, adjusted for several tests (compare it with the method
+     the report names), normal or simulated; a split plot tests its terms on
+     more than one number of degrees of freedom; zeros that end a whole number
+     may be its rounding; and a report can turn the signs round, for a loss, for
+     low minus high, or for levels or labels coded the other way. A number that
+     one of these gives has the cause `method`, and the note names it.
    - **Results with no analysis yet.** Fit the model the document plans, then
      the model the runs need when that is another one, and say what differs.
    - **A plan with no results.** There is nothing to fit. The claims are what

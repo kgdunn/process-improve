@@ -59,7 +59,7 @@ from process_improve.experiments.designs_mixture_process import (
     scheffe_terms,
 )
 
-from . import calls
+from . import calls, readings
 from .schema import CHECKS, same
 
 #: Where each rule draws its lines: at or past the first number a concern, at or past the second a problem.
@@ -1228,38 +1228,6 @@ STATISTICS = {
     "std_error": (r"standard\s+error|std\.?\s*err", "standard_error"),
     "t_value": (r"\bt\b|t[- ]?(?:ratio|value|statistic)", "t_ratio"),
 }
-#: What a table of a document prints in a column, by the words of the column's heading: the first that fits.
-COLUMNS = ("std_error", "t_value", "p_value", "coefficient", "effects")
-#: A printed number that is the tool's number by another convention: the tool's number times this, and what to say.
-CONVENTIONS = {
-    "effects": (0.5, "The document prints half the effect: the coefficient, with each factor from -1 to +1."),
-    "coefficient": (
-        2.0,
-        "The document prints twice the coefficient: the effect, from a factor's low setting to its high.",
-    ),
-    # The tools give the coefficient of a square as its effect. No source settles which of the two is meant.
-    "square": (2.0, "The document prints twice the coefficient of the square, as it does for a factor."),
-    "error of an effect": (2.0, "The document prints the standard error of the effect: twice the coefficient's."),
-    "size of t": (-1.0, "The document prints the size of the t ratio, without its sign."),
-}
-ANOTHER = (
-    "The tools give another number from the table, with the model these rules chose. A fit with other terms, "
-    "or other units, can give the printed one."
-)
-MISPRINT = "The fit that gives the other numbers of this table gives another number here."
-OPPOSITE = "The tools give this number with the opposite sign."
-AT_ODDS = (
-    "The row does not agree with itself, whatever the model: a coefficient over its standard error is its t ratio, "
-    "and the p-value follows from the t ratio."
-)
-#: The notes of a printed number that is an error, and not only another one than the fits here give.
-WRONG = (MISPRINT, OPPOSITE, AT_ODDS)
-#: The statistics that depend on which terms are in the model, also where the runs keep the terms uncorrelated.
-OF_THE_ERROR = ("std_error", "t_value", "p_value")
-
-
-def _number(printed: str) -> float:
-    return float(printed.replace("−", "-"))  # noqa: RUF001 - a typeset minus sign
 
 
 def _cells_of(line: str) -> list[str]:
@@ -1296,18 +1264,7 @@ def _term(cell: str, runs: Runs) -> str | None:
     return ":".join(sorted({name for name in names if name}, key=runs.names.index))
 
 
-@dataclass
-class Printed:
-    """A number of a document's table of effects that the rules can place, by the term of its row and its column."""
-
-    line: str
-    row: str  # what the row calls the term
-    term: str
-    key: str  # a key of ``STATISTICS``
-    cell: str
-
-
-def _printed(document: str, runs: Runs, responses: list[str]) -> list[tuple[str, list[Printed]]]:
+def _printed(document: str, runs: Runs, responses: list[str]) -> list[tuple[str, list[readings.Printed]]]:
     """Return the numbers of each table of effects of a document, with the response the table is of."""
     found = []
     for header, rows in _tables(document):
@@ -1317,19 +1274,43 @@ def _printed(document: str, runs: Runs, responses: list[str]) -> list[tuple[str,
         chosen = named if len(named) == 1 else responses if len(responses) == 1 else []
         if not chosen:  # the table does not say which response it is of
             continue
-        columns = [
-            next((key for key in COLUMNS if re.search(STATISTICS[key][0], cell, re.IGNORECASE)), None)
-            for cell in header
-        ]
-        numbers = [
-            Printed(line, cells[0], term, key, cell)
-            for line, cells in rows
-            if (term := _term(cells[0], runs))
-            for key, cell in list(zip(columns, cells, strict=True))[1:]
-            if key and NUMBER.fullmatch(cell)
-        ]
+        numbers = _placed(runs, chosen[0], header, rows)
         found += [(chosen[0], numbers)] if numbers else []
     return found
+
+
+def _placed(runs: Runs, response: str, header: list[str], rows: list[tuple[str, list[str]]]) -> list[readings.Printed]:
+    """Return the numbers of one table that the rules can place, by what its headings say of its columns."""
+    of = next((column for column in runs.responses if column["name"] == response), {})
+    named = [runs.heading(response), str(of.get("units") or "")]
+    columns = [None, *(readings.column_of(heading, named) for heading in header[1:])]
+    kinds = Counter(column.key for column in columns if column)
+    held = [(at, column) for at, column in enumerate(columns) if column and column.key != "freedom"]
+    freedom = next((at for at, column in enumerate(columns) if column and column.key == "freedom"), None)
+    given = {
+        cells[0]: float(cells[freedom])
+        for _, cells in rows
+        if freedom is not None and _term(cells[0], runs) and re.fullmatch(r"\d+(?:\.\d+)?", cells[freedom])
+    }
+    # A column of ones holds the degrees of freedom of the terms, and not those of the error they are tested against.
+    given = {} if set(given.values()) <= {1.0} else given
+    return [
+        readings.Printed(
+            line,
+            cells[0],
+            term,
+            column.key,
+            cells[at],
+            column.sure and kinds[column.key] == 1,
+            column.sizes,
+            place,
+            given.get(cells[0]),
+        )
+        for place, (line, cells) in enumerate(rows)
+        if (term := _term(cells[0], runs))
+        for at, column in held
+        if NUMBER.fullmatch(cells[at])
+    ]
 
 
 def _of_term(fit: Fit, key: str, term: str) -> tuple[float, list[str | int]] | None:
@@ -1357,163 +1338,65 @@ def _table_claims(document: str, fits: dict[str, list[tuple[str, Fit]]], runs: R
     gives the most of its numbers, and a number that differs is called a misprint only where that fit is the table's.
     """
     made: list[dict[str, Any]] = []
+    tables = _tables(document)
     for response, numbers in _printed(document, runs, list(fits)):
-        tried = [_against(numbers, call, fit, runs.heading(response)) for call, fit in fits[response]]
-        best = max(tried, key=lambda claims: sum(_agrees(claim) for claim in claims.values()))
-        wrong = dict.fromkeys((at for at in best if _misprinted(numbers, best, at)), MISPRINT)
-        wrong |= dict.fromkeys(_at_odds(numbers, best, _freedoms(document, runs, response)), AT_ODDS)
-        wrong |= dict.fromkeys((at for at in best if _reversed(numbers[at], best[at], runs)), OPPOSITE)
-        for at, note in wrong.items():
-            if not _agrees(best[at]):
-                best[at]["note"] = note
-        made += best.values()
+        factors = {factor["heading"]: factor["name"] for factor in runs.factors}
+        words = readings.words_of(document, runs.heading(response), factors, tables)
+        listed = {printed.term for printed in numbers}
+        own = next((fit for _, fit in fits[response] if _listed(fit) == listed), {})
+        freedom = (own.get("model_summary") or {}).get("df_residual")
+        tried = [_against(numbers, call, fit, runs, response, words, freedom) for call, fit in fits[response]]
+        best = max(tried, key=lambda claims: sum(claim.get("cause") != "unexplained" for claim in claims))
+        made += best
     return made
 
 
-def _against(numbers: list[Printed], call: str, fit: Fit, response: str) -> dict[int, dict[str, Any]]:
-    """Return the claims a fit makes of a table's numbers, by the place of each; none for a term the fit lacks."""
-    made = {}
-    of_effects = any(printed.key == "effects" for printed in numbers)
-    unsigned = not any(printed.key == "t_value" and _number(printed.cell) < 0 for printed in numbers)
-    for at, printed in enumerate(numbers):
-        given = _of_term(fit, printed.key, printed.term)
-        if given is None:
-            continue
+def _listed(fit: Fit) -> set[str]:
+    """Return the terms of a fit, as a report's table of it lists them."""
+    terms = {str(row.get("term")) for row in fit.get("coefficients") or []}
+    return {term for term in terms if term != "Intercept" and not re.fullmatch(r"Block\d+_*", term)}
+
+
+def _against(
+    numbers: list[readings.Printed],
+    call: str,
+    fit: Fit,
+    runs: Runs,
+    response: str,
+    words: readings.Words,
+    freedom: int | None,
+) -> list[dict[str, Any]]:
+    """Return the claims a fit makes of a table's numbers; none for a term the fit lacks."""
+    held = {at: _of_term(fit, printed.key, printed.term) for at, printed in enumerate(numbers)}
+    given = {at: found for at, found in held.items() if found}
+    ratios = {printed.term: _of_term(fit, "t_value", printed.term) for printed in numbers}
+    labels = {name: len({row[name] for row in runs.rows}) for name in runs.names if not runs.numeric(name)}
+    table = readings.Table(
+        numbers,
+        {at: value for at, (value, _) in given.items()},
+        {term: found[0] for term, found in ratios.items() if found},
+        words,
+        frozenset(name for name, count in labels.items() if count == 2),
+        frozenset(name for name, count in labels.items() if count > 2),
+        freedom,
+    )
+    notes = readings.judge(table)
+    made = []
+    for at, (value, place) in given.items():
+        printed = numbers[at]
         statistic = "Effect" if printed.key == "effects" else printed.key.replace("_", " ").capitalize()
-        what = {"quantity": f"{statistic} of {printed.row} on {response}"[:120], "kind": STATISTICS[printed.key][1]}
-        stated = {"stated": {"text": printed.line[:QUOTED_MOST]}}
-        meant = printed.key
-        if printed.term.startswith("I(") and meant == "effects":
-            meant = "square"
-        elif meant == "std_error" and of_effects:
-            meant = "error of an effect"
-        elif meant == "t_value" and unsigned:
-            meant = "size of t"
-        made[at] = what | stated | _compared(given, printed.cell, meant, call)  # given: the number, and its place
+        claim: dict[str, Any] = {"quantity": f"{statistic} of {printed.row} on {runs.heading(response)}"[:120]}
+        claim |= {"kind": STATISTICS[printed.key][1], "stated": {"text": printed.line[:QUOTED_MOST]}}
+        given_as = {"call": call, "key": place, "data": "D1"}
+        if note := notes[at]:
+            cause = "unexplained" if note == readings.ANOTHER or note in readings.WRONG else "method"
+            claim |= {"recomputed": {"value": _figures(value, 6)} | given_as, "status": "differs"}
+            made.append(claim | {"cause": cause, "note": note})
+        else:  # the checker does not see the zeros that a cell ends with
+            exact = readings.number(printed.cell)
+            shown = exact if same(value, exact) else _figures(value, 6)
+            made.append(claim | {"recomputed": {"value": shown} | given_as, "status": "reproduced"})
     return made
-
-
-def _agrees(claim: dict[str, Any]) -> bool:
-    """Whether a printed number is the fit's, as it stands or by a convention the rules know."""
-    return claim.get("cause") != "unexplained"
-
-
-def _misprinted(numbers: list[Printed], claims: dict[int, dict[str, Any]], at: int) -> bool:
-    """Whether the other numbers of a table say that the fit is the one it prints, so that this number is an error.
-
-    A coefficient is judged by the other coefficients, and a standard error, t ratio or p-value by the others of these,
-    since the coefficients of a balanced design are the same in every model. More than half of them must agree, and at
-    least half of the same column. A p-value printed as 0.000 agrees with most fits, so it counts for nothing.
-    """
-    key = numbers[at].key
-    family = OF_THE_ERROR if key in OF_THE_ERROR else ("coefficient", "effects")
-    others = [
-        (numbers[place].key, _agrees(claim))
-        for place, claim in claims.items()
-        if place != at and numbers[place].key in family
-        if not (numbers[place].key == "p_value" and _agrees(claim) and _number(numbers[place].cell) == 0)
-    ]
-    column = [agrees for its, agrees in others if its == key]
-    if key == "p_value" and _alone(numbers, claims, at):
-        return True
-    return 2 * sum(agrees for _, agrees in others) > len(others) and 2 * sum(column) >= len(column)
-
-
-def _alone(numbers: list[Printed], claims: dict[int, dict[str, Any]], at: int) -> bool:
-    """Whether a p-value is the one number of its row that is not the fit's, whatever the other rows hold."""
-    line = numbers[at].line
-    row = {numbers[place].key: _agrees(claim) for place, claim in claims.items() if numbers[place].line == line}
-    return all((row.get("coefficient", row.get("effects")), row.get("std_error"), row.get("t_value")))
-
-
-def _half_unit(cell: str) -> float:
-    """Return half a unit of the last decimal a cell shows."""
-    exponent = Decimal(cell.replace("−", "-")).as_tuple().exponent  # noqa: RUF001 - a typeset minus sign
-    return 0.5000001 * 10.0 ** int(exponent)
-
-
-def _rounds_to(given: float, cell: str) -> bool:
-    """Whether a number is the one a cell prints, to the decimals the cell shows: 0.0003 is printed as 0.000."""
-    return abs(given - _number(cell)) <= _half_unit(cell)
-
-
-def _between(cell: str) -> tuple[float, float]:
-    """Return the least and the largest size of the number that a cell was rounded from."""
-    size, half = abs(_number(cell)), _half_unit(cell)
-    return max(0.0, size - half), size + half
-
-
-def _freedoms(document: str, runs: Runs, response: str) -> tuple[int, int]:
-    """Return the least and the most residual degrees of freedom a report's model can have: the ones it states."""
-    freedom = r"(?:degrees\s+of\s+freedom|d\.?f\.?)"
-    stated = {int(n) for n in re.findall(rf"(?i)\b(?:residual|error)\s+{freedom}[^\d.\n|]{{0,12}}(\d+)\b", document)}
-    stated |= {int(n) for n in re.findall(rf"(?i)\b(\d+)\s+(?:residual|error)\s+{freedom}", document)}
-    if len(stated) == 1 and 0 not in stated:
-        return min(stated), min(stated)
-    return 1, max(1, sum(row[response] is not None for row in runs.rows) - 2)
-
-
-def _at_odds(numbers: list[Printed], claims: dict[int, dict[str, Any]], freedoms: tuple[int, int]) -> list[int]:
-    """Return the numbers of a table whose row does not agree with itself, past the rounding of its cells.
-
-    A coefficient over its standard error is its t ratio in every model, and an effect over its own error, or over
-    that of its coefficient. A p-value follows from the t ratio and the residual degrees of freedom: with none stated,
-    it lies between those of the fewest and the most the runs can leave. Of a row that fails, the numbers that are not
-    the fit's are the wrong ones.
-    """
-    rows: dict[str, dict[str, int]] = {}
-    for at, printed in enumerate(numbers):
-        rows.setdefault(printed.line, {})[printed.key] = at
-    wrong = []
-    for row in rows.values():
-        size = {key: _between(numbers[at].cell) for key, at in row.items()}
-        value = next((key for key in ("coefficient", "effects") if key in row), "")
-        failed = []
-        if value and "std_error" in row and "t_value" in row and not _is_the_ratio(size, value):
-            failed = [value, "std_error", "t_value"]
-        if "t_value" in row and "p_value" in row and not _follows(size["p_value"], size["t_value"], freedoms):
-            failed += ["p_value"] if not _agrees(claims.get(row["p_value"], {})) else ["t_value"]
-        wrong += [row[key] for key in failed if row[key] in claims]
-    return wrong
-
-
-def _is_the_ratio(size: dict[str, tuple[float, float]], value: str) -> bool:
-    """Whether a coefficient over its standard error can be the t ratio; an effect may stand over either error."""
-    (low, high), (least, most), (smallest, largest) = size[value], size["std_error"], size["t_value"]
-    top = high / least if least > 0 else math.inf
-    scales = (1.0, 2.0, 0.5) if value == "effects" else (1.0,)
-    return any(low / most * by <= largest and smallest <= top * by for by in scales)
-
-
-def _follows(chance: tuple[float, float], ratio: tuple[float, float], freedoms: tuple[int, int]) -> bool:
-    """Whether a p-value, of both tails or of one, can be that of a t ratio."""
-    least, most = (float(2 * stats.t.sf(t, df)) for t, df in zip(ratio[::-1], freedoms[::-1], strict=True))
-    return any(least * by <= chance[1] and chance[0] <= most * by for by in (1, 0.5))
-
-
-def _reversed(printed: Printed, claim: dict[str, Any], runs: Runs) -> bool:
-    """Whether a coefficient, effect or t ratio is the fit's but for its sign: numbers say which end is the high one."""
-    names = printed.term.removeprefix("I(").removesuffix(" ** 2)").split(":")
-    if _agrees(claim) or printed.key in ("std_error", "p_value") or not _all_numbers(runs, names):
-        return False
-    given, times = claim["recomputed"]["value"], CONVENTIONS.get(printed.key, (1.0, ""))[0]
-    return _number(printed.cell) != 0 and any(_rounds_to(-given * by, printed.cell) for by in (1.0, times))
-
-
-def _compared(held: tuple[float, list[str | int]], cell: str, meant: str, call: str) -> dict[str, Any]:
-    """Return how a printed number stands against the tool's: the same, the same by another convention, or not.
-
-    ``held`` is the tool's number and its place in the call's output, and ``meant`` a key of ``CONVENTIONS``, if any.
-    """
-    (given, place), printed = held, _number(cell)
-    if same(given, printed) or _rounds_to(given, cell):
-        value = printed if same(given, printed) else _figures(given, 6)  # the checker does not see the cell's zeros
-        return {"recomputed": {"value": value, "call": call, "key": place, "data": "D1"}, "status": "reproduced"}
-    times, convention = CONVENTIONS.get(meant, (None, ""))
-    known = times is not None and (same(given * times, printed) or _rounds_to(given * times, cell))
-    recomputed = {"value": _figures(given, 6), "call": call, "key": place, "data": "D1"}
-    cause, note = ("method", convention) if known else ("unexplained", ANOTHER)
-    return {"recomputed": recomputed, "status": "differs", "cause": cause, "note": note}
 
 
 Candidate = tuple[float, dict[str, Any], str, str, tuple[str, ...]]
@@ -1554,7 +1437,7 @@ def claims(document: str, fits: dict[str, list[tuple[str, Fit]]], runs: Runs) ->
     prose = "\n".join(line for line in document.splitlines() if len(_cells_of(line)) < 2)
     for sentence in filter(None, (found.group().strip() for found in SENTENCE.finditer(prose))):
         for printed in NUMBER.findall(sentence):
-            value = _number(printed)
+            value = readings.number(printed)
             hits = [c for c in pool if same(c[0], value) and all(re.search(w, sentence, re.IGNORECASE) for w in c[4])]
             if len({hit[2] for hit in hits}) != 1 or (hits[0][2], printed) in used:  # two fits can give one number
                 continue
@@ -1733,7 +1616,7 @@ def _findings(
             for c in wrong[:3]
         ]
         found = {"severity": "presentation", "title": "A printed number is not the one the table gives"}
-        odd = f" {AT_ODDS}" if any(c["note"] == AT_ODDS for c in wrong) else ""
+        odd = f" {readings.AT_ODDS}" if any(c["note"] == readings.AT_ODDS for c in wrong) else ""
         found |= {"detail": "; ".join(printed) + "." + odd, "evidence": [c["id"] for c in wrong[:12]]}
         found |= {"consequence": "A reader who relies on the printed number is misled."}
         findings.append(
@@ -1788,7 +1671,7 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
     tried = {name: [fit, *(each for response, each in reduced if response == name)] for name, fit in fits.items()}
     made = claims(document, tried, runs) if document else []
     differ = [claim for claim in made if claim.get("cause") == "unexplained"]
-    wrong = [claim for claim in differ if claim["note"] in WRONG]
+    wrong = [claim for claim in differ if claim["note"] in readings.WRONG]
     if made:
         answers["data_as_analyzed"] = _as_analyzed(made, differ, wrong)
     elif document and fits:

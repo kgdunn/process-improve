@@ -8,3 +8,7 @@
   A number is also called wrong where its row does not agree with itself, whatever the model: a coefficient over its
   standard error is its t ratio, and the p-value follows from that; and where it is the fit's with the opposite sign.
   The effect of a square is right as its coefficient or as twice that, since no source settles which is meant.
+  No number is called wrong that a standard way of printing it gives, and the review names the way: one tail or two,
+  a p-value of the normal distribution, sizes with no sign, the error of an effect, two labels coded either way, and
+  levels or a response that the report says run the other way round. A p-value adjusted for several tests or taken from
+  a simulation, the limits of an interval, and a column with a heading that is not known are not held against the fit.
