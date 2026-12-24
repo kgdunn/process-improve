@@ -22,7 +22,7 @@ another (e.g. does aging change some formulations more than others). When the
 omnibus factor effect is real, two post-hoc procedures answer the follow-up
 question:
 
-* :func:`tukey_hsd` - all-pairwise Tukey HSD, using the blocked-model error
+* :func:`tukey_hsd` - all-pairwise Tukey HSD, using the blocked-model means, error
   mean square and the studentized-range distribution, so the block (panelist)
   variance is removed from the yardstick. Answers "which treatments differ from
   which". A compact-letter display groups treatments that are not separable.
@@ -56,7 +56,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -66,6 +66,9 @@ from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
 from process_improve.univariate.metrics import _check_probability, confidence_interval
+
+if TYPE_CHECKING:
+    from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 #: Regular expression that recovers the original column name from a patsy
 #: ``C(Q('name'))`` term, so ANOVA tables read in the caller's own vocabulary.
@@ -87,13 +90,20 @@ class ComparisonResult:
         the stratum column when the comparison was stratified.
     dunnett : pandas.DataFrame
         Dunnett-vs-control contrasts (see :func:`dunnett_vs_control`); empty when
-        no ``control`` was given.
+        no ``control`` was given. Its ``meandiff`` is the difference of the plain
+        means, not of the adjusted means that ``tukey`` compares.
     letters : pandas.DataFrame
         Compact-letter display: one row per (stratum, attribute, level) with a
         ``letters`` string. Treatments that share a letter are not separable at
-        the chosen ``alpha``.
+        the chosen ``alpha``, or could not be compared: see the NaN rows of
+        ``tukey``.
     means : pandas.DataFrame
-        Per (stratum, attribute, level) mean, confidence interval and ``n``.
+        Per (stratum, attribute, level): the ``mean`` of the scores as they stand
+        with its confidence interval, ``adjusted_mean`` and ``n``. The adjusted
+        means are the ones that ``tukey`` and ``letters`` compare (see
+        :func:`tukey_hsd`); they differ from ``mean`` only when the blocks did
+        not all score every level the same number of times, and are NaN when the
+        blocks do not connect all the levels.
     config : dict
         The resolved call arguments, for provenance.
     """
@@ -113,12 +123,36 @@ def _clean_term(term: str) -> str:
 
 
 def _formula(factors: list[str], block: str | None, *, interactions: bool) -> str:
-    """Build the OLS formula for one attribute."""
+    """Build the OLS formula for one attribute.
+
+    The levels are coded to sum to zero. With patsy's default coding, the Type III row of a factor
+    that is in an interaction tests that factor at one level of the other, not its main effect.
+    """
     joiner = " * " if (interactions and len(factors) > 1) else " + "
-    terms = joiner.join(f"C(Q('{f}'))" for f in factors)
+    terms = joiner.join(f"C(Q('{f}'), Sum)" for f in factors)
     if block is not None:
-        terms = f"{terms} + C(Q('{block}'))"
+        terms = f"{terms} + C(Q('{block}'), Sum)"
     return f"score ~ {terms}"
+
+
+def _untestable_terms(model: RegressionResultsWrapper) -> set[str]:
+    """Return the terms of ``model`` that the scores cannot test, because a combination of levels has none.
+
+    A term is testable when each of its coefficients has one least-squares value, whatever the
+    other coefficients are. Where a combination is empty, the solver still returns a number, which
+    is one of many that fit equally well.
+    """
+    exog = np.asarray(model.model.exog, dtype=float)
+    if np.linalg.matrix_rank(exog) == exog.shape[1]:
+        return set()
+    unique = np.linalg.pinv(exog) @ exog
+    data = model.model.data
+    info = getattr(data, "model_spec", None) or data.design_info  # statsmodels 0.15 holds it as model_spec, 0.14 not
+    return {
+        term.name()
+        for term in info.terms
+        if not np.allclose(unique[info.slice(term)], np.eye(exog.shape[1])[info.slice(term)], atol=1e-8)
+    }
 
 
 def factorial_anova(
@@ -138,7 +172,9 @@ def factorial_anova(
     factors : list of str
         Column names of the fixed factors of interest (e.g.
         ``["formulation", "condition"]``). With more than one factor and
-        ``interactions=True`` their full crossed model is fitted.
+        ``interactions=True`` their full crossed model is fitted. The row of a
+        factor is then still its main effect: its levels are compared on their
+        averages over the levels of the other factors, each level counted equally.
     block : str or None
         Column treated as a blocking factor (default ``"panelist_id"``). Pass
         ``None`` for no block.
@@ -152,7 +188,12 @@ def factorial_anova(
         ``F`` and ``p_value``. The ``Residual`` row gives the error term. An
         attribute whose model cannot be fitted (too few observations, a singular
         design) yields a single ``source="(model failed)"`` row rather than
-        aborting the sweep.
+        aborting the sweep. A term that the scores cannot test, because a
+        combination of its levels has no score, has NaN in every column and the
+        reason in ``note``. Where the empty combination is one of factors,
+        ``interactions=False`` can still test the main effects; it does not help
+        a factor confounded with the block, such as one whose levels went to
+        separate panelists.
 
     Examples
     --------
@@ -163,12 +204,15 @@ def factorial_anova(
         raise KeyError(f"panel is missing required column(s): {missing}")
 
     formula = _formula(factors, block, interactions=interactions)
+    # Only the model's own columns: a column named "Sum" or "C" would hide patsy's name of that spelling.
+    columns = list(dict.fromkeys(["score", *factors, *([block] if block else [])]))
     rows: list[dict[str, Any]] = []
     for attribute in sorted(panel["attribute"].unique()):
         sub = panel[panel["attribute"] == attribute].dropna(subset=["score"])
         try:
-            model = ols(formula, data=sub).fit()
+            model = ols(formula, data=sub[columns]).fit()
             table = anova_lm(model, typ=3)
+            untestable = _untestable_terms(model)
         except Exception as exc:  # noqa: BLE001 - degenerate design should not abort the sweep
             rows.append(
                 {
@@ -185,6 +229,16 @@ def factorial_anova(
             continue
         for term, record in table.iterrows():
             if term == "Intercept":
+                continue
+            if term in untestable:
+                rows.append(
+                    {
+                        "attribute": str(attribute),
+                        "source": _clean_term(str(term)),
+                        **dict.fromkeys(("df", "sum_sq", "mean_sq", "F", "p_value"), float("nan")),
+                        "note": "Not testable: a combination of the levels in the model has no score.",
+                    }
+                )
                 continue
             df_term = float(record["df"])
             ss_term = float(record["sum_sq"])
@@ -203,17 +257,40 @@ def factorial_anova(
     return pd.DataFrame(rows)
 
 
-def _group_means(sub: pd.DataFrame, factor: str) -> pd.DataFrame:
-    """Per-level mean and non-missing count for one attribute subset."""
-    grouped = sub.dropna(subset=["score"]).groupby(factor, observed=True)["score"]
-    return pd.DataFrame({"mean": grouped.mean(), "n": grouped.count()})
+def _adjusted_means(
+    sub: pd.DataFrame, factor: str, block: str | None
+) -> tuple[pd.Series, np.ndarray, np.ndarray, float]:
+    """Least-squares means of the levels of ``factor``, adjusted for ``block``.
 
+    Fits ``score ~ factor + block`` with one column per level and the blocks coded to sum to zero, so
+    the coefficient of a level is its mean over all the blocks, each counted once, whoever scored it.
 
-def _blocked_error(sub: pd.DataFrame, factor: str, block: str | None) -> tuple[float, float]:
-    """Return (mean-square error, error degrees of freedom) of ``score ~ factor + block``."""
-    formula = _formula([factor], block, interactions=False)
-    model = ols(formula, data=sub.dropna(subset=["score"])).fit()
-    return float(model.mse_resid), float(model.df_resid)
+    Returns
+    -------
+    tuple[pandas.Series, numpy.ndarray, numpy.ndarray, float]
+        The mean of each level; their covariance matrix, on the error mean square of the fit; for
+        each pair of levels, whether the scores can separate them; and the error degrees of freedom.
+        Two levels that no chain of blocks connects cannot be separated: their difference is mixed
+        with the difference between the blocks that scored them.
+    """
+    sub = sub.dropna(subset=["score", factor, *([block] if block else [])])
+    by_level = sub.groupby(factor, observed=True)
+    n_levels = by_level.ngroups
+    exog = np.eye(n_levels)[by_level.ngroup()]
+    if block is not None:
+        by_block = sub.groupby(block, observed=True)
+        codes = np.vstack([np.eye(by_block.ngroups), -np.ones(by_block.ngroups)])[1:, 1:]
+        exog = np.hstack([exog, codes[by_block.ngroup()]])
+    scores = sub["score"].to_numpy(dtype=float)
+    inverse = np.linalg.pinv(exog)
+    coefficients = inverse @ scores
+    df_err = len(scores) - int(np.linalg.matrix_rank(exog))
+    mse = float(np.sum((scores - exog @ coefficients) ** 2)) / df_err if df_err > 0 else float("nan")
+    # A difference has one least-squares value when its two rows here are the same, and a mean when its row is zero.
+    several = (inverse @ exog - np.eye(exog.shape[1]))[:n_levels]
+    separable = np.isclose(several[:, None, :], several[None, :, :], atol=1e-8).all(axis=2)
+    means = pd.Series(coefficients[:n_levels], index=by_level.size().index)
+    return means, mse * (inverse @ inverse.T)[:n_levels, :n_levels], separable, float(df_err)
 
 
 def tukey_hsd(
@@ -225,10 +302,13 @@ def tukey_hsd(
 ) -> pd.DataFrame:
     """All-pairwise Tukey HSD of ``factor`` levels, one comparison per attribute.
 
-    The critical difference uses the error mean square of the blocked model
-    ``score ~ C(factor) + C(block)`` and the studentized-range distribution, so
-    the block (panelist) variance is removed. Unequal group sizes use the
-    Tukey-Kramer standard error.
+    The differences, their standard errors and the error mean square all come from
+    the blocked model ``score ~ C(factor) + C(block)``, and the critical value from
+    the studentized-range distribution, so the block (panelist) variance is removed.
+    The means compared are therefore the least-squares means: each block counts
+    once in every mean, so a panelist who scores high and missed one level does not
+    lower that level. When every block scored every level the same number of
+    times, they are the plain means. Unequal numbers of scores follow Tukey-Kramer.
 
     Parameters
     ----------
@@ -245,29 +325,31 @@ def tukey_hsd(
     -------
     pandas.DataFrame
         One row per (attribute, pair) with ``group1``, ``group2``, ``meandiff``
-        (group1 minus group2), ``se``, ``q_stat``, ``p_value``, the
-        ``(ci_low, ci_high)`` simultaneous interval and ``reject``.
+        (group1 minus group2, adjusted for the block), ``se``, ``q_stat``,
+        ``p_value``, the ``(ci_low, ci_high)`` simultaneous interval and
+        ``reject``. The numbers are NaN, and ``reject`` is False, for two levels
+        that no chain of blocks connects (one group of panelists scored one, and
+        another group the other): their difference cannot be told from the
+        difference between the panelists.
     """
     rows: list[dict[str, Any]] = []
     for attribute in sorted(panel["attribute"].unique()):
         sub = panel[panel["attribute"] == attribute].dropna(subset=["score"])
-        means = _group_means(sub, factor)
-        levels = list(means.index)
-        n_levels = len(levels)
-        if n_levels < 2:
+        if sub[factor].nunique() < 2:
             continue
         try:
-            mse, df_err = _blocked_error(sub, factor, block)
+            means, covariance, separable, df_err = _adjusted_means(sub, factor, block)
         except Exception:  # noqa: BLE001, S112 - degenerate attribute is skipped
             continue
-        if not (df_err > 0 and mse > 0):
+        if not (df_err > 0 and covariance[0, 0] > 0):
             continue
+        n_levels = len(means)
         q_crit = float(studentized_range.ppf(1.0 - alpha, n_levels, df_err))
-        for a, b in combinations(levels, 2):
-            mean_a, mean_b = float(means.loc[a, "mean"]), float(means.loc[b, "mean"])
-            n_a, n_b = float(means.loc[a, "n"]), float(means.loc[b, "n"])
-            se = float(np.sqrt(mse / 2.0 * (1.0 / n_a + 1.0 / n_b)))
-            diff = mean_a - mean_b
+        for i, j in combinations(range(n_levels), 2):
+            a, b = means.index[i], means.index[j]
+            variance = covariance[i, i] + covariance[j, j] - 2.0 * covariance[i, j]
+            se = float(np.sqrt(variance / 2.0)) if separable[i, j] else float("nan")
+            diff = float(means.iloc[i] - means.iloc[j]) if separable[i, j] else float("nan")
             q_stat = abs(diff) / se if se > 0 else float("nan")
             p_value = float(studentized_range.sf(q_stat, n_levels, df_err)) if se > 0 else float("nan")
             half = q_crit * se
@@ -300,7 +382,10 @@ def dunnett_vs_control(
     Uses :func:`scipy.stats.dunnett`, which pools the within-level variance and
     controls the family-wise error for the many-treatments-vs-one-control family
     (tighter than all-pairwise Tukey when the control is the only reference of
-    interest). Unlike :func:`tukey_hsd` it does not remove a block term.
+    interest). Unlike :func:`tukey_hsd` it does not remove a block term:
+    ``meandiff`` is the difference of the plain means, not of the adjusted means
+    that :func:`tukey_hsd` compares. When a panelist missed a level, the two can
+    differ, in sign too.
 
     Parameters
     ----------
@@ -394,7 +479,7 @@ def _letters_table(tukey: pd.DataFrame, means: pd.DataFrame, factor: str, alpha:
     """Build the compact-letter-display table from a Tukey frame and level means."""
     rows: list[dict[str, Any]] = []
     for attribute, grp in means.groupby("attribute", observed=True):
-        ordered = list(grp.sort_values("mean", ascending=False)[factor].astype(str))
+        ordered = list(grp.sort_values(["adjusted_mean", "mean"], ascending=False)[factor].astype(str))
         pairs = tukey[tukey["attribute"] == attribute]
         sig = {frozenset((str(r.group1), str(r.group2))) for r in pairs.itertuples() if bool(r.reject)}
         mapping = _compact_letter_display(ordered, sig)
@@ -402,8 +487,12 @@ def _letters_table(tukey: pd.DataFrame, means: pd.DataFrame, factor: str, alpha:
     return pd.DataFrame(rows)
 
 
-def _means_table(panel: pd.DataFrame, factor: str, conf_level: float) -> pd.DataFrame:
-    """Per (attribute, level) mean with a confidence interval and count."""
+def _means_table(panel: pd.DataFrame, factor: str, block: str | None, conf_level: float) -> pd.DataFrame:
+    """Per (attribute, level) mean with a confidence interval, block-adjusted mean and count."""
+    adjusted: dict[Any, pd.Series] = {}
+    for name, sub in panel.dropna(subset=["score"]).groupby("attribute", observed=True):
+        means, _, separable, _ = _adjusted_means(sub, factor, block)
+        adjusted[name] = means if separable.all() else means * float("nan")
     rows: list[dict[str, Any]] = []
     for (attr, lvl), grp in panel.groupby(["attribute", factor], observed=True):
         scores = grp[["score"]].dropna()
@@ -419,6 +508,7 @@ def _means_table(panel: pd.DataFrame, factor: str, conf_level: float) -> pd.Data
                 "mean": center,
                 "ci_low": float(lo),
                 "ci_high": float(hi),
+                "adjusted_mean": float(adjusted[attr].get(lvl, float("nan"))) if attr in adjusted else float("nan"),
                 "n": int(scores.shape[0]),
             }
         )
@@ -497,7 +587,7 @@ def compare_products(  # noqa: PLR0913
         sub = panel if stratum is None else panel[panel[within] == stratum]
         label = "all" if stratum is None else str(stratum)
 
-        means = _means_table(sub, primary, conf_level)
+        means = _means_table(sub, primary, block, conf_level)
         tukey = tukey_hsd(sub, factor=primary, block=block, alpha=alpha)
         letters = _letters_table(tukey, means, primary, alpha)
         for frame in (means, tukey, letters):

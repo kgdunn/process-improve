@@ -69,7 +69,10 @@ class AnalysisResult:
     product_means : pandas.DataFrame
         Per product-by-attribute mean with a confidence interval.
     pca : dict
-        Product sensory map: ``scores``, ``loadings``, ``explained_variance``.
+        Product sensory map: ``scores``, ``loadings``, ``explained_variance``, from
+        the product means with each attribute centred over the products, so the map
+        shows how the products differ. The attributes are not scaled: one in which
+        the products differ more weighs more.
     config : dict
         The options the analysis ran with.
     """
@@ -793,10 +796,16 @@ def product_means(panel: pd.DataFrame, conf_level: float = 0.95) -> pd.DataFrame
 
 
 def _pca_map(agg: pd.DataFrame, n_components: int = 2) -> dict[str, Any]:
-    """Fit a PCA on the product-by-attribute means and return the map."""
+    """Fit a PCA on the product-by-attribute means, each attribute centred, and return the map.
+
+    ``PCA`` does not centre. On the means as they stand, component 1 is the average level of each
+    attribute, which says nothing about how the products differ. The attributes are not scaled: they
+    are scored on one scale, and scaling would give one in which the products hardly differ the
+    same weight as the others.
+    """
     filled = agg.dropna(axis=1, how="any")
     max_comp = max(1, min(n_components, filled.shape[0] - 1, filled.shape[1]))
-    pca = PCA(n_components=max_comp).fit(filled)
+    pca = PCA(n_components=max_comp).fit(filled - filled.mean())
     return {
         "scores": pca.scores_,
         "loadings": pca.loadings_,

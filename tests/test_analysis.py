@@ -681,6 +681,28 @@ class TestResidualDiagnostics:
             without = exog @ np.linalg.lstsq(exog[rest], y[rest])[0]
             assert distance == pytest.approx(np.sum((fitted - without) ** 2) / (8 * mean_square), rel=1e-8)
 
+    @pytest.mark.parametrize(("centre", "half_range"), [(0.0, 1.0), (1000.0, 3.3), (150.7, 9.3), (71.3, 0.7)])
+    def test_a_run_fitted_whatever_its_response_has_no_cooks_distance(self, centre: float, half_range: float) -> None:
+        """Four corners alone in a block, with their interaction: each has a leverage of 1, in any units.
+
+        In actual units the leverage came out one rounding error below 1, and Cook's distance as 6 to 10 (2,194 on
+        another machine) for a run whose residual is rounding error.
+        """
+        corners = [(-1, -1, 10.1), (1, -1, 14.0), (-1, 1, 11.9), (1, 1, 16.1)]
+        rows = [(1, centre + half_range * a, centre + half_range * b, y) for a, b, y in corners]
+        runs = pd.DataFrame(
+            [*rows, *((2, centre, centre, y) for y in (13.0, 13.2, 12.9))], columns=["Block", "A", "B", "y"]
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = analyze_experiment(
+                runs, response_column="y", model="y ~ C(Block) + A*B", analysis_type="residual_diagnostics"
+            )["residual_diagnostics"]
+        np.testing.assert_allclose(found["leverage"][:4], 1.0, atol=1e-8)
+        for key in ("cooks_distance", "studentized_residuals", "externally_studentized_residuals"):
+            assert all(value is None or np.isnan(value) for value in found[key][:4]), key
+            assert np.isfinite(found[key][4:]).all(), f"the center runs keep their {key}"
+
     def test_studentized_residuals(self) -> None:
         """Each residual over its standard error, with s from all the runs and from the others."""
         df = _two_factor_replicated()

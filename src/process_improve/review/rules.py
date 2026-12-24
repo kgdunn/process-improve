@@ -370,8 +370,20 @@ def _level(value: float, limits: tuple[float, float], under: bool = False) -> st
 
 
 def _figures(value: float, figures: int = 2) -> float:
-    """Round to a few significant figures, as a review writes a number: the checker looks for it in the call."""
+    """Round to a few significant figures, as a review writes a number: the checker looks for it in the call.
+
+    A number with more whole digits than ``figures`` is rounded to the unit instead: JSON writes 2200 with no
+    mark of which of its digits were kept, so the checker reads it as exact to the unit
+    (:func:`~process_improve.review.schema.within`), and 2194.29 quoted as 2200 was not the number of the call.
+    """
+    if math.isfinite(value) and abs(value) >= 10**figures:
+        return float(round(value))
     return float(f"{value:.{figures}g}")
+
+
+def _said(value: float) -> str:
+    """Return a rounded number as the words of a review give it: in full, 2330952 and not 2.33095e+06."""
+    return f"{_figures(value):.12g}"
 
 
 def _cited(value: float, call: str, *key: str | int) -> dict[str, Any]:
@@ -428,7 +440,7 @@ def _balance(design: dict[str, Any]) -> Answer | None:
         return None
     worst, term = max(inflation)
     status = _level(worst, LIMITS["vif"])
-    words = f"The largest variance inflation of a term is {_figures(worst):g}: {BALANCE[status]}."
+    words = f"The largest variance inflation of a term is {_said(worst)}: {BALANCE[status]}."
     return Answer(status, words, (_cited(worst, "T1", "vif", term),))
 
 
@@ -492,7 +504,7 @@ def _power(design: dict[str, Any]) -> Answer | None:
         return None
     least, term = min(power)
     words = "The table names no size of effect that matters. For an effect of twice the noise's standard deviation, "
-    words += f"from low to high, the least power among the model's terms is {_figures(least):g}."
+    words += f"from low to high, the least power among the model's terms is {_said(least)}."
     return Answer(_level(least, LIMITS["power"], under=True), words, (_cited(least, "T1", "power", term),))
 
 
@@ -515,7 +527,7 @@ def _order(runs: Runs, trend: dict[str, Any], call: str) -> Answer:
         "problem": f"The settings of {name} follow the order of the runs, as in a table listed in standard order: "
         f"a drift over the runs would look like an effect of {name}.",
     }[status]
-    words += f" The largest correlation of a factor with the run order is {_figures(held):g}."
+    words += f" The largest correlation of a factor with the run order is {_said(held)}."
     return Answer(status, words, (_cited(held, call, "column_correlation", "matrix", row, order),))
 
 
@@ -542,7 +554,7 @@ def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
     if not isinstance(difference, int | float) or not isinstance(p_value, int | float):
         return None
     side = "more" if difference < 0 else "less"
-    words = f"{name}: the centre runs average {_figures(abs(difference)):g} {side} than the other runs"
+    words = f"{name}: the centre runs average {_said(abs(difference))} {side} than the other runs"
     words += ", with the blocks and the factors' own effects allowed for" if curve.get("note") else ""
     cited = (
         _cited(difference, call, "curvature_test", "difference"),
@@ -570,13 +582,11 @@ def _model(name: str, fit: Fit, call: str) -> Answer | None:
         return Answer("cannot_tell", f"{name}: {EXACT}. Nothing is left to show whether it lacks a term.")
     if isinstance(lack, int | float) and lack < P_VALUE:
         words = f"{name}: the model does not fit. Its lack of fit is larger than the repeated runs' noise explains "
-        return Answer(
-            "problem", words + f"(p-value {_figures(lack):g}).", (_cited(lack, call, "lack_of_fit", "p_value"),)
-        )
+        return Answer("problem", words + f"(p-value {_said(lack)}).", (_cited(lack, call, "lack_of_fit", "p_value"),))
     explained = summary.get("r_squared")
     if not isinstance(explained, int | float):
         return None
-    words = f"{name}: no sign that the model lacks a term. It explains {_figures(100 * explained):g}% of the variation."
+    words = f"{name}: no sign that the model lacks a term. It explains {_said(100 * explained)}% of the variation."
     return Answer("ok", words, (_cited(explained, call, "model_summary", "r_squared"),))
 
 
@@ -642,18 +652,18 @@ def _outliers(runs: Runs, response: str, fit: Fit, call: str, second: tuple[str,
         "concern": f"Row {row} of the table stands apart from the others",
         "problem": f"Row {row} of the table is out of line with the others",
     }[status]
-    words = f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_figures(residual):g}"
+    words = f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_said(residual)}"
     cited = [_cited(residual, call, here, "externally_studentized_residuals", at)]
     if where is not None:  # the tool gave a Cook's distance
-        words += f", and the largest Cook's distance {_figures(far):g}"
+        words += f", and the largest Cook's distance {_said(far)}"
         cited.append(_cited(far, call, here, "cooks_distance", where))
     words += "."
     with_it, less = _effects(fit), _effects(second[1]) if second else {}
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
     if second and term in less:
         was, now = with_it[term], less[term]
-        words += f" Without row {second[2]} the largest effect, of {runs.headed(term)}, is {_figures(now):g}; "
-        words += f"with it, {_figures(was):g}." + (" Its sign changes." if was * now < 0 else "")
+        words += f" Without row {second[2]} the largest effect, of {runs.headed(term)}, is {_said(now)}; "
+        words += f"with it, {_said(was)}." + (" Its sign changes." if was * now < 0 else "")
         cited += [_cited(now, second[0], *_effect_key(second[1], term)), _cited(was, call, *_effect_key(fit, term))]
     return Answer(status, words, tuple(cited))
 

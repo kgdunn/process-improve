@@ -150,7 +150,9 @@ _PANEL_PROCESSING = AnalysisRecipe(
                 "Run sensory_panel_check on the validated panel (no covariates are needed). Read the "
                 "scorecard (discrimination, agreement, scale_shift, scale_spread, drift), the flagged "
                 "panelists and their reasons, and the Mixed Assessor Model results: each panelist's scaling "
-                "coefficient beta per attribute, and the MAM versus classical product-effect F-tests."
+                "coefficient beta per attribute, and the MAM versus classical product-effect F-tests. Read "
+                "scorecard_notes as well: a null discrimination (no replicates, for example) or drift (fewer "
+                "than three sessions, for example) has its reason there, and is not a good or a bad result."
             ),
             tools=["sensory_panel_check"],
         ),
@@ -161,10 +163,11 @@ _PANEL_PROCESSING = AnalysisRecipe(
                 "like the rest of the panel; beta below 1 means they compress it (scores bunched together); "
                 "beta above 1 means they stretch it. A large offset means they sit consistently high or low. "
                 "Low agreement means their ranking of the products does not track the panel, which is "
-                "genuine disagreement rather than a scale habit. A panelist is flagged only when it is both "
-                "an outlier and genuinely poor on agreement or discrimination. When the MAM product F-test "
-                "is larger than the classical one, removing scale-use differences makes the products "
-                "separate more clearly."
+                "genuine disagreement rather than a scale habit. A panelist is flagged when it is both an "
+                "outlier and genuinely poor on agreement or discrimination. An agreement at or below 0 is a "
+                "reason on its own when the panel has a consensus on the products; scorecard_notes says when it "
+                "has none. When the MAM product F-test is larger than the classical one, removing "
+                "scale-use differences makes the products separate more clearly."
             ),
         ),
         RecipeStep(

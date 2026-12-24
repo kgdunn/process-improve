@@ -32,6 +32,7 @@ import re
 import statistics
 import unicodedata
 from collections.abc import Callable, Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 
@@ -284,7 +285,8 @@ def within(printed: float) -> float:
     """
     if not math.isfinite(printed):
         return math.nan  # nothing is within it
-    written = len(f"{abs(printed):.12f}".rstrip("0").partition(".")[2])
+    # The shortest text that reads back as the number: twelve decimals of 99999.9 are 99999.899999999994.
+    written = max(0, -int(Decimal(repr(printed)).normalize().as_tuple().exponent))
     two_figures = 1 - math.floor(math.log10(abs(printed))) if printed else 9  # a zero is a zero, float noise aside
     return 0.5 * 10 ** -max(written, two_figures) + 1e-12
 

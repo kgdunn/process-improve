@@ -142,10 +142,37 @@ builds a per-panelist scorecard
 (:func:`~process_improve.sensory.panel_scorecard`) rating each panelist on
 discrimination (do they separate the products), agreement (do they rank
 products like the rest of the panel), scale use, and drift across sessions. A
-panelist is flagged only when it is both an outlier and genuinely poor on
-agreement or discrimination. Passing ``drop_panelists="auto"`` removes the
-flagged panelists before relating, so a noisy panelist does not contaminate the
-product conclusions.
+panelist is flagged when it is both an outlier and genuinely poor on agreement or
+discrimination, or when its agreement is 0 or less and the panel has a consensus on
+the products (a median agreement of 0.5 or more). Passing
+``drop_panelists="auto"`` removes the flagged panelists before relating, so a noisy panelist does not contaminate the
+product conclusions. A value that the panel cannot give is ``NaN``, and
+``result.panel.notes`` says why.
+
+Agreement is the correlation of a panelist's product means with those of the other
+panelists, over all the attributes. Each attribute is centred first, so that it
+measures the products and not the levels at which the attributes sit, which every
+panelist reproduces. It is near 0 for a panelist who guesses. When the panel has no
+consensus on the products, an agreement below 0 is not by itself a reason to flag a
+panelist, and the notes say so.
+
+Discrimination is the fraction of the variance of a panelist's scores that is between
+products, adjusted for the degrees of freedom and averaged over the attributes. It averages 0
+for panelists who cannot tell the products apart, whatever the number of products,
+replicates and attributes, and is 1 for one who repeats every score exactly. With few
+attributes and two replicates one value scatters widely, and about one guesser in eight
+passes the flag level. It needs replicates: with one score for each product, the products cannot be told from the
+noise.
+
+Drift is the correlation of a panelist's mean score with the order of the sessions.
+It needs three sessions or more, since two always lie on a line, and labels that give
+an order: numbers, dates, an ordered categorical, or text that differs in one whole
+number only, such as ``S1`` to ``S12``, or ``1.1`` to ``1.12``, where ``1.10`` follows
+``1.9``. Labels that give one order as decimals and another as numbered parts, such as
+``0.25``, ``0.5`` and ``0.75`` written as text, give no drift: pass them as numbers. A date written as one number with the day first, such as ``28012026``, cannot
+be told from a number and is taken in the order of the numbers. On three sessions the
+drift of a steady panelist is beyond 0.9 in size about 30% of the time, as any
+correlation of three points is.
 
 .. code-block:: python
 
@@ -170,7 +197,9 @@ The observational relate output is:
 
 The result also carries supporting context: ``result.product_means`` (each
 product-by-attribute mean with a confidence interval) and ``result.pca`` (a PCA
-sensory map of the products over the attributes).
+sensory map of the products over the attributes, with each attribute centred
+over the products first; the attributes are not scaled, so one in which the products
+differ more weighs more).
 
 The designed-mode relate (factor *effects* rather than associations) is planned;
 ``mode="designed"`` raises ``NotImplementedError`` for now.
@@ -379,6 +408,13 @@ panelist who skipped a sample, a missing cell), and the interaction terms test
 whether one factor's effect depends on another, for example whether aging shifts
 some formulations more than others.
 
+The row of a factor is its main effect: its levels are compared on their averages
+over the levels of the other factors, with an interaction in the model or without
+one. When a combination of the levels has no score at all, the interaction and the
+main effects it touches have no single value. Those rows are ``NaN``, with the
+reason in the ``note`` column; ``interactions=False`` can still test the main
+effects.
+
 .. code-block:: python
 
    from process_improve.sensory import compare_products
@@ -396,7 +432,7 @@ some formulations more than others.
    result.tukey  # all-pairwise Tukey HSD contrasts
    result.dunnett  # each formulation vs the Control
    result.letters  # compact-letter display: shared letter => not separable
-   result.means  # per-level mean with a confidence interval
+   result.means  # per-level mean with a confidence interval, and the adjusted mean
 
 Set ``within="condition"`` to run the post-hoc tests as *simple effects*
 separately within each aging condition, which is the right follow-up once the
@@ -420,14 +456,26 @@ claim across the whole family of comparisons), but over different families:
 
   where :math:`g` is the number of treatments and :math:`\nu` the error degrees
   of freedom. The compact-letter display in ``result.letters`` summarizes it:
-  treatments that share a letter are not separable.
+  treatments that share a letter are not separable, or could not be compared: see
+  the ``NaN`` rows of ``result.tukey``.
+
+  The means :math:`\bar{y}` are adjusted for the panelists, as the error is: each
+  panelist counts once in every mean. With a complete panel they are the plain
+  means, and the rule above is exact. When a panelist missed a treatment, the
+  adjusted means and their standard errors come from the fitted model, so that a
+  treatment is not marked down because the panelists who score high did not score
+  it. ``result.means`` lists both, as ``mean`` and ``adjusted_mean``. Two treatments
+  that were scored by separate groups of panelists cannot be compared, and their row
+  is ``NaN``.
 
 - **Dunnett** compares **each treatment to one control**. Because those
   comparisons all share the control mean they are correlated, so the critical
   value comes from the multivariate-*t* distribution rather than the studentized
   range. Guarding fewer comparisons makes Dunnett more powerful than Tukey for
   the treatment-vs-control question, but it cannot compare two treatments to each
-  other.
+  other. It does not remove the panelist block: ``meandiff`` in ``result.dunnett`` is
+  the difference of the plain means, not of the adjusted means that Tukey compares, so
+  the two can differ, in sign too, when a panelist missed a treatment.
 
 A rule of thumb: use **Dunnett** when there is a genuine reference you are
 benchmarking against (a Control formulation, or REF for the aging axis), and
