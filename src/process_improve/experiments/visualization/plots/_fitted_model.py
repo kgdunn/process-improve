@@ -112,6 +112,17 @@ def settled(labels: dict[str, Labels], factor: str, value: Any) -> Any:  # noqa:
     raise ValueError(f"The factor {factor!r} is held at {value!r}; hold it at one of {names}{between}.")
 
 
+def refuse_no_estimate(coefficients: list[dict[str, Any]]) -> None:
+    """Refuse a model with a term whose coefficient is None, as a term that separates pass and fail results has."""
+    without = [str(entry["term"]) for entry in coefficients if entry["coefficient"] is None]
+    if without:
+        raise ValueError(
+            f"The model has no estimate of {', '.join(without)}, so it has no value to draw: the coefficient is None. "
+            "In a generalized linear model whose results separate, the note under 'separation' says why, and what "
+            "would give an estimate."
+        )
+
+
 class FittedModel:
     """A fitted model at any settings: the one evaluation behind every plot that draws a model.
 
@@ -136,13 +147,14 @@ class FittedModel:
     ------
     ValueError
         If the model is of a blend: its components sum to 1, so a plot over the coded box of the
-        factors would hold a component at 0 and draw negative proportions.
+        factors would hold a component at 0 and draw negative proportions. Or if a term has no estimate.
     """
 
     def __init__(self, plot: BasePlot, response: dict[str, Any] | None = None) -> None:
         results = plot.analysis_results
         self.response = results if response is None else response
         self.coefficients = list(self.response.get("coefficients") or [])
+        refuse_no_estimate(self.coefficients)
         self.values = np.array([float(entry["coefficient"]) for entry in self.coefficients])
         self.summary = self.response.get("model_summary") or {}
         self.terms = [str(entry["term"]) for entry in self.coefficients]

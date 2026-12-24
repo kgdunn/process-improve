@@ -23,6 +23,7 @@ import pandas as pd
 
 from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, cox_reference, effect_span
 from process_improve.experiments.designs_mixture_constrained import CUBIC_DIFFERENCE
+from process_improve.experiments.visualization.plots._fitted_model import refuse_no_estimate
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
@@ -85,7 +86,7 @@ def _blend_model(plot: BasePlot, plot_type: str) -> tuple[list[str], list[dict[s
     Raises
     ------
     ValueError
-        If the results hold no coefficients, a term is not a product of the components
+        If the results hold no coefficients, a term has no estimate, a term is not a product of the components
         (a model with an intercept, a square or a process variable), or the runs'
         settings do not sum to 1.
     """
@@ -94,6 +95,7 @@ def _blend_model(plot: BasePlot, plot_type: str) -> tuple[list[str], list[dict[s
     if not coefficients or not names:
         msg = f"plot_type={plot_type!r} needs analysis_results with the coefficients of a model of a blend."
         raise ValueError(msg)
+    refuse_no_estimate(coefficients)
     other = [c["term"] for c in coefficients if not set(_components_of(c["term"])) <= set(names)]
     if other:
         msg = (
