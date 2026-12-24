@@ -196,7 +196,9 @@ def steepest_path(
         improves the model. Also if the base names a factor whose coding has equal ends, or one
         that is not finite, so a setting of it has no coded value; or if two responses' models
         code a factor from different ranges. Also if a model has a term in a two-level categorical
-        factor, which has no settings for a path to step through.
+        factor, which has no settings for a path to step through, or is of a mixture
+        (``analyze_experiment`` names its ``mixture_components``) and no constraint holds
+        the components' total.
 
     Examples
     --------
@@ -307,6 +309,9 @@ def _compromise_path(
         ],
         "factor_names": names,
         "factor_coding": ranges,
+        "mixture_components": [
+            name for name in names if any(name in (one.get("mixture_components") or ()) for one in fits.values())
+        ],
     }
     try:
         path = _path_from(together, start, *steps, "maximize", constraints)
@@ -363,6 +368,7 @@ def _path_from(
         )
     way = slopes if goal == "maximize" else -slopes
     texts, normals, bounds, equal = _limits([] if constraints is None else constraints, names, ranges)
+    _refuse_to_leave_the_simplex(model.get("mixture_components") or [], names, ranges, normals[equal])
     legs = _legs(start, way, (normals, bounds, equal), texts)
     first = legs[0]
     lead, increment = _increment(first.direction, step, names, ranges)
@@ -834,6 +840,23 @@ def _tested_directions(
     statistic = np.maximum(size - along**2 / lengths, 0.0) / (k - 1)
     p_value = stats.chi2.sf(statistic * (k - 1), k - 1) if math.isinf(df) else stats.f.sf(statistic, k - 1, df)
     return table.assign(f_statistic=statistic, p_value=p_value, in_cone=statistic <= critical)
+
+
+def _refuse_to_leave_the_simplex(
+    components: Sequence[str], names: list[str], ranges: Mapping[str, Mapping[str, float]], held: np.ndarray
+) -> None:
+    """Refuse a path that changes the total of a mixture's *components*, which no equality *held* keeps."""
+    if not components:
+        return
+    # The change of the total for one coded unit of each factor: held when the equalities' normals make it up.
+    total = np.array([_unit(name, ranges) if name in components else 0.0 for name in names])
+    if len(held) and np.allclose(held.T @ np.linalg.lstsq(held.T, total, rcond=None)[0], total):
+        return
+    raise ValueError(
+        f"The model is of a blend, whose components sum to 1; a path of steepest ascent moves each factor on its own "
+        f"and would leave the simplex. Give steepest_path the constraint '{' + '.join(components)} == 1' and a base "
+        "that is a blend, or use optimize_responses with method='desirability' for the best blend."
+    )
 
 
 def _limits(

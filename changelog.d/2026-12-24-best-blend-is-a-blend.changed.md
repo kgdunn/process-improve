@@ -12,5 +12,6 @@
   (#1980).
 - **The coefficients of `analyze_experiment` name the components of a mixture**, under `mixture_components`. A linear
   Scheffé model has the form of any first-order model without an intercept, and is now known for a blend by them:
-  the steepest paths and `"ridge_analysis"` refuse it, as they refuse a quadratic one, where they stepped off the
-  simplex (#1980).
+  `"steepest_ascent"`, `"steepest_descent"` and `"ridge_analysis"` refuse it, as they refuse a quadratic one, where they
+  stepped off the simplex. `steepest_path` refuses a fit to blends unless an equality among its `constraints` holds the
+  components' total (#1980).

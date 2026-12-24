@@ -475,6 +475,26 @@ class TestSteepestPathAlongLimits:
         assert second["direction"]["coded"] == pytest.approx({"x1": 1.0, "x2": -1.0, "x3": 0.0}, abs=1e-12)
         assert [sum(row["coded"].values()) for row in path["steps"]] == pytest.approx([1.0] * 7)
 
+    @pytest.mark.filterwarnings("ignore")  # an intercept beside components that sum to 1 is one term too many
+    @pytest.mark.parametrize("model", [None, "main_effects"])
+    def test_a_fit_to_blends_needs_its_total_held(self, model: str | None) -> None:
+        """The default Scheffe fit went from (0, 0, 0) to (1.09, 0.55, 0.87); so did one in coded units, alike."""
+        blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (0.4, 0.3, 0.3)]
+        runs = pd.DataFrame(blends, columns=["x1", "x2", "x3"]).assign(
+            y=lambda d: 10 * d["x1"] + 5 * d["x2"] + 8 * d["x3"]
+        )
+        fit = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+        words = r"would leave the simplex\. Give steepest_path the constraint 'x1 \+ x2 \+ x3 == 1'"
+        for given in (fit, {"y": fit, "again": fit}):
+            for constraints in (None, ["x1 <= 0.8"], ["x1 + x2 == 0.5"]):
+                with pytest.raises(ValueError, match=words):
+                    steepest_path(given, 0.1, 3, base={"x1": 0.2, "x2": 0.3, "x3": 0.5}, constraints=constraints)
+            path = steepest_path(
+                given, 0.1, 3, base={"x1": 0.2, "x2": 0.3, "x3": 0.5}, constraints=["x1 + x2 + x3 == 1"]
+            )
+            settings = [row.get("actual", row["coded"]) for row in path["steps"]]
+            assert [sum(at.values()) for at in settings] == pytest.approx([1.0] * 4)
+
     def test_an_equality_in_actual_units_holds_the_actual_total(self) -> None:
         model = _model({"A": 2.0, "B": 1.0}, {"A": (10, 30), "B": (20, 60)})
         path = steepest_path(model, {"A": 5}, 3, base={"A": 20, "B": 40}, constraints=["A + B == 60"])
