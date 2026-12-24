@@ -728,8 +728,8 @@ Also:
     same number of cells: a tab, a semicolon, a comma or a bar. When several do, it is the one that
     leaves the most cells numbers, and a bar only where it makes the most columns, as a bar is
     typed inside a cell too (10|20). So a table whose numbers have a decimal comma is read as it
-    stands when a tab or a semicolon is between them, or a bar that makes more columns than the
-    commas do.
+    stands when a tab or a semicolon is between them, or a bar, unless the commas too split every
+    line into the same number of cells, and into as many as the bars or more.
     In such a table a column's own numbers show its decimal mark: beside 980.5 the cell 1,240 is
     1240, and beside 950,25 it is 1.24 and the cell 1.050 is 1050. The cells 1,234,567 and
     1,050.5 are numbers too, and 1.050,5 is 1050.5. When its numbers do not show the mark, 1,050
