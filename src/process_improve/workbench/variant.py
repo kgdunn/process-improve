@@ -350,7 +350,7 @@ class Fit:
         g, r = raw.loc[group_ids], raw.loc[reference_ids]
         spread = r.std(ddof=1)
         # Copies of 0.1 have a standard deviation of rounding error, not of zero: that is no spread either.
-        spread = spread.mask([bool(is_negligible(spread[c], r[c], rtol=1e-12)) for c in r.columns])
+        spread = spread.mask(np.array([is_negligible(spread[c], r[c], rtol=1e-12) for c in r.columns]))
         summary = pd.DataFrame(
             {
                 "group mean": g.mean(),
