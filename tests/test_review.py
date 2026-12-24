@@ -227,6 +227,21 @@ def test_the_headline_says_no_more_than_the_marks_under_it(
 GREEN = {True: ("all ok", "one unanswered", "a concern"), False: ("all ok", "a concern")}
 
 
+@pytest.mark.parametrize("verdicts", [(), ("supported",)])
+def test_numbers_that_were_not_reproduced_are_no_clean_bill(review: dict, verdicts: tuple) -> None:
+    at = list(schema.CHECKS).index("data_as_analyzed")
+    unmarked(review, verdicts, ["ok"] * at + ["cannot_tell"])
+    some = next(claim for claim in review["claims"] if claim["status"] == "reproduced")
+    other = some | {"status": "differs", "cause": "unexplained"}
+    said = []
+    for claims in ([other], [some, other], [some]):
+        review["claims"] = claims
+        said.append(schema.rating(schema.Review.model_validate(review)))
+    assert said[:2] == list(schema.UNREPRODUCED)
+    assert said[2] == schema.RATINGS[None][0 if verdicts else 1], "each number was reproduced"
+    assert {render.HEADLINE_TONE[each] for each in said[:2]} == {"warn"}
+
+
 def test_a_conclusion_nobody_could_judge_limits_the_headline(review: dict) -> None:
     unmarked(review, ("supported", "cannot_tell"))
     assert schema.rating(schema.Review.model_validate(review)) == "The conclusions hold, with limits"
@@ -279,9 +294,9 @@ def test_the_headline_takes_the_colour_of_the_finding_that_sets_it(
 def test_every_headline_has_its_colour() -> None:
     """A headline added to the ratings and not given a colour fails here, and on the page with a KeyError."""
     headlines = {headline for each in schema.RATINGS.values() for headline in each}
-    headlines |= {schema.NO_EXPERIMENT, schema.UNANSWERED}
+    headlines |= {schema.NO_EXPERIMENT, schema.UNANSWERED, *schema.UNREPRODUCED}
     assert set(render.HEADLINE_TONE) == headlines
-    assert len(headlines) == 3 * len(schema.RATINGS) - 1 + 2, "one is the same with conclusions judged or not"
+    assert len(headlines) == 3 * len(schema.RATINGS) - 1 + 4, "one is the same with conclusions judged or not"
 
 
 @pytest.mark.parametrize("still", ["a number", "a check"])

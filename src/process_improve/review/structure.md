@@ -67,6 +67,10 @@ finding for each of them: the headline does not wait for it.
 | `presentation` | The conclusions hold; the document has errors to fix | The document has errors to fix; no conclusion was judged | The plan holds; the document has errors to fix |
 | none | The conclusions hold | No check found a problem; no conclusion was judged | No conclusions to check yet; the design is sound |
 
+A finished analysis with no mark, whose numbers were not reproduced
+(`data_as_analyzed` is `cannot_tell`), has the headline "The document's numbers
+were not reproduced", or "Not all of the document's numbers were reproduced".
+
 A plan with no mark, and a check left at `cannot_tell`, has the headline "No
 check found a problem; some could not be answered".
 

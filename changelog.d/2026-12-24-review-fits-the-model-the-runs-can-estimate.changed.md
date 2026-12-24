@@ -4,3 +4,7 @@
   interaction, though they are aliased. Every review of such a table said "The model does not fit", and gave no answer
   on balance and power. The rules now test the rank of the model: a factorial with centre runs gets main effects and
   two-factor interactions, with the centre runs as its check for curvature, and that fraction gets main effects.
+  The test is of the runs that have a result, with their blocks: a term confounded with the blocks is named and left
+  out of the fit, and a blank result is reviewed as if its run were not in the table. The scatter of settings typed as
+  measured is not taken for a square of each factor. Two settings that move together in every run are named, where the
+  review said that the model does not fit, and one factor at three levels is no longer told to add axial runs.

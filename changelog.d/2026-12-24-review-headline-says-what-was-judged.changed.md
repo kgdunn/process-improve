@@ -5,3 +5,5 @@
   a check left at "cannot tell" is headed "No check found a problem; some could not be answered". A conclusion marked
   not supported, or a check marked a problem, now sets the headline also when the reviewer wrote no finding for it. No
   part of a stored review changes, and the new headlines are in plain ink, not in green.
+  A finished analysis with nothing else against it, whose numbers were not reproduced, is headed "The document's numbers
+  were not reproduced", or "Not all of the document's numbers were reproduced".

@@ -1548,7 +1548,9 @@ What a careful reader, or an organization, asks before using a tool.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,
     degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
-    The model fitted is the richest one whose terms the runs can estimate. The centre runs of a
+    The model fitted is the richest one whose terms the runs with a result can estimate, beside their
+    blocks: a term confounded with the blocks, and a setting that moves with another in every run,
+    are named and left out. The centre runs of a
     two-level design are its check for curvature, one centre run included, and one that shows a
     curve is not called a run out of line. Factors that add up to one total in every run, as
     fractions, percentages or amounts, are read as the parts of a mixture, beside any process
@@ -1562,8 +1564,10 @@ What a careful reader, or an organization, asks before using a tool.
     is optional: each effect, coefficient, standard error, t ratio and p-value it prints in a
     table, and each number of the fit in a sentence, is compared with what the tools compute. A
     table that lists some terms of the model is compared with a fit of those terms, as a report
-    of a reduced model prints. A number is called wrong only when the other numbers of its table
-    are those of the same fit; otherwise the review says that another model can give it. The review says that fixed rules wrote it, leaves the checks
+    of a reduced model prints. A number is called wrong when the other numbers of its table are
+    those of the same fit, when its row does not agree with itself (a coefficient over its
+    standard error is its t ratio, and the p-value follows from that), or when only its sign
+    differs; otherwise the review says that another model can give it. The review says that fixed rules wrote it, leaves the checks
     that need a reader marked as not checked, and is checked and drawn as any other, with the
     Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
     review ends, the page asks the site for one small file, so that the site can count the
@@ -1610,7 +1614,8 @@ What a careful reader, or an organization, asks before using a tool.
     says no more than the review did. A conclusion marked not supported, or a check marked a
     problem, counts as a finding does. A review that judged no conclusion, as every review by fixed
     rules, does not say that the conclusions hold, and one with a check left unanswered does not say
-    that the design is sound: these are in plain ink. An address has one review a
+    that the design is sound: these are in plain ink. Numbers of a report that were not reproduced are
+    said so in the headline, in ochre. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
     that you can ask for a new code and send the report again. Nothing of the report is kept. A box, "Keep

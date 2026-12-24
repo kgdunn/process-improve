@@ -171,7 +171,8 @@ conclusion follow) are marked as not checked.
 
 With a report as the fourth argument, each number of its tables of effects is compared with what the
 tools give, and a table that lists some terms of the model with a fit of those terms. A number is called
-wrong only when the other numbers of its table are those of the same fit. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
+wrong when the other numbers of its table are those of the same fit, when its row does not agree with itself (a
+coefficient over its standard error is its t ratio), or when only its sign differs. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
 table you paste.
 
 An assistant somewhere else

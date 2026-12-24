@@ -5,3 +5,6 @@
   printed number is called wrong only when the other numbers of the table are those of the same fit. One that no fit
   gives, with nothing to show which model it is of, is left to the reader without a finding. A cell is compared to the
   decimals it shows, so a p-value of 0.0003 printed as 0.000, or 0.047 printed as 0.05, is no longer called wrong.
+  A number is also called wrong where its row does not agree with itself, whatever the model: a coefficient over its
+  standard error is its t ratio, and the p-value follows from that; and where it is the fit's with the opposite sign.
+  The effect of a square is right as its coefficient or as twice that, since no source settles which is meant.

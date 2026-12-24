@@ -602,3 +602,267 @@ def test_a_review_by_rule_does_not_say_that_conclusions_it_never_read_hold() -> 
     alone = reviewed(table)
     assert alone["findings"] == []
     assert alone["said"] == "OK: No check found a problem; some could not be answered", "the design as stated, for one"
+
+
+# --------------------------------------------------------------------------- the runs that are fitted, and their blocks
+def in_blocks(factors: int, *words: tuple[int, ...]) -> tuple[list[list[float]], list[str]]:
+    """Return a full factorial, block by block, with the products of ``words`` confounded with the blocks."""
+    runs = np.random.default_rng(40).permutation(np.array(factorial(factors)))
+    days = ["".join("+-"[int(np.prod(run[list(word)]) < 0)] for word in words) for run in runs]
+    order = sorted(range(len(runs)), key=days.__getitem__)
+    return runs[order].tolist(), [days[at] for at in order]
+
+
+def with_blocks(table: dict[str, Any], blocks: list[str]) -> dict[str, Any]:
+    table["columns"].append({"name": "Day", "role": "block"})
+    table["rows"] = [[*row, block] for row, block in zip(table["rows"], blocks, strict=True)]
+    return table
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("factors", "words", "hidden"),
+    [(4, ((0, 1, 2), (1, 2, 3)), "A x D"), (3, ((0, 1), (0, 2)), "A x B, A x C, B x C"), (2, ((0,),), "A, A x B")],
+)
+def test_a_term_confounded_with_the_blocks_is_named_and_left_out_of_a_model_that_fits(
+    factors: int, words: tuple, hidden: str
+) -> None:
+    """The review chose a model with the term, and then said that the model does not fit."""
+    runs, days = in_blocks(factors, *words)
+    results = 50 + 3 * np.array(runs)[:, 1] + 0.3 * np.random.default_rng(41).standard_normal(len(runs))
+    review = reviewed(with_blocks(table_of(runs, results), days))
+    assert not titles(review) & {"The model does not fit", "The factors are correlated"}
+    blocking = review["by_id"]["blocking"]
+    assert blocking["status"] == "concern"
+    assert f"Confounded with the blocks, and left out of the fits: {hidden}. " in blocking["reason"]
+    fit = next(record["output"] for record in review["trace"] if record["tool"] == "analyze_experiment")
+    assert not fit["model_summary"]["rank_deficient"]
+    assert (
+        next(each["output"] for each in review["trace"])["degrees_of_freedom"]["residual"]
+        == (fit["model_summary"]["df_residual"])
+    ), "the design is evaluated for the model that is fitted"
+
+
+@pytest.mark.slow
+def test_a_blank_result_is_reviewed_as_its_run_left_out_of_the_table_would_be() -> None:
+    settings = np.random.default_rng(42).permutation(np.array(HALF)).tolist()
+    results: list[Any] = drawn(settings, np.random.default_rng(43)).tolist()
+    table = table_of(settings, results)
+    table["rows"][6][-1] = None
+    review = reviewed(table)
+    assert "The model does not fit" not in titles(review)
+    assert review["by_id"]["model"]["reason"].endswith(
+        " Its 15 results can estimate main effects only, where the 16 runs could estimate more."
+    )
+    del table["rows"][6]
+    fits = [
+        next(each["output"]["coefficients"] for each in made["trace"] if each["tool"] == "analyze_experiment")
+        for made in (review, reviewed(table))
+    ]
+    assert fits[0] == fits[1]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("spoiled", ["the blocks", "blank results"])
+def test_a_blending_term_that_the_blocks_or_a_blank_cost_is_named_once_and_the_rest_is_fitted(spoiled: str) -> None:
+    """One review said that the runs can estimate every term, and that they can estimate no blending model."""
+    pure, pairs = lattice(3, 1), [run for run in lattice(3, 2) if max(run) < 1]
+    runs = [*pure, *pairs, *pure, *pairs] if spoiled == "blank results" else [*pure, *pairs, *pure]
+    results = scheffe(np.array(runs)) @ np.array([10, 12, 14, 3, 4, -2])
+    results = results + 0.3 * np.random.default_rng(44).standard_normal(len(runs))
+    table = table_of(runs, results)
+    if spoiled == "blank results":
+        table["rows"][3][-1] = table["rows"][9][-1] = None
+    else:
+        with_blocks(table, ["1"] * 3 + ["2"] * 3 + ["1"] * 3)
+    review = reviewed(table)
+    assert not titles(review) & (NOT_OF_A_MIXTURE | {"The model does not fit"})
+    said = " ".join(check["reason"] for check in review["checks"])
+    assert re.search(r"The runs can estimate a quadratic blending model without \w x \w\.", said)
+    assert "every term of a quadratic" not in said
+    assert "cannot estimate any" not in said
+    if spoiled == "blank results":
+        assert "Its blank results leave " in review["by_id"]["model"]["reason"]
+
+
+@pytest.mark.slow
+def test_a_model_that_holds_the_square_is_not_told_that_it_lacks_one() -> None:
+    """One factor at three levels: its middle level was taken for the centre runs of a two-level design."""
+    rng = np.random.default_rng(45)
+    level = rng.permutation([-1.0, 0.0, 1.0] * 4)
+    review = reviewed(table_of([[at] for at in level], 50 + 2 * level - 6 * level**2 + rng.standard_normal(12)))
+    assert not titles(review) & {"The model does not fit", "The response is curved"}
+    assert (review["by_id"]["model"]["status"], review["by_id"]["curvature"]["status"]) == ("ok", "ok")
+    said = str(review["checks"]) + str(review["next_steps"])
+    assert "no term for" not in said
+    assert "axial" not in said
+    assert review["reading"]["design_found"].startswith("A design in 1 factors at 3 settings")
+
+
+@pytest.mark.parametrize("factors", [3, 4])
+def test_the_scatter_of_measured_settings_is_not_taken_for_a_square_of_each_factor(factors: int) -> None:
+    rng = np.random.default_rng(46)
+    runs = np.array(centred(factorial(factors), 3))
+    typed = np.round(160 + 10 * runs + rng.normal(0, 0.2, runs.shape), 1)
+    assert rules.model_for(rules.read(table_of(typed.tolist()))) == "interactions"
+    axial = np.vstack([runs, 1.5 * np.vstack([np.eye(factors), -np.eye(factors)])])
+    typed = np.round(160 + 10 * axial + rng.normal(0, 0.2, axial.shape), 1)
+    assert rules.model_for(rules.read(table_of(typed.tolist()))) == "quadratic", "axial runs do give each one a square"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("runs", "said"),
+    [
+        ([[at, 100 - at] for at in (0, 25, 50, 75, 100)] * 2, "B moves with A in every run"),
+        ([[a, b, a + b] for a in (10, 20) for b in (5, 9)] * 2, "C moves with A and B in every run"),
+    ],
+)
+def test_settings_that_move_together_are_said_to_and_no_model_is_blamed(runs: list[list[float]], said: str) -> None:
+    results = np.array(runs)[:, 0] / 10 + np.random.default_rng(47).standard_normal(len(runs))
+    review = reviewed(table_of(runs, results))
+    assert "Two settings move together" in titles(review)
+    assert not titles(review) & {"The model does not fit", "The factors are correlated", "Effects are aliased"}
+    assert review["by_id"]["balance"]["reason"].startswith(said)
+
+
+def test_a_blend_rounded_to_one_decimal_is_a_mixture_and_factors_moved_by_one_are_not() -> None:
+    water = [(97.5, 2, 0.5), (96, 3.1, 1), (97, 2, 1), (96.5, 3, 0.5), (96.7, 2.5, 0.7), (97, 2.5, 0.6)]
+    read = rules.read(table_of([list(map(float, run)) for run in water]))
+    assert (read.parts, read.total) == (["A", "B", "C"], pytest.approx(100))
+    one_at_a_time = [[500, 300, 200], [501, 300, 200], [500, 301, 200], [500, 300, 201]]
+    assert rules.read(table_of(one_at_a_time)).parts == []
+
+
+def test_a_centre_run_six_standard_deviations_off_is_named_by_its_row_at_the_milder_grade() -> None:
+    """A table with fixed results: which grade a centre run gets is a choice, and this is what it is now."""
+    noise = [0.3, -0.8, 0.5, 1.1, -0.4, -1.2, 0.9, 0.2, -0.6, 0.4, 0.1]
+    runs = centred(factorial(3), 3)
+    results = [50 + 3 * run[0] + off for run, off in zip(runs, noise, strict=True)]
+    results[9] += 6
+    outliers = reviewed(table_of(runs, results))["by_id"]["outliers"]
+    assert outliers["status"] == "concern"
+    assert "Row 10 of the table stands apart from the others" in outliers["reason"]
+
+
+# --------------------------------------------------------------------------- a report that is wrong whatever the model
+def printed_report(rows: dict[str, list[float]], heading: str = "Coefficient") -> str:
+    head = f"| Term | {heading} | Std. error | t | p-value |\n|---|---|---|---|---|\n"
+    return head + "\n".join(
+        f"| {term} | {b:.3f} | {s:.3f} | {t:.2f} | {p:.3f} |" for term, (b, s, t, p) in rows.items()
+    )
+
+
+def fitted_rows(seed: int = 50) -> tuple[dict[str, Any], dict[str, list[float]]]:
+    """Return a duplicated 2^3, and the rows that statsmodels gives for A, B and A x B."""
+    rng = np.random.default_rng(seed)
+    runs = rng.permutation(np.array(factorial(3) * 2))
+    columns = np.column_stack([runs[:, 0], runs[:, 1], runs[:, 0] * runs[:, 1]])
+    results = 60 + columns @ np.array([4, -2.5, 1.5]) + rng.standard_normal(16)
+    given = sm.OLS(results, sm.add_constant(columns)).fit()
+    statistics = np.column_stack([given.params, given.bse, given.tvalues, given.pvalues])[1:]
+    return table_of(runs.tolist(), results), dict(zip(["A", "B", "A x B"], statistics.tolist(), strict=True))
+
+
+WRONG_REPORTS = {
+    "every number times 1.2": lambda rows: {term: [1.2 * x for x in row] for term, row in rows.items()},
+    "invented": lambda rows: dict(
+        zip(rows, [[1.7, 0.4, -2.9, 0.61], [-0.9, 1.3, 3.3, 0.02], [2.2, 0.8, 0.4, 0.33]], strict=True)
+    ),
+    "signs reversed": lambda rows: {term: [-b, s, -t, p] for term, (b, s, t, p) in rows.items()},
+    "one term, its coefficient times 1.5": lambda rows: {"A": [1.5 * rows["A"][0], *rows["A"][1:]]},
+    "two coefficients of three": lambda rows: (
+        rows | {term: [1.3 * rows[term][0], *rows[term][1:]] for term in ("A", "B")}
+    ),
+}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("wrong", WRONG_REPORTS)
+def test_a_report_that_is_wrong_whatever_its_model_has_a_finding(wrong: str) -> None:
+    table, rows = fitted_rows()
+    review = reviewed(table, printed_report(WRONG_REPORTS[wrong](rows)))
+    assert "A printed number is not the one the table gives" in titles(review)
+    assert review["said"] == "OK: The document has errors to fix; no conclusion was judged"
+    assert "A model with other terms" not in review["by_id"]["data_as_analyzed"]["reason"]
+
+
+@pytest.mark.slow
+def test_a_report_in_other_units_is_no_error_and_its_headline_says_what_was_not_reproduced() -> None:
+    table, rows = fitted_rows()
+    in_units = {term: [b / 7, s / 7, t, p] for term, (b, s, t, p) in rows.items()}
+    review = reviewed(table, printed_report(in_units))
+    assert review["findings"] == []
+    assert review["said"] == "OK: Not all of the document's numbers were reproduced"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("way", ["error of the effect", "size of t", "error of the coefficient"])
+def test_the_ways_an_effect_and_its_statistics_are_printed_are_no_errors(way: str) -> None:
+    table, rows = fitted_rows()
+    printed = {
+        term: [2 * b, (2 if way == "error of the effect" else 1) * s, abs(t) if way == "size of t" else t, p]
+        for term, (b, s, t, p) in rows.items()
+    }
+    review = reviewed(table, printed_report(printed, "Effect"))
+    assert review["findings"] == []
+    assert review["by_id"]["data_as_analyzed"]["status"] == "ok"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("times", "right"), [(1, True), (2, True), (3, False)])
+def test_the_effect_of_a_square_is_printed_as_its_coefficient_or_as_twice_that(times: float, right: bool) -> None:
+    rng = np.random.default_rng(51)
+    runs = rng.permutation(np.array(centred(FACE_CENTRED, 4)))
+    columns = np.column_stack([runs[:, 0], runs[:, 1], runs[:, 0] ** 2])
+    results = 60 + columns @ np.array([4, -2.5, 3]) + rng.standard_normal(len(runs))
+    given = sm.OLS(results, sm.add_constant(columns)).fit()
+    rows = {
+        term: [by * given.params[at], given.bse[at], given.tvalues[at], given.pvalues[at]]
+        for at, (term, by) in enumerate({"A": 2, "B": 2, "A²": times}.items(), 1)
+    }
+    review = reviewed(table_of(runs.tolist(), results), printed_report(rows, "Effect"))
+    assert ("A printed number is not the one the table gives" in titles(review)) != right
+
+
+def test_a_p_value_is_held_to_the_degrees_of_freedom_a_report_states() -> None:
+    runs = rules.read(table_of(factorial(3) * 2, np.arange(16.0)))
+    assert rules._freedoms("No word of it.", runs, "y") == (1, 14)
+    assert rules._freedoms("With 12 residual degrees of freedom.", runs, "y") == (12, 12)
+    assert rules._freedoms("Residual df: 12, and error df = 9", runs, "y") == (1, 14), "two of them, so neither"
+    chance = float(2 * stats.t.sf(2.5, 12))
+    exact = (chance - 0.0005, chance + 0.0005)
+    assert rules._follows(exact, (2.495, 2.505), (12, 12))
+    assert not rules._follows((0.0995, 0.1005), (2.495, 2.505), (12, 12))
+    assert rules._follows((0.0995, 0.1005), (2.495, 2.505), (1, 14)), "3 degrees of freedom give it"
+    assert not rules._follows((0.6, 0.61), (2.495, 2.505), (1, 14)), "none do"
+    assert rules._is_the_ratio({"coefficient": (1, 2), "std_error": (0, 0.005), "t_value": (900, 901)}, "coefficient")
+
+
+@pytest.mark.slow
+def test_a_p_value_alone_in_its_row_is_an_error() -> None:
+    table, rows = fitted_rows(seed=52)
+    p = rows["A x B"][3]
+    assert 0.0002 < p < 0.05, "the case needs a p-value of some size"
+    head = "Term | Coefficient | Std. error | t | p\n"
+    given = [f"{term} | {b:.4f} | {s:.4f} | {t:.3f} | " for term, (b, s, t, _) in rows.items()]
+    chances = [f"{row[3]:.5f}" for row in rows.values()]
+    found = [
+        "A printed number is not the one the table gives"
+        in titles(reviewed(table, head + "\n".join(map(str.__add__, given, [*chances[:2], f"{said:.5f}"]))))
+        for said in (3 * p, p)
+    ]
+    assert found == [True, False]
+
+
+def test_the_odd_number_of_a_row_is_an_error_also_where_the_other_rows_are_of_another_model() -> None:
+    runs = rules.read(table_of(factorial(2) * 3, np.arange(12.0)))
+    held = {"coefficient": 1.5, "std_error": 0.25, "t_value": 6.0, "p_value": 0.0002}
+    fit = {"coefficients": [{"term": term} | held for term in ("A", "B", "A:B")]}
+    head = "Term | Coefficient | Std. error | t | p\nA | 1.50 | 0.25 | 6.00 | 0.0300\n"
+    made = rules.claims(
+        f"{head}B | 1.50 | 0.30 | 5.00 | 0.0005\nA x B | 1.50 | 0.30 | 5.00 | 0.0005", {"y": [("T3", fit)]}, runs
+    )
+    notes = {claim["quantity"]: claim["note"] for claim in made if claim["status"] == "differs"}
+    assert notes.pop("P value of A on y") == rules.MISPRINT
+    assert set(notes.values()) == {rules.ANOTHER}, "the other rows agree with themselves"

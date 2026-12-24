@@ -31,6 +31,7 @@ from .schema import (
     NO_EXPERIMENT,
     RATINGS,
     UNANSWERED,
+    UNREPRODUCED,
     Computed,
     Review,
     Stated,
@@ -87,12 +88,17 @@ TONE = {
     "crashed": "bad",
 }
 #: The headline's colour: that of the pill of the finding that sets it, green with nothing against the document, and the
-#: text's own colour for a document with no experiment in it, or where something was left unanswered.
-HEADLINE_TONE = {
-    headline: TONE.get(severity, "quiet") if severity else "good"
-    for severity, headlines in RATINGS.items()
-    for headline in headlines
-} | dict.fromkeys((RATINGS[None][1], UNANSWERED, NO_EXPERIMENT), "quiet")
+#: text's own colour for a document with no experiment in it, or where something was left unanswered. Numbers that
+#: were not reproduced are in ochre.
+HEADLINE_TONE = (
+    {
+        headline: TONE.get(severity, "quiet") if severity else "good"
+        for severity, headlines in RATINGS.items()
+        for headline in headlines
+    }
+    | dict.fromkeys((RATINGS[None][1], UNANSWERED, NO_EXPERIMENT), "quiet")
+    | dict.fromkeys(UNREPRODUCED, "warn")
+)
 KEY = """<aside class="key"><h2>How to read this report</h2><ul>
 <li><q class="stated">In quotes</q> <span class="page">p. 8</span> is what your document says, with its page.</li>
 <li><span class="computed">24.06<span class="chip">T3 · D2</span></span> is a number a tool computed.

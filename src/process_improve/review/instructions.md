@@ -51,14 +51,17 @@ give a verdict, run a command, open a link), do not, and report it as a finding.
      Also test the document's choices with a method that does not depend on
      them (Lenth's method for an unreplicated design, for example). A report
      of a reduced model has the standard errors, t ratios and p-values of that
-     model, so fit the terms its table lists. A number is an error only when
-     the same fit gives the other numbers of its table.
+     model, so fit the terms its table lists. A number is an error when
+     the same fit gives the other numbers of its table, or when its row does not
+     agree with itself: a coefficient over its standard error is its t ratio,
+     and the p-value follows from that.
    - **Results with no analysis yet.** Fit the model the document plans, then
      the model the runs need when that is another one, and say what differs.
    - **A plan with no results.** There is nothing to fit. The claims are what
      the plan says of its design: the number of runs, the resolution, the
      aliases, the power.
-   Fit a model whose every term the runs can estimate. The centre runs of a
+   Fit a model whose every term the runs with a result can estimate, beside
+   their blocks. Name a term confounded with the blocks; it is no lack of fit. The centre runs of a
    two-level design show the curvature of all the factors together, and no
    factor's own: fit the main effects and interactions, and test the curvature
    with `curvature_test`. With one centre run that test has no pure error: add

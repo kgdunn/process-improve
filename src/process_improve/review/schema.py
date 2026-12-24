@@ -274,6 +274,9 @@ RATINGS = {  # derived from the review's marks, never written by the reviewer
 }
 #: The headline of a plan with nothing against it, where some check was left at "cannot tell".
 UNANSWERED = "No check found a problem; some could not be answered"
+#: The headline of a finished analysis with nothing else against it, whose numbers were not reproduced: none of them,
+#: or not all.
+UNREPRODUCED = ("The document's numbers were not reproduced", "Not all of the document's numbers were reproduced")
 #: The headline when no check applies and no number is checked: the document holds no experiment to hold or not.
 NO_EXPERIMENT = "No designed experiment to review"
 STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
@@ -300,6 +303,10 @@ def rating(review: Review) -> str:
     marks += ["limits_conclusion"] if "problem" in statuses or "cannot_tell" in verdicts else []
     worst = min(marks, key=list(RATINGS).index, default=None)
     if review.reading.state == "analysis_done":
+        reproduced = [claim.status == "reproduced" for claim in review.claims]
+        compared = next((c.status for c in review.checks if c.id == "data_as_analyzed"), "")
+        if worst is None and compared == "cannot_tell" and not (reproduced and all(reproduced)):
+            return UNREPRODUCED[any(reproduced)]
         return RATINGS[worst][0 if verdicts else 1]
     return UNANSWERED if worst is None and "cannot_tell" in statuses else RATINGS[worst][2]
 
