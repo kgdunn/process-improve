@@ -86,7 +86,9 @@ class EvaluateDesignInput(BaseModel):
             "estimation_efficiency (each coefficient's standard error per unit sigma, as a plan states it, and at "
             "sigma when given; and how much longer its confidence interval is than in an orthogonal design), vif, "
             "condition_number, scaled_condition_number, "
-            "correlation, column_correlation (the correlation between every pair of columns: the model's terms "
+            "correlation (between the model's second-order terms, the main effects first taken out of each; "
+            "compare_designs reports the plain one, as column_correlation does), "
+            "column_correlation (the correlation between every pair of columns: the model's terms "
             "and the terms alias_terms names outside it; what a colour map of correlations draws), "
             "estimate_correlation (correlations between estimated second-order effects, by kind "
             "of pair), power, replicates_for_power (the copies of the design, and the runs, each test needs for "
@@ -97,7 +99,13 @@ class EvaluateDesignInput(BaseModel):
             "outside that model, as every main effect of a resolution III fraction is, has no power; ignores the "
             "model: for the power of the model's coefficients use power), "
             "degrees_of_freedom, alias_structure, alias_matrix, "
-            "confounding, resolution, defining_relation, clear_effects, "
+            "confounding (as alias_structure, full aliases only; notes says when effects are partly aliased), "
+            "resolution, defining_relation, clear_effects (the main effects and two-factor interactions that the "
+            "model of all of them determines, none a linear combination of the others; a multiple correlation with "
+            "them above 0.995, a variance inflation above 100, counts as one; it, alias_structure and confounding "
+            "first code each numeric factor about its center, the setting about which the most runs are mirrored, a "
+            "tie going to the one nearest the middle of the range; without such a symmetry, as for levels 0, 1 and "
+            "10, the clear effects of a small design depend on that origin), "
             "minimum_aberration, moment_aberration. A matrix of more terms a side than the server's formula-term "
             "cap (settings.max_formula_terms) is left out, its summary values kept, and 'left_out' says so."
         ),
@@ -141,7 +149,8 @@ class EvaluateDesignInput(BaseModel):
         description=(
             "Region the prediction-variance metrics (average_prediction_variance, g_efficiency, fds) are taken "
             "over: pass metadata['region'] from generate_design for a constrained or mixture design, or "
-            "'cuboidal' / 'spherical'. Default: the cube."
+            "'cuboidal' (-1 to 1 on each factor) / 'spherical' (the ball of radius sqrt(k), through the cube's "
+            "corners). Default: the cube."
         ),
     )
     random_state: int = Field(

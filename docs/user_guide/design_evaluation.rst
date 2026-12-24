@@ -72,7 +72,9 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
 - ``e_optimality`` - the smallest eigenvalue of :math:`X^\top X`, the
   worst-estimated direction in parameter space (**higher** is better).
 - ``vif`` - variance inflation factor per term; how much each coefficient
-  variance is inflated by non-orthogonality.
+  variance is inflated by non-orthogonality. With ``random_effects`` it is still that alone: 1
+  for every term of an orthogonal split-plot design, whose costlier whole-plot factor shows in
+  ``estimation_efficiency``.
 - ``estimation_efficiency`` - per term, the relative standard error
   :math:`\sqrt{c_{jj}}` (the coefficient's standard error in units of :math:`\sigma`,
   known before any run is made), and how much longer its confidence interval is than in
@@ -87,7 +89,8 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
   ``categorical_coding="effect"`` for the standard errors of those coefficients.
 - ``condition_number`` - conditioning of the model matrix.
 - ``scaled_condition_number`` - the same with each column scaled to unit length, so
-  the factors' units do not count: 1 for orthogonal columns.
+  the factors' units do not count: 1 for orthogonal columns. For a model the design cannot
+  fit, both are ``None`` with a note, as the efficiencies are.
 - ``information_matrix`` - :math:`X^\top X` itself, entry by entry, with what is
   read from it: its determinant, the D-criterion :math:`\det(X^\top X)^{1/p}`, the
   eigenvalues and the E-criterion, the rank of :math:`X` and the residual degrees of
@@ -185,11 +188,14 @@ Term correlation
 ~~~~~~~~~~~~~~~~~
 
 ``correlation`` summarizes the pairwise correlation among the *second-order*
-terms (pure quadratics and two-factor interactions).  Because the
-:math:`x_i^2` columns have a non-zero mean, a naive Pearson correlation is
-inflated by that shared offset and depends on the coding.  The metric instead
-residualizes each second-order column against the intercept-and-main-effect
-block first, giving a coding-invariant measure.  It returns ``max_abs_r``,
+terms (pure quadratics and two-factor interactions).  It first residualizes each
+second-order column against the intercept and the main effects, so it measures what two
+second-order terms have in common beyond the first-order model, and does not change when a
+factor's coding is shifted.  The plain correlation of the columns does change then; it is in
+``column_correlation``, and is the max :math:`|r|` that ``compare_designs`` reports.  The two
+agree when the second-order columns are orthogonal to the main effects.  A square at two levels does
+not vary, so it has no correlation, nor has an interaction that the main effects reproduce: its entries
+are ``None`` and a note names it.  It returns ``max_abs_r``,
 ``mean_abs_r``, the full ``matrix``, and ``by_pair``: the largest and the mean
 :math:`|r|`, and the number of pairs, for each kind of pair Jones and Nachtsheim
 (2011) tabulate for definitive screening designs: ``two_squares``,
@@ -249,7 +255,8 @@ same region sample it reports:
 - a coarse 11-point ``quantiles`` summary.
 
 The ``average_prediction_variance`` and ``g_efficiency`` metrics are derived from
-this same region machinery, so they are consistent with the ``fds`` payload.
+this same region machinery, so by default they are consistent with the ``fds`` payload,
+which always reads the sample whatever ``integration`` and ``max_search`` are.
 
 Two options make the region average and maximum exact rather than sampled:
 
@@ -262,9 +269,10 @@ Two options make the region average and maximum exact rather than sampled:
   model's degree is read from its formula, and the smallest rule that is exact for it is
   used.
 - ``max_search="optimize"`` climbs from the best sampled and corner points by a compass
-  search inside the cube. The largest prediction variance of a design's projection often
+  search inside the cube, or inside the ball when ``region="spherical"``. The largest
+  prediction variance of a design's projection often
   lies inside a face or an edge, where a sample can miss it and overstate the
-  G-efficiency.
+  G-efficiency, by more with more factors and fewer samples. Over a region with constraints there is no such search, and a note says so.
 
 .. code-block:: python
 
@@ -416,6 +424,24 @@ is the most factors in an interaction a chain lists:
    print(evaluate_design(half, metric="alias_structure", max_alias_order=2)["alias_structure"][:3])
    # ['A = BD - CE', 'B = AD', 'C = -AE']
 
+``clear_effects`` names the main effects and two-factor interactions that the model of all of them
+determines: an effect whose column is not a linear combination of the others (a multiple
+correlation with them above 0.995, a variance inflation above 100, counts as one). Each numeric
+factor is first coded about its center, here and in ``alias_structure`` and ``confounding``,
+so the answer does not depend on the units of the settings. The center is the setting about which the
+most runs have a mirrored setting, so a run lost from a symmetric design does not move it; a tie goes to
+the center nearest the middle of the range. A factor whose settings have no center of symmetry, such as
+the levels 0, 1 and 10 or those of a constrained region, gets an origin by the same rule, and in a
+design too small to fit every effect the clear effects depend on that origin. The components of a
+mixture stay proportions. On a regular
+fraction that is an effect aliased with no other main effect and no two-factor interaction. A
+12-run Plackett-Burman design in 11 factors has no clear effect, a definitive screening design in
+four factors or more has its main effects only, and a design of :math:`N` runs has at most
+:math:`N - 1` of them. Squares are not looked at. In designs like those two, effects are aliased in part:
+``alias_structure`` and ``confounding`` list full aliases only, and ``result["notes"]`` then says how many
+pairs are partly aliased and how large the largest correlation is. The ``alias_matrix`` metric of the
+main-effects model gives the bias, and ``column_correlation`` the correlation of each pair.
+
 A design run in fixed blocks loses the words confounded with its blocks, and every
 alias of those words. A main effect or two-factor interaction among them is the
 difference between blocks, so it is not clear: ``clear_effects`` lists it under
@@ -489,7 +515,8 @@ design region.  The sampling is fully controllable and seeded:
    * - ``region``
      - ``"cuboidal"``
      - ``"cuboidal"`` samples :math:`[-1, 1]^k`; ``"spherical"`` samples the
-       ball of radius :math:`\sqrt{k}`.
+       ball of radius :math:`\sqrt{k}`, through the cube's corners. (The spherical
+       region of ``integrated_bias`` and ``region_moments`` has radius 1.)
    * - ``n_samples``
      - ``100_000``
      - Number of random points drawn over the region.
@@ -497,7 +524,8 @@ design region.  The sampling is fully controllable and seeded:
      - ``True``
      - Append the :math:`2^k` cube corners (crossed with every combination of
        categorical levels), where the worst-case prediction variance usually
-       sits. They serve the maximum only; the average and the FDS distribution
+       sits; for the spherical region, also ``n_samples`` points of its surface.
+       They serve the maximum only; the average and the FDS distribution
        come from the uniform sample.
    * - ``random_state``
      - ``42``
@@ -605,8 +633,9 @@ its information matrix :math:`\mathbf{M} = \mathbf{X}^T\mathbf{X}`:
   worst-estimated combination of the coefficients has variance :math:`\sigma^2/E`,
   and :math:`G` is the prediction variance at the worst point of the cube.
 - :math:`D = |\mathbf{M}|^{1/p}` is the joint precision of all the coefficients, and
-  max :math:`|r|` the largest correlation between two second-order terms, which the
-  correlation map below draws.
+  max :math:`|r|` the largest correlation between the columns of two second-order terms,
+  which the correlation map below draws. The ``correlation`` metric of ``evaluate_design``
+  takes the main effects out of the columns first, and can differ.
 - Power is the probability of detecting a coefficient of ``effect_size`` noise
   standard deviations at ``significance_level``, for the least precisely estimated
   term of each type the model has. This model has no interactions, so that row is

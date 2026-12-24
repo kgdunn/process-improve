@@ -29,6 +29,9 @@ The test compares numbers to `rtol = atol = 1e-12` and everything else exactly. 
 platform that recorded the fixture (see `generated_from`) the result is bit-identical; the
 tolerance allows for a last-bit difference in another platform's linear algebra.
 
+The definition of `max_r` was reworded on 24 December 2026, here and in the library: it now says
+that it is the plain correlation of the columns. No number moved.
+
 ## Regenerating
 
 Only regenerate when a change to the numbers without a region is intended (a bug fix,

@@ -1018,11 +1018,12 @@ class TestEOptimality:
         result = evaluate_design(df, model="main_effects", metric="e_optimality")
         assert result["e_optimality"] == pytest.approx(8.0, abs=1e-9)
 
-    def test_reported_even_when_singular(self) -> None:
-        """E-optimality is defined (near zero) even for a rank-deficient design."""
+    def test_none_with_a_note_when_singular(self) -> None:
+        """A rank-deficient design has no E-optimality, as it has no D- or A-optimality."""
         df = _full_factorial_df(2)
         result = evaluate_design(df, model="quadratic", metric="e_optimality")
-        assert result["e_optimality"] == pytest.approx(0.0, abs=1e-9)
+        assert result["e_optimality"] is None
+        assert "rank-deficient" in result["notes"]["e_optimality"]
 
 
 class TestCorrelation:
