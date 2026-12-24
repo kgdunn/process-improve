@@ -351,9 +351,9 @@ _SIMPLEX_EDGE = 1e-9
 
 
 def _is_blend_model(
-    coefficients: list[dict[str, Any]], factor_names: list[str], region: DesignRegion | None, method: str
+    model: Mapping[str, Any], factor_names: list[str], region: DesignRegion | None, method: str
 ) -> bool:
-    """Whether a second-order model is a Scheffe model of a blend, whose components sum to 1.
+    """Whether a model of at most second order is a Scheffe model of a blend, whose components sum to 1.
 
     A Scheffe quadratic model has no intercept and no squares: a term for each component and
     for each pair. Its components are not free to move one at a time, so its surface has no
@@ -361,31 +361,97 @@ def _is_blend_model(
     worked there. A mixture *region* says which factors are the components. Without one, a
     model of that form in which every factor has its own term is read as a blend of all its
     factors, which is how :func:`~process_improve.experiments.analyze_experiment` fits one.
+    A linear Scheffe model has the form of any first-order model without an intercept, so it is
+    read as a blend only when its ``"mixture_components"``, which ``analyze_experiment``
+    gives, say so.
 
     Raises
     ------
     ValueError
-        If the model has that form and cannot be read as a blend of all its factors: a
+        If the model has that form and cannot be read as a blend of all its factors:
+        ``"mixture_components"`` that leave out a factor, a
         factor with no term of its own (the form of a mixture model crossed with process
         factors), or a region that is not a mixture of these factors.
     """
-    terms = [parts for parts, _ in _parsed_terms(coefficients, factor_names, max_order=2)]
-    pairs = [parts for parts in terms if len(parts) == 2]
-    crossed = any(first != second for first, second in pairs)
-    if not crossed or () in terms or any(first == second for first, second in pairs):
-        return False  # no cross-product, or an intercept or a square: not a Scheffe quadratic model
+    terms = [parts for parts, _ in _parsed_terms(model["coefficients"], factor_names, max_order=2)]
+    if not _has_scheffe_form(model, factor_names):
+        return False
     alone = {parts[0] for parts in terms if len(parts) == 1}
     is_mixture = region is not None and region.kind == "mixture" and set(region.mixture_names) == set(factor_names)
-    if alone == set(factor_names) and (region is None or is_mixture):
+    others = set(factor_names) - set(model.get("mixture_components") or alone)
+    if not others and (region is None or is_mixture):
         return True
-    msg = (
+    raise ValueError(_not_one_blend(method, others))
+
+
+def _has_scheffe_form(model: Mapping[str, Any], factor_names: list[str]) -> bool:
+    """Whether a model of any order has a blending term or known components, and no intercept and no power."""
+    crossed = bool(model.get("mixture_components"))
+    for entry in model["coefficients"]:
+        products = [parts for parts, _ in _parsed_terms([entry], factor_names)]
+        if len(products) == 1 and len(set(products[0])) < max(len(products[0]), 1):
+            return False  # the intercept or a power; a cubic difference, of two products, is a blending term
+        crossed = crossed or len(set(products[0])) > 1
+    return crossed
+
+
+def _not_one_blend(method: str, others: set[str]) -> str:
+    """Say why *method* cannot read a Scheffe model as a blend of all its factors, *others* not being components."""
+    return (
         f"The model has no intercept and no squared terms, the form of a Scheffe model of a blend, but {method!r} "
         "cannot read it as a blend of all its factors"
-        + (f": {sorted(set(factor_names) - alone)} have no term of their own" if alone != set(factor_names) else "")
+        + (f": {sorted(others)} have no term of their own, or are not components" if others else "")
         + ". For a mixture with process factors, or a mixture region with other factors, use method='desirability' "
         "with the region."
     )
-    raise ValueError(msg)
+
+
+def _blends_of(
+    fitted_models: list[dict[str, Any]],
+    factor_names: list[str],
+    search_bounds: tuple[float, float] | dict[str, tuple[float, float]] | None,
+    method: str,
+) -> DesignRegion | None:
+    """Return the region of blends to search for Scheffe models given without a region; None for other models.
+
+    The stationary point of such a model is found on the simplex, so its best blend is too: the
+    components are 0 or more and sum to 1, within any *search_bounds* given.
+
+    Raises
+    ------
+    ValueError
+        If a factor of the models is not a component, so that a region has to say what each factor
+        is, or if one model is a Scheffe model and another has an intercept or a square.
+    """
+    if method not in {"desirability", "pareto_front"}:
+        return None
+    scheffe = [bool(m.get("mixture_components")) or _has_scheffe_form(m, factor_names) for m in fitted_models]
+    if not any(scheffe):
+        return None
+    components: set[str] = set()
+    for model, blend in zip(fitted_models, scheffe, strict=True):
+        parsed = [parts for parts, _ in _parsed_terms(model["coefficients"], factor_names)]
+        if not blend and (() in parsed or any(len(parts) > 1 for parts in parsed)):
+            msg = (
+                "One model has the form of a Scheffe model of a blend, with no intercept and no squared terms, and "
+                "another has not, so nothing says whether the factors are proportions that sum to 1. Give the "
+                "mixture region, or, for factors that are not proportions, an intercept of 0 in the model without one."
+            )
+            raise ValueError(msg)
+        components |= set(model.get("mixture_components") or [parts[0] for parts in parsed if len(parts) == 1])
+    if others := set(factor_names) - components:
+        raise ValueError(_not_one_blend(method, others))
+    # Lazy: region imports the design engines, which import this module.
+    from process_improve.experiments.factor import Factor, FactorType  # noqa: PLC0415
+    from process_improve.experiments.region import DesignRegion  # noqa: PLC0415
+
+    limits = zip(factor_names, _resolve_search_bounds(search_bounds, factor_names), strict=True)
+    return DesignRegion(
+        [
+            Factor(name=name, type=FactorType.mixture, low=max(low, 0.0), high=min(high, 1.0))
+            for name, (low, high) in limits
+        ]
+    )
 
 
 #: What 'canonical_analysis' says of a blend, in place of forms written for factors that move one at a time.
@@ -399,7 +465,7 @@ _NO_CANONICAL_FORM_OF_A_BLEND = (
 
 
 def _blend_for_method(
-    coefficients: list[dict[str, Any]],
+    model: Mapping[str, Any],
     factor_names: list[str],
     region: DesignRegion | None,
     method: str,
@@ -422,7 +488,7 @@ def _blend_for_method(
         mixture region, or if the model cannot be read as a blend of all its factors
         (:func:`_is_blend_model`).
     """
-    if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(coefficients, factor_names, region, method):
+    if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(model, factor_names, region, method):
         return False
     total = None if restrictions is None else _held_total(*restrictions)
     if total is not None and (total <= 0 or (region is not None and abs(total - 1.0) > _ON_RESTRICTION)):
@@ -458,14 +524,14 @@ def _blend_for_method(
 
 
 def _blend_bounds(
-    coefficients: list[dict[str, Any]], factor_names: list[str], restrictions: tuple[np.ndarray, np.ndarray] | None
+    model: Mapping[str, Any], factor_names: list[str], restrictions: tuple[np.ndarray, np.ndarray] | None
 ) -> tuple[float, float] | None:
     """Return the bounds (0, total) each component of a blend keeps, when the restrictions hold the total; else None.
 
     Without them a ridge of a Scheffe model would be checked against the cube from -1 to 1, which holds
     negative proportions.
     """
-    if restrictions is None or not _is_blend_model(coefficients, factor_names, None, "ridge_analysis"):
+    if restrictions is None or not _is_blend_model(model, factor_names, None, "ridge_analysis"):
         return None
     total = _held_total(*restrictions)
     return None if total is None else (0.0, total)
@@ -3874,7 +3940,14 @@ def optimize_responses(  # noqa: PLR0913
         inside when no component is negative. ``"canonical_analysis"`` gives
         that stationary point and no canonical forms, which are written for
         factors that move one at a time, unless *restrictions* hold the
-        components' total.
+        components' total. ``"desirability"`` and ``"pareto_front"``, given such a
+        model of any order and no region, search the blends of its factors: each
+        proportion 0 or more, and within *search_bounds* if given, their sum 1.
+        The result then carries the same ``constraint``. A linear Scheffé model is
+        known for one by the ``"mixture_components"`` that ``analyze_experiment``
+        gives; one written by hand needs them, or the region. A model in which some
+        factor is not a component needs the region of the mixture and its process
+        factors.
 
         The desirability result also carries ``proven_optimal``: whether no
         setting of the region scores higher than the one reported, to one
@@ -3978,7 +4051,8 @@ def optimize_responses(  # noqa: PLR0913
         fix every factor, go with a method other than ``"ridge_analysis"`` and
         ``"canonical_analysis"``, or, for a blend, do not hold the components' total or
         hold it at 0 or less, or at other than 1 with a mixture *region*, if a
-        model of that form cannot be read as a blend of all its factors, if
+        model of that form cannot be read as a blend of all its factors, or stands
+        beside a model with an intercept or a square and no region is given, if
         ``"stationary_point"`` or ``"canonical_analysis"``
         gets a factor name that no model term uses (unless no direction the restrictions leave moves
         such factors alone), if a single-response method
@@ -4035,15 +4109,17 @@ def optimize_responses(  # noqa: PLR0913
     _check_fitted_models(fitted_models, method)
     _check_ridge_options(method, radii, multipliers, focus, restrictions)
     _check_path_base(method, base)
-    factor_ranges = _ranges_from_coding(fitted_models, factor_ranges, region.mixture_names if region else ())
-
     # Use factor_names from the first model as the canonical ordering
     factor_names = fitted_models[0]["factor_names"]
+    blends = None if region is not None else _blends_of(fitted_models, factor_names, search_bounds, method)
+    region = blends if region is None else region
+    searched = {"constraint": _SUM_TO_ONE} if blends is not None else {}
+    factor_ranges = _ranges_from_coding(fitted_models, factor_ranges, region.mixture_names if region else ())
     coefficients = fitted_models[0]["coefficients"]
     restriction_rows = None if restrictions is None else _restriction_rows(restrictions, factor_names)
 
     result: dict[str, Any] = {"method": method, "factor_names": factor_names}
-    blend = _blend_for_method(coefficients, factor_names, region, method, restriction_rows)
+    blend = _blend_for_method(fitted_models[0], factor_names, region, method, restriction_rows)
     region = None if blend is not False else _region_for_method(region, method)
     _refuse_labels(fitted_models, factor_names, method, restriction_rows)
 
@@ -4086,12 +4162,13 @@ def optimize_responses(  # noqa: PLR0913
             random_state=random_state,
             n_alternatives=_check_alternatives(n_alternatives),
         )
+        result["desirability"] |= searched
 
     elif method == "ridge_analysis":
         ridge = _ridge_within_bounds(
             coefficients,
             factor_names,
-            _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
+            _blend_bounds(fitted_models[0], factor_names, restriction_rows) if search_bounds is None else search_bounds,
             ridge_direction,
             n_steps,
             _RidgeAt(radii, multipliers, _coded_point(focus, factor_names, "focus"), restriction_rows),
@@ -4115,6 +4192,7 @@ def optimize_responses(  # noqa: PLR0913
             factor_ranges,
             "front",
         )
+        result["pareto_front"] |= searched
 
     return result
 

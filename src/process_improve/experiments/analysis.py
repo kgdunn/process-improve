@@ -1164,6 +1164,9 @@ def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
     if not fit.mixture and (coding := fit.factor_coding()[1]):
         result["factor_coding"] = coding
+    components = fit.factor_cols if _looks_like_mixture(fit.df, fit.factor_cols) else None
+    if components := components or _mixture_components(fit.df, fit.factor_cols):
+        result["mixture_components"] = list(components)  # optimize_responses searches the blends of these
     result |= _levels_fitted(fit)
     if analysis == "coefficients":
         result |= _joint_inference(shown, fit.alpha, _readable)
@@ -1798,7 +1801,8 @@ def analyze_experiment(  # noqa: PLR0913
         the ``low`` and ``high`` that map to -1 and +1 for each factor not already coded. The levels of
         each factor of labels in the model, and of its blocks, are under ``factor_levels``, in the order
         the contrasts code them; those of a numeric factor taken as a category, ``C(x)``, are under
-        ``numeric_levels``.
+        ``numeric_levels``. The factors that are the components of a mixture, whose settings sum to 1 in
+        every run, are under ``mixture_components``.
     new_points : DataFrame or None
         For prediction or confirmation testing, and for the predictions of
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the

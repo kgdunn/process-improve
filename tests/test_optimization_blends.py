@@ -6,9 +6,10 @@ import itertools
 import warnings
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from process_improve.experiments import DesignRegion, Factor, optimize_responses
+from process_improve.experiments import DesignRegion, Factor, analyze_experiment, optimize_responses
 from process_improve.tool_spec import execute_tool_call
 
 #: A Scheffe quadratic model of a three-plasticizer formulation (#1584): p1, p2, p3, then p1:p2, p1:p3, p2:p3.
@@ -16,10 +17,10 @@ PLASTICIZERS = (["p1", "p2", "p3"], [-50.1465, -282.198, -911.648], [317.363, 14
 
 
 def _scheffe(names: list[str], linear: list[float], cross: list[float]) -> dict:
-    """Return a fitted Scheffe quadratic model: a term for each component and for each pair."""
+    """Return a fitted Scheffe model: a term for each component and, with *cross*, for each pair."""
     terms = [{"term": name, "coefficient": value} for name, value in zip(names, linear, strict=True)]
     pairs = itertools.combinations(names, 2)
-    terms += [{"term": f"{a}:{b}", "coefficient": value} for (a, b), value in zip(pairs, cross, strict=True)]
+    terms += [{"term": f"{a}:{b}", "coefficient": value} for (a, b), value in zip(pairs, cross, strict=bool(cross))]
     return {"coefficients": terms, "factor_names": list(names), "response_name": "y"}
 
 
@@ -204,3 +205,121 @@ def test_the_tool_solves_a_blend_on_the_simplex() -> None:
     found = out["stationary_point"]
     assert sum(found["stationary_point_coded"].values()) == pytest.approx(1.0)
     assert found["classification"] == "maximum"
+
+
+# ---------------------------------------------------------------------------
+# Without a region, the best blend and the front of blends are blends too (EX7A-04)
+# ---------------------------------------------------------------------------
+
+#: The yarn of three components: Scheffe's quadratic model of its elongation.
+YARN = (["x1", "x2", "x3"], [11.7, 9.4, 16.4], [19.0, 11.4, -9.6])
+#: Every blend of three components in steps of 0.01.
+BLENDS = np.array([(i, j, 100 - i - j) for i in range(101) for j in range(101 - i)]) / 100
+GOAL = {"goal": "maximize", "low": 9.0, "high": 30.0}
+
+
+def _elongation(x: np.ndarray) -> np.ndarray:
+    pairs = np.column_stack([x[:, 0] * x[:, 1], x[:, 0] * x[:, 2], x[:, 1] * x[:, 2]])
+    return x @ np.array(YARN[1]) + pairs @ np.array(YARN[2])
+
+
+def _assert_blend(coded: dict[str, float]) -> None:
+    assert sum(coded.values()) == pytest.approx(1.0)
+    assert min(coded.values()) >= -1e-9
+
+
+def test_the_best_blend_is_a_blend() -> None:
+    """It was 100% of each component, at a response of 58.3; the best blend of the grid has 17.38."""
+    found = optimize_responses([_scheffe(*YARN)], [GOAL])["desirability"]
+    _assert_blend(found["optimal_coded"])
+    assert found["constraint"] == "the components sum to 1"
+    best = _elongation(BLENDS).max()
+    assert best <= found["predicted_responses"]["y"] <= best + 0.01
+
+
+def test_a_cubic_blend_model_is_searched_on_the_simplex_too() -> None:
+    model = _scheffe(*YARN)
+    model["coefficients"] += [
+        {"term": "x1:x2:x3", "coefficient": 60.0},
+        {"term": "I(x1 * x2 * (x1 - x2))", "coefficient": 5.0},
+    ]
+    x1, x2, x3 = BLENDS.T
+    best = (_elongation(BLENDS) + 60 * x1 * x2 * x3 + 5 * x1 * x2 * (x1 - x2)).max()
+    found = optimize_responses([model], [GOAL])["desirability"]
+    _assert_blend(found["optimal_coded"])
+    assert best <= found["predicted_responses"]["y"] <= best + 0.01
+
+
+def test_a_front_of_blends_holds_blends_that_no_blend_dominates() -> None:
+    cost = _scheffe(YARN[0], [2.0, 1.0, 5.0], [0.0, 0.0, 0.0])
+    cost["response_name"] = "cost"
+    goals = [{"response": "y", "goal": "maximize"}, {"response": "cost", "goal": "minimize"}]
+    found = optimize_responses([_scheffe(*YARN), cost], goals, method="pareto_front")["pareto_front"]
+    assert found["constraint"] == "the components sum to 1"
+    grid = np.column_stack([_elongation(BLENDS), -(BLENDS @ [2.0, 1.0, 5.0])])
+    assert len(found["front"]) > 5
+    for entry in found["front"]:
+        _assert_blend(entry["coded"])
+        own = np.array([entry["responses"]["y"], -entry["responses"]["cost"]])
+        assert not ((grid >= own - 1e-9).all(axis=1) & (grid > own + 1e-6).any(axis=1)).any()
+
+
+def test_search_bounds_limit_the_components() -> None:
+    found = optimize_responses([_scheffe(*YARN)], [GOAL], search_bounds={"x3": (0.0, 0.5)})["desirability"]
+    _assert_blend(found["optimal_coded"])
+    best = _elongation(BLENDS[BLENDS[:, 2] <= 0.5]).max()
+    assert best <= found["predicted_responses"]["y"] <= best + 0.01
+
+
+def _fitted(model: str | None, *, process: bool = False) -> dict:
+    """Fit the yarn's blends, optionally each at a process factor z of -1 and +1."""
+    runs = pd.DataFrame(BLENDS[::250], columns=YARN[0]).assign(y=_elongation(BLENDS[::250]))
+    if process:
+        runs = pd.concat([runs.assign(z=z, y=runs["y"] + z * runs["x1"]) for z in (-1.0, 1.0)], ignore_index=True)
+    return analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+
+
+def test_a_linear_blend_model_is_known_by_its_components() -> None:
+    """The fit names its components; the form of the model, no intercept, says nothing on its own."""
+    fit = _fitted("scheffe_linear")
+    assert fit["mixture_components"] == YARN[0]
+    found = optimize_responses([fit], [{"goal": "maximize", "low": 0.0, "high": 40.0}])["desirability"]
+    slopes = {entry["term"]: entry["coefficient"] for entry in fit["coefficients"]}
+    assert found["optimal_coded"] == pytest.approx({n: float(n == max(slopes, key=slopes.get)) for n in YARN[0]})
+    for method in ("steepest_ascent", "ridge_analysis"):
+        with pytest.raises(ValueError, match="would leave the simplex"):
+            optimize_responses([fit], method=method)
+
+
+@pytest.mark.parametrize("method", ["desirability", "pareto_front", "stationary_point"])
+def test_a_mixture_with_a_process_factor_needs_its_region(method: str) -> None:
+    """The fit names the components, and z, which has a term of its own, is not one of them."""
+    fits = [_fitted("scheffe_linear", process=True) | {"response_name": name} for name in ("y", "again")]
+    goals = [{"response": name, **GOAL} for name in ("y", "again")]
+    with pytest.raises(ValueError, match=r"\['z'\] have no term of their own, or are not components.*with the region"):
+        optimize_responses(fits[:1] if method == "stationary_point" else fits, goals, method=method)
+    region = DesignRegion([*(Factor(name=name, type="mixture") for name in YARN[0]), Factor(name="z", low=-1, high=1)])
+    found = optimize_responses(fits, goals, region=region)["desirability"]
+    _assert_blend({name: found["optimal_coded"][name] for name in YARN[0]})
+
+
+def test_a_blend_model_beside_one_with_an_intercept_is_refused() -> None:
+    names = ["A", "B"]
+    blend = _scheffe(names, [5.0, 3.0], [2.0])
+    other = {
+        "response_name": "z",
+        "factor_names": names,
+        "coefficients": [{"term": "Intercept", "coefficient": 1.0}, {"term": "A", "coefficient": 1.0}],
+    }
+    goals = [{"response": name, **GOAL} for name in ("y", "z")]
+    with pytest.raises(ValueError, match="an intercept of 0 in the model without one"):
+        optimize_responses([blend, other], goals)
+    free = {**blend, "coefficients": [{"term": "Intercept", "coefficient": 0.0}, *blend["coefficients"]]}
+    assert "constraint" not in optimize_responses([free, other], goals)["desirability"]
+
+
+def test_a_first_order_model_without_an_intercept_is_not_taken_for_a_blend() -> None:
+    model = _scheffe(["A", "B"], [5.0, 3.0], [])
+    found = optimize_responses([model], [{"goal": "maximize", "low": 0.0, "high": 9.0}])["desirability"]
+    assert found["optimal_coded"] == pytest.approx({"A": 1.0, "B": 1.0})
+    assert "constraint" not in found

@@ -120,7 +120,9 @@ How to read the triangle:
 
 ``lowest`` and ``highest`` are the least and the most of the fitted response over the blends the
 triangle is drawn from, 61 to a side. They say where to look.
-``optimize_responses`` finds the best blend itself.
+``optimize_responses`` finds the best blend itself. Given the fit and no ``region``, it searches every blend,
+each proportion 0 or more and their sum 1, and says so under ``constraint``. Pass the design's region when the
+components have limits.
 
 The stationary blend and its canonical axes
 -------------------------------------------
