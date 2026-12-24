@@ -125,6 +125,13 @@ left out is the midpoint of the limits. Such limits are on the scale the model w
 response's are its transformed values. The ``responses`` of the result list the limits used. Such limits compare a setting with the runs made;
 they do not say what is acceptable, so give ``low`` and ``high`` when you know them.
 
+**A categorical factor of two levels**, such as a catalyst, is coded -1 and +1 by ``analyze_experiment``,
+and there is nothing in between. ``"desirability"`` and ``"pareto_front"`` search each combination of such
+levels and report the best, with the labels under ``levels``, as ``{"catalyst": "new"}``. A stationary point,
+a ridge and a path of steepest ascent move every factor through settings in between, so those methods refuse
+such a factor. A ridge and a canonical analysis take it once ``restrictions=["catalyst == 1"]`` holds it at a
+level.
+
 The desirability contour plot: how good, and how fast it falls
 --------------------------------------------------------------
 

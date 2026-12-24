@@ -38,7 +38,7 @@ import numbers
 import re
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
@@ -1314,6 +1314,141 @@ class _SearchSpace:
         return [c for c in self.constraints if "jac" not in c or np.any(c["jac"](start)[free] != 0.0)]
 
 
+#: The most combinations of the levels of categorical factors that are searched one by one, six such factors, and
+#: about the most searches they start together: from 32 combinations on each has fewer starts than one factor has.
+_MOST_COMBINATIONS = 64
+_MOST_STARTS = 256
+
+
+def _labels_of(fitted_models: Sequence[Mapping[str, Any]], factor_names: Sequence[str]) -> dict[str, tuple[Any, Any]]:
+    """Return the two labels, at coded -1 and +1, of each two-level categorical factor of the models.
+
+    ``analyze_experiment`` codes such a factor -1 and +1, gives its labels as its ``factor_coding``, and
+    lists it under ``factor_levels``, which tells the labels 1 and 2 from the ends of a range.
+
+    Raises
+    ------
+    ValueError
+        If two models code a factor's labels differently.
+    """
+    found: dict[str, tuple[Any, Any]] = {}
+    for model in fitted_models:
+        coding, levels = model.get("factor_coding") or {}, model.get("factor_levels") or {}
+        for name in factor_names:
+            if name not in coding:
+                continue
+            low, high = (
+                end.item() if isinstance(end, np.generic) else end
+                for end in (coding[name]["low"], coding[name]["high"])
+            )
+            if name not in levels and all(
+                isinstance(end, numbers.Real) and not isinstance(end, bool) for end in (low, high)
+            ):
+                continue  # the ends of a numeric factor's range
+            if found.setdefault(name, (low, high)) != (low, high):
+                msg = (
+                    f"The models code the labels of {name} differently (from {found[name][0]!r} to {found[name][1]!r}, "
+                    f"and from {low!r} to {high!r}), so a coded setting does not mean the same in each. Fit them all "
+                    "to runs with the same two labels."
+                )
+                raise ValueError(msg)
+    return found
+
+
+def _refuse_labels(
+    fitted_models: Sequence[Mapping[str, Any]],
+    factor_names: list[str],
+    method: str,
+    restrictions: tuple[np.ndarray, np.ndarray] | None = None,
+) -> None:
+    """Refuse a two-level categorical factor for a *method* that moves the factors through settings in between.
+
+    One that the *restrictions* of a ridge or a canonical analysis hold at a level is not moved, and neither is
+    one that no term uses on a path of steepest ascent. The other methods search each level.
+    """
+    if method in {"desirability", "pareto_front"}:
+        return
+    second_order = method in {"stationary_point", "canonical_analysis", "ridge_analysis"}
+    labels = _labels_of(fitted_models, factor_names)
+    if restrictions is not None:
+        frame = _Frame.of(restrictions, len(factor_names))
+        moved = np.abs(frame.basis).max(axis=0, initial=0.0) > _SAME_DIRECTION
+        off = np.abs(np.abs(frame.origin) - 1.0) > _ON_RESTRICTION
+        left = {name for j, name in enumerate(factor_names) if moved[j] or off[j]}
+    elif second_order:
+        left = set(factor_names)
+    else:
+        left = {
+            part for m in fitted_models for parts, _ in _parsed_terms(m["coefficients"], factor_names) for part in parts
+        }
+    labels = {name: ends for name, ends in labels.items() if name in left}
+    if not labels:
+        return
+    name, (low, high) = next(iter(labels.items()))
+    surface = "ridge_analysis" if method == "ridge_analysis" else "canonical_analysis"
+    hold = (
+        f"Hold each at a level, as method={surface!r} with restrictions=['{name} == 1'] does for {high!r}, or"
+        if second_order
+        else "Fit the runs of one level on their own, or"
+    )
+    msg = (
+        f"{sorted(labels)} are categorical: {name!r} is {low!r} at -1 and {high!r} at +1, with no setting between "
+        f"them, and {method!r} moves each factor through such settings. {hold} use optimize_responses with "
+        "method='desirability', which searches each level."
+    )
+    raise ValueError(msg)
+
+
+def _at_levels(space: _SearchSpace, labels: Mapping[str, Any], factor_names: list[str]) -> _SearchSpace:
+    """Return *space* with every categorical factor at one of its two levels, and each start at each combination.
+
+    Such a factor is like one with a ``min_when_used``: it is at -1, or at +1 and no less. Each search keeps
+    the levels of its start, and the exact search chooses among them. A level outside the search box is left out.
+
+    Raises
+    ------
+    ValueError
+        If the search box holds neither level of a factor, or there are more than
+        :data:`_MOST_COMBINATIONS` combinations to start from.
+    """
+    if not labels:
+        return space
+    choices: dict[int, list[float]] = {}
+    for name in labels:
+        j = factor_names.index(name)
+        low, high = space.bounds[j]
+        choices[j] = [level for level in (-1.0, 1.0) if low <= level <= high]
+        if not choices[j]:
+            msg = f"{name!r} is categorical, at -1 or +1, and its search_bounds ({low:g}, {high:g}) hold neither."
+            raise ValueError(msg)
+        space.bounds[j] = (choices[j][0], choices[j][-1])
+        if len(choices[j]) == 2:
+            space.gaps.append((j, -1.0, 1.0))
+    if space.straight is not None:
+        space.straight = replace(space.straight, bounds=space.bounds, gaps=space.gaps)
+    combinations = math.prod(len(levels) for levels in choices.values())
+    if space.starts and combinations > _MOST_COMBINATIONS:
+        msg = (
+            f"The categorical factors {sorted(labels)} have {combinations} combinations of levels, and at most "
+            f"{_MOST_COMBINATIONS} are searched. Hold some of them at one level with search_bounds, as "
+            f"{{{next(iter(labels))!r}: (0, 1)}} does at +1."
+        )
+        raise ValueError(msg)
+    placed: list[np.ndarray] = []
+    for levels in itertools.product(*choices.values()):
+        for start in space.starts[: _MOST_STARTS // combinations]:
+            at = start.copy()
+            at[list(choices)] = levels
+            placed.append(at)
+    space.starts = placed
+    return space
+
+
+def _levels_at(labels: Mapping[str, tuple[Any, Any]], coded: Mapping[str, float]) -> dict[str, dict[str, Any]]:
+    """Return ``{"levels": ...}``, the label of each categorical factor at a coded setting; empty without one."""
+    return {"levels": {name: ends[int(coded[name] > 0)] for name, ends in labels.items()}} if labels else {}
+
+
 def _search_space(
     factor_names: list[str],
     search_bounds: tuple[float, float] | dict[str, tuple[float, float]] | None,
@@ -1893,6 +2028,7 @@ class _Scored:
     importances: list[float] | None
     factor_ranges: dict[str, dict[str, float]] | None
     region: DesignRegion | None
+    labels: dict[str, tuple[Any, Any]]
 
     def at(self, x: np.ndarray) -> dict[str, Any]:
         """Return the settings, the predicted responses and their desirabilities at coded settings ``x``."""
@@ -1908,7 +2044,7 @@ class _Scored:
             point["within_region"] = _within_region(self.region, self.factor_names, x)
         if self.factor_ranges:
             point["optimal_actual"] = _coded_to_actual(point["optimal_coded"], self.factor_ranges)
-        return point
+        return point | _levels_at(self.labels, point["optimal_coded"])
 
 
 def _alternatives(results: list[optimize.OptimizeResult], n_alternatives: int) -> list[np.ndarray]:
@@ -2002,7 +2138,8 @@ def _optimize_desirability(  # noqa: PLR0913
 
     # With straight models over straight constraints the best setting is found exactly, and proven. That
     # takes no starting points, which cost the most to find in a region whose factors can be left out.
-    space = _search_space(factor_names, search_bounds, region, rng, n_starts=0)
+    labels = _labels_of(fitted_models, factor_names)
+    space = _at_levels(_search_space(factor_names, search_bounds, region, rng, n_starts=0), labels, factor_names)
     exact = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
     if exact is not None and exact.found.proven and space.gaps and not n_alternatives:
         results = [exact]
@@ -2010,8 +2147,9 @@ def _optimize_desirability(  # noqa: PLR0913
         # Start from the center of the searched region, then sample across it, so
         # that widening the bounds actually widens where the search looks.
         # Where factors can be left out a search keeps its start's set of them, so more sets are started from.
-        n_starts = (_STARTS_OVER_SETS if space.gaps else 10) + 10 * n_alternatives
+        n_starts = (_STARTS_OVER_SETS if region is not None and region.gaps else 10) + 10 * n_alternatives
         space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=neg_composite)
+        space = _at_levels(space, labels, factor_names)
         space.constraints.extend(limits)
         space.starts[:0] = _first_starts(exact, evaluators, goals, space, accept)
         results = _with_exact(_multistart_results(neg_composite, space, accept), exact, bool(space.gaps))
@@ -2037,7 +2175,7 @@ def _optimize_desirability(  # noqa: PLR0913
         )
 
     names = [m.get("response_name", "response") for m in fitted_models]
-    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region)
+    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region, labels)
     proven = proven or _is_proven(composite_d, exact)  # the search over the sets may have reached the bound
     result = scored.at(best_result.x) | {"optimizer_success": bool(best_result.success), "proven_optimal": proven}
     if n_alternatives:
@@ -3062,6 +3200,8 @@ def _pareto_front(
         space = _SearchSpace(bounds, [], starts)
     else:
         space = _search_space(factor_names, search_bounds, region, rng, n_starts=8)
+    labels = _labels_of(fitted_models, factor_names)
+    space = _at_levels(space, labels, factor_names)
 
     def raw(x: np.ndarray) -> np.ndarray:
         return np.array([evaluator(x) for evaluator in evaluators])
@@ -3099,6 +3239,7 @@ def _pareto_front(
     points = np.array([x for x in found if x is not None])  # a weight with no feasible optimum adds no point
     keep = _non_dominated(np.array([utility(x) for x in points]))
     front = _front_entries(points[keep], raw, factor_names, names)
+    front = [entry | _levels_at(labels, entry["coded"]) for entry in front]
 
     return {
         "objectives": [{"response": name, "goal": senses[i][0]} for i, name in enumerate(names)],
@@ -3573,6 +3714,14 @@ def optimize_responses(  # noqa: PLR0913
           coefficients and each factor's coded range, as ``analyze_experiment``
           reports them. A model without them is taken to be coded.
 
+        A two-level categorical factor, whose ``"factor_coding"`` holds two
+        labels, takes its two levels only, coded -1 and +1.
+        ``"desirability"`` and ``"pareto_front"`` search each combination of
+        levels, up to 64 of them, and give the labels under ``"levels"``; hold a
+        factor at one level with *search_bounds*, as ``{"S": (0, 1)}`` for +1.
+        The other methods move each factor through settings in between and
+        refuse one, unless *restrictions* hold it at a level.
+
     goals : list[dict] or None
         Per-response optimization goals.  Each dict has keys:
 
@@ -3837,7 +3986,11 @@ def optimize_responses(  # noqa: PLR0913
         ``"steepest_descent"``, ``"ridge_analysis"``) gets more than one model, if
         a method that needs goals is called without them, or if a model's
         coefficients are in actual units, two models code a factor from
-        different ranges, or *factor_ranges* disagrees with a model's coding.
+        different ranges or labels, or *factor_ranges* disagrees with a model's coding.
+        Also for a two-level categorical factor: with a method other than
+        ``"desirability"`` and ``"pareto_front"`` that would move it, with
+        *search_bounds* that hold neither of its levels, or for more than 64
+        combinations of levels to search.
         A path of steepest ascent or descent also raises it for a *base* that names a
         factor the model lacks or gives a value that is not finite, or that goes with
         another method, and for a *region* with constraints on categorical factors, or
@@ -3892,6 +4045,7 @@ def optimize_responses(  # noqa: PLR0913
     result: dict[str, Any] = {"method": method, "factor_names": factor_names}
     blend = _blend_for_method(coefficients, factor_names, region, method, restriction_rows)
     region = None if blend is not False else _region_for_method(region, method)
+    _refuse_labels(fitted_models, factor_names, method, restriction_rows)
 
     if method == "stationary_point":
         result["stationary_point"] = _find_stationary_point(

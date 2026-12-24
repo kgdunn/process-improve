@@ -37,6 +37,7 @@ from process_improve.experiments.optimization import (
     _coded_to_actual,
     _parsed_terms,
     _ranges_from_coding,
+    _refuse_labels,
     _scatter_of,
 )
 from process_improve.experiments.region import DesignRegion, _exact_affine
@@ -194,7 +195,8 @@ def steepest_path(
         cannot set the path, or the base breaks a limit or sits where no direction within them
         improves the model. Also if the base names a factor whose coding has equal ends, or one
         that is not finite, so a setting of it has no coded value; or if two responses' models
-        code a factor from different ranges.
+        code a factor from different ranges. Also if a model has a term in a two-level categorical
+        factor, which has no settings for a path to step through.
 
     Examples
     --------
@@ -241,6 +243,7 @@ def steepest_path(
     missing = [key for key in ("coefficients", "factor_names") if key not in model]
     if missing:
         raise ValueError(f"model has no {missing}: pass the result of analyze_experiment, or write them out.")
+    _refuse_labels([model], list(model["factor_names"]), "steepest_path")
     start = _coded(base or {}, list(model["factor_names"]), _ranges_from_coding([dict(model)], None) or {})
     return _path_from(dict(model), start, step, n_steps, goal, constraints)
 
@@ -288,6 +291,7 @@ def _compromise_path(
             )
     fits = {name: dict(one) for name, one in models.items()}
     names = list(dict.fromkeys(factor for one in fits.values() for factor in one["factor_names"]))
+    _refuse_labels(list(fits.values()), names, "steepest_path")
     ranges = _ranges_from_coding([{"response_name": name, **one} for name, one in fits.items()], None) or {}
     start = _coded(base or {}, names, ranges)
     gradients = {name: _gradient(one["coefficients"], names, start) for name, one in fits.items()}
