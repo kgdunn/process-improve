@@ -177,6 +177,16 @@ class _EvalContext:
         """Return the degrees of freedom of a test's error: infinite when sigma is known, else *df_resid*."""
         return math.inf if self.sigma_known else df_resid
 
+    @property
+    def no_fit_note(self) -> str:
+        """Say why a metric read from the coefficients' variances has no value, when ``is_singular``."""
+        if self.rank < self.p:
+            return "Design is rank-deficient for the specified model."
+        return (
+            "The model's columns are so nearly collinear that no digit is left in the variances of its coefficients "
+            "(see condition_number)."
+        )
+
     def information(self, X: np.ndarray) -> np.ndarray:
         """Return ``X'X``, or ``X' V^-1 X`` when the runs share random effects (:func:`_random_effects_information`)."""
         return X.T @ X if not self.random_effects else _random_effects_information(X, self.random_effects)
@@ -669,7 +679,7 @@ def _settings_over(region: DesignRegion, rng: np.random.Generator) -> pd.DataFra
 def _compute_d_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     """D-efficiency: 100 * det(X'X)^(1/p) / N."""
     if ctx.is_singular:
-        return {"d_efficiency": None, "note": "Design is rank-deficient for the specified model."}
+        return {"d_efficiency": None, "note": ctx.no_fit_note}
     sign, logdet = np.linalg.slogdet(ctx.XtX)
     # X'X of full rank is positive definite; this only guards an ill-conditioned matrix
     # that clears matrix_rank's tolerance yet gets a non-positive sign from slogdet.
@@ -1241,7 +1251,7 @@ def _compute_g_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     ``max_prediction_variance`` is returned so either can be formed.
     """
     if ctx.is_singular:
-        return {"g_efficiency": None, "note": "Design is rank-deficient for the specified model."}
+        return {"g_efficiency": None, "note": ctx.no_fit_note}
 
     max_pv = _region_maximum(ctx)
 
@@ -1265,7 +1275,7 @@ def _compute_average_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
     prediction, which an I-optimal design minimizes.
     """
     if ctx.is_singular:
-        return {"average_prediction_variance": None, "note": "Design is rank-deficient for the specified model."}
+        return {"average_prediction_variance": None, "note": ctx.no_fit_note}
     average, note = _region_average(ctx)
     return {"average_prediction_variance": average, **({"note": note} if note else {})}
 
@@ -1299,7 +1309,7 @@ def _compute_a_optimality(ctx: _EvalContext) -> dict[str, Any]:
     normalized score in the same spirit as ``d_efficiency`` (higher is better).
     """
     if ctx.is_singular:
-        return {"a_optimality": None, "note": "Design is rank-deficient for the specified model."}
+        return {"a_optimality": None, "note": ctx.no_fit_note}
 
     assert ctx.XtX_inv is not None
     trace = float(np.trace(ctx.XtX_inv))
@@ -1321,7 +1331,7 @@ def _compute_e_optimality(ctx: _EvalContext) -> dict[str, Any]:
         return {
             "e_optimality": None,
             "e_efficiency": None,
-            "note": "Design is rank-deficient for the specified model.",
+            "note": ctx.no_fit_note,
         }
     min_eig = float(np.linalg.eigvalsh(ctx.XtX).min())
     return {
@@ -1584,7 +1594,7 @@ def _compute_estimate_correlation(ctx: _EvalContext) -> dict[str, Any]:
     Returns ``terms``, ``matrix`` (the correlations, as nested lists) and ``by_pair``.
     """
     if ctx.is_singular:
-        return {"estimate_correlation": None, "note": "Design is rank-deficient for the specified model."}
+        return {"estimate_correlation": None, "note": ctx.no_fit_note}
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
     orders = _column_orders(ctx)
     second_idx = [i for i, order in enumerate(orders) if order == 2]
@@ -1745,7 +1755,7 @@ def _compute_alias_matrix(ctx: _EvalContext) -> dict[str, Any]:
     norm ``frobenius_norm``.
     """
     if ctx.is_singular:
-        return {"alias_matrix": None, "note": "Design is rank-deficient for the specified model."}
+        return {"alias_matrix": None, "note": ctx.no_fit_note}
 
     assert ctx.XtX_inv is not None
     X2, alias_terms = _alias_columns(ctx)
@@ -1807,7 +1817,7 @@ def _compute_fds(ctx: _EvalContext) -> dict[str, Any]:
     ``max_search="sample"``; with ``"optimize"`` it uses the larger one that its search finds.
     """
     if ctx.is_singular:
-        return {"fds": None, "note": "Design is rank-deficient for the specified model."}
+        return {"fds": None, "note": ctx.no_fit_note}
 
     pv, boundary = _region_prediction_variance(ctx)
     pv = np.sort(pv)
@@ -1845,7 +1855,7 @@ def _compute_fds(ctx: _EvalContext) -> dict[str, Any]:
 def _compute_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
     """Prediction variance ``d(x) = x' (X'X)^-1 x`` at each point of a region given as points, else at each run."""
     if ctx.is_singular:
-        return {"prediction_variance": None, "note": "Design is rank-deficient for the specified model."}
+        return {"prediction_variance": None, "note": ctx.no_fit_note}
 
     # ``XtX_inv`` is non-None whenever the design is not singular (guarded above).
     assert ctx.XtX_inv is not None
@@ -1876,7 +1886,7 @@ def _compute_estimation_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     errors are not those of the effect-coded coefficients a fit reports.
     """
     if ctx.is_singular:
-        return {"estimation_efficiency": None, "note": "Design is rank-deficient for the specified model."}
+        return {"estimation_efficiency": None, "note": ctx.no_fit_note}
     assert ctx.XtX_inv is not None
     variances = np.diag(ctx.XtX_inv)
     return {
@@ -1909,7 +1919,7 @@ def _compute_vif(ctx: _EvalContext) -> dict[str, Any]:
     ``estimation_efficiency``.
     """
     if ctx.is_singular:
-        return {"vif": None, "note": "Design is rank-deficient for the specified model."}
+        return {"vif": None, "note": ctx.no_fit_note}
 
     assert ctx.XtX_inv is not None
     centred_ss = ((ctx.X - ctx.X.mean(axis=0)) ** 2).sum(axis=0)
@@ -1928,7 +1938,7 @@ def _compute_condition_number(ctx: _EvalContext) -> dict[str, Any]:
     columns has its number, however large, also where ``X'X`` has no inverse in double precision.
     """
     if ctx.rank < ctx.p:
-        return {"condition_number": None, "note": "Design is rank-deficient for the specified model."}
+        return {"condition_number": None, "note": ctx.no_fit_note}
     cn = float(np.linalg.cond(ctx.X))
     return {"condition_number": cn}
 
@@ -1942,7 +1952,7 @@ def _compute_scaled_condition_number(ctx: _EvalContext) -> dict[str, Any]:
     None for a model the design cannot fit, as for ``condition_number``.
     """
     if ctx.rank < ctx.p:
-        return {"scaled_condition_number": None, "note": "Design is rank-deficient for the specified model."}
+        return {"scaled_condition_number": None, "note": ctx.no_fit_note}
     return {"scaled_condition_number": float(np.linalg.cond(_unit_length_columns(ctx.X)[0]))}
 
 
@@ -2017,7 +2027,7 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     if ctx.is_singular:
         return {
             "power": None,
-            "note": "Design is rank-deficient for the specified model.",
+            "note": ctx.no_fit_note,
             "power_sigma_known": bool(ctx.sigma_known),
         }
 
@@ -2121,7 +2131,7 @@ def _compute_replicates_for_power(ctx: _EvalContext) -> dict[str, Any]:
             "number other than 0.",
         }
     if ctx.is_singular:
-        return {"replicates_for_power": None, "note": "Design is rank-deficient for the specified model."}
+        return {"replicates_for_power": None, "note": ctx.no_fit_note}
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
     sigma = ctx.sigma if ctx.sigma is not None else 1.0
     copies = np.arange(1, _MAX_REPLICATES + 1)

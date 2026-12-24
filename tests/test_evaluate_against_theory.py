@@ -377,7 +377,8 @@ class TestAModelTheDesignCannotFit:
         if gap <= 1e-9:
             for metric in ("d_efficiency", "vif", "e_optimality"):
                 assert found[metric] is None
-                assert "rank-deficient" in found["notes"][metric]
+                assert np.linalg.matrix_rank(x) == 4
+                assert "so nearly collinear that no digit is left" in found["notes"][metric]
 
     @pytest.mark.parametrize("copies", [1, 3])
     def test_a_square_at_two_levels_has_no_correlation(self, copies: int) -> None:
