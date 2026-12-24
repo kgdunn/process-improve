@@ -431,7 +431,8 @@ so the answer does not depend on the units of the settings. The center is the se
 most runs have a mirrored setting, so a run lost from a symmetric design does not move it; a tie goes to
 the center nearest the middle of the range. A factor whose settings have no center of symmetry, such as
 the levels 0, 1 and 10 or those of a constrained region, gets an origin by the same rule, and in a
-design too small to fit every effect the clear effects depend on that origin. On a regular
+design too small to fit every effect the clear effects depend on that origin. The components of a
+mixture stay proportions. On a regular
 fraction that is an effect aliased with no other main effect and no two-factor interaction. A
 12-run Plackett-Burman design in 11 factors has no clear effect, a definitive screening design in
 four factors or more has its main effects only, and a design of :math:`N` runs has at most

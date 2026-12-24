@@ -289,6 +289,26 @@ class TestPartialAliasesAreNamed:
         assert found["confounding"][0] == {"effect": "A", "confounded_with": ["BC"]}
         assert all("partly aliased" in found["notes"][metric] for metric in ALIASING)
 
+    @pytest.mark.parametrize("declared", ["by its region", "by its model", "by its proportions"])
+    def test_the_components_of_a_mixture_stay_proportions(self, declared: str) -> None:
+        """The largest correlation is that of the proportions and their products, and no coded design is spoken of."""
+        design = generate_design([Factor(name=n, type="mixture") for n in "xyz"], "mixture", random_state=1)
+        runs = _runs(design)
+        columns = [runs[name] for name in runs] + [runs[a] * runs[b] for a, b in itertools.combinations(runs, 2)]
+        r = np.abs(np.corrcoef(np.array(columns)))[np.triu_indices(6, 1)]
+        given, model = {
+            "by its region": (design, None),
+            "by its model": (runs, "scheffe_quadratic"),
+            "by its proportions": (runs, "x + y + z - 1"),
+        }[declared]
+        found = evaluate_design(given, model=model, metric=ALIASING)
+        assert found["clear_effects"]["main_effects"] == []
+        for metric in ALIASING:
+            note = found["notes"][metric]
+            assert f"|r| up to {r.max():.3g}, as the components of a mixture add to 1." in note
+            assert "coded" not in note
+            assert "main-effects model" not in note
+
     @pytest.mark.parametrize("design_type", ["full_factorial", "ccd", "box_behnken"])
     def test_a_design_of_orthogonal_effects_has_no_such_note(self, design_type: str) -> None:
         found = evaluate_design(_runs(generate_design(_factors(4), design_type)), model="quadratic", metric=ALIASING)

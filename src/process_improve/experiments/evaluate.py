@@ -2743,16 +2743,37 @@ def _center_of_symmetry(values: np.ndarray) -> float:
     return float(best[away <= away.min() + same].mean())  # two at one distance, one on each side: the middle
 
 
+def _mixture_components(ctx: _EvalContext) -> list[str]:
+    """Return the factors that are the components of a mixture, whose proportions add to 1 in every run.
+
+    Those the region or a Scheffe model declares; else every factor, when no setting is below 0 and each run adds
+    to 1 within the rounding of written proportions (three of 0.333).
+    """
+    if isinstance(ctx.region, DesignRegion) and ctx.region.kind in ("mixture", "mixture_process"):
+        return [f.name for f in ctx.region.factors if f.type == FactorType.mixture]
+    names = _treatment_names(ctx)
+    if ctx.is_scheffe:
+        return names
+    settings = ctx.design_df[names]
+    if not all(pd.api.types.is_numeric_dtype(settings[name]) for name in names):
+        return []
+    proportions = settings.to_numpy(dtype=float)
+    blends = len(names) > 1 and proportions.min() >= 0 and np.allclose(proportions.sum(axis=1), 1.0, rtol=0, atol=0.01)
+    return names if blends else []
+
+
 def _coded_about_center(ctx: _EvalContext) -> pd.DataFrame:
     """Return the design with each numeric factor measured from its center, in units of half its range.
 
     An effect is one of coded factors: with levels 150 and 170 the product of two factors is nearly a
     combination of the factors themselves, whatever the design. The center is
-    :func:`_center_of_symmetry`. A factor that does not vary, and one of labels, stay as they are.
+    :func:`_center_of_symmetry`. A factor that does not vary, one of labels, and the components of a
+    mixture, which have no coded units, stay as they are.
     """
     design = ctx.design_df.copy()
+    components = _mixture_components(ctx)
     for name in ctx.factor_names:
-        if not pd.api.types.is_numeric_dtype(design[name]):
+        if name in components or not pd.api.types.is_numeric_dtype(design[name]):
             continue
         values = design[name].astype(float)
         low, high = float(values.min()), float(values.max())
@@ -3126,10 +3147,15 @@ def _note_beyond_full_aliases(ctx: _EvalContext) -> dict[str, str]:
     between = np.maximum.reduceat(np.maximum.reduceat(r, first, axis=0), first, axis=1)
     pairs = between[np.triu_indices(len(first), 1)]
     partial = pairs[(pairs > _CORRELATION_TOLERANCE) & (pairs <= _FULL_ALIAS_THRESHOLD)]
-    if partial.size:
+    counted = f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions are partly aliased"
+    if partial.size and _mixture_components(ctx):
         notes.append(
-            f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions are partly "
-            "aliased: their columns, the factors coded about their centers, are correlated, |r| up to "
+            f"{counted}: their columns are correlated, |r| up to {partial.max():.3g}, as the components of a mixture add "
+            "to 1. alias_structure and confounding list full aliases only."
+        )
+    elif partial.size:
+        notes.append(
+            f"{counted}: their columns, the factors coded about their centers, are correlated, |r| up to "
             f"{partial.max():.3g}. alias_structure and confounding list full aliases only. For the partial ones, "
             "evaluate the main-effects model of the coded design with the metrics alias_matrix (the bias of each main "
             "effect by each interaction) and column_correlation (the correlation of each pair)."
@@ -3610,7 +3636,8 @@ def evaluate_design(  # noqa: PLR0913
         combination of the others: a multiple correlation with them above 0.995, a variance
         inflation above 100, counts as one), ``"minimum_aberration"``, ``"moment_aberration"``.
         ``"clear_effects"``, ``"alias_structure"`` and ``"confounding"`` first code each numeric factor
-        about its center, so they do not depend on the units of the settings. The center is the
+        about its center, so they do not depend on the units of the settings; the components of a
+        mixture stay proportions. The center is the
         setting about which the most runs have a mirrored setting, so a run lost from a symmetric
         design, or one added to it, does not move it; a tie goes to the center nearest the middle of
         the range. A factor whose settings have no center of symmetry (levels 0, 1 and 10; a
