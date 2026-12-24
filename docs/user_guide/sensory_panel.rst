@@ -157,10 +157,11 @@ consensus on the products, an agreement below 0 is not by itself a reason to fla
 panelist, and the notes say so.
 
 Discrimination is the fraction of the variance of a panelist's scores that is between
-products, adjusted for the degrees of freedom and averaged over the attributes. It is
-near 0 for a panelist who cannot tell the products apart, whatever the number of
-products, replicates and attributes, and 1 for one who repeats every score exactly. It
-needs replicates: with one score for each product, the products cannot be told from the
+products, adjusted for the degrees of freedom and averaged over the attributes. It averages 0
+for panelists who cannot tell the products apart, whatever the number of products,
+replicates and attributes, and is 1 for one who repeats every score exactly. With few
+attributes and two replicates one value scatters widely, and about one guesser in eight
+passes the flag level. It needs replicates: with one score for each product, the products cannot be told from the
 noise.
 
 Drift is the correlation of a panelist's mean score with the order of the sessions.
