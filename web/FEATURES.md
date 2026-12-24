@@ -1053,8 +1053,11 @@ Also:
     numeric factors, and at least three more results than factors. For a target, the best so far
     is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs to
     make before any result is read; another adds them to the run sheet as runs of the study.
-    The limits on the settings are kept. When the model expects less than 1% more, it says
-    to confirm the best settings instead. A window typed in Learn for another response steers
+    The limits on the settings are kept. In a study run in blocks, the shifts between the blocks
+    are taken out of the results first, fitted beside the largest model the runs leave a run to
+    spare for, so a day that read high is not taken for a better region; the best so far and the
+    predictions are then those of the average block, and the page says so. When the model
+    expects less than 1% more, it says to confirm the best settings instead. A window typed in Learn for another response steers
     the runs toward it: each response held has a model of its own, the gain at a run is weighted
     by the chance that every model's mean is inside its window there, and each run shows that
     chance. While by the models no run so far is inside the windows, the first run goes where

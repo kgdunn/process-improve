@@ -6,8 +6,10 @@ worked example's goal is to make the yield as large as it can be; a target is a 
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
+from process_improve.experiments import Factor, suggest_next_runs
 from tests.web._support import FACTORS, coded, held_of, run_sheet
 
 
@@ -230,3 +232,134 @@ def test_runs_that_round_to_one_run_are_suggested_once_and_added_once(api, two):
     assert api.ok("api_suggest_runs", {**two, "n_runs": 2})["repeated"] == 0, (
         "nothing left out of a batch that holds no repeat"
     )
+
+
+# --------------------------------------------------------------------------- a study run in blocks
+#: A square of 0 to 10, its response as large as it can be.
+SQUARE = [{"name": name, "low": 0, "high": 10, "units": ""} for name in "AB"]
+
+#: The first block covers the square; the second is five runs near its low corner, where a plane that rises is low.
+CORNERS_AND_CENTER = [[0, 0], [0, 10], [10, 0], [10, 10], [5, 5]]
+LOW_CORNER = [[1, 2], [2, 1], [3, 3], [5, 2], [2, 5]]
+
+
+def plane(a: float, b: float) -> float:
+    """Return a response that is largest, 70, at the corner (10, 10)."""
+    return 50 + a + b
+
+
+def dome(a: float, b: float) -> float:
+    """Return a response that is largest, 60, inside the square, at (7, 6)."""
+    return 60 - 0.4 * (a - 7) ** 2 - 0.4 * (b - 6) ** 2
+
+
+def in_two_blocks(api, truth, shift: float, seed: int, **more: object) -> dict:
+    """Return the study of ten runs in two blocks, the second reading ``shift`` higher, with noise of 0.3."""
+    runs = [*CORNERS_AND_CENTER, *LOW_CORNER]
+    study = {"design_type": "given", "factors": SQUARE, "runs": runs, "response_info": {"goal": "maximize"}}
+    made = api.ok("api_make_design", {**study, "blocks": [1] * 5 + [2] * 5, "response": "y"})
+    noise = np.random.default_rng(seed).normal(0, 0.3, len(runs))
+    responses = [truth(*run) + shift * (i >= 5) + e for i, (run, e) in enumerate(zip(runs, noise, strict=True))]
+    return {**held_of(made), "responses": responses, **more}
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_a_shift_between_the_blocks_moves_no_suggestion(api, seed):
+    """The second block reads 30 higher where the plane is low: the runs still go to the true best corner."""
+    even = api.ok("api_suggest_runs", in_two_blocks(api, plane, 0, seed, n_runs=2))
+    shifted = api.ok("api_suggest_runs", in_two_blocks(api, plane, 30, seed, n_runs=2))
+    assert [run["settings"] for run in shifted["runs"]] == [run["settings"] for run in even["runs"]]
+    assert shifted["runs"][0]["settings"] == {"A": 10, "B": 10}
+    assert shifted["best"] == pytest.approx(even["best"] + 15, abs=1e-3), "the average block reads half the shift more"
+    assert shifted["best"] == pytest.approx(70 + 15, abs=1), "the corner's own result, and none of the high block's"
+    assert "shifts between the blocks are taken out" in shifted["blocks"]
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_the_curvature_of_the_response_is_not_taken_for_a_shift(api, bootstrap, seed):
+    """The second block's runs lie on the slope of the dome: what they read lower is the dome's, not the block's.
+
+    Fitted beside main effects alone, the shift of these runs is 10 too large, and the blocks' averages give 4 too
+    much.
+    """
+    study = in_two_blocks(api, dome, 30, seed)
+    y, block = np.array(study["responses"]), np.repeat([1, 2], 5)
+    x = coded(run_sheet(study), SQUARE).to_numpy()
+    left = bootstrap._without_block_shifts(x, y, block, np.full(10, True), study["spec"])
+    taken = (y - left)[5] - (y - left)[0]
+    assert taken == pytest.approx(30, abs=1.2)
+    assert y[5:].mean() - y[:5].mean() == pytest.approx(34, abs=1), "the averages of the blocks alone"
+    main = np.column_stack([np.ones(10), x, block == 2])
+    assert np.linalg.lstsq(main, y, rcond=None)[0][-1] == pytest.approx(40, abs=1), "beside main effects alone"
+    best = api.ok("api_suggest_runs", study)["runs"][0]["settings"]
+    assert dome(**{k.lower(): v for k, v in best.items()}) > 59, "within 1 of the most the dome gives"
+
+
+def test_a_round_added_later_is_a_block_whose_shift_is_taken_out(api):
+    """The page puts the runs of a later round in a block of their own: made a day that reads 30 higher, say."""
+    asked = {"design_type": "full_factorial", "factors": SQUARE, "n_center_points": 3, "response": "y"}
+    made = held_of(api.ok("api_make_design", {**asked, "response_info": {"goal": "maximize"}}))
+    grown = held_of(api.ok("api_add_runs", {**made, "kind": "axial"}))
+    sheet = run_sheet(grown)
+    assert sorted(set(sheet["Block"])) == [1, 2]
+    noise = np.random.default_rng(3).normal(0, 0.3, len(sheet))
+    even = plane(sheet["A"], sheet["B"]) + noise
+    shifted = even + 30 * (sheet["Block"] == 2)
+    first = [
+        api.ok("api_suggest_runs", {**grown, "responses": y.tolist()})["runs"][0]["settings"] for y in (even, shifted)
+    ]
+    assert first == [{"A": 10, "B": 10}] * 2
+
+
+def test_a_study_with_one_block_is_modeled_on_its_results_as_they_are(api, held, simulated):
+    """What the library's own call gives on the results as typed, with no block's shift taken out."""
+    info, sheet = held["spec"], run_sheet(held)
+    names = [f["name"] for f in FACTORS]
+    runs = sheet[names].astype(float).assign(y=simulated["responses"])
+    factors = [Factor(name=f["name"], low=f["low"], high=f["high"]) for f in FACTORS]
+    seed = info["options"].get("random_state", 1) + len(runs)
+    own = suggest_next_runs(factors, runs, "y", n_runs=2, random_state=seed)
+    found = suggested(api, held, simulated, n_runs=2)
+    assert found["blocks"] is None
+    assert found["best"] == own.best
+    assert [run["predicted"] for run in found["runs"]] == own.runs["predicted"].tolist()
+
+
+def test_a_block_of_one_run_is_named_for_what_it_cannot_say(api):
+    study = in_two_blocks(api, plane, 30, 0)
+    grown = held_of(api.ok("api_add_runs", {**study, "kind": "suggested", "n_runs": 1}))
+    found = [api.ok("api_suggest_runs", {**grown, "responses": [*study["responses"], y]}) for y in (71.0, 171.0)]
+    assert "Block 3 is one run: its result cannot be told apart from the shift of its block" in found[0]["blocks"]
+    first, second = (reply["runs"][0]["predicted"] for reply in found)
+    # Its result moves the average block, as in every prediction of the page, by a third of its change, and no more.
+    assert second - first == pytest.approx(100 / 3, abs=0.1)
+    assert found[0]["runs"][0]["settings"] == found[1]["runs"][0]["settings"]
+
+
+def test_a_confirmation_run_belongs_to_the_block_made_before_it(api, bootstrap):
+    """A confirmation run is in no block of the run sheet: its result takes the shift of the block above it."""
+    study = in_two_blocks(api, plane, 30, 0)
+    columns = [*study["columns"], bootstrap.CONFIRMATION]
+    last = {"Std order": 11, "Run order": 11, "A": 10, "B": 10, bootstrap.CONFIRMATION: bootstrap.CONFIRMS}
+    rows = [*([*row, None] for row in study["rows"]), [last.get(c) for c in columns]]
+    found = api.ok(
+        "api_suggest_runs", {**study, "columns": columns, "rows": rows, "responses": [*study["responses"], 100.0]}
+    )
+    assert found["runs"][0]["settings"] == {"A": 10, "B": 10}
+    assert found["best"] == pytest.approx(85, abs=1)
+    assert found["blocks"].endswith("average block."), "it is no block of one run"
+
+
+def test_blocks_that_differ_only_by_their_shift_leave_nothing_to_model(api):
+    study = in_two_blocks(api, lambda _a, _b: 50.0, 0, 0)
+    responses = [50.1] * 5 + [80.3] * 5
+    assert "the same in every run" in api.error("api_suggest_runs", {**study, "responses": responses})
+
+
+def test_past_the_factors_with_interactions_the_shift_is_fitted_beside_the_main_effects(bootstrap):
+    k = bootstrap.MAX_INTERACTION_FACTORS + 1
+    x = np.random.default_rng(0).uniform(-1, 1, (20, k))
+    block = np.repeat([1, 2], 10)
+    y = x @ np.arange(k) + 7.0 * (block == 2)
+    left = bootstrap._without_block_shifts(x, y, block, np.full(20, True), {"factors": []})
+    assert left - x @ np.arange(k) == pytest.approx(np.full(20, 3.5))

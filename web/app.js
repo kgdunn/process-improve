@@ -9511,6 +9511,7 @@ function suggestedPart(design) {
   go.append(add);
   part.append(
     table(["Run", ...factors.map((f) => f.name), "The model predicts", ...(held.length ? ["Inside the windows, by the models"] : []), "Why here"], rows),
+    ...(found.blocks ? [said("hint", found.blocks)] : []),
     ...(held.length ? [said("hint", windowsHeldWords(held))] : []),
     ...(found.best === null ? [said("hint", "By the models, no run so far is inside the windows, so the first run goes where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from tests.web.e2e._page import calls, last_reply, practise, reveal, settled
+from tests.web.e2e._page import calls, generate, last_reply, practise, reveal, settled
 from tests.web.e2e.test_responses import three_responses
 from tests.web.e2e.test_specification import window
 
@@ -52,6 +52,17 @@ def test_runs_that_round_to_one_run_are_shown_once_and_the_page_says_so(page):
     assert "of the 8 asked for would" in said
     assert "the same as a run above once rounded as a plant sets" in said
     assert page.text_content("#add-suggested") == f"Add these {len(shown)} runs"
+
+
+def test_in_a_study_run_in_blocks_the_page_says_their_shifts_are_taken_out(blank_page):
+    page = blank_page
+    generate(page, design_type="full_factorial", n_center_points=2, n_blocks=2)
+    practise(page)
+    set_goal(page, "maximize")
+    page.select_option("#suggested-count", "1")
+    page.click("#suggest-runs")
+    page.wait_for_selector(f"{PART} tbody tr")
+    assert "The shifts between the blocks are taken out of the results first" in page.text_content(PART)
 
 
 def set_goal(page, goal: str, target: object = None) -> None:

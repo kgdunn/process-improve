@@ -14061,6 +14061,11 @@ def suggest_runs(request: dict) -> dict:
     ``response_limits``). A run with a result missing for one of them is left out. A window of one value, or a
     response whose results are all the same, is refused.
 
+    In a study run in blocks, the shifts between the blocks are taken out of every response first
+    (:func:`_without_block_shifts`), or the model would take a day that read high for a better region. The runs, the
+    ``best`` and the predictions are then all those of the average block, as the page's other predictions are.
+    ``blocks`` says so in a sentence, and is None in a study with one block.
+
     The reply holds ``runs``, each its ``settings`` in the factors' own units, to three significant figures of its
     range as a plant sets them (unrounded where rounding would break a limit), what the model ``predicted`` there,
     its ``std_error``, the ``expected_improvement``, ``within_windows``, the chance just named (None with no window
@@ -14091,8 +14096,19 @@ def suggest_runs(request: dict) -> dict:
     held = {n: ends for n, ends in (_windows_sent(windows, whole, {}) if windows else {}).items() if n != response}
     measured = [response, *held]
     runs = runs.loc[~_failed(runs)].assign(**{n: pd.to_numeric(runs[n], errors="coerce") for n in measured})
-    done = runs.loc[runs[measured].notna().all(axis=1), [*names, *measured]].astype(float).reset_index(drop=True)
+    measurable = runs[measured].notna().all(axis=1)
+    done = runs.loc[measurable, [*names, *measured]].astype(float).reset_index(drop=True)
     _check_suggested_runs(done, len(names) + 3, response, held, whole)
+    # A run in no block (a confirmation run, a run on the path) was made after the block listed above it.
+    block = pd.to_numeric(runs[BLOCK], errors="coerce")[measurable].ffill().bfill() if _blocked(spec) else None
+    in_blocks = block is not None and bool(block.max() > block.min())
+    if in_blocks:
+        of_design = ~(_confirming(runs) | _on_path(runs))[measurable].to_numpy()
+        coded = _coded(done, spec["factors"]).to_numpy(dtype=float)
+        done = done.assign(
+            **{n: _without_block_shifts(coded, done[n].to_numpy(), block.to_numpy(), of_design, spec) for n in measured}
+        )
+        _check_suggested_runs(done, len(names) + 3, response, held, whole)
     factors = _factors(spec)
     seed = (spec.get("options") or {}).get("random_state", RUN_ORDER_SEED)
     found = doe.suggest_next_runs(
@@ -14148,7 +14164,55 @@ def suggest_runs(request: dict) -> dict:
         "held": list(held),
         "stop": stop,
         "repeated": len(found.runs) - len(suggested),
+        "blocks": _shifts_taken_out(block[of_design]) if in_blocks else None,
     }
+
+
+def _without_block_shifts(
+    coded: np.ndarray, y: np.ndarray, blocks: np.ndarray, of_design: np.ndarray, spec: dict
+) -> np.ndarray:
+    """Return a response's results without the shifts between the blocks, as if each run was in the average block.
+
+    The shifts are fitted by least squares to the design's runs, together with the largest of the page's models that
+    leaves them a run to spare. Each part matters where the blocks' runs lie in different regions. The blocks' averages
+    alone take an effect of the factors for a shift, since a block made where the response is low averages low; and
+    main effects alone take the curvature for one.
+    """
+    labels = np.unique(blocks)
+    kinds = ["numeric"] * coded.shape[1]
+    members = (blocks[:, None] == labels).astype(float)
+    few = coded.shape[1] > MAX_INTERACTION_FACTORS
+    for model in MODELS[:1] if few else ("quadratic", MAIN_QUADRATIC, "interactions", MODELS[0]):
+        terms = _model_columns_of(coded[of_design], kinds, model)
+        both = np.column_stack([terms, members[of_design][:, 1:]])
+        rank = int(np.linalg.matrix_rank(both))
+        apart = rank == int(np.linalg.matrix_rank(terms)) + len(labels) - 1  # no term stands in for a shift
+        if apart and (rank < len(both) or model == MODELS[0]):
+            shifts = np.append(0.0, np.linalg.lstsq(both, y[of_design], rcond=None)[0][terms.shape[1] :])
+            left = y - members @ (shifts - shifts.mean())
+            # Results that differ by their block alone leave nothing to model but round-off.
+            return np.full(len(y), left.mean()) if np.ptp(left) <= ROUND_OFF * np.abs(y).max() else left
+    raise ValueError(
+        f"The shifts between the blocks cannot be told apart from what {_listed([f['name'] for f in spec['factors']])} "
+        "do, since the factors change from block to block and too little inside one. Make more runs inside a block "
+        "first, at different settings, and enter their results."
+    )
+
+
+def _shifts_taken_out(blocks: pd.Series) -> str:
+    """Say that the blocks' shifts are taken out of the results, and which blocks are one run and so say nothing."""
+    said = (
+        "This study was run in blocks. The shifts between the blocks are taken out of the results first, so the best "
+        "so far and the predictions are those of the average block."
+    )
+    alone = [str(int(b)) for b, runs in blocks.value_counts().sort_index().items() if runs == 1]
+    if not alone:
+        return said
+    return (
+        f"{said} {'Block' if len(alone) == 1 else 'Blocks'} {_listed(alone)} {'is' if len(alone) == 1 else 'are each'} "
+        "one run: its result cannot be told apart from the shift of its block, so it does not say which settings are "
+        "better."
+    )
 
 
 def _check_suggested_runs(done: pd.DataFrame, fewest: int, response: str, held: dict, whole: dict) -> None:
@@ -14443,11 +14507,17 @@ def _actual_runs(spec: dict, coded: np.ndarray) -> pd.DataFrame:
 
 def _model_rank(coded: np.ndarray, kinds: list[str], model: str) -> tuple[int, int]:
     """Return a model's coefficient count and the rank the runs give it: equal when they estimate it in full."""
+    matrix = _model_columns_of(coded, kinds, model)
+    return matrix.shape[1], int(np.linalg.matrix_rank(matrix))
+
+
+def _model_columns_of(coded: np.ndarray, kinds: list[str], model: str) -> np.ndarray:
+    """Return a named model's matrix over runs, coded: a column for the intercept and one for each term."""
     base = "quadratic" if model == "quadratic" else "interactions" if model == "interactions" else "main_effects"
     matrix = model_matrix(coded, kinds, base)
     if model == MAIN_QUADRATIC:
         matrix = np.column_stack([matrix, *[coded[:, [j]] ** 2 for j, kind in enumerate(kinds) if kind == "numeric"]])
-    return matrix.shape[1], int(np.linalg.matrix_rank(matrix))
+    return matrix
 
 
 def _largest_model(coded: np.ndarray, kinds: list[str], blocks: list[int] | None = None) -> str:

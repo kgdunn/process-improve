@@ -1726,6 +1726,27 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         _balanced(costs=[20.0] * 15, windows={"Cost": [None, 21]}),
         "The results of Cost are all the same, so no model can hold it inside a window.",
     ),
+    "suggested runs: a factor changed only between the blocks": (
+        "api_suggest_runs",
+        lambda _: {
+            "spec": {
+                "design_type": "given",
+                "factors": [{"name": "T", "low": 150, "high": 200}, {"name": "P", "low": 1, "high": 3}],
+                "response": "y",
+                "response_info": {"goal": "maximize"},
+                "model": "main_effects",
+                "options": {"n_blocks": 2},
+            },
+            "columns": ["Std order", "Run order", "Block", "T", "P", "y"],
+            "rows": [[i + 1, i + 1, 1 + i // 3, 150 + 50 * (i // 3), 1 + i % 3, None] for i in range(6)],
+            "responses": [1.0, 2.0, 4.0, 5.0, 7.0, 8.0],
+        },
+        (
+            "The shifts between the blocks cannot be told apart from what T and P do, since the factors change from "
+            "block to block and too little inside one. Make more runs inside a block first, at different settings, "
+            "and enter their results."
+        ),
+    ),
     "given: no runs": (
         "api_make_design",
         _make(design_type="given", runs=[]),
