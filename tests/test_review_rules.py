@@ -623,7 +623,7 @@ def test_the_command_says_how_it_is_used_and_writes_the_review_and_its_trace(tmp
     table.write_text(json.dumps(CENTRED), encoding="utf-8")
     report.write_text("The trial went well.", encoding="utf-8")
     assert rules.main([str(table), str(review), str(trace), str(report)]) == 0
-    assert capsys.readouterr().out == f"Wrote {review} and {trace}: 2 calls.\n"
+    assert capsys.readouterr().out == f"Wrote {review} and {trace}: 3 calls.\n"
     document = rules.document_of(CENTRED, "The trial went well.")
     passed, said = schema.checked(review.read_text(encoding="utf-8"), schema.load_trace(trace), document)
     assert passed, said

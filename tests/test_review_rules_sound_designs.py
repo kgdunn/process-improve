@@ -6,13 +6,17 @@ the rules say is held against something the package did not compute: a closed fo
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
 from itertools import combinations, product
 from typing import Any
 
 import numpy as np
 import pytest
+from scipy import stats
 
-from process_improve.review import rules, schema
+from process_improve.review import calls, rules, schema
+from tests._rates import assert_rate
 
 LETTERS = "ABCDEFGHJK"
 
@@ -48,13 +52,11 @@ def titles(review: dict[str, Any]) -> set[str]:
     return {finding["title"] for finding in review["findings"]}
 
 
-def drawn(runs: list[list[float]], rng: np.random.Generator, curve: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
-    """Return the runs in a random order, and results from main effects, two-factor interactions and unit noise."""
-    settings = np.array(runs)[rng.permutation(len(runs))]
-    pairs = [settings[:, a] * settings[:, b] for a, b in combinations(range(settings.shape[1]), 2)]
-    terms = np.column_stack([settings, *pairs])
-    results = 50 + terms @ rng.normal(0, 2, terms.shape[1]) + curve * settings[:, 0] ** 2
-    return settings, results + rng.standard_normal(len(settings))
+def drawn(settings: list[list[float]], rng: np.random.Generator, curve: float = 0.0) -> np.ndarray:
+    """Return results from main effects, two-factor interactions and unit noise, and ``curve`` times A squared."""
+    at = np.array(settings)
+    terms = np.column_stack([at, *(at[:, a] * at[:, b] for a, b in combinations(range(at.shape[1]), 2))])
+    return 50 + terms @ rng.normal(0, 2, terms.shape[1]) + curve * at[:, 0] ** 2 + rng.standard_normal(len(at))
 
 
 # --------------------------------------------------------------------------- the model the runs can fit
@@ -99,9 +101,163 @@ def test_the_labels_of_a_factor_count_as_the_columns_they_take() -> None:
 def test_a_textbook_two_level_design_is_not_told_that_its_model_does_not_fit(runs: list[list[float]]) -> None:
     """Each was told so, whatever its results, and lost its answers on balance and power."""
     rng = np.random.default_rng(1974)
-    settings = np.array(runs)[rng.permutation(len(runs))]
+    settings = rng.permutation(np.array(runs))
     review = reviewed(table_of(settings.tolist(), 50 + 4 * settings[:, 0] + rng.standard_normal(len(settings))))
     assert not titles(review) & {"The model does not fit", "The response is curved"}
     assert {check: review["by_id"][check]["status"] for check in ("model", "balance", "power")} == dict.fromkeys(
         ("model", "balance", "power"), "ok"
     )
+
+
+# --------------------------------------------------------------------------- centre runs, and the curvature they show
+def by_hand(settings: np.ndarray, results: np.ndarray) -> tuple[float, float]:
+    """Return the corners' mean less the centre's, and its p-value: by pure error, or by the residual with none.
+
+    The closed form: the difference over s * sqrt(1/nF + 1/nC), with s from the replicated centre runs. With one
+    centre run, s is what main effects and two-factor interactions leave of the corners alone, for the centre run
+    then has a term of its own.
+    """
+    centre = ~settings.any(axis=1)
+    corners, middle = results[~centre], results[centre]
+    if len(middle) > 1:
+        squares, freedom = float(np.sum((middle - middle.mean()) ** 2)), len(middle) - 1
+    else:
+        at = settings[~centre]
+        terms = [np.ones(len(at)), *at.T, *(at[:, a] * at[:, b] for a, b in combinations(range(at.shape[1]), 2))]
+        matrix = np.column_stack(terms)
+        left = corners - matrix @ np.linalg.lstsq(matrix, corners, rcond=None)[0]
+        squares, freedom = float(left @ left), len(at) - matrix.shape[1]
+    difference = float(corners.mean() - middle.mean())
+    error = np.sqrt(squares / freedom * (1 / len(corners) + 1 / len(middle)))
+    return difference, float(2 * stats.t.sf(abs(difference) / error, freedom))
+
+
+def reviews(
+    runs: list[list[float]], curve: float, tables: int, seed: int
+) -> Iterator[tuple[np.ndarray, np.ndarray, dict[str, Any]]]:
+    """Yield the settings, the results and the review of each of many tables of one design, in one random order.
+
+    The calls on the design do not depend on the results, so they are made once.
+    """
+    rng = np.random.default_rng(seed)
+    settings = rng.permutation(np.array(runs)).tolist()
+    design: dict[str, Any] = {}
+    for _ in range(tables):
+        results = drawn(settings, rng, curve)
+        table = table_of(settings, results)
+        runs_read, trace = rules.read(table), dict(design)
+        while new := [each for each in rules.plan(runs_read, trace) if each["id"] not in trace]:
+            trace |= {each["id"]: calls.run(each["tool"], each["input"], each["id"]) for each in new}
+        design = {each: record for each, record in trace.items() if record["tool"] == "evaluate_design"}
+        yield np.array(settings), results, rules.write(table, trace)
+
+
+def status(review: dict[str, Any], check: str) -> tuple[str, str]:
+    return next((each["status"], each["reason"]) for each in review["checks"] if each["id"] == check)
+
+
+def centre_run_accused(settings: np.ndarray, review: dict[str, Any]) -> bool:
+    """Whether the check on outliers calls a centre run out of line."""
+    found, reason = status(review, "outliers")
+    row = re.search(r"Row (\d+) of the table is out of line", reason)
+    return found == "problem" and row is not None and not settings[int(row[1]) - 1].any()
+
+
+HALF = factorial(4, (0, 1, 2, 3))  # 2^(5-1), resolution V: main effects and interactions use every corner
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("runs", [centred(factorial(4), 1), centred(HALF, 3)], ids=["2^4 and 1", "2^(5-1) and 3"])
+def test_a_factorial_with_centre_runs_and_no_curvature_is_told_of_one_at_the_rate_of_its_test(
+    runs: list[list[float]],
+) -> None:
+    """The rule tests curvature at the 5% level, and calls a centre run out of line at 5% over all the runs at most.
+
+    All reviews of this 2^4 said that the model does not fit, and 57% of those of the 2^(5-1) called a centre run out
+    of line, many for the Cook's distance of a corner.
+    """
+    seen = reviews(runs, 0.0, 200, seed=5)
+    accused = []
+
+    def curved(_: np.random.Generator) -> bool:
+        settings, results, review = next(seen)
+        accused.append(centre_run_accused(settings, review))
+        found, _reason = status(review, "curvature")
+        assert (found == "problem") == (by_hand(settings, results)[1] < 0.05), "the closed form says the same"
+        assert found in ("ok", "problem")
+        return "The response is curved" in titles(review)
+
+    assert_rate(curved, 0.05, draws=200)
+    assert len(accused) == 200
+    assert sum(accused) <= 17, "5% of 200, and three standard errors"
+
+
+@pytest.mark.slow
+def test_a_curve_that_one_centre_run_shows_is_found_as_often_as_its_t_test_can_and_is_no_fault_of_the_run() -> None:
+    """A square of 3 standard deviations beside 16 corners, on 5 degrees of freedom: the noncentral t says how often.
+
+    In a 2^3, the run that showed the curve was called out of line in 56% of the reviews.
+    """
+    shift, limit = 3 / np.sqrt(1 / 16 + 1), stats.t.isf(0.025, 5)
+    power = float(stats.nct.sf(limit, 5, shift) + stats.nct.cdf(-limit, 5, shift))
+    seen = reviews(centred(factorial(4), 1), 3.0, 200, seed=6)
+
+    def found(_: np.random.Generator) -> bool:
+        settings, results, review = next(seen)
+        assert not centre_run_accused(settings, review)
+        difference, p_value = by_hand(settings, results)
+        assert (status(review, "curvature")[0] == "problem") == (p_value < 0.05)
+        cited = next(check["evidence"] for check in review["checks"] if check["id"] == "curvature")
+        assert schema.same(difference, cited[0]["value"]), "the mean of the corners less the centre run"
+        assert schema.same(p_value, cited[1]["value"])
+        return "The response is curved" in titles(review)
+
+    assert_rate(found, power, draws=200)
+
+
+@pytest.mark.slow
+def test_one_centre_run_far_above_the_corners_is_curvature_and_not_a_run_to_leave_out() -> None:
+    rng = np.random.default_rng(3)
+    settings = rng.permutation(np.array(centred(factorial(4), 1))).tolist()
+    review = reviewed(table_of(settings, [10 + 6 * (not any(run)) + 0.2 * rng.standard_normal() for run in settings]))
+    assert titles(review) == {"The response is curved"}
+    curvature, model = review["by_id"]["curvature"], review["by_id"]["model"]
+    assert "the centre run is 5.9 more than the average of the other runs" in curvature["reason"]
+    assert curvature["reason"].endswith("One centre run cannot tell a curve from a fault of that run: repeat it.")
+    assert model["reason"] == "y: the model has no term for the curvature that the centre runs show."
+
+
+@pytest.mark.slow
+def test_one_centre_run_beside_a_model_that_uses_every_corner_is_said_to_show_a_difference_it_cannot_test() -> None:
+    corners = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]
+    review = reviewed(table_of(corners, [10.1, 14.0, 11.9, 16.1, 13.0]))
+    curvature = review["by_id"]["curvature"]
+    assert curvature["status"] == "cannot_tell"
+    assert "the centre run is 0.025 less than the average of the other runs" in curvature["reason"]
+    assert curvature["evidence"][0]["value"] == pytest.approx(0.025)
+    outliers = review["by_id"]["outliers"]
+    assert outliers["status"] == "cannot_tell"
+    assert "too little to judge one run against the others" in outliers["reason"]
+
+
+@pytest.mark.slow
+def test_a_faulty_run_is_still_found_beside_centre_runs_at_the_centre_or_at_a_corner() -> None:
+    rng = np.random.default_rng(11)
+    for centres, faulty in ((1, 3), (5, 18)):  # a corner, and the third centre run
+        runs = centred(factorial(4), centres)
+        results = 50 + 3 * np.array(runs)[:, 0] + rng.standard_normal(len(runs))
+        results[faulty] += 12
+        review = reviewed(table_of(runs, results))
+        assert review["by_id"]["outliers"]["status"] == "problem"
+        assert f"Row {faulty + 1} of the table is out of line" in review["by_id"]["outliers"]["reason"]
+
+
+@pytest.mark.slow
+def test_the_term_for_curvature_is_not_named_as_the_largest_effect() -> None:
+    """The fit without a run is compared by its largest effect: a factor's, not that of the square for them all."""
+    runs, rng = centred(factorial(4), 1), np.random.default_rng(12)
+    results = 50 + 0.5 * np.array(runs)[:, 1] + rng.standard_normal(len(runs))
+    results[2] += 12
+    reason = reviewed(table_of(runs, results, "IBCD"))["by_id"]["outliers"]["reason"]
+    assert "Without row 3 the largest effect, of " in reason
+    assert "I(" not in reason, "and a factor named I is no function of the formula"

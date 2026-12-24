@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from scipy import stats
 
 from . import calls
 from .schema import CHECKS, same
@@ -254,6 +255,7 @@ class Ask:
     response: str = ""  # the response a fit is of, by the name the tools know; none for a call on the design
     without: int = 0  # the row of the table that a second fit leaves out; 0 for a first fit
     id: str = ""
+    curved: bool = False  # the fit has a term for the curvature that the centre runs can show
 
 
 def plan(runs: Runs, trace: Trace | None = None) -> list[dict[str, Any]]:
@@ -271,7 +273,9 @@ def _asked(runs: Runs, trace: Trace) -> list[Ask]:
     asked = _first(runs)
     for at, ask in enumerate(asked, 1):
         ask.id = f"T{at}"
-    for ask in [ask for ask in asked if ask.response]:
+    curved = {ask.response: ask for ask in asked if ask.curved}
+    for first in [ask for ask in asked if ask.response and not ask.curved]:
+        ask = curved.get(first.response, first)  # with a term for it, the curvature is no fault of a centre run
         worst, table = _worst(_ok(trace.get(ask.id))), ask.input["design_matrix"]
         if worst is None or worst[0] < LIMITS["studentized"][0] or len(table) < 5:
             continue
@@ -324,7 +328,27 @@ def _first(runs: Runs) -> list[Ask]:
         fit["analysis_type"] = kinds + (["lack_of_fit"] if replicated else [])
         why = f"The fit of {response['heading']}: its effects, its residuals, and each run against the others."
         asked.append(Ask("analyze_experiment", fit, why, name))
+        if runs.two_level() and any(centre[place - 1] for place, _ in measured):
+            asked.append(_curved(runs, response, fit))
     return asked
+
+
+def _curved(runs: Runs, response: dict[str, Any], fit: dict[str, Any]) -> Ask:
+    """Ask for a fit again with a term for the curvature: one square, which stands for the sum of them all.
+
+    The centre runs of a two-level design see the squares together and no one of them apart. Without the term, the
+    curvature is in the residuals of the centre runs, and a single centre run then looks like a fault.
+    """
+    crossed = [f"{a}:{b}" for a, b in combinations(runs.names, 2)] if fit["model"] == "interactions" else []
+    terms = [*runs.names, *crossed, _square(runs), *(["Block"] if runs.block else [])]
+    again = dict(fit, model=" + ".join(terms), analysis_type=["effects", "coefficients", "residual_diagnostics"])
+    why = f"The fit of {response['heading']} with a term for curvature, so that a centre run is not taken for a fault."
+    return Ask("analyze_experiment", again, why, response["name"], curved=True)
+
+
+def _square(runs: Runs) -> str:
+    """Name the term that stands for the curvature: at the centre and the corners, every factor's square is the same."""
+    return f"I({next((name for name in runs.names if name != 'I'), runs.names[0])} ** 2)"
 
 
 def _places(runs: Runs) -> list[int]:
@@ -565,9 +589,11 @@ def _design_checks(runs: Runs, design: dict[str, Any], trend: dict[str, Any], tr
 
 
 # --------------------------------------------------------------------------- the checks of one response's fit
-def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
+def _curvature(name: str, fit: Fit, call: str, curved: Answer | None = None) -> Answer | None:
     curve = fit.get("curvature_test") or {}
     if isinstance(curve.get("error"), str):  # asked only of runs with centre runs, so they are not missing
+        if curved:
+            return curved
         return Answer("cannot_tell", f"{name}: the centre runs cannot show curvature. {curve['error']}")
     difference, p_value = curve.get("difference"), curve.get("p_value")
     if not isinstance(difference, int | float) or not isinstance(p_value, int | float):
@@ -583,6 +609,35 @@ def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
         words += ", more than the noise explains: the response is curved, and the model has no term for it."
         return Answer("problem", words, cited)
     return Answer("ok", words + ", which the noise explains: no sign of curvature.", cited)
+
+
+def _by_the_residual(runs: Runs, response: str, fit: Fit, call: str) -> Answer | None:
+    """Judge the curvature by the fit that has a term for it, where no setting was repeated to give pure error."""
+    if (fit.get("model_summary") or {}).get("rank_deficient") is not False:  # the blocks hide the curvature, or no fit
+        return None
+    rows = [(at, row) for at, row in enumerate(fit.get("coefficients") or []) if row.get("term") == _square(runs)]
+    if not rows or not isinstance(rows[0][1].get("coefficient"), int | float):
+        return None
+    (at, row), name = rows[0], runs.heading(response)
+    difference, p_value = row["coefficient"], row.get("p_value")
+    side = "more" if difference < 0 else "less"
+    centres = sum(centre and run[response] is not None for centre, run in zip(runs.centre(), runs.rows, strict=True))
+    one = centres == 1
+    words = (
+        f"{name}: the centre {'run is' if one else 'runs average'} {_said(abs(difference))} {side} than the average "
+    )
+    words += "of the other runs"
+    cited: tuple[dict[str, Any], ...] = (_cited(difference, call, "coefficients", at, "coefficient"),)
+    if not isinstance(p_value, int | float):
+        words += ". No setting was repeated and the model leaves nothing to estimate the noise from, so no rule can "
+        return Answer("cannot_tell", words + "say whether the response is curved. Repeat the centre run.", cited)
+    cited = (*cited, _cited(p_value, call, "coefficients", at, "p_value"))
+    if p_value < P_VALUE:
+        words += ", more than the noise the model leaves explains: the response is curved, and the model has no term "
+        words += "for it." + (" One centre run cannot tell a curve from a fault of that run: repeat it." if one else "")
+        return Answer("problem", words, cited)
+    words += ", which the noise the model leaves explains: no sign of curvature."
+    return Answer("ok", words + (" One centre run shows only a large curvature." if one else ""), cited)
 
 
 EXACT = "the model uses every run, so it fits the results exactly"
@@ -654,55 +709,111 @@ def _effect_key(fit: Fit, term: str) -> list[str | int]:
     return ["coefficients", next(at for at, row in enumerate(rows) if str(row.get("term")) == term), "coefficient"]
 
 
-def _outliers(runs: Runs, response: str, fit: Fit, call: str, second: tuple[str, Fit, int] | None) -> Answer | None:
-    """Say whether a run is out of line, and what the fit gives without it: ``second`` is that fit, and its call."""
+@dataclass
+class Furthest:
+    """The run of a fit that stands furthest out of line, how far, and the grade that gives."""
+
+    status: str
+    at: int  # the run that sets the status
+    residual: int  # the run with the largest externally studentized residual
+    distance: tuple[float, str | int | None]  # the largest Cook's distance, and its run
+
+
+def _furthest(fit: Fit, centre: list[bool]) -> Furthest | None:
+    """Grade the run of a fit that stands furthest out of line. ``centre`` says of each run whether it is a centre run.
+
+    A few centre runs leave few degrees of freedom to judge one of them by, and with one degree a residual of 4 is
+    common. So a centre run is called out of line only where a t test of the largest of all the residuals says so.
+    """
     worst = _worst(fit)
     if worst is None:
         return None
     size, at = worst
+    far, where = max(_numbers(fit["residual_diagnostics"].get("cooks_distance")), default=(0.0, None))
+    grades = [(_level(size, LIMITS["studentized"]), at), (_level(far, LIMITS["cooks_distance"]), where)]
+    status, run = min(grades, key=lambda grade: WORST_FIRST.index(grade[0]))
+    run = at if run is None else int(run)
+    freedom = (fit.get("model_summary") or {}).get("df_residual")
+    if status == "problem" and any(centre) and centre[run] and isinstance(freedom, int) and freedom > 1:
+        by_chance = 2 * len(centre) * stats.t.sf(size if run == at else 0.0, freedom - 1)
+        status = "problem" if by_chance < P_VALUE else "concern"
+    return Furthest(status, run, at, (far, where))
+
+
+def _outliers(
+    runs: Runs,
+    response: str,
+    first: tuple[str, Fit],
+    second: tuple[str, Fit, int] | None,
+    curved: tuple[str, Fit] | None,
+) -> Answer | None:
+    """Say whether a run is out of line, and what the fit gives without it: ``second`` is that fit, and its call.
+
+    Where centre runs can show curvature, a run is out of line only when it is with a term for the curvature and
+    without: the milder answer of the two fits is the one given.
+    """
+    centre = [at for at, row in zip(runs.centre(), runs.rows, strict=True) if row[response] is not None]
+    call, fit = first
+    found = _furthest(fit, centre)
+    if curved:
+        with_term = _furthest(curved[1], centre)
+        if with_term is None or found is None:
+            words = f"{runs.heading(response)}: with a term for the curvature that the centre runs can show, the model "
+            return Answer("cannot_tell", words + "leaves too little to judge one run against the others.")
+        if WORST_FIRST.index(with_term.status) >= WORST_FIRST.index(found.status):
+            (call, fit), found = curved, with_term
+    if found is None:
+        return None
     here = "residual_diagnostics"
-    residual = fit[here]["externally_studentized_residuals"][at]
-    far, where = max(_numbers(fit[here].get("cooks_distance")), default=(0.0, None))
-    grades = (_level(size, LIMITS["studentized"]), _level(far, LIMITS["cooks_distance"]))
-    status = min(grades, key=WORST_FIRST.index)
-    row = _rows_of(runs, response)[at]
+    residual, (far, where) = fit[here]["externally_studentized_residuals"][found.residual], found.distance
+    row = _rows_of(runs, response)[found.at]
     words = {
         "ok": "No run is out of line",
         "concern": f"Row {row} of the table stands apart from the others",
         "problem": f"Row {row} of the table is out of line with the others",
-    }[status]
+    }[found.status]
     words = f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_said(residual)}"
-    cited = [_cited(residual, call, here, "externally_studentized_residuals", at)]
+    cited = [_cited(residual, call, here, "externally_studentized_residuals", found.residual)]
     if where is not None:  # the tool gave a Cook's distance
         words += f", and the largest Cook's distance {_said(far)}"
         cited.append(_cited(far, call, here, "cooks_distance", where))
     words += "."
-    with_it, less = _effects(fit), _effects(second[1]) if second else {}
+    with_it, less = _effects(fit), _effects(second[1]) if second and found.status != "ok" else {}
+    with_it = {term: value for term, value in with_it.items() if not curved or term != _square(runs)}
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
     if second and term in less:
         was, now = with_it[term], less[term]
         words += f" Without row {second[2]} the largest effect, of {runs.headed(term)}, is {_said(now)}; "
         words += f"with it, {_said(was)}." + (" Its sign changes." if was * now < 0 else "")
         cited += [_cited(now, second[0], *_effect_key(second[1], term)), _cited(was, call, *_effect_key(fit, term))]
-    return Answer(status, words, tuple(cited))
+    return Answer(found.status, words, tuple(cited))
 
 
 def _fit_checks(
-    runs: Runs, fits: dict[str, tuple[str, Fit]], second: dict[str, tuple[str, Fit, int]]
+    runs: Runs,
+    fits: dict[str, tuple[str, Fit]],
+    second: dict[str, tuple[str, Fit, int]],
+    curved: dict[str, tuple[str, Fit]],
 ) -> dict[str, Answer]:
     """Answer the checks of the analysis, from each response's fit: the worst response sets the status.
 
     ``second`` holds, for a response with a run far out of line, the fit without that run: its call, what the
-    call gave, and the row of the table that was left out.
+    call gave, and the row of the table that was left out. ``curved`` holds, for a two-level design with centre
+    runs, the fit with a term for the curvature.
     """
     said: dict[str, list[Answer]] = {"curvature": [], "model": [], "residuals": [], "outliers": []}
     for response, (call, fit) in fits.items():
         name = runs.heading(response)
+        bent = curved.get(response)
+        curvature = _curvature(name, fit, call, _by_the_residual(runs, response, bent[1], bent[0]) if bent else None)
+        model = _model(name, fit, call)
+        if curvature and curvature.status == "problem" and model and model.status == "ok":
+            model = Answer("problem", f"{name}: the model has no term for the curvature that the centre runs show.")
         of_this = {
-            "curvature": _curvature(name, fit, call),
-            "model": _model(name, fit, call),
+            "curvature": curvature,
+            "model": model,
             "residuals": _residuals(name, fit, call),
-            "outliers": _outliers(runs, response, fit, call, second.get(response)),
+            "outliers": _outliers(runs, response, (call, fit), second.get(response), bent),
         }
         for check, answer in of_this.items():
             said[check] += [answer] if answer else []
@@ -1078,10 +1189,11 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
     design = _ok(trace.get("T1"))
     order = next((ask.id for ask in asked[1:] if ask.tool == "evaluate_design"), "")
     gave = [(ask, _ok(trace.get(ask.id))) for ask in asked if ask.response]
-    fits = {ask.response: (ask.id, fit) for ask, fit in gave if fit and not ask.without}  # by the response's name
+    fits = {ask.response: (ask.id, fit) for ask, fit in gave if fit and not ask.without and not ask.curved}
+    curved = {ask.response: (ask.id, fit) for ask, fit in gave if fit and ask.curved}  # each by the response's name
     second = {ask.response: (ask.id, fit, ask.without) for ask, fit in gave if fit and ask.without}
     answers = {"design_as_stated": NO_READER} | _design_checks(runs, design, _ok(trace.get(order)), order)
-    answers |= _fit_checks(runs, fits, second) if fits else {}
+    answers |= _fit_checks(runs, fits, second, curved) if fits else {}
     made = claims(document, fits, runs) if document else []
     differ = [claim for claim in made if claim.get("cause") == "unexplained"]
     if made:
