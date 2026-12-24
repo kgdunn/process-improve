@@ -53,6 +53,7 @@ from scipy import stats
 from process_improve._linalg import DEFAULT_RTOL, is_singular, relative_tolerance, safe_inverse
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE
 from process_improve.experiments._expression_text import refuse_unreadable
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
@@ -2768,7 +2769,8 @@ def _mixture_components(ctx: _EvalContext) -> list[str]:
     if not all(pd.api.types.is_numeric_dtype(settings[name]) for name in names):
         return []
     proportions = settings.to_numpy(dtype=float)
-    blends = len(names) > 1 and proportions.min() >= 0 and np.allclose(proportions.sum(axis=1), 1.0, rtol=0, atol=0.01)
+    adds_to_one = np.allclose(proportions.sum(axis=1), 1.0, rtol=0, atol=BLEND_SUM_TOLERANCE)
+    blends = len(names) > 1 and proportions.min() >= 0 and adds_to_one
     return names if blends else []
 
 
