@@ -164,8 +164,10 @@ noise.
 
 Drift is the correlation of a panelist's mean score with the order of the sessions.
 It needs three sessions or more, since two always lie on a line, and labels that give
-an order: numbers, dates, an ordered categorical, or text that differs in one number
-only, such as ``S1`` to ``S12``.
+an order: numbers, dates, an ordered categorical, or text that differs in one whole
+number only, such as ``S1`` to ``S12``, or ``1.1`` to ``1.12``, where ``1.10`` follows
+``1.9``. A date written as one number with the day first, such as ``28012026``, cannot
+be told from a number and is taken in the order of the numbers.
 
 .. code-block:: python
 

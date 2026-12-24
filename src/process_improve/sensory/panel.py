@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from numbers import Real
 
 import numpy as np
 import pandas as pd
@@ -172,19 +173,22 @@ def _agreement(panelist: int, tables: list[np.ndarray]) -> float:
 def _session_order(sessions: pd.Series) -> dict[object, int] | None:
     """Return the position in time of each session label, or None when the labels do not give one.
 
-    Numbers, dates and ordered categories have an order of their own. Text is read as numbers, so that
-    "S2" comes before "S10", when the labels differ in one number only or are dates with the year first.
+    Numbers, dates and ordered categories have an order of their own. Text has one when every label is a
+    whole number, when the labels differ in one whole number only, so that "S2" comes before "S10" and
+    "1.9" before "1.10", or when they are dates with the year first. Text is never read as a decimal:
+    "28.1" and "3.2" may be days and months.
     """
     labels = sessions.dropna().unique()
     if isinstance(sessions.dtype, pd.CategoricalDtype) and sessions.cat.ordered:
         return {label: i for i, label in enumerate(sessions.cat.categories)}
     if pd.api.types.is_numeric_dtype(sessions) or pd.api.types.is_datetime64_any_dtype(sessions):
         return {label: i for i, label in enumerate(sorted(labels))}
-    numbers = pd.to_numeric(pd.Series(labels, dtype=object), errors="coerce")
-    if numbers.notna().all():
-        return dict(zip(labels, numbers.rank(method="dense").astype(int), strict=True))
+    if all(isinstance(label, Real) or re.fullmatch(r"\s*[+-]?\d+\s*", str(label)) for label in labels):
+        values = [label if isinstance(label, Real) else int(label) for label in labels]
+        return {label: sorted(set(values)).index(value) for label, value in zip(labels, values, strict=True)}
     parts = [re.split(r"(\d+)", str(label)) for label in labels]
-    if len({tuple(part[::2]) for part in parts}) > 1:
+    # A leading sign would be left out of the number, and turn the order round.
+    if len({tuple(part[::2]) for part in parts}) > 1 or parts[0][0].strip() in ("-", "+"):
         return None
     keys = [tuple(int(number) for number in part[1::2]) for part in parts]
     varying = sum(len(set(column)) > 1 for column in zip(*keys, strict=True))
@@ -238,10 +242,13 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
     Notes
     -----
     ``drift`` needs the order of the sessions. Numbers, dates and an ordered
-    categorical ``session`` column give one. Text gives one when the labels differ
-    in one number only ("S1" to "S12"), which is read as a number, or are dates with
-    the year first ("2026-12-24"). For other labels, such as "24/12/2026" or
-    "morning", ``drift`` is NaN: pass dates, or an ordered categorical.
+    categorical ``session`` column give one. Text gives one when every label is a
+    whole number, when the labels differ in one whole number only ("S1" to "S12", or
+    "1.1" to "1.12", where "1.10" follows "1.9"), or when they are dates with the
+    year first ("2026-12-24"). For other labels, such as "24/12/2026", "28.1" and
+    "3.2", or "morning", ``drift`` is NaN: pass dates, or an ordered categorical. A
+    date written as one number with the day first, such as "28012026", cannot be told
+    from a number and is taken in the order of the numbers.
 
     Examples
     --------

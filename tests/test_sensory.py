@@ -624,6 +624,9 @@ DAYS = pd.date_range("2026-12-24", periods=12)
     [
         pytest.param([f"S{i}" for i in range(1, 13)], id="text-with-a-number"),
         pytest.param([str(i) for i in range(1, 13)], id="numbers-as-text"),
+        pytest.param([f"{i:+d}" for i in range(-5, 7)], id="signed-numbers-as-text"),
+        pytest.param([f"1.{i}" for i in range(1, 13)], id="point-one-to-point-twelve"),
+        pytest.param([f"{i}.5" for i in range(1, 13)], id="whole-part-varies"),
         pytest.param([f"2026 week {i}" for i in range(1, 13)], id="one-number-varies"),
         pytest.param(list(DAYS), id="dates"),
         pytest.param([f"{day:%Y-%m-%d}" for day in DAYS], id="year-first-text"),
@@ -634,6 +637,14 @@ def test_drift_follows_the_sessions_in_time(labels):
     numbered = panel_scorecard(_drifting_panel(range(1, 13))).table["drift"]
     assert numbered["P1"] > 0.99
     np.testing.assert_allclose(panel_scorecard(_drifting_panel(labels)).table["drift"], numbered, atol=1e-12)
+
+
+def test_drift_takes_numbers_in_a_text_column_at_their_value():
+    """A column of dtype object that holds numbers and not text keeps their order, decimals included."""
+    panel = _drifting_panel([0.5, 1.0, 1.5])
+    expected = panel_scorecard(panel).table["drift"]
+    panel["session"] = panel["session"].astype(object)
+    np.testing.assert_allclose(panel_scorecard(panel).table["drift"], expected, atol=1e-12)
 
 
 def test_drift_takes_the_order_of_an_ordered_categorical():
@@ -651,6 +662,9 @@ def test_drift_takes_the_order_of_an_ordered_categorical():
         pytest.param(["morning", "noon", "evening"], id="words"),
         pytest.param(["week 1", "week 2", "extra 3"], id="unlike-text"),
         pytest.param([f"{day:%d/%m/%Y}" for day in DAYS], id="day-first-text"),
+        pytest.param(["28.1", "31.1", "3.2", "6.2", "9.2", "12.2"], id="day.month"),
+        pytest.param(["0.5", "1.0", "1.5"], id="decimals-as-text"),
+        pytest.param(["-3.5", "-2.5", "-1.5"], id="negative-decimals-as-text"),
     ],
 )
 def test_drift_is_not_computed_without_three_sessions_in_a_known_order(labels):
