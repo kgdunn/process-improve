@@ -90,7 +90,8 @@ class ComparisonResult:
         the stratum column when the comparison was stratified.
     dunnett : pandas.DataFrame
         Dunnett-vs-control contrasts (see :func:`dunnett_vs_control`); empty when
-        no ``control`` was given.
+        no ``control`` was given. Its ``meandiff`` is the difference of the plain
+        means, not of the adjusted means that ``tukey`` compares.
     letters : pandas.DataFrame
         Compact-letter display: one row per (stratum, attribute, level) with a
         ``letters`` string. Treatments that share a letter are not separable at
@@ -378,7 +379,10 @@ def dunnett_vs_control(
     Uses :func:`scipy.stats.dunnett`, which pools the within-level variance and
     controls the family-wise error for the many-treatments-vs-one-control family
     (tighter than all-pairwise Tukey when the control is the only reference of
-    interest). Unlike :func:`tukey_hsd` it does not remove a block term.
+    interest). Unlike :func:`tukey_hsd` it does not remove a block term:
+    ``meandiff`` is the difference of the plain means, not of the adjusted means
+    that :func:`tukey_hsd` compares. When a panelist missed a level, the two can
+    differ, in sign too.
 
     Parameters
     ----------

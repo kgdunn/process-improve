@@ -468,7 +468,9 @@ claim across the whole family of comparisons), but over different families:
   value comes from the multivariate-*t* distribution rather than the studentized
   range. Guarding fewer comparisons makes Dunnett more powerful than Tukey for
   the treatment-vs-control question, but it cannot compare two treatments to each
-  other.
+  other. It does not remove the panelist block: ``meandiff`` in ``result.dunnett`` is
+  the difference of the plain means, not of the adjusted means that Tukey compares, so
+  the two can differ, in sign too, when a panelist missed a treatment.
 
 A rule of thumb: use **Dunnett** when there is a genuine reference you are
 benchmarking against (a Control formulation, or REF for the aging axis), and
