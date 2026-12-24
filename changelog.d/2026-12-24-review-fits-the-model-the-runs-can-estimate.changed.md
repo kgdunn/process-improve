@@ -8,3 +8,5 @@
   out of the fit, and a blank result is reviewed as if its run were not in the table. The scatter of settings typed as
   measured is not taken for a square of each factor. Two settings that move together in every run are named, where the
   review said that the model does not fit, and one factor at three levels is no longer told to add axial runs.
+  Where settings move together only because results are blank, the review says that the blanks are the cause; and where
+  the blocks hide one of several blending terms that would do as well, it says that the one left out is a choice.

@@ -284,6 +284,7 @@ class Model:
     terms: tuple[str, ...]
     confounded: tuple[str, ...] = ()  # the terms left out because they cannot be told from the blocks
     together: tuple[tuple[str, ...], ...] = ()  # a factor left out, and the ones it moves with in every run
+    choice: bool = False  # another term could be left out for the blocks in place of the one that is
     missing: tuple[str, ...] = ()  # the blending terms left out because the results they need are blank
 
 
@@ -405,6 +406,17 @@ def _beside_blocks(held: list[np.ndarray], terms: dict[str, np.ndarray]) -> tupl
     return tuple(kept), tuple(lost)
 
 
+def _could_be_another(
+    held: list[np.ndarray], terms: dict[str, np.ndarray], kept: tuple[str, ...], lost: tuple[str, ...]
+) -> bool:
+    """Whether leaving out another product in place of a lost one would do as well: the blocks hide a sum of them."""
+    return any(
+        _estimable([*held, *(terms[term] for term in kept if term != other), *(terms[term] for term in lost)])
+        for other in kept
+        if ":" in other and len(lost) == 1
+    )
+
+
 def _blending(runs: Runs, rows: list[int]) -> Model:
     """Choose the blending model of a mixture: the quadratic or the linear one of Scheffe, with any process factors.
 
@@ -446,7 +458,9 @@ def _blending(runs: Runs, rows: list[int]) -> Model:
             kept, lost = _beside_blocks(blocks, terms)
             if len(rows) > sum(columns.shape[1] for columns in [*blocks, *(terms[term] for term in kept)]):
                 tool = " + ".join(["-1", *kept]) + beside_it
-                return Model(rich, tool, kept, lost if hidden else (), missing=() if hidden else lost)
+                if hidden:
+                    return Model(rich, tool, kept, lost, choice=_could_be_another(blocks, terms, kept, lost))
+                return Model(rich, tool, kept, missing=lost)
     model, terms = built(known[-1][1])  # asked for all the same: the fit then says it fails
     return Model("", model.formula_rhs() + beside_it if process or beside_it else known[-1][1], tuple(terms))
 
@@ -862,12 +876,15 @@ def _together(runs: Runs) -> dict[str, Answer]:
     found = _model_of(runs).together
     if not found:
         return {}
+    # The settings of the runs with no result can tell them apart: then it is the blanks that cost the effect.
+    blanks = set(found) - set(_in_full(runs).together)
+    where = "in every run with a result" if blanks else "in every run"
     said = [
-        f"{runs.heading(name)} moves with {' and '.join(map(runs.heading, others))} in every run"
-        for name, *others in found
+        f"{runs.heading(name)} moves with {' and '.join(map(runs.heading, others))} {where}" for name, *others in found
     ]
     left = ", ".join(runs.heading(name) for name, *_ in found)
     words = f"{'; '.join(said)}, so the runs cannot tell their effects apart. The fits leave out {left}."
+    words += " The runs with a blank result would tell them apart." if blanks else ""
     return {
         "balance": Answer("problem", words, means="together"),
         "aliasing": Answer("concern", words),
@@ -880,6 +897,10 @@ def _blocking(runs: Runs) -> Answer:
     words = f"The table names blocks, and the fits hold them: {len({row['Block'] for row in runs.rows})} blocks."
     chosen = _model_of(runs)
     if hidden := chosen.confounded:
+        if chosen.choice:
+            words += " One blending term cannot be told from the blocks: the fits leave out "
+            words += f"{runs.headed(hidden[0])}, and leaving out another would do as well."
+            return Answer("concern", words)
         out = "" if set(hidden) >= set(chosen.terms) else ", and left out of the fits"
         words += f" Confounded with the blocks{out}: {', '.join(map(runs.headed, hidden))}."
         return Answer("concern", words + " A difference between the blocks and such an effect look the same.")
@@ -957,6 +978,7 @@ def _of_a_mixture(runs: Runs) -> dict[str, Answer]:
     chosen = _model_of(runs)
     lost = ", ".join(map(runs.headed, [*chosen.confounded, *chosen.missing]))
     every = f"The runs can estimate a quadratic blending model without {lost}" if lost else ""
+    every += ", or without another blending term in its place" if chosen.choice else ""
     blending = {
         "quadratic": Answer(
             "concern" if lost else "ok",
@@ -1557,9 +1579,9 @@ MEANS = {
         "Check the settings of each run against the plan; add runs that break the correlation.",
     ),
     "together": (
-        "Two settings move together",
-        "A change in one is always a change in the other, so an effect found for one may be the other's.",
-        "Add runs that change one and not the other. If that cannot be, as with the two parts of a blend, study one.",
+        "Some settings move together",
+        "A change in one is always a change in another, so an effect found for one may be the other's.",
+        "Add runs that change one and not the others. If that cannot be, as with the two parts of a blend, study one.",
     ),
     "too_few": (
         "The results are too few for the factors",

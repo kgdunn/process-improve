@@ -689,7 +689,7 @@ def test_a_blending_term_that_the_blocks_or_a_blank_cost_is_named_once_and_the_r
     review = reviewed(table)
     assert not titles(review) & (NOT_OF_A_MIXTURE | {"The model does not fit"})
     said = " ".join(check["reason"] for check in review["checks"])
-    assert re.search(r"The runs can estimate a quadratic blending model without \w x \w\.", said)
+    assert re.search(r"The runs can estimate a quadratic blending model without \w x \w[.,]", said)
     assert "every term of a quadratic" not in said
     assert "cannot estimate any" not in said
     if spoiled == "blank results":
@@ -732,9 +732,39 @@ def test_the_scatter_of_measured_settings_is_not_taken_for_a_square_of_each_fact
 def test_settings_that_move_together_are_said_to_and_no_model_is_blamed(runs: list[list[float]], said: str) -> None:
     results = np.array(runs)[:, 0] / 10 + np.random.default_rng(47).standard_normal(len(runs))
     review = reviewed(table_of(runs, results))
-    assert "Two settings move together" in titles(review)
+    assert "Some settings move together" in titles(review)
     assert not titles(review) & {"The model does not fit", "The factors are correlated", "Effects are aliased"}
     assert review["by_id"]["balance"]["reason"].startswith(said)
+
+
+@pytest.mark.slow
+def test_blank_results_that_leave_settings_moving_together_are_said_to_be_the_cause() -> None:
+    """In a 2^(5-2) with two blanks, D follows from other factors in the runs that are left, and not in all."""
+    runs = factorial(3, (0, 1), (0, 2))
+    table = table_of(runs, 50 + np.arange(8.0))
+    for blank in combinations(range(8), 2):
+        for at in range(8):
+            table["rows"][at][-1] = None if at in blank else 50.0 + at
+        if rules._model_of(rules.read(table)).together:
+            break
+    review = reviewed(table)
+    balance = review["by_id"]["balance"]["reason"]
+    assert " in every run with a result, so the runs cannot tell their effects apart." in balance
+    assert balance.endswith("The runs with a blank result would tell them apart.")
+    assert "Some settings move together" in titles(review)
+
+
+@pytest.mark.slow
+def test_one_of_three_blending_terms_that_do_as_well_is_not_named_as_the_confounded_one() -> None:
+    """Pure blends in one block and mid-points in the other: the blocks hide the three products together."""
+    pure, pairs = lattice(3, 1), [run for run in lattice(3, 2) if max(run) < 1]
+    results = 10 + np.random.default_rng(63).standard_normal(9)
+    review = reviewed(with_blocks(table_of([*pure, *pairs, *pure], results), ["1"] * 3 + ["2"] * 3 + ["1"] * 3))
+    assert review["by_id"]["blocking"]["reason"].endswith(
+        "One blending term cannot be told from the blocks: the fits leave out B x C, and leaving out another would do "
+        "as well."
+    )
+    assert "without B x C, or without another blending term in its place" in review["by_id"]["aliasing"]["reason"]
 
 
 def test_a_blend_rounded_to_one_decimal_is_a_mixture_and_factors_moved_by_one_are_not() -> None:
