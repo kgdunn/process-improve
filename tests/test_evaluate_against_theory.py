@@ -7,6 +7,7 @@ or is what the theory of the design gives; none is recorded from the package.
 from __future__ import annotations
 
 import itertools
+from types import SimpleNamespace
 from typing import ClassVar
 
 import numpy as np
@@ -16,6 +17,7 @@ import pytest
 from process_improve.experiments import Factor, compare_designs, evaluate_design, generate_design
 from process_improve.experiments.compare import MEASURES
 from process_improve.experiments.design_bias import integrated_bias
+from process_improve.experiments.evaluate import _term_degree
 
 ALIASING = ["clear_effects", "alias_structure", "confounding"]
 
@@ -430,6 +432,18 @@ class TestTheOrderOfATerm:
         """Each sign is a level of the expression: the reading of the order runs out of stack and says so."""
         with pytest.raises(ValueError, match="recursion limit"):
             evaluate_design(self._runs(), model=f"A + B + I({'A+' * 900}B)", metric="correlation")
+
+    def test_the_degree_read_from_the_terms_sets_the_exact_average(self) -> None:
+        """Over the simplex of three components E[x_i x_j] = (1 + (i == j)) / 12, so the average is a trace."""
+        design = generate_design([Factor(name=n, type="mixture") for n in "xyz"], "mixture", random_state=1)
+        x = _runs(design).to_numpy()
+        expected = np.trace(np.linalg.inv(x.T @ x) @ ((np.ones((3, 3)) + np.eye(3)) / 12))
+        found = evaluate_design(
+            design, model="scheffe_linear", metric="average_prediction_variance", integration="exact"
+        )
+        assert found["average_prediction_variance"] == pytest.approx(expected)
+        # A factor whose code is not known may be no polynomial.
+        assert _term_degree(SimpleNamespace(factors=[object()]), {"x"}) is None
 
     def test_a_term_that_is_no_polynomial_counts_its_factors(self) -> None:
         """I(A ** 0.5) bends one factor, and C(T, Treatment('A')) is one label factor, whatever its label is called."""
