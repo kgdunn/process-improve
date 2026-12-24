@@ -252,6 +252,41 @@ class TestAModelTheDesignCannotFit:
         assert {found["notes"][metric] for metric in metrics[:4]} == {found["notes"]["d_efficiency"]}
         assert found["information_matrix"]["e_criterion"] == 0.0
 
+    @pytest.mark.parametrize("copies", [1, 3])
+    def test_a_square_at_two_levels_has_no_correlation(self, copies: int) -> None:
+        """Both squares are 1 in every run, so numpy has no correlation for them: 0.0 and 1.0 were rounding."""
+        runs = pd.concat([_factorial(2)] * copies, ignore_index=True)
+        assert np.ptp(runs["A"] ** 2) == np.ptp(runs["B"] ** 2) == 0
+        found = evaluate_design(runs, model="quadratic", metric=["correlation", "column_correlation"])
+        partial, plain = found["correlation"], found["column_correlation"]
+        assert (partial["max_abs_r"], partial["mean_abs_r"], partial["by_pair"]) == (None, None, {})
+        assert sum(value is None for row in partial["matrix"] for value in row) == 8
+        for metric in ("correlation", "column_correlation"):
+            assert "I(A ** 2), I(B ** 2)" in found["notes"][metric]
+        # A, B and A:B do vary, and are orthogonal.
+        assert plain["max_abs_r"] == plain["max_abs_r_main_effects"] == 0.0
+        assert plain["constant_terms"] == ["I(A ** 2)", "I(B ** 2)"]
+
+    def test_the_pairs_that_have_a_correlation_keep_it(self) -> None:
+        """A at two levels and B at three, in seven runs: A's square is left out, and the other pair is numpy's."""
+        full = pd.DataFrame(list(itertools.product([-1.0, 1.0], [-1.0, 0.0, 1.0])), columns=["A", "B"])
+        runs = pd.concat([full.iloc[:5], full.iloc[:2]], ignore_index=True)
+        a, b = runs["A"].to_numpy(), runs["B"].to_numpy()
+        base, second = np.column_stack([np.ones(7), a, b]), np.column_stack([a * b, b**2])
+        left = second - base @ np.linalg.lstsq(base, second, rcond=None)[0]
+        expected = abs(np.corrcoef(left, rowvar=False)[0, 1])
+        found = evaluate_design(runs, model="quadratic", metric="correlation")
+        assert found["correlation"]["max_abs_r"] == pytest.approx(expected)
+        assert found["correlation"]["mean_abs_r"] == pytest.approx(expected)
+        assert found["notes"]["correlation"].startswith("No correlation is given for I(A ** 2):")
+
+    def test_a_model_of_terms_that_never_vary_has_no_largest_correlation(self) -> None:
+        runs = pd.DataFrame({"A": np.ones(4), "B": np.ones(4)})
+        found = evaluate_design(runs, model="main_effects", metric="column_correlation")["column_correlation"]
+        assert [found[key] for key in ("max_abs_r", "max_abs_r_main_effects", "max_abs_r_model_and_alias")] == [
+            None
+        ] * 3
+
     def test_a_model_the_design_fits_has_numpys_numbers(self) -> None:
         runs = pd.DataFrame(list(itertools.product([-1.0, 0.0, 1.0], repeat=2)), columns=["A", "B"])
         x = self._quadratic(runs)

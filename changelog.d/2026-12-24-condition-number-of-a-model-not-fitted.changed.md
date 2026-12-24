@@ -3,3 +3,7 @@
   conditioned; `e_optimality` and `e_efficiency` were rounding error, and could be below zero. All four are now `None`
   with the note that the design is rank-deficient, as `d_efficiency` is, and the `e_criterion` of `information_matrix`
   is 0, as its `d_criterion` is.
+- **A term that cannot vary has no correlation in `evaluate_design`.** The squares of a two-level factorial are 1 in
+  every run. Under the quadratic model of a 2^2 the `max_abs_r` of `correlation` was 0.0, which reads as uncorrelated,
+  and 1.0 for three copies of the same design. It is now `None`, as are the terms' entries in the `matrix`, and
+  `result["notes"]` names the terms; pairs that have a correlation keep it. `column_correlation` has the same note.

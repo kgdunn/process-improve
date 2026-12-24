@@ -193,7 +193,8 @@ second-order column against the intercept and the main effects, so it measures w
 second-order terms have in common beyond the first-order model, and does not change when a
 factor's coding is shifted.  The plain correlation of the columns does change then; it is in
 ``column_correlation``, and is the max :math:`|r|` that ``compare_designs`` reports.  The two
-agree when the second-order columns are orthogonal to the main effects.  It returns ``max_abs_r``,
+agree when the second-order columns are orthogonal to the main effects.  A square at two levels does
+not vary, so it has no correlation: its entries are ``None`` and a note names it.  It returns ``max_abs_r``,
 ``mean_abs_r``, the full ``matrix``, and ``by_pair``: the largest and the mean
 :math:`|r|`, and the number of pairs, for each kind of pair Jones and Nachtsheim
 (2011) tabulate for definitive screening designs: ``two_squares``,

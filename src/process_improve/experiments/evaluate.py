@@ -1428,6 +1428,10 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
     nested lists), the ordered ``terms``, and ``by_pair``, the sizes by kind of pair (see
     :func:`_by_pair`): Jones and Nachtsheim's (2011) Table 3 for a definitive screening design
     under the full quadratic model.
+
+    A second-order term that the first-order model reproduces, such as a square at two levels, has no
+    correlation: its row and column of ``matrix`` are ``None``, and the note names it. ``max_abs_r`` and
+    ``mean_abs_r`` are over the other pairs, and ``None`` when there is none.
     """
     orders = _column_orders(ctx)
     second_idx = [i for i, order in enumerate(orders) if order == 2]
@@ -1444,30 +1448,52 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
             }
         }
 
+    terms = [ctx.column_names[i] for i in second_idx]
     second = ctx.X[:, second_idx]
     base = ctx.X[:, base_idx]
     # Residualize the second-order columns against [intercept, main effects].
     resid = second - base @ (np.linalg.pinv(base) @ second)
 
+    # What is left of a column that the first-order model reproduces, a square at two levels say, is rounding.
+    left = np.linalg.norm(resid - resid.mean(axis=0), axis=0)
+    nothing_left = left <= _CORRELATION_TOLERANCE * np.linalg.norm(second, axis=0)
     with np.errstate(invalid="ignore", divide="ignore"):
         corr = np.corrcoef(resid, rowvar=False)
-    corr = np.nan_to_num(corr, nan=0.0)
-    corr = np.atleast_2d(corr)
+    corr[nothing_left, :] = np.nan
+    corr[:, nothing_left] = np.nan
 
-    m = corr.shape[0]
-    iu = np.triu_indices(m, k=1)
-    off_diag = np.abs(corr[iu])
-    max_abs = float(off_diag.max()) if off_diag.size else 0.0
-    mean_abs = float(off_diag.mean()) if off_diag.size else 0.0
+    pairs = np.abs(corr[np.triu_indices(len(terms), k=1)])
+    known = pairs[~np.isnan(pairs)]
+    note = _without_a_correlation(
+        [term for term, gone in zip(terms, nothing_left, strict=True) if gone],
+        "the constant and the main effects reproduce its column in these runs",
+    )
     return {
         "correlation": {
-            "max_abs_r": max_abs,
-            "mean_abs_r": mean_abs,
-            "matrix": corr.tolist(),
-            "terms": [ctx.column_names[i] for i in second_idx],
-            "by_pair": _by_pair(corr, [ctx.column_names[i] for i in second_idx]),
-        }
+            "max_abs_r": _largest_abs(pairs),
+            "mean_abs_r": float(known.mean()) if known.size else None,
+            "matrix": _with_none(corr),
+            "terms": terms,
+            "by_pair": _by_pair(corr, terms),
+        },
+        **({"note": note} if note else {}),
     }
+
+
+def _without_a_correlation(terms: list[str], why: str) -> str | None:
+    """Say which terms have no correlation with another; None when every term has one."""
+    return f"No correlation is given for {', '.join(terms)}: {why}." if terms else None
+
+
+def _with_none(matrix: np.ndarray) -> list[list[float | None]]:
+    """Return a matrix as nested lists, None for an entry that does not exist."""
+    return [[None if np.isnan(value) else float(value) for value in row] for row in matrix]
+
+
+def _largest_abs(r: np.ndarray) -> float | None:
+    """Return the largest size among the correlations ``r`` of some pairs: 0.0 without a pair, None if none exists."""
+    sizes = np.abs(r[~np.isnan(r)])
+    return float(sizes.max()) if sizes.size else (None if r.size else 0.0)
 
 
 #: The kinds of pair of second-order terms, in Jones and Nachtsheim's (2011) notation: two squares
@@ -1514,7 +1540,8 @@ def _by_pair(corr: np.ndarray, terms: list[str]) -> dict[str, dict[str, float | 
         first, second = factors[i], factors[j]
         if first is None or second is None or set(first) == set(second):
             continue
-        sizes.setdefault(_second_order_pair(first, second), []).append(abs(float(corr[i, j])))
+        if not np.isnan(corr[i, j]):
+            sizes.setdefault(_second_order_pair(first, second), []).append(abs(float(corr[i, j])))
     return {
         kind: {"max_abs_r": max(sizes[kind]), "mean_abs_r": float(np.mean(sizes[kind])), "n_pairs": len(sizes[kind])}
         for kind in SECOND_ORDER_PAIRS
@@ -1616,12 +1643,6 @@ def _alias_columns(ctx: _EvalContext) -> tuple[np.ndarray, list[str]]:
     return X2, names
 
 
-def _largest_abs(r: np.ndarray) -> float:
-    """Return the largest size among the correlations ``r`` that exist, or 0.0 when there is none."""
-    sizes = np.abs(r[~np.isnan(r)])
-    return float(sizes.max()) if sizes.size else 0.0
-
-
 def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     """Pearson correlation between every pair of columns: the model's terms, and the terms left out of it.
 
@@ -1635,13 +1656,14 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     terms, where the alias matrix is not.
 
     A column that does not vary over the runs has no correlation: each square of a two-level
-    design. Its row and column of the matrix are ``None``, and ``constant_terms`` names it.
+    design. Its row and column of the matrix are ``None``, and ``constant_terms`` and the note name it.
 
     Returns ``terms`` (the ``model_terms``, then the ``alias_terms``), the ``matrix`` of
     correlations from -1 to +1 (nested lists), and the largest size between two different
     terms: over every pair (``max_abs_r``), between two main-effect columns
     (``max_abs_r_main_effects``; a covariate's column and a block's count as such), and between
-    a term of the model and a term outside it (``max_abs_r_model_and_alias``).
+    a term of the model and a term outside it (``max_abs_r_model_and_alias``). Each is ``None`` when it
+    has pairs and none of them has a correlation.
     """
     orders = _column_orders(ctx)
     kept = [i for i, order in enumerate(orders) if order != 0]
@@ -1660,20 +1682,24 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     r[~varies, :] = np.nan
     r[:, ~varies] = np.nan
 
-    pairs = np.where(np.triu(np.ones(r.shape, dtype=bool), 1), r, np.nan)  # each pair of different terms, once
+    first, second = np.triu_indices(len(terms), 1)  # each pair of different terms, once
     main = [place for place, i in enumerate(kept) if orders[i] == 1]
+    both_main = np.isin(first, main) & np.isin(second, main)
     n_model = len(model_terms)
+    constant = [name for name, varying in zip(terms, varies, strict=True) if not varying]
+    note = _without_a_correlation(constant, "its column does not vary over these runs")
     return {
         "column_correlation": {
             "terms": terms,
             "model_terms": model_terms,
             "alias_terms": alias_terms,
-            "matrix": [[None if np.isnan(value) else float(value) for value in row] for row in r],
-            "max_abs_r": _largest_abs(pairs),
-            "max_abs_r_main_effects": _largest_abs(pairs[np.ix_(main, main)]),
+            "matrix": _with_none(r),
+            "max_abs_r": _largest_abs(r[first, second]),
+            "max_abs_r_main_effects": _largest_abs(r[first, second][both_main]),
             "max_abs_r_model_and_alias": _largest_abs(r[:n_model, n_model:]),
-            "constant_terms": [name for name, varying in zip(terms, varies, strict=True) if not varying],
-        }
+            "constant_terms": constant,
+        },
+        **({"note": note} if note else {}),
     }
 
 
