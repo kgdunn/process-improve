@@ -184,6 +184,17 @@ export class Selection {
     this.select("rows", rows, mode);
   }
 
+  /**
+   * Forget everything held about the rows and columns: the selection, the hover, the exclusions and the saved
+   * sets. Another table can use the same ids for other rows, so nothing said about these may reach them.
+   */
+  forget() {
+    this.clear();
+    for (const dim of DIMENSIONS) this.hover(dim, null);
+    this.include(this.#excluded);
+    for (const name of [...this.#sets.keys()]) this.deleteSet(name);
+  }
+
   /** What a project file keeps of the store: the saved sets, by name, and the excluded rows. */
   toJSON() {
     return {

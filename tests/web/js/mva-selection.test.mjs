@@ -187,3 +187,23 @@ test("a snapshot is frozen and only rows carry exclusions and sets", () => {
   assert.equal(cols.excluded.size, 0);
   assert.equal(cols.sets.length, 0);
 });
+
+test("forgetting leaves the store as a new one, colors included, and tells the views once", async () => {
+  const store = new Selection();
+  store.select("rows", ["0", "1"]);
+  store.select("cols", ["a"]);
+  store.hover("rows", "3");
+  store.exclude(["0", "1", "2"]);
+  store.saveSet("bad", ["0", "1"]);
+  await tick();
+  const calls = [];
+  store.subscribe((changes) => calls.push([...changes].sort()));
+  store.forget();
+  assert.deepEqual(store.toJSON(), new Selection().toJSON());
+  assert.deepEqual(store.snapshot("rows"), new Selection().snapshot("rows"));
+  assert.equal(store.selected("cols").size, 0);
+  await tick();
+  assert.deepEqual(calls, [["cols", "excluded", "hover", "rows", "sets"]]);
+  store.saveSet("first of the next file", ["0"]);
+  assert.equal(store.sets()[0].colour, SET_COLOURS[0]);
+});

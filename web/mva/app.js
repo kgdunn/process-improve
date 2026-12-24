@@ -22,11 +22,15 @@ const PLOTLY_JS = "4.1.1";
 
 const $ = (id) => document.getElementById(id);
 const store = new Selection();
+/** The model a file starts with. */
+const firstVariant = () => ({ kind: "PCA", n_components: 3, y_columns: [] });
 const state = {
   table: null,
   recipe: null,
-  variant: { kind: "PCA", n_components: 3, y_columns: [] },
+  opened: 0, // counts the tables shown, so an answer about an earlier one is known for what it is
+  variant: firstVariant(),
   fit: null,
+  modelKey: null, // the model last asked for; the fit on the page is that one, unless it could not be fitted
   views: [],
   cv: null,
   cvKey: null,
@@ -108,9 +112,33 @@ function plotly() {
 // The table and the recipe
 // ---------------------------------------------------------------------------
 
-function showTable(reply) {
-  // Another file's cross-validation says nothing about this one; a new recipe step only makes it stale.
-  if (reply.recipe.source.sha256 !== state.recipe?.source.sha256) forgetCrossValidation();
+/**
+ * Begin again, as on a page just opened: the rows of another file can carry the ids of this one's (0, 1, 2, ...),
+ * so nothing the reader chose for this file, and nothing computed from it, may stay. Only showTable calls this,
+ * and every file, example and project passes through showTable.
+ */
+function startOver() {
+  store.forget();
+  state.variant = firstVariant();
+  showVariant();
+  forgetFit();
+  forgetExplanation();
+  forgetCrossValidation();
+}
+
+/** Put the model's choices in their controls. */
+function showVariant() {
+  $("kind").value = state.variant.kind;
+  $("components").value = state.variant.n_components;
+}
+
+/**
+ * Show a table. The same file again, and a recipe step on it, keep the reader's exclusions, sets and model, since
+ * its row ids still name the same rows. Another file, or a `project`, which brings its own of each, begins again.
+ */
+function showTable(reply, { project = false } = {}) {
+  if (state.table && (project || reply.recipe.source.sha256 !== state.recipe.source.sha256)) startOver();
+  state.opened += 1;
   state.table = reply;
   state.recipe = reply.recipe;
   const ids = new Set(reply.rowIds);
@@ -152,17 +180,56 @@ function variant() {
   };
 }
 
+/** Everything the model depends on: the table, and each choice about the model. */
+const modelKey = () => JSON.stringify({ recipe: state.recipe, variant: variant() });
+
+/**
+ * Fit the model the page now asks for. Every change of the table, the excluded rows or the model ends here, so
+ * this is the one place where what was computed from the model before is taken off the page or marked as old.
+ */
 async function refit() {
   if (!state.table) return;
-  state.fit = await call("api_fit", { recipe: state.recipe, variant: variant() });
-  const fit = state.fit;
-  $("code").textContent = fit.code + (state.cv && !cvStale() ? `\n${state.cv.code}` : "");
+  const asked = modelKey();
+  if (asked !== state.modelKey) forgetExplanation();
+  state.modelKey = asked;
+  let reply;
+  try {
+    reply = await call("api_fit", { recipe: state.recipe, variant: variant() });
+  } catch (err) {
+    if (asked === state.modelKey) {
+      describeModel("These charts show the model before the last change, which could not be fitted. It has ");
+      await drawComponents();
+    }
+    throw err;
+  }
+  if (asked !== state.modelKey) return; // the reader changed the model while this one was fitted
+  state.fit = reply;
+  $("code").textContent = reply.code + (state.cv && !cvStale() ? `\n${state.cv.code}` : "");
   $("cross-validate").disabled = false;
-  $("model-summary").textContent =
-    `${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${fit.r2x.map((r) => (100 * r).toFixed(1)).join(" + ")}%`;
-  if (!state.views.length) await bindViews();
+  describeModel();
+  showToolbar();
+  const Plotly = await plotly();
+  if (!state.fit) return; // another file was opened while Plotly loaded
+  if (!state.views.length) await bindViews(Plotly);
   else state.views.forEach((view) => view.redraw());
   await drawComponents();
+}
+
+function describeModel(before = "") {
+  const fit = state.fit;
+  $("model-summary").textContent = fit
+    ? `${before}${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${fit.r2x.map((r) => (100 * r).toFixed(1)).join(" + ")}%`
+    : "";
+}
+
+function forgetFit() {
+  state.fit = null;
+  state.modelKey = null;
+  state.views.forEach((view) => view.destroy());
+  state.views = [];
+  $("cross-validate").disabled = true;
+  describeModel();
+  showToolbar();
 }
 
 // A model with every component leaves no residual: its SPE has no limit (null), and no line to draw.
@@ -172,8 +239,7 @@ const limitsOf = (name) =>
     { value: state.fit.limits["0.99"][name], label: "99%" },
   ].filter((limit) => limit.value !== null);
 
-async function bindViews() {
-  const Plotly = await plotly();
+async function bindViews(Plotly) {
   const fit = () => state.fit;
   // A point is hollow when the fit on screen projected it, not the moment the store excludes it: until the
   // refit arrives the plots still show the old fit, and its points were all fitted.
@@ -249,10 +315,14 @@ function forgetCrossValidation() {
 
 async function crossValidate() {
   const key = cvKey();
-  state.cv = await call("api_cross_validate", { recipe: state.recipe, variant: variant() });
+  const opened = state.opened;
+  const reply = await call("api_cross_validate", { recipe: state.recipe, variant: variant() });
+  // Of a model since changed it is drawn faded; of a table since replaced it says nothing.
+  if (opened !== state.opened) return;
+  state.cv = reply;
   state.cvKey = key;
   $("cv-panel").hidden = false;
-  $("code").textContent = `${state.fit.code}\n${state.cv.code}`;
+  if (state.fit && !cvStale()) $("code").textContent = `${state.fit.code}\n${state.cv.code}`;
   await drawComponents();
 }
 
@@ -283,7 +353,14 @@ function useComponents(n) {
 // Why are these rows different?
 // ---------------------------------------------------------------------------
 
+function forgetExplanation() {
+  explanation?.forEach((view) => view.destroy());
+  explanation = null;
+  $("explanation").hidden = true;
+}
+
 async function explain() {
+  const asked = state.modelKey;
   const group = [...store.selected("rows")];
   const reply = await call("api_explain", {
     recipe: state.recipe,
@@ -292,10 +369,11 @@ async function explain() {
     components: [1, 2],
     top: 3,
   });
-  explanation?.forEach((view) => view.destroy());
+  const Plotly = await plotly();
+  if (asked !== state.modelKey) return; // the model changed meanwhile: this explains one no longer on the page
+  forgetExplanation();
   const ranked = Object.entries(reply.scoreDifference).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   const component = ranked[0][0];
-  const Plotly = await plotly();
   $("explanation").hidden = false;
   $("explanation-sentence").textContent = sentence(reply, group.length);
   const items = reply.variables.map((id, k) => ({ id, value: reply.contributions[component][k] }));
@@ -409,12 +487,11 @@ async function saveProject() {
 
 async function openProject(file) {
   const reply = await call("api_load", { content: base64Of(await file.arrayBuffer()) });
-  showTable(reply);
+  showTable(reply, { project: true });
   const [first] = reply.variants;
   if (first) {
     state.variant = { kind: first.kind, n_components: first.n_components, y_columns: first.y_columns };
-    $("kind").value = first.kind;
-    $("components").value = first.n_components;
+    showVariant();
     store.exclude(first.excluded);
   }
   for (const [name, rows] of Object.entries(reply.selections)) store.saveSet(name, rows);
@@ -428,6 +505,13 @@ async function openProject(file) {
 // ---------------------------------------------------------------------------
 
 store.subscribe((changes) => {
+  showToolbar();
+  if (changes.has("sets")) drawSets();
+  // An action that also changes the table or the model refits itself, before this is called.
+  if (changes.has("excluded") && state.table && modelKey() !== state.modelKey) act("Refitting", refit);
+});
+
+function showToolbar() {
   const rows = store.selected("rows");
   const cols = store.selected("cols");
   $("selection-count").textContent =
@@ -440,9 +524,7 @@ store.subscribe((changes) => {
   $("drop-rows").disabled = !rows.size;
   $("drop-columns").disabled = !cols.size;
   $("use-y").disabled = !cols.size;
-  if (changes.has("sets")) drawSets();
-  if (changes.has("excluded") && state.fit) act("Refitting", refit);
-});
+}
 
 function drawSets() {
   $("sets").replaceChildren(

@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from process_improve.workbench import Project, Recipe, SourceFile, Variant
 from tests.web._browser import close
 from tests.web._support import WEB, load_module
 
@@ -220,3 +221,144 @@ def test_a_saved_project_opens_again_with_its_exclusions_and_sets(page, tmp_path
     page.wait_for_function("document.getElementById('model-summary').textContent.includes('3 excluded')")
     ready(page)
     assert page.text_content("#sets button").endswith("Upset (3)")
+
+
+# ---------------------------------------------------------------------------
+# What belongs to a file, or to a model, goes with it (WEB3B-06, WEB3B-08)
+# ---------------------------------------------------------------------------
+
+
+def table_of(seed: int, rows: int = 25) -> pd.DataFrame:
+    """Return a table of two latent variables and noise, its rows numbered 0, 1, 2, ... as most files have them."""
+    rng = np.random.default_rng(seed)
+    scores = rng.normal(size=(rows, 2)) * [3.0, 1.5]
+    values = scores @ rng.normal(size=(2, 5)) + 0.5 * rng.normal(size=(rows, 5))
+    return pd.DataFrame(values, columns=list("abcde"))
+
+
+def open_table(page: Any, name: str, table: pd.DataFrame) -> None:  # noqa: ANN401
+    """Open a table as a CSV file and wait for the fit of it."""
+    content = table.to_csv(index=False).encode()
+    page.set_input_files("#open-file", {"name": name, "mimeType": "text/csv", "buffer": content})
+    page.wait_for_function(
+        "name => window.__mva.state.recipe?.source.name === name && window.__mva.state.fit", arg=name
+    )
+    ready(page)
+
+
+def project_of(table: pd.DataFrame, *variants: Variant, **selections: list) -> dict:
+    """Return a project file that Python wrote, not the page, as the file input takes it."""
+    content = table.to_csv(index=False).encode()
+    project = Project(Recipe(SourceFile.of("project.csv", content)), content, variants, selections)
+    return {"name": "project.mvproj", "mimeType": "application/zip", "buffer": project.to_bytes()}
+
+
+def open_project(page: Any, project: dict) -> None:  # noqa: ANN401
+    page.set_input_files("#open-project", project)
+    page.wait_for_function("window.__mva.state.recipe?.source.name === 'project.csv' && window.__mva.state.fit")
+    ready(page)
+
+
+def held(page: Any) -> dict:  # noqa: ANN401
+    """Return what the page holds for the reader: the excluded rows and the saved sets."""
+    kept = page.evaluate("window.__mva.store.toJSON()")
+    return {"excluded": kept["excluded"], "sets": kept["selections"]}
+
+
+def leave_marks(page: Any) -> None:  # noqa: ANN401
+    """Exclude three rows, save two as a set, and ask why the three are different."""
+    page.evaluate("() => { const { store } = window.__mva; store.select('rows', ['0', '1', '2']); }")
+    page.click("#exclude")
+    page.wait_for_function("document.getElementById('model-summary').textContent.includes('3 excluded')")
+    ready(page)
+    page.evaluate("window.__mva.store.saveSet('bad', ['0', '1'])")
+    page.click("#explain")
+    page.wait_for_selector("#explanation:not([hidden])")
+    ready(page)
+
+
+def test_another_file_with_the_same_row_ids_starts_with_nothing_of_the_first(page) -> None:
+    open_table(page, "one.csv", table_of(1))
+    leave_marks(page)
+    page.evaluate("window.__mva.store.select('cols', ['e'])")
+    page.click("#use-y")
+    page.wait_for_function("window.__mva.state.fit.variables.length === 4")
+    page.fill("#components", "2")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("window.__mva.state.fit.scores.length === 2")
+    ready(page)
+
+    open_table(page, "two.csv", table_of(2))
+    assert held(page) == {"excluded": [], "sets": {}}
+    assert page.text_content("#sets") == ""
+    assert page.is_hidden("#explanation")
+    assert "25 rows fitted, 0 excluded" in page.text_content("#model-summary")
+    assert page.evaluate("window.__mva.state.fit.excluded") == []
+    assert page.evaluate("window.__mva.state.fit.variables") == list("abcde"), "e is a Y of the first file only"
+    assert (page.input_value("#kind"), page.input_value("#components")) == ("PCA", "3")
+
+
+def test_a_project_shows_its_own_exclusions_and_sets_and_nobody_else_s(page) -> None:
+    open_table(page, "one.csv", table_of(1))
+    leave_marks(page)
+    open_project(page, project_of(table_of(1), Variant("PCA", 2)))
+    assert held(page) == {"excluded": [], "sets": {}}
+    assert "25 rows fitted, 0 excluded" in page.text_content("#model-summary")
+    assert page.is_hidden("#explanation")
+
+    leave_marks(page)
+    open_project(page, project_of(table_of(1), Variant("PCA", 2, excluded=(7, 8)), late=[20, 21]))
+    assert held(page) == {"excluded": ["7", "8"], "sets": {"late": ["20", "21"]}}
+    assert "23 rows fitted, 2 excluded" in page.text_content("#model-summary")
+
+
+def test_the_same_file_and_a_recipe_step_keep_what_the_reader_chose(page) -> None:
+    open_table(page, "one.csv", table_of(1))
+    leave_marks(page)
+    open_table(page, "copy.csv", table_of(1))  # the same content under another name
+    assert held(page) == {"excluded": ["0", "1", "2"], "sets": {"bad": ["0", "1"]}}
+    page.fill("#filter", "a < 1000")
+    page.click("#add-filter")
+    page.wait_for_function("document.querySelectorAll('#steps li').length === 1")
+    ready(page)
+    assert held(page) == {"excluded": ["0", "1", "2"], "sets": {"bad": ["0", "1"]}}
+    assert "22 rows fitted, 3 excluded" in page.text_content("#model-summary")
+
+
+@pytest.mark.parametrize("change", ["components", "kind", "excluded", "columns"])
+def test_an_explanation_leaves_with_the_model_it_was_computed_from(page, change) -> None:
+    open_table(page, "one.csv", table_of(1))
+    page.evaluate("window.__mva.store.select('cols', ['e'])")
+    page.click("#use-y")
+    page.wait_for_function("window.__mva.state.fit.variables.length === 4")
+    ready(page)
+    leave_marks(page)
+    if change == "components":
+        page.fill("#components", "2")
+        page.dispatch_event("#components", "change")
+        page.wait_for_function("window.__mva.state.fit.scores.length === 2")
+    elif change == "kind":
+        page.select_option("#kind", "PLS")
+        page.wait_for_function("document.getElementById('code').textContent.includes('PLS(')")
+    elif change == "excluded":
+        page.click("#include")
+        page.wait_for_function("document.getElementById('model-summary').textContent.includes('0 excluded')")
+    else:
+        page.evaluate("window.__mva.store.select('cols', ['d'])")
+        page.click("#drop-columns")
+        page.wait_for_function("window.__mva.state.fit.variables.length === 3")
+    ready(page)
+    assert page.is_hidden("#explanation")
+
+
+def test_charts_of_a_model_that_could_not_be_replaced_say_so_and_another_file_clears_them(page) -> None:
+    open_table(page, "one.csv", table_of(1))
+    page.select_option("#kind", "PLS")  # and no column is a Y yet
+    page.wait_for_function("document.getElementById('status').dataset.state === 'error'")
+    assert page.text_content("#model-summary").startswith("These charts show the model before the last change")
+    text = b"name,grade\na,x\nb,y\nc,z\n"
+    page.set_input_files("#open-file", {"name": "text.csv", "mimeType": "text/csv", "buffer": text})
+    page.wait_for_function("window.__mva.state.recipe.source.name === 'text.csv'")
+    page.wait_for_function("document.getElementById('status').dataset.state === 'error'")
+    assert page.text_content("#model-summary") == ""
+    assert not page.evaluate("document.getElementById('scores').data?.length > 0"), "the first file's scores are gone"
