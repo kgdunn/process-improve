@@ -1134,6 +1134,13 @@ describe("a campaign's two charts: every run in order, and every run where it wa
     assert.equal(campaignRunsFigure(runs.slice(0, 2), best.slice(0, 2), words, colours).data.filter((trace) => trace.mode === "markers").length, 1, "one round is one color");
   });
 
+  test("with a round whose order is not known, the runs are round by round and have no best so far", () => {
+    assert.equal(campaignRunsFigure(runs, best, words, colours).layout.xaxis.title.text, "Runs, in the order they were made");
+    const { data, layout } = campaignRunsFigure(runs, best, { ...words, unordered: true }, colours);
+    assert.equal(layout.xaxis.title.text, "Runs, round by round");
+    assert.deepEqual(data.map((trace) => trace.name), ["Round 1", "Round 2", "Round 3"]); // prettier-ignore
+  });
+
   test("the best result so far is a stepped line, and a target a level one", () => {
     const { data } = campaignRunsFigure(runs, best, words, colours);
     const line = data.find((trace) => trace.name === CAMPAIGN_MARKS.best);

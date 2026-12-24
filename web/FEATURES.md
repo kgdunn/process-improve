@@ -1084,7 +1084,8 @@ Also:
   every run in the order they were made, with the best result so far.
   - *Details:* A box marks each round's ranges, and one scale of color serves every round.
     The two factors are those of the map beside the run sheet. A choice shows the campaign as it
-    stood after an earlier round. A target is a level line. Each chart opens large and shows
+    stood after an earlier round. A target is a level line. With a round whose order made is not
+    known, an imported one, the runs are listed round by round, with no best so far. Each chart opens large and shows
     Python that draws it.
 
 ## Around the study

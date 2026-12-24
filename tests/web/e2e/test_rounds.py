@@ -25,6 +25,7 @@ from tests.web.e2e._page import (
     saved_studies,
     settled,
 )
+from tests.web.e2e.test_import import paste
 from tests.web.e2e.test_study_files import BANNER, opened_page
 
 TITLE = "Yield, maximize: Box-Behnken in T, P and F"
@@ -319,3 +320,43 @@ def test_a_study_that_stands_alone_has_no_campaign_to_chart(page):
     reveal(page, "#next")
     assert page.is_hidden("#campaign-charts")
     assert page.is_hidden("#rounds-as-of")
+
+
+@pytest.mark.parametrize("known", [False, True], ids=["order not known", "order known"])
+def test_the_campaign_names_the_order_made_only_when_each_round_s_is_known(blank_page, known):
+    """An imported study, with its results, is the first round of the study its results call for."""
+    page = blank_page
+    settings = [(a, b) for a in (150, 175, 200) for b in (1, 2, 3)] + [(175, 2), (175, 2)]
+    places = [str(i) if known else f"run {i}" for i in range(1, len(settings) + 1)]
+    noise = (0.2, -0.1, 0.3, -0.2, 0.1, -0.3, 0.2, 0.1, -0.2, 0.3, -0.1)
+    table = "RunOrder,T,P,Yield\n" + "".join(
+        f"{place},{t},{p},{60 + 0.2 * (t - 175) - 3 * (p - 2) + e:.2f}\n"
+        for place, (t, p), e in zip(places, settings, noise, strict=True)
+    )
+    paste(page, table)
+    page.click("#import-open")
+    page.wait_for_function("document.querySelector('#workspace').dataset.phase === 'learn'")
+    settled(page)
+    open_question(page)
+    page.select_option("#response-goal", "maximize")
+    settled(page)
+    reveal(page, "#next")
+    page.click("#next-study")
+    settled(page)
+    generate(page, design_type="ccd")
+    enter_results(page, {i: 70 + i % 4 for i in range(page.locator("#design-table tbody tr").count())})
+    next_of(page)
+    page.wait_for_selector("#campaign-runs-plot.js-plotly-plot")
+    order = "in the order they were made" if known else "round by round"
+    assert page.text_content("#campaign-runs-title") == f"Every run, {order}"
+    drawn = page.evaluate(
+        "() => { const p = document.querySelector('#campaign-runs-plot');"
+        " return [p.layout.xaxis.title.text, p.data.map((t) => t.name)]; }"
+    )
+    assert drawn == [f"Runs, {order}", ["Round 1", "Round 2", *(["Best so far"] if known else [])]]
+    page.click("#campaign-runs .expand")
+    panel = page.locator("dialog.figure details.python")
+    panel.locator("summary").click()
+    code = panel.locator("code").text_content()
+    assert f'xaxis_title="Runs, {order}"' in code
+    assert ("Best so far" in code) is known

@@ -58,6 +58,7 @@ import {
   ternaryFigure,
   ternaryRange,
   tradeOffFigure,
+  campaignOrder,
 } from "./charts.js";
 import {
   BLEND_PROCESS_SENSITIVITY,
@@ -9629,6 +9630,8 @@ async function drawCampaign(rounds, mine) {
   const spec = state.design.spec;
   const info = spec.response_info ?? {};
   const words = { label: info.label || spec.response, units: info.units ?? "", goal: info.goal ?? "", target: info.target ?? null };
+  words.unordered = shown.some((one) => orderUnknown(one.record.design.spec));
+  $("#campaign-runs-title").textContent = `Every run, ${campaignOrder(words.unordered)}`;
   const w = state.whatIf;
   const pair = w ? mapPair(w.factors, state.contourPairs[state.shown]) : null;
   const runs = campaignRuns(shown, pair);
