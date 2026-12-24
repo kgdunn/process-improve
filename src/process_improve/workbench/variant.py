@@ -26,6 +26,7 @@ import pandas as pd
 
 from process_improve._linalg import is_negligible
 from process_improve.multivariate import PCA, PLS, MCUVScaler
+from process_improve.multivariate._common import no_component_note
 
 from ._expressions import python_literal
 from .recipe import RowId, _is_row_id, _text, _texts
@@ -168,9 +169,11 @@ class Variant:
             # molecular weight) would decide the count alone. The folds re-center and re-scale it as before.
             result = PLS.select_n_components(x, y / y.std(), random_state=random_state)
             q2, held_out, folds = result.r2y_validated["total"], "rows", result.per_fold_rmsecv.shape[1]
+            note = no_component_note(result.r2y_validated)
         else:
             result = PCA.select_n_components(x, random_state=random_state)
             q2, held_out, folds = result.q2, "cells", result.per_fold_press.shape[1]
+            note = no_component_note(q2)
         largest = dataclasses.replace(self, n_components=len(q2)).fit(table)
         return CrossValidation(
             variant=self,
@@ -182,6 +185,7 @@ class Variant:
             held_out=held_out,
             folds=int(folds),
             random_state=random_state,
+            note=note,
         )
 
     def to_python(self, frame: str = "df") -> str:
@@ -381,7 +385,7 @@ class CrossValidation:
         One standard error of ``q2``, from the spread over the folds.
     n_components : int
         The number of components the selector's rule recommends. It is 1 or more, so read
-        :attr:`predicts` first.
+        ``note`` first.
     rule : str
         That rule: ``"min"`` (the lowest prediction error) or ``"1se"`` (the fewest
         components within one standard error of it).
@@ -391,6 +395,9 @@ class CrossValidation:
         The number of fold fits behind each number of components, over all repeats.
     random_state : int
         The seed of the fold assignment.
+    note : str or None
+        That cross-validation supports no component, in words, when no Q² is above 0: the
+        warning the selector gave. None otherwise.
     """
 
     variant: Variant
@@ -402,12 +409,7 @@ class CrossValidation:
     held_out: str
     folds: int
     random_state: int
-
-    @property
-    def predicts(self) -> bool:
-        """Whether some number of components predicts held-out values better than the column means: a Q² above 0."""
-        q2 = self.q2.dropna()
-        return bool(((q2 > 0) & ~is_negligible(q2, 1.0)).any())
+    note: str | None = None
 
     def to_python(self) -> str:
         """Return the code that repeats this cross-validation, after the variant's code defines ``X`` and ``Y``."""

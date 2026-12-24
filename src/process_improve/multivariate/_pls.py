@@ -58,6 +58,7 @@ from ._common import (
     constant_columns,
     epsqrt,
     largest_ssq_column,
+    one_unless_supported,
     pooling_scale,
     refuse_empty_block,
     resolve_loop_settings,
@@ -1982,6 +1983,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               read from ``rmsecv_scaled`` and ``se_rmsecv_scaled`` (from
               ``r2y_validated["scaled_total"]`` for ``"q2_increment"``), so
               it does not depend on the units a response is recorded in.
+              It is 1, with a :class:`SpecificationWarning`, when no count
+              predicts any response better than its mean does, that is when
+              no ``r2y_validated`` is above 0. On a small table a real but
+              weak component can fail this too.
             - ``rmsecv_scaled`` - RMSECV per component count with the error
               of each response in that response's standard deviations, the
               scale the model is fitted on, pooled over the responses
@@ -2303,6 +2308,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 q2_cumulative=r2y_validated["scaled_total" if centred else "total"].to_numpy(),
                 min_q2_increase=min_q2_increase,
             )
+        recommended = one_unless_supported(recommended, r2y_validated.drop(columns="total"))
         cv_predictions = pd.DataFrame(oof[recommended - 1], index=Y.index, columns=Y.columns)
 
         # Stability selection: re-apply the chosen rule per repeat and

@@ -172,6 +172,22 @@ class TestCrossValidationThatSupportsNoComponent:
         assert abs(result.q2[6]) < 1e-12
         assert (result.q2[:5] < 0).all()
 
+    @pytest.mark.parametrize("rule", ["1se", "min"])
+    @pytest.mark.parametrize("model", [PLS, MBPLS])
+    def test_pls_and_mbpls_say_it_of_a_response_of_noise(self, model: type, rule: str) -> None:
+        """They returned a count on noise without a word. Beside a response that X does predict, nothing is said."""
+        rng = np.random.default_rng(2)
+        X = pd.DataFrame(rng.standard_normal((30, 6)))
+        noise = pd.DataFrame({"n": rng.standard_normal(30)})
+        data = X if model is PLS else {"a": X.iloc[:, :3], "b": X.iloc[:, 3:]}
+        settings = {"cv": 5, "n_repeats": 1, "random_state": 0, "selection_rule": rule, "max_components": 4}
+        with pytest.warns(SpecificationWarning, match="supports no component.*real but weak can fail this too"):
+            result = model.select_n_components(data, noise, **settings)
+        assert result.n_components == 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", SpecificationWarning)
+            model.select_n_components(data, noise.assign(y=X[0] + 0.3 * rng.standard_normal(30)), **settings)
+
     def test_a_block_with_no_variation_has_no_q2_to_judge(self) -> None:
         """Every column constant: Q2 is undefined, and the warning about it would say something untrue."""
         with warnings.catch_warnings():

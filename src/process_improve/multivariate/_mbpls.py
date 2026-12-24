@@ -49,6 +49,7 @@ from ._common import (
     epsqrt,
     informative_widths,
     largest_ssq_column,
+    one_unless_supported,
     pooling_scale,
     refuse_empty_block,
     resolve_loop_settings,
@@ -1387,7 +1388,10 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             of a target (Series indexed ``1..A``; ``"q2_increment"`` reads
             ``r2y_validated["scaled_total"]``). Then ``rmsecv`` and ``se_rmsecv``,
             the same error on the original Y scale, where the target with the
-            largest numbers dominates; ``n_components`` does not follow them.
+            largest numbers dominates; ``n_components`` does not follow them. It is
+            1, with a :class:`SpecificationWarning`, when no count predicts any
+            target better than its mean does; on a small table a real but weak
+            component can fail this too.
             Then
             ``per_fold_rmsecv`` (DataFrame, components by fold), ``press`` (Series),
             ``r2y_validated`` (DataFrame with one column per target, plus ``"total"`` on the original Y scale and
@@ -1525,6 +1529,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             se_error=se_scaled,
             q2_cumulative=r2y_validated["scaled_total"].to_numpy(),
         )
+        recommended = one_unless_supported(recommended, r2y_validated.drop(columns="total"))
         held_out = pd.concat(gathered[recommended]).groupby(level=0).mean().reindex(range(n_samples)).set_axis(y.index)
 
         return Bunch(

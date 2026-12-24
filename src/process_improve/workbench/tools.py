@@ -389,11 +389,8 @@ def _report(loaded: _Loaded, model: Model, fit: Fit, cv: CrossValidation | None,
             "rule": cv.rule,
             "held_out": cv.held_out,
         }
-        if not cv.predicts:
-            report["cross_validation"]["note"] = (
-                "Cross-validation supports no component: no Q² is above 0, so no number of components predicts a "
-                "held-out value better than the column means do. The recommendation is the smallest model there is."
-            )
+        if cv.note:
+            report["cross_validation"]["note"] = cv.note
     return report | _outside(fit, conf_level)
 
 

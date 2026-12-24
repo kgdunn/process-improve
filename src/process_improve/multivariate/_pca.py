@@ -25,7 +25,6 @@ from sklearn.model_selection import BaseCrossValidator
 from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted, validate_data
 
-from .._linalg import is_negligible
 from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
 from ._common import (
@@ -47,6 +46,7 @@ from ._common import (
     components_to_fit,
     constant_columns,
     epsqrt,
+    one_unless_supported,
     refuse_empty_block,
     resolve_loop_settings,
     unobserved_columns,
@@ -379,26 +379,6 @@ def _pca_ekf_press(  # noqa: PLR0915
         per_column_null_ss=per_column_null / n_repeats,
         press_input_units=press_input_units / n_repeats,
     )
-
-
-def _one_unless_supported(recommended: int, q2: np.ndarray) -> int:
-    """Return ``recommended``, or 1 with a warning when no component count predicts better than the column means.
-
-    That is a Q2 above 0 at some count. With as many components as the data have, ekf leaves a
-    held-out cell at the column mean it started from, so its Q2 is 0 whatever the data are. On noise
-    every smaller count is below 0, and the lowest PRESS was then that of the full rank.
-    """
-    evaluated = q2[~np.isnan(q2)]
-    if evaluated.size == 0 or (evaluated.max() > 0 and not is_negligible(evaluated.max(), 1.0)):
-        return recommended
-    warnings.warn(
-        f"Cross-validation supports no component: none of the {evaluated.size} component counts evaluated predicts "
-        "a held-out value better than its column's mean does (no Q2 is above 0). n_components is 1, the smallest "
-        "model there is, not a component found.",
-        SpecificationWarning,
-        stacklevel=user_stacklevel(),
-    )
-    return 1
 
 
 def _ekf_null_reference(
@@ -2218,7 +2198,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             q2_cumulative=q2.to_numpy(),
             min_q2_increase=min_q2_increase,
         )
-        recommended = _one_unless_supported(recommended, q2.to_numpy())
+        recommended = one_unless_supported(recommended, q2)
 
         # A criterion that never turns over has not found an optimum: it has run
         # out of components to evaluate. The count returned is then the largest

@@ -195,8 +195,9 @@ PCA defaults to ``"min"``; PLS defaults to ``"1se"``.
 
 Read ``q2`` before the recommendation. When no component count has a
 :math:`Q^2` above 0, none predicts a held-out value better than the column mean
-does: ``PCA.select_n_components`` then returns 1, the smallest model there is, and
-warns that cross-validation supports no component.
+does: ``select_n_components``, of PCA, PLS and MBPLS, then returns 1, the smallest
+model there is, and warns that cross-validation supports no component. That is weak
+evidence on a small table, where a component that is real but weak can fail it too.
 
 .. note::
 

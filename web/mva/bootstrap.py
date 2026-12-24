@@ -282,7 +282,9 @@ def cross_validate(request: dict) -> dict:
         "heldOut": result.held_out,
         "folds": result.folds,
         "block": "Y" if result.variant.kind == "PLS" else "X",
-        "notes": notes,
+        # What the cross-validation found, apart from what a fold's fit warned of.
+        "note": result.note,
+        "notes": [text for text in notes if text != result.note],
         "code": result.to_python(),
     }
 

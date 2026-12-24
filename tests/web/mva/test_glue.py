@@ -220,6 +220,19 @@ def test_a_one_component_model_has_no_ellipse(glue) -> None:
     assert len(result["scores"]) == 1
 
 
+@pytest.mark.parametrize("kind", ["PCA", "PLS"])
+def test_cross_validation_that_supports_no_component_says_so_apart_from_the_folds_warnings(glue, kind: str) -> None:
+    """#1978: on noise the note is a statement of its own, for both kinds of model, and no fit "warned" of it."""
+    noise = pd.DataFrame(np.random.default_rng(1).normal(size=(24, 5)), columns=list("abcde")).to_csv(index=False)
+    content = base64.b64encode(noise.encode()).decode()
+    recipe = ask(glue, "api_open", {"name": "noise.csv", "content": content})["recipe"]
+    model = {"kind": kind, "n_components": 1, "excluded": [], "y_columns": ["e"] if kind == "PLS" else []}
+    result = ask(glue, "api_cross_validate", {"recipe": recipe, "variant": model})
+    assert result["note"].startswith("Cross-validation supports no component")
+    assert result["recommended"] == 1
+    assert not any("supports no component" in note for note in result["notes"])
+
+
 def test_a_model_with_every_component_sends_no_spe_limit(glue) -> None:
     """#1978: its SPE is rounding error, so the page gets null and draws no limit line."""
     content = base64.b64encode(b"a,b\n1,2\n2,1\n3,5\n4,3\n5,4\n").decode()

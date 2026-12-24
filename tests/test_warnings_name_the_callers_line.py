@@ -87,6 +87,8 @@ _RNG = np.random.default_rng(0)
 #: Thirty rows of four columns and one response that depends on three of them.
 X = pd.DataFrame(_RNG.normal(size=(30, 4)), columns=list("abcd"))
 Y = pd.DataFrame({"y": X.to_numpy() @ [1.0, -0.5, 0.3, 0.0] + _RNG.normal(0.0, 0.3, 30)})
+#: A response that has nothing to do with X.
+NOISE = pd.DataFrame({"y": np.random.default_rng(3).normal(size=30)})
 #: Forty rows of six columns on three latent directions, whose Q2 rises over the first two components.
 RANK_THREE = pd.DataFrame(
     (_RNG.normal(size=(40, 3)) * [6.0, 4.0, 2.5]) @ _RNG.normal(size=(3, 6)) + _RNG.normal(size=(40, 6))
@@ -352,6 +354,16 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     ),
     "PCA: cross-validation that supports no component": (
         lambda: PCA.select_n_components(X, random_state=0),
+        r"Cross-validation supports no component",
+    ),
+    "PLS: cross-validation that supports no component": (
+        lambda: PLS.select_n_components(X, NOISE, cv=5, n_repeats=1, random_state=0),
+        r"Cross-validation supports no component",
+    ),
+    "MBPLS: cross-validation that supports no component": (
+        lambda: MBPLS.select_n_components(
+            {"p": X[["a", "b"]], "q": X[["c", "d"]]}, NOISE, cv=5, n_repeats=1, random_state=0
+        ),
         r"Cross-validation supports no component",
     ),
     "PCA ekf: data that are already autoscaled": (
