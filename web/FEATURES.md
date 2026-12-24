@@ -1065,7 +1065,10 @@ Also:
     The limits on the settings are kept. In a study run in blocks, the shifts between the blocks
     are taken out of the results first, fitted beside the largest model the runs leave a run to
     spare for, so a day that read high is not taken for a better region; the best so far and the
-    predictions are then those of the average block, and the page says so. When the model
+    predictions are then those of the average block, and the page says so. Where a curve, or two factors
+    that act together, would give the same results as a shift, as in a cube and its axial runs
+    before their center runs have results, the page says that these runs cannot tell the two
+    apart, and suggests none. When the model
     expects less than 1% more, it says to confirm the best settings instead. A window typed in Learn for another response steers
     the runs toward it: each response held has a model of its own, the gain at a run is weighted
     by the chance that every model's mean is inside its window there, and each run shows that

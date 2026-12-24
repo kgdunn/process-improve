@@ -33,6 +33,26 @@ def _make(**change: object) -> Callable[[Example], dict]:
     return lambda _: {"design_type": "box_behnken", "factors": FACTORS, **change}
 
 
+def _cube_and_axial() -> dict:
+    """Return a study of a cube's corners in one block and the axial runs on its faces in another."""
+    corners = [[a, b, c] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]
+    faces = [[side if i == j else 0 for i in range(3)] for j in range(3) for side in (-1, 1)]
+    runs = [[1 + (i >= 8), *run, None] for i, run in enumerate([*corners, *faces])]
+    return {
+        "spec": {
+            "design_type": "given",
+            "factors": factors_named(*"ABC"),
+            "response": "y",
+            "response_info": {"goal": "maximize"},
+            "model": "quadratic",
+            "options": {"n_blocks": 2},
+        },
+        "columns": ["Std order", "Run order", "Block", *"ABC", "y"],
+        "rows": [[i, i, *run] for i, run in enumerate(runs, 1)],
+        "responses": [50.0 + (3 * i) % 7 for i in range(len(runs))],
+    }
+
+
 def _runs(**change: object) -> Callable[[Example], dict]:
     """Build a request about the runs the page holds, with the simulated results, changed."""
     return lambda ex: {**ex["held"], "responses": ex["simulated"]["responses"], **change}
@@ -1733,6 +1753,16 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_suggest_runs",
         _balanced(costs=[20.0] * 15, windows={"Cost": [None, 21]}),
         "The results of Cost are all the same, so no model can hold it inside a window.",
+    ),
+    "suggested runs: a curve that is one with the shift between the blocks": (
+        "api_suggest_runs",
+        lambda _: _cube_and_axial(),
+        (
+            "These runs cannot tell whether the response curves or the blocks differ: a curve over A, B and C and a "
+            "shift between the blocks give the same results, and each would send the next runs elsewhere. What settles "
+            "it is a run at the same settings in each block, such as at the center of the ranges: enter the results of "
+            "the center runs that still wait for one, and plan center runs in every block of the next study."
+        ),
     ),
     "suggested runs: a factor changed only between the blocks": (
         "api_suggest_runs",

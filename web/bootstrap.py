@@ -41,7 +41,7 @@ import time
 import unicodedata
 import warnings
 from importlib.metadata import PackageNotFoundError, version
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 import numpy as np
 import pandas as pd
@@ -14308,29 +14308,83 @@ def _without_block_shifts(
 ) -> np.ndarray:
     """Return a response's results without the shifts between the blocks, as if each run was in the average block.
 
-    The shifts are fitted by least squares to the design's runs, together with the largest of the page's models that
-    leaves them a run to spare. Each part matters where the blocks' runs lie in different regions. The blocks' averages
-    alone take an effect of the factors for a shift, since a block made where the response is low averages low; and
-    main effects alone take the curvature for one.
+    The shifts are fitted by least squares to the design's runs, beside the model :func:`_shift_model` gives. A block
+    with one result has a shift of its own that fits it, so it takes no part in the choice of that model: it is put on
+    the model's prediction at its settings, by the largest model that says what it is.
     """
-    labels = np.unique(blocks)
+    labels, sizes = np.unique(blocks[of_design], return_counts=True)
+    compared = of_design & np.isin(blocks, labels[sizes > 1])
+    if not compared.any():  # every block has one result: nothing is known of the shifts, or of the factors
+        _refuse_shifts("main_effects", spec)
     kinds = ["numeric"] * coded.shape[1]
-    members = (blocks[:, None] == labels).astype(float)
-    few = coded.shape[1] > MAX_INTERACTION_FACTORS
-    for model in MODELS[:1] if few else ("quadratic", MAIN_QUADRATIC, "interactions", MODELS[0]):
-        terms = _model_columns_of(coded[of_design], kinds, model)
-        both = np.column_stack([terms, members[of_design][:, 1:]])
-        rank = int(np.linalg.matrix_rank(both))
-        apart = rank == int(np.linalg.matrix_rank(terms)) + len(labels) - 1  # no term stands in for a shift
-        if apart and (rank < len(both) or model == MODELS[0]):
-            shifts = np.append(0.0, np.linalg.lstsq(both, y[of_design], rcond=None)[0][terms.shape[1] :])
-            left = y - members @ (shifts - shifts.mean())
-            # Results that differ by their block alone leave nothing to model but round-off.
-            return np.full(len(y), left.mean()) if np.ptp(left) <= ROUND_OFF * np.abs(y).max() else left
+    shared = labels[sizes > 1]
+    model = _shift_model(coded[compared], blocks[compared], spec)
+    others = (blocks[compared][:, None] == shared[1:]).astype(float)
+    terms = _model_columns_of(coded, kinds, model)
+    found = np.linalg.lstsq(np.column_stack([terms[compared], others]), y[compared], rcond=None)[0]
+    level = dict(zip(shared, np.append(0.0, found[terms.shape[1] :]), strict=True))
+    level |= {label: 0.0 for label in np.unique(blocks) if label not in level}
+    left = y - np.array([level[b] for b in blocks])
+    for label in labels[sizes == 1]:
+        at = of_design & (blocks == label)
+        for one in (model, MODELS[0]):  # the smaller where the larger says nothing at the run's settings
+            matrix = _model_columns_of(coded[compared | at], kinds, one)
+            here = at[compared | at]
+            if np.linalg.matrix_rank(matrix) == np.linalg.matrix_rank(matrix[~here]) or one == MODELS[0]:
+                predicted = matrix[here] @ np.linalg.lstsq(matrix[~here], left[compared], rcond=None)[0]
+                level[label] = float((y[at] - predicted)[0])
+                break
+    every = np.unique(blocks)
+    shifts = np.array([level[label] for label in every])
+    left = y - (blocks[:, None] == every).astype(float) @ (shifts - shifts.mean())
+    # Results that differ by their block alone leave nothing to model but round-off.
+    return np.full(len(y), left.mean()) if np.ptp(left) <= ROUND_OFF * np.abs(y).max() else left
+
+
+def _shift_model(coded: np.ndarray, blocks: np.ndarray, spec: dict) -> str:
+    """Return the model the shifts between the blocks are fitted beside, refusing runs that cannot tell the two apart.
+
+    It is the largest of the page's models that leaves the runs one to spare; main effects and squares, or main effects,
+    may leave none. The blocks' averages alone would take an effect of the factors for a shift, since a block made where
+    the response is low averages low. A smaller model than the runs support would take what it leaves out for one, so a
+    curve or an interaction that has the same columns as the shifts is not left out in silence: both readings fit the
+    runs equally, and the runs are refused. Only interactions that the runs cannot estimate in full, blocks or no
+    blocks, are passed over, as every fit of the page leaves them out.
+    """
+    kinds = ["numeric"] * coded.shape[1]
+    labels = np.unique(blocks)
+    others = (blocks[:, None] == labels[1:]).astype(float)
+    n, found = len(coded), {}
+    for model in (MODELS[0], MAIN_QUADRATIC, "interactions", "quadratic"):
+        if model != MODELS[0] and coded.shape[1] > MAX_INTERACTION_FACTORS:
+            break  # the page models main effects alone there
+        terms = _model_columns_of(coded, kinds, model)
+        alone, both = (int(np.linalg.matrix_rank(m)) for m in (terms, np.column_stack([terms, others])))
+        if both < alone + len(labels) - 1:
+            if alone == terms.shape[1] or model in (MODELS[0], MAIN_QUADRATIC):
+                _refuse_shifts(model, spec)
+            continue
+        found[model] = n - both
+    largest = (m for m in ("quadratic", MAIN_QUADRATIC, "interactions") if found.get(m, -1) >= (m != MAIN_QUADRATIC))
+    return next(largest, MODELS[0])
+
+
+def _refuse_shifts(model: str, spec: dict) -> NoReturn:
+    """Refuse runs that cannot tell a shift between the blocks from what a model holds, and say what settles it."""
+    named = _listed([f["name"] for f in spec["factors"]])
+    if model == MODELS[0]:
+        raise ValueError(
+            f"The shifts between the blocks cannot be told apart from what {named} do, since the factors change from "
+            "block to block and too little inside one. Make more runs inside a block first, at different settings, "
+            "and enter their results."
+        )
+    reading = "the response curves" if model == MAIN_QUADRATIC else "two factors act together"
+    same = f"a curve over {named}" if model == MAIN_QUADRATIC else f"an interaction among {named}"
     raise ValueError(
-        f"The shifts between the blocks cannot be told apart from what {_listed([f['name'] for f in spec['factors']])} "
-        "do, since the factors change from block to block and too little inside one. Make more runs inside a block "
-        "first, at different settings, and enter their results."
+        f"These runs cannot tell whether {reading} or the blocks differ: {same} and a shift between the blocks give "
+        "the same results, and each would send the next runs elsewhere. What settles it is a run at the same settings "
+        "in each block, such as at the center of the ranges: enter the results of the center runs that still wait for "
+        "one, and plan center runs in every block of the next study."
     )
 
 

@@ -7,6 +7,7 @@ worked example's goal is to make the yield as large as it can be; a target is a 
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from process_improve.experiments import Factor, suggest_next_runs
@@ -293,6 +294,88 @@ def test_the_curvature_of_the_response_is_not_taken_for_a_shift(api, bootstrap, 
     assert np.linalg.lstsq(main, y, rcond=None)[0][-1] == pytest.approx(40, abs=1), "beside main effects alone"
     best = api.ok("api_suggest_runs", study)["runs"][0]["settings"]
     assert dome(**{k.lower(): v for k, v in best.items()}) > 59, "within 1 of the most the dome gives"
+
+
+#: The dome of the studies below, where a curve and a shift between the blocks can be one: 60 at 6.5 in each factor.
+def peak(x: np.ndarray) -> np.ndarray:
+    return 60 - 6 * ((x - 0.3) ** 2).sum(axis=1)
+
+
+def cube_and_axial(api, kind: str, *, centers: bool) -> tuple[dict, np.ndarray]:
+    """Return a cube in one block and axial runs in another, and which runs have a result, its center runs or not."""
+    factors = [{"name": name, "low": 0, "high": 10, "units": ""} for name in "ABD"[: 2 if kind == "ccd 2" else 3]]
+    asked = {"factors": factors, "response": "y", "response_info": {"goal": "maximize"}}
+    if kind == "axial round":
+        made = held_of(api.ok("api_make_design", {**asked, "design_type": "full_factorial", "n_center_points": 0}))
+        study = held_of(api.ok("api_add_runs", {**made, "kind": "axial"}))
+        middle = (run_sheet(study)[[f["name"] for f in factors]] == 5).all(axis=1).to_numpy()
+        assert middle.any(), "the page's axial round has center runs"
+        return study, ~middle | centers
+    asked |= {"design_type": "ccd", "n_blocks": 2, "n_center_points": 2 if centers else 0}
+    study = held_of(api.ok("api_make_design", asked))
+    return study, np.full(len(study["rows"]), True)
+
+
+def results_with(study: dict, done: np.ndarray, shift: float, seed: int) -> list[float | None]:
+    """Return the dome's results, the second block ``shift`` higher, with noise of 0.3; none for a run still to do."""
+    sheet = run_sheet(study)
+    noise = np.random.default_rng(seed).normal(0, 0.3, len(sheet))
+    y = peak(coded(sheet, study["spec"]["factors"]).to_numpy()) + shift * (sheet["Block"] == 2).to_numpy() + noise
+    return [float(v) if there else None for v, there in zip(y, done, strict=True)]
+
+
+LAYOUTS = ("ccd 3", "ccd 2", "axial round")
+
+
+@pytest.mark.parametrize("shift", [0, 15])
+@pytest.mark.parametrize("kind", LAYOUTS)
+def test_a_curve_that_is_one_with_the_shift_is_not_picked_in_silence(api, kind, shift):
+    """Without center runs the squares together are the difference between the blocks: the reply says so."""
+    study, done = cube_and_axial(api, kind, centers=False)
+    for seed in range(8):
+        said = api.error("api_suggest_runs", {**study, "responses": results_with(study, done, shift, seed)})
+        assert said.startswith("These runs cannot tell whether the response curves or the blocks differ")
+        assert "enter the results of the center runs that still wait" in said
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("shift", [0, 15])
+@pytest.mark.parametrize("kind", LAYOUTS)
+def test_with_the_center_runs_in_the_runs_suggested_lie_at_the_true_best(api, bootstrap, kind, shift):
+    study, done = cube_and_axial(api, kind, centers=True)
+    factors, block = study["spec"]["factors"], run_sheet(study)["Block"].astype(float).to_numpy()
+    x = coded(run_sheet(study), factors).to_numpy()
+    # The shift's standard error, by hand: its element of (X'X)^-1 beside the full quadratic model.
+    pairs = [x[:, i] * x[:, j] for i in range(x.shape[1]) for j in range(i, x.shape[1])]
+    matrix = np.column_stack([np.ones(len(x)), x, *pairs, block == 2])
+    error = 0.3 * np.sqrt(np.linalg.inv(matrix.T @ matrix)[-1, -1])
+    for seed in range(8):
+        y = results_with(study, done, shift, seed)
+        found = api.ok("api_suggest_runs", {**study, "responses": y})
+        assert "The shifts between the blocks are taken out" in found["blocks"]
+        at = coded(pd.DataFrame([found["runs"][0]["settings"]]), factors).to_numpy()
+        assert peak(at)[0] > 60 - 0.5, "within half a unit of the most the dome gives, of a range of 30"
+        taken = np.array(y) - bootstrap._without_block_shifts(x, np.array(y), block, done, study["spec"])
+        assert taken[block == 2][0] - taken[block == 1][0] == pytest.approx(shift, abs=3 * error)
+
+
+def test_an_interaction_that_is_one_with_the_shift_is_not_picked_in_silence_either(api):
+    asked = {"design_type": "full_factorial", "factors": FACTORS, "n_blocks": 4, "n_center_points": 0, "response": "y"}
+    study = held_of(api.ok("api_make_design", {**asked, "response_info": {"goal": "maximize"}}))
+    said = api.error("api_suggest_runs", {**study, "responses": [50.0 + i for i in range(8)]})
+    assert said.startswith("These runs cannot tell whether two factors act together or the blocks differ")
+
+
+def test_blocks_of_one_result_each_say_nothing_of_the_shifts(api):
+    study = in_two_blocks(api, plane, 0, 0)
+    rows = [
+        [i if c == "Block" else v for c, v in zip(study["columns"], row, strict=True)]
+        for i, row in enumerate(study["rows"], 1)
+    ]
+    spec = {**study["spec"], "options": {**study["spec"]["options"], "n_blocks": 10}}
+    assert "cannot be told apart from what A and B do" in api.error(
+        "api_suggest_runs", {**study, "spec": spec, "rows": rows}
+    )
 
 
 def test_a_round_added_later_is_a_block_whose_shift_is_taken_out(api):
