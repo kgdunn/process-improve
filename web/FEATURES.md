@@ -1575,7 +1575,8 @@ What a careful reader, or an organization, asks before using a tool.
     it to you with its headings, lists and tables drawn: a report written in Markdown, a Word
     document, a PDF page by page, a workbook sheet by sheet. Only that
     text is sent, after a code mailed to your email address confirms the
-    address. A language model reads it, and each calculation it asks for runs in your browser, as
+    address. In a Word document, a raised number is written after a ^ and a lowered one after a _
+    (10^-3, x_1), a fraction of an equation as 12/4, and a text box is read once. A language model reads it, and each calculation it asks for runs in your browser, as
     a row of a table added when the calculation starts. The page goes to that table when the review
     starts, keeps the line that says what is happening on the screen as rows are added, and brings
     the review to the screen when it is ready; if you scroll to another part of the page, it leaves

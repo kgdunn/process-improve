@@ -1025,7 +1025,8 @@ def _fit_checks(
 
 
 # --------------------------------------------------------------------------- a document's numbers
-NUMBER = re.compile(r"(?<![\w.])[-+−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w]|\.\d)")  # noqa: RUF001 - a typeset minus
+#: A number as a document prints it. Neither part of a power is one: 10^-3 is not 10, and not -3.
+NUMBER = re.compile(r"(?<![\w.^])(?<!\^[-+−])[-+−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w^]|\.\d)")  # noqa: RUF001
 SENTENCE = re.compile(r"[^.!?\n]*(?:\.\d[^.!?\n]*)*[.!?]?")
 #: The words a document uses for each statistic of a fit, and the kind of number it is.
 STATISTICS = {

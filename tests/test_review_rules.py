@@ -584,6 +584,12 @@ def test_a_number_in_a_sentence_is_a_claim_only_when_the_sentence_names_what_it_
     assert all(c["status"] == "reproduced" for c in claims)
 
 
+def test_a_power_is_not_read_as_its_base_or_its_exponent() -> None:
+    assert rules.NUMBER.findall("10^4 mm^2, 1.5 x 10^-3 and 3.0, not 2^5") == ["1.5", "3.0"]
+    claims = fitted("The effect of A is 3^4 at most. The effect of B is 10^-1. R^2 is 0.90.")
+    assert [(c["quantity"], c["recomputed"]["value"]) for c in claims] == [("r squared of y", 0.9)]
+
+
 def test_a_column_of_coefficients_is_compared_and_a_term_the_fit_lacks_is_no_claim() -> None:
     claims = fitted("Term | Estimate | Std. error\nA | 1.5 | 0.25\nB | -0.5 | 0.4\nA x B | 2.0 | 0.25")
     assert [(c["quantity"], c["status"]) for c in claims] == [

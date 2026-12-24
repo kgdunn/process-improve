@@ -238,8 +238,16 @@ class _RefusedError(ValueError):
 
 _WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+_BOTH = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _TEXT = {f"{_WORD}t", f"{_MATH}t"}
-_BREAKS = {f"{_WORD}tab": "\t", f"{_WORD}br": "\n", f"{_WORD}cr": "\n"}
+_BREAKS = {f"{_WORD}tab": "\t", f"{_WORD}br": "\n", f"{_WORD}cr": "\n", f"{_WORD}noBreakHyphen": "-"}
+#: The sign of a piece of a line that is set higher or lower than the rest, and of a fraction; "" of plain text.
+RAISED, LOWERED, FRACTION = "^", "_", "/"
+_SET = {"superscript": RAISED, "subscript": LOWERED}
+#: What is written after ^ or _ with no parentheses, and what a fraction holds with none.
+_PLAIN = re.compile(r"[-+−]?\w+(?:\.\w+)?|[*†‡′″]+")  # noqa: RUF001 - a typeset minus sign
+_OPERAND = re.compile(r"[\w.^]+")
+_ORDINAL = {"st", "nd", "rd", "th"}
 _SPACES = re.compile(r" {3,}")
 _HEADING = re.compile(r"heading ([1-6])")
 #: What a line of a report is, in one character. A reader of a file gives it with each line, and the page draws
@@ -251,7 +259,7 @@ PARAGRAPH, ITEM, ROW, CELLS, MARK, SET, BLANK = "p", "i", "r", "c", "m", "s", " 
 
 
 def _levels(archive: zipfile.ZipFile) -> dict[str, str]:
-    """Return the level of each heading style of a Word document, by the style's id.
+    """Return the level of each heading style of a Word document, and the sign of each raised or lowered one, by its id.
 
     A style's id follows the language Word was set to, and its name does not: it is "heading 1" in every one.
     """
@@ -271,7 +279,156 @@ def _levels(archive: zipfile.ZipFile) -> dict[str, str]:
         said = "" if name is None else name.get(f"{_WORD}val", "").lower()
         if level := "1" if said == "title" else (_HEADING.fullmatch(said) or [None, None])[1]:
             levels[style.get(f"{_WORD}styleId")] = level
+        elif style.get(f"{_WORD}type") == "character" and (sign := _sign(style, {})):
+            levels[style.get(f"{_WORD}styleId")] = sign
     return levels
+
+
+def _set(node: ET.Element, path: str, space: str, default: str = "") -> str:
+    """Return the value that a property of a Word element has, or the one it has when it is not given."""
+    found = node.find("/".join(f"{space}{name}" for name in path.split("/")))
+    return default if found is None else found.get(f"{space}val", default)
+
+
+def _sign(run: ET.Element, levels: dict[str, str]) -> str:
+    """Return how a run of text is set: raised, lowered, or "" on the line."""
+    given = _set(run, "rPr/vertAlign", _WORD)
+    sign = _SET.get(given, "") if given else levels.get(_set(run, "rPr/rStyle", _WORD), "")
+    return sign if sign in _SET.values() else ""
+
+
+def _whole(text: str) -> bool:
+    """Whether a text is one pair of parentheses with what they hold."""
+    depth = 0
+    for at, character in enumerate(text):
+        depth += (character == "(") - (character == ")")
+        if not depth:
+            return at == len(text) - 1 and text[0] == "("
+    return False
+
+
+def _grouped(text: str) -> str:
+    return text if _whole(text) else f"({text})"
+
+
+def _joined(pieces: Iterable[tuple[str, str]]) -> str:
+    """Write the pieces of a line one after the other, so that no number reads as another.
+
+    What is raised follows a ^ and what is lowered a _, as 10^-3, 2^(6-2) and x_1; it takes parentheses when it is
+    more than one number or word, or when a letter or a digit follows it. A fraction is 12/4, and (3/8) beside a number.
+    """
+    merged: list[list[str]] = []
+    for sign, text in pieces:
+        if text and merged and merged[-1][0] == sign != FRACTION:  # Word splits a text into runs where it likes
+            merged[-1][1] += text
+        elif text:
+            merged.append([sign, text])
+    line = ""
+    for at, (sign, text) in enumerate(merged):
+        follows = merged[at + 1] if at + 1 < len(merged) else ["", ""]
+        touches = follows[0] == FRACTION or (not follows[0] and re.match(r"\.?\w|\(", follows[1]) is not None)
+        inner = text.strip()
+        if not sign or not inner or (sign == RAISED and inner in _ORDINAL and line[-1:].isdigit()):
+            line += text
+        elif sign == FRACTION:
+            line += f"({text})" if touches or re.search(r"[\w.)]$", line) else text
+        else:
+            before, after = text[: len(text) - len(text.lstrip())], text[len(text.rstrip()) :]
+            plain = _PLAIN.fullmatch(inner) and not (touches and not after)
+            line += f"{before}{sign}{inner if plain else _grouped(inner)}{after}"
+    return line
+
+
+def _pieces(node: ET.Element, levels: dict[str, str]) -> Iterator[tuple[str, str]]:
+    """Yield the text of a Word paragraph in pieces, each with how it is set: a sign of :data:`_SET`, or a fraction."""
+    for part in node:
+        if part.tag in _TEXT:
+            yield "", part.text or ""
+        elif part.tag in _BREAKS:
+            yield "", _BREAKS[part.tag]
+        elif part.tag == f"{_WORD}r":
+            yield _sign(part, levels), _joined(_pieces(part, levels))
+        elif part.tag == f"{_WORD}p":  # a paragraph of a text box, which stands in the paragraph it is tied to
+            yield "", "\n"
+            yield "", _joined(_pieces(part, levels))
+            yield "", "\n"
+        elif part.tag == f"{_BOTH}AlternateContent":  # one thing in two forms, for a new Word and an old one
+            forms = [_joined(_pieces(form, levels)) for form in part]
+            yield "", next((form for form in forms if form.strip()), "")
+        elif layout := LAYOUTS.get(part.tag.removeprefix(_MATH)) if part.tag.startswith(_MATH) else None:
+            yield from layout(_Layout(part, levels))
+        else:
+            yield from _pieces(part, levels)
+
+
+class _Layout:
+    """A part of a Word equation, whose layout says what its parts are to one another."""
+
+    def __init__(self, part: ET.Element, levels: dict[str, str]) -> None:
+        self.part, self.levels = part, levels
+
+    def __getitem__(self, name: str) -> str:
+        """Return the text of one of its parts: ``num`` of a fraction, ``e`` of what stands on the line."""
+        found = self.part.find(f"{_MATH}{name}")
+        return "" if found is None else _joined(_pieces(found, self.levels)).strip()
+
+    def each(self, name: str) -> list[str]:
+        """Return the text of each of several parts, such as the rows of a matrix."""
+        return [_joined(_pieces(found, self.levels)).strip() for found in self.part.findall(f"{_MATH}{name}")]
+
+    def has(self, path: str, default: str = "") -> str:
+        return _set(self.part, path, _MATH, default)
+
+    @property
+    def base(self) -> str:
+        """What an exponent or an index stands on: a fraction there is one thing."""
+        return _grouped(self["e"]) if "/" in self["e"] else self["e"]
+
+
+def _over(it: _Layout) -> list[tuple[str, str]]:
+    above, below = it["num"], it["den"]
+    if it.has("fPr/type") == "noBar":
+        return [("", f"({above} over {below})")]
+    return [(FRACTION, "/".join(x if _OPERAND.fullmatch(x) else _grouped(x) for x in (above, below)))]
+
+
+def _root(it: _Layout) -> list[tuple[str, str]]:
+    inside, degree = _grouped(it["e"]), it["deg"]
+    return [("", inside), (RAISED, f"1/{degree}")] if degree else [("", f"√{inside}")]
+
+
+def _bracketed(it: _Layout) -> list[tuple[str, str]]:
+    held = it.has("dPr/sepChr", "|").join(it.each("e"))
+    return [("", it.has("dPr/begChr", "(") + held + it.has("dPr/endChr", ")"))]
+
+
+def _summed(it: _Layout) -> list[tuple[str, str]]:
+    return [("", it.has("naryPr/chr", "∫")), (LOWERED, it["sub"]), (RAISED, it["sup"]), ("", f" {it['e']}")]
+
+
+def _tabled(it: _Layout) -> list[tuple[str, str]]:
+    rows = [" ".join(_Layout(row, it.levels).each("e")) for row in it.part.findall(f"{_MATH}mr")]
+    return [("", f"[{'; '.join(rows)}]")]
+
+
+#: How each layout of a Word equation is written on a line, by its element. Any other only frames what it holds.
+LAYOUTS: dict[str, Callable[[_Layout], list[tuple[str, str]]]] = {
+    "f": _over,
+    "rad": _root,
+    "d": _bracketed,
+    "nary": _summed,
+    "m": _tabled,
+    "sSup": lambda it: [("", it.base), (RAISED, it["sup"])],
+    "sSub": lambda it: [("", it.base), (LOWERED, it["sub"])],
+    "sSubSup": lambda it: [("", it.base), (LOWERED, it["sub"]), (RAISED, it["sup"])],
+    "sPre": lambda it: [(LOWERED, it["sub"]), (RAISED, it["sup"]), ("", it["e"])],
+    "limLow": lambda it: [("", it.base), (LOWERED, it["lim"])],
+    "limUpp": lambda it: [("", it.base), (RAISED, it["lim"])],
+    "func": lambda it: [("", it["fName"] + _grouped(it["e"]))],
+    "acc": lambda it: [("", it["e"] + it.has("accPr/chr", "\u0302"))],  # a hat, over the last letter
+    "bar": lambda it: [("", it["e"] + ("\u0304" if it.has("barPr/pos") == "top" else ""))],
+    "eqArr": lambda it: [("", "; ".join(it.each("e")))],
+}
 
 
 def _blocks(node: ET.Element, levels: dict[str, str]) -> Lines:
@@ -281,8 +438,7 @@ def _blocks(node: ET.Element, levels: dict[str, str]) -> Lines:
             style = part.find(f"{_WORD}pPr/{_WORD}pStyle")
             heading = None if style is None else levels.get(style.get(f"{_WORD}val"))
             listed = part.find(f"{_WORD}pPr/{_WORD}numPr") is not None
-            text = (each.text or "" if each.tag in _TEXT else _BREAKS.get(each.tag, "") for each in part.iter())
-            yield heading or (ITEM if listed else PARAGRAPH), "".join(text)
+            yield heading or (ITEM if listed else PARAGRAPH), _joined(_pieces(part, levels))
         elif part.tag == f"{_WORD}tr":
             # A row is one line, so a line break inside a cell is a space: it would end the row in the text sent.
             cells = (" ".join(text for _, text in _blocks(cell, levels)) for cell in part.findall(f"{_WORD}tc"))
