@@ -3938,7 +3938,7 @@ def _analysis(
     if columns != names:  # a factor of several levels is tested as one term, over its contrasts together
         anova = _grouped_anova(anova, coded, y_done, fit["formula"], spec)
     anova = [{**a, "source": _level_words(a["source"], spec)} for a in anova]
-    notes = [_level_words(note, spec) for note in fit["notes"]]
+    notes = [_level_words(note, spec) for note in fit["notes"]] + [n for n in (fit["lone_blocks"],) if n]
     order = runs.loc[done, "Run order"].astype(int).tolist() if "Run order" in runs else None
     comparison = _comparison(  # of the results as measured, in the response's units, with or without a transform
         _coded(runs, factors)[done].reset_index(drop=True),
@@ -3972,6 +3972,7 @@ def _analysis(
         "lenth": lenth,
         "not_estimable": [_level_words(_pretty(t), spec) for t in fit["not_estimable"]],
         "notes": notes,
+        "lone_blocks": fit["lone_blocks"],
         "equation": _equation(
             _scale_words(_response_words(spec)[0], transform), [c for c in coefficients if not c["block"]]
         ),
@@ -5662,7 +5663,37 @@ def _fit_estimable(
         "notes": notes,
         "saturated_notes": said,
         "vifs": vifs,
+        "lone_blocks": _lone_blocks(coded[BLOCK]) if blocked else None,
     }
+
+
+#: What a run alone in its block does to the fit: its block's effect, fitted to it alone, fits it exactly.
+LONE_RUN = "so {it} no effect of a factor and {help} not help to judge the noise"
+
+
+def _lone_blocks(blocks: pd.Series) -> str | None:
+    """Say what the blocks of one run each do to the fit and to its predictions, or None when there are none.
+
+    With the block's own effect fitted to it, such a run has no residual and tells nothing of the factors. The
+    predictions are for the average block, each block counted alike, so with it the average moves by its result less
+    the prediction there without it, divided by the number of blocks.
+    """
+    sizes = blocks.value_counts().sort_index()
+    alone = [str(int(b)) for b in sizes.index[sizes == 1]]
+    if not alone:
+        return None
+    if len(alone) == 1:
+        return (
+            f"Block {alone[0]} is one run. Its result only sets how far that block is shifted, "
+            f"{LONE_RUN.format(it='it changes', help='does')}. It does move every prediction, since a prediction is "
+            f"for the average of the {len(sizes)} blocks, each counted alike: by its result minus the prediction there "
+            f"without it, divided by {len(sizes)}."
+        )
+    return (
+        f"Blocks {_listed(alone)} are one run each. Their results only set how far those blocks are shifted, "
+        f"{LONE_RUN.format(it='they change', help='do')}. They do move every prediction, since a prediction is for the "
+        f"average of the {len(sizes)} blocks, each counted alike."
+    )
 
 
 def _vifs(coded: pd.DataFrame, out: dict[str, Any], names: list[str]) -> dict[str, float]:
@@ -14257,6 +14288,7 @@ def _own_made(request: dict, spec: dict) -> dict[str, Any]:
     ``settings`` holds the run's value of each factor, in the factor's own units, or its level. The run may lie
     outside a factor's range, as an exploratory run often does: the run sheet then says so. The study keeps its
     model: such a run is one more to estimate it from, and to judge the noise by, not a reason to fit a larger one.
+    In a study run in blocks it is a block of its own, and is neither (see :func:`_lone_blocks`).
     """
     typed = request.get("settings")
     typed = typed if isinstance(typed, dict) else {}
@@ -14276,7 +14308,8 @@ def _own_made(request: dict, spec: dict) -> dict[str, Any]:
     return {
         "kind": OWN,
         "new": _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float),
-        "said": "Run {first} was made at settings of your own, and the model is fitted on it with the rest.",
+        "said": "Run {first} was made at settings of your own"
+        + ("." if _blocked(spec) else ", and the model is fitted on it with the rest."),
         "model": spec["model"],
         "blocked": False,
     }
@@ -14376,6 +14409,12 @@ def add_runs(request: dict) -> dict:
     notes = [made["said"].format(first=first_run, last=first_run + len(order) - 1), _aliasing_sentence(groups)]
     if n_blocks > 1:
         notes.append(_blocks_sentence(coded.to_numpy(dtype=float), extended[BLOCK].tolist(), stored))
+        if len(order) == 1:
+            notes.insert(
+                1,
+                f"It is a block of its own, {LONE_RUN.format(it='it will change', help='will')}. Its result "
+                "will move every prediction, which is for the average block.",
+            )
     if spec.get("constraints") and _runnable(spec, coded.to_numpy(dtype=float)):
         notes.append(INSIDE_LIMITS)
     if _order_unknown(spec):

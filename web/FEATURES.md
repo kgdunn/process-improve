@@ -353,12 +353,17 @@ Also:
     run back on the plan. A study with such a run is saved in study format 10.
 - **A run you made at other settings.** An exploratory run made before the design, or any run
   made beside it, joins the run sheet: type the settings it was made at under the sheet, then
-  its result. The model is fitted on it with the design's runs.
+  its result. The model is fitted on it with the design's runs, or, in a study run in blocks,
+  gives it a block of its own.
   - *Details:* "Add a run you made at other settings", under the run sheet: a box for each
     numeric factor and a choice of level for a categorical one. The run may lie outside a
     factor's range. The study is then one of runs as given, and keeps its model: the run is
-    one more to estimate it from and to judge the noise by. In a study run in blocks the run
-    is a block of its own. Not for a mixture, nor for a design with a factor that is hard to
+    one more to estimate it from and to judge the noise by. In a study run in blocks it is
+    neither: the run is a block of its own, whose shift is fitted to it alone, so it changes no
+    effect and does not help to judge the noise. It moves every prediction, which is for the
+    average block, by its result minus the prediction there without it, divided by the number of
+    blocks. The page says so beside the boxes, and with the predictions once the result is in.
+    The same holds for one run added from a model of every run. Not for a mixture, nor for a design with a factor that is hard to
     change.
 - **Practice before you spend a run.** Simulated results from a process whose true behavior is
   known, to see whether the analysis finds it. You set the noise, simulate again for new noise,

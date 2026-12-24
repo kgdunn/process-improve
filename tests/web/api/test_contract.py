@@ -85,6 +85,7 @@ READS: dict[str, list[str]] = {
     ],
     "analysis": [
         "spec.factors[].name: str",
+        "lone_blocks: str?",
         "model: str",
         "formula: str",
         "equation: str",

@@ -63,6 +63,7 @@ def test_in_a_study_run_in_blocks_the_page_says_their_shifts_are_taken_out(blank
     page.click("#suggest-runs")
     page.wait_for_selector(f"{PART} tbody tr")
     assert "The shifts between the blocks are taken out of the results first" in page.text_content(PART)
+    assert "one run added is a block of its own" in page.text_content(PART)
 
 
 def set_goal(page, goal: str, target: object = None) -> None:

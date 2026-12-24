@@ -61,6 +61,9 @@ import {
   escape,
   factorType,
   failedLimitWords,
+  inBlocks,
+  oneSuggestedWords,
+  ownRunWords,
   repeatedWords,
   fitStatistics,
   fittedFormula,
@@ -2447,5 +2450,22 @@ describe("a fact to read while Python starts", () => {
       Array.from({ length: 50 }, (_, seen) => factFor(seen)),
       [...FACTS, ...FACTS],
     );
+  });
+});
+
+describe("one run added to a study", () => {
+  const blocked = { options: { n_blocks: 2 } };
+
+  test("is fitted with the rest, unless the study is run in blocks", () => {
+    assert.match(ownRunWords({ options: {} }), /the model is fitted on it with the rest\.$/);
+    assert.match(ownRunWords(blocked), /the run is a block of its own: it changes no effect .* but it moves every prediction/);
+    assert.doesNotMatch(ownRunWords(blocked), /with the rest/);
+    assert.deepEqual([inBlocks({}), inBlocks(blocked)], [false, true]);
+  });
+
+  test("when suggested for a study run in blocks says what more runs would tell", () => {
+    assert.match(oneSuggestedWords(blocked, 1), /ask for two or more\.$/);
+    assert.equal(oneSuggestedWords(blocked, 2), null);
+    assert.equal(oneSuggestedWords({ options: {} }, 1), null);
   });
 });

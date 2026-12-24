@@ -252,6 +252,8 @@ import {
   boxWithin,
   bySignificance,
   failedLimitWords,
+  oneSuggestedWords,
+  ownRunWords,
   repeatedWords,
   fitStatistics,
   fittedFormula,
@@ -3939,6 +3941,7 @@ function renderOwnRun() {
   const fold = $("#own-run");
   fold.hidden = isMixture(spec.design_type) || Boolean(spec.options?.hard_to_change?.length);
   fold.open = false;
+  say($("#own-run-hint"), ownRunWords(spec));
   const boxes = spec.factors.map((f) => {
     const label = el("label", "", "");
     const box = el(isCategorical(f) ? "select" : "input", "", "");
@@ -6989,6 +6992,7 @@ function renderBest(reply) {
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(whereSentences(best, factors, words)),
+    ...loneBlocks(),
     ...noteList(cautions, "warnings"),
   );
   renderConfirmation(best, words);
@@ -8343,7 +8347,7 @@ function renderWhatIf() {
   const fitted = w.responses.some((r) => r.terms);
   $("#what-if-numbers").hidden = !fitted;
   $("#what-if-table").replaceChildren(...(fitted ? [table(whatIfColumns(), whatIfRows(responses), whatIfTerms())] : []));
-  $("#what-if-said").replaceChildren(...noteList(whatIfSentences(fitted ? responses : [], w.broken), "warnings"));
+  $("#what-if-said").replaceChildren(...noteList(whatIfSentences(fitted ? responses : [], w.broken), "warnings"), ...(fitted ? loneBlocks() : []));
   drawGoals();
   const formulas = Object.fromEntries(w.responses.filter((r) => r.terms).map((r) => [r.name, r.formula]));
   const kept = state.scenarios.filter((s) => !keptProblem(w, s)).map((s) => ({ name: s.name, at: columnsAt(w.factors, s.settings) }));
@@ -8983,6 +8987,7 @@ function renderTargetFound() {
     ...[targetFraction(found, { blend, limits: Boolean(state.design.spec.constraints?.length) })].filter(Boolean).map((text) => said("hint", text)),
     said("hint", balanceLeverage(found)),
     ...noteList(blend ? (found.overlay ? [] : [NO_BLEND_OVERLAY]) : balanceWhere(found)),
+    ...loneBlocks(),
     ...noteList([blend ? blendExtrapolation(found) : extrapolationSentence(found)].filter(Boolean), "warnings"),
   );
   $("#target-confirm").hidden = confirmedAt(state.design, found.confirm_at); // runs there already: their results are what is wanted
@@ -9235,6 +9240,9 @@ async function findWindow() {
   renderWindow();
 }
 
+/** What a block of one run does to every prediction, in a list, under each panel that gives one; nothing without such a block. */
+const loneBlocks = () => noteList([state.analysis?.lone_blocks].filter(Boolean));
+
 /** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {
   const found = state.window.found;
@@ -9254,6 +9262,7 @@ function renderWindow() {
     ...more.map((text) => said("", text)),
     ...(levels ? [el("h4", "", "At each level"), table(levels.columns, levels.rows)] : []),
     ...noteList([levels?.note, blend && !found.overlay ? NO_BLEND_OVERLAY : null].filter(Boolean)),
+    ...loneBlocks(),
   );
   if (found.surest) $("#window-confirm").hidden = confirmedAt(state.design, found.surest.confirm_at);
   $("#window-confirm").textContent = `Add 3 confirmation runs at the surest ${blend ? "blend" : "settings"}`;
@@ -9517,6 +9526,7 @@ function suggestedPart(design) {
     ...(found.best === null ? [said("hint", "By the models, no run so far is inside the windows, so the first run goes where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),
     ...(found.repeated ? [said("hint", repeatedWords(found.repeated, found.runs.length))] : []),
+    ...[oneSuggestedWords(design.spec, found.runs.length)].filter(Boolean).map((text) => said("hint", text)),
     go,
   );
   return [part];

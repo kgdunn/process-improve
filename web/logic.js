@@ -2503,6 +2503,22 @@ export function failedLimitWords(proposed) {
   );
 }
 
+/** Whether a study's runs are made in blocks, so that runs added later are a block of their own (bootstrap.add_runs). */
+export const inBlocks = (spec) => (spec.options?.n_blocks ?? 1) > 1;
+
+/** What is said beside the boxes for a run made at other settings: in a study run in blocks, what one run can tell. */
+export const ownRunWords = (spec) =>
+  "An exploratory run made before this design, or any run made beside it. It joins the end of the run sheet, where you type its result" +
+  (inBlocks(spec)
+    ? ". This study is run in blocks, and the run is a block of its own: it changes no effect and does not help to judge the noise, but it moves every prediction, as [Learn] says once its result is in."
+    : ", and the model is fitted on it with the rest.");
+
+/** What one run suggested for a study run in blocks can tell once it is made, and what tells more; null otherwise. */
+export const oneSuggestedWords = (spec, runs) =>
+  inBlocks(spec) && runs === 1
+    ? "This study is run in blocks, and one run added is a block of its own: it changes no effect and does not help to judge the noise, but it moves every prediction. Runs added together are one block, which tells more: ask for two or more."
+    : null;
+
 /**
  * Why fewer runs are suggested than were asked for (bootstrap.suggest_runs's `repeated`): rounded as a plant sets
  * them, some of the model's runs are the same run as one above.
