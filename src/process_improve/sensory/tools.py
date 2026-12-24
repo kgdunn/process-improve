@@ -256,10 +256,12 @@ class _AnalyzeInput(BaseModel):
         "with CIs and a PCA map. Refuses to run if validation fails. "
         "(Designed/DoE mode is planned for a later release.) "
         "Returns: on validation failure {ok: false, errors: [str], warnings: [str]}. On success "
-        "{ok: true, mode, warnings, flagged, flag_reasons, dropped, correction, mam, relate, "
-        "product_means, pca}. 'flagged'/'dropped' are panelist-id lists; 'mam' has 'scaling' and "
+        "{ok: true, mode, warnings, flagged, flag_reasons, scorecard_notes, dropped, correction, mam, relate, "
+        "product_means, pca}. 'flagged'/'dropped' are panelist-id lists; 'scorecard_notes' says why a part of the "
+        "panel check could not be computed; 'mam' has 'scaling' and "
         "'ftests' (as in sensory_panel_check); 'product_means' is rows of product, attribute, mean, "
-        "ci_low, ci_high; 'pca' has 'explained_variance' and 'scores'. 'relate' (observational) holds "
+        "ci_low, ci_high; 'pca' has 'explained_variance' and 'scores', of the product means with each "
+        "attribute centred, not scaled. 'relate' (observational) holds "
         "{mode, n_components, alpha, vip, associations, predictive_descriptors}: 'vip' is rows of descriptor, vip; "
         "'associations' is the marginal table, rows of attribute, descriptor, r, p_value, q_value, "
         "significant. 'predictive_descriptors' (present unless disabled) holds {per_attribute, descriptors, "
@@ -309,6 +311,7 @@ def sensory_analyze_descriptive(spec: _AnalyzeInput) -> dict:
             "warnings": validated.warnings,
             "flagged": result.panel.flagged,
             "flag_reasons": result.panel.reasons,
+            "scorecard_notes": result.panel.notes,
             "dropped": result.dropped,
             "correction": result.correction,
             "mam": {
@@ -357,9 +360,17 @@ class _PanelCheckInput(BaseModel):
         "coefficient beta per attribute (beta<1 compresses the scale, >1 expands it) and the MAM versus "
         "classical product-effect F-tests. With align=true, also returns the panel rescaled onto a "
         "common scale so scale-usage differences are removed while genuine disagreement is preserved. "
-        "Returns: {ok: true, scorecard, flagged, flag_reasons, mam}. 'scorecard' is one row per "
+        "Returns: {ok: true, scorecard, flagged, flag_reasons, scorecard_notes, mam}. 'scorecard' is one row per "
         "panelist (panelist_id, discrimination, agreement, scale_shift, scale_spread, drift); 'flagged' "
         "is the list of anomalous panelist ids and 'flag_reasons' maps each to its list of reasons; "
+        "'scorecard_notes' maps a column that is null for some panelist to the reason, and says when the "
+        "panel has no consensus on the products. agreement is the correlation of the panelist's product means with "
+        "those of the other panelists, each attribute centred: near 0 for a panelist with no product information. "
+        "discrimination is the "
+        "fraction of the panelist's score variance that is between products, adjusted for degrees of freedom: near "
+        "0 for a panelist who cannot tell the products apart, null when no product was scored twice. "
+        "drift is the correlation of the panelist's mean score with the session order, null below three sessions "
+        "or when the session labels give no order (numbers, 'S1' to 'S12' and dates with the year first do); "
         "'mam' has "
         "'scaling' (rows of attribute, panelist_id, beta, offset, mean) and 'ftests' (rows of attribute, "
         "f_product_mam, p_product_mam, f_product_classical, p_product_classical, df_product, "
@@ -389,6 +400,7 @@ def sensory_panel_check(spec: _PanelCheckInput) -> dict:
         "scorecard": card.table.reset_index().to_dict(orient="records"),
         "flagged": card.flagged,
         "flag_reasons": card.reasons,
+        "scorecard_notes": card.notes,
         "mam": {
             "scaling": mam.scaling.to_dict(orient="records"),
             "ftests": mam.ftests.to_dict(orient="records"),

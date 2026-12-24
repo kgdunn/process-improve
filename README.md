@@ -155,12 +155,12 @@ pls = PLS(n_components=n).fit(x_scaler.transform(process.loc[:40]), y_scaler.tra
 interval = pls.prediction_interval(x_scaler.transform(process.loc[41:50]))
 low, high = y_scaler.inverse_transform(interval.lower), y_scaler.inverse_transform(interval.upper)
 
-# Cross-validation picks 3 components, and 48 of the 50 held-out measurements land inside
+# Cross-validation picks 6 components, the most it was allowed, and 48 of the 50 held-out measurements land inside
 inside = (quality.loc[41:50] >= low) & (quality.loc[41:50] <= high)
-print(n, int(inside.to_numpy().sum()))  # 3 48
+print(n, int(inside.to_numpy().sum()))  # 6 48
 
 # The quality is driven by the same reactor zone that moved in the upset
-print(pls.vip().nlargest(3).round(2).to_dict())  # {'z2': 1.38, 'Fi2': 1.38, 'Tmax2': 1.37}
+print(pls.vip().nlargest(3).round(2).to_dict())  # {'Fi2': 1.34, 'z2': 1.34, 'Tmax2': 1.33}
 ```
 
 ### Which recipe hits my target?

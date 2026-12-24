@@ -258,6 +258,29 @@ describe("how many components", () => {
   });
 });
 
+describe("cross-validation that supports no component", () => {
+  const none = {
+    components: [1, 2],
+    r2: [0.3, 0.5],
+    q2: [-0.2, -0.4],
+    q2se: [0.05, 0.04],
+    recommended: 1,
+    rule: "the lowest prediction error",
+    heldOut: "rows",
+    folds: 50,
+    block: "Y",
+    note: "Cross-validation supports no component: no Q2 is above 0.",
+  };
+
+  test("its note takes the place of the recommendation, in the sentence and on the chart", () => {
+    const sentence = componentsSentence(none, 2);
+    assert.match(sentence, /^Cross-validation supports no component: no Q2 is above 0\. With 2: Q²Y -0\.40/);
+    assert.doesNotMatch(sentence, /Recommended/);
+    assert.deepEqual(componentsFigure(none).layout.annotations, []);
+    assert.equal(componentsFigure({ ...none, note: null }).layout.annotations.length, 1);
+  });
+});
+
 describe("binding a view to the store", () => {
   /** A stand-in for Plotly and a <div>: it records what is drawn and lets a test fire Plotly's events. */
   const standIn = () => {

@@ -19,7 +19,7 @@ from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, RegressorMixin, _fit_context, clone
+from sklearn.base import BaseEstimator, RegressorMixin, _fit_context
 from sklearn.metrics import r2_score
 from sklearn.model_selection import BaseCrossValidator, RepeatedKFold
 from sklearn.utils import Bunch
@@ -49,8 +49,11 @@ from ._common import (
     epsqrt,
     informative_widths,
     largest_ssq_column,
+    one_unless_supported,
+    pooling_scale,
     refuse_empty_block,
     resolve_loop_settings,
+    rms_held_out_error,
     text_table,
     unobserved_columns,
     user_stacklevel,
@@ -694,14 +697,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         self._unobserved_columns = {name: unobserved_columns(X[name], f'X["{name}"]') for name in self.block_names_}
         self._unobserved_targets = unobserved_columns(y, "Y")
         algo = self._resolve_algorithm(X, y)
-        # The resolved settings reach the loop. They used to be computed here and dropped,
-        # so the caller's loop settings were validated and then ignored (#588).
-        settings = resolve_loop_settings(
-            tol=self.tol,
-            max_iter=self.max_iter,
-            missing_data_settings=self.missing_data_settings,
-            estimator_name="MBPLS",
-        )
+        settings = self._loop_settings()
 
         x_blocks_pp, y_pp = self._preprocess(X, y)
         # Nothing to explain leaves every weight 0, so a new row would have no score: refused, as PLS does (#1075)
@@ -713,17 +709,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             constant_columns(X[name], f'X["{name}"]', self)
         constant_columns(y, "Y", self)
         self.block_informative_widths_: dict[str, int] = informative_widths(x_blocks_pp)
-        context = _MBPLSLoopContext(
-            algo=algo,
-            block_names=self.block_names_,
-            # Algorithmic block weighting: X_b / sqrt(K_b), K_b counting the columns that vary (#913)
-            sqrt_kb=self._block_scale(),
-            # A row with nothing observed in a block has no score *for that block*; it still has a
-            # super score, estimated from the blocks it does have.
-            block_has_data={name: _rows_with_data(values) for name, values in x_blocks_pp.items()},
-            tol=float(settings["md_tol"]),
-            max_iter=int(settings["md_max_iter"]),
-        )
+        context = self._loop_context(algo, settings, x_blocks_pp)
 
         work = _MBPLSArrays.allocate(self.block_widths_, self.n_samples_, self.n_targets_, self.n_components_)
         initial = _InitialSumsOfSquares.of(x_blocks_pp, y_pp)
@@ -751,6 +737,31 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         self._store_explained_variation(work)
         self._store_diagnostics(work)
         return self
+
+    def _loop_settings(self) -> dict[str, typing.Any]:
+        """Return the loop's settings, refusing those that cannot be used, as they reach the loop (#588)."""
+        return resolve_loop_settings(
+            tol=self.tol,
+            max_iter=self.max_iter,
+            missing_data_settings=self.missing_data_settings,
+            estimator_name="MBPLS",
+        )
+
+    def _loop_context(
+        self, algo: str, settings: dict[str, typing.Any], x_blocks_pp: dict[str, np.ndarray]
+    ) -> _MBPLSLoopContext:
+        """Return what every component of this model is fitted with, from the preprocessed blocks."""
+        return _MBPLSLoopContext(
+            algo=algo,
+            block_names=self.block_names_,
+            # Algorithmic block weighting: X_b / sqrt(K_b), K_b counting the columns that vary (#913)
+            sqrt_kb=self._block_scale(),
+            # A row with nothing observed in a block has no score *for that block*; it still has a
+            # super score, estimated from the blocks it does have.
+            block_has_data={name: _rows_with_data(values) for name, values in x_blocks_pp.items()},
+            tol=float(settings["md_tol"]),
+            max_iter=int(settings["md_max_iter"]),
+        )
 
     def _block_scale(self) -> dict[str, float]:
         """Return what each block is divided by: the square root of its count of varying columns (#913).
@@ -1370,10 +1381,20 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         Returns
         -------
         sklearn.utils.Bunch
-            With ``n_components`` (int), ``rmsecv`` and ``se_rmsecv`` (Series
-            indexed ``1..A``), ``per_fold_rmsecv`` (DataFrame, components by
-            fold), ``press`` (Series), ``r2y_validated`` (DataFrame with one
-            column per target, plus ``"total"`` on the original Y scale and
+            With ``n_components`` (int), ``rmsecv_scaled`` and
+            ``se_rmsecv_scaled``, the error it was read from: over the observed
+            held-out Y cells, each target's in its own standard deviation over all
+            rows, one number for every fold, so the choice does not depend on the units
+            of a target (Series indexed ``1..A``; ``"q2_increment"`` reads
+            ``r2y_validated["scaled_total"]``). Then ``rmsecv`` and ``se_rmsecv``,
+            the same error on the original Y scale, where the target with the
+            largest numbers dominates; ``n_components`` does not follow them. It is
+            1, with a :class:`SpecificationWarning`, when no count predicts any
+            target better than its mean does; on a small table a real but weak
+            component can fail this too.
+            Then
+            ``per_fold_rmsecv`` (DataFrame, components by fold), ``press`` (Series),
+            ``r2y_validated`` (DataFrame with one column per target, plus ``"total"`` on the original Y scale and
             ``"scaled_total"`` with every target weighted equally),
             ``cv_predictions`` (DataFrame
             of the held-out predictions of the recommended model, averaged
@@ -1443,7 +1464,13 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         has_x = np.any([_rows_with_data(block.to_numpy(dtype=float)) for block in X.values()], axis=0)
         values = np.where(has_x[:, np.newaxis], y.to_numpy(dtype=float), np.nan)
         press = np.zeros((A, len(targets)))
+        n_judged = np.zeros(A)  # the held-out Y cells PRESS sums over
         per_fold = np.full((A, len(splits)), np.nan)
+        # The same errors in each target's standard deviations, the scale the model is fitted on: the choice is
+        # made on these, so it does not follow the units a target is recorded in.
+        to_scaled = pooling_scale(values)
+        press_scaled, n_scaled = np.zeros(A), np.zeros(A)
+        per_fold_scaled = np.full((A, len(splits)), np.nan)
         # Held-out predictions are gathered by row position, as rows may share a label.
         gathered: dict[int, list[pd.DataFrame]] = {a: [] for a in component_index}
         tested = np.zeros(n_samples)  # how often each row is held out, which need not be uniform
@@ -1459,30 +1486,37 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
                     predicted = model.predict(test_blocks).to_numpy()
                 residual = values[test] - predicted
                 press[a - 1] += np.nansum(residual**2, axis=0)
-                per_fold[a - 1, fold] = float(np.sqrt(np.nanmean(residual**2)))
+                cells = int(np.sum(~np.isnan(residual)))
+                n_judged[a - 1] += cells
+                per_fold[a - 1, fold] = rms_held_out_error(np.nansum(residual**2), cells)
+                scaled_ssq = np.nansum((residual * to_scaled) ** 2)
+                scaled_cells = int(np.sum(~np.isnan(residual[:, to_scaled > 0])))
+                press_scaled[a - 1] += scaled_ssq
+                n_scaled[a - 1] += scaled_cells
+                per_fold_scaled[a - 1, fold] = rms_held_out_error(scaled_ssq, scaled_cells)
                 gathered[a].append(pd.DataFrame(predicted, index=test, columns=targets))
 
         # Weight the "predict the mean" reference by the same per-row coverage that
         # built PRESS, so each row counts in the denominator exactly as often as it
         # counted in the numerator. A splitter that tests some rows more than others,
         # or not at all, is then handled exactly rather than by a flat repeat count.
-        # This is what PLS.select_n_components does, and both sides are on the
-        # original Y scale, so the two are directly comparable. A target with no spread has
+        # This is what PLS.select_n_components does. A target with no spread has
         # no R²: dividing by NaN in place of 0 gives NaN without a warning.
         centred_sq = (values - np.nanmean(values, axis=0)) ** 2
         tss = np.nansum(tested[:, None] * centred_sq, axis=0)
         per_target = 1.0 - press / np.where(tss > 0, tss, np.nan)
         total = 1.0 - press.sum(axis=1) / (tss.sum() if tss.sum() > 0 else np.nan)
 
-        n_predicted = float(tested.sum())
-        rmsecv = pd.Series(
-            np.sqrt(press.sum(axis=1) / max(n_predicted * len(targets), 1.0)), index=component_index, name="RMSECV"
-        )
+        rmsecv = pd.Series(rms_held_out_error(press.sum(axis=1), n_judged), index=component_index, name="RMSECV")
         # A component with fewer than two folds has no spread (NaN), and nanstd warns of it.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # pragma: no mutate - only RuntimeWarnings arise here
-            se = np.nanstd(per_fold, axis=1, ddof=1) / np.sqrt(np.sum(~np.isnan(per_fold), axis=1))
+            se, se_scaled = (
+                np.nanstd(folds, axis=1, ddof=1) / np.sqrt(np.sum(~np.isnan(folds), axis=1))
+                for folds in (per_fold, per_fold_scaled)
+            )
         se_rmsecv = pd.Series(se, index=component_index, name="SE of RMSECV")
+        rmsecv_scaled = rms_held_out_error(press_scaled, n_scaled)
         r2y_validated = pd.DataFrame(
             np.column_stack([per_target, total, _equal_weight_r2_total(per_target)]),
             index=component_index,
@@ -1491,16 +1525,19 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
 
         recommended = _select_n_components(
             selection_rule,
-            mean_error=rmsecv.to_numpy(),
-            se_error=se_rmsecv.to_numpy(),
-            q2_cumulative=r2y_validated["total"].to_numpy(),
+            mean_error=rmsecv_scaled,
+            se_error=se_scaled,
+            q2_cumulative=r2y_validated["scaled_total"].to_numpy(),
         )
+        recommended = one_unless_supported(recommended, r2y_validated.drop(columns="total"))
         held_out = pd.concat(gathered[recommended]).groupby(level=0).mean().reindex(range(n_samples)).set_axis(y.index)
 
         return Bunch(
             n_components=int(recommended),
             rmsecv=rmsecv,
             se_rmsecv=se_rmsecv,
+            rmsecv_scaled=pd.Series(rmsecv_scaled, index=component_index, name="RMSECV (scaled Y)"),
+            se_rmsecv_scaled=pd.Series(se_scaled, index=component_index, name="SE of RMSECV (scaled Y)"),
             per_fold_rmsecv=pd.DataFrame(
                 per_fold, index=component_index, columns=[f"fold_{i + 1}" for i in range(len(splits))]
             ),
@@ -1638,11 +1675,27 @@ def randomization_test_mbpls(
     r"""Randomization (permutation) test for component significance in MBPLS.
 
     For each component ``a``, the null hypothesis is "there is no real
-    relationship between X and Y at this component"; the test permutes the
-    rows of ``y``, refits the model to them with its own settings (a clone of
-    ``model``, with as many components as it was fitted with), and recomputes
-    the test statistic. The risk is the fraction of permutations whose
-    statistic equals or exceeds the original model's.
+    relationship between X and Y beyond the ``a - 1`` components before it".
+    The test takes the blocks and Y as the model's first ``a - 1`` components
+    leave them, permutes the rows of that Y, fits one component with the
+    model's own settings, and recomputes the test statistic. This is the sequence of tests behind ``cov_perm_p`` in
+    :meth:`PLS.compare_cv_criteria`: a component is compared with the first
+    one that chance finds in what is left, not with the ``a``-th one that chance
+    finds in all of Y, which is weaker.
+
+    The components are tested in their fixed order, and a component is significant
+    only if every one before it is: its risk is the largest of the risks of
+    components 1 to ``a``. Where Y has nothing to do with X, the rate at which any
+    component at all is called significant is then that of the first, the rate
+    stated. After a real component, the first component of noise is called
+    significant a little more often than that: 6% to 8% of the time at 5% in
+    simulated tables of 12 to 40 rows. Tested on its own, a later component of blocks with more columns than
+    rows is not judged at that rate: what the earlier components leave of Y is
+    uncorrelated with their scores, and its permuted rows are not.
+
+    The test is cautious after a first component that is weak in X: its scores carry
+    some of the noise in X into what is left of Y, and a real component after it can
+    be missed.
 
     Statistic: per-component absolute correlation between the super X-score
     and the super Y-score, ``|t_super(:,a)' u_super(:,a)| / (||t|| * ||u||)``.
@@ -1670,7 +1723,8 @@ def randomization_test_mbpls(
 
         - ``observed`` : the actual model's per-component statistic.
         - ``risk_pct`` : Monte-Carlo estimate (in %) of the right-tail
-          probability, ``100 * (n_exceed + 1) / (n_permutations + 1)``. Low
+          probability, ``100 * (n_exceed + 1) / (n_permutations + 1)``, or that
+          of an earlier component where it is larger, so it never falls. Low
           values (e.g. < 5%) suggest the component is significant; values near
           50% suggest the component is no better than chance.
 
@@ -1707,34 +1761,35 @@ def randomization_test_mbpls(
         raise TypeError(f"randomization_test_mbpls() got an unexpected keyword argument {next(iter(deprecated))!r}")
     rng = check_random_state(random_state)
     a_components = model.n_components_
-    # Every setting of the model under test (#1072), and n_components_, not the parameter, which
-    # set_params can have changed since the fit.
-    permuted_model = clone(model).set_params(n_components=a_components)
 
-    def _objective(mod: MBPLS) -> np.ndarray:
-        t = mod.super_scores_.values
-        u = mod.super_y_scores_.values
-        out = np.zeros(t.shape[1])
-        for a in range(t.shape[1]):
-            num = float(np.abs(t[:, a] @ u[:, a]))
-            denom = float(np.linalg.norm(t[:, a]) * np.linalg.norm(u[:, a]))
-            # SEC-33 (#282): float ``==`` zero only catches the exact-zero
-            # case; a sub-eps near-zero denom produced a meaningless ratio
-            # that the permutation test treated as an observed statistic.
-            out[a] = 0.0 if denom <= epsqrt else num / denom
-        return out
+    def _association(t: np.ndarray, u: np.ndarray) -> float:
+        denom = float(np.linalg.norm(t) * np.linalg.norm(u))
+        # SEC-33 (#282): float ``==`` zero only catches the exact-zero
+        # case; a sub-eps near-zero denom produced a meaningless ratio
+        # that the permutation test treated as an observed statistic.
+        return 0.0 if denom <= epsqrt else float(np.abs(t @ u)) / denom
 
-    observed = _objective(model)
+    super_scores, super_y_scores = model.super_scores_.to_numpy(), model.super_y_scores_.to_numpy()
+    observed = np.array([_association(super_scores[:, a], super_y_scores[:, a]) for a in range(a_components)])
     n_exceed = np.zeros(a_components)
-    # fit reads the blocks and Y by position, never aligning their row labels, so the
-    # permuted rows of Y meet the blocks' rows as they stand.
-    for _ in range(int(n_permutations)):
-        permuted_model.fit(X, y.iloc[rng.permutation(len(y))])
-        n_exceed += _objective(permuted_model) >= observed
+    x_def = {name: model._scaled_block(name, X[name]) for name in model.block_names_}
+    y_def = model.y_preproc_.transform(y).to_numpy()
+    context = model._loop_context(model.algorithm_, model._loop_settings(), x_def)
+    # Each permutation is drawn once and used for every component. Rows are taken by position,
+    # as fit reads them, never by label.
+    orders = [rng.permutation(len(y)) for _ in range(int(n_permutations))]
+    for a in range(a_components):
+        for order in orders:
+            chance = _fit_one_component(x_def, y_def[order], context)
+            n_exceed[a] += _association(chance.super_score, chance.super_y_score) >= observed[a]
+        for name in model.block_names_:
+            loadings = model.block_loadings_[name].to_numpy()[:, a]
+            x_def[name] = x_def[name] - np.outer(super_scores[:, a], loadings)
+        y_def = y_def - np.outer(super_scores[:, a], model.super_y_loadings_.to_numpy()[:, a])
 
     component_names = list(range(1, a_components + 1))
-    # See the `risk_pct` note in the docstring for why both sides carry the + 1.
-    risk_pct = 100.0 * (n_exceed + 1) / (n_permutations + 1)
+    # See the `risk_pct` note in the docstring for why both sides carry the + 1, and why it never falls.
+    risk_pct = np.maximum.accumulate(100.0 * (n_exceed + 1) / (n_permutations + 1))
     return pd.DataFrame(
         {"observed": observed, "risk_pct": risk_pct},
         index=pd.Index(component_names, name="component"),

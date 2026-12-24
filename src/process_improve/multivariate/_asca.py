@@ -31,6 +31,7 @@ from patsy import dmatrix
 from sklearn.base import BaseEstimator
 from sklearn.utils import Bunch
 
+from process_improve._linalg import DEFAULT_RTOL, relative_tolerance
 from process_improve._random import check_random_state
 from process_improve.experiments._formula import (
     one_line,
@@ -44,7 +45,15 @@ from process_improve.experiments._formula import (
 )
 from process_improve.univariate.metrics import benjamini_hochberg
 
-from ._common import DataMatrix, _model_method, check_whole, epsqrt, refuse_empty_block, user_stacklevel
+from ._common import (
+    DataMatrix,
+    SpecificationWarning,
+    _model_method,
+    check_whole,
+    epsqrt,
+    refuse_empty_block,
+    user_stacklevel,
+)
 from ._pca import PCA
 from ._preprocessing import MCUVScaler
 from .plots import effect_summary_plot as _effect_summary_plot
@@ -103,6 +112,23 @@ def _pretty(term_name: str) -> str:
     import re  # noqa: PLC0415 - local, used only for this one cosmetic substitution
 
     return re.sub(r"C\(([^,()]+), Sum\)", r"\1", term_name)
+
+
+def _directions(columns: np.ndarray, sized_as: np.ndarray) -> np.ndarray:
+    """Return an orthonormal basis of the span of ``columns``, each judged at the length of its column in ``sized_as``.
+
+    A direction that is only rounding error beside the columns it comes from is not one. ``columns`` are those of
+    ``sized_as``, or what is left of them, so a design column that the others span leaves nothing here.
+    """
+    lengths = np.linalg.norm(sized_as, axis=0)
+    left, sizes, _ = np.linalg.svd(columns / np.where(lengths > 0, lengths, 1.0), full_matrices=False)
+    return left[:, sizes > DEFAULT_RTOL]
+
+
+def _upper_tail(observed: np.ndarray, null: np.ndarray) -> np.ndarray:
+    """Return ``(1 + #{null >= observed}) / (1 + draws)`` over the draws (rows) of ``null``; a tie is to rounding."""
+    ties = null >= observed - relative_tolerance(observed)
+    return (1 + ties.sum(axis=0)) / (1 + len(null))
 
 
 class ASCA(BaseEstimator):
@@ -165,7 +191,7 @@ class ASCA(BaseEstimator):
     models_ : dict[str, PCA]
         The fitted per-term PCA, keyed by term.
     pvalues_ : pd.Series
-        Permutation p-values per term. Absent until :meth:`permutation_test` is called.
+        P-values per term, from random rotations. Absent until :meth:`permutation_test` is called.
     is_balanced_ : bool
         Whether every factor-level combination occurs, and equally often: a combination no
         row takes leaves the design unbalanced.
@@ -272,8 +298,7 @@ class ASCA(BaseEstimator):
 
         design_array = design_matrix.to_numpy()
         coefficients, *_ = np.linalg.lstsq(design_array, centred.to_numpy())
-        # Kept for the permutation tests, which refit this same design against shuffled
-        # responses; rebuilding it per permutation would dominate their runtime.
+        # Kept for the tests of each term, which split the rows' space by this same design.
         self._design_array = design_array
         self._term_columns: dict[str, slice] = {}
 
@@ -302,6 +327,7 @@ class ASCA(BaseEstimator):
         self.residuals_ = centred - pd.DataFrame(explained, index=X.index, columns=X.columns)
         self._term_ranks = term_ranks
 
+        self._warn_of_shared_terms()
         self._summarise_sums_of_squares(float((centred.to_numpy() ** 2).sum()))
         self.models_ = {name: self._fit_term_pca(name) for name in self.terms_}
         self.is_fitted_ = True
@@ -365,6 +391,42 @@ class ASCA(BaseEstimator):
             stacklevel=user_stacklevel(),
         )
 
+    def _own_directions(self, term: str) -> tuple[np.ndarray, np.ndarray]:
+        """Return a basis of what the mean and the other terms span, and one of what this term adds to it."""
+        others = [self._design_array[:, columns] for name, columns in self._term_columns.items() if name != term]
+        nuisance = np.column_stack([np.ones(len(self._design_array)), *others])
+        basis = _directions(nuisance, nuisance)
+        block = self._design_array[:, self._term_columns[term]]
+        return basis, _directions(block - basis @ (basis.T @ block), block)
+
+    def _warn_of_shared_terms(self) -> None:
+        """Say which terms the design cannot tell apart: a combination of levels never run leaves some."""
+        widths = {name: columns.stop - columns.start for name, columns in self._term_columns.items()}
+        own = {name: self._own_directions(name)[1].shape[1] for name in self.terms_}
+        shared = [f"{name} ({own[name]} of {widths[name]})" for name in self.terms_ if own[name] < widths[name]]
+        if shared:
+            warnings.warn(
+                "The design cannot tell its terms apart, as when a combination of levels was never run. Degrees of "
+                f"freedom that are a term's own, of those it has: {', '.join(shared)}. What these terms share is "
+                "split between their effect matrices, sums of squares and PCA models in one of many ways that fit "
+                "equally well. Fit fewer terms, such as model='main_effects', or run the missing combination.",
+                SpecificationWarning,
+                stacklevel=user_stacklevel(),
+            )
+
+    def _is_testable(self, term: str) -> bool:
+        """Say whether the term has a direction of its own to be tested on, with a warning when it has none."""
+        if self._own_directions(term)[1].shape[1]:
+            return True
+        warnings.warn(
+            f"Term {term!r} cannot be tested: the other terms of the model already span it, so nothing in the "
+            "response is its own, and its p-value is NaN. Fit the model without the terms that contain it, such as "
+            "the interactions (model='main_effects'), to test it.",
+            SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+        return False
+
     def _fit_term_pca(self, term: str) -> PCA:
         """PCA of one term's effect matrix, with the component count capped at its rank.
 
@@ -386,79 +448,97 @@ class ASCA(BaseEstimator):
         n_permutations: int = 999,
         random_state: int | np.random.Generator | None = None,
     ) -> pd.Series:
-        """Test each term's effect against the null of exchangeable rows.
+        """Test each term's effect against random rotations of what the other terms leave of the response.
 
-        For every term the rows of the response are permuted, the decomposition is
-        refitted, and the term's sum of squares is recomputed. A term whose observed sum
-        of squares sits in the upper tail of that null is carrying more variation than
-        the design's shape alone would produce.
+        For every term the response is freed of all the other terms. The term's sum of squares is
+        what is left of it along the term's own directions, and its null is the same sum along as
+        many directions drawn at random. A term whose observed sum of squares sits in the upper
+        tail of that null carries more variation than chance alone would give it.
 
         Parameters
         ----------
         n_permutations : int, optional
-            Number of permutations. Default 999, which puts the smallest attainable
-            p-value at ``1 / 1000``.
+            Number of random rotations drawn for each term. Default 999, which puts the smallest
+            attainable p-value at ``1 / 1000``.
         random_state : int, np.random.Generator, or None, optional
-            Seeds the permutations, per the reproducibility contract.
+            Seeds the rotations, per the reproducibility contract. The same table and seed give the
+            same p-values, whatever the order of its rows.
 
         Returns
         -------
         pvalues : pd.Series
             One p-value per term, also stored as :attr:`pvalues_`. Each is
             ``(1 + #{null >= observed}) / (1 + n_permutations)``: the observed statistic
-            counts itself among the permutations, because no finite set of shuffles
+            counts itself among the draws, because no finite set of them
             licenses a claim of exactly zero. The same convention is used by the Van der
             Voet test, the multiblock randomization test and `PLSDA.permutation_test`.
 
         Notes
         -----
-        One permutation refits every term at once, so the whole test costs
-        ``n_permutations`` least-squares solves rather than one per term. The PCA step is
-        not repeated: the statistic is the sum of squares of the effect matrix, which the
-        decomposition produces directly.
+        This is a rotation test (Langsrud, 2005), and not a permutation of the rows, whatever its name:
+        with several terms in the model the rows cannot be exchanged. The other terms and the mean leave
+        ``N - p`` directions of the ``N`` rows free, and errors that are independent and normal
+        have no preferred direction among those.
+
+        - For normal errors the test is exact: a term with no effect is called real at the rate stated,
+          whatever the size of the other terms, the number of responses and the correlation
+          between them. With one response it is the F test of dropping the term from the model.
+        - With heavy-tailed errors it rejects too seldom.
+        - Where the errors have a different spread in different groups **and** the groups differ in
+          size, do not use it: with the wide spread in the small group it can call a term of noise
+          real up to half of the time at a stated 5%, and with the wide spread in the large group
+          it finds almost nothing. With groups of one size it nearly holds its level.
+
+        On an unbalanced design the sum of squares tested is the one the term adds to all the others (Type
+        III), which is not the one in :attr:`ssq_`. With no degrees of freedom left for the residual
+        there is nothing to compare a term with, and every p-value is 1.
+
+        Where a combination of levels was never run, some terms share directions. A term is tested on
+        those that are its own, so on fewer than its degrees of freedom, and one that has none, because
+        the other terms span it, has a p-value of NaN, with a :class:`SpecificationWarning`. In a 2 x 3
+        design with one combination missing, that is the two-level factor when the interaction is in
+        the model; the main-effects model tests it.
+
+        References
+        ----------
+        Langsrud, Ø. (2005). Rotation tests. *Statistics and Computing*, 15(1), 53-60.
         """
         check_whole("n_permutations", n_permutations)
         rng = check_random_state(random_state)
-        design_array = self._design_array
         pvalues = {}
         for name in self.terms_:
-            observed = float(self.ssq_[name])
-            reduced = (self.effect_matrices_[name] + self.residuals_).to_numpy()
-            null = self._null_ssq(reduced, self._term_columns[name], int(n_permutations), rng, design_array)
-            pvalues[name] = (1 + int(np.sum(null >= observed))) / (1 + int(n_permutations))
+            observed, null = self._null_ssq(name, int(n_permutations), rng)
+            tail = float(_upper_tail(observed.sum(), null.sum(axis=1)))
+            pvalues[name] = tail if self._is_testable(name) else np.nan
         self.pvalues_ = pd.Series(pvalues, name="p-value")
         return self.pvalues_
 
-    @staticmethod
-    def _null_ssq(
-        reduced: np.ndarray,
-        columns: slice,
-        n_permutations: int,
-        rng: np.random.Generator,
-        design_array: np.ndarray,
-    ) -> np.ndarray:
-        """Null sums of squares for one term, by permuting the reduced-model response.
+    def _null_ssq(self, term: str, n_permutations: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        """Return a term's sum of squares per variable, as observed and in each random rotation (one row each).
 
-        The obvious null, permuting the rows of the whole response, is wrong when another
-        term is large: it leaves that term's variation in the data, so the term under test
-        inherits a fraction of it and its null is far too high. On a two-factor fixture where
-        A carries 84 percent of the variation and B a real 11 percent, the whole-response
-        null put B at p = 0.13 and hid a genuine effect.
-
-        Permuting the *reduced* response instead, this term's own effect plus the residual
-        and nothing else, is the Freedman-Lane / ter Braak construction: the exchangeable
-        units are the rows once the other terms have been removed. The same fixture then
-        puts B where it belongs.
+        See the Notes of :meth:`permutation_test`. Permuting the rows of the whole response instead leaves
+        the other terms' variation in the data: on a two-factor fixture where A carries 84 percent of
+        the variation and B a real 11 percent, that null put B at p = 0.13. Permuting the term's effect
+        plus the residuals called a term of noise real 20% of the time at a stated 5%.
         """
-        null = np.empty(n_permutations)
-        rows = np.arange(reduced.shape[0])
-        block = design_array[:, columns]
-        for index in range(n_permutations):
-            shuffled = reduced[rng.permutation(rows), :]
-            coefficients, *_ = np.linalg.lstsq(design_array, shuffled)
-            effect = block @ coefficients[columns, :]
-            null[index] = float((effect**2).sum())
-        return null
+        response = sum(effect.to_numpy() for effect in self.effect_matrices_.values()) + self.residuals_.to_numpy()
+        basis, own = self._own_directions(term)
+        left = response - basis @ (basis.T @ response)
+        # What rounding leaves of a response that the other terms explain exactly is no evidence for this one.
+        left[np.abs(left) <= DEFAULT_RTOL * np.abs(response).max(axis=0)] = 0.0
+        observed = ((own.T @ left) ** 2).sum(axis=0)
+
+        # The null depends on what is left only through its cross-product, so it is drawn in the coordinates of
+        # its own singular vectors, with their signs fixed: those are the same in any order of the rows.
+        n_free = len(response) - basis.shape[1]
+        _, sizes, axes = np.linalg.svd(left, full_matrices=False)
+        largest = np.take_along_axis(axes, np.abs(axes).argmax(axis=1)[:, np.newaxis], axis=1)
+        coordinates = (sizes[:, np.newaxis] * axes * np.sign(largest))[:n_free]
+        null = np.empty((n_permutations, observed.size))
+        for draw in null:
+            random_directions = np.linalg.qr(rng.standard_normal((n_free, own.shape[1])))[0]
+            draw[:] = ((random_directions[: len(coordinates)].T @ coordinates) ** 2).sum(axis=0)
+        return observed, null
 
     def vasca(
         self,
@@ -470,7 +550,7 @@ class ASCA(BaseEstimator):
     ) -> Bunch:
         """Variable-selection ASCA: which variables carry this term's effect.
 
-        The ASCA permutation test asks one question of the whole response matrix, so an
+        :meth:`permutation_test` asks one question of the whole response matrix, so an
         effect that lives in three variables out of two hundred is diluted by the other
         hundred and ninety-seven and can fail to register at all. VASCA ranks the
         variables by their contribution to the term, then tests each nested subset of the
@@ -482,11 +562,12 @@ class ASCA(BaseEstimator):
         term : str
             Which design term to examine; one of :attr:`terms_`.
         n_permutations : int, optional
-            Permutations used to build the null for every subset at once. Default 999.
+            Random rotations drawn to build the null for every subset at once, as in
+            :meth:`permutation_test`. Default 999.
         alpha : float, optional
             Target false-discovery rate for the Benjamini-Hochberg step. Default 0.05.
         random_state : int, np.random.Generator, or None, optional
-            Seeds the permutations.
+            Seeds the rotations.
 
         Returns
         -------
@@ -498,14 +579,15 @@ class ASCA(BaseEstimator):
             contribution order) and ``p_value`` (the smallest corrected p-value found).
 
             ``selected`` is the subset that clears ``alpha`` and stands furthest above its
-            own null. The second half of that matters: with a few hundred permutations the
+            own null. The second half of that matters: with a few hundred draws the
             smallest attainable p-value is ``1 / (1 + n_permutations)`` and many subset
             sizes reach it at once, so choosing by p-value alone would return every
             variable that happened to tie at the floor. The z-score does not tie, and it
             peaks where the effect is concentrated.
 
             ``selected`` is empty when no subset clears ``alpha``, which is the honest
-            answer for a term that carries nothing.
+            answer for a term that carries nothing. A term that the other terms span cannot be
+            tested: its p-values are NaN, with a :class:`SpecificationWarning`.
 
         Raises
         ------
@@ -514,10 +596,13 @@ class ASCA(BaseEstimator):
 
         Notes
         -----
-        The permutations are shared across subset sizes: one shuffle produces a
-        per-variable sum of squares vector, and every subset's null statistic is a partial
-        sum of it. The whole walk therefore costs the same ``n_permutations`` solves as
-        the single-term test, rather than one run per subset size.
+        The null is that of :meth:`permutation_test`, and so are its assumptions. The rotations are
+        shared across subset sizes: one rotation produces a per-variable sum of squares vector, and
+        every subset's null statistic is a partial sum of it. The whole walk therefore costs the same
+        ``n_permutations`` draws as the single-term test, rather than one run per subset size.
+
+        The sums of squares are those tested. On an unbalanced design they are what the term adds to
+        all the others, and not those of :attr:`effect_matrices_`.
 
         Because one test is made per subset size, the raw p-values are corrected across
         those tests with :func:`~process_improve.univariate.metrics.benjamini_hochberg`,
@@ -529,32 +614,19 @@ class ASCA(BaseEstimator):
         check_whole("n_permutations", n_permutations)
 
         rng = check_random_state(random_state)
-        per_variable = (self.effect_matrices_[term].to_numpy() ** 2).sum(axis=0)
+        # The null subset is the top-m of each draw, not of the observed ranking: taking the observed
+        # ordering would let the null inherit it and rig the comparison in the observed statistic's favor.
+        per_variable, null = self._null_ssq(term, int(n_permutations), rng)
         order = np.argsort(per_variable)[::-1]
         names = [str(self.feature_names_in_[index]) for index in order]
         observed = np.cumsum(per_variable[order])
-
-        # Same reduced-model null as the per-term test: this term's effect plus the
-        # residual, nothing else, so a large neighboring term cannot inflate it.
-        reduced = (self.effect_matrices_[term] + self.residuals_).to_numpy()
-        design_array = self._design_array
-        columns = self._term_columns[term]
-        block = design_array[:, columns]
-        rows = np.arange(reduced.shape[0])
-
-        draws = np.empty((int(n_permutations), observed.size))
-        for index in range(int(n_permutations)):
-            shuffled = reduced[rng.permutation(rows), :]
-            coefficients, *_ = np.linalg.lstsq(design_array, shuffled)
-            effect = block @ coefficients[columns, :]
-            # The null subset is the top-m of *this* permutation, not of the observed
-            # ranking: taking the observed ordering would let the null inherit it and
-            # rig the comparison in the observed statistic's favor.
-            draws[index, :] = np.cumsum(np.sort((effect**2).sum(axis=0))[::-1])
-
-        raw = (1 + (draws >= observed).sum(axis=0)) / (1 + int(n_permutations))
-        corrected = benjamini_hochberg(raw).p_adjusted  # alpha sets which are rejected, not these
-        # How far above its own null each subset sits. With a few hundred permutations the
+        draws = np.cumsum(np.sort(null, axis=1)[:, ::-1], axis=1)
+        if self._is_testable(term):
+            raw = _upper_tail(observed, draws)
+            corrected = benjamini_hochberg(raw).p_adjusted  # alpha sets which are rejected, not these
+        else:
+            raw = corrected = np.full(observed.size, np.nan)
+        # How far above its own null each subset sits. With a few hundred draws the
         # smallest attainable p-value is reached by many subset sizes at once, so the
         # p-value alone cannot say which subset is best; this can, and it is the quantity
         # the p-value is a coarse rounding of. A null with no spread, to rounding against its

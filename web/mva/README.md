@@ -82,6 +82,8 @@ repeated ten times, the one-standard-error rule). Only the fitted rows take part
 - The chart puts R² (the fitted rows) beside Q² (held out) per number of components, Q² with
   one standard error, the recommendation marked and the count in use outlined. Clicking a bar
   uses that number.
+- When no number of components has a Q² above 0, the page says that cross-validation supports
+  no component, in place of a recommendation, and marks no bar as recommended.
 - For PLS, Y goes in units of its standard deviation, so the prediction error pools the targets
   with the weights the model gives them. In their own units Mn and Mw, in the tens of
   thousands, would decide the count alone.

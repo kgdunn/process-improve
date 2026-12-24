@@ -490,7 +490,12 @@ class FittedModel:
             for k, name in enumerate(names):
                 weights *= spread[name][1].T[[at[k] for at in combinations]]
             by_level = np.asarray(built, dtype=float).reshape(len(combinations), n_rows, -1)
-            matrix[:, where] = np.einsum("cn,cnk->nk", weights, by_level)
+            summed = np.einsum("cn,cnk->nk", weights, by_level)
+            # A sum contrast averaged over its levels is 0, or the rounding of its parts where the processor fuses a
+            # multiply and an add (arm64): 1e-17, which the check of the model's order then read as a term of its own.
+            parts = np.einsum("cn,cnk->nk", np.abs(weights), np.abs(by_level))
+            rounding = 4 * len(combinations) * np.finfo(float).eps
+            matrix[:, where] = np.where(np.abs(summed) <= rounding * parts, 0.0, summed)
         return matrix
 
     def _by_factors(

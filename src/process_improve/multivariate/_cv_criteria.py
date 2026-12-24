@@ -94,6 +94,8 @@ from ._common import (
     check_whole,
     column_mean,
     column_sd,
+    pooling_scale,
+    rms_held_out_error,
 )
 from ._diagnostics import _t2_score_sd
 from ._limits import hotellings_t2_limit, spe_calculation
@@ -344,23 +346,18 @@ def _heldout_pass(folds: list[_Fold], y_values: np.ndarray, n_components: int) -
     """
     N, M = y_values.shape
     A = n_components
-    n_folds = len(folds)
     press_y = np.zeros((A, M))
-    # Every row is held out once, so every entry of these three is set below.
-    per_obs_sse = np.empty((A, N))
-    per_fold_press = np.empty((A, n_folds))
-    per_fold_rmse = np.empty((A, n_folds))
+    squared_error = np.empty((A, N, M))  # every row is held out once, so every entry is set below
     slope_numerator = np.zeros(A)
     slope_weight = np.zeros(A)
     press_baseline = 0.0
     t_pool: list[list[np.ndarray]] = [[] for _ in range(A)]
     u_pool: list[list[np.ndarray]] = [[] for _ in range(A)]
 
-    for k, fold in enumerate(folds):
+    for fold in folds:
         y_test = y_values[fold.test]
         observed = ~np.isnan(y_test)
         has_y = observed.any(axis=1)
-        n_cells = max(1, int(observed.sum()))
         # a = 0 predicts the training-fold mean; a missing cell's residual is zero.
         residual_prev = np.where(observed, y_test - fold.y_centre, 0.0)
         press_baseline += float(np.sum(residual_prev**2))
@@ -379,15 +376,8 @@ def _heldout_pass(folds: list[_Fold], y_values: np.ndarray, n_components: int) -
             u_pool[a].append(u[has_y])
 
             residual = np.where(observed, residual_prev - np.outer(t, c_original), 0.0)
-            squared = residual**2
-            press_y[a] += squared.sum(axis=0)
-            per_obs_sse[a, fold.test] = np.where(
-                has_y,
-                squared.sum(axis=1),
-                np.nan,  # pragma: no mutate - None is stored as NaN in this float array
-            )
-            per_fold_press[a, k] = float(squared.sum())
-            per_fold_rmse[a, k] = float(np.sqrt(squared.sum() / n_cells))
+            press_y[a] += (residual**2).sum(axis=0)
+            squared_error[a, fold.test] = np.where(observed, residual**2, np.nan)
             residual_prev = residual
 
     with np.errstate(invalid="ignore"):  # no weight (every t or c~ is 0) leaves a numerator of 0: 0 / 0
@@ -395,9 +385,8 @@ def _heldout_pass(folds: list[_Fold], y_values: np.ndarray, n_components: int) -
     r_cv = np.array([_correlation_about_origin(np.concatenate(t_pool[a]), np.concatenate(u_pool[a])) for a in range(A)])
     return Bunch(
         press_y=press_y,
-        per_obs_sse=per_obs_sse,
-        per_fold_press=per_fold_press,
-        per_fold_rmse=per_fold_rmse,
+        squared_error=squared_error,
+        held_out_rows=[fold.test for fold in folds],
         press_baseline=press_baseline,
         slope_ratio=slope_ratio,
         slope_weight=slope_weight,
@@ -558,6 +547,11 @@ def _covariance_permutation_pvalues(
 
     A missing cell is held at zero through every deflation, so it adds nothing to the
     cross-product; a Y row carries its missing cells with it when the rows are permuted.
+
+    The components are tested in their fixed order, so the p-value of component ``a`` is the
+    largest of those of components 1 to ``a``. On its own a later component of a wide X is flagged
+    far above the stated rate: the deflated Y is orthogonal to the earlier scores, its permuted
+    rows are not.
     """
     N = x_scaled.shape[0]
     scores = model.scores_.to_numpy()
@@ -581,7 +575,7 @@ def _covariance_permutation_pvalues(
         t = scores[:, [a]]
         x_a = np.where(x_observed, x_a - t @ x_loadings[:, [a]].T, 0.0)
         y_a = np.where(y_observed, y_a - t @ y_loadings[:, [a]].T, 0.0)
-    return p_values
+    return np.maximum.accumulate(p_values)
 
 
 def _jackknife_angle(fold_angles_deg: np.ndarray, n_folds: int) -> np.ndarray:
@@ -773,24 +767,40 @@ def _predictive_criteria(
 ) -> Bunch:
     """Q2 and its SE, RMSECV and its SE, van der Voet and CV-ANOVA, from the held-out pass.
 
-    Every sum runs over the observed Y cells, the ones PRESS is summed over.
+    Every sum runs over the observed Y cells, the ones PRESS is summed over. Errors of several
+    responses are pooled after dividing each response's by its standard deviation, the scale the
+    model is fitted on, so no criterion depends on the units a response is recorded in.
     """
-    observed = ~np.isnan(y_values)
     M = y_values.shape[1]
-    n_folds = held.per_fold_press.shape[1]
+    n_folds = len(held.held_out_rows)
+    scale = pooling_scale(y_values)
+    varies = scale > 0
     with warnings.catch_warnings():  # a response with no observed value, left out of every model, has no mean
         warnings.simplefilter("ignore", RuntimeWarning)  # pragma: no mutate - nanmean warns no other kind
         tss_y = np.nansum((y_values - np.nanmean(y_values, axis=0)) ** 2, axis=0)
-    # A target without spread has no Q2. Some target has spread: a fold model refuses a constant Y.
-    q2_per_target = 1.0 - held.press_y / np.where(tss_y > 0, tss_y, np.nan)
+    # A target without spread has no Q2, and no part in the pooled errors. Some target has spread: a
+    # fold model refuses a constant Y.
+    q2_per_target = 1.0 - held.press_y / np.where(varies, tss_y, np.nan)
     q2_total = 1.0 - held.press_y.sum(axis=1) / tss_y.sum()
+
+    judged = ~np.isnan(y_values[:, varies])
+    squared_error = held.squared_error[:, :, varies]
+    scaled = squared_error * scale[varies] ** 2
+    rmsecv = rms_held_out_error(np.nansum(scaled, axis=(1, 2)), judged.sum())
+    per_fold_rmse = np.column_stack(
+        [rms_held_out_error(np.nansum(scaled[:, rows], axis=(1, 2)), judged[rows].sum()) for rows in held.held_out_rows]
+    )
+    # Each fold's part of 1 - q2y: these add up over the folds to the mean of PRESS / TSS over the responses.
+    lost = squared_error / tss_y[varies] / varies.sum()
+    per_fold_lost = np.column_stack([np.nansum(lost[:, rows], axis=(1, 2)) for rows in held.held_out_rows])
     with warnings.catch_warnings():  # one fold has no spread: NaN, and nanstd warns
         warnings.simplefilter("ignore", RuntimeWarning)  # pragma: no mutate - nanstd warns no other kind
-        se_press = np.nanstd(held.per_fold_press, axis=1, ddof=1) / np.sqrt(n_folds)
-        se_rmsecv = np.nanstd(held.per_fold_rmse, axis=1, ddof=1) / np.sqrt(n_folds)
-    rmsecv = np.sqrt(held.press_y.sum(axis=1) / observed.sum())  # each Y column has an observed cell
+        q2y_se = np.nanstd(per_fold_lost, axis=1, ddof=1) / np.sqrt(n_folds) * n_folds
+        # A fold with no observed Y cell judged nothing, and is NaN in every row.
+        n_judged_folds = np.sum(~np.isnan(per_fold_rmse[0]))
+        se_rmsecv = np.nanstd(per_fold_rmse, axis=1, ddof=1) / np.sqrt(n_judged_folds)
     vdv_recommended, vdv_p = _vandervoet_randomization(
-        held.per_obs_sse,
+        np.where(judged.any(axis=1), np.nansum(scaled, axis=2), np.nan),
         total_rmsecv=rmsecv,
         n_permutations=int(settings.n_permutations),
         alpha=settings.alpha,
@@ -798,8 +808,8 @@ def _predictive_criteria(
     )
     return Bunch(
         q2y=_equal_weight_r2_total(q2_per_target),
-        q2y_se=se_press * n_folds / tss_y.sum(),
-        cv_anova_p=_cv_anova_pvalues(q2_total, int(observed[:, 0].sum()), M),
+        q2y_se=q2y_se,
+        cv_anova_p=_cv_anova_pvalues(q2_total, int(judged[:, 0].sum()), M),
         vdv_p=vdv_p,
         vdv_recommended=int(vdv_recommended),
         rmsecv=rmsecv,

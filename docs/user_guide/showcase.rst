@@ -24,7 +24,7 @@ the validated explained variance:
    # Raw blocks in: each training fold fits its own scaling.
    result = PLS.select_n_components(X, Y, max_components=8, cv=5)
    print(result.n_components)  # recommended component count
-   print(result.rmsecv["total"])  # RMSECV per component count
+   print(result.rmsecv_scaled)  # RMSECV per component count
 
 See :doc:`cross_validation` for the full description, including
 ``PLS.cross_validate`` for beta-coefficient error bars.

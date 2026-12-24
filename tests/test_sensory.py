@@ -36,7 +36,12 @@ from process_improve.sensory.analysis import (
     relate_observational,
 )
 from process_improve.sensory.ingest import _compare_maps, reshape_to_long
-from process_improve.sensory.panel import _eta_squared, _low_tail_outliers
+from process_improve.sensory.panel import (
+    _AGREEMENT_SUSPECT,
+    _DISCRIMINATION_SUSPECT,
+    _adjusted_eta_squared,
+    _low_tail_outliers,
+)
 from process_improve.sensory.validation import is_validated
 from process_improve.univariate.metrics import benjamini_hochberg
 
@@ -364,16 +369,76 @@ def test_scorecard_clean_panel_has_no_flags():
         pytest.param([5.0], ["X"], id="one-score"),
         pytest.param([5.0, 6.0], ["X", "X"], id="one-product"),
         pytest.param([5.0, np.nan], ["X", "Y"], id="one-score-once-missing-is-dropped"),
-        pytest.param([5.0, 5.0], ["X", "Y"], id="no-variation"),
+        pytest.param([5.1, 5.1, 5.1, 5.1], ["X", "X", "Y", "Y"], id="no-variation"),
+        pytest.param([5.0, 6.0, 9.0], ["X", "Y", "Z"], id="no-replicate"),
     ],
 )
-def test_discrimination_is_undefined_without_two_products_and_some_spread(scores, products):
-    """Eta-squared needs two products and a nonzero total sum of squares; otherwise it is NaN, not 0 or 1."""
-    assert np.isnan(_eta_squared(pd.Series(scores), pd.Series(products)))
+def test_discrimination_is_undefined_without_replicates_two_products_and_some_spread(scores, products):
+    """Without these there is nothing to measure the products against, so it is NaN, not 0 or 1."""
+    assert np.isnan(_adjusted_eta_squared(pd.Series(scores), pd.Series(products)))
 
 
 def test_discrimination_of_perfectly_separated_products_is_one():
-    assert _eta_squared(pd.Series([1.0, 1.0, 3.0, 3.0]), pd.Series(list("XXYY"))) == pytest.approx(1.0)
+    assert _adjusted_eta_squared(pd.Series([1.0, 1.0, 3.0, 3.0]), pd.Series(list("XXYY"))) == pytest.approx(1.0)
+
+
+def test_discrimination_is_the_adjusted_r_squared_of_the_one_way_model():
+    """Unequal replicates included: statsmodels' adjusted R-squared, and the mean of it over the attributes."""
+    smf = pytest.importorskip("statsmodels.formula.api")
+    panel = _panel(anomalous="P8").drop(index=[0, 5, 9, 220])
+    table = panel_scorecard(panel).table
+    for pid, scores in panel.groupby("panelist_id"):
+        fits = [smf.ols("score ~ C(product)", data=one).fit().rsquared_adj for _, one in scores.groupby("attribute")]
+        assert table.loc[pid, "discrimination"] == pytest.approx(np.mean(fits), abs=1e-12)
+
+
+def _random_panel(rng, *, replicates: int, attributes: int, informed: float, panelists: int = 8) -> pd.DataFrame:
+    """Return a panel on 6 products, attributes at unlike levels, the noise 1 and the products' spread ``informed``.
+
+    Only the panelists after the first four have the product information.
+    """
+    level = np.linspace(1.0, 9.0, attributes)
+    truth = rng.normal(0.0, 1.0, (6, attributes))
+    grid = pd.MultiIndex.from_product(
+        [range(panelists), range(6), range(attributes), range(replicates)],
+        names=["panelist_id", "product", "attribute", "replicate"],
+    ).to_frame(index=False)
+    pid, product, attribute = (grid[name].to_numpy() for name in ("panelist_id", "product", "attribute"))
+    signal = np.where(pid >= 4, informed * truth[product, attribute], 0.0)
+    grid["score"] = level[attribute] + signal + rng.normal(0.0, 1.0, len(grid))
+    return grid.astype({"panelist_id": str, "product": str, "attribute": str}).assign(session=1)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("replicates", [1, 2, 4])
+@pytest.mark.parametrize("attributes", [3, 8, 20])
+def test_the_scorecard_separates_guessers_from_informed_panelists_in_every_layout(replicates, attributes):
+    """Panelists who cannot tell the products apart average 0 on both axes; those who can lie above the suspect level.
+
+    Eta-squared averaged 0.45 with two replicates for the first kind, and the agreement on the raw means above 0.8.
+    """
+    rng = np.random.default_rng(attributes)
+    tables = [
+        panel_scorecard(_random_panel(rng, replicates=replicates, attributes=attributes, informed=2.0)).table
+        for _ in range(16)
+    ]
+    # A level is passed by one guesser in four at most on three attributes, where there is little to go by.
+    allowed = 0.25 if attributes == 3 else 0.1
+    levels = {"agreement": _AGREEMENT_SUSPECT, "discrimination": _DISCRIMINATION_SUSPECT}
+    for column in ("agreement", "discrimination") if replicates > 1 else ("agreement",):
+        guessers = np.array([table[column].iloc[:4] for table in tables]).ravel()
+        informed = np.array([table[column].iloc[4:] for table in tables]).ravel()
+        assert abs(guessers.mean()) < 4 * guessers.std() / np.sqrt(guessers.size)
+        assert np.mean(guessers > levels[column]) < allowed
+        assert np.mean(informed > levels[column]) > 0.95
+
+
+def test_discrimination_is_not_computed_without_replicates():
+    """One score for each product gave every panelist a perfect 1.0, noise included."""
+    rng = np.random.default_rng(0)
+    card = panel_scorecard(_random_panel(rng, replicates=1, attributes=3, informed=0.0))
+    assert card.table["discrimination"].isna().all()
+    assert card.notes["discrimination"].startswith("discrimination is not computed for every panelist: it needs")
 
 
 def _two_panelist_panel() -> pd.DataFrame:
@@ -389,18 +454,101 @@ def _two_panelist_panel() -> pd.DataFrame:
 
 
 def test_scorecard_agreement_leaves_the_panelist_out_of_the_consensus():
-    """With two panelists the consensus for each is the other one, so both agree by corr(P1, P2) (#513).
+    """With two panelists the consensus for each is the other one, so both agree by one correlation (#513).
 
-    A consensus that included the panelist gave 0.928 and 0.896 here.
+    It is the correlation of their means once each attribute is centred.
     """
     panel = _two_panelist_panel()
     own = panel.pivot_table(index=["product", "attribute"], columns="panelist_id", values="score")
+    own = own - own.groupby("attribute").transform("mean")
     expected = own["P1"].corr(own["P2"])
 
     table = panel_scorecard(panel).table
     assert table.loc["P1", "agreement"] == pytest.approx(expected)
     assert table.loc["P2", "agreement"] == pytest.approx(expected)
-    assert expected == pytest.approx(0.6650, abs=1e-4)
+    assert expected == pytest.approx(0.6665, abs=1e-4)
+
+
+def test_agreement_of_a_reversed_and_a_guessing_panelist_on_attributes_at_unlike_levels():
+    """P0 scores every product effect in reverse and P1 guesses: on the raw means they agreed by 0.61 and 0.93."""
+    rng = np.random.default_rng(3)
+    truth = rng.normal(0.0, 1.0, (6, 4))
+    sign = {0: -1.0, 1: 0.0}
+    rows = [
+        {
+            "panelist_id": f"P{pid}",
+            "session": 1,
+            "product": product,
+            "attribute": attribute,
+            "replicate": replicate,
+            "score": [7.0, 2.0, 4.5, 1.0][attribute]
+            + sign.get(pid, 1.0) * truth[product, attribute]
+            + rng.normal(0.0, 0.5),
+        }
+        for pid in range(9)
+        for product in range(6)
+        for attribute in range(4)
+        for replicate in (1, 2)
+    ]
+    card = panel_scorecard(pd.DataFrame(rows))
+    assert card.table.loc["P0", "agreement"] < -0.8
+    assert abs(card.table.loc["P1", "agreement"]) < 0.5
+    assert card.flagged == ["P0", "P1"]
+    assert (card.table["agreement"].iloc[2:] > 0.8).all()
+
+
+def test_agreement_is_not_moved_by_a_panelist_who_missed_a_product():
+    """Every panelist ranks the products alike without noise, so each agrees by 1, whoever is missing where."""
+    level = {"P1": 0.0, "P2": 1.0, "P3": 2.0, "P4": 9.0}
+    rows = [
+        {"panelist_id": pid, "session": 1, "product": product, "attribute": "a", "replicate": 1, "score": start + step}
+        for pid, start in level.items()
+        for product, step in {"X": 0.0, "Y": 1.0, "Z": 3.0}.items()
+        if (pid, product) != ("P4", "Z")
+    ]
+    table = panel_scorecard(pd.DataFrame(rows)).table
+    np.testing.assert_allclose(table["agreement"].drop("P4"), 1.0, atol=1e-9)
+    assert np.isnan(table.loc["P4", "agreement"])  # two products in one attribute always lie on a line
+
+
+def test_agreement_on_an_unbalanced_panel_is_with_the_fitted_product_effects():
+    """The consensus is the product effects of ``score ~ product + panelist`` on the other panelists' scores."""
+    smf = pytest.importorskip("statsmodels.formula.api")
+    panel = _panel(anomalous=None)
+    panel = panel[panel["attribute"] == "A"]
+    panel = panel[~((panel["panelist_id"] == "P2") & panel["product"].isin(["U", "V"]))]
+    panel = panel[~((panel["panelist_id"] == "P5") & (panel["product"] == "Z"))]
+    cells = panel.groupby(["panelist_id", "product"], as_index=False)["score"].mean()
+    table = panel_scorecard(panel).table
+    for pid, own in cells.groupby("panelist_id"):
+        fit = smf.ols("score ~ C(product) + C(panelist_id)", data=cells[cells["panelist_id"] != pid]).fit()
+        effects = [fit.params.get(f"C(product)[T.{product}]", 0.0) for product in own["product"]]
+        assert table.loc[pid, "agreement"] == pytest.approx(np.corrcoef(own["score"], effects)[0, 1], abs=1e-9)
+
+
+def test_agreement_has_no_consensus_from_panelists_who_scored_separate_products():
+    """P1 and P2 scored other products than P3 and P4, so no mean over the panel compares the products."""
+    rng = np.random.default_rng(0)
+    rows = [
+        {"panelist_id": pid, "session": 1, "product": product, "attribute": "a", "replicate": 1, "score": rng.normal()}
+        for pid, products in {"P1": "XYZ", "P2": "XYZ", "P3": "UVW", "P4": "UVW", "P5": "XYZUVW"}.items()
+        for product in products
+    ]
+    rows.append({**rows[0], "attribute": "b"})
+    agreement = panel_scorecard(pd.DataFrame(rows)).table["agreement"]
+    assert np.isnan(agreement["P5"])
+    assert agreement.drop("P5").notna().all()
+
+
+def test_a_panel_without_a_consensus_is_not_flagged_for_an_agreement_below_zero():
+    """The products do not differ, so half the panelists agree by less than 0, which says nothing of them."""
+    rng = np.random.default_rng(5)
+    cards = [panel_scorecard(_random_panel(rng, replicates=1, attributes=4, informed=0.0)) for _ in range(20)]
+    below = np.mean([card.table["agreement"] < 0 for card in cards])
+    flagged = np.mean([len(card.flagged) / len(card.table) for card in cards])
+    assert below > 0.4
+    assert flagged < 0.15  # a panelist far below the others is still an outlier
+    assert all("no consensus on the products" in card.notes["agreement"] for card in cards)
 
 
 def test_scorecard_a_panel_of_one_has_no_agreement():
@@ -417,11 +565,11 @@ def test_relative_outliers_need_four_panelists():
     assert _low_tail_outliers(agreement.iloc[:3]) == set()
 
 
-def _two_session_panel() -> pd.DataFrame:
-    """Return three panelists over two sessions: P1 drifts up a point per session, P2 is steady, P3 never varies."""
+def _three_session_panel() -> pd.DataFrame:
+    """Return three panelists over three sessions: P1 drifts up a point per session, P2 is steady, P3 never varies."""
     rows = []
     for pid in ("P1", "P2", "P3"):
-        for session in (1, 2):
+        for session in (1, 2, 3):
             for product, level in {"X": 2.0, "Y": 5.0, "Z": 8.0}.items():
                 for attribute in ("sweet", "sour"):
                     score = {"P1": level + session, "P2": level, "P3": 5.0}[pid]
@@ -438,22 +586,131 @@ def _two_session_panel() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-@pytest.mark.filterwarnings("ignore:Mean of empty slice:RuntimeWarning")
-def test_scorecard_drift_needs_two_sessions_with_different_means():
+def test_scorecard_drift_needs_sessions_with_different_means():
     """Drift correlates session order with the session means; a panelist whose means do not move has none."""
-    table = panel_scorecard(_two_session_panel()).table
+    card = panel_scorecard(_three_session_panel())
+    table = card.table
     assert table.loc["P1", "drift"] == pytest.approx(1.0)
     assert np.isnan(table.loc["P2", "drift"])
+    assert card.notes["drift"].startswith("drift is not computed for P2, P3: it needs three sessions")
     assert table.loc["P2", "agreement"] == pytest.approx(1.0)
 
 
-@pytest.mark.filterwarnings("ignore:Mean of empty slice:RuntimeWarning")
 def test_scorecard_a_panelist_who_never_varies_has_no_agreement_or_discrimination():
     """With zero spread there is no correlation with the panel and no product effect to measure."""
-    flat = panel_scorecard(_two_session_panel()).table.loc["P3"]
+    flat = panel_scorecard(_three_session_panel()).table.loc["P3"]
     assert np.isnan(flat["agreement"])
     assert np.isnan(flat["discrimination"])
     assert flat["scale_spread"] == 0.0
+
+
+def _drifting_panel(labels) -> pd.DataFrame:
+    """Return two panelists over the sessions named: P1 rises 0.3 a session, with noise, and P2 does not."""
+    rng = np.random.default_rng(12)
+    rows = [
+        {"panelist_id": pid, "session": label, "product": product, "attribute": "sweet", "replicate": 1, "score": score}
+        for i, label in enumerate(labels)
+        for product, level in {"X": 2.0, "Y": 5.0, "Z": 8.0}.items()
+        for pid, score in (("P1", level + 0.3 * i + rng.normal(0, 0.1)), ("P2", level + rng.normal(0, 0.1)))
+    ]
+    return pd.DataFrame(rows).sample(frac=1.0, random_state=1)
+
+
+DAYS = pd.date_range("2026-12-24", periods=12)
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        pytest.param([f"S{i}" for i in range(1, 13)], id="text-with-a-number"),
+        pytest.param([str(i) for i in range(1, 13)], id="numbers-as-text"),
+        pytest.param([f"{i:+d}" for i in range(-5, 7)], id="signed-numbers-as-text"),
+        pytest.param([f"1.{i}" for i in range(1, 13)], id="point-one-to-point-twelve"),
+        pytest.param([f"{i}.5" for i in range(1, 13)], id="whole-part-varies"),
+        pytest.param([f"0.{i}" for i in range(1, 10)] + ["0.95", "0.96", "0.97"], id="decimals-and-parts-agree"),
+        pytest.param([f"2026 week {i}" for i in range(1, 13)], id="one-number-varies"),
+        pytest.param(list(DAYS), id="dates"),
+        pytest.param([f"{day:%Y-%m-%d}" for day in DAYS], id="year-first-text"),
+    ],
+)
+def test_drift_follows_the_sessions_in_time(labels):
+    """The labels sorted as text, S1, S10, S11, S12, S2, gave a steady rise a drift near 0."""
+    numbered = panel_scorecard(_drifting_panel(range(1, 13))).table["drift"]
+    assert numbered["P1"] > 0.99
+    np.testing.assert_allclose(panel_scorecard(_drifting_panel(labels)).table["drift"], numbered, atol=1e-12)
+
+
+def test_drift_takes_numbers_in_a_text_column_at_their_value():
+    """A column of dtype object that holds numbers and not text keeps their order, decimals included."""
+    panel = _drifting_panel([0.5, 1.0, 1.5])
+    expected = panel_scorecard(panel).table["drift"]
+    panel["session"] = panel["session"].astype(object)
+    np.testing.assert_allclose(panel_scorecard(panel).table["drift"], expected, atol=1e-12)
+
+
+def test_drift_takes_the_order_of_an_ordered_categorical():
+    names = ["morning", "noon", "evening"]
+    panel = _drifting_panel(names)
+    panel["session"] = pd.Categorical(panel["session"], categories=names, ordered=True)
+    expected = panel_scorecard(_drifting_panel([1, 2, 3])).table["drift"]
+    np.testing.assert_allclose(panel_scorecard(panel).table["drift"], expected, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        pytest.param([1, 2], id="two-sessions"),
+        pytest.param(["morning", "noon", "evening"], id="words"),
+        pytest.param(["week 1", "week 2", "extra 3"], id="unlike-text"),
+        pytest.param([f"{day:%d/%m/%Y}" for day in DAYS], id="day-first-text"),
+        pytest.param(["28.1", "31.1", "3.2", "6.2", "9.2", "12.2"], id="day.month"),
+        pytest.param(["0.5", "1.0", "1.5"], id="decimals-as-text"),
+        pytest.param(["-3.5", "-2.5", "-1.5"], id="negative-decimals-as-text"),
+        pytest.param(["0.25", "0.5", "0.75"], id="decimals-or-parts"),
+        pytest.param(["0,25", "0,5", "0,75"], id="decimal-commas-or-parts"),
+        pytest.param(["1.8", "1.9", "1.11"], id="parts-or-decimals"),
+    ],
+)
+def test_drift_is_not_computed_without_three_sessions_in_a_known_order(labels):
+    """Two sessions gave every panelist +1 or -1, and words were taken in alphabetical order."""
+    card = panel_scorecard(_drifting_panel(labels))
+    assert card.table["drift"].isna().all()
+    assert card.notes["drift"].startswith("drift is not computed for every panelist")
+
+
+def _product_table() -> pd.DataFrame:
+    """Return the means of 12 products that differ in ``bitter`` and hardly at all in two attributes scored higher."""
+    rng = np.random.default_rng(8)
+    levels = {"sweet": (8.0, 0.05), "sour": (5.0, 0.05), "bitter": (1.5, 0.7)}
+    return pd.DataFrame(
+        {name: rng.normal(level, spread, 12) for name, (level, spread) in levels.items()},
+        index=[f"T{i}" for i in range(12)],
+    )
+
+
+def test_product_map_shows_differences_between_products():
+    """The map is the singular value decomposition of the centred means, and its main axis is ``bitter``.
+
+    On the means as they stood, component 1 was the attributes' average levels: 0.84 on ``sweet``, 0.15 on ``bitter``.
+    """
+    table = _product_table()
+    left, singular, right = np.linalg.svd((table - table.mean()).to_numpy(), full_matrices=False)
+    result = sensory_analysis._pca_map(table)
+
+    sign = np.sign(np.sum(right[:2].T * result["loadings"].to_numpy(), axis=0))
+    np.testing.assert_allclose(result["loadings"].to_numpy(), right[:2].T * sign, atol=1e-6)
+    np.testing.assert_allclose(result["scores"].to_numpy(), left[:, :2] * singular[:2] * sign, atol=1e-6)
+    np.testing.assert_allclose(result["explained_variance"], (singular**2 / np.sum(singular**2))[:2], atol=1e-8)
+    assert abs(result["loadings"].loc["bitter"].iloc[0]) > 0.99
+
+
+def test_product_map_does_not_depend_on_the_level_of_an_attribute():
+    """A large constant added to an attribute moves every product alike, so the map stays."""
+    table = _product_table()
+    raised = sensory_analysis._pca_map(table.assign(sweet=table["sweet"] + 50.0, bitter=table["bitter"] - 20.0))
+    plain = sensory_analysis._pca_map(table)
+    np.testing.assert_allclose(raised["scores"], plain["scores"], atol=1e-6)
+    np.testing.assert_allclose(raised["loadings"], plain["loadings"], atol=1e-6)
 
 
 def test_dropping_panelist_changes_means():

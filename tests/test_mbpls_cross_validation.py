@@ -203,6 +203,7 @@ def _cross_validated_by_hand(
     values = y.to_numpy(dtype=float)
     press = np.zeros((n_components, y.shape[1]))
     per_fold = np.zeros((n_components, len(folds)))
+    sd, per_fold_scaled = np.nanstd(values, axis=0, ddof=1), np.zeros((n_components, len(folds)))
     tested = np.zeros(len(y))
     sums = np.zeros((n_components, *values.shape))
     for fold, (train, test) in enumerate(folds):
@@ -217,6 +218,7 @@ def _cross_validated_by_hand(
             residual = values[test] - predicted
             press[a] += np.nansum(residual**2, axis=0)
             per_fold[a, fold] = np.sqrt(np.nanmean(residual**2))
+            per_fold_scaled[a, fold] = np.sqrt(np.nanmean((residual / sd) ** 2))
             sums[a][test] += predicted
     tss = np.sum(tested[:, np.newaxis] * (values - np.nanmean(values, axis=0)) ** 2, axis=0, where=~np.isnan(values))
     with np.errstate(invalid="ignore"):
@@ -224,7 +226,9 @@ def _cross_validated_by_hand(
     return {
         "press": press,
         "per_fold": per_fold,
-        "rmsecv": np.sqrt(press.sum(axis=1) / (tested.sum() * y.shape[1])),
+        "rmsecv": np.sqrt(press.sum(axis=1) / (tested @ (~np.isnan(values)).sum(axis=1))),
+        "rmsecv_scaled": np.sqrt((press / sd**2).sum(axis=1) / (tested @ (~np.isnan(values)).sum(axis=1))),
+        "se_scaled": np.std(per_fold_scaled, axis=1, ddof=1) / np.sqrt(len(folds)) if len(folds) > 1 else np.nan,
         "se": np.std(per_fold, axis=1, ddof=1) / np.sqrt(len(folds)) if len(folds) > 1 else np.nan,
         "r2": 1 - press / tss,
         "total": 1 - press.sum(axis=1) / tss.sum(),
@@ -275,6 +279,8 @@ def test_the_curve_matches_one_model_per_fold_and_component_count_by_hand(select
     pd.testing.assert_series_equal(
         out.se_rmsecv, pd.Series(by_hand["se"], index=index, name="SE of RMSECV"), rtol=1e-12
     )
+    np.testing.assert_allclose(out.rmsecv_scaled, by_hand["rmsecv_scaled"], rtol=1e-12)
+    np.testing.assert_allclose(out.se_rmsecv_scaled, by_hand["se_scaled"], rtol=1e-12)
     expected_folds = pd.DataFrame(by_hand["per_fold"], index=index, columns=["fold_1", "fold_2", "fold_3", "fold_4"])
     pd.testing.assert_frame_equal(out.per_fold_rmsecv, expected_folds, rtol=1e-12)
     pd.testing.assert_series_equal(
@@ -284,9 +290,9 @@ def test_the_curve_matches_one_model_per_fold_and_component_count_by_hand(select
     expected_r2 = pd.DataFrame(r2, index=index, columns=["u", "v", "total", "scaled_total"])
     pd.testing.assert_frame_equal(out.r2y_validated, expected_r2, rtol=1e-12)
     if selection_rule == "min":
-        recommended = int(np.argmin(by_hand["rmsecv"])) + 1
+        recommended = int(np.argmin(by_hand["rmsecv_scaled"])) + 1
     else:
-        recommended = _recommend_n_components_q2(by_hand["total"], min_increment=Q2_MIN_INCREMENT)
+        recommended = _recommend_n_components_q2(by_hand["r2"].mean(axis=1), min_increment=Q2_MIN_INCREMENT)
     assert (out.n_components, out.selection_rule, out.n_splits) == (recommended, selection_rule, 4)
     held_out = pd.DataFrame(by_hand["held_out"][recommended - 1], index=y.index, columns=y.columns)
     pd.testing.assert_frame_equal(out.cv_predictions, held_out, rtol=1e-12)

@@ -24,6 +24,7 @@ from patsy import PatsyError
 
 from process_improve.experiments import analyze_experiment
 from process_improve.experiments.visualization.plots import create_plot, surfaces
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel
 from process_improve.tool_spec import clean
 
 #: The levels of the factor L, in the order the runs first have them.
@@ -205,6 +206,32 @@ def test_the_factor_held_at_a_level_or_not_held(of: tuple) -> None:
     for held, level in ways:
         for plot_type in every if level is case.levels[-1] else ("square_plot", "perturbation"):
             _check(case, plot_type, {"L": held}, ["T", "t"], level)
+
+
+ONE_STEP_OFF = [of for of in FITTED if of[0] == "text" and of[2] in ("Sum", "named") and of[3] != "coded"]
+
+
+@pytest.mark.parametrize("of", ONE_STEP_OFF, ids=str)
+def test_a_term_that_is_zero_but_for_rounding_is_not_of_a_higher_order(
+    of: tuple, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T:L averaged over the levels of a sum contrast is 0, or 1e-17 where a multiply and an add are fused (arm64).
+
+    The plots judged that remainder against its own size, and refused the model as beyond second order on macOS.
+    Here the levels' weights are moved one rounding step, which leaves a remainder of the same kind anywhere.
+    """
+    exact = FittedModel._fractions
+
+    def one_step_off(self: FittedModel, name: str, settings: list[Any]) -> tuple[list[Any], np.ndarray]:
+        levels, parts = exact(self, name, settings)
+        spread = ~np.isin(parts, (0.0, 1.0)).all(axis=1)
+        parts[spread, -1] = np.nextafter(parts[spread, -1], 1.0)
+        return levels, parts
+
+    monkeypatch.setattr(FittedModel, "_fractions", one_step_off)
+    case = _case(*of)
+    for plot_type in PLOTS:
+        _check(case, plot_type, {}, ["T", "t"])
 
 
 MOVED = [of for of in FITTED if of[1] == 2 or ("numbers" in of[0] and of[2] in ("bare", "named"))]
