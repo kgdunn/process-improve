@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import statsmodels.api as sm
 from scipy import stats
 
 from process_improve.review import calls, rules, schema
@@ -261,3 +262,144 @@ def test_the_term_for_curvature_is_not_named_as_the_largest_effect() -> None:
     reason = reviewed(table_of(runs, results, "IBCD"))["by_id"]["outliers"]["reason"]
     assert "Without row 3 the largest effect, of " in reason
     assert "I(" not in reason, "and a factor named I is no function of the formula"
+
+
+# --------------------------------------------------------------------------- the parts of a mixture
+def lattice(parts: int, degree: int) -> list[list[float]]:
+    """Return a simplex-lattice design: every blend whose parts are whole multiples of 1/degree."""
+    return [[at / degree for at in run] for run in product(range(degree + 1), repeat=parts) if sum(run) == degree]
+
+
+def centroid(parts: int) -> list[list[float]]:
+    """Return a simplex-centroid design: the equal blend of every group of the parts."""
+    groups = [group for size in range(1, parts + 1) for group in combinations(range(parts), size)]
+    return [[float(at in group) / len(group) for at in range(parts)] for group in groups]
+
+
+def scheffe(blends: np.ndarray) -> np.ndarray:
+    """Return the columns of the quadratic blending model: each part, then each product of two."""
+    return np.column_stack([blends, *(blends[:, a] * blends[:, b] for a, b in combinations(range(blends.shape[1]), 2))])
+
+
+#: What a review of a sound mixture must never say; "A run is out of line" waits for limits that depend on the design.
+NOT_OF_A_MIXTURE = {"The factors are correlated", "The runs may miss an effect that matters", "The response is curved"}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("total", "decimals"), [(1, 9), (1, 2), (100, 1), (100, 0)])
+@pytest.mark.parametrize(
+    "blends",
+    [lattice(3, 2), centroid(3), lattice(4, 2), centroid(4)],
+    ids=["{3,2}", "centroid 3", "{4,2}", "centroid 4"],
+)
+def test_a_mixture_is_fitted_as_statsmodels_fits_it_and_its_parts_are_not_called_correlated(
+    blends: list[list[float]], total: float, decimals: int
+) -> None:
+    rng = np.random.default_rng(8)
+    parts = len(blends[0])
+    runs = rng.permutation(np.array(blends + blends[:parts]))  # the pure blends are run twice
+    results = scheffe(runs) @ rng.normal(10, 5, scheffe(runs).shape[1]) + 0.3 * rng.standard_normal(len(runs))
+    printed = np.round(runs * total, decimals)
+    review = reviewed(table_of(printed.tolist(), results))
+    checks = review["by_id"]
+    assert not titles(review) & NOT_OF_A_MIXTURE
+    assert {check: checks[check]["status"] for check in ("runs_complete", "balance", "power", "aliasing")} == {
+        "runs_complete": "cannot_tell",
+        "balance": "not_applicable",
+        "power": "cannot_tell",
+        "aliasing": "ok",
+    }
+    assert checks["curvature"]["status"] == "ok"
+    said = " ".join([check["reason"] for check in checks.values()] + [step["action"] for step in review["next_steps"]])
+    assert "break the correlation" not in said
+    assert "mistyped" not in said
+    fractions = printed / printed.sum(axis=1, keepdims=True)
+    given = sm.OLS(results, scheffe(fractions)).fit()
+    fit = next(record["output"] for record in review["trace"] if record["tool"] == "analyze_experiment")
+    assert [row["coefficient"] for row in fit["coefficients"]] == pytest.approx(given.params.tolist())
+    assert [row["std_error"] for row in fit["coefficients"]] == pytest.approx(given.bse.tolist())
+    centred_r_squared = 1 - given.ssr / np.sum((results - results.mean()) ** 2)
+    assert fit["model_summary"]["r_squared"] == pytest.approx(centred_r_squared)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("settings", [(150.0, 170.0), (0.0, 1.0), ("P", "Q", "R")])
+@pytest.mark.parametrize("total", [1, 100])
+def test_a_process_factor_beside_a_mixture_is_fitted_as_one(settings: tuple, total: float) -> None:
+    """The library takes a process factor at 0 and 1 for a part of the mixture; as the rules code it, it does not."""
+    rng = np.random.default_rng(9)
+    blends = np.array([*centroid(3), *lattice(3, 1)])
+    runs = [[*blend, setting] for setting in settings for blend in blends]
+    order = rng.permutation(len(runs))
+    runs = [runs[at] for at in order]
+    at = np.array([run[:3] for run in runs])
+    shift = np.array([settings.index(run[3]) for run in runs], dtype=float)
+    results = scheffe(at) @ np.array([10, 12, 8, 9, -6, 4]) + 2 * shift + 0.3 * rng.standard_normal(len(runs))
+    printed = [[*np.round(blend * total, 6).tolist(), run[3]] for blend, run in zip(at, runs, strict=True)]
+    review = reviewed(table_of(printed, results, ["x1", "x2", "x3", "Heat"]))
+    assert not titles(review) & (NOT_OF_A_MIXTURE | {"The model does not fit"})
+    assert review["reading"]["design_found"].startswith("A mixture of 3 parts and 1 other factor(s) at ")
+    levels = [np.where(shift == level, 1.0, 0.0) for level in range(len(settings))]
+    changed = [at[:, [part]] * np.column_stack(levels[1:]) for part in range(3)]  # the linear blending, at each level
+    given = sm.OLS(results, np.column_stack([scheffe(at), *changed])).fit()
+    fit = next(record["output"] for record in review["trace"] if record["tool"] == "analyze_experiment")
+    assert fit["model_summary"]["mse_residual"] == pytest.approx(given.mse_resid)
+    assert fit["model_summary"]["df_residual"] == int(given.df_resid)
+
+
+@pytest.mark.slow
+def test_the_blocks_of_a_mixture_are_in_its_fit() -> None:
+    rng = np.random.default_rng(10)
+    runs = [[*blend, day] for day in (1, 2) for blend in rng.permutation(np.array(centroid(3))).tolist()]
+    at, day = np.array(runs)[:, :3], np.array(runs)[:, 3]
+    results = 5 * at[:, 0] + 30 * day + 0.3 * rng.standard_normal(len(runs))
+    table = table_of(runs, results, ["x1", "x2", "x3", "Day"])
+    table["columns"][3]["role"] = "block"
+    review = reviewed(table)
+    fit = next(record["output"] for record in review["trace"] if record["tool"] == "analyze_experiment")
+    given = sm.OLS(results, np.column_stack([scheffe(at), day - 1.5])).fit()
+    assert fit["model_summary"]["mse_residual"] == pytest.approx(given.mse_resid)
+
+
+@pytest.mark.slow
+def test_too_few_blends_for_a_quadratic_model_get_the_linear_one_and_are_told_what_it_cannot_follow() -> None:
+    runs = [[0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6], [0.4, 0.3, 0.3], [0.3, 0.4, 0.3]]
+    review = reviewed(table_of(runs, [10.2, 11.9, 14.1, 11.4, 12.0]))
+    checks = review["by_id"]
+    assert (checks["aliasing"]["status"], checks["curvature"]["status"]) == ("cannot_tell", "concern")
+    assert "a linear blending model only" in checks["aliasing"]["reason"]
+    assert "does better or worse than its parts alone give" in checks["curvature"]["reason"]
+
+
+@pytest.mark.slow
+def test_a_mixture_of_two_mixtures_is_left_to_a_reader() -> None:
+    """Two groups of parts, each with a total of its own: no blending model these rules know can be estimated."""
+    runs = [[a, 1 - a, b, 1 - b] for a in (0.2, 0.5, 0.8) for b in (0.2, 0.5, 0.8)]
+    review = reviewed(table_of(runs, np.random.default_rng(1).normal(10, 1, len(runs))))
+    assert {review["by_id"][check]["status"] for check in ("aliasing", "model")} == {"cannot_tell"}
+    assert not titles(review) & (NOT_OF_A_MIXTURE | {"The model does not fit"})
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        [[50 + 10 * a, 50 - 10 * a, b] for a, b in factorial(2)],  # two of the three add up to 100
+        [[50 + 10 * a, 50 - 10 * a] for a, _ in factorial(2)],
+        [[500 + a, 300 + b, 200 + c] for a, b, c in factorial(3)],  # near 1000 in every run, and moved one by one
+        [[0.5 + a / 1000, 0.3 + b / 1000, 0.2 + c / 1000] for a, b, c in factorial(3)],  # within 0.003 of 1
+        factorial(3, (0, 1)),
+        [[a, -a, b] for a, b in factorial(2)],
+    ],
+)
+def test_independent_factors_are_no_mixture_for_adding_up_to_nearly_one_sum(runs: list[list[float]]) -> None:
+    assert rules.read(table_of(runs)).parts == []
+
+
+def test_the_parts_of_a_mixture_are_found_beside_the_settings_of_a_process_and_a_part_that_never_moved() -> None:
+    parts = rules.read(
+        table_of([[*blend, heat] for heat in (150, 170) for blend in (100 * np.array(centroid(3)))])
+    ).parts
+    assert parts == ["A", "B", "C"]
+    held = [[60.0, 20.0, 10.0, 10.0], [20.0, 60.0, 10.0, 10.0], [20.0, 20.0, 50.0, 10.0], [40.0, 30.0, 20.0, 10.0]]
+    read = rules.read(table_of(held))
+    assert (read.parts, read.total) == (["A", "B", "C"], pytest.approx(90)), "the fourth is 10 in every run"

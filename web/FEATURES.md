@@ -1550,7 +1550,9 @@ What a careful reader, or an organization, asks before using a tool.
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
     The model fitted is the richest one whose terms the runs can estimate. The centre runs of a
     two-level design are its check for curvature, one centre run included, and one that shows a
-    curve is not called a run out of line.
+    curve is not called a run out of line. Factors that add up to one total in every run, as
+    fractions, percentages or amounts, are read as the parts of a mixture, beside any process
+    factors: a blending model is fitted, and their correlation is not called a fault.
     The spread of the residuals is judged against pure noise on the same runs, so runs made in
     duplicate do not raise a doubt by themselves. Where the runs cannot show whether the spread is
     even, as with every setting made twice and a term for each, the review does not call it even.

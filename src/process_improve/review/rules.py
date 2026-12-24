@@ -46,7 +46,16 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 from scipy import stats
+
+from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, _mixture_components
+from process_improve.experiments.analysis import _looks_like_mixture
+from process_improve.experiments.designs_mixture_process import (
+    MixtureProcessModel,
+    mixture_process_model,
+    scheffe_terms,
+)
 
 from . import calls
 from .schema import CHECKS, same
@@ -88,6 +97,8 @@ class Runs:
     numbers: list[int]  # each run's row in the table, from 1
     ordered: bool  # the rows are in the order the runs were made
     left_out: int  # rows with no setting for some factor
+    parts: list[str]  # the factors that are the parts of a mixture; none of a table of independent factors
+    total: float  # what the parts of each run add up to
 
     @property
     def names(self) -> list[str]:
@@ -115,25 +126,33 @@ class Runs:
         return tuple(row[name] for name in self.names)
 
     def coded(self) -> list[dict[str, Any]]:
-        """Return the factors' settings with each numeric factor from -1 at its lowest to +1 at its highest."""
+        """Return the factors' settings with each numeric factor from -1 at its lowest to +1 at its highest.
+
+        The parts of a mixture are fractions of its run's own total instead, so thirds printed as 0.33 add up to 1.
+        """
         ends = {n: (min(r[n] for r in self.rows), max(r[n] for r in self.rows)) for n in self.names if self.numeric(n)}
 
-        def code(name: str, value: Any) -> Any:  # noqa: ANN401 - a setting: a number, or a category's name
+        def code(name: str, row: dict[str, Any]) -> Any:  # noqa: ANN401 - a setting: a number, or a category's name
+            value = row[name]
+            if name in self.parts:
+                return value / sum(row[part] for part in self.parts)
             if name not in ends:
                 return value
             low, high = ends[name]
             return round(2 * (value - low) / (high - low) - 1, 6)
 
-        return [{name: code(name, row[name]) for name in self.names} for row in self.rows]
+        return [{name: code(name, row) for name in self.names} for row in self.rows]
 
     def centre(self) -> list[bool]:
         """Say of each run whether it is a centre run: every factor a number, at the middle of its range."""
-        if not all(self.numeric(name) for name in self.names):
+        if self.parts or not all(self.numeric(name) for name in self.names):
             return [False] * len(self.rows)
         return [not any(row.values()) for row in self.coded()]
 
     def two_level(self) -> bool:
-        """Whether every factor is at two settings, the centre runs aside."""
+        """Whether every factor is at two settings, the centre runs aside. The parts of a mixture have no levels."""
+        if self.parts:
+            return False
         corners = [row for row, centre in zip(self.rows, self.centre(), strict=True) if not centre]
         return all(len({row[name] for row in corners}) == 2 for name in self.names)
 
@@ -183,7 +202,42 @@ def read(table: dict[str, Any]) -> Runs:
         raise ValueError("A table needs three runs or more, and a factor with two settings or more.")
     title = str(table.get("title") or f"A table of {len(runs)} runs")[:120]
     numbers, ordered = [number for number, _ in kept], bool(orders) or table.get("in_run_order") is True
-    return Runs(title, factors, responses, bool(blocks), runs, numbers, ordered, len(rows) - len(kept))
+    left_out, blend = len(rows) - len(kept), _parts([c["name"] for c in factors], runs)
+    return Runs(title, factors, responses, bool(blocks), runs, numbers, ordered, left_out, *blend)
+
+
+def _parts(names: list[str], runs: list[dict[str, Any]]) -> tuple[list[str], float]:
+    """Return the factors that are the parts of a mixture, and what the parts of each run add up to; or none, and 1.
+
+    The library says what a mixture is, of fractions that add up to 1. A table can give the parts as percentages or
+    amounts, beside the settings of a process: so the parts are the factors that a least-squares fit needs to give 1
+    in every run, and the library is asked of their fractions. Two amounts with one sum are left as factors: nothing
+    tells them from two settings that were changed together.
+    """
+    numeric = [name for name in names if all(isinstance(run[name], int | float) for run in runs)]
+    settings = pd.DataFrame(runs)[names]
+    values = settings[numeric].to_numpy(dtype=float)
+    if len(numeric) < 2 or not np.isfinite(values).all():
+        return [], 1.0
+    weights = np.linalg.lstsq(values, np.ones(len(values)), rcond=None)[0]
+    parts = [name for name, weight in zip(numeric, weights, strict=True) if weight > weights.max() / 2]
+    sums = settings[parts].to_numpy(dtype=float).sum(axis=1)
+    total = float(np.median(sums))
+    # Independent factors that hardly move add up to nearly one sum too, so the sum must move less than each part does.
+    moved = float(np.ptp(settings[parts].to_numpy(dtype=float), axis=0).min()) if parts else 0.0
+    if (
+        len(parts) < (2 if abs(total - 1) <= BLEND_SUM_TOLERANCE else 3)
+        or sums.min() <= 0
+        or float(np.ptp(sums)) > moved / 10
+    ):
+        return [], 1.0
+    others = [name for name in names if name not in parts]
+    blend = settings[parts].astype(float).div(sums, axis=0)  # so that thirds printed as 0.33 add up to 1
+    if not others:
+        return (parts, total) if _looks_like_mixture(blend, parts) else ([], 1.0)
+    # The process settings only have to be outside 0 to 1, where the library would take them for parts too.
+    beside = blend.assign(**{name: 2.0 + np.arange(len(blend)) for name in others})
+    return (parts, total) if _mixture_components(beside, names) else ([], 1.0)
 
 
 def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> list[tuple[int, list[Any]]]:
@@ -220,7 +274,12 @@ def model_for(runs: Runs) -> str:
     The number of distinct settings does not say it: the centre runs of a two-level design give each factor a third
     setting, and one degree of freedom for all the squares together; and a fraction of resolution IV can hold more
     settings than there are two-factor interactions, and alias them with one another.
+
+    A mixture gets the quadratic or the linear blending model of Scheffe, or the formula of one with its process
+    factors beside it.
     """
+    if runs.parts:
+        return _blending(runs)[1]
     coded = runs.coded()
     main = [_columns_of([row[name] for row in coded], runs.numeric(name)) for name in runs.names]
     crossed = [a[:, [i]] * b for a, b in combinations(main, 2) for i in range(a.shape[1])]
@@ -228,6 +287,33 @@ def model_for(runs: Runs) -> str:
     if all(runs.numeric(name) for name in runs.names) and _estimable([*straight, *crossed, *(x**2 for x in main)]):
         return "quadratic"
     return "interactions" if _estimable([*straight, *crossed]) else "main_effects"
+
+
+def _blending(runs: Runs) -> tuple[str, str]:
+    """Return how rich a blending model the runs can estimate, "quadratic", "linear" or "", and its name for the tools.
+
+    With process factors the quadratic model lets each of them change the linear blending, or else shift the response.
+    The tools leave the blocks out of a mixture model they know by name, so with blocks it goes to them as a formula.
+    """
+    coded = {name: np.array([row[name] for row in runs.coded()]) for name in runs.names}
+    process = [name for name in runs.names if name not in runs.parts]
+    labels = {name: sorted({str(value) for value in coded[name]}) for name in process if not runs.numeric(name)}
+    beside = (
+        ("quadratic", "interactions"),
+        ("quadratic", "scheffe_quadratic + main_effects"),
+        ("linear", "main_effects"),
+    )
+    alone = (("quadratic", "scheffe_quadratic"), ("linear", "scheffe_linear"))
+    blocks = " + Block" if runs.block else ""
+    known = beside if process else alone
+    for rich, name in (*known, ("", known[-1][1])):  # the last is asked for all the same: the fit then says it fails
+        if process:
+            model = mixture_process_model(runs.parts, process, name, labels)
+        else:
+            model = MixtureProcessModel(name, tuple(scheffe_terms(runs.parts, name)))
+        if not rich or _estimable([model.matrix(coded)]):
+            break
+    return rich, model.formula_rhs() + blocks if process or blocks else name
 
 
 def _columns_of(settings: list[Any], numeric: bool) -> np.ndarray:
@@ -279,10 +365,13 @@ def _asked(runs: Runs, trace: Trace) -> list[Ask]:
         worst, table = _worst(_ok(trace.get(ask.id))), ask.input["design_matrix"]
         if worst is None or worst[0] < LIMITS["studentized"][0] or len(table) < 5:
             continue
+        if runs.parts and "effects" not in ask.input["analysis_type"]:  # no effect to compare the two fits by
+            continue
         fewer = table[: worst[1]] + table[worst[1] + 1 :]
         row, heading = _rows_of(runs, ask.response)[worst[1]], runs.heading(ask.response)
         why = f"The fit of {heading} again, without row {row} of the table: whether that one run decides the result."
-        again = dict(ask.input, design_matrix=fewer, analysis_type=["effects", "coefficients"])
+        kinds = [kind for kind in ask.input["analysis_type"] if kind in ("effects", "coefficients")]
+        again = dict(ask.input, design_matrix=fewer, analysis_type=kinds)
         asked.append(Ask("analyze_experiment", again, why, ask.response, row, f"T{len(asked) + 1}"))
     return asked
 
@@ -297,6 +386,8 @@ def _first(runs: Runs) -> list[Ask]:
     design = {"design_matrix": blocked, "model": model, "metric": measures, "effect_size": 1.0, "sigma": 1.0}
     if model == "main_effects":
         design["alias_terms"] = "interactions"
+    if runs.parts:  # what its other measures say of a mixture, no rule reads
+        design["metric"] = ["degrees_of_freedom", "column_correlation"]
     asked = [
         Ask("evaluate_design", design, "What the runs can estimate: balance, aliasing, degrees of freedom and power.")
     ]
@@ -312,11 +403,15 @@ def _first(runs: Runs) -> list[Ask]:
         asked.append(
             Ask("evaluate_design", trend, "Whether a factor's settings follow the order the runs were made in.")
         )
-    kinds = ["anova", "effects", "coefficients", "residual_diagnostics"]
+    # Beside the parts of a mixture, a process factor and a block leave the tool no effect of a part to give.
+    no_effect = runs.parts and (runs.block or len(runs.parts) < len(runs.names))
+    kinds = ["anova", *([] if no_effect else ["effects"]), "coefficients", "residual_diagnostics"]
     kinds += ["curvature_test"] if any(centre) and runs.two_level() else []
     for response in runs.responses:
         name = response["name"]
-        measured = [(place, row) for place, row in enumerate(runs.rows, 1) if row[name] is not None]
+        # The tools take a mixture as fractions of its total, and any other factor in the units of the table.
+        given = [row | settings for row, settings in zip(runs.rows, coded, strict=True)] if runs.parts else runs.rows
+        measured = [(place, row) for place, row in enumerate(given, 1) if row[name] is not None]
         if len(measured) < 3:
             continue
         keep = [*runs.names, name, *(["Block"] if runs.block else [])]
@@ -455,19 +550,21 @@ def _complete(runs: Runs) -> Answer:
     """Say whether each setting was run as often as the others: the centre runs aside, which are often repeated."""
     corners = [runs.settings(row) for row, centre in zip(runs.rows, runs.centre(), strict=True) if not centre]
     times = Counter(corners)
-    usual = Counter(times.values()).most_common(1)[0][0]
+    # In a mixture some blends are repeated on purpose, such as the pure ones and the centroid.
+    usual = 1 if runs.parts else Counter(times.values()).most_common(1)[0][0]
     odd = [f"{', '.join(map(_shown, point))} ({_times(count)})" for point, count in times.items() if count != usual]
     words = (
         f"The table holds {len(runs.rows)} runs at {len({runs.settings(row) for row in runs.rows})} different settings."
     )
     if odd:
         more = "; ..." if len(odd) > 3 else ""
-        words += f" Most settings were run {_times(usual)}, but not: {'; '.join(odd[:3])}{more}."
-        words += " A run may be missing, or a setting mistyped."
+        said = "These were run again" if runs.parts else f"Most settings were run {_times(usual)}, but not"
+        words += f" {said}: {'; '.join(odd[:3])}{more}."
+        words += "" if runs.parts else " A run may be missing, or a setting mistyped."
     if runs.left_out:
         words += f" {runs.left_out} row(s) with no setting for some factor were left out."
     words += " No rule knows which runs were planned, so it cannot say whether one is missing."
-    return Answer("concern" if odd or runs.left_out else "cannot_tell", words)
+    return Answer("concern" if (odd and not runs.parts) or runs.left_out else "cannot_tell", words)
 
 
 BALANCE = {
@@ -585,7 +682,32 @@ def _design_checks(runs: Runs, design: dict[str, Any], trend: dict[str, Any], tr
         "error_estimate": _error(design),
         "power": _power(design),
     }
-    return {check: answer for check, answer in answers.items() if answer}
+    return {check: answer for check, answer in answers.items() if answer} | (_of_a_mixture(runs) if runs.parts else {})
+
+
+def _of_a_mixture(runs: Runs) -> dict[str, Answer]:
+    """Answer the checks of the design that a mixture turns round: its parts cannot be balanced against one another."""
+    parts = f"{', '.join(map(runs.heading, runs.parts))} are the parts of a mixture: they add up to {_said(runs.total)}"
+    blending = {
+        "quadratic": Answer("ok", f"{parts}. The runs can estimate every term of a quadratic blending model."),
+        "linear": Answer(
+            "cannot_tell",
+            f"{parts}. The runs can estimate a linear blending model only, and no rule lists which of the terms it "
+            "leaves out go together.",
+        ),
+        "": Answer("cannot_tell", f"{parts}. The runs cannot estimate any of the blending models these rules know."),
+    }
+    return {
+        "balance": Answer(
+            "not_applicable",
+            f"{parts}, so more of one is less of the others. Every such design has them correlated: that is no fault.",
+        ),
+        "aliasing": blending[_blending(runs)[0]],
+        "power": Answer(
+            "cannot_tell",
+            f"{parts}. No part changes alone, so no rule says what effect of one would matter or how often it shows.",
+        ),
+    }
 
 
 # --------------------------------------------------------------------------- the checks of one response's fit
@@ -640,6 +762,20 @@ def _by_the_residual(runs: Runs, response: str, fit: Fit, call: str) -> Answer |
     return Answer("ok", words + (" One centre run shows only a large curvature." if one else ""), cited)
 
 
+def _seen(runs: Runs) -> Answer:
+    """Say whether the settings can show curvature, where no fit tested it by centre runs."""
+    if runs.parts and _blending(runs)[0] == "quadratic":
+        words = "The model has a term for each pair of the mixture's parts, so it can follow a curved response."
+        return Answer("ok", words)
+    if runs.parts:
+        words = "The runs are too few for a term for each pair of the mixture's parts, so the model cannot follow a "
+        return Answer("concern", words + "blend that does better or worse than its parts alone give.")
+    if not runs.two_level():
+        return Answer("ok", "Some factor has three settings or more, so the runs can see curvature in it.")
+    words = "Each factor has two settings and there are no centre runs, so the runs cannot see curvature: "
+    return Answer("concern", words + "the model is a straight line between the two settings of each factor.")
+
+
 EXACT = "the model uses every run, so it fits the results exactly"
 
 
@@ -648,8 +784,10 @@ def _exact(fit: Fit) -> bool:
     return (fit.get("model_summary") or {}).get("df_residual") == 0
 
 
-def _model(name: str, fit: Fit, call: str) -> Answer | None:
+def _model(name: str, fit: Fit, call: str, blend: bool = False) -> Answer | None:
     summary, lack = fit.get("model_summary") or {}, (fit.get("lack_of_fit") or {}).get("p_value")
+    if summary.get("rank_deficient") and blend:
+        return Answer("cannot_tell", f"{name}: the runs cannot estimate any of the blending models these rules know.")
     if summary.get("rank_deficient"):
         return Answer("problem", f"{name}: the runs cannot estimate every term of the model.")
     if _exact(fit):
@@ -780,6 +918,8 @@ def _outliers(
     words += "."
     with_it, less = _effects(fit), _effects(second[1]) if second and found.status != "ok" else {}
     with_it = {term: value for term, value in with_it.items() if not curved or term != _square(runs)}
+    if runs.parts and not fit.get("effects"):  # a blending coefficient is the response of a pure part, and no effect
+        with_it = {}
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
     if second and term in less:
         was, now = with_it[term], less[term]
@@ -806,7 +946,7 @@ def _fit_checks(
         name = runs.heading(response)
         bent = curved.get(response)
         curvature = _curvature(name, fit, call, _by_the_residual(runs, response, bent[1], bent[0]) if bent else None)
-        model = _model(name, fit, call)
+        model = _model(name, fit, call, bool(runs.parts))
         if curvature and curvature.status == "problem" and model and model.status == "ok":
             model = Answer("problem", f"{name}: the model has no term for the curvature that the centre runs show.")
         of_this = {
@@ -827,15 +967,8 @@ def _fit_checks(
         found |= {
             check: MISFIT for check in ("residuals", "outliers") if check in found and found[check].status != "ok"
         }
-    if "curvature" not in found and not runs.two_level():
-        found["curvature"] = Answer(
-            "ok", "Some factor has three settings or more, so the runs can see curvature in it."
-        )
-    elif "curvature" not in found:
-        words = "Each factor has two settings and there are no centre runs, so the runs cannot see curvature: "
-        found["curvature"] = Answer(
-            "concern", words + "the model is a straight line between the two settings of each factor."
-        )
+    if "curvature" not in found:
+        found["curvature"] = _seen(runs)
     return found
 
 
@@ -1146,6 +1279,10 @@ def _units(column: dict[str, Any]) -> dict[str, str]:
 def _design_found(runs: Runs, design: dict[str, Any]) -> str:
     centre, points = sum(runs.centre()), len({runs.settings(row) for row in runs.rows})
     what = f"A design in {len(runs.names)} factors at {points} settings"
+    if runs.parts:
+        beside = len(runs.names) - len(runs.parts)
+        what = f"A mixture of {len(runs.parts)} parts" + (f" and {beside} other factor(s)" if beside else "")
+        what += f" at {points} settings"
     if runs.two_level():
         corners = points - bool(centre)
         fraction = f"fractional factorial of resolution {design['roman']}" if design.get("roman") else "design"
