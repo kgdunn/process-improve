@@ -1266,6 +1266,12 @@ def _compute_e_optimality(ctx: _EvalContext) -> dict[str, Any]:
     parameter space is supported by the design.  ``e_efficiency`` scales it by
     the run count for comparison across designs of different size.
     """
+    if ctx.is_singular:
+        return {
+            "e_optimality": None,
+            "e_efficiency": None,
+            "note": "Design is rank-deficient for the specified model.",
+        }
     min_eig = float(np.linalg.eigvalsh(ctx.XtX).min())
     return {
         "e_optimality": min_eig,
@@ -1305,7 +1311,7 @@ def _compute_information_matrix(ctx: _EvalContext) -> dict[str, Any]:
         "log_determinant": float(logdet) if estimable else None,
         "d_criterion": float(np.exp(logdet / ctx.p)) if estimable else 0.0,
         "eigenvalues": eigenvalues.tolist(),
-        "e_criterion": float(eigenvalues.min()),
+        "e_criterion": 0.0 if ctx.is_singular else float(eigenvalues.min()),  # not its rounding error
         "rank": ctx.rank,
         "n_parameters": ctx.p,
         "n_runs": ctx.N,
@@ -1800,19 +1806,28 @@ def _compute_vif(ctx: _EvalContext) -> dict[str, Any]:
     return {"vif": {name: float(vif[i]) for i, name in enumerate(ctx.column_names) if not _is_intercept_col(name)}}
 
 
-def _compute_condition_number(ctx: _EvalContext) -> dict[str, float]:
-    """Condition number of the model matrix X."""
+def _compute_condition_number(ctx: _EvalContext) -> dict[str, Any]:
+    """Condition number of the model matrix X; None for a model the design cannot fit, whose X has no finite one.
+
+    With fewer runs than terms ``np.linalg.cond`` compares the singular values of the runs only, and
+    so passes over the directions the design says nothing of.
+    """
+    if ctx.is_singular:
+        return {"condition_number": None, "note": "Design is rank-deficient for the specified model."}
     cn = float(np.linalg.cond(ctx.X))
     return {"condition_number": cn}
 
 
-def _compute_scaled_condition_number(ctx: _EvalContext) -> dict[str, float]:
+def _compute_scaled_condition_number(ctx: _EvalContext) -> dict[str, Any]:
     """Condition number of the model matrix X with each column scaled to unit length.
 
     The scaling removes what the factors' units contribute, so the number measures only how
     nearly the columns are collinear: 1 for orthogonal columns, whatever their units. Belsley,
     Kuh and Welsch scale this way for their condition indexes; RS/Discover prints it as Cond. No.
+    None for a model the design cannot fit, as for ``condition_number``.
     """
+    if ctx.is_singular:
+        return {"scaled_condition_number": None, "note": "Design is rank-deficient for the specified model."}
     return {"scaled_condition_number": float(np.linalg.cond(_unit_length_columns(ctx.X)[0]))}
 
 

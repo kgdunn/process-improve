@@ -87,7 +87,8 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
   ``categorical_coding="effect"`` for the standard errors of those coefficients.
 - ``condition_number`` - conditioning of the model matrix.
 - ``scaled_condition_number`` - the same with each column scaled to unit length, so
-  the factors' units do not count: 1 for orthogonal columns.
+  the factors' units do not count: 1 for orthogonal columns. For a model the design cannot
+  fit, both are ``None`` with a note, as the efficiencies are.
 - ``information_matrix`` - :math:`X^\top X` itself, entry by entry, with what is
   read from it: its determinant, the D-criterion :math:`\det(X^\top X)^{1/p}`, the
   eigenvalues and the E-criterion, the rank of :math:`X` and the residual degrees of

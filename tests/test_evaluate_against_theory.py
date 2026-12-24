@@ -160,3 +160,37 @@ class TestPartialAliasesAreNamed:
     def test_a_design_of_orthogonal_effects_has_no_such_note(self, design_type: str) -> None:
         found = evaluate_design(_runs(generate_design(_factors(4), design_type)), model="quadratic", metric=ALIASING)
         assert found["notes"] == {"confounding": "No confounding detected."}
+
+
+class TestAModelTheDesignCannotFit:
+    """EX6-05: no measure of such a model is a number that reads as good."""
+
+    MEASURES = ("condition_number", "scaled_condition_number", "e_optimality", "e_efficiency", "d_efficiency")
+
+    @staticmethod
+    def _quadratic(runs: pd.DataFrame) -> np.ndarray:
+        a, b = runs["A"], runs["B"]
+        return np.column_stack([np.ones(len(runs)), a, b, a * b, a**2, b**2])
+
+    @pytest.mark.parametrize("copies", [1, 3])
+    def test_every_measure_is_none_with_the_rank_deficient_note(self, copies: int) -> None:
+        """A 2^2 has 4 runs for 6 terms; three copies have 12 runs, and still rank 4."""
+        runs = pd.concat([_factorial(2)] * copies, ignore_index=True)
+        assert np.linalg.matrix_rank(self._quadratic(runs)) == 4
+        metrics = ["condition_number", "scaled_condition_number", "e_optimality", "d_efficiency", "information_matrix"]
+        found = evaluate_design(runs, model="quadratic", metric=metrics)
+        assert [found[measure] for measure in self.MEASURES[:4]] == [None] * 4
+        assert {found["notes"][metric] for metric in metrics[:4]} == {found["notes"]["d_efficiency"]}
+        assert found["information_matrix"]["e_criterion"] == 0.0
+
+    def test_a_model_the_design_fits_has_numpys_numbers(self) -> None:
+        runs = pd.DataFrame(list(itertools.product([-1.0, 0.0, 1.0], repeat=2)), columns=["A", "B"])
+        x = self._quadratic(runs)
+        found = evaluate_design(
+            runs, model="quadratic", metric=["condition_number", "scaled_condition_number", "e_optimality"]
+        )
+        singular = np.linalg.svd(x, compute_uv=False)
+        unit = np.linalg.svd(x / np.linalg.norm(x, axis=0), compute_uv=False)
+        assert found["condition_number"] == pytest.approx(singular[0] / singular[-1])
+        assert found["scaled_condition_number"] == pytest.approx(unit[0] / unit[-1])
+        assert found["e_optimality"] == pytest.approx(singular[-1] ** 2)
