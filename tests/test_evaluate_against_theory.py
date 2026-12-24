@@ -194,3 +194,65 @@ class TestAModelTheDesignCannotFit:
         assert found["condition_number"] == pytest.approx(singular[0] / singular[-1])
         assert found["scaled_condition_number"] == pytest.approx(unit[0] / unit[-1])
         assert found["e_optimality"] == pytest.approx(singular[-1] ** 2)
+
+
+class TestVifOfRunsThatShareRandomEffects:
+    """EX6-03: the VIF is the collinearity of the columns, under random effects too."""
+
+    @staticmethod
+    def _split_plot(balanced: bool) -> pd.DataFrame:
+        """Return four whole plots of four runs, W set once for each; or the same with three runs lost."""
+        runs = pd.DataFrame(
+            [(plot, w, a, b) for plot, w in enumerate([-1.0, -1.0, 1.0, 1.0]) for a in (-1.0, 1) for b in (-1.0, 1)],
+            columns=["WholePlot", "W", "A", "B"],
+        )
+        return runs if balanced else runs.drop(index=[0, 5, 6])
+
+    @staticmethod
+    def _variance_over_that_of_an_orthogonal_column(runs: pd.DataFrame, ratio: float) -> dict[str, float]:
+        """Whiten the runs by the Cholesky factor of V, then regress each column on the others by least squares.
+
+        The constant alone stands for the column being orthogonal to the other effects.
+        """
+        same_plot = runs["WholePlot"].to_numpy()[:, None] == runs["WholePlot"].to_numpy()[None, :]
+        whiten = np.linalg.inv(np.linalg.cholesky(np.eye(len(runs)) + ratio * same_plot))
+        x = {name: whiten @ runs[name].to_numpy() for name in "WAB"}
+        x |= {f"{a}:{b}": whiten @ (runs[a] * runs[b]).to_numpy() for a, b in itertools.combinations("WAB", 2)}
+        constant = whiten @ np.ones(len(runs))
+
+        def left_over(column: np.ndarray, others: list[np.ndarray]) -> float:
+            basis = np.column_stack(others)
+            return float(np.sum((column - basis @ np.linalg.lstsq(basis, column, rcond=None)[0]) ** 2))
+
+        return {
+            name: left_over(column, [constant])
+            / left_over(column, [constant, *[other for key, other in x.items() if key != name]])
+            for name, column in x.items()
+        }
+
+    def test_an_orthogonal_split_plot_design_has_no_collinearity(self) -> None:
+        """It was 1 + 4 eta for W, the cost of setting W once for each whole plot."""
+        for ratio in (0.0, 1.0, 5.0):
+            found = evaluate_design(
+                self._split_plot(True), model="interactions", metric="vif", random_effects={"WholePlot": ratio}
+            )
+            assert found["vif"] == pytest.approx(dict.fromkeys(["W", "A", "B", "W:A", "W:B", "A:B"], 1.0))
+
+    @pytest.mark.parametrize("ratio", [0.3, 1.0, 8.0])
+    def test_the_vif_is_the_ratio_of_two_generalized_least_squares_variances(self, ratio: float) -> None:
+        runs = self._split_plot(False)
+        found = evaluate_design(runs, model="interactions", metric="vif", random_effects={"WholePlot": ratio})
+        expected = self._variance_over_that_of_an_orthogonal_column(runs, ratio)
+        assert found["vif"] == pytest.approx(expected, rel=1e-9)
+        assert max(expected.values()) > 1.05
+
+    def test_the_cost_of_the_whole_plots_stays_in_the_estimation_efficiency(self) -> None:
+        """Var(W) is (sigma_wp^2 + sigma^2 / 4) / 4 = 0.3125 with equal variances, and 1/16 for A."""
+        found = evaluate_design(
+            self._split_plot(True),
+            model="main_effects",
+            metric="estimation_efficiency",
+            random_effects={"WholePlot": 1.0},
+        )["estimation_efficiency"]
+        assert found["W"]["relative_standard_error"] == pytest.approx(np.sqrt(0.3125))
+        assert found["A"]["relative_standard_error"] == pytest.approx(np.sqrt(1 / 16))

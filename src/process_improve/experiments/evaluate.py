@@ -1796,12 +1796,22 @@ def _compute_vif(ctx: _EvalContext) -> dict[str, Any]:
     linear blending columns sum to one, so the classical form (which centers the columns)
     is undefined for them; the same expression is reported, as commercial software does: it is finite
     whenever the model is estimable, and the cross-product terms read as usual.
+
+    With random effects ``c = (X' V^-1 X)^-1``, and the sum of squares is taken in the same metric,
+    about the generalized least squares mean: ``z' V^-1 z``, with ``z`` the column less that mean. The VIF
+    is then still the coefficient's variance over what it would be were its column orthogonal to the
+    others in the same groups of runs, so it is 1 for every term of an orthogonal split-plot design.
+    What setting a factor once for each whole plot costs its coefficient is no collinearity, and is in
+    ``estimation_efficiency``.
     """
     if ctx.is_singular:
         return {"vif": None, "note": "Design is rank-deficient for the specified model."}
 
     assert ctx.XtX_inv is not None
     centred_ss = ((ctx.X - ctx.X.mean(axis=0)) ** 2).sum(axis=0)
+    if ctx.random_effects:
+        with_constant = ctx.information(np.column_stack([np.ones(ctx.N), ctx.X]))
+        centred_ss = np.diag(ctx.information(ctx.X - with_constant[0, 1:] / with_constant[0, 0]))
     vif = np.diag(ctx.XtX_inv) * centred_ss
     return {"vif": {name: float(vif[i]) for i, name in enumerate(ctx.column_names) if not _is_intercept_col(name)}}
 

@@ -72,7 +72,9 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
 - ``e_optimality`` - the smallest eigenvalue of :math:`X^\top X`, the
   worst-estimated direction in parameter space (**higher** is better).
 - ``vif`` - variance inflation factor per term; how much each coefficient
-  variance is inflated by non-orthogonality.
+  variance is inflated by non-orthogonality. With ``random_effects`` it is still that alone: 1
+  for every term of an orthogonal split-plot design, whose costlier whole-plot factor shows in
+  ``estimation_efficiency``.
 - ``estimation_efficiency`` - per term, the relative standard error
   :math:`\sqrt{c_{jj}}` (the coefficient's standard error in units of :math:`\sigma`,
   known before any run is made), and how much longer its confidence interval is than in
