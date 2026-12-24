@@ -10,9 +10,12 @@ import { Selection } from "./selection.js";
 import { DataTable } from "./table.js";
 import {
   barFigure,
+  columnsSentence,
+  columnsTitle,
   componentsFigure,
   componentsSentence,
   componentTitle,
+  projectSentence,
   scatterFigure,
   sequenceFigure,
 } from "./views.js";
@@ -22,13 +25,14 @@ const PLOTLY_JS = "4.1.1";
 
 const $ = (id) => document.getElementById(id);
 const store = new Selection();
-/** The model a file starts with. */
-const firstVariant = () => ({ kind: "PCA", n_components: 3, y_columns: [] });
+/** The model a file starts with. X is every numeric column that is neither a Y nor left out. */
+const firstVariant = () => ({ kind: "PCA", n_components: 3, y_columns: [], left_out: [], name: "Model 1" });
 const state = {
   table: null,
   recipe: null,
   opened: 0, // counts the tables shown, so an answer about an earlier one is known for what it is
   variant: firstVariant(),
+  others: [], // the project's other models, which the page keeps for "Save project" and does not show
   fit: null,
   modelKey: null, // the model last asked for; the fit on the page is that one, unless it could not be fitted
   views: [],
@@ -75,12 +79,11 @@ async function call(fn, payload = {}) {
   return reply;
 }
 
-/** Run an action, saying what it does, and say what went wrong if it fails. */
+/** Run an action, saying what it does, then what it answers (or "Ready"), or what went wrong if it fails. */
 async function act(what, action) {
   status(`${what}...`);
   try {
-    await action();
-    status("Ready", "ok");
+    status((await action()) || "Ready", "ok");
   } catch (err) {
     status(String(err.message ?? err), "error");
   }
@@ -120,7 +123,9 @@ function plotly() {
 function startOver() {
   store.forget();
   state.variant = firstVariant();
+  state.others = [];
   showVariant();
+  sayOfProject("");
   forgetFit();
   forgetExplanation();
   forgetCrossValidation();
@@ -130,6 +135,12 @@ function startOver() {
 function showVariant() {
   $("kind").value = state.variant.kind;
   $("components").value = state.variant.n_components;
+}
+
+/** Say what the page did with the project's models; it stays on the page, as the status line does not. */
+function sayOfProject(text) {
+  $("project-note").textContent = text;
+  $("project-note").hidden = !text;
 }
 
 /**
@@ -168,13 +179,15 @@ async function addStep(step) {
 // The model and its linked views
 // ---------------------------------------------------------------------------
 
+const numericColumns = () => state.table.columns.filter((c) => c.numeric).map((c) => c.id);
+
 function variant() {
-  const numeric = state.table.columns.filter((c) => c.numeric).map((c) => c.id);
+  const numeric = numericColumns();
   const y = state.variant.y_columns.filter((c) => numeric.includes(c));
   return {
     kind: state.variant.kind,
     n_components: state.variant.n_components,
-    x_columns: numeric.filter((c) => !y.includes(c)),
+    x_columns: numeric.filter((c) => !y.includes(c) && !state.variant.left_out.includes(c)),
     y_columns: y,
     excluded: [...store.excluded()],
   };
@@ -192,9 +205,11 @@ async function refit() {
   const asked = modelKey();
   if (asked !== state.modelKey) forgetExplanation();
   state.modelKey = asked;
+  const asks = variant();
+  const leftOut = numericColumns().filter((c) => !asks.x_columns.includes(c) && !asks.y_columns.includes(c));
   let reply;
   try {
-    reply = await call("api_fit", { recipe: state.recipe, variant: variant() });
+    reply = await call("api_fit", { recipe: state.recipe, variant: asks });
   } catch (err) {
     if (asked === state.modelKey) {
       describeModel("These charts show the model before the last change, which could not be fitted. It has ");
@@ -203,7 +218,7 @@ async function refit() {
     throw err;
   }
   if (asked !== state.modelKey) return; // the reader changed the model while this one was fitted
-  state.fit = reply;
+  state.fit = { ...reply, variant: asks, leftOut };
   $("code").textContent = reply.code + (state.cv && !cvStale() ? `\n${state.cv.code}` : "");
   $("cross-validate").disabled = false;
   describeModel();
@@ -220,6 +235,11 @@ function describeModel(before = "") {
   $("model-summary").textContent = fit
     ? `${before}${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${fit.r2x.map((r) => (100 * r).toFixed(1)).join(" + ")}%`
     : "";
+  $("model-columns").hidden = !fit;
+  if (!fit) return;
+  $("model-columns-title").textContent = columnsTitle(fit);
+  $("model-columns-list").textContent = columnsSentence(fit);
+  $("use-all-columns").hidden = !fit.leftOut.length;
 }
 
 function forgetFit() {
@@ -471,28 +491,54 @@ async function openFile(file) {
 }
 
 async function saveProject() {
+  const { recipe } = state;
+  const ids = new Set(state.table.rowIds);
+  // The project's other models go back in as they came. One the table can no longer fit (a recipe step dropped its
+  // column) would stop the whole project from being written, so it is left out, and the status line says so.
+  const others = [];
+  const lost = [];
+  for (const other of state.others) {
+    const kept = { ...other, excluded: other.excluded.filter((id) => ids.has(id)) };
+    try {
+      await call("api_fit", { recipe, variant: kept });
+      others.push(kept);
+    } catch (err) {
+      lost.push(`Saved without the model "${other.name}", which this table cannot fit: ${err.message}`);
+    }
+  }
   const reply = await call("api_save", {
-    recipe: state.recipe,
-    variants: [{ ...variant(), name: "Model 1" }],
+    recipe,
+    variants: [{ ...variant(), name: state.variant.name }, ...others],
     selections: store.toJSON().selections,
   });
   const bytes = Uint8Array.from(atob(reply.content), (c) => c.charCodeAt(0));
   const link = Object.assign(document.createElement("a"), {
     href: URL.createObjectURL(new Blob([bytes], { type: "application/zip" })),
-    download: `${state.recipe.source.name.replace(/\.[^.]+$/, "")}.mvproj`,
+    download: `${recipe.source.name.replace(/\.[^.]+$/, "")}.mvproj`,
   });
   link.click();
   URL.revokeObjectURL(link.href);
+  return lost.join(" ");
 }
 
 async function openProject(file) {
   const reply = await call("api_load", { content: base64Of(await file.arrayBuffer()) });
   showTable(reply, { project: true });
-  const [first] = reply.variants;
+  const [first, ...others] = reply.variants;
   if (first) {
-    state.variant = { kind: first.kind, n_components: first.n_components, y_columns: first.y_columns };
+    // A stored model that names no X columns takes every numeric column, as the page does.
+    const { x_columns: x, y_columns: y } = first;
+    state.variant = {
+      kind: first.kind,
+      n_components: first.n_components,
+      y_columns: y,
+      left_out: x.length ? numericColumns().filter((c) => !x.includes(c) && !y.includes(c)) : [],
+      name: first.name,
+    };
+    state.others = others;
     showVariant();
     store.exclude(first.excluded);
+    sayOfProject(projectSentence(reply.variants));
   }
   for (const [name, rows] of Object.entries(reply.selections)) store.saveSet(name, rows);
   await refit();
@@ -577,6 +623,10 @@ $("drop-columns").addEventListener("click", () =>
 $("use-y").addEventListener("click", () => {
   state.variant.y_columns = [...store.selected("cols")];
   store.clear("cols");
+  act("Refitting", refit);
+});
+$("use-all-columns").addEventListener("click", () => {
+  state.variant.left_out = [];
   act("Refitting", refit);
 });
 $("kind").addEventListener("change", (e) => {

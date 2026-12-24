@@ -63,6 +63,43 @@ export function componentTitle(prefix, component, r2) {
   return `${prefix}${component}${percent}`;
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** How many columns the fitted model uses, the heading of their list; `fit` is the page's fit, with its variant. */
+export function columnsTitle({ variables, variant, leftOut }) {
+  const all = variables.length + variant.y_columns.length + leftOut.length;
+  const y = variant.kind === "PLS" ? ` and ${variant.y_columns.length} as Y` : "";
+  return `The model uses ${variables.length} of ${plural(all, "column")} of numbers as X${y}`;
+}
+
+/** Which columns those are, and which are not in the model. */
+export function columnsSentence({ variables, variant, leftOut }) {
+  const parts = [`X: ${variables.join(", ")}.`];
+  const y = variant.y_columns;
+  if (y.length) parts.push(`${variant.kind === "PLS" ? "Y" : "Chosen as Y, which PCA does not use"}: ${y.join(", ")}.`);
+  if (leftOut.length) parts.push(`Left out of the model: ${leftOut.join(", ")}.`);
+  return parts.join(" ");
+}
+
+/** What the page did with the models of a project it opened: "" when the only one is shown as it was stored. */
+export function projectSentence(variants) {
+  const named = (v) => `"${v.name}" (${v.kind}, ${plural(v.n_components, "component")})`;
+  const [first, ...others] = variants;
+  const parts = [];
+  if (others.length)
+    parts.push(
+      `This project holds ${variants.length} models. The page shows the first, ${named(first)}. ` +
+        `"Save project" keeps the rest as they were: ${others.map(named).join(", ")}.`,
+    );
+  const both = first.x_columns.filter((c) => first.y_columns.includes(c));
+  if (both.length)
+    parts.push(
+      `The stored model also uses ${both.join(", ")}, a Y column, as X. The page cannot fit that: ` +
+        `it shows the model without ${both.join(", ")} in X, so its numbers differ from the stored ones.`,
+    );
+  return parts.join(" ");
+}
+
 /** How a list of values encodes: "number" when every value present is a finite number, else "category". */
 export function encodingKind(values) {
   const present = values.filter((v) => v !== null && v !== undefined && v !== "");

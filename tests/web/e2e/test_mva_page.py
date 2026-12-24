@@ -16,14 +16,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from process_improve.multivariate import PCA
 from process_improve.workbench import Project, Recipe, SourceFile, Variant
 from tests.web._browser import close
-from tests.web._support import WEB, load_module
+from tests.web._support import ROOT, WEB, load_module
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 UPSET = ["52", "53", "54"]
+LDPE = ROOT / "src" / "process_improve" / "datasets" / "multivariate" / "LDPE" / "LDPE.csv"
 
 
 @pytest.fixture
@@ -362,3 +364,83 @@ def test_charts_of_a_model_that_could_not_be_replaced_say_so_and_another_file_cl
     page.wait_for_function("document.getElementById('status').dataset.state === 'error'")
     assert page.text_content("#model-summary") == ""
     assert not page.evaluate("document.getElementById('scores').data?.length > 0"), "the first file's scores are gone"
+
+
+# ---------------------------------------------------------------------------
+# A project's model is the one the page fits (WEB3B-07)
+# ---------------------------------------------------------------------------
+
+
+def r2x_of(x: pd.DataFrame, components: int) -> list[float]:
+    """Return the fraction of X each component of a PCA explains, from a fit made here and not by the page."""
+    scaled = (x - x.mean()) / x.std(ddof=1)
+    model = PCA(n_components=components).fit(scaled)
+    residual = [float((model.spe_.iloc[:, a] ** 2).sum()) for a in range(components)]
+    cumulative = 1 - np.array(residual) / float((scaled**2).to_numpy().sum())
+    return np.diff(cumulative, prepend=0.0).tolist()
+
+
+@pytest.mark.dataset
+@pytest.mark.parametrize(
+    ("table", "columns"),
+    [
+        (pd.read_csv(LDPE, index_col=0), ["Tin", "Tmax1", "Tout1", "Press"]),
+        (table_of(3), ["a", "b", "c"]),
+    ],
+    ids=["ldpe", "synthetic"],
+)
+def test_a_project_that_models_some_of_the_columns_is_fitted_on_those(page, table, columns) -> None:
+    open_project(page, project_of(table, Variant("PCA", 2, x_columns=tuple(columns))))
+    fitted = page.evaluate("window.__mva.state.fit")
+    np.testing.assert_allclose(fitted["r2x"], r2x_of(table[columns], 2), atol=5e-4)
+    percents = " + ".join(f"{100 * r:.1f}" for r in r2x_of(table[columns], 2))
+    assert page.text_content("#model-summary").endswith(f"R²X {percents}%")
+    title = f"The model uses {len(columns)} of {table.shape[1]} columns of numbers as X"
+    assert page.text_content("#model-columns-title") == title
+    listed = page.text_content("#model-columns-list")
+    assert listed.startswith(f"X: {', '.join(columns)}. Left out of the model: ")
+    # The reader can go back to every column, and a column made afterwards joins the model.
+    page.click("#use-all-columns")
+    page.wait_for_function("n => window.__mva.state.fit.variables.length === n", arg=table.shape[1])
+    assert page.is_hidden("#use-all-columns")
+
+
+def test_a_pls_project_keeps_its_own_x_and_y(page) -> None:
+    table = table_of(3)
+    stored = Variant("PLS", 1, x_columns=("a", "c"), y_columns=("e",))
+    open_project(page, project_of(table, stored))
+    np.testing.assert_allclose(page.evaluate("window.__mva.state.fit.r2x"), stored.fit(table).r2x(), atol=5e-4)
+    assert page.text_content("#model-columns-title") == "The model uses 2 of 5 columns of numbers as X and 1 as Y"
+    assert page.text_content("#model-columns-list") == "X: a, c. Y: e. Left out of the model: b, d."
+    assert page.input_value("#kind") == "PLS"
+    assert page.is_hidden("#project-note")
+
+
+def save_project(page: Any, path: Path) -> Project:  # noqa: ANN401
+    """Press "Save project" and read what it wrote with the package."""
+    with page.expect_download() as download:
+        page.click("#save-project")
+    download.value.save_as(path)
+    page.wait_for_function("document.getElementById('status').dataset.state !== 'busy'")
+    return Project.load(path)
+
+
+def test_a_project_of_two_models_says_which_is_shown_and_saves_both(page, tmp_path) -> None:
+    models = (
+        Variant("PCA", 2, x_columns=("a", "b", "c"), excluded=(4,), name="Three columns"),
+        Variant("PLS", 1, x_columns=("a", "b"), y_columns=("d",), excluded=(5, 6), name="Quality"),
+    )
+    open_project(page, project_of(table_of(3), *models))
+    note = page.text_content("#project-note")
+    assert note.startswith('This project holds 2 models. The page shows the first, "Three columns" (PCA, 2 comp')
+    assert '"Quality" (PLS, 1 component)' in note
+    assert save_project(page, tmp_path / "both.mvproj").variants == models
+    assert page.text_content("#status") == "Ready"
+
+    # Without its Y column the second model cannot be fitted: the project is still saved, and the page says so.
+    page.evaluate("window.__mva.store.select('cols', ['d'])")
+    page.click("#drop-columns")
+    page.wait_for_function("document.querySelectorAll('#steps li').length === 1")
+    ready(page)
+    assert [v.name for v in save_project(page, tmp_path / "one.mvproj").variants] == ["Three columns"]
+    assert page.text_content("#status").startswith('Saved without the model "Quality", which this table cannot fit')

@@ -48,7 +48,7 @@ In numbers: 93 Definitely lines, of which 12 are in process-improve and 58 partl
   - **PRJ-4.1** Start a working copy new or as a copy of another model's; edit and delete it. *(partly in process-improve)*
     - Start a working copy as new (the whole primary table, X and Y as marked at import, unit variance) or as a copy of another model's. Editing a model makes a new one, fitted at once; the old one is kept. Deleting a working copy deletes its model.
     - Save the column roles as the default for every new working copy.
-    - Already there: Variant is a frozen dataclass, so a copy is one call (dataclasses.replace). The page holds one model.
+    - Already there: Variant is a frozen dataclass, so a copy is one call (dataclasses.replace). The page shows one model: a project's first, on the X and Y columns it stores. It keeps the project's other models and saves them again.
   - **PRJ-4.2** Each change makes a new model, fitted at once and linked to the model it came from; the old one is kept. *(not in process-improve)*
     - A new model is PCA of X when there is no Y, and PLS when there is; it is fitted at once, and the model it came from is kept.
 - **PRJ-5** Descriptive statistics of the working copy, on its included rows. *(partly in process-improve)*

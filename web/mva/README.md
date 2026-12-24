@@ -119,6 +119,10 @@ One zip file:
   `recipe.py` is written for the reader and never read back.
 - The data is the source file itself, so nothing is re-encoded and no dependency is
   added (Parquet would need pyarrow, a large download in the browser).
+- The page shows the project's first variant, on the X and Y columns it stores, and lists them under
+  "The model uses ... columns". A numeric column the variant does not name stays out of the model until
+  the reader puts it back. The other variants are named on the page and "Save project" writes them again;
+  one that the table can no longer be fitted to (its column was dropped) is left out, and the page says so.
 - Opening a project refits each variant from the source and the recipe, and compares
   the result with the stored arrays. A difference is reported, with what changed (the
   library version or the data), instead of silently trusted.

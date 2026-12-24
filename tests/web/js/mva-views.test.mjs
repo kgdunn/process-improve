@@ -13,6 +13,8 @@ import {
   WEBGL_ABOVE,
   barFigure,
   chooseLabels,
+  columnsSentence,
+  columnsTitle,
   componentTitle,
   componentsFigure,
   componentsSentence,
@@ -21,6 +23,7 @@ import {
   markerSizes,
   plain,
   pointStyles,
+  projectSentence,
   scatterFigure,
   sequenceFigure,
   viridis,
@@ -255,6 +258,25 @@ describe("how many components", () => {
     assert.match(componentsSentence({ ...cv, recommended: 1, heldOut: "rows" }), /^Recommended: 1 component, .*rows/);
     assert.match(componentsSentence({ ...cv, q2: [0.3, 0.5, null] }, 3), /With 3: Q²X not available ± 0.06/);
     assert.doesNotMatch(componentsSentence(cv, 7), /With/);
+  });
+});
+
+describe("which model the page shows", () => {
+  const fit = (kind, y, leftOut) => ({ variables: ["a", "b"], variant: { kind, y_columns: y }, leftOut });
+
+  test("the columns of X, of Y and those left out are counted and named", () => {
+    assert.equal(columnsTitle(fit("PCA", [], [])), "The model uses 2 of 2 columns of numbers as X");
+    assert.equal(columnsSentence(fit("PCA", [], [])), "X: a, b.");
+    assert.equal(columnsTitle(fit("PLS", ["y"], ["c"])), "The model uses 2 of 4 columns of numbers as X and 1 as Y");
+    assert.equal(columnsSentence(fit("PLS", ["y"], ["c"])), "X: a, b. Y: y. Left out of the model: c.");
+    assert.equal(columnsSentence(fit("PCA", ["y"], [])), "X: a, b. Chosen as Y, which PCA does not use: y.");
+  });
+
+  test("a stored model the page cannot fit is said, and one it shows as stored needs no words", () => {
+    const one = { name: "M", kind: "PLS", n_components: 1, x_columns: ["a", "b"], y_columns: ["y"] };
+    assert.equal(projectSentence([one]), "");
+    assert.match(projectSentence([{ ...one, x_columns: ["a", "y"] }]), /also uses y, a Y column, as X\. The page cannot/);
+    assert.match(projectSentence([one, { ...one, name: "N", n_components: 2 }]), /"N" \(PLS, 2 components\)\.$/);
   });
 });
 
