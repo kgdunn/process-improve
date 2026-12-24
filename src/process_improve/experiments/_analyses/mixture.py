@@ -85,8 +85,10 @@ def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
 
 
 #: A total of the factors is constant to rounding, or nearly so, when it varies over the runs by no more than this
-#: fraction of what the factor that varies the most adds to it. The factors of a factorial give 1 or more.
-_CONSTANT, _NEARLY_CONSTANT = 1e-6, 0.2
+#: fraction of what the factor that varies the most adds to it, and the factors move freely from the last one up.
+#: The factors of a designed experiment give 1 or more, and proportions rounded to one decimal up to 0.7 (2,000
+#: blends of 3, 4 and 5 parts): between nearly constant and free the runs do not say which they are.
+_CONSTANT, _NEARLY_CONSTANT, _FREE = 1e-6, 0.2, 0.75
 
 
 def what_the_runs_hold(df: pd.DataFrame, factor_cols: list[str], *, scheffe_form: bool) -> dict[str, Any]:
@@ -98,7 +100,8 @@ def what_the_runs_hold(df: pd.DataFrame, factor_cols: list[str], *, scheffe_form
     - ``{"constant_total": {...}}``: another sum is the same in every run, such as that of components in percent, or
       for a model of *scheffe_form* nearly so. It has the ``factors`` in the sum, and the ``low`` and ``high`` of
       their total over the runs, both ``None`` for factors that enter the sum with different weights.
-    - Nothing: the runs do not show it, as a design with no more runs than factors.
+    - Nothing: the runs do not show it, as a design with no more runs than factors, or proportions rounded to one
+      decimal, whose total moves less than free factors move it and more than a held total moves.
     """
     numeric = [c for c in factor_cols if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])]
     values = df[numeric].to_numpy(dtype=float)
@@ -113,7 +116,7 @@ def what_the_runs_hold(df: pd.DataFrame, factor_cols: list[str], *, scheffe_form
     parts = np.ptp(values * weights, axis=0)
     spread = np.ptp(values @ weights) / parts.max() if parts.max() > 0 else np.inf
     if spread > _NEARLY_CONSTANT:
-        return {"mixture_components": []}
+        return {"mixture_components": []} if spread >= _FREE else {}
     exact = spread <= _CONSTANT
     tolerance = _CONSTANT if exact else _NEARLY_CONSTANT
     held = np.flatnonzero(parts > tolerance * parts.max())

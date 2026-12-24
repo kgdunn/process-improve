@@ -625,6 +625,27 @@ def test_a_process_factor_at_zero_and_one_does_not_hide_the_components() -> None
     assert found["predicted_responses"]["y"] == pytest.approx(best, abs=1e-3)
 
 
+#: Eight blends with each proportion rounded to one decimal: their totals are 0.9, 1.0 and 1.1.
+ROUGH = {
+    "x1": [0.2, 0.5, 0.3, 0.6, 0.1, 0.4, 0.7, 0.3],
+    "x2": [0.4, 0.2, 0.5, 0.3, 0.2, 0.1, 0.2, 0.3],
+    "x3": [0.5, 0.3, 0.3, 0.1, 0.6, 0.6, 0.2, 0.3],
+}
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_blends_rounded_until_their_total_moves_are_not_called_process_factors() -> None:
+    """They were: the steepest ascent, which main refuses for a model of this form, then left the simplex."""
+    runs = pd.DataFrame(ROUGH)
+    runs["y"] = 10 * runs["x1"] + 5 * runs["x2"] + 8 * runs["x3"] + 12 * runs["x1"] * runs["x3"]
+    fit = analyze_experiment(runs, response_column="y", model=FULL, analysis_type="coefficients")
+    assert "mixture_components" not in fit
+    assert "constant_total" not in fit
+    for method in ("steepest_ascent", "steepest_descent", "ridge_analysis"):
+        with pytest.raises(ValueError, match="of a blend, whose components sum to 1"):
+            optimize_responses([fit], [WIDE], method=method)
+
+
 @pytest.mark.parametrize(
     ("columns", "scheffe_form", "expected"),
     [
@@ -656,6 +677,9 @@ def test_a_process_factor_at_zero_and_one_does_not_hide_the_components() -> None
         ({"a": [1, 2], "b": [8, 5]}, True, {}),
         # nearly a constant total, in a model with an intercept
         ({"a": [0.7, 0.4, 0.1, 0.3], "b": [0.3, 0.7, 0.9, 0.7]}, False, {}),
+        # proportions rounded to one decimal, with totals from 0.9 to 1.1: neither held nor free
+        (ROUGH, True, {}),
+        (ROUGH, False, {}),
     ],
 )
 def test_what_the_runs_show_of_a_total(columns: dict, scheffe_form: bool, expected: dict) -> None:

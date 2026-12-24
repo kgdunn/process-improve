@@ -16,7 +16,9 @@
   Components in percent sum to 100 in every run, and `"desirability"` gave 0% of each as the best, at a response of
   29.1 where no run passes 12.0. The coefficients of `analyze_experiment` hold such a total under `constant_total`,
   also of proportions rounded so far that their sums miss 1, and `optimize_responses`, `steepest_path` and the plots
-  over the coded box name it and say to give fractions that sum to 1 (#1980).
+  over the coded box name it and say to give fractions that sum to 1. Runs that show neither a held total nor free
+  factors, as proportions rounded to one decimal whose sums run from 0.9 to 1.1, have neither key, and the fit is
+  read as it was (#1980).
 - **A stored result without `mixture_components` is read as it was, but for a named Scheffé model.** One of
   `scheffe_linear` or `scheffe_quadratic` is of a blend, by the name in its `model_summary`: the linear one was
   searched over the cube, to 25.0 at 1.0 of each component where the best blend has 11.2. Fit again a mixture stored
