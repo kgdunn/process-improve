@@ -423,6 +423,18 @@ class TestTheMaximumOverTheBall:
         sampled = evaluate_design(design, **options)["max_prediction_variance"]
         assert dense * 0.98 < sampled <= climbed["max_prediction_variance"] * (1 + 1e-9)
 
+    def test_the_default_falls_short_by_more_with_fewer_samples_and_fds_follows_it(self) -> None:
+        """A face-centred design in six factors: the search finds the maximum, and the default stays below it."""
+        design = generate_design(_factors(6), "ccd", alpha="face_centered", random_state=1)
+        options = {"model": "quadratic", "region": "spherical"}
+        climbed = evaluate_design(design, metric="g_efficiency", max_search="optimize", n_samples=2000, **options)
+        gaps = []
+        for n_samples in (1000, 50_000):
+            found = evaluate_design(design, metric=["g_efficiency", "fds"], n_samples=n_samples, **options)
+            assert found["fds"]["max_prediction_variance"] == found["max_prediction_variance"]
+            gaps.append(1 - found["max_prediction_variance"] / climbed["max_prediction_variance"])
+        assert gaps[0] > gaps[1] > 0
+
     def test_a_box_behnken_design_in_three_factors_by_hand(self) -> None:
         """On the axes the points (sqrt(3), 0, 0) are farther out than any run; the variance there is a lower bound."""
         runs = _runs(generate_design(_factors(3), "box_behnken", n_center_points=3, random_state=1))

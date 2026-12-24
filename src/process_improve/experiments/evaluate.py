@@ -1751,7 +1751,8 @@ def _compute_fds(ctx: _EvalContext) -> dict[str, Any]:
     region, since the FDS curve is the distribution over the region; boundary points
     would bias it upward. Its value at fraction 1 is the maximum over the region,
     which the boundary points added by ``include_vertices`` help locate, so the curve
-    ends at ``max_prediction_variance``, the value ``g_efficiency`` uses.
+    ends at ``max_prediction_variance``. That is the value ``g_efficiency`` uses with the default
+    ``max_search="sample"``; with ``"optimize"`` it uses the larger one that its search finds.
     """
     if ctx.is_singular:
         return {"fds": None, "note": "Design is rank-deficient for the specified model."}
@@ -3621,11 +3622,12 @@ def evaluate_design(  # noqa: PLR0913
     max_search : {"sample", "optimize"}
         How the region maximum of the prediction variance (in ``g_efficiency``) is found.
         ``"sample"`` (default) takes the largest value over the sample and the boundary
-        points, so it can fall a little short of the maximum. ``"optimize"`` then climbs from the
-        best of those points by a compass
-        search inside the cube or the ball, so a maximum between the vertices is found rather than
-        missed: the variance of a design's projection often peaks inside a face or an
-        edge. Over a :class:`DesignRegion` it is the sample's maximum, and a note says so.
+        points, so it falls short of the maximum, by more with more factors and fewer samples, and
+        the G-efficiency reads high. ``"optimize"`` then climbs from the best of those points by a
+        compass search inside the cube or the ball, so a maximum between the vertices is found
+        rather than missed: the variance of a design's projection often peaks inside a face or an
+        edge. Over a :class:`DesignRegion` it is the sample's maximum, and a note says so. The
+        maximum of ``fds`` is always that of ``"sample"``.
     random_effects : mapping of str to float, or None
         For runs that share random effects: each key a column of the design that labels a
         run's group (the ``WholePlot`` of a split-plot design; the rows and the columns of a

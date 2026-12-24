@@ -253,7 +253,8 @@ same region sample it reports:
 - a coarse 11-point ``quantiles`` summary.
 
 The ``average_prediction_variance`` and ``g_efficiency`` metrics are derived from
-this same region machinery, so they are consistent with the ``fds`` payload.
+this same region machinery, so by default they are consistent with the ``fds`` payload,
+which always reads the sample whatever ``integration`` and ``max_search`` are.
 
 Two options make the region average and maximum exact rather than sampled:
 
@@ -269,7 +270,7 @@ Two options make the region average and maximum exact rather than sampled:
   search inside the cube, or inside the ball when ``region="spherical"``. The largest
   prediction variance of a design's projection often
   lies inside a face or an edge, where a sample can miss it and overstate the
-  G-efficiency. Over a region with constraints there is no such search, and a note says so.
+  G-efficiency, by more with more factors and fewer samples. Over a region with constraints there is no such search, and a note says so.
 
 .. code-block:: python
 
