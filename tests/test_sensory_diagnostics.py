@@ -265,6 +265,7 @@ class TestAssessorVarianceEquality:
         assert_rate(
             lambda rng: assessor_variance_equality(self._draw(rng, slopes=slopes)).loc[0, "p_equal_variance"] < 0.05,
             0.05,
+            draws=500,  # enough to fail at a true rate of 0.15 nearly every time
         )
 
     @pytest.mark.slow
