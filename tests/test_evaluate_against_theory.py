@@ -17,7 +17,7 @@ import pytest
 from process_improve.experiments import Factor, compare_designs, evaluate_design, generate_design
 from process_improve.experiments.compare import MEASURES
 from process_improve.experiments.design_bias import integrated_bias
-from process_improve.experiments.evaluate import _term_degree
+from process_improve.experiments.evaluate import _center_of_symmetry, _term_degree
 
 ALIASING = ["clear_effects", "alias_structure", "confounding"]
 
@@ -175,14 +175,76 @@ class TestTheUnitsOfTheSettingsDoNotCount:
         found = evaluate_design(160 + 10 * _resolution_iv(), model="main_effects", metric="alias_structure")
         assert found["alias_structure"] == ["A = BCD", "B = ACD", "C = ABD", "D = ABC", "AB = CD", "AC = BD", "AD = BC"]
 
-    def test_levels_that_are_not_symmetric_about_the_middle(self) -> None:
-        """Three levels 0, 1, 10, all combinations and then with runs lost: the rank over the coded columns."""
+    @pytest.mark.parametrize(("center", "unit"), [(0.0, 1.0), (160.0, 10.0), (0.3, 0.1)])
+    @pytest.mark.parametrize("change", ["no run lost", "axial run lost", "run added"])
+    def test_a_run_lost_or_added_does_not_move_the_center(self, change: str, center: float, unit: float) -> None:
+        """The cube of a composite design keeps AB = CD: judged by numpy in the coded units it was made in."""
+        axial = 8**0.25 * np.vstack([np.eye(4), -np.eye(4)])
+        added = {
+            "no run lost": np.vstack([axial, np.zeros((3, 4))]),
+            "axial run lost": np.vstack([axial[1:], np.zeros((3, 4))]),
+            "run added": np.array([[1.5, 0.0, 0.0, 0.0]]),
+        }[change]
+        coded = pd.concat([_resolution_iv(), pd.DataFrame(added, columns=list("ABCD"))], ignore_index=True)
+        assert np.corrcoef(coded["A"] * coded["B"], coded["C"] * coded["D"])[0, 1] == pytest.approx(1.0)
+        runs = center + unit * coded
+        found = evaluate_design(runs, model="main_effects", metric=ALIASING, max_alias_order=2)
+        assert found["alias_structure"] == ["AB = CD", "AC = BD", "AD = BC"]
+        assert _clear(runs) == _not_combinations_of_the_others(coded) == list("ABCD")
+
+    @pytest.mark.parametrize(("center", "unit"), [(0.0, 1.0), (160.0, 10.0)])
+    @pytest.mark.parametrize("lost", [False, True])
+    def test_an_axial_run_lost_leaves_an_interaction_confounded_with_the_blocks(
+        self, lost: bool, center: float, unit: float
+    ) -> None:
+        """A:B sets the two blocks of the cube, and the axial runs are a third: one value of A:B in each."""
+        axial = pd.DataFrame(8**0.25 * np.vstack([np.eye(3), -np.eye(3)]), columns=list("ABC"))
+        coded = pd.concat([_factorial(3), axial.iloc[int(lost) :], pd.DataFrame(np.zeros((3, 3)), columns=list("ABC"))])
+        block = np.where(coded["A"] * coded["B"] > 0, 1, 2)
+        block[8:] = 3
+        assert (coded["A"] * coded["B"]).groupby(block).nunique().tolist() == [1, 1, 1]
+        runs = (center + unit * coded).assign(Block=block)
+        found = evaluate_design(runs, model="main_effects", metric=["clear_effects", "alias_structure"])
+        assert found["clear_effects"]["confounded_with_blocks"] == ["A:B"]
+        assert "A:B" not in found["clear_effects"]["two_factor_interactions"]
+        assert found["alias_structure"] == ["AB = Block"]
+
+    @staticmethod
+    def _center_by_counting(settings: pd.Series) -> float:
+        """Count, for the middle of every pair of settings, the runs whose mirror image is a setting too."""
+        distinct = settings.unique()
+        middle = (settings.min() + settings.max()) / 2
+        centers = {(a + b) / 2 for a in distinct for b in distinct}
+        return min(centers, key=lambda c: (-sum((2 * c - s) in distinct for s in settings), abs(c - middle)))
+
+    @pytest.mark.parametrize("some", [[0, 4, 8, 12, 17, 22], [0, 12, 13, 14, 18, 20]])
+    def test_levels_with_no_center_of_symmetry(self, some: list[int]) -> None:
+        """Levels 0, 1, 10: the rank of the columns about the setting that the docstring names as the origin."""
         full = pd.DataFrame(list(itertools.product([0.0, 1.0, 10.0], repeat=3)), columns=list("ABC"))
+        assert [self._center_by_counting(full[name]) for name in full] == [5.0] * 3  # a tie: the middle of the range
         assert _clear(full) == ["A", "B", "C", "A:B", "A:C", "B:C"]
-        some = full.iloc[[0, 4, 8, 12, 17, 22]]
-        clear = _clear(some)
-        assert clear == _not_combinations_of_the_others((some - 5) / 5)
+        runs = full.iloc[some]
+        clear = _clear(runs)
+        assert clear == _not_combinations_of_the_others(runs - [self._center_by_counting(runs[n]) for n in runs])
         assert len(clear) < 6
+
+    def test_the_center_does_not_depend_on_the_direction_of_a_factor(self) -> None:
+        """Two centers as good and as far from the middle, one on each side: the middle is taken."""
+        settings = np.array([0.0, 1, 1, 2, 2, 8, 8, 9, 9, 10])
+        assert _center_of_symmetry(settings) == pytest.approx(5.0)
+        lopsided = np.array([0.0, 3, 3, 4, 4, 5, 5, 16])
+        assert _center_of_symmetry(-lopsided) == pytest.approx(-_center_of_symmetry(lopsided)) == pytest.approx(-4.0)
+        sided = np.array([0.0, 2, 2, 2, 8, 8, 8, 10.5, 1, 1, 9.5, 9.5])
+        assert _center_of_symmetry(-sided) == pytest.approx(-_center_of_symmetry(sided))
+
+    def test_a_factor_of_very_many_settings_takes_the_middle_of_its_range(self) -> None:
+        settings = np.linspace(0, 1, 2001) ** 2
+        assert _center_of_symmetry(settings) == 0.5
+
+    def test_settings_that_differ_by_rounding_mirror_each_other(self) -> None:
+        """0.1 + 0.2 is not 0.3 in floating point, and is one setting with it."""
+        settings = np.array([0.1 + 0.2, 0.3, 0.1, 0.1, 0.2, 0.2, 0.9])
+        assert _center_of_symmetry(settings) == pytest.approx(0.2)
 
     @pytest.mark.parametrize("levels", [(-1, 1), (0, 1), (150, 170)])
     def test_the_effects_lost_to_the_blocks_are_the_same(self, levels: tuple[float, float]) -> None:

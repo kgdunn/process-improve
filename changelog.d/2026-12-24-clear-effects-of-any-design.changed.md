@@ -7,7 +7,7 @@
   factorial with one run lost, and never more effects than runs less one. The components of a mixture, which add up to
   1, are not clear either. Regular fractions in coded units answer as before.
 - **`alias_structure`, `confounding` and `clear_effects` do not depend on the units of the settings.** Each numeric
-  factor is first coded from -1 to +1 by its range. A half fraction of resolution IV given with settings of 0 and 1, or
+  factor is first coded about its center, the setting about which the most runs have a mirrored setting. A half fraction of resolution IV given with settings of 0 and 1, or
   150 and 170, now has the aliases it has with -1 and +1; those between interactions were missed. They still list
   full aliases only; where effects are partly aliased, `result["notes"]` now counts the pairs, gives the largest
   correlation and names the metrics to read them in.

@@ -426,8 +426,12 @@ is the most factors in an interaction a chain lists:
 ``clear_effects`` names the main effects and two-factor interactions that the model of all of them
 determines: an effect whose column is not a linear combination of the others (a multiple
 correlation with them above 0.995, a variance inflation above 100, counts as one). Each numeric
-factor is first coded from -1 to +1 by its range, here and in ``alias_structure`` and ``confounding``,
-so the answer does not depend on the units of the settings. On a regular
+factor is first coded about its center, here and in ``alias_structure`` and ``confounding``,
+so the answer does not depend on the units of the settings. The center is the setting about which the
+most runs have a mirrored setting, so a run lost from a symmetric design does not move it; a tie goes to
+the center nearest the middle of the range. A factor whose settings have no center of symmetry, such as
+the levels 0, 1 and 10 or those of a constrained region, gets an origin by the same rule, and in a
+design too small to fit every effect the clear effects depend on that origin. On a regular
 fraction that is an effect aliased with no other main effect and no two-factor interaction. A
 12-run Plackett-Burman design in 11 factors has no clear effect, a definitive screening design in
 four factors or more has its main effects only, and a design of :math:`N` runs has at most

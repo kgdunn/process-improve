@@ -102,7 +102,10 @@ class EvaluateDesignInput(BaseModel):
             "confounding (as alias_structure, full aliases only; notes says when effects are partly aliased), "
             "resolution, defining_relation, clear_effects (the main effects and two-factor interactions that the "
             "model of all of them determines, none a linear combination of the others; a multiple correlation with "
-            "them above 0.995, a variance inflation above 100, counts as one), "
+            "them above 0.995, a variance inflation above 100, counts as one; it, alias_structure and confounding "
+            "first code each numeric factor about its center, the setting about which the most runs are mirrored, a "
+            "tie going to the one nearest the middle of the range; without such a symmetry, as for levels 0, 1 and "
+            "10, the clear effects of a small design depend on that origin), "
             "minimum_aberration, moment_aberration. A matrix of more terms a side than the server's formula-term "
             "cap (settings.max_formula_terms) is left out, its summary values kept, and 'left_out' says so."
         ),

@@ -2709,12 +2709,46 @@ def _treatment_names(ctx: _EvalContext) -> list[str]:
     return [name for name in ctx.factor_names if name not in {"Block", "RunOrder"}]
 
 
-def _coded_by_range(ctx: _EvalContext) -> pd.DataFrame:
-    """Return the design with each numeric factor coded from -1 to +1 by the middle and half the width of its range.
+#: Settings of a factor closer than this fraction of its range are one setting, and mirror each other.
+_SAME_SETTING = 1e-9
+#: Most distinct settings of a factor whose pairs are searched for its center.
+_MOST_SETTINGS = 2000
+
+
+def _center_of_symmetry(values: np.ndarray) -> float:
+    """Return the setting about which the most runs have a mirrored setting: the center of a factor's settings.
+
+    A run lost from a symmetric design, or one added to it, moves the middle of the range and not this
+    center. It is the middle of the range for a symmetric design, and a tie goes to the center nearest that
+    middle, as it does for the levels 0, 1 and 10 run equally often, which have no center of symmetry.
+    """
+    ordered = np.sort(values)
+    middle = float(ordered[0] + ordered[-1]) / 2.0
+    same = max(_SAME_SETTING * float(ordered[-1] - ordered[0]), relative_tolerance(ordered, rtol=1e-12))
+    first = np.flatnonzero(np.diff(ordered, prepend=-np.inf) > same)
+    if len(first) > _MOST_SETTINGS:
+        # shortcut: the pairs of settings are too many to hold; group their sums in parts if such a design is met.
+        return middle
+    levels, runs = ordered[first], np.diff(first, append=len(ordered))
+    # Two levels mirror each other about half their sum, and a level mirrors itself. So a center's runs are
+    # those of every pair of levels with its sum.
+    i, j = np.triu_indices(len(levels))
+    sums = levels[i] + levels[j]
+    order = np.argsort(sums)
+    start = np.flatnonzero(np.diff(sums[order], prepend=-np.inf) > 2.0 * same)
+    mirrored = np.add.reduceat(np.where(i == j, runs[i], runs[i] + runs[j])[order], start)
+    centers = np.add.reduceat(sums[order], start) / np.diff(start, append=len(order)) / 2.0
+    best = centers[mirrored == mirrored.max()]
+    away = np.abs(best - middle)
+    return float(best[away <= away.min() + same].mean())  # two at one distance, one on each side: the middle
+
+
+def _coded_about_center(ctx: _EvalContext) -> pd.DataFrame:
+    """Return the design with each numeric factor measured from its center, in units of half its range.
 
     An effect is one of coded factors: with levels 150 and 170 the product of two factors is nearly a
-    combination of the factors themselves, whatever the design. A factor that does not vary, and one of
-    labels, stay as they are.
+    combination of the factors themselves, whatever the design. The center is
+    :func:`_center_of_symmetry`. A factor that does not vary, and one of labels, stay as they are.
     """
     design = ctx.design_df.copy()
     for name in ctx.factor_names:
@@ -2723,12 +2757,12 @@ def _coded_by_range(ctx: _EvalContext) -> pd.DataFrame:
         values = design[name].astype(float)
         low, high = float(values.min()), float(values.max())
         if high - low > relative_tolerance([low, high], rtol=1e-12):  # else rounding in a constant setting
-            design[name] = (2.0 * values - low - high) / (high - low)
+            design[name] = (values - _center_of_symmetry(values.to_numpy())) / ((high - low) / 2.0)
     return design
 
 
 def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
-    """Mark the runs that are not center runs: those with a numeric factor away from the middle of its range.
+    """Mark the runs that are not center runs: those with a numeric factor away from its center.
 
     A center run has every numeric factor coded zero, so the column of an effect of those
     factors is zero there. It tells such an effect apart from the blocks only through its
@@ -2738,7 +2772,7 @@ def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
     numeric = [name for name in _treatment_names(ctx) if pd.api.types.is_numeric_dtype(ctx.design_df[name])]
     if not numeric:
         return np.ones(len(ctx.design_df), dtype=bool)
-    return ~np.isclose(_coded_by_range(ctx)[numeric].to_numpy(dtype=float), 0.0).all(axis=1)
+    return ~np.isclose(_coded_about_center(ctx)[numeric].to_numpy(dtype=float), 0.0).all(axis=1)
 
 
 def _lost_to_blocks(columns: np.ndarray, ctx: _EvalContext) -> bool:
@@ -2983,7 +3017,7 @@ def _term_word(column: str, factor_names: list[str]) -> str:
 
 
 def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
-    """Detect aliasing via correlation of the columns of the coded factors' effects (:func:`_coded_by_range`).
+    """Detect aliasing via correlation of the columns of the coded factors' effects (:func:`_coded_about_center`).
 
     One chain per alias set, keyed by its first main effect or two-factor interaction, with
     the aliases of up to ``max_alias_order`` factors; a set with none of them is left out.
@@ -2994,7 +3028,7 @@ def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
     # Build an expanded model matrix with higher-order terms for alias detection
     factor_str = " + ".join(ctx.factor_names)
     order = min(len(ctx.factor_names), max(2, ctx.max_alias_order))
-    data = _patsy_data(_coded_by_range(ctx), ctx.categorical_coding, ctx.reduced_rank)
+    data = _patsy_data(_coded_about_center(ctx), ctx.categorical_coding, ctx.reduced_rank)
     dm = dmatrix(f"({factor_str}) ** {order}", data, return_type="dataframe")
     X_full = np.asarray(dm, dtype=float)
     col_names = list(dm.columns)
@@ -3058,13 +3092,13 @@ class _EffectColumns:
 def _effect_columns(ctx: _EvalContext) -> _EffectColumns:
     """Build the columns of every main effect and two-factor interaction, whatever the model.
 
-    The numeric factors are coded by their ranges first (:func:`_coded_by_range`).
+    The numeric factors are coded about their centers first (:func:`_coded_about_center`).
     A label factor is in orthogonal contrasts whatever ``categorical_coding`` is: aliasing belongs to
     the design, and in 0/1 dummy columns a factor would correlate with its own interactions in a full
     factorial too.
     """
     names = [name for name in ctx.factor_names if name != "Block"]
-    data = _patsy_data(_coded_by_range(ctx)[names], "orthogonal", ctx.reduced_rank)
+    data = _patsy_data(_coded_about_center(ctx)[names], "orthogonal", ctx.reduced_rank)
     dm = dmatrix(pairwise_rhs(names), data, return_type="dataframe")
     X = np.asarray(dm, dtype=float)
     # A label factor with one label in every run has no column, so it has no effect to list.
@@ -3095,10 +3129,10 @@ def _note_beyond_full_aliases(ctx: _EvalContext) -> dict[str, str]:
     if partial.size:
         notes.append(
             f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions are partly "
-            f"aliased: their columns, the factors coded from -1 to +1, are correlated, |r| up to {partial.max():.3g}. "
-            "alias_structure and confounding list full aliases only. For the partial ones, evaluate the main-effects "
-            "model of the coded design with the metrics alias_matrix (the bias of each main effect by each "
-            "interaction) and column_correlation (the correlation of each pair)."
+            "aliased: their columns, the factors coded about their centers, are correlated, |r| up to "
+            f"{partial.max():.3g}. alias_structure and confounding list full aliases only. For the partial ones, "
+            "evaluate the main-effects model of the coded design with the metrics alias_matrix (the bias of each main "
+            "effect by each interaction) and column_correlation (the correlation of each pair)."
         )
     return {"note": " ".join(notes)} if notes else {}
 
@@ -3163,7 +3197,7 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
 
     In any design that is so when the model of the intercept, every main effect and every
     two-factor interaction determines the effect: its column is not a linear combination of the
-    others. Each numeric factor is first coded by the middle and half the width of its range, so the
+    others. Each numeric factor is first measured from its center (:func:`_center_of_symmetry`), so the
     answer does not depend on the units or the origin of its settings. On a regular fraction this is
     Wu and Hamada's definition, and it gives no more than ``N - 1`` clear effects in ``N`` runs
     whatever the design. An effect may be clear and yet correlated with others, as in a full factorial
@@ -3576,7 +3610,12 @@ def evaluate_design(  # noqa: PLR0913
         combination of the others: a multiple correlation with them above 0.995, a variance
         inflation above 100, counts as one), ``"minimum_aberration"``, ``"moment_aberration"``.
         ``"clear_effects"``, ``"alias_structure"`` and ``"confounding"`` first code each numeric factor
-        from -1 to +1 by its range, so they do not depend on the units of the settings.
+        about its center, so they do not depend on the units of the settings. The center is the
+        setting about which the most runs have a mirrored setting, so a run lost from a symmetric
+        design, or one added to it, does not move it; a tie goes to the center nearest the middle of
+        the range. A factor whose settings have no center of symmetry (levels 0, 1 and 10; a
+        constrained region) has an origin by that rule all the same, and in a design too small to
+        fit every effect the clear effects depend on it.
         ``"g_efficiency"`` is ``100 * p / (N * max d(x))`` (Atkinson, Donev and
         Tobias; Montgomery), not its square root. ``"correlation"`` is between the model's
         second-order terms once the main effects are taken out of each; for the plain correlation of
