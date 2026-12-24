@@ -136,6 +136,21 @@ describe("saved sets", () => {
     assert.deepEqual([...store.selected("rows")], ["1", "2"]);
   });
 
+  test("a set is shown with its rows in the table and a count of the others, which it keeps", () => {
+    const store = new Selection();
+    store.saveSet("A", ["1", "2", "3"]);
+    store.saveSet("B", ["1"]);
+    const shown = (ids) => store.setsIn(ids).map((s) => [s.name, [...s.rows], s.gone]);
+    assert.deepEqual(shown(["2", "3", "4"]), [
+      ["A", ["2", "3"], 1],
+      ["B", [], 1],
+    ]);
+    assert.deepEqual(shown(["1", "2", "3", "4"]), [
+      ["A", ["1", "2", "3"], 0],
+      ["B", ["1"], 0],
+    ]);
+  });
+
   test("renaming keeps a set's rows, color and place; a clash or an empty name is refused", () => {
     const store = new Selection();
     store.saveSet("A", ["1"]);

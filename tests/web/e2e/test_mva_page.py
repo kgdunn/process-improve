@@ -593,3 +593,39 @@ def test_one_component_is_drawn_as_one_and_explains_a_group(page) -> None:
     page.dispatch_event("#components", "change")
     page.wait_for_function("document.getElementById('scores').layout.yaxis.title.text.startsWith('t2')")
     page.wait_for_function("document.getElementById('loadings').data[0].type === 'scatter'")
+
+
+# ---------------------------------------------------------------------------
+# A saved set whose rows left the table (WEB3B-15)
+# ---------------------------------------------------------------------------
+
+
+def test_a_project_saves_after_rows_of_a_set_were_filtered_out(page, tmp_path) -> None:
+    open_table(page, "one.csv", table_of(1).assign(number=range(25)))
+    page.evaluate("window.__mva.store.saveSet('A', ['0', '1', '2']); window.__mva.store.saveSet('B', ['0'])")
+    page.fill("#filter", "number > 0")
+    page.click("#add-filter")
+    page.wait_for_function("document.querySelectorAll('#steps li').length === 1")
+    ready(page)
+    shown = "Array.from(document.querySelectorAll('#sets button'), (b) => b.textContent)"
+    assert page.evaluate(shown) == ["A (2, and 1 no longer in the table)", "B (0, and 1 no longer in the table)"]
+    page.click("#sets button")
+    assert page.evaluate("[...window.__mva.store.selected('rows')]") == ["1", "2"]
+
+    path = tmp_path / "filtered.mvproj"
+    assert save_project(page, path).selections == {"A": [1, 2], "B": []}
+    said = page.text_content("#status")
+    assert 'Saved without 1 row of the set "A", no longer in the table.' in said
+    assert 'Saved without 1 row of the set "B", no longer in the table.' in said
+
+    # Undoing the step brings the rows back into the sets; the project opened again holds what it was saved with.
+    page.click("#undo")
+    page.wait_for_function("document.querySelectorAll('#steps li').length === 0")
+    ready(page)
+    assert page.evaluate(shown) == ["A (3)", "B (1)"]
+    page.set_input_files("#open-project", str(path))
+    page.wait_for_function("document.querySelectorAll('#steps li').length === 1")
+    ready(page)
+    assert page.evaluate(shown) == ["A (2)", "B (0)"]
+    assert save_project(page, path).selections == {"A": [1, 2], "B": []}
+    assert page.text_content("#status") == "Ready"

@@ -171,6 +171,19 @@ export class Selection {
     return [...this.#sets].map(([name, { rows, colour }]) => ({ name, rows: new Set(rows), colour }));
   }
 
+  /**
+   * The saved sets as a table of these row ids shows them: [{ name, rows, gone, color }], `rows` the set's rows in
+   * the table and `gone` how many a recipe step took out of it. The set keeps those, so undoing the step brings
+   * them back.
+   */
+  setsIn(rowIds) {
+    const ids = new Set(rowIds);
+    return this.sets().map(({ name, rows, colour }) => {
+      const here = combine(rows, "intersection", ids);
+      return { name, rows: here, gone: rows.size - here.size, colour };
+    });
+  }
+
   /** The rows of a saved set, as a new set. */
   setRows(name) {
     const found = this.#sets.get(String(name));

@@ -172,6 +172,7 @@ function showTable(reply, { project = false } = {}) {
   $("steps").replaceChildren(
     ...reply.steps.map((text) => Object.assign(document.createElement("li"), { textContent: text })),
   );
+  drawSets();
   $("code").textContent = reply.code;
   $("undo").disabled = !reply.recipe.steps.length;
   $("save-project").disabled = false;
@@ -478,6 +479,14 @@ async function saveProject() {
   // column) would stop the whole project from being written, so it is left out, and the status line says so.
   const others = [];
   const lost = [];
+  // A project's sets name rows of its table, so the file holds the rows still in it; the page keeps the rest, which
+  // undoing the step brings back.
+  const sets = store.setsIn(state.table.rowIds);
+  for (const { name, gone } of sets)
+    if (gone)
+      lost.push(
+        `Saved without ${gone} ${gone === 1 ? "row" : "rows"} of the set "${name}", no longer in the table.`,
+      );
   for (const other of state.others) {
     const kept = { ...other, excluded: other.excluded.filter((id) => ids.has(id)) };
     try {
@@ -490,7 +499,7 @@ async function saveProject() {
   const reply = await call("api_save", {
     recipe,
     variants: [{ ...variant(), name: state.variant.name }, ...others],
-    selections: store.toJSON().selections,
+    selections: Object.fromEntries(sets.map(({ name, rows }) => [name, [...rows]])),
   });
   const bytes = Uint8Array.from(atob(reply.content), (c) => c.charCodeAt(0));
   const link = Object.assign(document.createElement("a"), {
@@ -555,13 +564,13 @@ function showToolbar() {
 
 function drawSets() {
   $("sets").replaceChildren(
-    ...store.sets().map(({ name, rows, colour }) => {
+    ...store.setsIn(state.table?.rowIds ?? []).map(({ name, rows, gone, colour }) => {
       const button = document.createElement("button");
       button.type = "button";
       const swatch = Object.assign(document.createElement("span"), { className: "swatch" });
       swatch.style.background = colour;
-      button.append(swatch, `${name} (${rows.size})`);
-      button.addEventListener("click", () => store.selectSet(name));
+      button.append(swatch, `${name} (${rows.size}${gone ? `, and ${gone} no longer in the table` : ""})`);
+      button.addEventListener("click", () => store.select("rows", rows));
       return button;
     }),
   );
