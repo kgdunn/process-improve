@@ -1595,7 +1595,8 @@ def _at_levels(space: _SearchSpace, labels: Mapping[str, Any], factor_names: lis
     if space.starts and combinations > _MOST_COMBINATIONS:
         msg = (
             f"The categorical factors {sorted(labels)} have {combinations} combinations of levels, and at most "
-            f"{_MOST_COMBINATIONS} are searched. Hold some of them at one level with search_bounds, as "
+            f"{_MOST_COMBINATIONS} are searched; 'desirability' alone searches more, where every model is first-order. "
+            "Hold some of them at one level with search_bounds, as "
             f"{{{next(iter(labels))!r}: (0, 1)}} does at +1."
         )
         raise ValueError(msg)
