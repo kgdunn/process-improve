@@ -1552,7 +1552,9 @@ What a careful reader, or an organization, asks before using a tool.
     two-level design are its check for curvature, one centre run included, and one that shows a
     curve is not called a run out of line. Factors that add up to one total in every run, as
     fractions, percentages or amounts, are read as the parts of a mixture, beside any process
-    factors: a blending model is fitted, and their correlation is not called a fault.
+    factors: a blending model is fitted, and their correlation is not called a fault. A factor of three
+    labels or more is fitted by its coefficients. A fit that the tools refuse is said to be
+    refused, with the reason, and is not taken for a table with no results.
     The spread of the residuals is judged against pure noise on the same runs, so runs made in
     duplicate do not raise a doubt by themselves. Where the runs cannot show whether the spread is
     even, as with every setting made twice and a term for each, the review does not call it even.

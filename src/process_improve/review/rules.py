@@ -110,8 +110,10 @@ class Runs:
         return next((c["heading"] for c in self.factors + self.responses if c["name"] == name), name)
 
     def headed(self, term: str) -> str:
-        """Return a term of the model in the table's headings: ``A:B`` as ``A x B``."""
-        return " x ".join(self.heading(name) for name in term.split(":"))
+        """Return a term of the model in the table's headings: ``A:B`` as ``A x B``, and ``C[S.P]`` as ``C at P``."""
+        found = (re.fullmatch(r"(\w+)\[S\.(.*)\]", part) for part in re.split(r":(?![^\[]*\])", term))
+        parts = zip(re.split(r":(?![^\[]*\])", term), found, strict=True)
+        return " x ".join(f"{self.heading(at[1])} at {at[2]}" if at else self.heading(part) for part, at in parts)
 
     def worded(self, aliases: str) -> str:
         """Return a chain of aliases, ``A = B:C + D:E``, in the table's headings."""
@@ -403,8 +405,10 @@ def _first(runs: Runs) -> list[Ask]:
         asked.append(
             Ask("evaluate_design", trend, "Whether a factor's settings follow the order the runs were made in.")
         )
-    # Beside the parts of a mixture, a process factor and a block leave the tool no effect of a part to give.
-    no_effect = runs.parts and (runs.block or len(runs.parts) < len(runs.names))
+    # Beside the parts of a mixture, a process factor and a block leave the tool no effect of a part to give. Three
+    # labels have no one effect either, and the tool refuses the whole call that asks for it.
+    several = any(len({row[name] for row in runs.rows}) > 2 for name in runs.names if not runs.numeric(name))
+    no_effect = several or (runs.parts and (runs.block or len(runs.parts) < len(runs.names)))
     kinds = ["anova", *([] if no_effect else ["effects"]), "coefficients", "residual_diagnostics"]
     kinds += ["curvature_test"] if any(centre) and runs.two_level() else []
     for response in runs.responses:
@@ -770,9 +774,15 @@ def _seen(runs: Runs) -> Answer:
     if runs.parts:
         words = "The runs are too few for a term for each pair of the mixture's parts, so the model cannot follow a "
         return Answer("concern", words + "blend that does better or worse than its parts alone give.")
-    if not runs.two_level():
+    if runs.two_level() and any(runs.centre()):
+        return UNKNOWN
+    numeric = [name for name in runs.names if runs.numeric(name)]
+    if not numeric:
+        return Answer("not_applicable", "No factor is a number: the response has no curve between labels.")
+    if any(len({row[name] for row in runs.rows}) > 2 for name in numeric):
         return Answer("ok", "Some factor has three settings or more, so the runs can see curvature in it.")
-    words = "Each factor has two settings and there are no centre runs, so the runs cannot see curvature: "
+    each = "Each factor" if len(numeric) == len(runs.names) else "Each factor that is a number"
+    words = f"{each} has two settings and there are no centre runs, so the runs cannot see curvature: "
     return Answer("concern", words + "the model is a straight line between the two settings of each factor.")
 
 
@@ -923,7 +933,8 @@ def _outliers(
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
     if second and term in less:
         was, now = with_it[term], less[term]
-        words += f" Without row {second[2]} the largest effect, of {runs.headed(term)}, is {_said(now)}; "
+        kind = "effect" if fit.get("effects") else "coefficient"
+        words += f" Without row {second[2]} the largest {kind}, of {runs.headed(term)}, is {_said(now)}; "
         words += f"with it, {_said(was)}." + (" Its sign changes." if was * now < 0 else "")
         cited += [_cited(now, second[0], *_effect_key(second[1], term)), _cited(was, call, *_effect_key(fit, term))]
     return Answer(found.status, words, tuple(cited))
@@ -1318,6 +1329,19 @@ def _findings(
     return [{"id": f"F{at}"} | found for at, found in enumerate(findings, 1)], steps[:12]
 
 
+def _refused(runs: Runs, asked: list[Ask], trace: Trace) -> list[str]:
+    """Say of each response whose fit was made and gave nothing that the fit failed, with the tool's own reason."""
+    first = [ask for ask in asked if ask.response and not ask.without and not ask.curved]
+    said = []
+    for ask in first:
+        record = trace.get(ask.id)
+        if record and not _ok(record):
+            output = record.get("output")
+            reason = output.get("error") if isinstance(output, dict) else None
+            said.append(f"The tool did not fit {runs.heading(ask.response)}: {reason or 'it gave nothing'}"[:1500])
+    return said
+
+
 def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, Any]:
     """Write the review of a table from what its calls gave. ``report`` is a report whose numbers to compare."""
     runs = read(table)
@@ -1343,12 +1367,16 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
         answers["data_as_analyzed"] = Answer(
             "cannot_tell", "No number of the document was placed among the numbers of these fits."
         )
-    absent = Answer(
-        "not_applicable", "No document was given beside the table." if fits else "The table holds no result to fit."
-    )
+    refused = _refused(runs, asked, trace)
+    absent = Answer("not_applicable", "The table holds no result to fit.")
+    if refused and not fits:
+        absent = Answer("cannot_tell", " ".join(refused))
+    elif fits:
+        absent = Answer("not_applicable", "No document was given beside the table.")
     checks = []
     for check in CHECKS:
-        answer = answers.get(check) or (absent if not fits or check == "data_as_analyzed" else UNKNOWN)
+        of_a_fit = check in ("curvature", "model", "residuals", "outliers") and not fits
+        answer = answers.get(check) or (absent if of_a_fit or check == "data_as_analyzed" else UNKNOWN)
         checks.append(
             {"id": check, "status": answer.status, "reason": answer.reason[:1500], "evidence": list(answer.evidence)}
         )
@@ -1359,7 +1387,7 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
     summary += f"a problem in {count['problem']}, {count['cannot_tell']} left to a reader, "
     summary += f"{count['not_applicable']} not applicable."
     summary += f" {len(made) - len(differ)} number(s) of the document were reproduced." if document else ""
-    state = "analysis_done" if made else "data_no_analysis" if fits else "plan_only"
+    state = "analysis_done" if made else "data_no_analysis" if fits or refused else "plan_only"
     return {
         "schema_version": "0.2",
         "title": runs.title,
@@ -1370,7 +1398,7 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
         "claims": made,
         "conclusions": [],
         "next_steps": steps,
-        "not_checked": NOT_CHECKED,
+        "not_checked": [*NOT_CHECKED, *refused],
     }
 
 

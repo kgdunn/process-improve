@@ -12,8 +12,10 @@ from itertools import combinations, product
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 import statsmodels.api as sm
+import statsmodels.formula.api as smf
 from scipy import stats
 
 from process_improve.review import calls, rules, schema
@@ -403,3 +405,60 @@ def test_the_parts_of_a_mixture_are_found_beside_the_settings_of_a_process_and_a
     held = [[60.0, 20.0, 10.0, 10.0], [20.0, 60.0, 10.0, 10.0], [20.0, 20.0, 50.0, 10.0], [40.0, 30.0, 20.0, 10.0]]
     read = rules.read(table_of(held))
     assert (read.parts, read.total) == (["A", "B", "C"], pytest.approx(90)), "the fourth is 10 in every run"
+
+
+# --------------------------------------------------------------------------- factors of labels
+@pytest.mark.slow
+@pytest.mark.parametrize("labels", ["PQR", "PQRS"])
+@pytest.mark.parametrize("numbers", [0, 2], ids=["alone", "beside two numbers"])
+def test_a_factor_of_labels_is_analyzed_as_statsmodels_analyzes_it(labels: str, numbers: int) -> None:
+    """The fit was refused for want of one effect of the labels, and the review took the table for a plan."""
+    rng = np.random.default_rng(23)
+    settings = [[label, *corner] for label in labels for corner in product((-1.0, 1.0), repeat=numbers)]
+    runs = [settings[at] for at in rng.permutation(len(settings) * 3) % len(settings)]
+    results = [50 + 4 * labels.index(run[0]) + 2 * sum(run[1:]) + rng.standard_normal() for run in runs]
+    review = reviewed(table_of(runs, results, ["Catalyst", "Heat", "Time"]))
+    assert review["reading"]["state"] == "data_no_analysis"
+    for check in ("model", "residuals", "outliers"):
+        assert review["by_id"][check]["status"] not in ("not_applicable", "cannot_tell"), check
+    data = pd.DataFrame(runs, columns=["Catalyst", "Heat", "Time"][: 1 + numbers]).assign(y=results)
+    given = smf.ols(
+        "y ~ " + ("C(Catalyst, Sum) * (Heat + Time) + Heat:Time" if numbers else "C(Catalyst, Sum)"), data
+    ).fit()
+    fit = next(record["output"] for record in review["trace"] if record["tool"] == "analyze_experiment")
+    assert sorted(row["coefficient"] for row in fit["coefficients"]) == pytest.approx(sorted(given.params))
+    assert sorted(row["std_error"] for row in fit["coefficients"]) == pytest.approx(sorted(given.bse))
+    assert f"It explains {100 * given.rsquared:.2g}% of the variation" in review["by_id"]["model"]["reason"]
+    largest = max(given.get_influence().resid_studentized_external, key=abs)
+    assert schema.same(largest, review["by_id"]["outliers"]["evidence"][0]["value"])
+
+
+@pytest.mark.slow
+def test_a_run_out_of_line_beside_labels_is_compared_by_the_coefficient_of_a_label_and_not_by_an_effect() -> None:
+    rng = np.random.default_rng(21)
+    results = [10 + 6 * (label == "P: old") + rng.standard_normal() for label in ("P: old", "Q", "R") * 5]
+    results[4] += 14
+    runs = [[label] for label in ("P: old", "Q", "R") * 5]
+    review = reviewed(table_of(runs, results, ["Catalyst"]))
+    assert "Without row 5 the largest coefficient, of Catalyst at P: old, is " in review["by_id"]["outliers"]["reason"]
+    assert review["by_id"]["curvature"]["status"] == "not_applicable", "nothing lies between two labels"
+    both = [[label, heat] for heat in (150, 170) for label in "PQR"]
+    curvature = reviewed(table_of(both * 2, rng.normal(10, 1, 12)))["by_id"]["curvature"]
+    assert curvature["status"] == "concern", "three labels show no curve of the heat"
+    assert curvature["reason"].startswith("Each factor that is a number has two settings")
+
+
+def test_a_fit_that_the_tool_refuses_is_said_to_be_refused_and_not_to_be_missing() -> None:
+    table = table_of(factorial(2) * 2, np.arange(8.0))
+    made = {
+        each["id"]: each | {"outcome": "refused", "output": {"error": "No."}} for each in rules.plan(rules.read(table))
+    }
+    review = rules.write(table, made)
+    assert review["reading"]["state"] == "data_no_analysis", "the table holds results"
+    for check in ("curvature", "model", "residuals", "outliers"):
+        assert status(review, check) == ("cannot_tell", "The tool did not fit y: No."), check
+    assert status(review, "balance")[0] == "cannot_tell", "the design was not evaluated either"
+    assert review["not_checked"][-1] == "The tool did not fit y: No."
+    crashed = {name: each | {"output": None} for name, each in made.items()}
+    assert rules.write(table, crashed)["not_checked"][-1] == "The tool did not fit y: it gave nothing"
+    assert rules.write(table, {})["reading"]["state"] == "plan_only", "no call was made"
