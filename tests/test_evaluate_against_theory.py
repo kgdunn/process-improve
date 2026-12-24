@@ -256,3 +256,42 @@ class TestVifOfRunsThatShareRandomEffects:
         )["estimation_efficiency"]
         assert found["W"]["relative_standard_error"] == pytest.approx(np.sqrt(0.3125))
         assert found["A"]["relative_standard_error"] == pytest.approx(np.sqrt(1 / 16))
+
+
+class TestTheOrderOfATerm:
+    """EX6-11: a term's order is the sum of its factors' exponents, and the second-order metrics hold order two only."""
+
+    MODEL = "A + B + C + A:B + I(A ** 2) + I(A * C) + I(A ** 3) + I(A ** 2):B + A:B:C + T + T:A"
+    SECOND_ORDER = ("A:B", "I(A ** 2)", "I(A * C)", "T[O.1]:A", "T[O.2]:A")
+
+    @staticmethod
+    def _runs() -> pd.DataFrame:
+        rng = np.random.default_rng(3)
+        runs = pd.DataFrame(rng.uniform(-1, 1, size=(60, 3)), columns=list("ABC"))
+        return runs.assign(T=np.tile(["p", "q", "r"], 20))
+
+    def test_the_second_order_metrics_leave_out_the_cubic_terms(self) -> None:
+        found = evaluate_design(self._runs(), model=self.MODEL, metric=["correlation", "estimate_correlation"])
+        assert set(found["correlation"]["terms"]) == set(self.SECOND_ORDER)
+        assert set(found["estimate_correlation"]["terms"]) == set(self.SECOND_ORDER)
+
+    def test_a_cubic_term_beside_a_quadratic_model_changes_no_correlation_of_its_terms(self) -> None:
+        """Each second-order column less its regression on the constant and main effects, whatever else is fitted."""
+        runs = self._runs().drop(columns="T")
+        quadratic = "A + B + C + A:B + A:C + I(A ** 2) + I(B ** 2)"
+        base = np.column_stack([np.ones(len(runs)), runs])
+        a, b, c = (runs[name].to_numpy() for name in "ABC")
+        second = {"A:B": a * b, "A:C": a * c, "I(A ** 2)": a**2, "I(B ** 2)": b**2}
+        for model in (quadratic, f"{quadratic} + I(A ** 3) + I(A ** 2):B"):
+            found = evaluate_design(runs, model=model, metric="correlation")["correlation"]
+            assert set(found["terms"]) == set(second)
+            columns = np.column_stack([second[term] for term in found["terms"]])
+            left = columns - base @ np.linalg.lstsq(base, columns, rcond=None)[0]
+            np.testing.assert_allclose(found["matrix"], np.corrcoef(left, rowvar=False), atol=1e-12)
+
+    def test_a_term_that_is_no_polynomial_counts_its_factors(self) -> None:
+        """I(A ** 0.5) bends one factor, and C(T, Treatment('A')) is one label factor, whatever its label is called."""
+        runs = self._runs().assign(A=lambda d: d["A"].abs(), T=np.tile(["A", "q", "r"], 20))
+        model = "I(A ** 0.5) + I(B / (2 + A)) + C(T, Treatment('A')) + A:B"
+        found = evaluate_design(runs, model=model, metric=["correlation", "column_correlation"])
+        assert set(found["correlation"]["terms"]) == {"A:B", "I(B / (2 + A))"}

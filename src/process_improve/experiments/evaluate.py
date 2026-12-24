@@ -840,23 +840,29 @@ def _operation_degree(node: ast.BinOp, names: set[str]) -> int | None:
     return left if isinstance(node.op, ast.Div) and right == 0 else None
 
 
+def _term_degree(term: Term, names: set[str]) -> int | None:
+    """Return an upper bound on a term's degree as a polynomial in the factors ``names``, or None if it may be none.
+
+    The sum over the term's factors (``A:B`` has two), each factor's degree by :func:`_expression_degree`.
+    """
+    degree = 0
+    for factor in term.factors:
+        code = getattr(factor, "code", None)
+        part = _expression_degree(ast.parse(code, mode="eval").body, names) if isinstance(code, str) else None
+        if part is None:
+            return None
+        degree += part
+    return degree
+
+
 def _model_degree(design_info: DesignInfo, names: set[str]) -> int | None:
     """Return an upper bound on the model's degree as a polynomial in the factors ``names``, or None.
 
-    Read from the model's formula, so it does not depend on the numbers: a term's degree is the
-    sum over its factors (``A:B`` has two), and each factor's is :func:`_expression_degree`.
+    Read from the model's formula, so it does not depend on the numbers: the highest :func:`_term_degree`.
     """
-    highest = 0
-    for term in design_info.terms:
-        degree = 0
-        for factor in term.factors:
-            code = getattr(factor, "code", None)
-            part = _expression_degree(ast.parse(code, mode="eval").body, names) if isinstance(code, str) else None
-            if part is None:
-                return None
-            degree += part
-        highest = max(highest, degree)
-    return highest
+    degrees = [_term_degree(term, names) for term in design_info.terms]
+    known = [degree for degree in degrees if degree is not None]
+    return max(known, default=0) if len(known) == len(degrees) else None
 
 
 def _model_names(design_info: DesignInfo) -> set[str]:
@@ -1223,21 +1229,23 @@ def _compute_average_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
     return {"average_prediction_variance": average, **({"note": note} if note else {})}
 
 
-def _term_order(name: str) -> int:
-    """Classify a model-matrix column by its polynomial order.
+def _column_orders(ctx: _EvalContext) -> list[int]:
+    """Return the polynomial order of each model column: the sum of the exponents of its term's factors.
 
-    Returns ``0`` for the intercept, ``1`` for a main effect, and ``2`` for a
-    second-order term (a pure quadratic ``I(x ** 2)`` or a two-factor
-    interaction ``x:y``).  Sufficient for the response-surface models this
-    module evaluates; higher powers are reported as their interaction depth.
+    ``0`` for the intercept, ``1`` for a main effect (a label factor's and a block's columns too), ``2``
+    for a square ``I(x ** 2)`` or a two-factor interaction ``x:y``, ``3`` for ``I(x ** 3)``,
+    ``I(x ** 2):y`` or ``x:y:z``. A term that is no polynomial, such as ``I(x ** 0.5)`` or
+    ``C(x, Treatment(2))``, has the number of factors it holds.
     """
-    if name.lower() == "intercept" or name == "1":
-        return 0
-    if ":" in name:
-        return name.count(":") + 1
-    if "**" in name or name.startswith("I("):
-        return 2
-    return 1
+    names = {str(name) for name in ctx.design_df.columns}
+    orders: list[int] = []
+    for term, columns in ctx.design_info.term_slices.items():
+        order = _term_degree(term, names)
+        if order is None:
+            nodes = [node for factor in term.factors for node in ast.walk(ast.parse(factor.code, mode="eval"))]
+            order = len({ast.dump(node) for node in nodes if _names_a_factor(node, names)})
+        orders += [order] * (columns.stop - columns.start)
+    return orders if ctx.kept_columns is None else [orders[j] for j in ctx.kept_columns]
 
 
 def _compute_a_optimality(ctx: _EvalContext) -> dict[str, Any]:
@@ -1380,8 +1388,9 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
     :func:`_by_pair`): Jones and Nachtsheim's (2011) Table 3 for a definitive screening design
     under the full quadratic model.
     """
-    second_idx = [i for i, c in enumerate(ctx.column_names) if _term_order(c) == 2]
-    base_idx = [i for i, c in enumerate(ctx.column_names) if _term_order(c) in (0, 1)]
+    orders = _column_orders(ctx)
+    second_idx = [i for i, order in enumerate(orders) if order == 2]
+    base_idx = [i for i, order in enumerate(orders) if order in (0, 1)]
     if len(second_idx) < 2:
         return {
             "correlation": {
@@ -1489,7 +1498,7 @@ def _compute_estimate_correlation(ctx: _EvalContext) -> dict[str, Any]:
     if ctx.is_singular:
         return {"estimate_correlation": None, "note": "Design is rank-deficient for the specified model."}
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
-    second_idx = [i for i, c in enumerate(ctx.column_names) if _term_order(c) == 2]
+    second_idx = [i for i, order in enumerate(_column_orders(ctx)) if order == 2]
     terms = [ctx.column_names[i] for i in second_idx]
     if len(second_idx) < 2:
         return {
@@ -1593,7 +1602,8 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     (``max_abs_r_main_effects``; a covariate's column and a block's count as such), and between
     a term of the model and a term outside it (``max_abs_r_model_and_alias``).
     """
-    kept = [i for i, name in enumerate(ctx.column_names) if _term_order(name) != 0]
+    orders = _column_orders(ctx)
+    kept = [i for i, order in enumerate(orders) if order != 0]
     X2, alias_terms = _alias_columns(ctx)
     model_terms = [ctx.column_names[i] for i in kept]
     terms = [*model_terms, *alias_terms]
@@ -1610,7 +1620,7 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     r[:, ~varies] = np.nan
 
     pairs = np.where(np.triu(np.ones(r.shape, dtype=bool), 1), r, np.nan)  # each pair of different terms, once
-    main = [i for i, name in enumerate(model_terms) if _term_order(name) == 1]
+    main = [place for place, i in enumerate(kept) if orders[i] == 1]
     n_model = len(model_terms)
     return {
         "column_correlation": {
@@ -1661,7 +1671,7 @@ def _compute_alias_matrix(ctx: _EvalContext) -> dict[str, Any]:
         }
 
     alias = ctx.XtX_inv @ ctx.X.T @ X2
-    main_rows = [i for i, c in enumerate(ctx.column_names) if _term_order(c) == 1]
+    main_rows = [i for i, order in enumerate(_column_orders(ctx)) if order == 1]
     max_abs = float(np.max(np.abs(alias)))
     max_main = float(np.max(np.abs(alias[main_rows, :]))) if main_rows else 0.0
     return {
