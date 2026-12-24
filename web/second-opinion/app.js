@@ -876,7 +876,8 @@ async function readReport() {
  * and checked and drawn as any other.
  */
 async function byRule(table) {
-  const plan = async () => (await call("api_rules_plan", { table, calls: state.calls })).calls;
+  const report = runs.report; // one text for the whole review: another file can be chosen while it runs
+  const plan = async () => (await call("api_rules_plan", { table, calls: state.calls, report })).calls;
   let next = await plan();
   state.rows = planned(next, state.about);
   while (next.length) {
@@ -892,7 +893,7 @@ async function byRule(table) {
     next = unmade(await plan(), state.calls);
   }
   status("Writing the review from these results...");
-  const { review, document: quoted } = await call("api_rules_review", { table, calls: state.calls, report: runs.report });
+  const { review, document: quoted } = await call("api_rules_review", { table, calls: state.calls, report });
   showReport(quoted, false, shapeOf(quoted, table.rows.length)); // with the report whose numbers were compared
   await drawOwn(review, quoted);
 }

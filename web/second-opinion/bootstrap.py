@@ -576,16 +576,22 @@ def _trace(request: dict) -> tuple[dict, dict]:
     return table, {call["id"]: call for call in made}
 
 
+def _report_text(request: dict) -> str:
+    """Return the text of the report on the same runs, or none when the reader gave none."""
+    report = request.get("report") or ""
+    if not isinstance(report, str) or len(report) > CHARACTERS:
+        raise TypeError(f"A report is text, of at most {CHARACTERS} characters.")
+    return report
+
+
 def _rules_plan(request: dict) -> dict:
     table, trace = _trace(request)
-    return {"calls": rules.plan(rules.read(table), trace)}
+    return {"calls": rules.plan(rules.read(table), trace, _report_text(request))}
 
 
 def _rules_review(request: dict) -> dict:
     table, trace = _trace(request)
-    report = request.get("report") or ""
-    if not isinstance(report, str) or len(report) > CHARACTERS:
-        raise TypeError(f"A report is text, of at most {CHARACTERS} characters.")
+    report = _report_text(request)
     return {"review": _clean(rules.write(table, trace, report)), "document": rules.document_of(table, report)}
 
 
@@ -648,7 +654,8 @@ def api_table(payload: str) -> str:
 def api_rules_plan(payload: str) -> str:
     """List the calls the rules need for a ``table``, each ``{id, tool, input, why}``, given the ``calls`` made so far.
 
-    What a call gave can ask for one more: a fit with a run far out of line is made again without that run. The
+    A ``report`` on the same runs can ask for more, a fit of the terms that a table of it lists. What a call gave can
+    ask for one more: a fit with a run far out of line is made again without that run. The
     page asks again after it made the calls, until the list holds no call it has not made.
     """
     return _reply(_rules_plan, payload)

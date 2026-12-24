@@ -704,7 +704,7 @@ def by_rule(glue: ModuleType, table: dict, report: str = "") -> tuple[dict, list
     """Review a table as the page does: ask for the plan, make its calls, and ask again until it holds no new call."""
     made: list[dict] = []
     while True:
-        plan = ask(glue, "api_rules_plan", {"table": table, "calls": made})
+        plan = ask(glue, "api_rules_plan", {"table": table, "calls": made, "report": report})
         assert plan["ok"], plan.get("error")
         new = [call for call in plan["calls"] if call["id"] not in {record["id"] for record in made}]
         if not new:
@@ -760,6 +760,7 @@ def test_a_report_given_with_a_table_has_its_numbers_compared_and_is_quoted(
         ("api_rules_plan", {"table": {}, "calls": [{}] * 201}, "at most 200 calls"),
         ("api_rules_plan", {"table": {"columns": [], "rows": []}}, "A table needs a factor"),
         ("api_rules_plan", {"calls": []}, "table"),
+        ("api_rules_plan", {"table": SMALL, "calls": [], "report": 7}, "A report is text"),
         ("api_rules_review", {"table": {}, "calls": {}}, "A review by rule takes a table"),
         ("api_rules_review", {"table": SMALL, "calls": [], "report": 7}, "A report is text"),
         ("api_rules_review", {"table": SMALL, "calls": [], "report": "x" * 200_001}, "at most 200000 characters"),
@@ -771,6 +772,17 @@ def test_what_the_page_sends_for_a_review_by_rule_is_checked(
     refused = ask(glue, fn, payload)
     assert not refused["ok"]
     assert reason in refused["error"]
+
+
+def test_a_report_of_a_smaller_model_asks_for_a_fit_of_its_terms(glue: ModuleType) -> None:
+    asked = [
+        {"table": SMALL, "calls": [], "report": text} for text in ("", "| Term | Effect |\n|---|---|\n| A | 1.4 |")
+    ]
+    alone, beside = (
+        [call["input"].get("model") for call in ask(glue, "api_rules_plan", each)["calls"]] for each in asked
+    )
+    assert "A" not in alone
+    assert beside == [*alone, "A"]
 
 
 def test_a_table_no_call_was_made_for_is_reviewed_as_far_as_the_rules_can_tell(glue: ModuleType) -> None:

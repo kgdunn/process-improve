@@ -169,8 +169,9 @@ conclusion follow) are marked as not checked.
      "in_run_order": true
    }
 
-With a report as the fourth argument, each effect and coefficient it prints is compared with what the
-tools give. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
+With a report as the fourth argument, each number of its tables of effects is compared with what the
+tools give, and a table that lists some terms of the model with a fit of those terms. A number is called
+wrong only when the other numbers of its table are those of the same fit. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
 table you paste.
 
 An assistant somewhere else

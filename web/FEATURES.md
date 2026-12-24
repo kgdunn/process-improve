@@ -1559,8 +1559,11 @@ What a careful reader, or an organization, asks before using a tool.
     duplicate do not raise a doubt by themselves. Where the runs cannot show whether the spread is
     even, as with every setting made twice and a term for each, the review does not call it even.
     Each calculation is a row of the table that says why it is made. A report on the same runs
-    is optional: each effect and coefficient it prints, in a table or a sentence, is compared
-    with what the tools compute. The review says that fixed rules wrote it, leaves the checks
+    is optional: each effect, coefficient, standard error, t ratio and p-value it prints in a
+    table, and each number of the fit in a sentence, is compared with what the tools compute. A
+    table that lists some terms of the model is compared with a fit of those terms, as a report
+    of a reduced model prints. A number is called wrong only when the other numbers of its table
+    are those of the same fit; otherwise the review says that another model can give it. The review says that fixed rules wrote it, leaves the checks
     that need a reader marked as not checked, and is checked and drawn as any other, with the
     Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
     review ends, the page asks the site for one small file, so that the site can count the

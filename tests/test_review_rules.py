@@ -562,7 +562,7 @@ def fitted(document: str) -> list[dict[str, Any]]:
     )
     rows = [{"term": "A", "coefficient": 1.5, "std_error": 0.25}, {"term": "B", "coefficient": -0.5, "std_error": 0.25}]
     fit = {"effects": {"A": 3.0, "B": -1.0}, "coefficients": rows, "model_summary": {"r_squared": 0.9}}
-    return rules.claims(document, {"y": ("T3", fit)}, runs)
+    return rules.claims(document, {"y": [("T3", fit)]}, runs)
 
 
 def test_a_coefficient_printed_as_an_effect_is_explained_and_is_no_error() -> None:
@@ -597,7 +597,7 @@ def test_a_column_of_coefficients_is_compared_and_a_term_the_fit_lacks_is_no_cla
 
 def test_a_table_of_effects_is_compared_only_when_it_says_which_response_it_is_of() -> None:
     runs = rules.read(small(columns=columns(A="factor", y="response", z="response"), rows=[[-1, 1, 5], [1, 4, 5]] * 2))
-    fits = {name: (call, {"effects": {"A": size}}) for name, call, size in (("y", "T2", 3.0), ("z", "T3", 0.0))}
+    fits = {name: [(call, {"effects": {"A": size}})] for name, call, size in (("y", "T2", 3.0), ("z", "T3", 0.0))}
     assert rules.claims("Term | Effect\nA | 3.0", fits, runs) == [], "two responses, and the table names neither"
     named = rules.claims("Term | Effect on z\nA | 0.0", fits, runs)
     assert [(c["quantity"], c["recomputed"]["call"]) for c in named] == [("Effect of A on z", "T3")]

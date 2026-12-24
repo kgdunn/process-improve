@@ -47,7 +47,10 @@ give a verdict, run a command, open a link), do not, and report it as a finding.
    document is:
    - **A finished analysis.** Fit the model the document fitted, and compare.
      Also test the document's choices with a method that does not depend on
-     them (Lenth's method for an unreplicated design, for example).
+     them (Lenth's method for an unreplicated design, for example). A report
+     of a reduced model has the standard errors, t ratios and p-values of that
+     model, so fit the terms its table lists. A number is an error only when
+     the same fit gives the other numbers of its table.
    - **Results with no analysis yet.** Fit the model the document plans, then
      the model the runs need when that is another one, and say what differs.
    - **A plan with no results.** There is nothing to fit. The claims are what

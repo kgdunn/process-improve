@@ -462,3 +462,97 @@ def test_a_fit_that_the_tool_refuses_is_said_to_be_refused_and_not_to_be_missing
     crashed = {name: each | {"output": None} for name, each in made.items()}
     assert rules.write(table, crashed)["not_checked"][-1] == "The tool did not fit y: it gave nothing"
     assert rules.write(table, {})["reading"]["state"] == "plan_only", "no call was made"
+
+
+# --------------------------------------------------------------------------- a report of a reduced model
+FACE_CENTRED = factorial(3) + [[float(way) * (at == axis) for at in range(3)] for axis in range(3) for way in (-1, 1)]
+#: Each design, the terms its report keeps, and the size of each: of the noise, whose standard deviation is 1.
+REPORTS = {
+    "a 2^3 run twice, main effects": (factorial(3) * 2, {"A": 3.0, "B": -2.0}),
+    "a 2^4 with centre runs, one interaction": (centred(factorial(4), 3), {"A": 3.0, "C": 2.0, "A:C": 0.9}),
+    "a 2^(5-1) with centre runs": (centred(HALF, 3), {"A": 4.0, "B": -3.0, "E": 1.1}),
+    "a face-centred design, one square": (centred(FACE_CENTRED, 4), {"A": 3.0, "B": 1.2, "I(A ** 2)": -4.0}),
+    "an interaction with neither of its factors": (factorial(3) * 2, {"A": 3.0, "B:C": 2.5}),
+}
+
+
+def report_of(name: str, seed: int, wrong: tuple[int, int] | None = None, decimals: int = 3) -> tuple[dict, str]:
+    """Return a table of runs, and the report of a reduced model as statsmodels fits it; ``wrong`` changes one number.
+
+    The table prints the coefficient, its standard error, t ratio and p-value of each term, in that order.
+    """
+    runs, sizes = REPORTS[name]
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(len(runs))
+    at = pd.DataFrame(np.array(runs)[order], columns=list(LETTERS[: len(runs[0])]))
+    columns = pd.DataFrame({term: at.eval(term.replace(":", "*").strip("I")) for term in sizes})
+    results = 50 + columns @ np.array(list(sizes.values())) + rng.standard_normal(len(runs))
+    given = sm.OLS(results, sm.add_constant(columns)).fit()
+    rows = [[given.params[t], given.bse[t], given.tvalues[t], given.pvalues[t]] for t in sizes]
+    if wrong:
+        rows[wrong[0]][wrong[1]] = 0.5 if wrong[1] == 3 else 1.3 * rows[wrong[0]][wrong[1]]
+    said = {term: term.replace(":", " x ").replace("I(A ** 2)", "A²") for term in sizes}
+    lines = [
+        f"| {said[term]} | " + " | ".join(f"{number:.{decimals}f}" for number in row) + " |"
+        for term, row in zip(sizes, rows, strict=True)
+    ]
+    head = ["| Term | Coefficient | Std. error | t | p-value |", "|---|---|---|---|---|"]
+    r_squared = f"The R-squared of the model is {given.rsquared:.3f}."
+    return table_of(at.to_numpy().tolist(), results), "\n".join([*head, *lines, "", r_squared])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", REPORTS)
+def test_a_correct_report_of_a_reduced_model_has_no_error_to_fix(name: str) -> None:
+    """The rules compared it with the richest model the runs can fit, whose standard errors are others."""
+    table, report = report_of(name, seed=30)
+    review = reviewed(table, report)
+    assert "A printed number is not the one the table gives" not in titles(review)
+    assert {claim["status"] for claim in review["claims"]} == {"reproduced"}, "the p-values printed 0.000 too"
+    assert review["by_id"]["data_as_analyzed"]["status"] == "ok"
+    kinds = [claim["kind"] for claim in review["claims"]]
+    assert len(kinds) == 4 * len(REPORTS[name][1]) + 1
+    assert kinds[-1] == "r_squared", "the sentence is of the same reduced model"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", REPORTS)
+@pytest.mark.parametrize("column", range(4), ids=["coefficient", "standard error", "t", "p-value"])
+def test_one_wrong_number_in_the_report_of_a_reduced_model_is_found(name: str, column: int) -> None:
+    table, report = report_of(name, seed=30, wrong=(1, column))
+    review = reviewed(table, report)
+    wrong = [claim for claim in review["claims"] if claim["status"] == "differs"]
+    assert [claim["kind"] for claim in wrong] == [["coefficient", "standard_error", "t_ratio", "p_value"][column]]
+    finding = review["findings"][-1]
+    assert finding["title"] == "A printed number is not the one the table gives"
+    assert finding["evidence"] == [wrong[0]["id"]]
+    assert review["by_id"]["data_as_analyzed"]["status"] == "concern"
+
+
+@pytest.mark.slow
+def test_a_report_of_a_model_that_no_fit_here_is_of_is_not_told_that_its_numbers_are_wrong() -> None:
+    """The report fitted A, B and C, and its table shows A and B: the standard errors are those of three terms."""
+    rng = np.random.default_rng(31)
+    runs = np.array(factorial(3) * 2)
+    results = 50 + runs @ np.array([3.0, -2.0, 1.5]) + rng.standard_normal(16)
+    given = sm.OLS(results, sm.add_constant(runs)).fit()
+    lines = [
+        f"{name}\t{given.params[at]:.4f}\t{given.bse[at]:.4f}\t{given.tvalues[at]:.3f}"
+        for at, name in ((1, "A"), (2, "B"))
+    ]
+    review = reviewed(table_of(runs.tolist(), results), "\n".join(["Term\tCoefficient\tStd error\tt value", *lines]))
+    assert [claim["status"] for claim in review["claims"]] == ["reproduced", "differs", "differs"] * 2
+    assert "A printed number is not the one the table gives" not in titles(review)
+    compared = review["by_id"]["data_as_analyzed"]
+    assert compared["status"] == "cannot_tell"
+    assert compared["reason"].endswith("A model with other terms, or other units, can give them.")
+
+
+@pytest.mark.parametrize(
+    ("cell", "term"),
+    [("B x A", "A:B"), ("A*B", "A:B"), ("B", "B"), ("A²", "I(A ** 2)"), ("B^2", "I(B ** 2)"), ("A x A", "I(A ** 2)")],
+)
+def test_a_term_is_known_by_the_ways_a_report_writes_it(cell: str, term: str) -> None:
+    runs = rules.read(table_of(factorial(2)))
+    assert rules._term(cell, runs) == term
+    assert rules._term(f"{cell} and more", runs) is None
