@@ -90,13 +90,31 @@ class TestTheErrorIsOverTheObservedCells:
         ).selection_distribution
         assert least[1] == np.mean(by_hand[:, 0] < by_hand[:, 1])
 
-    def test_the_criteria_table_passes_over_such_a_fold(self) -> None:
-        """``compare_cv_criteria`` with one row held out at a time: its 1-SE rule reads the folds that judged a row."""
-        X, Y = _two_responses(24, missing=8)
-        settings = {"cv": LeaveOneOut(), "max_components": 2}
-        table = PLS.compare_cv_criteria(X, Y[["y2"]], random_state=0, n_cv_permutations=0, **settings)
-        selected = PLS.select_n_components(X, Y[["y2"]], **settings)
-        assert table.recommendations.loc["q2_1se", "n_components"] == selected.n_components
+    @pytest.mark.parametrize("seed", [20, 35])
+    def test_the_criteria_table_passes_over_such_a_fold(self, seed: int) -> None:
+        """``compare_cv_criteria`` with one row held out at a time: its 1-SE rule reads the 16 folds that judged a row.
+
+        By hand: each row's error in a model of the other 23. With an error of 0 in the other 8 folds the
+        standard error was larger, and the rule stopped at one component on these two tables.
+        """
+        rng = np.random.default_rng(seed)
+        latent = rng.standard_normal((24, 2))
+        X = pd.DataFrame(latent @ rng.standard_normal((2, 6)) + rng.standard_normal((24, 6)))
+        Y = pd.DataFrame({"y": latent.sum(axis=1) + 0.5 * rng.standard_normal(24)})
+        Y.iloc[:8] = np.nan
+        result = PLS.compare_cv_criteria(
+            X, Y, cv=LeaveOneOut(), max_components=3, random_state=0, n_permutations=9, n_cv_permutations=0
+        )
+        errors = np.empty((3, 16))
+        for a in range(3):
+            for row in range(8, 24):
+                model = PLS(n_components=a + 1).fit(X.drop(row), Y.drop(row))
+                errors[a, row - 8] = abs(model.predict(X.iloc[[row]]).iloc[0, 0] - Y.iloc[row, 0])
+        rmse = np.sqrt((errors**2).mean(axis=1))
+        best = int(np.argmin(rmse))
+        threshold = rmse[best] + errors[best].std(ddof=1) / 4
+        expected = int(np.flatnonzero(rmse <= threshold)[0]) + 1
+        assert result.recommendations.loc["q2_1se", "n_components"] == expected
 
 
 def _table(rng: np.random.Generator, shape: tuple[int, int], real: int = 0, strength: float = 1.5) -> np.ndarray:
