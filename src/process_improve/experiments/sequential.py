@@ -39,6 +39,7 @@ from process_improve.experiments.optimization import (
     _ranges_from_coding,
     _refuse_labels,
     _scatter_of,
+    check_components,
 )
 from process_improve.experiments.region import DesignRegion, _exact_affine
 
@@ -52,6 +53,8 @@ _DIRECTIONS = {"maximize": "ascent", "minimize": "descent"}
 _NO_SLOPE = 1e-9
 #: How far past a limit, in coded units, a point may sit and still be on it: rounding of the step that reached it.
 _ON_LIMIT = 1e-9
+#: How far from 1 a constraint may hold the total of a mixture's components.
+_ON_TOTAL = 1e-6
 
 
 class _Leg:
@@ -197,8 +200,10 @@ def steepest_path(
         that is not finite, so a setting of it has no coded value; or if two responses' models
         code a factor from different ranges. Also if a model has a term in a two-level categorical
         factor, which has no settings for a path to step through, or is of a mixture
-        (``analyze_experiment`` names its ``mixture_components``) and no constraint holds
-        the components' total.
+        (``analyze_experiment`` names its ``mixture_components``) and no equality among the
+        constraints holds the components' total at 1. The path of such a model also keeps
+        each component at 0 or more, as if ``"x1 >= 0"`` were among the constraints, so its
+        base is a blend.
 
     Examples
     --------
@@ -368,7 +373,9 @@ def _path_from(
         )
     way = slopes if goal == "maximize" else -slopes
     texts, normals, bounds, equal = _limits([] if constraints is None else constraints, names, ranges)
-    _refuse_to_leave_the_simplex(model.get("mixture_components") or [], names, ranges, normals[equal])
+    if components := model.get("mixture_components"):
+        check_components(model, names)
+        texts, normals, bounds, equal = _on_the_simplex(components, names, ranges, (texts, normals, bounds, equal))
     legs = _legs(start, way, (normals, bounds, equal), texts)
     first = legs[0]
     lead, increment = _increment(first.direction, step, names, ranges)
@@ -842,20 +849,39 @@ def _tested_directions(
     return table.assign(f_statistic=statistic, p_value=p_value, in_cone=statistic <= critical)
 
 
-def _refuse_to_leave_the_simplex(
-    components: Sequence[str], names: list[str], ranges: Mapping[str, Mapping[str, float]], held: np.ndarray
-) -> None:
-    """Refuse a path that changes the total of a mixture's *components*, which no equality *held* keeps."""
-    if not components:
-        return
-    # The change of the total for one coded unit of each factor: held when the equalities' normals make it up.
-    total = np.array([_unit(name, ranges) if name in components else 0.0 for name in names])
-    if len(held) and np.allclose(held.T @ np.linalg.lstsq(held.T, total, rcond=None)[0], total):
-        return
-    raise ValueError(
-        f"The model is of a blend, whose components sum to 1; a path of steepest ascent moves each factor on its own "
-        f"and would leave the simplex. Give steepest_path the constraint '{' + '.join(components)} == 1' and a base "
-        "that is a blend, or use optimize_responses with method='desirability' for the best blend."
+def _on_the_simplex(
+    components: Sequence[str],
+    names: list[str],
+    ranges: Mapping[str, Mapping[str, float]],
+    limits: tuple[list[str], np.ndarray, np.ndarray, np.ndarray],
+) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
+    """Return the *limits* of a path, as :func:`_limits` does, with each of a mixture's *components* at 0 or more.
+
+    Raises
+    ------
+    ValueError
+        If no equality among the limits holds the components' total, or one holds it at other than 1.
+    """
+    texts, normals, bounds, equal = limits
+    total = np.array([_unit(name, ranges) if name in components else 0.0 for name in names])  # for one coded unit
+    centers = {name: sum(_ends(name, ranges)) / 2.0 for name in components}
+    weights = np.linalg.lstsq(normals[equal].T, total, rcond=None)[0] if equal.any() else np.zeros(0)
+    if not equal.any() or not np.allclose(normals[equal].T @ weights, total):
+        raise ValueError(
+            "The model is of a blend, whose components sum to 1; a path of steepest ascent moves each factor on its "
+            f"own and would leave the simplex. Give steepest_path the constraint '{' + '.join(components)} == 1' and "
+            "a base that is a blend, each component 0 or more: the path then keeps the total, and turns or stops "
+            "where a component reaches 0. Or use optimize_responses with method='desirability' for the best blend."
+        )
+    if abs((held := float(weights @ bounds[equal]) + sum(centers.values())) - 1.0) > _ON_TOTAL:
+        raise ValueError(f"The constraints hold the total of the components {list(components)} at {held:g}, not at 1.")
+    rows = np.array([[-_unit(name, ranges) if name == one else 0.0 for name in names] for one in components])
+    kept = [f"{name} >= 0" for name in components]
+    return (
+        [*texts, *kept],
+        np.vstack([normals, rows]),
+        np.append(bounds, list(centers.values())),
+        np.append(equal, np.zeros(len(kept), dtype=bool)),
     )
 
 

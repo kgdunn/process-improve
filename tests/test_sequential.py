@@ -484,16 +484,40 @@ class TestSteepestPathAlongLimits:
             y=lambda d: 10 * d["x1"] + 5 * d["x2"] + 8 * d["x3"]
         )
         fit = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
-        words = r"would leave the simplex\. Give steepest_path the constraint 'x1 \+ x2 \+ x3 == 1'"
+        words = (
+            r"would leave the simplex\. Give steepest_path the constraint 'x1 \+ x2 \+ x3 == 1' and a base that is a"
+        )
+        base = {"x1": 0.2, "x2": 0.3, "x3": 0.5}
         for given in (fit, {"y": fit, "again": fit}):
             for constraints in (None, ["x1 <= 0.8"], ["x1 + x2 == 0.5"]):
                 with pytest.raises(ValueError, match=words):
-                    steepest_path(given, 0.1, 3, base={"x1": 0.2, "x2": 0.3, "x3": 0.5}, constraints=constraints)
-            path = steepest_path(
-                given, 0.1, 3, base={"x1": 0.2, "x2": 0.3, "x3": 0.5}, constraints=["x1 + x2 + x3 == 1"]
-            )
-            settings = [row.get("actual", row["coded"]) for row in path["steps"]]
-            assert [sum(at.values()) for at in settings] == pytest.approx([1.0] * 4)
+                    steepest_path(given, 0.1, 3, base=base, constraints=constraints)
+            with pytest.raises(ValueError, match=r"hold the total of the components .* at 1\.5, not at 1"):
+                steepest_path(given, constraints=["x1 + x2 + x3 == 1.5"])
+            with pytest.raises(ValueError, match="breaks the limit 'x2 >= 0'"):
+                steepest_path(given, base={"x1": 0.7, "x2": -0.2, "x3": 0.5}, constraints=["x1 + x2 + x3 == 1"])
+
+    @pytest.mark.filterwarnings("ignore")
+    @pytest.mark.parametrize("model", [None, "main_effects"])
+    def test_a_path_of_blends_turns_where_a_component_runs_out(self, model: str | None) -> None:
+        """With the total held alone the path went on to (3.05, -3.66, 1.62). It ends at x1 = 1, the best blend."""
+        blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (0.4, 0.3, 0.3)]
+        runs = pd.DataFrame(blends, columns=["x1", "x2", "x3"]).assign(
+            y=lambda d: 10 * d["x1"] + 5 * d["x2"] + 8 * d["x3"]
+        )
+        fit = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+        base = {"x1": 0.2, "x2": 0.3, "x3": 0.5}
+        for given in (fit, {"y": fit, "again": fit}):
+            path = steepest_path(given, 0.1, 40, base=base, constraints=["x1 + x2 + x3 == 1"])
+            settings = np.array([list(row.get("actual", row["coded"]).values()) for row in path["steps"]])
+            np.testing.assert_allclose(settings.sum(axis=1), 1.0)
+            assert settings.min() >= -1e-12
+            assert "x2 >= 0" in path["legs"][0]["meets"]
+            assert list(path["end"].get("actual", path["end"]["coded"]).values()) == pytest.approx([1, 0, 0], abs=1e-9)
+            stated = ["x1 + x2 + x3 == 1", "x1 >= 0", "x2 >= 0", "x3 >= 0"]  # to say it again changes nothing
+            again = steepest_path(given, 0.1, 40, base=base, constraints=stated)
+            also = np.array([list(row.get("actual", row["coded"]).values()) for row in again["steps"]])
+            np.testing.assert_allclose(also, settings, atol=1e-9)
 
     def test_an_equality_in_actual_units_holds_the_actual_total(self) -> None:
         model = _model({"A": 2.0, "B": 1.0}, {"A": (10, 30), "B": (20, 60)})

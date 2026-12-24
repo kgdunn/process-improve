@@ -8,9 +8,11 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+import statsmodels.formula.api as smf
 
 from process_improve.experiments import DesignRegion, Factor, analyze_experiment, optimize_responses
 from process_improve.experiments.optimization import _in_proportions, _matrix_over
+from process_improve.experiments.sequential import steepest_path
 from process_improve.tool_spec import execute_tool_call
 
 #: A Scheffe quadratic model of a three-plasticizer formulation (#1584): p1, p2, p3, then p1:p2, p1:p3, p2:p3.
@@ -433,14 +435,17 @@ def test_a_component_in_coded_units_keeps_its_predictions_and_their_scatter() ->
     assert "unscaled_covariance" not in _in_proportions(model, ["x"])
 
 
-@pytest.mark.parametrize("middle", [0.0, 50.0])
-def test_a_process_model_without_an_intercept_is_not_a_blend(middle: float) -> None:
+@pytest.mark.parametrize(("middle", "coding"), [(0.0, "coded"), (50.0, "coded"), (0.0, "actual")])
+def test_a_process_model_without_an_intercept_is_not_a_blend(middle: float, coding: str) -> None:
     """Y = A + 2B + AB over a 2x2 factorial: 4 at (1, 1), and 2 at the "blend" (0, 1) that its form alone suggests."""
     runs = pd.DataFrame(list(itertools.product((-1.0, 1.0), repeat=2)) * 2, columns=["A", "B"])
     runs["y"] = runs["A"] + 2 * runs["B"] + runs["A"] * runs["B"]
     if middle:
         runs["A"] = middle + 10 * runs["A"]
-    fit = analyze_experiment(runs, response_column="y", model="y ~ A*B - 1", analysis_type="coefficients")
+    fit = analyze_experiment(
+        runs, response_column="y", model="y ~ A*B - 1", coding=coding, analysis_type="coefficients"
+    )
+    assert fit["mixture_components"] == []
     corners = {(a, b): a + 2 * b + a * b for a, b in itertools.product((-1.0, 1.0), repeat=2)}
     for goal, pick in (("maximize", max), ("minimize", min)):
         found = optimize_responses([fit], [{"goal": goal, "low": -5.0, "high": 5.0}])["desirability"]
@@ -463,3 +468,92 @@ def test_a_process_model_without_an_intercept_is_not_a_blend(middle: float) -> N
     best = (np.cos(circle) + 2 * np.sin(circle) + np.cos(circle) * np.sin(circle)).max()
     ridge = optimize_responses([fit], method="ridge_analysis", radii=[1.0])["ridge_analysis"]["path"]
     assert ridge[0]["predicted_response"] == pytest.approx(best)
+
+
+def test_the_product_alone_is_a_process_model_too() -> None:
+    """Y ~ A:B - 1 was refused as a blend whose A and B have no term of their own."""
+    runs = pd.DataFrame(list(itertools.product((-1.0, 1.0), repeat=2)) * 2, columns=["A", "B"])
+    runs["y"] = 3 * runs["A"] * runs["B"]
+    for coding in ("coded", "actual"):
+        fit = analyze_experiment(
+            runs, response_column="y", model="y ~ A:B - 1", coding=coding, analysis_type="coefficients"
+        )
+        found = optimize_responses([fit], [{"goal": "maximize", "low": -5.0, "high": 5.0}])["desirability"]
+        assert found["predicted_responses"]["y"] == pytest.approx(3.0)
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("coding", [None, "coded"])
+def test_a_fit_stored_before_it_named_its_components_is_read_as_it_was(coding: str | None) -> None:
+    """Without the key a Scheffe fit is known by its form, and a coded one by its mixture region."""
+    model = None if coding is None else "interactions"
+    fit = analyze_experiment(TEN, response_column="y", model=model, coding=coding, analysis_type="coefficients")
+    stored = {key: value for key, value in fit.items() if key != "mixture_components"}
+    region = DesignRegion([Factor(name=name, type="mixture") for name in YARN[0]])
+    options = {} if coding is None else {"region": region}
+    now, then = _stationary(fit), _stationary(stored, **options)
+    assert then["stationary_point_coded"] == pytest.approx(now["stationary_point_coded"], abs=1e-6)
+    assert then["constraint"] == "the components sum to 1"
+    best = [optimize_responses([f], [WIDE], **options)["desirability"] for f in (fit, stored)]
+    assert best[1]["predicted_responses"] == pytest.approx(best[0]["predicted_responses"])
+
+
+@pytest.mark.parametrize("wrong", [["x1", "x2", "x3", "x9"], ["x9"], "x1"])
+@pytest.mark.parametrize("method", ["desirability", "stationary_point"])
+def test_components_that_are_not_factors_are_refused(wrong: list[str] | str, method: str) -> None:
+    model = {**_scheffe(*YARN), "mixture_components": wrong}
+    region = DesignRegion([Factor(name=name, type="mixture") for name in YARN[0]])
+    for options in ({}, {"region": region}):
+        with pytest.raises(ValueError, match="mixture_components is a list of the model's factors"):
+            optimize_responses([model], [GOAL], method=method, **options)
+    with pytest.raises(ValueError, match="mixture_components is a list of the model's factors"):
+        steepest_path(model)
+
+
+def test_components_other_than_the_regions_are_refused() -> None:
+    model = {**_scheffe(*YARN), "mixture_components": ["x1", "x2"]}
+    region = DesignRegion([Factor(name=name, type="mixture") for name in YARN[0]])
+    with pytest.raises(ValueError, match=r"are \['x1', 'x2'\], and the region's are \['x1', 'x2', 'x3'\]"):
+        optimize_responses([model], [GOAL], region=region)
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("with_region", [False, True])
+@pytest.mark.parametrize("kind", ["process", "scheffe_quadratic", "main_effects", "interactions"])
+def test_the_intervals_at_the_optimum_are_of_the_setting_reported(kind: str, with_region: bool) -> None:
+    """The fitted object is on the coded factors, so a component goes to it coded: 6.82 stood beside 12.11."""
+    rng = np.random.default_rng(11)
+    names = ["A", "B"] if kind == "process" else YARN[0]
+    if kind == "process":
+        runs = pd.DataFrame(list(itertools.product((40.0, 50.0, 60.0), (1.0, 2.0, 3.0))), columns=names)
+        runs["y"] = 5 + 0.2 * runs["A"] - runs["B"] + rng.normal(0, 0.1, 9)
+        region = DesignRegion([Factor(name="A", low=40, high=60), Factor(name="B", low=1, high=3)])
+    else:
+        runs = pd.concat([TEN, TEN], ignore_index=True)
+        runs["y"] += rng.normal(0, 0.1, 20)
+        region = DesignRegion([Factor(name=name, type="mixture") for name in names])
+    fit = analyze_experiment(
+        runs, response_column="y", model="interactions" if kind == "process" else kind, analysis_type="coefficients"
+    )
+    coded = runs.copy()
+    for name, ends in (fit.get("factor_coding") or {}).items():
+        coded[name] = (2 * runs[name] - ends["low"] - ends["high"]) / (ends["high"] - ends["low"])
+    right = f"({' + '.join(names)})" + ("" if kind == "main_effects" else " ** 2")
+    results = smf.ols(f"y ~ {right}" + (" - 1" if kind.startswith("scheffe") else ""), coded).fit()
+    options = {"region": region} if with_region else {}
+    found = optimize_responses([fit], [WIDE], fitted_results=[results], **options)["desirability"]
+    interval = found["response_intervals"]["y"]
+    assert interval["predicted"] == pytest.approx(found["predicted_responses"]["y"], rel=1e-9)
+    for kind_of in ("confidence_interval", "prediction_interval"):
+        low, high = interval[kind_of]
+        assert low < found["predicted_responses"]["y"] < high
+
+
+def test_a_scheffe_fit_to_runs_that_do_not_sum_to_one_does_not_say_which_it_is() -> None:
+    """Its form is read as before: proportions rounded so far that a run sums to 1.03 are still of a blend."""
+    rough = TEN.assign(x1=TEN["x1"].round(1), x2=TEN["x2"].round(1), x3=TEN["x3"].round(1))
+    assert rough[YARN[0]].sum(axis=1).min() < 0.95
+    with pytest.warns(UserWarning, match="do not sum to 1"):
+        fit = analyze_experiment(rough, response_column="y", model="scheffe_quadratic", analysis_type="coefficients")
+    assert "mixture_components" not in fit
+    assert _stationary(fit)["constraint"] == "the components sum to 1"
