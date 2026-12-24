@@ -158,7 +158,11 @@ class FittedModel:
         self.values = np.array([float(entry["coefficient"]) for entry in self.coefficients])
         self.summary = self.response.get("model_summary") or {}
         self.terms = [str(entry["term"]) for entry in self.coefficients]
-        _refuse_blend(self.terms, self.summary.get("model"))
+        from process_improve.experiments.optimization import fit_says_blend  # noqa: PLC0415
+
+        said = {key: self.response.get(key, results.get(key)) for key in ("mixture_components", "coding")}
+        said["factor_coding"] = _merged(plot, "factor_coding") | (self.response.get("factor_coding") or {})
+        _refuse_blend(self.terms, self.summary.get("model"), fit_says_blend(said))
         self.labels = labels_of(plot)
         self.in_actual_units = self.response.get("coding", results.get("coding")) == "actual"
         self.coding = _merged(plot, "factor_coding") | (self.response.get("factor_coding") or {})
@@ -577,15 +581,21 @@ def _names_column(code: str, name: str) -> bool:
     return re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", unquoted) is not None
 
 
-def _refuse_blend(terms: list[str], model: str | None) -> None:
-    """Refuse a Scheffe model of a blend: one so named, or one with cross-products, no intercept and no power."""
+def _refuse_blend(terms: list[str], model: str | None, says: bool | None) -> None:
+    """Refuse a model of a blend: by what its fit *says*, by the name of its model, or by its form.
+
+    Only a fit that says nothing is read by its form, that of a Scheffe model: cross-products, no intercept and no
+    power. A model of process factors has it too when it is fitted without an intercept.
+    """
     from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS  # noqa: PLC0415
 
     crossed = any(":" in term for term in terms)
     powered = any(_POWER_TERM.search(term) for term in terms)
-    if model in SCHEFFE_MODELS or (crossed and not powered and "Intercept" not in terms):
+    if says is None:
+        says = crossed and not powered and "Intercept" not in terms
+    if says or model in SCHEFFE_MODELS:
         msg = (
-            "The model is a Scheffe model of a blend (no intercept and no squared terms): its components sum to 1. "
+            "The model is a Scheffe model of a blend, or another fit to blends: its components sum to 1. "
             "This plot draws a model over the coded box of its factors, from -1 to +1 each, where a component "
             "would be held at 0 and drawn at negative proportions. A blend is drawn on a ternary plot "
             "(plot_type='ternary') or along its Cox directions (plot_type='cox_trace'); optimize_responses finds "
