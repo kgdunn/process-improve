@@ -6,3 +6,7 @@
   of line only when it is with that term and without, and a centre run only when a t test over all the runs says so:
   in a 2^(5-1) with 3 centre runs and no curvature, 57% of the reviews had named a centre run. A review that
   finds the response curved now also says that the model has no term for it.
+  Settings typed as they were measured (160 give or take 0.2) have no exact centre run: the review counted them as
+  three settings or more and said that nothing was wrong with a curve of 8 standard deviations. One term, the sum of the
+  squared settings, now tests the curve; at the nominal settings it is the centre runs' own t test. Where the runs
+  cannot tell the curve from other effects, the check says that no test was made.

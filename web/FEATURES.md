@@ -1552,7 +1552,9 @@ What a careful reader, or an organization, asks before using a tool.
     blocks: a term confounded with the blocks, and a setting that moves with another in every run,
     are named and left out. The centre runs of a
     two-level design are its check for curvature, one centre run included, and one that shows a
-    curve is not called a run out of line. Factors that add up to one total in every run, as
+    curve is not called a run out of line. With settings typed as they were measured, or with three
+    settings of some factors, curvature is tested by one term, the sum of the squared settings; where
+    the runs cannot tell it from other effects, the review says that no test was made. Factors that add up to one total in every run, as
     fractions, percentages or amounts, are read as the parts of a mixture, beside any process
     factors: a blending model is fitted, and their correlation is not called a fault. A factor of three
     labels or more is fitted by its coefficients. A fit that the tools refuse is said to be

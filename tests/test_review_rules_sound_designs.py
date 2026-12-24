@@ -18,7 +18,7 @@ import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from scipy import stats
 
-from process_improve.review import calls, readings, rules, schema
+from process_improve.review import calls, link, readings, rules, schema
 from tests._rates import assert_rate
 
 LETTERS = "ABCDEFGHJK"
@@ -227,7 +227,7 @@ def test_one_centre_run_far_above_the_corners_is_curvature_and_not_a_run_to_leav
     curvature, model = review["by_id"]["curvature"], review["by_id"]["model"]
     assert "the centre run is 5.9 more than the average of the other runs" in curvature["reason"]
     assert curvature["reason"].endswith("One centre run cannot tell a curve from a fault of that run: repeat it.")
-    assert model["reason"] == "y: the model has no term for the curvature that the centre runs show."
+    assert model["reason"] == "y: the model has no term for the curvature that the runs show."
 
 
 @pytest.mark.slow
@@ -863,3 +863,98 @@ def test_the_odd_number_of_a_row_is_an_error_also_where_the_other_rows_are_of_an
     notes = {claim["quantity"]: claim["note"] for claim in made if claim["status"] == "differs"}
     assert notes.pop("P value of A on y") == readings.MISPRINT
     assert set(notes.values()) == {readings.ANOTHER}, "the other rows agree with themselves"
+
+
+# --------------------------------------------------------------------------- curvature, with settings as measured
+def as_measured(runs: list[list[float]], rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """Return the runs in a random order, and their settings as an operator reads them: 160 +/- 10, off by about 0.2."""
+    nominal = rng.permutation(np.array(runs))
+    return nominal, np.round(160 + 10 * nominal + rng.normal(0, 0.2, nominal.shape), 1)
+
+
+def summed_squares(typed: np.ndarray, results: np.ndarray) -> tuple[float, float]:
+    """Return the t ratio and p-value of the sum of the squared settings, from -1 to +1, beside the interactions."""
+    low, high = typed.min(axis=0), typed.max(axis=0)
+    at = 2 * (typed - low) / (high - low) - 1
+    pairs = [at[:, a] * at[:, b] for a, b in combinations(range(at.shape[1]), 2)]
+    given = sm.OLS(results, sm.add_constant(np.column_stack([at, *pairs, (at**2).sum(axis=1)]))).fit()
+    return float(given.tvalues[-1]), float(given.pvalues[-1])
+
+
+@pytest.mark.parametrize("factors", [3, 4])
+def test_the_sum_of_the_squares_is_the_centre_runs_test_at_the_nominal_settings(factors: int) -> None:
+    """The closed form: the centre's mean less the corners', over the residual's error of that difference."""
+    rng = np.random.default_rng(60)
+    runs = np.array(centred(factorial(factors), 3))
+    results = drawn(runs.tolist(), rng, curve=2.0)
+    centre = ~runs.any(axis=1)
+    pairs = [runs[:, a] * runs[:, b] for a, b in combinations(range(factors), 2)]
+    model = np.column_stack([np.ones(len(runs)), runs, *pairs, centre])
+    left = results - model @ np.linalg.lstsq(model, results, rcond=None)[0]
+    error = np.sqrt(left @ left / (len(runs) - model.shape[1]) * (1 / 3 + 1 / 2**factors))
+    t = (results[~centre].mean() - results[centre].mean()) / error
+    assert summed_squares(runs, results)[0] == pytest.approx(t)
+
+
+@pytest.mark.parametrize("factors", [3, 4])
+def test_the_sum_of_the_squares_finds_a_curve_that_is_not_there_at_the_level_of_its_test(factors: int) -> None:
+    runs = centred(factorial(factors), 3)
+
+    def found(rng: np.random.Generator) -> bool:
+        nominal, typed = as_measured(runs, rng)
+        return summed_squares(typed, 3 * nominal[:, 0] + rng.standard_normal(len(nominal)))[1] < 0.05
+
+    assert_rate(found, 0.05, draws=2000)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("factors", [3, 4])
+@pytest.mark.parametrize("curve", [0, 5, 8])
+def test_a_curve_is_tested_with_settings_typed_as_they_were_measured(factors: int, curve: float) -> None:
+    """The review counted the settings, and said that nothing was wrong with a curve of 8 standard deviations."""
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        nominal, typed = as_measured(centred(factorial(factors), 3), rng)
+        results = 50 + 3 * nominal[:, 0] - curve * nominal[:, 0] ** 2 + rng.standard_normal(len(nominal))
+        review = reviewed(table_of(typed.tolist(), results))
+        t, p_value = summed_squares(typed, results)
+        curvature = review["by_id"]["curvature"]
+        assert (curvature["status"] == "problem") == (p_value < 0.05)
+        assert schema.same(p_value, curvature["evidence"][1]["value"])
+        assert ("the result falls" in curvature["reason"]) == (t < 0)
+        assert ("The response is curved" in titles(review)) == (p_value < 0.05)
+        assert ("no sign that the model lacks a term" in review["by_id"]["model"]["reason"]) == (p_value >= 0.05)
+        assert p_value < 0.05 or curve == 0, "each of these curves is found"
+        fit = link.main_fit(review, review["trace"])
+        assert fit is not None
+        assert [row["A"] for row in fit["input"]["design_matrix"]] == typed[:, 0].tolist(), "a link opens the table's"
+
+
+@pytest.mark.slow
+def test_a_curve_beside_a_factor_of_labels_is_tested_too() -> None:
+    rng = np.random.default_rng(61)
+    runs = [[heat, label] for heat in (150.0, 160.0, 170.0) for label in "PQR"] * 2
+    results = [50 - 6 * ((heat - 160) / 10) ** 2 + rng.standard_normal() for heat, _ in runs]
+    review = reviewed(table_of(runs, results, ["Heat", "Catalyst"]))
+    assert "The response is curved" in titles(review)
+
+
+def answered(runs: list[list[Any]]) -> tuple[tuple[str, str], list[dict[str, Any]]]:
+    """Return what the rules say of curvature with no call made, and the calls they ask for."""
+    table = table_of(runs, np.arange(float(len(runs))))
+    fit = {"model_summary": {"r_squared": 0.9}}
+    asked = rules.plan(rules.read(table))
+    review = rules.write(table, {each["id"]: each | {"outcome": "ok", "output": fit} for each in asked})
+    return status(review, "curvature"), [*asked, {"said": status(review, "model")[1]}]
+
+
+def test_settings_that_cannot_show_a_curve_are_not_said_to_show_none() -> None:
+    corners = np.round(160 + 10 * np.array(factorial(3) * 2) + np.random.default_rng(62).normal(0, 0.2, (16, 3)), 1)
+    said, _ = answered(corners.tolist())
+    assert (said[0], said[1][:42]) == ("concern", "The settings lie near the two ends of each")
+    screening = [[0, 1, 1, 1], [1, 0, 1, -1], [1, -1, 0, 1], [1, 1, -1, 0]]
+    definitive = [[way * x for x in run] for run in screening for way in (1.0, -1.0)] + [[0.0] * 4]
+    said, asked = answered(definitive)
+    assert said[0] == "cannot_tell"
+    assert said[1].endswith("no test of curvature was made.")
+    assert "nothing tested whether the model lacks a curved term" in asked[-1]["said"]

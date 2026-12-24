@@ -292,6 +292,9 @@ RICHEST_FIRST = ("quadratic", "interactions", "linear", "main_effects", "")
 #: A square is a term only where at least this much of it is no other term's. Settings typed as they were measured give
 #: every factor of a two-level design a square that is the scatter of its settings, and nothing else.
 SQUARE_ALONE = 0.1
+#: The least that a square, or the sum of them, moves over the runs before it can show a curve, with each setting from
+#: -1 to +1: less is the scatter of settings that were typed as measured.
+LEAST_BEND = 0.5
 #: A factor that follows from so many others is said to move with them; past it, the runs are too few for the factors.
 MOST_PARTNERS = 3
 
@@ -368,6 +371,9 @@ def _all_numbers(runs: Runs, names: Iterable[str]) -> bool:
 def _stands_alone(others: list[np.ndarray], squares: list[np.ndarray]) -> bool:
     """Whether each square is more than what the other terms, the other squares among them, already say."""
     for at, square in enumerate(squares):
+        # Four settings or more, all near the two ends of the range, are two that were typed as measured.
+        if len(np.unique(square)) > 3 and np.ptp(square) < LEAST_BEND:
+            return False
         rest = np.hstack([*others, *squares[:at], *squares[at + 1 :]])
         left = square - rest @ np.linalg.lstsq(rest, square, rcond=None)[0]
         if np.linalg.norm(left) < SQUARE_ALONE * np.linalg.norm(square - square.mean()):
@@ -557,31 +563,41 @@ def _first(runs: Runs) -> list[Ask]:
         ]
         replicated = len({runs.settings(row) for _, row in measured}) < len(measured)
         model = _model_of(runs, name)
-        # A quadratic model holds the curvature: the centre runs of a two-level design are for one that does not.
-        bent = model.kind != "quadratic" and runs.two_level() and any(centre)
+        square = _square(runs, name)
+        exact = bool(square) and runs.two_level()
         fit = {"design_matrix": table, "response_column": name, "model": model.tool}
         fit["analysis_type"] = [
             *kinds,
-            *(["curvature_test"] if bent else []),
+            *(["curvature_test"] if exact else []),
             *(["lack_of_fit"] if replicated else []),
         ]
         why = f"The fit of {response['heading']}: its effects, its residuals, and each run against the others."
-        asked.append(Ask("analyze_experiment", fit, why, name, model=model))
-        if bent and any(centre[place - 1] for place, _ in measured):
-            asked.append(_curved(runs, response, fit, model))
+        plain = Ask("analyze_experiment", fit, why, name, model=model)
+        bent = [_curved(runs, response, fit, model, square)] if square else []
+        # A link opens the last fit of all the runs, and its settings are to be those of the table, not coded ones.
+        asked += [plain, *bent] if exact else [*bent, plain]
     return asked
 
 
-def _curved(runs: Runs, response: dict[str, Any], fit: dict[str, Any], model: Model) -> Ask:
-    """Ask for a fit again with a term for the curvature: one square, which stands for the sum of them all.
+def _curved(runs: Runs, response: dict[str, Any], fit: dict[str, Any], model: Model, square: str) -> Ask:
+    """Ask for a fit again with a term for the curvature: one square, or a sum of them, which stands for them all.
 
     The centre runs of a two-level design see the squares together and no one of them apart. Without the term, the
     curvature is in the residuals of the centre runs, and a single centre run then looks like a fault.
     """
-    terms = [*model.terms, _square(runs), *(["Block"] if runs.block else [])]
-    again = dict(fit, model=" + ".join(terms), analysis_type=["effects", "coefficients", "residual_diagnostics"])
+    terms = [*model.terms, square, *(["Block"] if runs.block else [])]
+    kinds = [kind for kind in fit["analysis_type"] if kind in ("effects", "coefficients", "residual_diagnostics")]
+    again = dict(fit, model=" + ".join(terms), analysis_type=kinds)
+    if not runs.two_level():  # a sum of squares is of the coded settings, where each factor counts alike
+        again["design_matrix"] = _coded_rows(runs, response, fit)
     why = f"The fit of {response['heading']} with a term for curvature, so that a centre run is not taken for a fault."
     return Ask("analyze_experiment", again, why, response["name"], curved=True)
+
+
+def _coded_rows(runs: Runs, response: dict[str, Any], fit: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the rows of a fit with each factor in coded units."""
+    coded = [row for row, run in zip(runs.coded(), runs.rows, strict=True) if run[response["name"]] is not None]
+    return [row | settings for row, settings in zip(fit["design_matrix"], coded, strict=True)]
 
 
 def _reduced(runs: Runs, asked: list[Ask], report: str) -> list[Ask]:
@@ -611,9 +627,64 @@ def _reduced(runs: Runs, asked: list[Ask], report: str) -> list[Ask]:
     return list(found.values())
 
 
-def _square(runs: Runs) -> str:
-    """Name the term that stands for the curvature: at the centre and the corners, every factor's square is the same."""
-    return f"I({next((name for name in runs.names if name != 'I'), runs.names[0])} ** 2)"
+#: The most that the sum may go with a product of two factors that the model leaves out.
+MOST_SHARED = 0.2
+
+
+def _square(runs: Runs, response: str) -> str:
+    """Name the term that can show curvature in a fit that has none: the sum of the squared settings, coded.
+
+    At the centre and the corners of a two-level design every square is the same, so one of them stands for the sum,
+    and its t test is that of the centre runs. With settings typed as they were measured no two squares are the same,
+    and the test of their sum is that test as nearly as the settings are the nominal ones. None ("") where the model
+    holds its squares, where no run is off the corners, and where the sum goes with a term the model leaves out.
+    """
+    model = _model_of(runs, response)
+    if runs.parts or model.kind == "quadratic":
+        return ""
+    if runs.two_level():
+        named = next((name for name in runs.names if name != "I"), runs.names[0])
+        return f"I({named} ** 2)" if any(_at_centre(runs, response)) else ""
+    rows = [settings for settings, run in zip(runs.coded(), runs.rows, strict=True) if run[response] is not None]
+    names = [name for name in model.terms if name in runs.names and name != "I" and runs.numeric(name)]
+    names = [name for name in names if len({row[name] for row in rows}) > 2]
+    if not names:
+        return ""
+    bend = np.sum([_columns_of([row[name] for row in rows], numeric=True) ** 2 for name in names], axis=0)
+    held = [
+        np.ones((len(rows), 1)),
+        *_blocks_of(runs, [n for n, run in enumerate(runs.rows) if run[response] is not None]),
+    ]
+    held += [_product(runs, rows, term.split(":")) for term in model.terms]
+    if np.ptp(bend) < LEAST_BEND or not _estimable([*held, bend]) or not _stands_alone(held, [bend]):
+        return ""
+    products = [pair for pair in combinations(runs.names, 2) if ":".join(pair) not in model.terms]
+    if any(_goes_with(bend, _product(runs, rows, pair), held) for pair in products):
+        return ""
+    return f"I({' + '.join(f'{name} ** 2' for name in names)})"
+
+
+def _at_centre(runs: Runs, response: str) -> list[bool]:
+    """Say of each run with a result whether it is a centre run."""
+    return [centre for centre, run in zip(runs.centre(), runs.rows, strict=True) if run[response] is not None]
+
+
+def _product(runs: Runs, rows: list[dict[str, Any]], names: Iterable[str]) -> np.ndarray:
+    """Return the columns of a term: the products of those of its factors."""
+    columns = np.ones((len(rows), 1))
+    for name in names:
+        factor = _columns_of([row[name] for row in rows], runs.numeric(name))
+        columns = np.hstack([columns[:, [at]] * factor for at in range(columns.shape[1])])
+    return columns
+
+
+def _goes_with(bend: np.ndarray, product: np.ndarray, held: list[np.ndarray]) -> bool:
+    """Whether a column goes with a product of factors, past the model's own terms, so that it looks like it."""
+    model = np.hstack(held)
+    left, other = (x - model @ np.linalg.lstsq(model, x, rcond=None)[0] for x in (bend, product))
+    sizes = np.linalg.norm(left) * np.linalg.norm(other, axis=0)
+    real = np.linalg.norm(other, axis=0) > 1e-9 * max(1.0, float(np.linalg.norm(product)))
+    return bool(np.any(np.abs(left.T @ other)[0][real] > MOST_SHARED * sizes[real]))
 
 
 def _places(runs: Runs) -> list[int]:
@@ -913,6 +984,8 @@ def _of_a_mixture(runs: Runs) -> dict[str, Answer]:
 
 # --------------------------------------------------------------------------- the checks of one response's fit
 def _curvature(name: str, fit: Fit, call: str, curved: Answer | None = None) -> Answer | None:
+    if "curvature_test" not in fit:  # not asked: the settings are not those of two levels and their centre
+        return curved
     curve = fit.get("curvature_test") or {}
     if isinstance(curve.get("error"), str):  # asked only of runs with centre runs, so they are not missing
         if curved:
@@ -938,22 +1011,27 @@ def _by_the_residual(runs: Runs, response: str, fit: Fit, call: str) -> Answer |
     """Judge the curvature by the fit that has a term for it, where no setting was repeated to give pure error."""
     if (fit.get("model_summary") or {}).get("rank_deficient") is not False:  # the blocks hide the curvature, or no fit
         return None
-    rows = [(at, row) for at, row in enumerate(fit.get("coefficients") or []) if row.get("term") == _square(runs)]
+    square = _square(runs, response)
+    rows = [(at, row) for at, row in enumerate(fit.get("coefficients") or []) if row.get("term") == square]
     if not rows or not isinstance(rows[0][1].get("coefficient"), int | float):
         return None
     (at, row), name = rows[0], runs.heading(response)
     difference, p_value = row["coefficient"], row.get("p_value")
     side = "more" if difference < 0 else "less"
-    centres = sum(centre and run[response] is not None for centre, run in zip(runs.centre(), runs.rows, strict=True))
-    one = centres == 1
-    words = (
-        f"{name}: the centre {'run is' if one else 'runs average'} {_said(abs(difference))} {side} than the average "
-    )
-    words += "of the other runs"
+    one = sum(_at_centre(runs, response)) == 1
+    if runs.two_level():
+        average = "run is" if one else "runs average"
+        words = f"{name}: the centre {average} {_said(abs(difference))} {side} than the average of the other runs"
+    else:
+        words = (
+            f"{name}: with each factor from -1 to +1, the result falls " if difference < 0 else f"{name}: with each "
+        )
+        words += "" if difference < 0 else "factor from -1 to +1, the result rises "
+        words += f"by {_said(abs(difference))} for each unit that the sum of the squared settings grows"
     cited: tuple[dict[str, Any], ...] = (_cited(difference, call, "coefficients", at, "coefficient"),)
     if not isinstance(p_value, int | float):
         words += ". No setting was repeated and the model leaves nothing to estimate the noise from, so no rule can "
-        return Answer("cannot_tell", words + "say whether the response is curved. Repeat the centre run.", cited)
+        return Answer("cannot_tell", words + "say whether the response is curved. Repeat a run at the centre.", cited)
     cited = (*cited, _cited(p_value, call, "coefficients", at, "p_value"))
     if p_value < P_VALUE:
         words += ", more than the noise the model leaves explains: the response is curved, and the model has no term "
@@ -964,25 +1042,37 @@ def _by_the_residual(runs: Runs, response: str, fit: Fit, call: str) -> Answer |
 
 
 def _seen(runs: Runs) -> Answer:
-    """Say whether the settings can show curvature, where no fit tested it by centre runs."""
-    if runs.parts and _model_of(runs).kind == "quadratic":
-        words = "The model has terms for the pairs of the mixture's parts, so it can follow a curved response."
-        return Answer("ok", words)
+    """Say whether the settings can show curvature, where no fit tested it."""
     if runs.parts:
+        if _model_of(runs).kind == "quadratic":
+            words = "The model has terms for the pairs of the mixture's parts, so it can follow a curved response."
+            return Answer("ok", words)
         words = "The runs are too few for a term for each pair of the mixture's parts, so the model cannot follow a "
         return Answer("concern", words + "blend that does better or worse than its parts alone give.")
-    if runs.two_level() and any(runs.centre()) and _model_of(runs).kind != "quadratic":
-        return UNKNOWN
     numeric = [name for name in runs.names if runs.numeric(name)]
     if not numeric:
         return Answer("not_applicable", "No factor is a number: the response has no curve between labels.")
-    if any(len({row[name] for row in runs.rows}) > 2 for name in numeric):
+    if _model_of(runs).kind == "quadratic":
         return Answer("ok", "Some factor has three settings or more, so the runs can see curvature in it.")
+    return UNKNOWN if runs.two_level() and any(runs.centre()) else _unseen(runs, numeric)
+
+
+def _unseen(runs: Runs, numeric: list[str]) -> Answer:
+    """Say why the settings of a model with no square show no curvature: a count of the settings does not tell."""
+    if any(len({row[name] for row in runs.rows}) > 2 for name in numeric):
+        # Settings typed as they were measured are many, and near the two ends of the range all the same.
+        if all(abs(row[name]) > MIDDLE for row in runs.coded() for name in numeric):
+            words = "The settings lie near the two ends of each range and none near the middle, so the runs cannot see "
+            return Answer("concern", words + "curvature: the model is a straight line between the ends.")
+        words = "Some factor has three settings or more, but the runs cannot tell its curve from the other effects, so "
+        return Answer("cannot_tell", words + "no test of curvature was made.")
     each = "Each factor" if len(numeric) == len(runs.names) else "Each factor that is a number"
     words = f"{each} has two settings and there are no centre runs, so the runs cannot see curvature: "
     return Answer("concern", words + "the model is a straight line between the two settings of each factor.")
 
 
+MIDDLE = 0.7  # a coded setting that is no further from 0 is on the way to the middle of its range
+UNTESTED = "nothing tested whether the model lacks a curved term"
 EXACT = "the model uses every run, so it fits the results exactly"
 
 
@@ -1130,7 +1220,7 @@ def _outliers(
     if curved:
         with_term = _furthest(curved[1], centre)
         if with_term is None or found is None:
-            words = f"{runs.heading(response)}: with a term for the curvature that the centre runs can show, the model "
+            words = f"{runs.heading(response)}: with a term for the curvature that the runs can show, the model "
             return Answer("cannot_tell", words + "leaves too little to judge one run against the others.")
         if WORST_FIRST.index(with_term.status) >= WORST_FIRST.index(found.status):
             (call, fit), found = curved, with_term
@@ -1151,7 +1241,7 @@ def _outliers(
         cited.append(_cited(far, call, here, "cooks_distance", where))
     words += "."
     with_it, less = _effects(fit), _effects(second[1]) if second and found.status != "ok" else {}
-    with_it = {term: value for term, value in with_it.items() if not curved or term != _square(runs)}
+    with_it = {term: value for term, value in with_it.items() if not curved or term != _square(runs, response)}
     if runs.parts and not fit.get("effects"):  # a blending coefficient is the response of a pure part, and no effect
         with_it = {}
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
@@ -1185,7 +1275,9 @@ def _fit_checks(
         if model:
             model.reason += _too_few(runs, response)
         if curvature and curvature.status == "problem" and model and model.status == "ok":
-            model = Answer("problem", f"{name}: the model has no term for the curvature that the centre runs show.")
+            model = Answer("problem", f"{name}: the model has no term for the curvature that the runs show.")
+        if model and model.status == "ok" and curvature is None and _seen(runs).status == "cannot_tell":
+            model.reason = model.reason.replace("no sign that the model lacks a term", UNTESTED)
         of_this = {
             "curvature": curvature,
             "model": model,
