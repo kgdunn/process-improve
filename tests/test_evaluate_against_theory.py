@@ -427,6 +427,13 @@ class TestAModelTheDesignCannotFit:
             None
         ] * 3
 
+    def test_every_metric_read_from_the_variances_has_the_note(self) -> None:
+        metrics = ["a_optimality", "average_prediction_variance", "g_efficiency", "fds", "prediction_variance", "vif"]
+        metrics += ["alias_matrix", "estimate_correlation", "estimation_efficiency", "power", "replicates_for_power"]
+        found = evaluate_design(_factorial(2), model="quadratic", metric=metrics, effect_size=1.0)
+        assert [found[metric] for metric in metrics] == [None] * len(metrics)
+        assert {found["notes"][m] for m in metrics} == {"Design is rank-deficient for the specified model."}
+
     def test_a_model_the_design_fits_has_numpys_numbers(self) -> None:
         runs = pd.DataFrame(list(itertools.product([-1.0, 0.0, 1.0], repeat=2)), columns=["A", "B"])
         x = self._quadratic(runs)
