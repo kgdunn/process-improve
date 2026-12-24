@@ -557,3 +557,39 @@ def test_the_variable_said_to_contribute_most_has_the_longest_bar(page) -> None:
         assert answer["said"] == answer["longest"], answer
         assert answer["listed"] == answer["drawn"] == answer["first"], answer
         assert abs(answer["shift"][answer["component"]]) == max(abs(d) for d in answer["shift"].values())
+
+
+# ---------------------------------------------------------------------------
+# A model of one component (WEB3B-10)
+# ---------------------------------------------------------------------------
+
+
+def test_one_component_is_drawn_as_one_and_explains_a_group(page) -> None:
+    open_table(page, "one.csv", table_of(1))
+    page.fill("#components", "1")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("document.getElementById('scores').layout.xaxis.title.text.startsWith('Order')")
+    ready(page)
+    drawn = page.evaluate("(({ x, y }) => ({ x, y }))(document.getElementById('scores').data[0])")
+    assert drawn["x"] == list(range(1, 26))
+    assert drawn["y"] == page.evaluate("window.__mva.state.fit.scores[0]")
+    assert page.evaluate("document.getElementById('scores').layout.yaxis.title.text").startswith("t1 [")
+    assert page.evaluate("document.getElementById('loadings').data[0].type") == "bar"
+    assert page.text_content("#scores-note").startswith("The model has one component")
+
+    page.evaluate(
+        "document.getElementById('scores').emit('plotly_selected', {points: [{customdata: '3'}, {customdata: '4'}]})"
+    )
+    page.wait_for_function("window.__mva.store.selected('rows').size === 2")
+    page.click("#explain")
+    page.wait_for_selector("#explanation:not([hidden])")
+    ready(page)
+    said = page.text_content("#explanation-sentence")
+    assert re.search(r"on t1 than the other 23 fitted rows, on average\. \w contributes most", said)
+    assert "t2" not in said
+
+    # Back to two components, the plane of t1 and t2 is drawn again.
+    page.fill("#components", "2")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("document.getElementById('scores').layout.yaxis.title.text.startsWith('t2')")
+    page.wait_for_function("document.getElementById('loadings').data[0].type === 'scatter'")

@@ -24,13 +24,15 @@ import {
   explanationTable,
   labelPositions,
   largestShift,
+  loadingFigure,
   markerSizes,
   percents,
   plain,
   pointStyles,
   projectSentence,
-  rowKindsNote,
+  chartNote,
   scatterFigure,
+  scoreFigure,
   sequenceFigure,
   speLimits,
   t2Ellipses,
@@ -275,6 +277,17 @@ describe("each kind of row has its own limit", () => {
   const curve = (r) => ({ x: [r, 0, -r], y: [0, r, 0] });
   const fit = (excluded) => ({
     excluded,
+    rowIds: ["1", "2", "3"],
+    variables: ["a", "b"],
+    r2x: [0.6, 0.3],
+    scores: [
+      [1, -2, 1],
+      [0.5, 0, -0.5],
+    ],
+    loadings: [
+      [0.8, -0.6],
+      [0.6, 0.8],
+    ],
     limits: {
       0.95: { T2: 6.92, "T2 new rows": 10.84, SPE: 1.5 },
       0.99: { T2: 9.2, "T2 new rows": 17.37, SPE: 2.1 },
@@ -291,7 +304,7 @@ describe("each kind of row has its own limit", () => {
     ]);
     assert.deepEqual(t2Ellipses(all), [{ ...curve(1), name: "T² limit, 95%" }]);
     assert.deepEqual(
-      ["scores", "spe", "t2"].map((chart) => rowKindsNote(all, chart)),
+      ["scores", "spe", "t2"].map((chart) => chartNote(all, chart)),
       ["", "", ""],
     );
   });
@@ -313,17 +326,47 @@ describe("each kind of row has its own limit", () => {
     const [fitted, left] = scatterFigure(cloud(), state(), { ellipses: t2Ellipses(some) }).data.slice(-2);
     assert.deepEqual([fitted.name, fitted.x, fitted.line.dash], ["T² limit, 95%, fitted rows", [1, 0, -1], "dash"]);
     assert.deepEqual([left.name, left.x, left.line.dash], ["T² limit, 95%, excluded rows (hollow)", [2, 0, -2], "dot"]);
-    const note = rowKindsNote(some, "t2");
+    const note = chartNote(some, "t2");
     assert.match(note, /Filled points .* dashed lines, 6\.92 \(95%\) and 9\.2 \(99%\)\./);
     assert.match(note, /Hollow points .* dotted lines, 10\.8 \(95%\) and 17\.4 \(99%\)\./);
-    assert.match(rowKindsNote(some, "spe"), /both lines are computed from those rows/);
+    assert.match(chartNote(some, "spe"), /both lines are computed from those rows/);
   });
 
-  test("a limit that is not defined draws no line, and one ellipse less goes unmentioned", () => {
+  test("a model of one component draws t1 against the rows' order and p1 as bars, and makes no t2 up", () => {
+    const two = fit(["3"]);
+    const one = { ...two, scores: two.scores.slice(0, 1), loadings: two.loadings.slice(0, 1), ellipse: {}, r2x: [0.6] };
+    const excluded = new Set(["3"]);
+    const figure = scoreFigure(one, state({ excluded }));
+    const drawn = figure.data.map((t) => [t.name, t.customdata, t.x, t.y]);
+    assert.deepEqual(drawn, [
+      ["Fitted", ["1", "2"], [1, 2], [1, -2]],
+      ["Excluded, projected", ["3"], [3], [1]],
+    ]);
+    assert.equal(figure.layout.xaxis.title.text, "Order of the rows in the table");
+    assert.equal(figure.layout.yaxis.title.text, "t1 [60.0%]");
+    assert.deepEqual(
+      figure.layout.shapes.map((line) => line.yref),
+      ["y"],
+      "a line at t1 = 0, and none at row 0",
+    );
+    const [bars] = loadingFigure(one, state()).data;
+    assert.deepEqual([bars.type, bars.customdata, bars.y], ["bar", ["a", "b"], [0.8, -0.6]]);
+    assert.match(chartNote(one, "scores"), /^The model has one component, .* Filled points .* Hollow points/);
+
+    const plane = scoreFigure(two, state({ excluded }));
+    assert.deepEqual([plane.data[1].x, plane.data[1].y], [[1], [-0.5]]);
+    assert.equal(plane.layout.xaxis.title.text, "t1 [60.0%]");
+    assert.equal(plane.layout.yaxis.title.text, "t2 [30.0%]");
+    assert.equal(plane.layout.shapes.length, 2);
+    assert.deepEqual(loadingFigure(two, state()).data[0].y, [0.6, 0.8]);
+  });
+
+  test("a limit that is not defined draws no line, and an ellipse not drawn goes unmentioned", () => {
     const none = { ...fit(["3"]), ellipse: {}, limits: { 0.95: { SPE: null }, 0.99: { SPE: null } } };
     assert.deepEqual(speLimits(none), []);
     assert.deepEqual(t2Ellipses(none), []);
-    assert.deepEqual([rowKindsNote(none, "spe"), rowKindsNote(none, "scores")], ["", ""]);
+    assert.equal(chartNote(none, "spe"), "");
+    assert.doesNotMatch(chartNote(none, "scores"), /ellipse/);
   });
 });
 

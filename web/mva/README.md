@@ -172,6 +172,8 @@ the document:
 - **Annotations:** the T² ellipses, origin lines, control limits, and arrows the text
   can point at.
 - Score plots carry the percent of variance per component on their axes.
+- A model of one component has no second score: its t1 is drawn against the order of the rows, its loadings as
+  bars, and a sentence under the plot says so.
 
 `link.js` binds a figure to a `<div>`: Plotly's lasso, box, click, double-click and
 hover events write to the store, and a store change redraws with `Plotly.react` on the

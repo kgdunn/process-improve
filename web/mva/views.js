@@ -146,11 +146,18 @@ export function t2Ellipses(fit) {
 }
 
 /**
- * Which line, or ellipse, belongs to which point, in words: under the chart, and read out with it. "" when every
- * row is fitted, or the chart ("scores", "spe" or "t2") has no line.
+ * What a chart ("scores", "spe" or "t2") needs said: which line, or ellipse, belongs to which point, and what the
+ * score plot shows of one component. It stands under the chart and is read out with it; "" for nothing to say.
  */
-export function rowKindsNote(fit, chart) {
-  if (!fit.excluded.length) return "";
+export function chartNote(fit, chart) {
+  const parts = [];
+  if (chart === "scores" && fit.scores.length === 1)
+    parts.push("The model has one component, so its scores are drawn against the order of the rows in the table.");
+  if (fit.excluded.length) parts.push(rowKindsNote(fit, chart));
+  return parts.filter(Boolean).join(" ");
+}
+
+function rowKindsNote(fit, chart) {
   const filled = "Filled points are the rows the model was fitted to";
   const hollow = "Hollow points are the rows left out of it";
   if (chart === "spe")
@@ -158,7 +165,7 @@ export function rowKindsNote(fit, chart) {
   if (chart === "scores")
     return fit.ellipse.x
       ? `${filled}: compare them with the dashed ellipse. ${hollow}: compare them with the dotted ellipse.`
-      : "";
+      : `${filled}. ${hollow}.`;
   const values = (name) => LEVELS.map(([level, label]) => `${significant(fit.limits[level][name])} (${label})`);
   return (
     `${filled}: compare them with the dashed lines, ${values("T2").join(" and ")}. ` +
@@ -409,7 +416,7 @@ export const plain = (text) =>
  *   colourTitle, sizeTitle,    what the color and size encode, for the legend and the color bar
  *   labels: "auto" | "all" | "none", maxLabels,
  *   ellipses: [{ x: [], y: [], name, dash }],   the T² ellipses, or any closed curves
- *   origin: true,              dashed lines through zero
+ *   origin: true,              dotted lines through zero; "y" for the one at y = 0 only
  *   annotations: [{ id, text }],       an arrow at a point, with its text
  *   height, colors
  * }
@@ -480,7 +487,8 @@ export function scatterFigure(points, state, options = {}) {
       hoverinfo: "skip",
     });
   }
-  const shapes = options.origin === false ? [] : originLines(colours);
+  const [vertical, horizontal] = originLines(colours);
+  const shapes = options.origin === false ? [] : options.origin === "y" ? [horizontal] : [vertical, horizontal];
   return {
     data,
     layout: {
@@ -499,6 +507,43 @@ export function scatterFigure(points, state, options = {}) {
       selections: [],
     },
   };
+}
+
+/**
+ * The score plot: t1 against t2, each kind of row with its T² ellipse. A model of one component has no t2 to
+ * draw, so its t1 stands against the order of the rows in the table.
+ */
+export function scoreFigure(fit, state) {
+  const [t1, t2] = fit.scores;
+  const title = (a) => componentTitle("t", a, fit.r2x[a - 1]);
+  if (!t2)
+    return scatterFigure(
+      fit.rowIds.map((id, i) => ({ id, x: i + 1, y: t1[i], label: id })),
+      state,
+      { xTitle: "Order of the rows in the table", yTitle: title(1), origin: "y" },
+    );
+  return scatterFigure(
+    fit.rowIds.map((id, i) => ({ id, x: t1[i], y: t2[i], label: id })),
+    state,
+    { xTitle: title(1), yTitle: title(2), ellipses: t2Ellipses(fit) },
+  );
+}
+
+/** The loading plot: p1 against p2, or a bar of p1 for each variable of a model of one component. */
+export function loadingFigure(fit, state) {
+  const [p1, p2] = fit.loadings;
+  const title = (a) => componentTitle("p", a, fit.r2x[a - 1]);
+  if (!p2)
+    return barFigure(
+      fit.variables.map((id, k) => ({ id, value: p1[k] })),
+      state,
+      { yTitle: title(1), height: 420 },
+    );
+  return scatterFigure(
+    fit.variables.map((id, k) => ({ id, x: p1[k], y: p2[k] })),
+    state,
+    { xTitle: title(1), yTitle: title(2), labels: "all" },
+  );
 }
 
 /** Legend entries for the color categories: one empty trace each, so the legend shows what each color is. */

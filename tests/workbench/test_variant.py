@@ -229,6 +229,22 @@ def test_missing_cells_still_give_every_variable_a_contribution() -> None:
     assert np.isfinite(explanation.contributions.to_numpy()).all()
 
 
+def test_a_group_is_explained_from_a_model_of_one_component() -> None:
+    """WEB3B-10: contributions are the group's mean shift times the loadings, here from numpy's SVD."""
+    table = synthetic()
+    group, rest = [1, 2, 3], list(range(4, 41))
+    explanation = Variant("PCA", 1, y_columns=("y",)).fit(table).explain_group(group)
+    x = table.drop(columns="y")
+    x = (x - x.mean()) / x.std(ddof=1)
+    p1 = np.linalg.svd(x.to_numpy(), full_matrices=False)[2][0]
+    by_hand = ((x.loc[group].mean() - x.loc[rest].mean()) * p1).abs()
+    assert list(explanation.contributions.columns) == ["PC1"]
+    np.testing.assert_allclose(
+        explanation.contributions["PC1"].abs().reindex(by_hand.index).to_numpy(), by_hand.to_numpy(), rtol=1e-6
+    )
+    assert explanation.top[0] == by_hand.idxmax()
+
+
 @pytest.mark.parametrize("shut", [0.0, 0.1])
 def test_a_variable_that_does_not_change_in_the_reference_has_no_difference_in_its_spreads(shut: float) -> None:
     """WEB3B-05: twenty copies of 0.1 have a standard deviation of 1e-17, which made the difference 6e16 of them."""

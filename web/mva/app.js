@@ -14,18 +14,17 @@ import {
   columnsTitle,
   componentsFigure,
   componentsSentence,
-  componentTitle,
   contributionItems,
   explanationSentence,
   explanationTable,
   largestShift,
+  loadingFigure,
   percents,
   projectSentence,
-  rowKindsNote,
-  scatterFigure,
+  chartNote,
+  scoreFigure,
   sequenceFigure,
   speLimits,
-  t2Ellipses,
   t2Limits,
 } from "./views.js";
 
@@ -245,7 +244,7 @@ function describeModel(before = "") {
     ? `${before}${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${percents(fit.r2x)}`
     : "";
   for (const chart of ["scores", "spe", "t2"]) {
-    const note = fit ? rowKindsNote(fit, chart) : "";
+    const note = fit ? chartNote(fit, chart) : "";
     $(`${chart}-note`).textContent = note;
     $(`${chart}-note`).hidden = !note;
   }
@@ -276,28 +275,14 @@ async function bindViews(Plotly) {
       $("scores"),
       store,
       "rows",
-      (s) =>
-        scatterFigure(
-          fit().rowIds.map((id, i) => ({ id, x: fit().scores[0][i], y: fit().scores[1]?.[i] ?? 0, label: id })),
-          fitted(s),
-          {
-            xTitle: componentTitle("t", 1, fit().r2x[0]),
-            yTitle: componentTitle("t", 2, fit().r2x[1]),
-            ellipses: t2Ellipses(fit()),
-          },
-        ),
+      (s) => scoreFigure(fit(), fitted(s)),
       { Plotly },
     ),
     bindView(
       $("loadings"),
       store,
       "cols",
-      (s) =>
-        scatterFigure(
-          fit().variables.map((id, k) => ({ id, x: fit().loadings[0][k], y: fit().loadings[1]?.[k] ?? 0 })),
-          s,
-          { xTitle: componentTitle("p", 1, fit().r2x[0]), yTitle: componentTitle("p", 2, fit().r2x[1]), labels: "all" },
-        ),
+      (s) => loadingFigure(fit(), s),
       { Plotly },
     ),
     bindView(
