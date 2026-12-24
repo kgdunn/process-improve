@@ -148,6 +148,13 @@ flagged panelists before relating, so a noisy panelist does not contaminate the
 product conclusions. A value that the panel cannot give is ``NaN``, and
 ``result.panel.notes`` says why.
 
+Agreement is the correlation of a panelist's product means with those of the other
+panelists, over all the attributes. Each attribute is centred first, so that it
+measures the products and not the levels at which the attributes sit, which every
+panelist reproduces. It is near 0 for a panelist who guesses. When the panel has no
+consensus on the products, an agreement below 0 is not by itself a reason to flag a
+panelist, and the notes say so.
+
 Discrimination is the fraction of the variance of a panelist's scores that is between
 products, adjusted for the degrees of freedom and averaged over the attributes. It is
 near 0 for a panelist who cannot tell the products apart, whatever the number of

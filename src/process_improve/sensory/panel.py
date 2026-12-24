@@ -10,8 +10,9 @@ Before any product conclusion is drawn, each panelist is scored on four axes:
   cannot tell the products apart, 1 for one who repeats every score exactly). It
   needs products scored more than once;
 * **agreement** - does the panelist rank the products like the rest of the
-  panel (correlation of the panelist's product-by-attribute means with those
-  of the other panelists, the panelist left out; higher is better);
+  panel (correlation of the panelist's product means with those of the other
+  panelists, over all the attributes, each attribute centred on its own mean;
+  near 0 for a panelist with no product information, higher is better);
 * **scale use** - a location shift and a spread ratio relative to the panel;
 * **drift** - correlation of the panelist's mean score with the order of the
   sessions (only with three or more sessions: two always lie on a line).
@@ -33,12 +34,19 @@ from process_improve._linalg import is_negligible
 from process_improve.univariate.metrics import detect_outliers_esd
 
 #: A correlation at or below this with the panel is treated as disagreement
-#: regardless of the panel size (anti-correlation is unambiguous).
+#: regardless of the panel size, provided that the panel has a consensus to disagree
+#: with: a median agreement of ``_AGREEMENT_SUSPECT`` or more. Without that, as when the
+#: products do not differ, half of any panel falls below 0 by chance.
 _AGREEMENT_FLOOR = 0.0
 
 #: A panelist is only flagged when it is both a relative outlier (ESD) and below
 #: one of these absolute levels, so a tight, healthy cluster is not flagged just
 #: because one member sits at its low edge.
+#: The agreement level was checked on 2,000 simulated panelists for each layout of 6 products
+#: and 1, 2 or 4 replicates. Below it fall 97% of the panelists with no product information with 3
+#: attributes, and 99.8% or more with 8 or 20; of those whose products differ by as much as their
+#: replicates (a standard deviation each), 12%, 1% and none with 3 attributes, and 3% or fewer with
+#: 8 or 20. One attribute separates the two badly: 84% of the first kind, and 23%, 11% and 4%.
 _AGREEMENT_SUSPECT = 0.5
 
 #: The discrimination level comes from 2,000 simulated panelists for each layout of 6
@@ -59,6 +67,7 @@ _MIN_SESSIONS_FOR_DRIFT = 3
 
 #: What each column needs, for the note on a value that is missing.
 _NEEDS = {
+    "agreement": "three products or more that others scored too, or two in several attributes, and scores that vary",
     "discrimination": "an attribute in which the panelist scored a product more than once, and scores that vary",
     "drift": "three sessions or more, session labels that give an order, and session means that vary",
 }
@@ -80,7 +89,8 @@ class PanelScorecard:
         Maps each flagged panelist id to the list of reasons it was flagged.
     notes : dict
         Maps each column that is NaN for some panelist to a sentence that names
-        the panelists and says what the column needs.
+        the panelists and says what the column needs. Under ``agreement`` it also
+        says when the panel has no consensus on the products to disagree with.
     """
 
     table: pd.DataFrame
@@ -106,6 +116,57 @@ def _adjusted_eta_squared(scores: pd.Series, groups: pd.Series) -> float:
     ss_within = float(((scores - scores.groupby(groups, observed=True).transform("mean")) ** 2).sum())
     ms_total = float(scores.var(ddof=1))
     return 1.0 - ss_within / (scores.size - n_groups) / ms_total
+
+
+def _consensus(cells: np.ndarray) -> np.ndarray:
+    """Return the least-squares product effects of a product-by-panelist table of means, NaN where nobody scored.
+
+    The model is product plus panelist, so on a complete table these are the product means less their
+    average. The plain mean of a product that a high scorer missed would be too low. The effects are
+    all NaN when the products were scored by separate groups of panelists, which nothing connects.
+    """
+    cells = cells[:, ~np.isnan(cells).all(axis=0)]
+    scored = ~np.isnan(cells)
+    products = scored.any(axis=1)
+    effects = np.full(len(cells), np.nan)
+    if not products.any():
+        return effects
+    deviations = np.where(scored, cells - np.nanmean(cells, axis=0), 0.0)[products]
+    weights = scored[products].astype(float)
+    # The normal equations of the products once the panelists are eliminated; their constant is free.
+    information = np.diag(weights.sum(axis=1)) - (weights / weights.sum(axis=0)) @ weights.T
+    solution, _, rank, _ = np.linalg.lstsq(information, deviations.sum(axis=1), rcond=1e-10)
+    if rank == len(information) - 1:
+        effects[products] = solution
+    return effects
+
+
+def _agreement(panelist: int, tables: list[np.ndarray]) -> float:
+    """Correlate a panelist's product means with the consensus of the others, over all the attributes.
+
+    ``tables`` holds the product-by-panelist means of each attribute, and ``panelist`` is a column.
+    Each attribute is centred first. The attributes sit at different levels of the scale, which
+    every panelist reproduces, so a correlation over the raw means is high for a panelist who
+    guesses. Pooling lets the attributes with real product variation dominate. The consensus
+    leaves the panelist out: a mean that includes its own scores correlates with them by
+    construction, most of all on a small panel.
+    """
+    parts = [np.empty((0, 2))]
+    largest = 0.0
+    degrees_of_freedom = 0
+    for cells in tables:
+        pair = np.column_stack([cells[:, panelist], _consensus(np.delete(cells, panelist, axis=1))])
+        pair = pair[~np.isnan(pair).any(axis=1)]
+        if len(pair) == 0:
+            continue
+        largest = max(largest, float(np.nanmax(np.abs(cells))))
+        parts.append(pair - pair.mean(axis=0))
+        degrees_of_freedom += len(pair) - 1
+    own, consensus = np.vstack(parts).T
+    # On one degree of freedom, two products in one attribute, the correlation is +1 or -1 whatever the scores.
+    if degrees_of_freedom < 2 or is_negligible(own, largest).all() or is_negligible(consensus, largest).all():
+        return float("nan")
+    return float(own @ consensus / np.sqrt((own @ own) * (consensus @ consensus)))
 
 
 def _session_order(sessions: pd.Series) -> dict[object, int] | None:
@@ -189,17 +250,22 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
     ['P7']
     """
     # Replicate-averaged score per (panelist, product, attribute).
-    cell = panel.groupby(["panelist_id", "product", "attribute"], observed=True)["score"].mean().reset_index()
+    panelists = list(panel["panelist_id"].unique())
+    wide = panel.pivot_table(
+        index="product", columns=["attribute", "panelist_id"], values="score", aggfunc="mean", observed=True
+    )
+    tables = [
+        wide.reindex(columns=pd.MultiIndex.from_product([[attribute], panelists])).to_numpy(dtype=float)
+        for attribute in wide.columns.unique("attribute")
+    ]
 
     grand_mean = panel["score"].mean()
     grand_sd = panel["score"].std()
-    panelists = list(panel["panelist_id"].unique())
     session_order = _session_order(panel["session"])
 
     records: dict[str, dict[str, float]] = {}
-    for pid in panelists:
+    for position, pid in enumerate(panelists):
         pan_panel = panel[panel["panelist_id"] == pid]
-        pan_cell = cell[cell["panelist_id"] == pid]
 
         # Discrimination: mean over the attributes (an attribute with no real
         # product effect simply contributes a low value to everyone, which does
@@ -208,26 +274,10 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
             _adjusted_eta_squared(grp["score"], grp["product"])
             for _attr, grp in pan_panel.groupby("attribute", observed=True)
         ]
-        # Agreement: a single correlation of the panelist's product-by-attribute
-        # cell means with the panel consensus over the whole space. Stacking the
-        # attributes lets those with real product variation dominate and avoids
-        # the meaningless per-attribute correlations a near-flat attribute would
-        # otherwise contribute. The consensus leaves the panelist out: a mean that
-        # includes its own scores correlates with them by construction, which
-        # raised every agreement, most of all on a small panel.
-        others = cell[cell["panelist_id"] != pid]
-        consensus = others.groupby(["product", "attribute"], observed=True)["score"].mean()
-        own_vec = pan_cell.set_index(["product", "attribute"])["score"]
-        pair = pd.concat([own_vec, consensus], axis=1, join="inner").dropna()
-        if pair.shape[0] >= 2 and pair.iloc[:, 0].std() > 0 and pair.iloc[:, 1].std() > 0:
-            agreement = float(pair.iloc[:, 0].corr(pair.iloc[:, 1]))
-        else:
-            agreement = float("nan")
-
         pan_scores = pan_panel["score"]
         records[str(pid)] = {
             "discrimination": float(pd.Series(etas, dtype=float).mean()),
-            "agreement": agreement,
+            "agreement": _agreement(position, tables),
             "scale_shift": float(pan_scores.mean() - grand_mean),
             "scale_spread": float(pan_scores.std() / grand_sd) if grand_sd and grand_sd > 0 else float("nan"),
             "drift": _drift(pan_panel, session_order),
@@ -241,6 +291,13 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
         if missing:
             who = "every panelist" if len(missing) == len(table) else ", ".join(missing)
             notes[column] = f"{column} is not computed for {who}: it needs {needs}."
+    median_agreement = table["agreement"].median()
+    has_consensus = bool(median_agreement >= _AGREEMENT_SUSPECT)
+    if median_agreement < _AGREEMENT_SUSPECT:
+        notes["agreement"] = (
+            f"{notes.get('agreement', '')} The panel has no consensus on the products (its median agreement is "
+            f"{median_agreement:.2f}), so an agreement below 0 is not by itself a reason to flag a panelist."
+        ).strip()
 
     # --- Flagging ------------------------------------------------------
     # Flag only the two axes that threaten product validity: a panelist who
@@ -255,7 +312,7 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
         why: list[str] = []
         agreement = table.loc[pid, "agreement"]
         discrimination = table.loc[pid, "discrimination"]
-        if (pid in low_agree and agreement < _AGREEMENT_SUSPECT) or agreement <= _AGREEMENT_FLOOR:
+        if (pid in low_agree and agreement < _AGREEMENT_SUSPECT) or (has_consensus and agreement <= _AGREEMENT_FLOOR):
             why.append("low agreement with the panel")
         if pid in low_discrim and discrimination < _DISCRIMINATION_SUSPECT:
             why.append("low discrimination between products")

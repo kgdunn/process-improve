@@ -36,7 +36,12 @@ from process_improve.sensory.analysis import (
     relate_observational,
 )
 from process_improve.sensory.ingest import _compare_maps, reshape_to_long
-from process_improve.sensory.panel import _DISCRIMINATION_SUSPECT, _adjusted_eta_squared, _low_tail_outliers
+from process_improve.sensory.panel import (
+    _AGREEMENT_SUSPECT,
+    _DISCRIMINATION_SUSPECT,
+    _adjusted_eta_squared,
+    _low_tail_outliers,
+)
 from process_improve.sensory.validation import is_validated
 from process_improve.univariate.metrics import benjamini_hochberg
 
@@ -405,27 +410,27 @@ def _random_panel(rng, *, replicates: int, attributes: int, informed: float, pan
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("replicates", [2, 4])
+@pytest.mark.parametrize("replicates", [1, 2, 4])
 @pytest.mark.parametrize("attributes", [3, 8, 20])
-def test_discrimination_separates_guessers_from_panelists_in_every_layout(replicates, attributes):
-    """Panelists who cannot tell the products apart average 0, and those who can lie above the suspect level.
+def test_the_scorecard_separates_guessers_from_informed_panelists_in_every_layout(replicates, attributes):
+    """Panelists who cannot tell the products apart average 0 on both axes; those who can lie above the suspect level.
 
-    Eta-squared averaged 0.45 with two replicates and 0.22 with four for the first kind.
+    Eta-squared averaged 0.45 with two replicates for the first kind, and the agreement on the raw means above 0.8.
     """
     rng = np.random.default_rng(attributes)
-    panels = 16
-    values = np.array(
-        [
-            panel_scorecard(_random_panel(rng, replicates=replicates, attributes=attributes, informed=2.0)).table[
-                "discrimination"
-            ]
-            for _ in range(panels)
-        ]
-    )
-    guessers, informed = values[:, :4].ravel(), values[:, 4:].ravel()
-    assert abs(guessers.mean()) < 4 * guessers.std() / np.sqrt(guessers.size)
-    assert np.mean(guessers > _DISCRIMINATION_SUSPECT) < (0.25 if attributes == 3 else 0.1)
-    assert np.mean(informed > _DISCRIMINATION_SUSPECT) > 0.95
+    tables = [
+        panel_scorecard(_random_panel(rng, replicates=replicates, attributes=attributes, informed=2.0)).table
+        for _ in range(16)
+    ]
+    # A level is passed by one guesser in four at most on three attributes, where there is little to go by.
+    allowed = 0.25 if attributes == 3 else 0.1
+    levels = {"agreement": _AGREEMENT_SUSPECT, "discrimination": _DISCRIMINATION_SUSPECT}
+    for column in ("agreement", "discrimination") if replicates > 1 else ("agreement",):
+        guessers = np.array([table[column].iloc[:4] for table in tables]).ravel()
+        informed = np.array([table[column].iloc[4:] for table in tables]).ravel()
+        assert abs(guessers.mean()) < 4 * guessers.std() / np.sqrt(guessers.size)
+        assert np.mean(guessers > levels[column]) < allowed
+        assert np.mean(informed > levels[column]) > 0.95
 
 
 def test_discrimination_is_not_computed_without_replicates():
@@ -449,18 +454,101 @@ def _two_panelist_panel() -> pd.DataFrame:
 
 
 def test_scorecard_agreement_leaves_the_panelist_out_of_the_consensus():
-    """With two panelists the consensus for each is the other one, so both agree by corr(P1, P2) (#513).
+    """With two panelists the consensus for each is the other one, so both agree by one correlation (#513).
 
-    A consensus that included the panelist gave 0.928 and 0.896 here.
+    It is the correlation of their means once each attribute is centred.
     """
     panel = _two_panelist_panel()
     own = panel.pivot_table(index=["product", "attribute"], columns="panelist_id", values="score")
+    own = own - own.groupby("attribute").transform("mean")
     expected = own["P1"].corr(own["P2"])
 
     table = panel_scorecard(panel).table
     assert table.loc["P1", "agreement"] == pytest.approx(expected)
     assert table.loc["P2", "agreement"] == pytest.approx(expected)
-    assert expected == pytest.approx(0.6650, abs=1e-4)
+    assert expected == pytest.approx(0.6665, abs=1e-4)
+
+
+def test_agreement_of_a_reversed_and_a_guessing_panelist_on_attributes_at_unlike_levels():
+    """P0 scores every product effect in reverse and P1 guesses: on the raw means they agreed by 0.61 and 0.93."""
+    rng = np.random.default_rng(3)
+    truth = rng.normal(0.0, 1.0, (6, 4))
+    sign = {0: -1.0, 1: 0.0}
+    rows = [
+        {
+            "panelist_id": f"P{pid}",
+            "session": 1,
+            "product": product,
+            "attribute": attribute,
+            "replicate": replicate,
+            "score": [7.0, 2.0, 4.5, 1.0][attribute]
+            + sign.get(pid, 1.0) * truth[product, attribute]
+            + rng.normal(0.0, 0.5),
+        }
+        for pid in range(9)
+        for product in range(6)
+        for attribute in range(4)
+        for replicate in (1, 2)
+    ]
+    card = panel_scorecard(pd.DataFrame(rows))
+    assert card.table.loc["P0", "agreement"] < -0.8
+    assert abs(card.table.loc["P1", "agreement"]) < 0.5
+    assert card.flagged == ["P0", "P1"]
+    assert (card.table["agreement"].iloc[2:] > 0.8).all()
+
+
+def test_agreement_is_not_moved_by_a_panelist_who_missed_a_product():
+    """Every panelist ranks the products alike without noise, so each agrees by 1, whoever is missing where."""
+    level = {"P1": 0.0, "P2": 1.0, "P3": 2.0, "P4": 9.0}
+    rows = [
+        {"panelist_id": pid, "session": 1, "product": product, "attribute": "a", "replicate": 1, "score": start + step}
+        for pid, start in level.items()
+        for product, step in {"X": 0.0, "Y": 1.0, "Z": 3.0}.items()
+        if (pid, product) != ("P4", "Z")
+    ]
+    table = panel_scorecard(pd.DataFrame(rows)).table
+    np.testing.assert_allclose(table["agreement"].drop("P4"), 1.0, atol=1e-9)
+    assert np.isnan(table.loc["P4", "agreement"])  # two products in one attribute always lie on a line
+
+
+def test_agreement_on_an_unbalanced_panel_is_with_the_fitted_product_effects():
+    """The consensus is the product effects of ``score ~ product + panelist`` on the other panelists' scores."""
+    smf = pytest.importorskip("statsmodels.formula.api")
+    panel = _panel(anomalous=None)
+    panel = panel[panel["attribute"] == "A"]
+    panel = panel[~((panel["panelist_id"] == "P2") & panel["product"].isin(["U", "V"]))]
+    panel = panel[~((panel["panelist_id"] == "P5") & (panel["product"] == "Z"))]
+    cells = panel.groupby(["panelist_id", "product"], as_index=False)["score"].mean()
+    table = panel_scorecard(panel).table
+    for pid, own in cells.groupby("panelist_id"):
+        fit = smf.ols("score ~ C(product) + C(panelist_id)", data=cells[cells["panelist_id"] != pid]).fit()
+        effects = [fit.params.get(f"C(product)[T.{product}]", 0.0) for product in own["product"]]
+        assert table.loc[pid, "agreement"] == pytest.approx(np.corrcoef(own["score"], effects)[0, 1], abs=1e-9)
+
+
+def test_agreement_has_no_consensus_from_panelists_who_scored_separate_products():
+    """P1 and P2 scored other products than P3 and P4, so no mean over the panel compares the products."""
+    rng = np.random.default_rng(0)
+    rows = [
+        {"panelist_id": pid, "session": 1, "product": product, "attribute": "a", "replicate": 1, "score": rng.normal()}
+        for pid, products in {"P1": "XYZ", "P2": "XYZ", "P3": "UVW", "P4": "UVW", "P5": "XYZUVW"}.items()
+        for product in products
+    ]
+    rows.append({**rows[0], "attribute": "b"})
+    agreement = panel_scorecard(pd.DataFrame(rows)).table["agreement"]
+    assert np.isnan(agreement["P5"])
+    assert agreement.drop("P5").notna().all()
+
+
+def test_a_panel_without_a_consensus_is_not_flagged_for_an_agreement_below_zero():
+    """The products do not differ, so half the panelists agree by less than 0, which says nothing of them."""
+    rng = np.random.default_rng(5)
+    cards = [panel_scorecard(_random_panel(rng, replicates=1, attributes=4, informed=0.0)) for _ in range(20)]
+    below = np.mean([card.table["agreement"] < 0 for card in cards])
+    flagged = np.mean([len(card.flagged) / len(card.table) for card in cards])
+    assert below > 0.4
+    assert flagged < 0.15  # a panelist far below the others is still an outlier
+    assert all("no consensus on the products" in card.notes["agreement"] for card in cards)
 
 
 def test_scorecard_a_panel_of_one_has_no_agreement():
