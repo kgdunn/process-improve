@@ -142,9 +142,10 @@ builds a per-panelist scorecard
 (:func:`~process_improve.sensory.panel_scorecard`) rating each panelist on
 discrimination (do they separate the products), agreement (do they rank
 products like the rest of the panel), scale use, and drift across sessions. A
-panelist is flagged only when it is both an outlier and genuinely poor on
-agreement or discrimination. Passing ``drop_panelists="auto"`` removes the
-flagged panelists before relating, so a noisy panelist does not contaminate the
+panelist is flagged when it is both an outlier and genuinely poor on agreement or
+discrimination, or when its agreement is 0 or less and the panel has a consensus on
+the products (a median agreement of 0.5 or more). Passing
+``drop_panelists="auto"`` removes the flagged panelists before relating, so a noisy panelist does not contaminate the
 product conclusions. A value that the panel cannot give is ``NaN``, and
 ``result.panel.notes`` says why.
 

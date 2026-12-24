@@ -17,9 +17,8 @@ Before any product conclusion is drawn, each panelist is scored on four axes:
 * **drift** - correlation of the panelist's mean score with the order of the
   sessions (only with three or more sessions: two always lie on a line).
 
-Panelists that discriminate poorly, disagree with the panel, or use the scale
-atypically are flagged so the caller can keep or drop them before relating the
-attributes to the product.
+Panelists that discriminate poorly or disagree with the panel are flagged so the
+caller can keep or drop them before relating the attributes to the product.
 """
 
 from __future__ import annotations
