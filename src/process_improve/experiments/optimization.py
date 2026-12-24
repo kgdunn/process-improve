@@ -1994,12 +1994,6 @@ def _closest_to_specification(
     def ramps(z: np.ndarray) -> np.ndarray:
         return _ramp_values([f(z[:n]) for f in evaluators], goals)
 
-    def with_t(c: dict[str, Any]) -> dict[str, Any]:
-        wider = {**c, "fun": lambda z: c["fun"](z[:n])}
-        if "jac" in c:  # the constraint does not depend on t
-            wider["jac"] = lambda z: np.append(c["jac"](z[:n]), 0.0)
-        return wider
-
     every_ramp = {"type": "ineq", "fun": lambda z: ramps(z) - z[n]}
     best: tuple[float, np.ndarray] | None = None
     for x0 in space.starts:
@@ -2009,7 +2003,7 @@ def _closest_to_specification(
             z0,
             method="SLSQP",
             bounds=[*space.bounds_at(x0), (None, 1.0)],
-            constraints=[every_ramp, *map(with_t, space.constraints_at(x0))],
+            constraints=[every_ramp, *(_with_bound(c, n) for c in space.constraints_at(x0))],
         )
         x = res.x[:n]
         t = float(ramps(res.x).min())
@@ -3010,10 +3004,12 @@ def _first_bound(
 #: Weight on the augmentation term in the Chebyshev scalarization. Small enough
 #: not to distort the front, large enough to reject weakly-dominated points.
 _PARETO_AUGMENT = 1e-4
+#: Two settings whose Chebyshev distances differ by no more than this are as good as each other.
+_SAME_DISTANCE = 1e-10
 #: Relative tolerance when deciding that one objective vector dominates another.
 _PARETO_TOL = 1e-9
-#: Below this, an objective is flat across the payoff table and is not rescaled.
-_SPREAD_FLOOR = 1e-12
+#: An objective that falls by less than this fraction of its range over the region is flat across the payoff table.
+_SPREAD_FLOOR = 1e-6
 #: Tighter than SLSQP's default, since each evaluation is a polynomial.
 _SLSQP_OPTIONS = {"ftol": 1e-12, "maxiter": 500}
 
@@ -3143,18 +3139,27 @@ def _front_entries(
     return entries
 
 
+def _spread(payoff_utility: np.ndarray, size: np.ndarray) -> np.ndarray:
+    """Return how far each objective falls over a payoff table, or its *size* where that is next to nothing."""
+    fall = payoff_utility.diagonal() - payoff_utility.min(axis=0)
+    return np.where(fall > _SPREAD_FLOOR * size, fall, size)
+
+
 def _payoff_table(
     best_of: Callable[[Callable[[np.ndarray], float]], np.ndarray],
     raw: Callable[[np.ndarray], np.ndarray],
     utility: Callable[[np.ndarray], np.ndarray],
-    senses: list[tuple[str, float | None]],
-    n_objectives: int,
+    size: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Optimize each objective alone and record what every response does there.
+    """Optimize each objective in turn, then the others with it held, and record what every response does there.
 
     The diagonal of the result is the ideal point; the worst entry in each column
     estimates the nadir. Together they set the scale each objective is normalized
     by, so responses in different units carry equal say in the scalarization.
+
+    An objective often has many optima, as when a factor has no part in it: the best of them for the others is
+    the one on the front, and any other would give a nadir that no point of the front has. *size* is how far
+    each objective ranges over the region, which the first optimization is scaled by.
 
     Returns
     -------
@@ -3162,12 +3167,73 @@ def _payoff_table(
         The table in raw response units and in utility units, both (m, m).
     """
 
-    def negated(x: np.ndarray, index: int) -> float:
-        return float(-utility(x)[index])
+    def alone(x: np.ndarray, index: int) -> float:
+        return float(-utility(x)[index] / size[index])
 
-    anchors = [best_of(functools.partial(negated, index=i)) for i in range(n_objectives)]
-    payoff_raw = np.array([raw(x) for x in anchors])
-    return payoff_raw, np.array([_as_utilities(row, senses) for row in payoff_raw])
+    best = [best_of(functools.partial(alone, index=i)) for i in range(len(size))]
+    first = np.array([utility(x) for x in best])
+    ideal, spread = first.diagonal(), _spread(first, size)
+
+    def held(x: np.ndarray, index: int) -> float:
+        gaps = (ideal - utility(x)) / spread
+        return float(gaps[index] + _PARETO_AUGMENT * gaps.sum())
+
+    anchors = [best_of(functools.partial(held, index=i)) for i in range(len(size))]
+    payoff_raw, payoff_utility = np.array([raw(x) for x in anchors]), np.array([utility(x) for x in anchors])
+    # Holding an objective costs it a hair: the ideal is its value alone.
+    np.fill_diagonal(payoff_raw, [raw(x)[i] for i, x in enumerate(best)])
+    np.fill_diagonal(payoff_utility, ideal)
+    return payoff_raw, payoff_utility
+
+
+def _with_bound(constraint: dict[str, Any], n: int) -> dict[str, Any]:
+    """Return a constraint on ``n`` settings as one on the settings and a bound ``t`` after them, which it ignores."""
+    wider = {**constraint, "fun": lambda z: constraint["fun"](z[:n])}
+    if "jac" in constraint:
+        wider["jac"] = lambda z: np.append(constraint["jac"](z[:n]), 0.0)
+    return wider
+
+
+def _chebyshev(gaps: np.ndarray, weights: np.ndarray) -> float:
+    """Return the augmented Chebyshev distance: the largest weighted gap, and a little of every gap.
+
+    The sum is of the gaps themselves. Weighted, it would say nothing of a response whose weight is 0, and a point
+    that another beats on that response alone would be as good.
+    """
+    return float((weights * gaps).max() + _PARETO_AUGMENT * gaps.sum())
+
+
+def _least_chebyshev(
+    gaps: Callable[[np.ndarray], np.ndarray],
+    weights: np.ndarray,
+    space: _SearchSpace,
+    accept: Callable[[np.ndarray], bool],
+    starts: Sequence[np.ndarray],
+) -> np.ndarray | None:
+    """Return the setting of least augmented Chebyshev distance that SLSQP reaches from *starts*, or None.
+
+    The largest of several gaps has a corner where two are equal, which is where most points of a front lie, and
+    a gradient search stops short on one. So the search is for the least ``t`` that no weighted gap exceeds.
+    """
+    n = len(space.bounds)
+    below = {"type": "ineq", "fun": lambda z: z[n] - weights * gaps(z[:n])}
+    best: tuple[float, np.ndarray] | None = None
+    for x0 in starts:
+        res = optimize.minimize(
+            lambda z: float(z[n] + _PARETO_AUGMENT * gaps(z[:n]).sum()),
+            np.append(x0, (weights * gaps(x0)).max()),
+            method="SLSQP",
+            bounds=[*space.bounds_at(x0), (None, None)],
+            constraints=[below, *(_with_bound(c, n) for c in space.constraints_at(x0))],
+            options=_SLSQP_OPTIONS,
+        )
+        x = res.x[:n]
+        distance = _chebyshev(gaps(x), weights)
+        # As good to rounding is not better: a factor that no response uses stays where the first start has it.
+        better = best is None or distance < best[0] - _SAME_DISTANCE
+        if better and np.isfinite(distance) and accept(x):
+            best = (distance, x)
+    return None if best is None else best[1]
 
 
 def _pareto_front(
@@ -3192,7 +3258,9 @@ def _pareto_front(
     Method: augmented weighted Chebyshev scalarization, solved with SLSQP from
     several starts, over a Das-Dennis lattice of weights, then filtered to the
     non-dominated set. Each response is normalized by the range of its own
-    payoff table, so responses in different units carry equal say.
+    payoff table, so responses in different units carry equal say. The table is
+    of settings on the front: each response is optimized, then the others with it
+    held, since a response that lacks a factor has its best at any level of it.
 
     NSGA-II would be the usual choice, and is the wrong one here. It is built
     for expensive black-box objectives, where a population is the only way to
@@ -3275,6 +3343,9 @@ def _pareto_front(
     def utility(x: np.ndarray) -> np.ndarray:
         return _as_utilities(raw(x), senses)
 
+    def accept(x: np.ndarray) -> bool:
+        return _within_region(region, factor_names, x) is not False
+
     def best_of(objective: Callable[[np.ndarray], float]) -> np.ndarray | None:
         # shortcut: with min_when_used factors each front point keeps the set of factors one of the 8 starts
         # uses, upgrade by running _best_set_of_factors on each point if fronts over many such factors are needed.
@@ -3291,19 +3362,27 @@ def _pareto_front(
             raise RuntimeError("Pareto front: no start converged inside the region for a single objective.")
         return x
 
-    payoff_raw, payoff_utility = _payoff_table(anchor, raw, utility, senses, len(names))
+    # How far each response ranges over the region: that of a response in small units is as large as any other's.
+    size = np.ptp([utility(x) for x in space.starts], axis=0)
+    size = np.where(size > 0, size, 1.0)
+    payoff_raw, payoff_utility = _payoff_table(anchor, raw, utility, size)
     ideal_utility = payoff_utility.diagonal().copy()
-    nadir_utility = payoff_utility.min(axis=0)
-    spread = np.where(np.abs(ideal_utility - nadir_utility) > _SPREAD_FLOOR, ideal_utility - nadir_utility, 1.0)
+    spread = _spread(payoff_utility, size)
 
-    def chebyshev(x: np.ndarray, w: np.ndarray) -> float:
-        gap = w * (ideal_utility - utility(x)) / spread
-        return float(gap.max() + _PARETO_AUGMENT * gap.sum())
+    def gaps(x: np.ndarray) -> np.ndarray:
+        return (ideal_utility - utility(x)) / spread
 
     weights = _simplex_weights(len(names), n_points)
-    found = [best_of(functools.partial(chebyshev, w=w)) for w in weights]
-    points = np.array([x for x in found if x is not None])  # a weight with no feasible optimum adds no point
-    keep = _non_dominated(np.array([utility(x) for x in points]))
+    found = [_least_chebyshev(gaps, w, space, accept, space.starts) for w in weights]
+    known = [x for x in found if x is not None]  # a weight with no feasible optimum adds no point
+    # Each search again from the point of any weight that is best by its own: a start for one can miss a better
+    # valley of the models that another found.
+    again = [
+        _least_chebyshev(gaps, w, space, accept, [min(known, key=lambda x: _chebyshev(gaps(x), w))])
+        for w in (weights if known else [])
+    ]
+    points = np.array([x for x in again if x is not None])
+    keep = _non_dominated(np.array([utility(x) / size for x in points]))
     front = _front_entries(points[keep], raw, factor_names, names)
     front = [entry | _levels_at(labels, entry["coded"]) for entry in front]
 
