@@ -249,6 +249,10 @@ def _run_residual_diagnostics(
     cannot write is given as its text, and a ``note`` says when the index repeats a label
     (see :func:`_run_labels`).
 
+    A run that the model fits whatever its response, such as the one run at a level of a factor, has a
+    leverage of 1 and a residual of rounding error. Its ``cooks_distance`` and its two studentized
+    residuals are ``None``: they would divide one rounding error by another.
+
     ``breusch_pagan`` tests whether the variance changes with the model's terms. Its ``p_value`` is the
     fraction of responses of pure noise, on the same runs, whose statistic is as large (see
     :func:`_breusch_pagan`), and is ``None``, with a ``note``, where the statistic cannot vary.
@@ -331,6 +335,15 @@ def _run_residual_diagnostics(
 
     # Leverage
     leverage = influence.hat_matrix_diag
+    # A run the model fits whatever its response has a leverage of 1, and a residual of rounding error. Cook's
+    # distance and the studentized residuals divide that error by 1 - leverage, which is rounding error too: the
+    # quotient was NaN where the leverage came out as exactly 1.0, and a number such as 2,194 where it came out one
+    # rounding error below. Below the shared tolerance, the square root of the machine's precision, it holds no digit.
+    fitted_whatever_its_response = is_negligible(1.0 - leverage, 1.0)
+    cooks_d, internal, external = (
+        np.where(fitted_whatever_its_response, np.nan, values)
+        for values in (cooks_d, influence.resid_studentized_internal, influence.resid_studentized_external)
+    )
 
     # ``is not None``, not truthiness: a p-value that underflows to exactly
     # 0.0 is the MOST significant possible result, and the previous truthiness
@@ -345,8 +358,8 @@ def _run_residual_diagnostics(
             "run_order": in_run_order,
             "breusch_pagan": breusch_pagan,
             "cooks_distance": [float(c) for c in cooks_d],
-            "studentized_residuals": [float(r) for r in influence.resid_studentized_internal],
-            "externally_studentized_residuals": [float(r) for r in influence.resid_studentized_external],
+            "studentized_residuals": [float(r) for r in internal],
+            "externally_studentized_residuals": [float(r) for r in external],
             "leverage": [float(h) for h in leverage],
             "residuals": [float(r) for r in residuals],
             "fitted_values": [float(f) for f in fitted],
