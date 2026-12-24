@@ -135,7 +135,8 @@ class OptimizeResponsesInput(BaseModel):
         le=101,  # each point is an optimization of its own (#1682)
         description=(
             "Target number of weight vectors for method='pareto_front' (default 21, at most 101). The front "
-            "returned is usually smaller, since dominated and duplicate solutions are dropped. For three "
+            "returned is usually smaller, since dominated and duplicate solutions are dropped. The 'nadir' of three "
+            "responses or more is an estimate: a point of the front can be worse. For three "
             f"responses or more the lattice of weights can hold more; past {_MOST_PARETO_WEIGHTS} the call is "
             "refused."
         ),
