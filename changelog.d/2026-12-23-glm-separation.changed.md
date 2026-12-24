@@ -7,4 +7,5 @@
   The new `separation` has two lists, `terms_without_finite_estimate` and `terms_whose_removal_ends_it`, which may be
   empty, and a `note`. The note says that these runs give neither the size of the effects nor a p-value, that the
   separation is not evidence of an effect, since a small design often separates by chance, and what would give an
-  answer.
+  answer. A plot that draws the model from its coefficients, such as a contour, refuses such a model and names the
+  terms.
