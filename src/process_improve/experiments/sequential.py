@@ -40,6 +40,8 @@ from process_improve.experiments.optimization import (
     _refuse_labels,
     _scatter_of,
     check_components,
+    is_of_a_blend,
+    refuse_constant_total,
 )
 from process_improve.experiments.region import DesignRegion, _exact_affine
 
@@ -315,7 +317,7 @@ def _compromise_path(
         "factor_names": names,
         "factor_coding": ranges,
         "mixture_components": [
-            name for name in names if any(name in (one.get("mixture_components") or ()) for one in fits.values())
+            name for name in names if any(name in _components(one, list(one["factor_names"])) for one in fits.values())
         ],
     }
     try:
@@ -373,8 +375,7 @@ def _path_from(
         )
     way = slopes if goal == "maximize" else -slopes
     texts, normals, bounds, equal = _limits([] if constraints is None else constraints, names, ranges)
-    if components := model.get("mixture_components"):
-        check_components(model, names)
+    if components := _components(model, names):
         texts, normals, bounds, equal = _on_the_simplex(components, names, ranges, (texts, normals, bounds, equal))
     legs = _legs(start, way, (normals, bounds, equal), texts)
     first = legs[0]
@@ -847,6 +848,18 @@ def _tested_directions(
     statistic = np.maximum(size - along**2 / lengths, 0.0) / (k - 1)
     p_value = stats.chi2.sf(statistic * (k - 1), k - 1) if math.isinf(df) else stats.f.sf(statistic, k - 1, df)
     return table.assign(f_statistic=statistic, p_value=p_value, in_cone=statistic <= critical)
+
+
+def _components(model: Mapping[str, Any], names: list[str]) -> list[str]:
+    """Return the mixture components of a model: those its fit names, or every factor of one that is of a blend.
+
+    A fit that says what it is gets the answer of ``optimize_responses(method="steepest_ascent")``.
+    """
+    check_components(model, names)
+    refuse_constant_total(model)
+    if not is_of_a_blend(model, names, "steepest_path"):
+        return []
+    return list(model.get("mixture_components") or names)
 
 
 def _on_the_simplex(
