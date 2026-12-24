@@ -21,7 +21,6 @@ def pure_error(design_df: pd.DataFrame, response_col: str, group_cols: list[str]
     distinct groups under exact matching. Rows with a missing response do not count.
     """
     data = design_df[design_df[response_col].notna()]
-    y = data[response_col]
     group_frame = data[group_cols].copy()
     for col in group_cols:
         if pd.api.types.is_numeric_dtype(group_frame[col]):
@@ -33,7 +32,7 @@ def pure_error(design_df: pd.DataFrame, response_col: str, group_cols: list[str]
     for _name, group in groups:
         ni = len(group)
         if ni > 1:
-            yi = y.loc[group.index]
+            yi = group[response_col]
             ss_pure_error += float(((yi - yi.mean()) ** 2).sum())
             df_pure_error += ni - 1
     return ss_pure_error, df_pure_error

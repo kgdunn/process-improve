@@ -266,6 +266,59 @@ class TestPooledPureError:
             pooled_pure_error(designs, "y", _FACTORS)
 
 
+class TestTheIndexSaysNothing:
+    """Joining the parts of a design with ``pd.concat`` repeats their row labels, which say nothing (EX7A-07)."""
+
+    #: A 2^2 in duplicate and three center runs, joined as they come: the labels 0, 1 and 2 stand twice.
+    RUNS = pd.concat(
+        [
+            pd.DataFrame(
+                [(-1, -1, 10.0), (1, -1, 20.0), (-1, 1, 30.0), (1, 1, 40.0),
+                 (-1, -1, 12.0), (1, -1, 21.0), (-1, 1, 33.0), (1, 1, 41.0)],
+                columns=["A", "B", "y"],
+            ),
+            pd.DataFrame([(0, 0, 25.0), (0, 0, 27.0), (0, 0, 26.0)], columns=["A", "B", "y"]),
+        ]
+    )  # fmt: skip
+    #: By hand: half the squared difference of each pair, and 1 + 1 + 0 about the center's mean of 26.
+    SUM_OF_SQUARES = (4 + 1 + 9 + 1) / 2 + 2.0
+    DF = 4 + 2
+
+    def test_the_pooled_pure_error_is_the_sum_by_hand(self) -> None:
+        out = pooled_pure_error([self.RUNS], "y", ["A", "B"])
+        assert (out["ss_pure_error"], out["df_pure_error"]) == (pytest.approx(self.SUM_OF_SQUARES), self.DF)
+
+    def test_the_checks_take_that_sigma(self) -> None:
+        """Both contrasts of a composite design, its cube, center and axial runs joined, with sigma from the runs."""
+        star = pd.DataFrame(
+            [(-2, 0, 5.0), (2, 0, 9.0), (0, -2, 4.0), (0, 2, 11.0), (0, 0, 24.0), (0, 0, 28.0)],
+            columns=["A", "B", "y"],
+        )
+        runs = pd.concat([self.RUNS.assign(Block=1), star.assign(Block=2)])
+        sigma = math.sqrt((self.SUM_OF_SQUARES + 8.0) / (self.DF + 1))  # the second block's pair: 2^2 + 2^2 on one
+        for out in (third_order_contrasts(runs, "y", ["A", "B"]), curvature_contrast(runs, "y", ["A", "B"])):
+            assert (out["sigma"], out["sigma_df"]) == (pytest.approx(sigma), self.DF + 1)
+
+    @pytest.mark.parametrize("analysis", ["curvature_test", "lack_of_fit"])
+    def test_analyze_experiment_tests_against_it(self, analysis: str) -> None:
+        def table(runs: pd.DataFrame) -> dict:
+            found = analyze_experiment(runs, response_column="y", model="main_effects", analysis_type=analysis)[
+                analysis
+            ]
+            assert found["ms_pure_error"] == pytest.approx(self.SUM_OF_SQUARES / self.DF)
+            return found
+
+        assert table(self.RUNS) == pytest.approx(table(self.RUNS.reset_index(drop=True)))
+
+    def test_analyze_experiment_scales_its_standard_errors_by_it(self) -> None:
+        """An orthogonal design: the standard error of a coefficient is s over the root of its column's 8 squares."""
+        out = analyze_experiment(
+            self.RUNS, response_column="y", model="main_effects", analysis_type="coefficients", error="pure_error"
+        )
+        found = {entry["term"]: entry["std_error"] for entry in out["coefficients"]}
+        assert found["A"] == pytest.approx(math.sqrt(self.SUM_OF_SQUARES / self.DF / 8))
+
+
 def _composite_runs(k: int = 2, centre: int = 5) -> pd.DataFrame:
     """Return the factor settings of a rotatable composite design in k factors, with ``centre`` center runs."""
     cube = list(itertools.product([-1.0, 1.0], repeat=k))
