@@ -4,4 +4,5 @@
   0.30. `"desirability"` and `"pareto_front"` now search each combination of levels, up to 64, and name the labels
   under the new key `levels`; more are searched only where every model is first-order. `"stationary_point"`, `"canonical_analysis"`, `"ridge_analysis"` and the steepest
   paths, `steepest_path` among them, refuse such a factor, as each moves it through settings that do not exist. A
-  ridge and a canonical analysis take one held at a level with `restrictions=["S == 1"]` (#1980).
+  ridge and a canonical analysis take one held at a level with `restrictions=["S == 1"]`. The `ridge_trace` plot, which
+  drew a catalyst at 0.47, refuses one among the factors it plots (#1980).

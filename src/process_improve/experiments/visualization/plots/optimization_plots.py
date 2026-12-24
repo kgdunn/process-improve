@@ -14,7 +14,7 @@ import numpy as np
 
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
-from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
 from process_improve.experiments.visualization.plots.surfaces import _compute_grid, _extent
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
@@ -458,7 +458,8 @@ class RidgeTracePlot(BasePlot):
     ------------
     Requires ``analysis_results`` with ``"coefficients"`` for a model of at most second
     order. The ridge of a first-order model is its path of steepest ascent. A model with
-    a term of higher order is refused.
+    a term of higher order is refused, and so is a two-level categorical factor among the
+    factors plotted: leave it out of ``factors_to_plot`` to hold it at its ``hold_values`` entry.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -476,14 +477,16 @@ class RidgeTracePlot(BasePlot):
         if not factors:
             return ChartSpec(title="Ridge Trace - no factors")
 
+        from process_improve.experiments.optimization import _refuse_labels, _ridge_point  # noqa: PLC0415
+
+        named = {key: _merged(self, key) for key in ("factor_coding", "factor_levels")}
+        _refuse_labels([named], factors, "ridge_analysis")
         b0, b_vec, b_mat = model.second_order(factors, self.hold_values)
 
         # Solve the ridge exactly, rather than scanning multipliers and rescaling
         # the result onto the sphere: a rescaled point is not the constrained
         # optimum unless the multiplier happened to be the right one. See
         # :func:`~process_improve.experiments.optimization._ridge_point`.
-        from process_improve.experiments.optimization import _ridge_point  # noqa: PLC0415
-
         # A first-order model has no curvature, and its ridge is then r b / |b|.
         eigenvalues, eigenvectors = np.linalg.eigh(b_mat)
         radii = np.linspace(0, 1.5, 30)
