@@ -8317,8 +8317,11 @@ def _dress_interaction(figure: dict, w: dict) -> None:
 
 
 def _order_unknown(spec: dict) -> bool:
-    """Say whether the order a study's runs were made in is not known, as its import said (:data:`ORDER_UNKNOWN`)."""
-    return (spec.get("options") or {}).get(ORDER_UNKNOWN) is True
+    """Say whether the order a study's runs were made in is not known, as its import said (:data:`ORDER_UNKNOWN`).
+
+    Only runs as given can say so: a design the page made has its order, whatever a link or a file says.
+    """
+    return spec.get("design_type") == GIVEN and (spec.get("options") or {}).get(ORDER_UNKNOWN) is True
 
 
 def _dress_in_order(figure: dict, w: dict) -> None:

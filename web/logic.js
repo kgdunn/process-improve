@@ -1718,7 +1718,7 @@ export const CHARTS = {
     more: true,
     caption: (_, { unordered = false } = {}) =>
       unordered
-        ? "The order the runs were made in is not known: a drift or a step here is along the rows of the table, and need not be one in time."
+        ? "The order the runs of the table were made in is not known: a drift or a step along its rows need not be one in time."
         : "A drift or a step says something changed while the runs were made, which the model does not know of.",
   },
   prediction_variance: {
@@ -1870,8 +1870,11 @@ export const WHY = {
   },
 };
 
-/** Whether the order a study's runs were made in is not known, as its import said (bootstrap.ORDER_UNKNOWN). */
-export const orderUnknown = (spec) => spec?.options?.order_unknown === true;
+/**
+ * Whether the order a study's runs were made in is not known, as its import said (bootstrap.ORDER_UNKNOWN). Only
+ * runs as given can say so: a design the page made has its order, whatever a link or a file says.
+ */
+export const orderUnknown = (spec) => spec?.design_type === GIVEN && spec.options?.order_unknown === true;
 
 /** A chart's heading in the study of ``spec``: one that names the order made does not where that is not known. */
 export const chartTitle = (key, spec) => (orderUnknown(spec) && CHARTS[key].unordered) || CHARTS[key].title;

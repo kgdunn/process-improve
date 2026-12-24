@@ -166,7 +166,7 @@ describe("the code of one figure", () => {
     assert.match(code, /design_data=X\[done\]\.assign\(\*\*\{"y": y\[done\]\}, RunOrder=run_order\)/);
     assert.doesNotMatch(code, /run_order=\[/, "no argument of the plot");
     assert.match(code, /^# Each run's number in the order the runs were made, as the run sheet lists it\.$/m);
-    const imported = { response: "y", options: { order_unknown: true } };
+    const imported = { design_type: "given", response: "y", options: { order_unknown: true } };
     const unknown = figureCode("Residuals in the order of the table", { plot_type: "residuals_vs_order", run_order: [1, 2, 3] }, "T + P", false, imported);
     assert.match(unknown, /^# Each run's number in the order of the table, as the run sheet lists it\.$/m);
     assert.doesNotMatch(unknown, /order the runs were made/);

@@ -193,7 +193,7 @@ def test_two_long_block_numbers_stay_two_blocks_through_the_page(fresh_page):
 @pytest.mark.parametrize(
     ("first", "title", "caption"),
     [
-        ("1st", "Residuals in the order of the table", "The order the runs were made in is not known"),
+        ("1st", "Residuals in the order of the table", "The order the runs of the table were made in is not known"),
         ("1", "Residuals in the order the runs were made", "A drift or a step says something changed while"),
     ],
     ids=["not known", "known"],

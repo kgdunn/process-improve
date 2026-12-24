@@ -1054,3 +1054,15 @@ def test_the_residuals_by_run_say_which_order_they_are_in_however_the_study_is_k
     note = "and the order they were made in is not known"
     assert (note in design["facts"]["notes"][0]) is unknown
     assert (note in again["facts"]["notes"][0]) is unknown
+
+
+def test_a_design_the_page_made_has_its_order_whatever_a_link_says(api):
+    """A link or a file can carry any option; only runs as given can have been made in an order nobody knows."""
+    pytest.importorskip("plotly")
+    factors = [{"name": name, "low": 1, "high": 2, "units": ""} for name in "AB"]
+    made = api.ok("api_make_design", {"design_type": "full_factorial", "factors": factors, "n_center_points": 2})
+    spec = {**made["spec"], "options": {**made["spec"]["options"], "order_unknown": True}}
+    asked = {"spec": spec, "columns": made["columns"], "rows": made["rows"]}
+    asked["responses"] = [float(i * i) for i in range(len(made["rows"]))]
+    figures = api.ok("api_plots", {**asked, "model": "main_effects"})["figures"]
+    assert json.loads(figures["residuals_order"])["layout"]["xaxis"]["title"]["text"] == "Run, in the order made"
