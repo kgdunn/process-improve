@@ -395,6 +395,18 @@ class TestAModelTheDesignCannotFit:
         assert plain["max_abs_r"] == plain["max_abs_r_main_effects"] == 0.0
         assert plain["constant_terms"] == ["I(A ** 2)", "I(B ** 2)"]
 
+    @pytest.mark.parametrize("design", ["2^(3-1)", "Plackett-Burman"])
+    def test_an_interaction_that_the_main_effects_reproduce_has_no_correlation(self, design: str) -> None:
+        """Nothing is left of the interactions once the main effects are taken out: 0.87 and 0.90 were rounding."""
+        runs = _factorial(2).assign(C=lambda d: d.A * d.B) if design == "2^(3-1)" else _plackett_burman_12()
+        base = np.column_stack([np.ones(len(runs)), runs])
+        pairs = np.column_stack([runs[a] * runs[b] for a, b in itertools.combinations(runs, 2)])
+        left = pairs - base @ np.linalg.lstsq(base, pairs, rcond=None)[0]
+        assert np.abs(left).max() < 1e-12
+        found = evaluate_design(runs, model="interactions", metric="correlation")
+        assert found["correlation"]["max_abs_r"] is None
+        assert "A:B" in found["notes"]["correlation"]
+
     def test_the_pairs_that_have_a_correlation_keep_it(self) -> None:
         """A at two levels and B at three, in seven runs: A's square is left out, and the other pair is numpy's."""
         full = pd.DataFrame(list(itertools.product([-1.0, 1.0], [-1.0, 0.0, 1.0])), columns=["A", "B"])
