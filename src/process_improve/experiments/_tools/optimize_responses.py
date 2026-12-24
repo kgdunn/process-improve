@@ -135,7 +135,8 @@ class OptimizeResponsesInput(BaseModel):
         le=101,  # each point is an optimization of its own (#1682)
         description=(
             "Target number of weight vectors for method='pareto_front' (default 21, at most 101). The front "
-            "returned is usually smaller, since dominated and duplicate solutions are dropped. For three "
+            "returned is usually smaller, since dominated and duplicate solutions are dropped. The 'nadir' of three "
+            "responses or more is an estimate: a point of the front can be worse. For three "
             f"responses or more the lattice of weights can hold more; past {_MOST_PARETO_WEIGHTS} the call is "
             "refused."
         ),
@@ -146,7 +147,9 @@ class OptimizeResponsesInput(BaseModel):
             "Region the optimum must lie in, for 'desirability' and 'pareto_front': pass metadata['region'] "
             "from generate_design, so the recommended settings satisfy the design's constraints (and sum "
             "to 1 for a mixture). The result then reports 'within_region'. For a Scheffe mixture model, "
-            "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'. "
+            "'stationary_point' takes a mixture region too: its limits decide 'inside_design_space'. Without a region, "
+            "'desirability' and 'pareto_front' search all blends of a Scheffe model's components (0 or more, summing "
+            "to 1) and say so under 'constraint'; a mixture model with process factors needs the region. "
             "'steepest_ascent' and 'steepest_descent' turn along a box region's linear constraints where the path "
             "meets them, and along the ends of a factor with hard_limits; the other ends are no limit. A constraint "
             "that is not linear, a count_nonzero rule, and the gap below a factor's min_when_used are left out of "
@@ -266,6 +269,9 @@ def _as_bounds(
         "when the trade-off itself is the thing worth seeing rather than one desirability-weighted point). "
         "Each fitted_model must include coefficients and factor_names, which analyze_experiment returns "
         "(with analysis_type='coefficients'), and response_name; its result can be passed as it is. "
+        "A two-level categorical factor of such a result takes its two levels only: 'desirability' and "
+        "'pareto_front' search each and name the labels under 'levels', and the other methods refuse it unless "
+        "'restrictions' hold it at a level. "
         "For desirability, each goal specifies whether to maximize, minimize, or target a value, or to "
         "hold the response within limits ('in_range'). "
         "The desirability result also carries a 'responses' list, pairing each model's coefficients "

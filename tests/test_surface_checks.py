@@ -127,9 +127,94 @@ class TestThirdOrderContrasts:
         assert out["a"]["contrast"] == pytest.approx(0.2)
         assert out["b"]["contrast"] == pytest.approx(0.0, abs=1e-12)
 
+    @pytest.mark.parametrize("k", [2, 3, 4, 5])
+    def test_every_design_it_accepts_gives_zero_on_a_second_order_surface(self, k: int) -> None:
+        """Random second-order surfaces, over designs with runs lost, run twice and axial runs moved (EX7A-06).
+
+        Each cube is the full factorial or the half fraction with ``xk = x1 ... x(k-1)``, of resolution III for
+        three factors. A design is refused, or its contrasts are 0 on every surface.
+        """
+        rng = np.random.default_rng(k)
+        full = np.array(list(itertools.product([-1.0, 1.0], repeat=k)))
+        half = full[full.prod(axis=1) > 0]
+        axial = np.vstack([sign * 1.7 * np.eye(k) for sign in (-1, 1)])
+        moved = axial.copy()
+        moved[0] *= 0.8
+        accepted = 0
+        for cube, star in itertools.product(
+            (
+                full,
+                half,
+                full[1:],
+                half[1:],
+                np.vstack([full, full[:1]]),
+                np.vstack([full, half]),
+                full[: 2 ** (k - 1)],
+            ),
+            (axial, moved, np.vstack([axial, axial[:1]])),
+        ):
+            x = np.vstack([cube, star, np.zeros((2, k))])
+            names = [f"x{i + 1}" for i in range(k)]
+            runs = pd.DataFrame(x, columns=names)
+            for _ in range(5):
+                intercept, linear, quadratic = rng.normal(), rng.normal(size=k), rng.normal(size=(k, k))
+                runs["y"] = intercept + x @ linear + np.einsum("ij,jk,ik->i", x, quadratic, x)
+                try:
+                    out = third_order_contrasts(runs, "y", names, sigma=1.0)
+                except ValueError:
+                    break
+                accepted += 1
+                assert [c["contrast"] for c in out["contrasts"].values()] == pytest.approx([0.0] * k, abs=1e-12)
+        # with either balanced star: the full cube and, from four factors, the half; the two together, for k even or odd
+        assert accepted == 5 * 2 * {2: 1, 3: 1, 4: 3, 5: 3}[k]
+
+    def test_axial_distances_that_agree_to_four_figures_are_equal(self) -> None:
+        """1.4142 against the root of 2, and at the limit of the tolerance a contrast below 0.002 of b_ii."""
+        rng = np.random.default_rng(0)
+        largest = 0.0
+        for alpha, other in [
+            (math.sqrt(2), 1.4142),
+            (math.sqrt(2), 1.414),
+            *((a, a * 0.99901) for a in (1.0, 1.7, 2.0)),
+        ]:
+            runs = _composite_of(lambda _a, _b: 0.0).replace({math.sqrt(2): other, -math.sqrt(2): -alpha})
+            for _ in range(200):
+                b, (b11, b22, b12) = rng.normal(size=2), rng.normal(size=3)
+                x, z = runs["a"], runs["b"]
+                runs["y"] = b[0] * x + b[1] * z + b11 * x**2 + b22 * z**2 + b12 * x * z
+                found = third_order_contrasts(runs, "y", ["a", "b"], sigma=1.0)["contrasts"]
+                largest = max(largest, abs(found["a"]["contrast"] / b11), abs(found["b"]["contrast"] / b22))
+        assert 0.0015 < largest < 0.002
+
+    def test_a_missing_result_is_a_run_lost(self) -> None:
+        """A center run lost changes nothing; a cube run lost is refused, whether its row is there or not."""
+        runs = _composite_of(lambda a, b: 60 + 2 * a - b + 1.5 * a * b)
+        centre = runs.assign(y=runs["y"].where(runs[["a", "b"]].any(axis=1)))
+        out = third_order_contrasts(centre, "y", ["a", "b"], sigma=1.0)["contrasts"]
+        assert out["a"]["contrast"] == pytest.approx(0.0, abs=1e-12)
+        lost = runs.assign(y=runs["y"].where(runs["a"] + runs["b"] != 2))
+        for table in (lost, lost.dropna()):
+            with pytest.raises(ValueError, match="equally often, and every two factors orthogonal"):
+                third_order_contrasts(table, "y", ["a", "b"], sigma=1.0)
+
     @pytest.mark.parametrize(
         ("runs", "options", "message"),
         [
+            (_COMPOSITE.drop(index=0), {"sigma": 1.0}, "equally often, and every two factors orthogonal"),
+            (pd.concat([_COMPOSITE, _COMPOSITE[3:4]]), {"sigma": 1.0}, "equally often, and every two factors"),
+            (
+                _COMPOSITE.replace({-1.4: -1.2}),
+                {},
+                "need the same distance .* it is 1.2 below the center and 1.4 above it",
+            ),
+            (
+                pd.DataFrame(
+                    [(-1, -1, 1), (1, -1, -1), (-1, 1, -1), (1, 1, 1), (-2, 0, 0), (2, 0, 0), (0, 0, 0)],
+                    columns=["a", "b", "c"],
+                ).assign(y=0.0),
+                {"factor_cols": ["a", "b", "c"], "sigma": 1.0},
+                "alias the slope of 'a' with the interaction of 'b' and 'c'",
+            ),
             (_COMPOSITE, {"factor_cols": ["time"]}, "two factors or more"),
             (_COMPOSITE.query("time != 1 and time != -1"), {}, "no factorial cube"),
             (_FIRST, {}, "'time' needs an axial run on each side"),
@@ -264,6 +349,59 @@ class TestPooledPureError:
     def test_nothing_to_pool_is_refused(self, designs: list, message: str) -> None:
         with pytest.raises(ValueError, match=message):
             pooled_pure_error(designs, "y", _FACTORS)
+
+
+class TestTheIndexSaysNothing:
+    """Joining the parts of a design with ``pd.concat`` repeats their row labels, which say nothing (EX7A-07)."""
+
+    #: A 2^2 in duplicate and three center runs, joined as they come: the labels 0, 1 and 2 stand twice.
+    RUNS = pd.concat(
+        [
+            pd.DataFrame(
+                [(-1, -1, 10.0), (1, -1, 20.0), (-1, 1, 30.0), (1, 1, 40.0),
+                 (-1, -1, 12.0), (1, -1, 21.0), (-1, 1, 33.0), (1, 1, 41.0)],
+                columns=["A", "B", "y"],
+            ),
+            pd.DataFrame([(0, 0, 25.0), (0, 0, 27.0), (0, 0, 26.0)], columns=["A", "B", "y"]),
+        ]
+    )  # fmt: skip
+    #: By hand: half the squared difference of each pair, and 1 + 1 + 0 about the center's mean of 26.
+    SUM_OF_SQUARES = (4 + 1 + 9 + 1) / 2 + 2.0
+    DF = 4 + 2
+
+    def test_the_pooled_pure_error_is_the_sum_by_hand(self) -> None:
+        out = pooled_pure_error([self.RUNS], "y", ["A", "B"])
+        assert (out["ss_pure_error"], out["df_pure_error"]) == (pytest.approx(self.SUM_OF_SQUARES), self.DF)
+
+    def test_the_checks_take_that_sigma(self) -> None:
+        """Both contrasts of a composite design, its cube, center and axial runs joined, with sigma from the runs."""
+        star = pd.DataFrame(
+            [(-2, 0, 5.0), (2, 0, 9.0), (0, -2, 4.0), (0, 2, 11.0), (0, 0, 24.0), (0, 0, 28.0)],
+            columns=["A", "B", "y"],
+        )
+        runs = pd.concat([self.RUNS.assign(Block=1), star.assign(Block=2)])
+        sigma = math.sqrt((self.SUM_OF_SQUARES + 8.0) / (self.DF + 1))  # the second block's pair: 2^2 + 2^2 on one
+        for out in (third_order_contrasts(runs, "y", ["A", "B"]), curvature_contrast(runs, "y", ["A", "B"])):
+            assert (out["sigma"], out["sigma_df"]) == (pytest.approx(sigma), self.DF + 1)
+
+    @pytest.mark.parametrize("analysis", ["curvature_test", "lack_of_fit"])
+    def test_analyze_experiment_tests_against_it(self, analysis: str) -> None:
+        def table(runs: pd.DataFrame) -> dict:
+            found = analyze_experiment(runs, response_column="y", model="main_effects", analysis_type=analysis)[
+                analysis
+            ]
+            assert found["ms_pure_error"] == pytest.approx(self.SUM_OF_SQUARES / self.DF)
+            return found
+
+        assert table(self.RUNS) == pytest.approx(table(self.RUNS.reset_index(drop=True)))
+
+    def test_analyze_experiment_scales_its_standard_errors_by_it(self) -> None:
+        """An orthogonal design: the standard error of a coefficient is s over the root of its column's 8 squares."""
+        out = analyze_experiment(
+            self.RUNS, response_column="y", model="main_effects", analysis_type="coefficients", error="pure_error"
+        )
+        found = {entry["term"]: entry["std_error"] for entry in out["coefficients"]}
+        assert found["A"] == pytest.approx(math.sqrt(self.SUM_OF_SQUARES / self.DF / 8))
 
 
 def _composite_runs(k: int = 2, centre: int = 5) -> pd.DataFrame:
