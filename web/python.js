@@ -432,7 +432,8 @@ export function resultsCode(design, results, simulation = null) {
       "",
       `process = ${process(simulation).join("\n")}`,
       ...(responseComment(spec) ? [`#${responseComment(spec).slice(3)}, simulated from a known process`] : []),
-      `y = process.simulate(X, random_state=${simulation.seed}).round(${decimals(simulation.sigma)})  # as the page rounds them`,
+      `runs[${repr(response)}] = process.simulate(X, random_state=${simulation.seed}).round(${decimals(simulation.sigma)})  # as the page rounds them`,
+      `y = runs[${repr(response)}]`,
     ].join("\n");
   }
   const each = names.map((name, i) => [name, i === 0 ? simulation : simulation.more?.[name]]).filter(([, one]) => one);

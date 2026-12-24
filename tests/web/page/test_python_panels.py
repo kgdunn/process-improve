@@ -2895,3 +2895,65 @@ def test_the_coefficients_figures_code_draws_the_split_plot_fit_the_page_shows(a
         figure = own_figure(node, monkeypatch, steps, key, held["spec"])
         reach = dict(zip(figure.data[0].y, figure.data[0].error_x.array, strict=True))
         assert reach == pytest.approx({t: c["ci_high"] - c["coefficient"] for t, c in page.items()}), key
+
+
+# --------------------------------------------------------------------------- each panel, for each way results come in
+@pytest.mark.slow
+@pytest.mark.parametrize("simulated", [False, True], ids=["typed", "simulated"])
+@pytest.mark.parametrize("n_responses", [1, 3], ids=["one response", "several responses"])
+def test_each_panel_s_code_runs_for_one_response_and_several_typed_or_simulated(
+    api, node, monkeypatch, n_responses, simulated
+):
+    """The analysis, the best settings, What if, the map, the targets and the windows, each as its panel shows it."""
+    go = pytest.importorskip("plotly.graph_objects", reason="the page installs plotly for its first chart")
+    monkeypatch.setattr(go.Figure, "show", lambda *_, **__: None)
+    asked = {"design_type": "box_behnken", "factors": FACTORS, "responses": THREE[:n_responses]}
+    held = held_of(api.ok("api_make_design", asked))
+    spec = held["spec"]
+    simulation = api.ok("api_simulate", {**held, "scenario": "reactor", "sigma": 1.0, "seed": 1})
+    results = {"Yield": simulation["responses"], **{n: m["responses"] for n, m in simulation.get("more", {}).items()}}
+    assert len(results) == n_responses
+    more = {name: values for name, values in results.items() if name != "Yield"}
+    sent = {**held, "responses": results["Yield"], **({"more_responses": more} if more else {})}
+    steps = ("designCode", [spec]), ("resultsCode", [held, results, simulation if simulated else None])
+
+    analysis, best = api.ok("api_analyze_runs", sent), api.ok("api_best_settings", sent)
+    analyse = ("analyseCode", [analysis["formula"], True, spec])
+    assert_same_fit(run(panel(node, *steps, analyse)), analysis)
+    assert_same_best(
+        run(panel(node, *steps, analyse, ("bestCode", [best, spec, analysis["formula"], True]))), best, spec
+    )
+
+    fits = api.ok("api_predictors", sent)
+    settings = {"T": 181.5, "P": 1.4, "F": 12.0}
+    [columns] = javascript(node, source("best.js"), [("columnsAt", [fits["factors"], settings])])
+    calls = [("predictAt", [fit, columns]) for fit in fits["responses"]]
+    drawn = ("surfaceOf", [fits["responses"][0], fits["factors"], settings, ["T", "F"]])
+    *shown, surface = javascript(node, source("best.js"), [*calls, drawn])
+    formulas = {fit["name"]: fit["formula"] for fit in fits["responses"]}
+    printed = printed_predictions(panel(node, *steps, ("whatIfCode", [spec, formulas, columns, settings])), [*formulas])
+    assert_same_predictions(printed, dict(zip(formulas, shown, strict=True)))
+    points = len(surface["x"])
+    mapped = ("mapCode", [spec, "Yield", formulas["Yield"], columns, settings, ["T", "F"], points])
+    assert np.asarray(run(panel(node, *steps, mapped))["z"]) == pytest.approx(np.asarray(surface["z"]), abs=1e-9)
+
+    target = api.ok("api_target_settings", {**sent, "targets": {"Yield": 62.0}})
+    assert_same_target_settings(run(panel(node, *steps, ("targetCode", [target, spec]))), target, spec)
+    window = api.ok("api_specification", {**sent, "windows": {"Yield": [58.0, None]}, "at": CENTER})
+    assert_same_specification(run(panel(node, *steps, ("windowCode", [window, spec]))), window)
+
+
+@pytest.mark.slow
+def test_a_mixture_s_panels_run_for_one_simulated_response(api, node):
+    asked = {**MIXTURES[1], "factors": components("simplex_lattice")}
+    held = held_of(api.ok("api_make_design", {**asked, "responses": [{"name": "Hardness", "goal": "maximize"}]}))
+    simulation = api.ok("api_simulate", {**held, "seed": 5})
+    values = simulation["responses"]
+    middle = (min(values) + max(values)) / 2
+    sent = {**held, "responses": values}
+    steps = ("designCode", [held["spec"]]), ("resultsCode", [held, {"Hardness": values}, simulation])
+    target = api.ok("api_target_settings", {**sent, "targets": {"Hardness": middle}})
+    reached = run(panel(node, *steps, ("targetCode", [target, held["spec"]])))["reached"]
+    assert reached["Hardness"] == pytest.approx(target["responses"][0]["predicted"], rel=1e-5)
+    window = api.ok("api_specification", {**sent, "windows": {"Hardness": [middle, None]}})
+    assert_same_specification(run(panel(node, *steps, ("windowCode", [window, held["spec"]]))), window)
