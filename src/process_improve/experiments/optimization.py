@@ -1612,7 +1612,7 @@ def _search_space(
             (lows + highs) / 2.0,
             *(np.asarray(rng.uniform(lows, highs)) for _ in range(n_starts - 1)),
         ]
-        return _SearchSpace(bounds, [], starts, straight=StraightRegion(bounds))
+        return _SearchSpace(bounds, [], starts[:n_starts], straight=StraightRegion(bounds))
 
     _refuse_rules(region)
     if set(region.names) != set(factor_names):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import re
 import warnings
 from collections.abc import Callable, Sequence
@@ -2070,6 +2071,14 @@ class TestCategoricalFactorsTakeTheirLevels:
         labels = [f"S{i}" for i in range(7)]
         model = self._model("y", {"Intercept": 5.0, "A:S0": 1.0, **dict.fromkeys(labels, 0.5)}, labels)
         goal = {"goal": "maximize", "low": 0.0, "high": 20.0}
+        # Every model first-order: the exact search takes all the levels at once.
+        slopes = dict(zip(labels, (3.0, -2.0, 1.5, 0.4, -0.3, 2.5, -1.0), strict=True))
+        straight = self._model("y", {"Intercept": 5.0, "A": 1.0, **slopes}, labels)
+        found = optimize_responses([straight], [{"goal": "maximize", "low": 0.0, "high": 30.0}])["desirability"]
+        corners = np.array(list(itertools.product((-1, 1), repeat=7))) @ list(slopes.values())
+        assert found["predicted_responses"]["y"] == pytest.approx(6.0 + corners.max())
+        assert found["proven_optimal"] is True
+        assert json.loads(json.dumps(found)) == found
         with pytest.raises(ValueError, match=r"128 combinations of levels, and at most 64 .*\{'S0': \(0, 1\)\}"):
             optimize_responses([model], [goal])
         found = optimize_responses([model], [goal], search_bounds={"S0": (0, 1)})["desirability"]
