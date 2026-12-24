@@ -7,6 +7,7 @@ or is what the theory of the design gives; none is recorded from the package.
 from __future__ import annotations
 
 import itertools
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -126,6 +127,72 @@ class TestClearEffectsOfAnyDesign:
 
     def test_a_label_factor_that_never_changes_has_no_effect(self) -> None:
         assert _clear(_factorial(2).assign(C="x")) == ["A", "B", "A:B"]
+
+
+def _resolution_iv() -> pd.DataFrame:
+    return _factorial(3).assign(D=lambda d: d.A * d.B * d.C)
+
+
+def _central_composite() -> pd.DataFrame:
+    axial = pd.DataFrame(np.vstack([2 * np.eye(3), -2 * np.eye(3), np.zeros((2, 3))]), columns=list("ABC"))
+    return pd.concat([_factorial(3), axial], ignore_index=True)
+
+
+@pytest.mark.filterwarnings("ignore:evaluate_design expects factor settings in coded units")
+class TestTheUnitsOfTheSettingsDoNotCount:
+    """EX6-01: an effect belongs to coded factors, so the origin and the units of the settings change no answer."""
+
+    DESIGNS: ClassVar = {
+        "full factorial": (lambda: _factorial(3), ["A", "B", "C", "A:B", "A:C", "B:C"], []),
+        "one run lost": (lambda: _factorial(3).iloc[1:], ["A", "B", "C", "A:B", "A:C", "B:C"], []),
+        "resolution IV": (_resolution_iv, list("ABCD"), ["AB = CD", "AC = BD", "AD = BC"]),
+        "Plackett-Burman": (_plackett_burman_12, [], []),
+        "central composite": (_central_composite, ["A", "B", "C", "A:B", "A:C", "B:C"], []),
+    }
+
+    @pytest.mark.parametrize("levels", [(-1, 1), (0, 1), (0.8, 1.0), (150, 170), (-1e-6, 1e-6)])
+    @pytest.mark.parametrize("design", DESIGNS)
+    def test_every_pair_of_levels_gives_the_answer_of_the_coded_design(
+        self, design: str, levels: tuple[float, float]
+    ) -> None:
+        make, clear, chains = self.DESIGNS[design]
+        low, high = levels
+        names = dict(zip("ABCDEFGHJKL", ["Temp", "Press", *"CDEFGHJKL"], strict=True))
+        coded = make().rename(columns=names)
+        settings = (low + high) / 2 + (high - low) / 2 * coded
+        found = evaluate_design(settings, model="main_effects", metric=ALIASING, max_alias_order=2)
+        expected = evaluate_design(coded, model="main_effects", metric=ALIASING, max_alias_order=2)
+        assert found == expected
+        named = [":".join(names[letter] for letter in effect.split(":")) for effect in clear]
+        assert [*found["clear_effects"]["main_effects"], *found["clear_effects"]["two_factor_interactions"]] == named
+        assert len(found["alias_structure"]) == len(chains)
+        if chains:
+            assert found["alias_structure"][0] == "Temp:Press = C:D"
+
+    def test_the_aliases_of_a_half_fraction_in_actual_units(self) -> None:
+        found = evaluate_design(160 + 10 * _resolution_iv(), model="main_effects", metric="alias_structure")
+        assert found["alias_structure"] == ["A = BCD", "B = ACD", "C = ABD", "D = ABC", "AB = CD", "AC = BD", "AD = BC"]
+
+    def test_levels_that_are_not_symmetric_about_the_middle(self) -> None:
+        """Three levels 0, 1, 10, all combinations and then with runs lost: the rank over the coded columns."""
+        full = pd.DataFrame(list(itertools.product([0.0, 1.0, 10.0], repeat=3)), columns=list("ABC"))
+        assert _clear(full) == ["A", "B", "C", "A:B", "A:C", "B:C"]
+        some = full.iloc[[0, 4, 8, 12, 17, 22]]
+        clear = _clear(some)
+        assert clear == _not_combinations_of_the_others((some - 5) / 5)
+        assert len(clear) < 6
+
+    @pytest.mark.parametrize("levels", [(-1, 1), (0, 1), (150, 170)])
+    def test_the_effects_lost_to_the_blocks_are_the_same(self, levels: tuple[float, float]) -> None:
+        """A:B:C sets the blocks of the 2^3 and A:B those of the second: no corner is taken for a center run."""
+        low, high = levels
+        coded = pd.concat([_factorial(3), pd.DataFrame(np.zeros((2, 3)), columns=list("ABC"))], ignore_index=True)
+        block = np.where(coded["A"] * coded["B"] > 0, 1, 2)
+        block[-2:] = [1, 2]
+        runs = ((low + high) / 2 + (high - low) / 2 * coded).assign(Block=block)
+        found = evaluate_design(runs, model="main_effects", metric=["clear_effects", "alias_structure"])
+        assert found["clear_effects"]["confounded_with_blocks"] == ["A:B"]
+        assert found["alias_structure"] == ["AB = Block"]
 
 
 class TestPartialAliasesAreNamed:

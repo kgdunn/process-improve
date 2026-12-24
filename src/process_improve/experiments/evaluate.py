@@ -2654,10 +2654,28 @@ def _treatment_names(ctx: _EvalContext) -> list[str]:
     return [name for name in ctx.factor_names if name not in {"Block", "RunOrder"}]
 
 
-def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
-    """Mark the runs that are not center runs: those with a numeric factor away from zero.
+def _coded_by_range(ctx: _EvalContext) -> pd.DataFrame:
+    """Return the design with each numeric factor coded from -1 to +1 by the middle and half the width of its range.
 
-    A center run has every numeric factor at zero, so the column of an effect of those
+    An effect is one of coded factors: with levels 150 and 170 the product of two factors is nearly a
+    combination of the factors themselves, whatever the design. A factor that does not vary, and one of
+    labels, stay as they are.
+    """
+    design = ctx.design_df.copy()
+    for name in ctx.factor_names:
+        if not pd.api.types.is_numeric_dtype(design[name]):
+            continue
+        values = design[name].astype(float)
+        low, high = float(values.min()), float(values.max())
+        if high - low > relative_tolerance([low, high], rtol=1e-12):  # else rounding in a constant setting
+            design[name] = (2.0 * values - low - high) / (high - low)
+    return design
+
+
+def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
+    """Mark the runs that are not center runs: those with a numeric factor away from the middle of its range.
+
+    A center run has every numeric factor coded zero, so the column of an effect of those
     factors is zero there. It tells such an effect apart from the blocks only through its
     difference from the other runs of its block, which is the curvature, so the blocks are
     judged without it. A design with no numeric factor has no center runs.
@@ -2665,7 +2683,7 @@ def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
     numeric = [name for name in _treatment_names(ctx) if pd.api.types.is_numeric_dtype(ctx.design_df[name])]
     if not numeric:
         return np.ones(len(ctx.design_df), dtype=bool)
-    return (ctx.design_df[numeric].to_numpy(dtype=float) != 0).any(axis=1)
+    return ~np.isclose(_coded_by_range(ctx)[numeric].to_numpy(dtype=float), 0.0).all(axis=1)
 
 
 def _lost_to_blocks(columns: np.ndarray, ctx: _EvalContext) -> bool:
@@ -2910,7 +2928,7 @@ def _term_word(column: str, factor_names: list[str]) -> str:
 
 
 def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
-    """Detect aliasing via correlation of model matrix columns.
+    """Detect aliasing via correlation of the columns of the coded factors' effects (:func:`_coded_by_range`).
 
     One chain per alias set, keyed by its first main effect or two-factor interaction, with
     the aliases of up to ``max_alias_order`` factors; a set with none of them is left out.
@@ -2921,7 +2939,8 @@ def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
     # Build an expanded model matrix with higher-order terms for alias detection
     factor_str = " + ".join(ctx.factor_names)
     order = min(len(ctx.factor_names), max(2, ctx.max_alias_order))
-    dm = dmatrix(f"({factor_str}) ** {order}", ctx.patsy_data, return_type="dataframe")
+    data = _patsy_data(_coded_by_range(ctx), ctx.categorical_coding, ctx.reduced_rank)
+    dm = dmatrix(f"({factor_str}) ** {order}", data, return_type="dataframe")
     X_full = np.asarray(dm, dtype=float)
     col_names = list(dm.columns)
     orders = [name.count(":") + 1 for name in col_names]
@@ -2984,12 +3003,13 @@ class _EffectColumns:
 def _effect_columns(ctx: _EvalContext) -> _EffectColumns:
     """Build the columns of every main effect and two-factor interaction, whatever the model.
 
+    The numeric factors are coded by their ranges first (:func:`_coded_by_range`).
     A label factor is in orthogonal contrasts whatever ``categorical_coding`` is: aliasing belongs to
     the design, and in 0/1 dummy columns a factor would correlate with its own interactions in a full
     factorial too.
     """
     names = [name for name in ctx.factor_names if name != "Block"]
-    data = _patsy_data(ctx.design_df[names], "orthogonal", ctx.reduced_rank)
+    data = _patsy_data(_coded_by_range(ctx)[names], "orthogonal", ctx.reduced_rank)
     dm = dmatrix(pairwise_rhs(names), data, return_type="dataframe")
     X = np.asarray(dm, dtype=float)
     # A label factor with one label in every run has no column, so it has no effect to list.
@@ -3020,10 +3040,10 @@ def _note_beyond_full_aliases(ctx: _EvalContext) -> dict[str, str]:
     if partial.size:
         notes.append(
             f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions are partly "
-            f"aliased: their columns are correlated, |r| up to {partial.max():.3g}. alias_structure and confounding "
-            "list full aliases only. For the partial ones, evaluate the main-effects model with the metrics "
-            "alias_matrix (the bias of each main effect by each interaction) and column_correlation (the "
-            "correlation of each pair)."
+            f"aliased: their columns, the factors coded from -1 to +1, are correlated, |r| up to {partial.max():.3g}. "
+            "alias_structure and confounding list full aliases only. For the partial ones, evaluate the main-effects "
+            "model of the coded design with the metrics alias_matrix (the bias of each main effect by each "
+            "interaction) and column_correlation (the correlation of each pair)."
         )
     return {"note": " ".join(notes)} if notes else {}
 
@@ -3088,11 +3108,14 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
 
     In any design that is so when the model of the intercept, every main effect and every
     two-factor interaction determines the effect: its column is not a linear combination of the
-    others. On a regular fraction this is Wu and Hamada's definition, and it gives no more than
-    ``N - 1`` clear effects in ``N`` runs whatever the design. An effect may be clear and yet correlated
-    with others, as in a full factorial with a run lost: it can be estimated free of them, by a model that
-    holds them, with a larger variance. A column that the others reproduce with a multiple correlation above
-    0.995 counts as a combination of them, the threshold ``alias_structure`` lists a full alias at.
+    others. Each numeric factor is first coded by the middle and half the width of its range, so the
+    answer does not depend on the units or the origin of its settings. On a regular fraction this is
+    Wu and Hamada's definition, and it gives no more than ``N - 1`` clear effects in ``N`` runs
+    whatever the design. An effect may be clear and yet correlated with others, as in a full factorial
+    with a run lost: it can be estimated free of them, by a model that holds them, with a larger
+    variance. A column that the others reproduce with a multiple correlation above 0.995 (a variance
+    inflation above 100) counts as a combination of them, the threshold ``alias_structure`` lists a full
+    alias at.
     Squares and interactions of three or more factors are not looked at.
 
     With generators that describe the whole design, the aliases come from the
@@ -3406,7 +3429,8 @@ def _validate_inputs(
                 f"evaluate_design expects factor settings in coded units (-1 and +1 at the low and high "
                 f"levels), but columns {uncoded} reach |x| = {float(largest[uncoded].max()):g}. In actual "
                 "units the efficiencies and the region-based metrics are on the wrong scale; pass the "
-                "DesignResult, or code the columns first.",
+                "DesignResult, or code the columns first. (clear_effects, alias_structure and confounding code the "
+                "factors themselves.)",
                 category=UserWarning,
                 stacklevel=user_stacklevel(),
             )
@@ -3493,7 +3517,11 @@ def evaluate_design(  # noqa: PLR0913
         average power of each kind of test of a screening study, Jones and Nachtsheim's Table 7;
         it ignores *model*), ``"degrees_of_freedom"``, ``"alias_structure"``,
         ``"confounding"``, ``"resolution"``, ``"defining_relation"``,
-        ``"clear_effects"``, ``"minimum_aberration"``, ``"moment_aberration"``.
+        ``"clear_effects"`` (the main effects and two-factor interactions that are not a linear
+        combination of the others: a multiple correlation with them above 0.995, a variance
+        inflation above 100, counts as one), ``"minimum_aberration"``, ``"moment_aberration"``.
+        ``"clear_effects"``, ``"alias_structure"`` and ``"confounding"`` first code each numeric factor
+        from -1 to +1 by its range, so they do not depend on the units of the settings.
         ``"g_efficiency"`` is ``100 * p / (N * max d(x))`` (Atkinson, Donev and
         Tobias; Montgomery), not its square root. ``"correlation"`` is between the model's
         second-order terms once the main effects are taken out of each; for the plain correlation of
