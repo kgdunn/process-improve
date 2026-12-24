@@ -11,6 +11,8 @@ the end of the run sheet; the runs before keep their results.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tests.web._support import FACTORS
@@ -249,6 +251,25 @@ def test_runs_chosen_for_main_effects_and_squares_are_analyzed_with_them_here_an
     page.reload()
     page.wait_for_function("window.__pi?.count('api_analyze_runs') >= 1 && window.__pi.idle()")
     assert analyzed() == (terms, spare)
+
+
+@pytest.mark.parametrize("alike", [False, True], ids=["a formula", "all alike"])
+def test_no_panel_quotes_a_noise_or_a_test_made_of_rounding(blank_page, alike):
+    """Next quoted a standard deviation of 1.023e-13 where Learn said that these runs leave no noise to judge by."""
+    page = blank_page
+    generate(page, design_type="full_factorial", n_center_points=3)
+    reveal(page, "#response-goal")
+    page.select_option("#response-goal", "maximize")
+    at = [[float(v) for v in row[2:4]] for row in run_sheet(page)]
+    type_results(page, {i: 50 if alike else 60 + 4 * (t - 175) / 25 - 3 * (p - 2) for i, (t, p) in enumerate(at)})
+    assert called_for(page) is None
+    said = page.text_content("#next-out")
+    assert "so these runs leave no noise to judge by" in said
+    assert "Make some of the runs again" in said
+    for phase in ("#next", "#analysis", "#what-if", "#best"):
+        text = page.text_content(phase)
+        assert not re.search(r"\de-\d", text.split("Show Python code")[0]), f"rounding in {phase}"
+        assert "stands out from the noise" not in text
 
 
 def test_runs_simulated_for_a_study_left_meanwhile_stay_out_of_the_new_one(blank_page):

@@ -1503,7 +1503,7 @@ const FINDINGS = {
   curves: (f, { label }) => `${label} curves over ${f.factor}: its best setting may lie inside the range, not at an end.`,
   exact: (f, { label }) =>
     `${f.alike ? `Every result for ${label} is the same` : `The model fits every result for ${label} exactly`}, ` +
-    "so these runs leave no noise to judge by: no effect can be tested.",
+    `so these runs leave no noise to judge by: ${f.tested ? "only the tests that count orders and ranks stand" : "no effect can be tested"}.`,
   fit(f, { label }) {
     if (f.explained === null) return `There is no variation in ${label} for the model to explain.`; // a ratio that does not exist
     const seen = `The model explains ${percentWords(f.explained)} of the variation in ${label}`;
@@ -1957,6 +1957,20 @@ export function comparisonSentence(comparison, { response, units = "", factorUni
     ? `Within the ${d.paired} pairs, ${response} is on average ${size} ${way} at ${at(d.to)} than at ${at(d.from)}.`
     : `On average, ${response} is ${size} ${way} at ${at(d.to)} than at ${at(d.from)}.`;
   return `${lead} The ${confidencePercent()} interval for the difference, ${interval}, ${verdict}.`;
+}
+
+/** How many ways a difference is tested, as the heading over its tests says it. */
+export const testedWays = (n) => `tested ${["no", "one", "two", "three", "four"][n]} way${n === 1 ? "" : "s"}`;
+
+/** Said of levels whose runs agree exactly, over the tests that stand. */
+export const RANKS_ALONE =
+  "These runs agree exactly at each level, so there is no noise for a t-test or an analysis of variance. The tests below need none: they count orders and ranks.";
+
+/** What the Kruskal-Wallis test says where it stands alone: the levels' runs agree, so no analysis of variance is made. */
+export function ranksSentence(several) {
+  const check = several.checks.find((one) => one.test === "kruskal_wallis");
+  if (!check) return null;
+  return `The Kruskal-Wallis test, which ranks the results, ${check.p_value < significance() ? "finds" : "does not show"} that the levels differ.`;
 }
 
 /**

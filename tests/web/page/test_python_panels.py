@@ -2957,3 +2957,61 @@ def test_a_mixture_s_panels_run_for_one_simulated_response(api, node):
     assert reached["Hardness"] == pytest.approx(target["responses"][0]["predicted"], rel=1e-5)
     window = api.ok("api_specification", {**sent, "windows": {"Hardness": [middle, None]}})
     assert_same_specification(run(panel(node, *steps, ("windowCode", [window, held["spec"]]))), window)
+
+
+@pytest.mark.slow
+def test_the_code_of_an_exact_fit_says_that_what_it_prints_of_the_noise_is_rounding(api, node):
+    """The library prints a standard error of 9e-15 where the page shows none: the code says why, for such a study."""
+    asked = {"design_type": "full_factorial", "factors": FACTORS, "n_center_points": 3, "response": "y"}
+    held = held_of(api.ok("api_make_design", asked))
+    x = coded(run_sheet(held), FACTORS)
+    said = (
+        "# The model fits every result exactly: the standard errors, intervals and p-values printed here are rounding,"
+    )
+    for noise in (0.0, 0.5):
+        values = (60 + 4 * x["T"] - 3 * x["P"] + noise * (-1.0) ** np.arange(len(x))).tolist()
+        analysis = api.ok("api_analyze_runs", {**held, "responses": values})
+        exact = analysis["findings"][0]["kind"] == "exact"
+        assert exact is (noise == 0)
+        analyse = ("analyseCode", [analysis["formula"], True, held["spec"], None, {"exact": exact}])
+        code = panel(node, ("designCode", [held["spec"]]), ("resultsCode", [held, {"y": values}]), analyse)
+        assert (said in code) is exact
+        assert_same_fit(run(code), analysis)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("study", ["two levels", "three levels", "pairs"])
+def test_the_code_for_levels_whose_runs_agree_makes_the_tests_the_page_keeps(api, node, study):
+    three = {"name": "S", "type": "categorical", "levels": ["a", "b", "c"]}
+    asked, y = {
+        "two levels": ({"factors": [FACTORS[0]], "runs": [[150]] * 4 + [[200]] * 4}, [5.0] * 4 + [9.0] * 4),
+        "three levels": ({"factors": [three], "runs": [[v] for v in "aaabbbccc"]}, [1.0] * 3 + [2.0] * 3 + [3.0] * 3),
+        "pairs": (
+            {"factors": [FACTORS[0]], "runs": [[150], [200]] * 6, "blocks": [i // 2 + 1 for i in range(12)]},
+            [v for low in (5.0, 6.0, 9.0, 4.0, 7.0, 3.0) for v in (low, low + 2)],
+        ),
+    }[study]
+    held = held_of(api.ok("api_make_design", {"design_type": "given", "response": "y", **asked}))
+    analysis = api.ok("api_analyze_runs", {**held, "responses": y})
+    analyse = ("analyseCode", [analysis["formula"], True, held["spec"], None, {"compared": True, "exact": True}])
+    code = panel(node, ("designCode", [held["spec"]]), ("resultsCode", [held, {"y": y}]), analyse)
+    assert "ttest" not in code
+    if study == "three levels":
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            exec(code, {})  # noqa: S102 - the page's own code, the subject of this test
+        (ranks,) = analysis["comparison"]["several"]["checks"]
+        ((p,),) = [re.findall(r"'p_value': ([\d.e-]+)", line) for line in printed.getvalue().splitlines()[-1:]]
+        assert float(p) == pytest.approx(ranks["p_value"])
+        return
+    made = run(code)
+    kept = [test["p_value"] for test in analysis["comparison"]["difference"]["tests"]]
+    first = made["swapped" if study == "pairs" else "shuffled"]
+    assert kept[0] == pytest.approx(first["p_value_two_sided"])
+    ranks = made["ranks"]
+    second = (
+        ranks["p_value_two_sided"]
+        if study == "pairs"
+        else 2 * min(ranks["exact_p_value_less"], ranks["exact_p_value_greater"])
+    )
+    assert kept[1] == pytest.approx(second)

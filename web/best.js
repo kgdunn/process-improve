@@ -393,7 +393,7 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   }
   const some = group.done < group.runs ? ` ${group.done} of ${group.runs} results are in.` : "";
   if (!range) {
-    return [`${head}${some} With no runs left to estimate the noise, the page cannot judge their average.`];
+    return [`${head}${some} These runs leave no noise to judge by, so the page cannot judge their average.`];
   }
   const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}, ${withUnit(group.mean, units)},`;
   const interval = `the ${confidencePercent()} prediction interval for the average of ${runs(group.done)}, ${range}`;
@@ -801,7 +801,7 @@ export function balanceConfirmation(group, factors, responses) {
       continue;
     }
     if (!v.interval) {
-      said.push(`${label}: with no runs left to estimate the noise, the page cannot judge its average.`);
+      said.push(`${label}: these runs leave no noise to judge by, so the page cannot judge its average.`);
       continue;
     }
     const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}, ${withUnit(v.mean, units)}`;

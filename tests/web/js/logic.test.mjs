@@ -63,6 +63,8 @@ import {
   failedLimitWords,
   inBlocks,
   oneSuggestedWords,
+  ranksSentence,
+  testedWays,
   ownRunWords,
   repeatedWords,
   fitStatistics,
@@ -672,6 +674,7 @@ describe("words and numbers", () => {
     assert.match(say({ kind: "saturated", lenth: true }), /the effects are judged by Lenth's method\.$/);
     assert.match(say({ kind: "saturated", lenth: false }), /no effect can be tested\.$/);
     assert.match(say({ kind: "exact", alike: false }), /^The model fits every result for .* exactly, so these runs leave no noise to judge by/);
+    assert.match(say({ kind: "exact", alike: false, tested: true }), /only the tests that count orders and ranks stand\.$/);
     assert.match(say({ kind: "exact", alike: true }), /^Every result for .* is the same, so these runs leave no noise to judge by/);
     assert.match(say({ kind: "fit", explained: null, unseen: null }), /^There is no variation in .* for the model to explain\.$/);
     assert.equal(say({ kind: "lack_of_fit" }), "The repeated runs agree more closely than the model fits them: a term may be missing.");
@@ -2472,5 +2475,18 @@ describe("one run added to a study", () => {
     assert.match(oneSuggestedWords(blocked, 1), /ask for two or more\.$/);
     assert.equal(oneSuggestedWords(blocked, 2), null);
     assert.equal(oneSuggestedWords({ options: {} }, 1), null);
+  });
+});
+
+describe("levels whose runs agree exactly", () => {
+  test("keep the tests of orders and ranks, counted in the heading", () => {
+    assert.deepEqual([1, 2, 4].map(testedWays), ["tested one way", "tested two ways", "tested four ways"]);
+  });
+
+  test("three levels say what the Kruskal-Wallis test finds, where it was made", () => {
+    const several = (p) => ({ test: null, checks: [{ test: "kruskal_wallis", p_value: p }] });
+    assert.match(ranksSentence(several(0.02)), /ranks the results, finds that the levels differ\.$/);
+    assert.match(ranksSentence(several(0.2)), /does not show that the levels differ\.$/);
+    assert.equal(ranksSentence({ test: null, checks: [] }), null);
   });
 });

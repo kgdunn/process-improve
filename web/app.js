@@ -252,6 +252,9 @@ import {
   boxWithin,
   bySignificance,
   failedLimitWords,
+  RANKS_ALONE,
+  ranksSentence,
+  testedWays,
   oneSuggestedWords,
   ownRunWords,
   repeatedWords,
@@ -4979,7 +4982,11 @@ const comparedOf = (analysis) => ({
   control: analysis?.comparison?.several?.control ?? null,
   spread: Boolean(analysis?.spread),
   yates: Boolean(analysis?.yates),
+  exact: isExact(analysis),
 });
+
+/** Whether a fit gives every result exactly, which leaves no noise to judge by (bootstrap._noise_judged). */
+const isExact = (analysis) => (analysis?.findings ?? []).some((finding) => finding.kind === "exact");
 
 /** The control the reader picked for Dunnett's intervals, while it is a level of the study's one categorical factor. */
 function chosenControl() {
@@ -5136,7 +5143,7 @@ function renderAnalysis(reply) {
     ...asideParts(),
     // A mixture's model is chosen by name: the search for a simpler one is not offered for it, nor for a fit of every
     // result exactly, which leaves no noise to search by.
-    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: !mixture && !(r.findings ?? []).some((f) => f.kind === "exact") }),
+    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: !mixture && !isExact(r) }),
     ...comparisonParts(r),
     ...noteList(r.notes),
     ...warningList(reply.warnings),
@@ -5932,9 +5939,10 @@ function comparisonParts(r) {
     ]),
     { [`${confidencePercent()} interval`]: "interval", "p-value": "p-value" },
   );
-  const ways = d.paired ? `within each of the ${d.paired} pairs, tested three ways` : "tested four ways";
+  const ways = `${d.paired ? `within each of the ${d.paired} pairs, ` : ""}${testedWays(d.tests.length)}`;
   const heading = el("h4", "", `The difference, ${d.to} less ${d.from}, ${ways}`);
-  parts.push(heading, tests, ...noteList(comparisonNotes(r)));
+  const exact = !d.tests.some((t) => t.test === "pooled" || t.test === "paired");
+  parts.push(...(exact ? [said("hint", RANKS_ALONE)] : []), heading, tests, ...noteList(comparisonNotes(r)));
   return parts;
 }
 
@@ -5978,6 +5986,10 @@ function severalParts(c) {
   parts.push(levelTable(c));
   if (!v) {
     parts.push(said("hint", c.levels.some((level) => level.n > 1) ? NO_NOISE_WITHIN : "The levels are compared once a level has two runs or more, to measure the noise."));
+    return parts;
+  }
+  if (!v.test) {
+    parts.push(said("hint", RANKS_ALONE), ...checkParts(c));
     return parts;
   }
   parts.push(...checkParts(c));
@@ -6024,9 +6036,9 @@ function checkParts(c) {
   });
   const terms = { df: "df", "p-value": "p-value" };
   return [
-    el("h4", "", "Checks of what the analysis of variance assumes"),
+    el("h4", "", c.several.test ? "Checks of what the analysis of variance assumes" : "The levels compared by rank"),
     ...(rows.length ? [testTable(LEVEL_CHECKS, ["Check", "Statistic", "df", "p-value"], rows, terms)] : []),
-    ...noteList(checkSentences(c)),
+    ...noteList(c.several.test ? checkSentences(c) : [ranksSentence(c.several)].filter(Boolean)),
   ];
 }
 
@@ -8465,7 +8477,7 @@ function drawGoals() {
     bar.setAttribute(
       "aria-label",
       `${fit.label} at the what-if settings: ${withUnit(predicted, units)}` +
-        (interval ? `, ${confidencePercent()} prediction interval ${interval}` : ", with no interval: no run is left to estimate the noise") +
+        (interval ? `, ${confidencePercent()} prediction interval ${interval}` : ", with no interval: these runs leave no noise to judge by") +
         (band ? `; against its goal of ${goalWords}, ${word}.` : `; ${word}.`) +
         runsSaid,
     );

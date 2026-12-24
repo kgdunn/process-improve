@@ -534,7 +534,7 @@ export function analyseCode(
   complete = true,
   spec = null,
   vifModel = null,
-  { compared = false, control = null, spread = false, yates = false } = {},
+  { compared = false, control = null, spread = false, yates = false, exact = false } = {},
 ) {
   if (spec?.response_info?.kind) return glmCode(model, complete, spec);
   const transform = transformOf(spec);
@@ -561,10 +561,16 @@ export function analyseCode(
     '    coding="actual",  # the coefficients of X as it is, as the page shows them',
     ...argLine(levelArg(), 4),
     ")",
+    ...(exact
+      ? [
+          "# The model fits every result exactly: the standard errors, intervals and p-values printed here are rounding,",
+          "# and the page shows none.",
+        ]
+      : []),
     'print(analysis["coefficients"])',
-    ...splitPlotLines(spec, model, fitted),
+    ...(exact ? [] : splitPlotLines(spec, model, fitted)),
     ...vif,
-    ...(compared ? comparedCode(spec, complete, control) : []),
+    ...(compared ? comparedCode(spec, complete, control, exact) : []),
     ...(spread ? spreadCode(spec) : []),
     ...(yates ? yatesCode(spec, transform) : []),
   ].join("\n");
@@ -1920,17 +1926,20 @@ function yatesCode(spec, transform) {
 export const ARRANGEMENTS = 200_000;
 
 /** The code that compares one factor's levels as the page does: three levels or more, two in pairs, or two. */
-function comparedCode(spec, complete, control) {
-  if (isSeveral(spec.factors[0])) return severalCode(spec, complete, control);
-  return (spec.options?.n_blocks ?? 1) > 1 ? pairedCode(spec, complete) : comparisonCode(spec, complete);
+function comparedCode(spec, complete, control, exact) {
+  if (isSeveral(spec.factors[0])) return severalCode(spec, complete, control, exact);
+  return (spec.options?.n_blocks ?? 1) > 1 ? pairedCode(spec, complete, exact) : comparisonCode(spec, complete, exact);
 }
+
+/** Said in the code of runs that agree exactly at each level, in place of the tests the page leaves out. */
+const NO_T_TEST = "# The runs agree exactly, which leaves no spread for a t-test: the tests of orders and ranks need none.";
 
 /**
  * A study of one factor at two levels run in pairs, each block one run at each level (``compared``, as the page's
  * analysis compares them): the high level's result less the low's within each pair, tested as the page tests it.
  * The randomization tests flip the signs of the differences, and of their ranks, with the study's seed.
  */
-function pairedCode(spec, complete) {
+function pairedCode(spec, complete, exact) {
   const name = repr(spec.factors[0].name);
   const seed = spec.options?.random_state ?? 0;
   const most = String(ARRANGEMENTS).replace(/\B(?=(\d{3})+$)/g, "_");
@@ -1939,17 +1948,17 @@ function pairedCode(spec, complete) {
     `# The two levels of ${spec.factors[0].name} compared within each pair: each block holds one run at each level.`,
     "import numpy as np",
     "import pandas as pd",
-    "from process_improve.univariate import randomization_test, ttest_paired",
+    `from process_improve.univariate import randomization_test${exact ? "" : ", ttest_paired"}`,
     "",
     `pairs = pd.DataFrame({"block": runs["Block"], "level": X[${name}], "y": y})${complete ? "" : "[done]"}`,
     'pairs = pairs.pivot(index="block", columns="level", values="y").dropna()  # a pair with a run to do waits',
     "differences = pairs[1] - pairs[-1]  # the high level's result less the low's, pair by pair",
-    `paired = ttest_paired(differences, conflevel=${confidence()})`,
+    ...(exact ? [NO_T_TEST] : [`paired = ttest_paired(differences, conflevel=${confidence()})`]),
     `swapped = randomization_test(differences, max_arrangements=${most}, random_state=${seed})`,
     "moved = differences[differences != 0]  # a pair that does not differ has no sign, and drops out",
     "signed_ranks = moved.abs().rank() * np.sign(moved)",
     `ranks = randomization_test(signed_ranks, max_arrangements=${most}, random_state=${seed})`,
-    'print(paired, swapped, ranks, sep="\\n")',
+    `print(${exact ? "" : "paired, "}swapped, ranks, sep="\\n")`,
   ];
 }
 
@@ -1958,7 +1967,7 @@ function pairedCode(spec, complete) {
  * less the low's, tested as the page tests them, with the seed the study's runs were put in order with, which the
  * randomization test draws its arrangements with when there are too many to count.
  */
-function comparisonCode(spec, complete) {
+function comparisonCode(spec, complete, exact) {
   const name = repr(spec.factors[0].name);
   const done = complete ? "" : "done & ";
   const seed = spec.options?.random_state ?? 0;
@@ -1966,14 +1975,18 @@ function comparisonCode(spec, complete) {
   return [
     "",
     `# The two levels of ${spec.factors[0].name} compared: the high level's results less the low's.`,
-    "from process_improve.univariate import randomization_test, rank_sum_test, ttest_independent",
+    `from process_improve.univariate import randomization_test, rank_sum_test${exact ? "" : ", ttest_independent"}`,
     "",
     `low, high = y[${done}(X[${name}] == -1)], y[${done}(X[${name}] == 1)]`,
-    `pooled = ttest_independent(low, high, conflevel=${confidence()})  # one variance for both levels`,
-    `welch = ttest_independent(low, high, conflevel=${confidence()}, equal_var=False)  # each level's own variance`,
+    ...(exact
+      ? [NO_T_TEST]
+      : [
+          `pooled = ttest_independent(low, high, conflevel=${confidence()})  # one variance for both levels`,
+          `welch = ttest_independent(low, high, conflevel=${confidence()}, equal_var=False)  # each level's own variance`,
+        ]),
     `shuffled = randomization_test(low, high, max_arrangements=${most}, random_state=${seed})`,
     `ranks = rank_sum_test(low, high, max_arrangements=${most})`,
-    "print(pooled, welch, shuffled, ranks, sep=\"\\n\")",
+    `print(${exact ? "" : "pooled, welch, "}shuffled, ranks, sep="\\n")`,
   ];
 }
 
@@ -1985,11 +1998,22 @@ function comparisonCode(spec, complete) {
  * page takes the comparisons' average correlation, and scipy each one's own. The library's Bartlett's test and
  * Kruskal-Wallis test then check what the analysis of variance assumes, as the page checks it.
  */
-function severalCode(spec, complete, control) {
+function severalCode(spec, complete, control, exact) {
   const f = spec.factors[0];
   const levels = levelsOf(f);
   const base = levels.includes(control) ? control : levels[0];
   const done = complete ? "" : "done & ";
+  if (exact) {
+    return [
+      "",
+      `# The ${levels.length} levels of ${f.name} compared by rank.`,
+      "# The runs agree exactly at each level, which leaves no noise for an analysis of variance.",
+      "from process_improve.univariate import kruskal_wallis_test",
+      "",
+      `groups = [y[${done}(runs[${repr(f.name)}] == level)] for level in ${repr(levels)}]`,
+      "print(kruskal_wallis_test(*(g for g in groups if len(g))))",
+    ];
+  }
   return [
     "",
     `# The ${levels.length} levels of ${f.name} compared: whether their averages differ at all, every pair of levels by`,
@@ -2266,7 +2290,7 @@ const codeCell = (id, text) => ({ cell_type: "code", id, metadata: {}, execution
  * figures the page drew of one response's analysis, ``{response, codes}`` with each figure's ``title`` and the
  * ``code`` that draws it (figureCode, ownFigureCode): each is a cell after that analysis.
  */
-export function notebook({ title, design, responses, sources, simulation, model, vifModel = null, compared = false, control = null, spread = false, version, url, best = null, analyses = null, balance = null, figures = null }) {
+export function notebook({ title, design, responses, sources, simulation, model, vifModel = null, compared = false, control = null, spread = false, exact = false, version, url, best = null, analyses = null, balance = null, figures = null }) {
   const names = responseNames(design.spec);
   const results = Array.isArray(responses) ? { [names[0]]: responses } : responses;
   const marks = Array.isArray(sources) ? { [names[0]]: sources } : sources;
@@ -2284,10 +2308,10 @@ export function notebook({ title, design, responses, sources, simulation, model,
     codeCell("results", resultsCode(design, results, simulated ? simulation : null)),
   ];
   // Each response's analysis, and its best settings when it has a goal: the first's alone for a study of one response.
-  const each = analyses ?? (model !== null && model !== undefined ? [{ response: names[0], model, best, vifModel, compared, control, spread }] : []);
+  const each = analyses ?? (model !== null && model !== undefined ? [{ response: names[0], model, best, vifModel, compared, control, spread, exact }] : []);
   const fitted = fittedRuns(design);
   let step = 3;
-  for (const { response, model: fittedModel, best: found, vifModel: vifTerms = null, compared: levels = false, control: base = null, spread: repeated = false } of each) {
+  for (const { response, model: fittedModel, best: found, vifModel: vifTerms = null, compared: levels = false, control: base = null, spread: repeated = false, exact = false } of each) {
     if (fittedModel === null || fittedModel === undefined) continue;
     const spec = forResponse(design.spec, response);
     const values = results[response] ?? [];
@@ -2296,7 +2320,7 @@ export function notebook({ title, design, responses, sources, simulation, model,
     const id = names.length > 1 ? `-${names.indexOf(response) + 1}` : ""; // a cell's id is ASCII, as nbformat asks
     cells.push(
       markdownCell(`analysis-step${id}`, names.length > 1 ? `## ${step}. The analysis of ${words}` : `## ${step}. The analysis`),
-      codeCell(`analysis${id}`, analyseCode(fittedModel, complete, spec, vifTerms, { compared: levels, control: base, spread: repeated })),
+      codeCell(`analysis${id}`, analyseCode(fittedModel, complete, spec, vifTerms, { compared: levels, control: base, spread: repeated, exact })),
     );
     step += 1;
     // The figures the page drew of this response's analysis, a cell each, so each is shown under its own code.

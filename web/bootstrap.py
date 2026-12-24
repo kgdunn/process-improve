@@ -3937,7 +3937,7 @@ def _analysis(
         _add_true_values(coefficients, coded, fit["formula"], _true_coefficients(truth, columns))
     anova = [{**a, "source": fit["labels"].get(a["source"], _pretty(a["source"]))} for a in out.get("anova_table", [])]
     if columns != names:  # a factor of several levels is tested as one term, over its contrasts together
-        anova = _grouped_anova(anova, coded, y_done, fit["formula"], spec)
+        anova = _grouped_anova(anova, coded, y_done, fit["formula"], spec, exact=bool(out["no_noise"]))
     anova = [{**a, "source": _level_words(a["source"], spec)} for a in anova]
     notes = [_level_words(note, spec) for note in fit["notes"]] + [n for n in (fit["lone_blocks"],) if n]
     order = runs.loc[done, "Run order"].astype(int).tolist() if "Run order" in runs else None
@@ -3982,7 +3982,9 @@ def _analysis(
         "box_cox": _box_cox_hint(coded, raw[done].reset_index(drop=True).rename(response), fit, transform),
         "spread": _spread(_coded(runs, factors)[done].reset_index(drop=True), raw[done].to_numpy(float), spec, order),
         "diagnostics": diagnostics,
-        "findings": _findings(spec, coefficients, out["model_summary"], lenth, out.get("lack_of_fit"), diagnostics),
+        "findings": _with_level_tests(
+            _findings(spec, coefficients, out["model_summary"], lenth, out.get("lack_of_fit"), diagnostics), comparison
+        ),
         "yates": _yates(_coded(runs, factors)[done].reset_index(drop=True), y_done, spec, transform),
         **split,
     }
@@ -4754,6 +4756,12 @@ def _findings(
     return [{"terms": [], "picture": None, **finding} for finding in found]
 
 
+def _with_level_tests(findings: list[dict[str, Any]], comparison: dict | None) -> list[dict[str, Any]]:
+    """Say of an exact fit whether tests of the levels stand all the same: those of the arrangements and the ranks."""
+    stands = bool(comparison and (comparison["difference"] or comparison["several"]))
+    return [finding | {"tested": stands} if finding["kind"] == "exact" else finding for finding in findings]
+
+
 def _compared_as_measured(spec: dict, transform: str | None) -> list[str]:
     """Say, when a transformed response's levels are compared, that the comparison is of the results as measured."""
     if transform is None:
@@ -4799,7 +4807,9 @@ def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str
     return {"lambda": found["lambda"], "ci": [low, high], "suggests": suggests, "current": transform}
 
 
-def _grouped_anova(rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula: str, spec: dict) -> list[dict]:
+def _grouped_anova(
+    rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula: str, spec: dict, *, exact: bool
+) -> list[dict]:
     """Test each term of a factor of several levels as one source, its contrasts together.
 
     The fit lists each contrast as a source of one degree of freedom. A factor of k levels is one
@@ -4807,7 +4817,7 @@ def _grouped_anova(rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula:
     as the fit's other rows are: how much the residual sum of squares grows when its columns are
     left out of the model without the terms that contain it (the catalyst's interaction with T,
     for the catalyst). Its F is that over its degrees of freedom, against the residual mean square
-    of the whole model.
+    of the whole model. An ``exact`` fit has none to test against.
     """
     terms = [t.strip() for t in formula.rsplit("~", maxsplit=1)[-1].split("+") if t.strip() and t.strip() != BLOCK]
     sources: dict[str, list[str]] = {}
@@ -4853,7 +4863,7 @@ def _grouped_anova(rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula:
                 "p_value": p_value,
             }
         )
-    return out
+    return _untested_anova(out, y) if exact else out
 
 
 def _source_of(term: str, spec: dict) -> str:
@@ -4910,8 +4920,9 @@ def _comparison(
 
     Runs in ``blocks`` of two, one at each level, are pairs: the difference is taken within each pair, which
     leaves the blocks' effects out of it (see :func:`_paired_difference`). Runs in other blocks have no
-    comparison: the model's analysis of variance, with its blocks, compares the levels. Nor have runs that agree
-    exactly at every level (in every pair, differences that agree): they leave no noise to test the levels by.
+    comparison: the model's analysis of variance, with its blocks, compares the levels. Runs that agree exactly at
+    every level (in every pair, differences that agree) leave no noise for a t-test or an analysis of variance: they
+    have the tests that need none, of the arrangements and of the ranks.
     """
     factors = spec["factors"]
     if len(factors) != 1:
@@ -4927,21 +4938,20 @@ def _comparison(
         for setting in np.unique(x)
     ]
     out: dict[str, Any] = {"factor": factor["name"], "levels": levels, "difference": None, "several": None}
-    from process_improve.experiments._analyses._shared import fits_exactly  # noqa: PLC0415 - loads statsmodels
-
     within = y - np.array([y[x == setting].mean() for setting in x]) if pairs is None else np.diff(pairs, axis=0)[0]
-    if len(within) and fits_exactly(within - within.mean(), y):
-        return out
+    exact = len(within) > 0 and _rounding(float(np.abs(within - within.mean()).max()), y)
+    if exact and _rounding(float(np.abs(y - y.mean() if pairs is None else within).max()), y):
+        return out  # every result, or every pair, is alike: there is no difference to test
     if len(levels) > 2 and _categorical(factor):  # two levels have their difference
-        out["several"] = _several_levels(levels, control)
+        out["several"] = _several_levels(levels, control, exact=exact)
         return out
     seed = spec.get("options", {}).get("random_state", 0)
     if pairs is not None:
-        out["difference"] = _paired_difference(*pairs, factor, seed) if len(pairs[0]) >= 2 else None
+        out["difference"] = _paired_difference(*pairs, factor, seed, exact=exact) if len(pairs[0]) >= 2 else None
         return out
     low, high = y[x == -1], y[x == 1]
     if len(levels) == 2 and min(len(low), len(high)) >= 2:  # two levels, two runs each, for a variance
-        out["difference"] = _difference(low, high, factor, seed)
+        out["difference"] = _difference(low, high, factor, seed, exact=exact)
     return out
 
 
@@ -4966,27 +4976,29 @@ def _pairs(x: np.ndarray, y: np.ndarray, blocks: list) -> tuple[np.ndarray, np.n
     return np.array(low, dtype=float), np.array(high, dtype=float)
 
 
-def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int) -> dict[str, Any]:
+def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int, *, exact: bool) -> dict[str, Any]:
     """Test the difference between a factor's high and low levels within each pair, three ways.
 
     Each pair's difference, its high result less its low, leaves out the block both runs share. The paired
     t-test asks whether the differences average zero, from their spread; the randomization test counts
     every pattern of signs the random choice, within each pair, of which run got which level could have
     made; Wilcoxon's signed-rank test does the same with the differences' ranks, ties at their average,
-    so it is exact with ties too.
+    so it is exact with ties too. Differences that agree (``exact``) have no spread for the t-test.
     """
     differences = high - low
-    paired = ttest_paired(pd.Series(differences), conflevel=confidence_level())
-    tests: list[dict[str, Any]] = [
-        {
-            "test": "paired",
-            "statistic": float(paired["t value"]),
-            "df": int(paired["Degrees of freedom"]),
-            "ci_low": float(paired["ConfInt: Lo"]),
-            "ci_high": float(paired["ConfInt: Hi"]),
-            "p_value": float(paired["p value"]),
-        }
-    ]
+    tests: list[dict[str, Any]] = []
+    if not exact:
+        paired = ttest_paired(pd.Series(differences), conflevel=confidence_level())
+        tests.append(
+            {
+                "test": "paired",
+                "statistic": float(paired["t value"]),
+                "df": int(paired["Degrees of freedom"]),
+                "ci_low": float(paired["ConfInt: Lo"]),
+                "ci_high": float(paired["ConfInt: Hi"]),
+                "p_value": float(paired["p value"]),
+            }
+        )
     found = randomization_test(differences, max_arrangements=ARRANGEMENTS, random_state=seed)
     interval: dict[str, Any] = {"ci_low": None, "ci_high": None, "confidence": None}
     if found["exact"]:
@@ -5024,7 +5036,7 @@ def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: in
     }
 
 
-def _several_levels(levels: list[dict], control: object = None) -> dict[str, Any] | None:
+def _several_levels(levels: list[dict], control: object = None, *, exact: bool) -> dict[str, Any] | None:
     """Compare three levels or more: the one-way analysis of variance, Tukey's pairs, and Dunnett's against a control.
 
     Every test rests on the pooled standard deviation of the runs about their level's average. The
@@ -5033,7 +5045,8 @@ def _several_levels(levels: list[dict], control: object = None) -> dict[str, Any
     studentized range of the k averages (Tukey and Kramer's, for levels of unequal runs). Dunnett's
     intervals (``versus``) compare each level with the control alone, so there are fewer of them and
     each is narrower; the control is the level named, the first unless another is. ``checks`` test what
-    they assume (:func:`_level_checks`). None when the runs leave no degree of freedom for the error.
+    they assume (:func:`_level_checks`). None when the runs leave no degree of freedom for the error. Where the runs
+    at each level agree (``exact``) there is no standard deviation to rest on: only the check of the ranks stands.
     """
     groups = [np.array([r["value"] for r in level["runs"]]) for level in levels]
     names = [level["level"] for level in levels]
@@ -5041,6 +5054,8 @@ def _several_levels(levels: list[dict], control: object = None) -> dict[str, Any
     k, df = len(groups), int(n.sum()) - len(groups)
     if df < 1:
         return None
+    if exact:
+        return {"test": None, "pairs": [], "control": names[0], "versus": [], "checks": _level_checks(groups)}
     from scipy import stats  # noqa: PLC0415 - scipy is loaded with the library
 
     means = np.array([g.mean() for g in groups])
@@ -5122,9 +5137,8 @@ def _level(factor: dict, setting: float, values: np.ndarray, runs: list[int]) ->
     """Summarize one level's results: its runs, their average, standard deviation and the interval for the average."""
     name = _level_at(factor, setting) if _categorical(factor) else _actual(factor, setting)
     n = len(values)
-    sd = float(values.std(ddof=1)) if n > 1 else None
-    # Results that are all alike have no spread to make an interval from.
-    half = float(_critical_t(n - 1) * sd / math.sqrt(n)) if sd is not None and np.ptp(values) > 0 else None
+    sd = _std_dev(values) if n > 1 else None
+    half = float(_critical_t(n - 1) * sd / math.sqrt(n)) if sd else None  # results all alike give no interval
     mean = float(values.mean())
     return {
         "level": name,
@@ -5150,10 +5164,13 @@ def _critical_t(df: int) -> float:
     return float(stats.t.ppf(1 - (1 - confidence_level()) / 2, df))
 
 
-def _difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int) -> dict[str, Any]:
-    """Test the difference between a factor's high and low levels four ways; see :func:`_comparison`."""
+def _difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int, *, exact: bool) -> dict[str, Any]:
+    """Test the difference between a factor's high and low levels; see :func:`_comparison`.
+
+    There are four ways, and two where the runs at each level agree (``exact``), which gives the t-tests no spread.
+    """
     tests = []
-    for name, equal in (("pooled", True), ("welch", False)):
+    for name, equal in () if exact else (("pooled", True), ("welch", False)):
         found = ttest_independent(pd.Series(low), pd.Series(high), conflevel=confidence_level(), equal_var=equal)
         tests.append(
             {
@@ -5252,9 +5269,15 @@ def _spread(coded: pd.DataFrame, y: np.ndarray, spec: dict, order: list[int] | N
     }
 
 
+def _std_dev(values: np.ndarray) -> float:
+    """Return the standard deviation of some results: 0 for results that are all alike, not their mean's rounding."""
+    s = float(values.std(ddof=1))
+    return 0.0 if _rounding(s, values) else s
+
+
 def _readings_at(at: pd.Series, values: np.ndarray, runs: np.ndarray, spec: dict, kind: str | None) -> dict[str, Any]:
     """Sum up the readings at one setting: where it is, its runs, and its readings' mean, spread and ratio."""
-    s = float(values.std(ddof=1))
+    s = _std_dev(values)
     ratio = None if kind is None else float(signal_to_noise(values, kind))  # type: ignore[arg-type]
     return {
         "settings": {f["name"]: _level_name(f, at[f["name"]]) for f in spec["factors"]},
@@ -5735,6 +5758,14 @@ NOISE_STATISTICS = (
 )
 
 
+def _rounding(size: float | None, results: pd.Series | np.ndarray) -> bool:
+    """Say whether an estimate of the noise, made from ``results``, is only their rounding: the library's own line."""
+    # The module loads statsmodels, which the page installs only for a fit; the fit is made by now.
+    from process_improve.experiments._analyses._shared import fits_exactly  # noqa: PLC0415
+
+    return size is not None and math.isfinite(size) and fits_exactly([size], results)
+
+
 def _noise_judged(out: dict[str, Any], frame: pd.DataFrame, y: pd.Series, names: list[str]) -> dict[str, Any]:
     """Return a fit's output with ``no_noise``: None, or a note when the model fits every result exactly.
 
@@ -5761,22 +5792,36 @@ def _noise_judged(out: dict[str, Any], frame: pd.DataFrame, y: pd.Series, names:
         ],
         "no_noise": (
             f"The noise is zero: {'every result is the same' if alike else 'the model fits every result exactly'}, so "
-            "no standard error, interval or test can be formed. Results worked out from a formula are like this; if "
-            "these were measured, type every digit that was read."
+            "no standard error, interval or p-value can be made from it. Results worked out from a formula are like "
+            "this; if these were measured, type every digit that was read."
         ),
     }
     if "anova_table" in out:
-        judged["anova_table"] = [
-            row
-            | {"F": None, "p_value": None}
-            | ({"sum_sq": 0.0, "mean_sq": 0.0} if row["source"] == "Residual" else {})
-            for row in out["anova_table"]
-        ]
+        judged["anova_table"] = _untested_anova(out["anova_table"], results)
     if (out.get("lack_of_fit") or {}).get("df_pure_error"):
         note = "The noise is zero, so the ratio of lack of fit to pure error cannot be formed."
         untested = {"note": note} | out["lack_of_fit"] | dict.fromkeys(("f_statistic", "p_value", "significant"))
-        judged["lack_of_fit"] = untested
+        judged["lack_of_fit"] = untested | {"ss_lack_of_fit": 0.0, "ms_lack_of_fit": 0.0}
     return {**out, **judged}
+
+
+def _untested_anova(rows: list[dict], results: pd.Series | np.ndarray) -> list[dict]:
+    """Return an analysis of variance with no noise: no F, no p-value, and 0 for a sum of squares that is rounding."""
+    return [
+        row
+        | {"F": None, "p_value": None}
+        | (
+            {"sum_sq": 0.0, "mean_sq": 0.0}
+            if row["source"] == "Residual" or _rounding(math.sqrt(abs(row["sum_sq"])), results)
+            else {}
+        )
+        | (
+            {"percent_of_total": 0.0}
+            if row.get("percent_of_total") and _rounding(math.sqrt(abs(row["sum_sq"])), results)
+            else {}
+        )
+        for row in rows
+    ]
 
 
 def _vifs(coded: pd.DataFrame, out: dict[str, Any], names: list[str]) -> dict[str, float]:
@@ -5875,6 +5920,13 @@ def _saturated(
     lenth = doe.analyze_experiment(
         coded, y, model=formula, analysis_type="lenth_method", significance_level=significance()
     )["lenth_method"]
+    if _rounding(lenth.get("PSE"), y):
+        return None, [
+            (
+                "The model uses every run, and half of the effects or more are zero, so Lenth's method finds no noise "
+                "to judge the others by. Add runs, or make these again."
+            )
+        ]
     lenth["effects"] = [{**e, "label": labels.get(e["term"], _pretty(e["term"]))} for e in lenth["effects"]]
     notes = [
         (
@@ -14063,7 +14115,20 @@ def _next_step(request: dict, whole: dict) -> dict[str, Any] | str | None:
     if (transform := _transform_of(spec)) is not None:  # the step's numbers are on the model's scale: say which
         words = _scale_words(_response_words(spec)[0], transform)
         found = {**found, "reasons": [NEXT_STEP_SCALE.format(scale=words), *found["reasons"]]}
-    return found
+    return _noise_asked(found, design[response])
+
+
+#: What the next step says of results that the model it judges by fits exactly.
+NO_NOISE_NEXT = (
+    "The model the next step is judged by fits every result exactly, so these runs leave no noise to judge by, and the "
+    "results cannot say what to run next. Make some of the runs again, "
+    'with "Add a run you made at other settings" in [Run], and type every digit that was read.'
+)
+
+
+def _noise_asked(found: dict[str, Any], results: pd.Series) -> dict[str, Any] | str:
+    """Return a step of recommend_next_step, or why there is none where the noise it was judged by is rounding."""
+    return NO_NOISE_NEXT if _rounding(found["evidence"]["noise_sd"], results) else found
 
 
 def _shown_step(spec: dict, found: dict[str, Any]) -> dict[str, Any]:
@@ -14400,7 +14465,8 @@ def _shifts_taken_out(blocks: pd.Series) -> str:
         return said
     return (
         f"{said} {'Block' if len(alone) == 1 else 'Blocks'} {_listed(alone)} "
-        f"{'has' if len(alone) == 1 else 'each have'} one result: it cannot be told apart from the shift of its block, so it does not say which settings are better."
+        f"{'has' if len(alone) == 1 else 'each have'} one result: it cannot be told apart from the shift of "
+        "its block, so it does not say which settings are better."
     )
 
 

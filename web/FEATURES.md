@@ -486,7 +486,9 @@ Also:
   - *Details:* A check to look at is open already. What the runs cannot tell is said so: a
     model that uses every run, a study with no repeated runs, or results that the model fits
     exactly, such as numbers worked out from a formula. Those leave no noise to judge by, so
-    Learn then gives no standard error, interval or test, and says why. The fit is a check to look
+    Learn then gives no standard error, interval or p-value made from it, and says why, and
+    Next asks for runs made again. Where one factor's levels agree so, the tests that count
+    orders and ranks stand. The fit is a check to look
     at when the model's predictions change over the runs by less than 4 times their average
     standard error (the adequate precision): too little to trust the shape of the surface,
     or a best setting taken from it, even where one effect stands out. A study of a blend

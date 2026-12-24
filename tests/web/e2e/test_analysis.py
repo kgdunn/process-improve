@@ -199,6 +199,15 @@ def test_the_levels_of_one_factor_whose_runs_agree_are_not_tested(blank_page):
     text = page.text_content("#analysis")
     assert "These runs leave no noise to test the levels by." in text
     assert "A difference is tested once" not in text
+    low = [row[2] == "old" for row in run_sheet(page)]
+    type_results(page, {i: 5 if at else 9 for i, at in enumerate(low)})
+    text = page.text_content("#analysis")
+    assert "only the tests that count orders and ranks stand" in text
+    assert "no effect can be tested" not in text
+    assert "tested two ways" in text
+    code = page.text_content("#py-analyse code")
+    assert "ttest_independent" not in code
+    assert "# The model fits every result exactly" in code
 
 
 def test_a_saturated_two_level_design_is_judged_with_lenth_s_method(blank_page):
