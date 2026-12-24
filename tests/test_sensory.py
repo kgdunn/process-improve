@@ -627,6 +627,7 @@ DAYS = pd.date_range("2026-12-24", periods=12)
         pytest.param([f"{i:+d}" for i in range(-5, 7)], id="signed-numbers-as-text"),
         pytest.param([f"1.{i}" for i in range(1, 13)], id="point-one-to-point-twelve"),
         pytest.param([f"{i}.5" for i in range(1, 13)], id="whole-part-varies"),
+        pytest.param([f"0.{i}" for i in range(1, 10)] + ["0.95", "0.96", "0.97"], id="decimals-and-parts-agree"),
         pytest.param([f"2026 week {i}" for i in range(1, 13)], id="one-number-varies"),
         pytest.param(list(DAYS), id="dates"),
         pytest.param([f"{day:%Y-%m-%d}" for day in DAYS], id="year-first-text"),
@@ -665,6 +666,9 @@ def test_drift_takes_the_order_of_an_ordered_categorical():
         pytest.param(["28.1", "31.1", "3.2", "6.2", "9.2", "12.2"], id="day.month"),
         pytest.param(["0.5", "1.0", "1.5"], id="decimals-as-text"),
         pytest.param(["-3.5", "-2.5", "-1.5"], id="negative-decimals-as-text"),
+        pytest.param(["0.25", "0.5", "0.75"], id="decimals-or-parts"),
+        pytest.param(["0,25", "0,5", "0,75"], id="decimal-commas-or-parts"),
+        pytest.param(["1.8", "1.9", "1.11"], id="parts-or-decimals"),
     ],
 )
 def test_drift_is_not_computed_without_three_sessions_in_a_known_order(labels):

@@ -173,9 +173,11 @@ def _session_order(sessions: pd.Series) -> dict[object, int] | None:
     """Return the position in time of each session label, or None when the labels do not give one.
 
     Numbers, dates and ordered categories have an order of their own. Text has one when every label is a
-    whole number, when the labels differ in one whole number only, so that "S2" comes before "S10" and
-    "1.9" before "1.10", or when they are dates with the year first. Text is never read as a decimal:
-    "28.1" and "3.2" may be days and months.
+    whole number, when the labels differ in one whole number only, so that "S2" comes before "S10", or when
+    they are dates with the year first. Text is never read as a decimal alone: "28.1" and "3.2" may be days
+    and months. Labels such as "1.9" and "1.10" can be decimals or numbered parts, and the text does not say
+    which: they have an order when both readings give the same one, or when they cannot all be decimals
+    because two of them would be one number ("1.1" and "1.10").
     """
     labels = sessions.dropna().unique()
     if isinstance(sessions.dtype, pd.CategoricalDtype) and sessions.cat.ordered:
@@ -185,6 +187,11 @@ def _session_order(sessions: pd.Series) -> dict[object, int] | None:
     if all(isinstance(label, Real) or re.fullmatch(r"\s*[+-]?\d+\s*", str(label)) for label in labels):
         values = [label if isinstance(label, Real) else int(label) for label in labels]
         return {label: sorted(set(values)).index(value) for label, value in zip(labels, values, strict=True)}
+    return _order_of_text(labels)
+
+
+def _order_of_text(labels: np.ndarray) -> dict[object, int] | None:
+    """Return the order of text labels that differ in one whole number only, or None (see :func:`_session_order`)."""
     parts = [re.split(r"(\d+)", str(label)) for label in labels]
     # A leading sign would be left out of the number, and turn the order round.
     if len({tuple(part[::2]) for part in parts}) > 1 or parts[0][0].strip() in ("-", "+"):
@@ -194,7 +201,14 @@ def _session_order(sessions: pd.Series) -> dict[object, int] | None:
     year_first = all(len(part) > 1 and len(part[1]) == 4 for part in parts)
     if varying != 1 and not year_first:
         return None
-    return {label: sorted(set(keys)).index(key) for label, key in zip(labels, keys, strict=True)}
+    order = {label: sorted(set(keys)).index(key) for label, key in zip(labels, keys, strict=True)}
+    if all(re.fullmatch(r"\s*\d+[.,]\d+\s*", str(label)) for label in labels):
+        decimals = [float(str(label).replace(",", ".")) for label in labels]
+        as_decimals = {label: sorted(set(decimals)).index(value) for label, value in zip(labels, decimals, strict=True)}
+        # "0.5" before "0.25" as parts and after it as decimals: no order, unless decimals would make two labels one.
+        if len(set(decimals)) == len(labels) and as_decimals != order:
+            return None
+    return order
 
 
 def _drift(panelist: pd.DataFrame, order: dict[object, int] | None) -> float:
@@ -245,7 +259,9 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
     whole number, when the labels differ in one whole number only ("S1" to "S12", or
     "1.1" to "1.12", where "1.10" follows "1.9"), or when they are dates with the
     year first ("2026-12-24"). For other labels, such as "24/12/2026", "28.1" and
-    "3.2", or "morning", ``drift`` is NaN: pass dates, or an ordered categorical. A
+    "3.2", or "morning", ``drift`` is NaN: pass dates, or an ordered categorical. It
+    is NaN too for labels that give one order as decimals and another as numbered
+    parts, such as "0.25", "0.5" and "0.75": pass numbers. A
     date written as one number with the day first, such as "28012026", cannot be told
     from a number and is taken in the order of the numbers. On three sessions the
     drift of a steady panelist is beyond 0.9 in size about 30% of the time, as any

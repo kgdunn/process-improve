@@ -168,7 +168,8 @@ Drift is the correlation of a panelist's mean score with the order of the sessio
 It needs three sessions or more, since two always lie on a line, and labels that give
 an order: numbers, dates, an ordered categorical, or text that differs in one whole
 number only, such as ``S1`` to ``S12``, or ``1.1`` to ``1.12``, where ``1.10`` follows
-``1.9``. A date written as one number with the day first, such as ``28012026``, cannot
+``1.9``. Labels that give one order as decimals and another as numbered parts, such as
+``0.25``, ``0.5`` and ``0.75`` written as text, give no drift: pass them as numbers. A date written as one number with the day first, such as ``28012026``, cannot
 be told from a number and is taken in the order of the numbers. On three sessions the
 drift of a steady panelist is beyond 0.9 in size about 30% of the time, as any
 correlation of three points is.
