@@ -484,10 +484,8 @@ class RidgeTracePlot(BasePlot):
         # :func:`~process_improve.experiments.optimization._ridge_point`.
         from process_improve.experiments.optimization import _ridge_point  # noqa: PLC0415
 
-        # The settings do not depend on the response's units, and the solver's tolerances do: solve in units of the
-        # largest coefficient. A first-order model has no curvature, and its ridge is then r b / |b|.
-        size = max(float(np.abs(b_vec).max()), float(np.abs(b_mat).max())) or 1.0
-        eigenvalues, eigenvectors = np.linalg.eigh(b_mat / size)
+        # A first-order model has no curvature, and its ridge is then r b / |b|.
+        eigenvalues, eigenvectors = np.linalg.eigh(b_mat)
         radii = np.linspace(0, 1.5, 30)
         response_trace: list[float] = []
         factor_traces: dict[str, list[float]] = {f: [] for f in factors}
@@ -496,7 +494,7 @@ class RidgeTracePlot(BasePlot):
             if r == 0:
                 x_r = np.zeros(len(factors))
             else:
-                x_r, _mu = _ridge_point(b_vec / size, eigenvalues, eigenvectors, float(r), maximise=True)
+                x_r, _mu = _ridge_point(b_vec, eigenvalues, eigenvectors, float(r), maximise=True)
 
             response_trace.append(float(b0 + b_vec @ x_r + x_r @ b_mat @ x_r))
             for j, f in enumerate(factors):

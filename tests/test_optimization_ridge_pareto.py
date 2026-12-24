@@ -8,6 +8,7 @@ the front against a dense grid of the design region.
 from __future__ import annotations
 
 import itertools
+import threading
 import warnings
 
 import numpy as np
@@ -20,6 +21,7 @@ from process_improve.experiments.optimization import (
     _non_dominated,
     _pareto_front,
     _ridge_analysis,
+    _RidgeAt,
     _simplex_weights,
     optimize_responses,
     restriction_basis,
@@ -1029,3 +1031,81 @@ def test_the_agent_tool_takes_the_focus_of_the_next_stage() -> None:
     met = optimize_responses_tool(spec)["ridge_analysis"]["first_bound"]
     assert met["restriction"] == "x3 == 0.08"
     assert met["predicted_response"] == pytest.approx(8.101, abs=5e-4)
+
+
+# ---------------------------------------------------------------------------
+# The units of the response say nothing about the settings (EX7A-01)
+# ---------------------------------------------------------------------------
+
+#: The factor on every coefficient: a response in other units.
+SCALES = (1e-6, 1.0, 1e6, 1e9)
+
+
+def composite_fit(scale: float, noise: np.ndarray) -> dict[str, object]:
+    """Fit a surface centered on a rotatable composite design to its runs, by least squares outside the package."""
+    a = np.sqrt(2)
+    x = np.array([(-1, -1), (1, -1), (-1, 1), (1, 1), (-a, 0), (a, 0), (0, -a), (0, a), (0, 0), (0, 0), (0, 0)])
+    y = scale * (7.3 - 1.1 * x[:, 0] ** 2 + 0.45 * x[:, 1] ** 2 + 0.3 * x[:, 0] * x[:, 1] + noise)
+    matrix = np.column_stack([np.ones(len(x)), x, x**2, x[:, 0] * x[:, 1]])
+    return model("y", tuple(np.linalg.lstsq(matrix, y, rcond=None)[0]))
+
+
+@pytest.mark.parametrize("case", sorted(RIDGE_CASES))
+@pytest.mark.parametrize("direction", ["maximize", "minimize"])
+def test_the_ridge_does_not_move_with_the_units_of_the_response(case: str, direction: str) -> None:
+    coefs, names = RIDGE_CASES[case]
+
+    def path(scale: float) -> np.ndarray:
+        scaled = [{**entry, "coefficient": entry["coefficient"] * scale} for entry in coefs]
+        ridge = _ridge_analysis(scaled, names, direction=direction, n_radii=6, max_radius=1.5)
+        return np.array([[entry["coded"][name] for name in names] for entry in ridge["path"]])
+
+    for scale in SCALES:
+        np.testing.assert_allclose(path(scale), path(1.0), rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_a_surface_centred_to_rounding_keeps_its_ridge_on_the_spheres(scale: float) -> None:
+    """The fitted slopes are rounding in the response's units. The best on the unit circle is the closed form's."""
+    ridge = optimize_responses([composite_fit(scale, np.zeros(11))], method="ridge_analysis", n_steps=4)
+    path = ridge["ridge_analysis"]["path"]
+    assert [np.hypot(*entry["coded"].values()) for entry in path] == pytest.approx([0, 0.25, 0.5, 0.75, 1.0])
+    largest_eigenvalue = (-1.1 + 0.45) / 2 + np.hypot((1.1 + 0.45) / 2, 0.15)
+    assert path[-1]["predicted_response"] == pytest.approx(scale * (7.3 + largest_eigenvalue))
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_a_focus_at_the_stationary_point_of_noisy_runs_keeps_the_ridge_on_the_spheres(scale: float) -> None:
+    """The slopes at the focus are rounding. The search is run aside: at 1e9 it once did not return."""
+    found: list[tuple[float, float, float]] = []
+
+    def trace() -> None:
+        for seed in range(8):
+            fitted = composite_fit(scale, np.random.default_rng(seed).normal(0.0, 0.05, 11))
+            b0, b, B = _extract_b_and_B(fitted["coefficients"], ["A", "B"])
+            focus = np.linalg.solve(-2.0 * B, b)
+            ridge = optimize_responses(
+                [fitted], method="ridge_analysis", radii=[1.0], focus=dict(zip("AB", focus, strict=True))
+            )["ridge_analysis"]
+            (entry,) = ridge["path"]
+            x = np.array(list(entry["coded"].values()))
+            best = b0 + focus @ b / 2 + np.linalg.eigvalsh(B)[-1]  # at the stationary point, and one unit along
+            found.append((float(np.linalg.norm(x - focus)), entry["predicted_response"] / scale, best / scale))
+
+    worker = threading.Thread(target=trace, daemon=True)
+    worker.start()
+    worker.join(timeout=60)
+    assert not worker.is_alive(), "the ridge about the stationary point did not return"
+    assert len(found) == 8
+    for radius, predicted, best in found:
+        assert radius == pytest.approx(1.0)
+        assert predicted == pytest.approx(best)
+
+
+def test_a_slope_that_vanishes_along_the_ridge_is_solved_on_either_side_of_the_hard_case() -> None:
+    """With no slope along B at all, the ridge follows A until the radius the curvature allows, 0.5, then turns."""
+    path = _ridge_analysis(
+        coefficients((0.0, 3e6, 0.0, -4e6, -1e6, 0.0)), ["A", "B"], direction="maximize", at=_RidgeAt([0.25, 0.5, 1.0])
+    )["path"]
+    assert [abs(entry["coded"]["B"]) for entry in path] == pytest.approx([0.0, 0.0, np.sqrt(0.75)], abs=1e-7)
+    assert [entry["coded"]["A"] for entry in path] == pytest.approx([0.25, 0.5, 0.5])

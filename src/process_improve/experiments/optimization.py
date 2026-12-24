@@ -46,6 +46,7 @@ import pandas as pd
 from patsy import PatsyError
 from scipy import optimize, special, stats
 
+from process_improve._linalg import is_negligible
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._desirability import (
@@ -2129,11 +2130,9 @@ def _exact_result(
 # Ridge analysis
 # ---------------------------------------------------------------------------
 
-#: Below this, ``b`` counts as having no component along the leading eigenspace.
+#: A slope along the leading eigenspace this small, relative to the others or to the curvature over the sphere's
+#: radius, is rounding, and so is a difference of two eigenvalues beside the largest in size.
 _RIDGE_HARD_CASE_TOL = 1e-10
-#: Initial distance from the spectrum when bracketing the Lagrange multiplier.
-_RIDGE_BRACKET_START = 1e-6
-_RIDGE_BRACKET_MAX = 1e12
 #: What is left of a unit candidate direction once the restricted directions are taken out, below which it is rounding.
 _SAME_DIRECTION = 1e-9
 #: How far, relative to the settings' size, a point may miss a restriction and still meet it.
@@ -2174,7 +2173,15 @@ def _ridge_point(
     eigenvalue, so no interior multiplier exists; the optimum for any larger
     radius is the limiting point plus a step along the leading eigenvector.
     A model whose stationary point sits at the center (``b = 0``) is the common
-    instance, and its ridge runs straight along that eigenvector.
+    instance, and its ridge runs straight along that eigenvector. A fitted model
+    has a *b* of rounding there, in the response's units, so its size is judged
+    against the other slopes and against the curvature over the radius.
+
+    The unknown is the multiplier's distance from the leading eigenvalue, not the
+    multiplier: next to a large eigenvalue the spacing of floats is wider than the
+    distances that matter. With ``g_1`` the slope along the leading eigenspace, the
+    distance lies between ``|g_1| / (2 radius)`` and ``||g|| / (2 radius)``, since no
+    eigenvalue is nearer the multiplier than the leading one.
 
     Parameters
     ----------
@@ -2199,38 +2206,33 @@ def _ridge_point(
     g = eigenvectors.T @ b
     edge = float(eigenvalues[-1] if maximise else eigenvalues[0])
     sign = 1.0 if maximise else -1.0
-    scale = max(1.0, float(np.abs(eigenvalues).max()))
-
-    def point_at(mu: float) -> np.ndarray:
-        return eigenvectors @ (-0.5 * g / (eigenvalues - mu))
-
-    leading = np.isclose(eigenvalues, edge, rtol=1e-10, atol=1e-12)
-    if np.all(np.abs(g[leading]) <= _RIDGE_HARD_CASE_TOL * max(1.0, float(np.linalg.norm(g)))):
+    curvature = float(np.abs(eigenvalues).max())
+    leading = is_negligible(eigenvalues - edge, curvature, rtol=_RIDGE_HARD_CASE_TOL)
+    gaps = np.where(leading, 0.0, eigenvalues - edge)
+    slope = float(np.linalg.norm(g[leading]))
+    if is_negligible(slope, [float(np.linalg.norm(g)), curvature * radius], rtol=_RIDGE_HARD_CASE_TOL):
+        slope = 0.0
         limit = np.zeros_like(g)
-        limit[~leading] = -0.5 * g[~leading] / (eigenvalues[~leading] - edge)
+        limit[~leading] = -0.5 * g[~leading] / gaps[~leading]
         limit_radius = float(np.linalg.norm(limit))
         if limit_radius <= radius:
             step = np.sqrt(max(radius**2 - limit_radius**2, 0.0))
             limit[leading] = step / np.sqrt(float(leading.sum()))
             return eigenvectors @ limit, edge
+        g = np.where(leading, 0.0, g)
 
-    # Bracket the multiplier strictly outside the spectrum, then solve. Work on
-    # 1 / ||x(mu)||, which is smooth and near-linear in mu; ||x(mu)|| itself
-    # blows up at the inner end of the bracket.
-    def residual(mu: float) -> float:
-        return 1.0 / float(np.linalg.norm(point_at(mu))) - 1.0 / radius
+    def coordinates(distance: float) -> np.ndarray:
+        # A slope of zero gives a zero, also at a distance of 0 from its eigenvalue.
+        return np.divide(-0.5 * g, gaps - sign * distance, out=np.zeros_like(g), where=g != 0.0)
 
-    offset = _RIDGE_BRACKET_START * scale
-    while residual(edge + sign * offset) > 0.0:
-        offset /= 4.0
-    inner = edge + sign * offset
-    outer = edge + sign * offset
-    while residual(outer) < 0.0 and abs(outer - edge) < _RIDGE_BRACKET_MAX:
-        outer = edge + (outer - edge) * 4.0
+    # Solve on 1 / ||x(mu)||, which is smooth and near-linear in mu; ||x(mu)|| itself
+    # blows up at the inner end of the bracket. The ends are moved out by more than rounding.
+    def residual(distance: float) -> float:
+        return 1.0 / float(np.linalg.norm(coordinates(distance))) - 1.0 / radius
 
-    lo, hi = sorted((inner, outer))
-    mu = float(optimize.brentq(residual, lo, hi, xtol=1e-14, rtol=8.9e-16))
-    return point_at(mu), mu
+    inner, outer = (end / (2.0 * radius) for end in (slope * (1.0 - 1e-9), float(np.linalg.norm(g)) * (1.0 + 1e-9)))
+    distance = float(optimize.brentq(residual, inner, outer, xtol=np.finfo(float).tiny, rtol=8.9e-16, maxiter=1000))
+    return eigenvectors @ coordinates(distance), edge + sign * distance
 
 
 def _ridge_analysis(
