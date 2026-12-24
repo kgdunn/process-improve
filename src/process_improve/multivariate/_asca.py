@@ -33,6 +33,8 @@ from sklearn.utils import Bunch
 
 from process_improve._random import check_random_state
 from process_improve.experiments._formula import (
+    one_line,
+    pairwise_rhs,
     real_names,
     stand_ins_for,
     validate_contrast_levels,
@@ -85,12 +87,14 @@ def _sum_coded_rhs(factors: list[str], model: str) -> tuple[str, dict[str, str]]
     if model == "main_effects":
         rhs = joined
     elif model == "interactions":
-        rhs = f"({joined}) ** 2"  # patsy reads (A) ** 2 as A, so one factor needs no branch
+        rhs = pairwise_rhs(coded)
     else:
-        rhs = model
+        rhs = one_line(model)
     stand_ins = stand_ins_for(rhs, factors)
     rhs = with_stand_ins(rhs, stand_ins)
-    validate_formula_is_safe(rhs, [stand_ins.get(name, name) for name in factors], allow_transforms=True)
+    validate_formula_is_safe(
+        rhs, [stand_ins.get(name, name) for name in factors], allow_transforms=True, stand_ins=stand_ins
+    )
     return rhs, stand_ins
 
 

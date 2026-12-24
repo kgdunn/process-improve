@@ -96,6 +96,10 @@ from process_improve.experiments._analyses.transforms import transform_response,
 from process_improve.experiments._formula import (
     block_levels,
     check_term_count,
+    drop_incomplete_runs,
+    model_terms_at_runs,
+    one_line,
+    pairwise_rhs,
     real_names,
     stand_ins_for,
     suggest_identifier,
@@ -164,10 +168,10 @@ def build_formula(
     if model == "main_effects":
         rhs = joined
     elif model == "interactions":
-        rhs = f"({joined}) ** 2"
+        rhs = pairwise_rhs(factors)
     elif model == "quadratic":
         squared = " + ".join(f"I({f} ** 2)" for f in factors if f not in categorical)
-        rhs = f"({joined}) ** 2 + {squared}" if squared else f"({joined}) ** 2"
+        rhs = pairwise_rhs(factors) + (f" + {squared}" if squared else "")
     elif model in SCHEFFE_MODELS:
         # Mixture components sum to 1, so the intercept is dropped; the fit holds the implicit
         # constant (see _as_mixture), which keeps R-squared and the model df centered.
@@ -538,25 +542,6 @@ def _missing_cells_text(df: pd.DataFrame, lost: list[str]) -> str:
     return "; ".join(parts)
 
 
-def _drop_incomplete_runs(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """Drop runs with a missing value in a column the analysis uses, warning how many went; refuse when none is left."""
-    complete = df[columns].notna().all(axis=1)
-    if not complete.any():
-        raise ValueError(
-            f"No run has a value in every one of {', '.join(map(str, columns))}, so there is nothing to analyze: "
-            "each run is missing its response or a factor setting."
-        )
-    n_dropped = int((~complete).sum())
-    if n_dropped:
-        warnings.warn(
-            f"{n_dropped} run(s) with a missing response, factor setting or weight were left out of the analysis.",
-            category=UserWarning,
-            stacklevel=user_stacklevel(),
-        )
-        return df.loc[complete].copy()
-    return df
-
-
 def _response_column(df: pd.DataFrame, response_col: str) -> tuple[pd.DataFrame, str]:
     """Check the response column's name; return the data and the name to fit it under.
 
@@ -771,7 +756,9 @@ def _whole_plot_column(df: pd.DataFrame, whole_plot: str | None, types: list[str
     return column
 
 
-def _safe_formula_data(formula: str, df: pd.DataFrame, factor_cols: list[str]) -> pd.DataFrame:
+def _safe_formula_data(
+    formula: str, df: pd.DataFrame, factor_cols: list[str], stand_ins: Mapping[str, str]
+) -> pd.DataFrame:
     """Refuse an unsafe formula, and give a numpy term the factors as floats.
 
     Patsy evaluates formula terms as Python, so a custom ``model`` string is a code-execution vector: only a
@@ -779,14 +766,18 @@ def _safe_formula_data(formula: str, df: pd.DataFrame, factor_cols: list[str]) -
     of numpy functions over the data columns. ``np.reciprocal`` of an integer column divides in integers, so
     1 / 2 would be 0.
     """
-    validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True)
+    validate_formula_is_safe(formula, df.columns, allow_transforms=True, allow_numpy=True, stand_ins=stand_ins)
     if "np." not in formula:
         return df
     return df.astype({c: float for c in factor_cols if _is_numeric(df[c]) and is_integer_dtype(df[c])})
 
 
 def _check_formula(
-    formula: str, df: pd.DataFrame, weights_col: str | None = None, roles: set[str | None] | None = None
+    formula: str,
+    df: pd.DataFrame,
+    stand_ins: Mapping[str, str],
+    weights_col: str | None = None,
+    roles: set[str | None] | None = None,
 ) -> None:
     """Refuse a contrast level that ``df`` lacks, and a formula beyond ``settings.max_formula_terms`` terms (SEC-19).
 
@@ -794,16 +785,15 @@ def _check_formula(
     other ``roles`` (the response, the blocks, the whole plots, the trials), is refused too, and so
     is a term that is infinite at a run, as ``np.log(x)`` where ``x`` is 0, which the fit would fail on.
     A run where a term is NaN, as a Becker term ``I(x1*x2/(x1 + x2))`` at a vertex, is left out of the
-    fit by patsy, as a run with a missing setting is.
+    fit with a warning, as a run with a missing setting is.
     """
     validate_contrast_levels(formula, df)
-    check_term_count(formula)
-    with np.errstate(all="ignore"):  # the ValueError below says where, in place of numpy's warning
-        columns = dmatrix(formula.split("~", 1)[1], df, eval_env=sum_coding_env(), return_type="dataframe")
+    check_term_count(formula)  # again, with the blocks that a named model gains
+    columns = model_terms_at_runs(formula.split("~", 1)[1], df, sum_coding_env(), stand_ins)
     infinite = np.isinf(columns.to_numpy(dtype=float))
     if infinite.any():
-        term = columns.columns[infinite.any(axis=0)][0]
-        runs = list(columns.index[infinite.any(axis=1)])
+        term = real_names(str(columns.columns[infinite.any(axis=0)][0]), stand_ins)
+        runs = columns.index[infinite.any(axis=1)].tolist()
         raise ValueError(
             f"The term {term} is infinite at the run(s) labelled {runs[:5]}{' and more' if len(runs) > 5 else ''}, "
             "as np.log(x) is where x is 0. Leave those runs out, or shift the factor, as in np.log(x + 1)."
@@ -1518,7 +1508,9 @@ def analyze_experiment(  # noqa: PLR0913
         A formula may transform a factor with ``I()`` or with an element-wise numpy function,
         such as ``np.log(x)``, ``np.log10(x)``, ``np.sqrt(x)`` or ``np.reciprocal(x)``. A term
         that is infinite at a run, as ``np.log(x)`` where ``x`` is 0, raises ``ValueError``; a run
-        where a term is NaN, as ``np.log(x)`` where ``x`` is below 0, is left out of the fit.
+        where a term is NaN, as ``np.log(x)`` where ``x`` is below 0, is left out of the fit,
+        with a warning that names the term and the runs. A square is ``I(x ** 2)``: ``x ** 2``
+        crosses ``x`` with itself, which is ``x``, and is refused.
     analysis_type : str or list[str]
         One or more of: ``"anova"``, ``"effects"``, ``"coefficients"``,
         ``"significance"``, ``"residual_diagnostics"``, ``"lack_of_fit"``,
@@ -2020,6 +2012,9 @@ def analyze_experiment(  # noqa: PLR0913
     }
     factor_cols = _factor_columns(df, _NON_FACTOR_COLS)
 
+    model = None if model is None else one_line(model)
+    if model is not None and model not in _NAMED_MODELS:
+        check_term_count(model)
     requested_model = model
     model, factor_cols = _resolve_model(df, model, response_col, reported_response, factor_cols)
     df, model, factor_cols, stand_ins = _stand_in_factors(df, model, response_col, factor_cols)
@@ -2032,7 +2027,7 @@ def analyze_experiment(  # noqa: PLR0913
         *([trials_col] if trials_col else []),
         *([weights_col] if weights_col else []),
     ]
-    df = _drop_incomplete_runs(df, used)
+    df = drop_incomplete_runs(df, used)
     # A label no run has left is a column of zeros in the model, which costs the fit its rank. So is a block.
     of_labels = [c for c in (*factor_cols, BLOCK_COL) if c in df and isinstance(df[c].dtype, pd.CategoricalDtype)]
     df = df.assign(**{c: df[c].cat.remove_unused_categories() for c in of_labels})
@@ -2048,9 +2043,12 @@ def analyze_experiment(  # noqa: PLR0913
         lambda m: build_formula(response_col, factor_cols, m, categorical).split("~", 1)[1],
     )
     formula = _without_terms(build_formula(response_col, factor_cols, model, categorical), left_out)
-    df = _safe_formula_data(formula, df, factor_cols)
+    check_term_count(formula)
+    df = _safe_formula_data(formula, df, factor_cols, stand_ins)
     df, formula, blocks = _add_block_term(df, formula, model)
-    _check_formula(formula, df, weights_col, {response_col, BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col})
+    _check_formula(
+        formula, df, stand_ins, weights_col, {response_col, BLOCK_COL, WHOLE_PLOT_COL, *whole_plot_cols, trials_col}
+    )
 
     raw_response = df[response_col].astype(float)
     rhs = formula.split("~", 1)[1]

@@ -1,3 +1,6 @@
+import json
+import re
+
 import numpy as np
 import pytest
 
@@ -206,3 +209,57 @@ def test_get_bivariate_tool_specs_lists_find_elbow() -> None:
     assert isinstance(specs, list)
     names = {spec.get("name") for spec in specs}
     assert "find_elbow" in names
+
+
+@pytest.mark.parametrize("order", ["ascending", "descending", "shuffled", "with a gap first"])
+def test_find_elbow_tool_gives_the_same_point_in_any_order(order: str) -> None:
+    """The index into the sorted pairs was read in the lists as given: x = 21 for an elbow at 10 (UNI-28)."""
+    x = np.arange(1.0, 31.0)
+    y = np.where(x <= 10, 100 - 9 * x, 10 - 0.1 * (x - 10))
+    rows = {
+        "ascending": np.arange(30),
+        "descending": np.arange(30)[::-1],
+        "shuffled": np.random.default_rng(1).permutation(30),
+    }.get(order, np.arange(30))
+    x, y = x[rows], y[rows]
+    if order == "with a gap first":
+        x, y = np.insert(x, 0, 0.5), np.insert(y, 0, np.nan)
+    result = execute_tool_call("find_elbow", {"x": x.tolist(), "y": y.tolist()})
+    assert (result["elbow_x"], result["elbow_y"]) == (10.0, 10.0)
+    assert x[result["elbow_index"]] == 10.0
+
+
+def test_find_elbow_does_not_depend_on_the_order_of_points_at_one_x() -> None:
+    """The sort by x left points at one x as the input had them, which moved the elbow in 11 of 120 cases."""
+    for seed in range(40):
+        rng = np.random.default_rng(seed)
+        x = np.sort(rng.integers(1, 16, 30)).astype(float)
+        y = np.where(x < 7, 5 * (7 - x), 0) + rng.normal(0, 0.5, 30).round(3)
+        order = rng.permutation(30)
+        found = [
+            execute_tool_call("find_elbow", {"x": list(a), "y": list(b)}) for a, b in ((x, y), (x[order], y[order]))
+        ]
+        assert (found[0]["elbow_x"], found[0]["elbow_y"]) == (found[1]["elbow_x"], found[1]["elbow_y"])
+        assert find_elbow_point(x, y) == find_elbow_point(x[order], y[order])
+
+
+@pytest.mark.filterwarnings("ignore:All-NaN slice encountered:RuntimeWarning")
+@pytest.mark.parametrize("y", [[2.0] * 12, [float("nan")] * 12])
+def test_find_elbow_tool_says_when_there_is_no_elbow(y: list[float]) -> None:
+    result = execute_tool_call("find_elbow", {"x": list(range(12)), "y": y})
+    assert result["error"].startswith("No elbow was found")
+
+
+def test_find_elbow_tool_takes_the_fewest_points_the_function_takes() -> None:
+    """The schema took 6 points, and its own example of 8 failed in the function (UNI-29)."""
+    x = [float(i) for i in range(11)]
+    y = [max(20.0 - 4 * i, 0.0) for i in range(11)]
+    assert execute_tool_call("find_elbow", {"x": x, "y": y})["elbow_x"] == 5.0
+    with pytest.raises(ToolInputInvalidError):
+        execute_tool_call("find_elbow", {"x": x[:10], "y": y[:10]})
+
+
+def test_find_elbow_tool_example_runs() -> None:
+    examples = next(s for s in get_bivariate_tool_specs() if s["name"] == "find_elbow")["description"]
+    x, y = (json.loads(found) for found in re.findall(r"[xy]=(\[.*?\])", examples))
+    assert "error" not in execute_tool_call("find_elbow", {"x": x, "y": y})

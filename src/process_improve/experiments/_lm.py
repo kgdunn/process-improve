@@ -24,6 +24,7 @@ from process_improve.experiments._formula import (
     floats_for_numpy,
     forg,
     numpy_arguments,
+    one_line,
     real_names,
     stand_ins_for,
     suggest_identifier,
@@ -31,6 +32,7 @@ from process_improve.experiments._formula import (
     validate_formula_is_safe,
     validate_identifier_is_safe,
     validate_identifiers_are_safe,
+    warn_of_runs_left_out,
     with_stand_ins,
 )
 
@@ -295,8 +297,11 @@ def lm(
     model_spec : str
         The model formula, e.g. ``"y ~ A * B"``. A column named like a function the formula
         calls, as ``I`` in ``I(P ** 2)``, is fitted under a stand-in name and reported under its own.
+        A square is ``I(A ** 2)``: ``A ** 2`` crosses ``A`` with itself, which is ``A``, and is refused.
     data : Expt
-        The data; a plain ``Expt`` or DataFrame works too.
+        The data; a plain ``Expt`` or DataFrame works too. A run with a missing value in a column of the
+        formula, or where a term has no value, as ``np.log(x)`` at an ``x`` below 0, is left out of the fit,
+        with a warning.
     name : str or None
         The model's name; defaults to the data's ``pi_title``, if it has one.
     alias_threshold : float or None
@@ -316,13 +321,17 @@ def lm(
     # ``model_spec`` is a code-execution vector. Allow only a safe Wilkinson
     # formula over the data columns, optionally with I()/Q() and a curated set of
     # element-wise numpy transforms (the public textbook API relies on these).
+    model_spec = one_line(model_spec)
+    check_term_count(model_spec)  # before patsy lists the terms, which takes it seconds for 2**20 of them
     stand_ins = stand_ins_for(model_spec, data.columns)
     fit_spec = with_stand_ins(model_spec, stand_ins)
     fit_data = data.rename(columns=stand_ins) if stand_ins else data
-    validate_formula_is_safe(fit_spec, fit_data.columns, allow_transforms=True, allow_numpy=True)
+    validate_formula_is_safe(fit_spec, fit_data.columns, allow_transforms=True, allow_numpy=True, stand_ins=stand_ins)
+    if not model_spec.partition("~")[1] or not model_spec.partition("~")[0].strip():
+        raise ValueError(f"The formula must name the response, as 'y ~ ...'; got {model_spec!r}.")
     validate_contrast_levels(model_spec, data)
-    check_term_count(fit_spec)  # before patsy lists the terms, which takes it seconds for 2**20 of them
     fit_data = floats_for_numpy(fit_data, fit_spec)
+    warn_of_runs_left_out(fit_spec, fit_data, stand_ins)
 
     pre_model = smf.ols(fit_spec, data=fit_data)
     # SEC-19 (#268): a formula like ``y ~ (A+B+C+D+E)**5`` expands to

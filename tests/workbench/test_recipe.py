@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import random
+import re
 import warnings
 from typing import TYPE_CHECKING
 
@@ -450,3 +452,156 @@ def test_a_source_without_a_digest_writes_a_script_that_reads_it_unchecked(tmp_p
     script = recipe.to_python()
     assert "hashlib" not in script
     assert_identical(run_script(recipe, tmp_path, monkeypatch), recipe.run(content))
+
+
+STATUS = pd.DataFrame({"status": [0, 1, 2, 3, 1], "t": [5, 5, 5, 5, 0]})
+
+
+@pytest.mark.parametrize("dtype", ["int64", "float64"])
+@pytest.mark.parametrize(
+    "expression",
+    ["t > 1 and status", "status or t > 1", "not status", "t > 1 and not status", "(t > 1) & status", "~status"],
+)
+def test_a_column_of_numbers_is_not_a_condition(expression: str, dtype: str) -> None:
+    """Pandas combines integers bit by bit: ``t > 1 and status`` kept status 1 and 3, and dropped 2 (INF-15)."""
+    frame = STATUS.astype({"status": dtype})
+    for step in (FilterRows(expression), AddColumn("new", expression)):
+        with pytest.raises(ValueError, match=r"'status' in .* is not a condition: .* as in \(status > 0\)"):
+            step.apply(frame)
+
+
+def test_conditions_combine_as_python_combines_them_row_by_row() -> None:
+    frame = STATUS.assign(done=[True, False, True, True, False])
+    kept = FilterRows("t > 1 and status > 0 and not done or status == 0").apply(frame)
+    rows = zip(frame["t"], frame["status"], frame["done"], strict=True)
+    assert list(kept.index) == [i for i, (t, s, d) in enumerate(rows) if (t > 1 and s > 0 and not d) or s == 0]
+
+
+#: Five rows, so that each filter below keeps rows of its own.
+TABLE = pd.DataFrame(
+    {
+        "t": [5, 5, 1, 0, 2],
+        "status": [0, 1, 2, 3, 1],
+        "lot": list("abaab"),
+        "done": [True, False, True, True, False],
+        "gaps": pd.Series([True, None, False, True, None], dtype=object),
+        "my lot": [0, 1, 2, 3, 1],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("expression", "accepted", "meant"),
+    [
+        ("t > 1 & status", "(t > 1) & (status > 0)", [1, 4]),  # Python reads t > (1 & status)
+        ("status & t > 1", "(status > 0) & (t > 1)", [1, 4]),  # and (status & t) > 1
+        ("status & 1 < t", "(status > 0) & (1 < t)", [1, 4]),
+        ("t + 1 & status > 2", "(t + 1 > 0) & (status > 2)", [3]),
+        ("~t > 1", "~(t > 1)", [2, 3]),
+        ("~status & t > 1", "~(status > 0) & (t > 1)", [0]),
+        ("done & ~t > 1", "(done) & ~(t > 1)", [2, 3]),
+        ("t > 1 & lot", '(t > 1) & (lot == "a")', [0]),
+        ("t > 1 | done", "(t > 1) | (done)", [0, 1, 2, 3, 4]),
+        ("t > 1 & status & lot", '((t > 1) & (status > 0)) & (lot == "a")', []),
+        ("done & status | t > 4", "((done) & (status > 0)) | (t > 4)", [0, 1, 2, 3]),
+        ("done | status & t > 1", "(done) | ((status > 0) & (t > 1))", [0, 1, 2, 3, 4]),
+        ("t > 1 & (status | done)", "(t > 1) & ((status > 0) | (done))", [0, 1, 4]),
+        ("t == 1 | 2", "(t == 1) | (t == 2)", [2, 4]),
+        ("t == 0 | 1 | 2", "((t == 0) | (t == 1)) | (t == 2)", [2, 3, 4]),
+        ("t == 1 or 2", "t == 1 or (t == 2)", [2, 4]),
+        ("(t == 1) | 2", "(t == 1) | (t == 2)", [2, 4]),
+        ("t > 1 and status", "t > 1 and (status > 0)", [1, 4]),
+        ("t > 1 and lot", 't > 1 and (lot == "a")', [0]),
+        ("not t + status", "not (t + status > 0)", []),
+        ("t > 1 and gaps", "t > 1 and (gaps == 1)", [0]),
+        ("t > 1 and `my lot`", "t > 1 and (`my lot` > 0)", [1, 4]),
+    ],
+)
+def test_the_advice_followed_to_the_end_keeps_the_rows_that_were_meant(
+    expression: str, accepted: str, meant: list[int]
+) -> None:
+    """``status & t > 1`` was led, one message at a time, to ``(status > 0) & (t > 0) > 1``, which keeps no row."""
+    kept = None
+    for _ in range(5):
+        try:
+            kept = FilterRows(expression).apply(TABLE)
+            break
+        except ValueError as error:
+            told = str(error)
+        side = re.match(r"'(.*?)' in ", told).group(1)
+        if "put each comparison" in told:
+            expression = told.rsplit("in parentheses: ", 1)[1]
+        else:
+            advice = told.rsplit("as in ", 1)[1]
+            expression = re.sub(rf"(?<![\w`]){re.escape(side)}(?!\w)", advice, expression)
+    assert expression == accepted
+    assert kept is not None, "five messages did not lead to an expression that runs"
+    assert list(kept.index) == meant
+
+
+@pytest.mark.parametrize("expression", ["t > 1 & 1", "1 & t > 1", "t != 1 | 2", "t == 1 & 2", "t < 1 or 2"])
+def test_a_number_that_is_no_other_value_of_the_comparison_is_not_written_as_a_condition(expression: str) -> None:
+    with pytest.raises(ValueError, match=r"'[12]' in .*leave it out, or compare a column with it\.$"):
+        FilterRows(expression).apply(TABLE)
+
+
+@pytest.mark.parametrize("expression", ["t & status > 1 & done", "~t < status & 1"])
+def test_a_comparison_between_two_joined_sides_is_told_what_to_do(expression: str) -> None:
+    with pytest.raises(ValueError, match="put each comparison in parentheses, and then join them"):
+        FilterRows(expression).apply(TABLE)
+
+
+@pytest.mark.parametrize("expression", ["lot == 'a' & t", "t & 'a' == lot", "lot == 'a' | 'b'"])
+def test_a_text_joined_to_a_condition_is_told_to_put_the_comparison_in_parentheses(expression: str) -> None:
+    """Python reads ``lot == ('a' & t)``, and the reader was told only that 'a' is not allowed."""
+    with pytest.raises(ValueError, match="parentheses"):
+        FilterRows(expression).apply(TABLE)
+    assert list(FilterRows("(lot == 'a') & (t > 0)").apply(TABLE).index) == [0, 2]
+
+
+def test_a_column_with_no_value_to_show_is_not_given_one() -> None:
+    frame = TABLE.assign(day=pd.date_range("2026-12-23", periods=5), empty=None)
+    for expression in ("t > 1 and day", "t > 1 & empty"):
+        with pytest.raises(ValueError, match=r"Compare it with a value of its own kind\.$"):
+            FilterRows(expression).apply(frame)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "t > 1\r\n and status > 0",
+        "t > 1\u00a0and\tstatus > 0",
+        "\nt > 1 and\n status > 0\n",
+    ],
+)
+def test_white_space_in_a_filter_means_a_space(expression: str) -> None:
+    assert list(FilterRows(expression).apply(TABLE).index) == [1, 4]
+
+
+def test_white_space_in_a_name_or_a_text_is_kept() -> None:
+    frame = pd.DataFrame({"a  b": [1, 2, 3], "a b": [3, 2, 1], "lot": ["x  y", "x y", "x\ty"]})
+    assert list(FilterRows("`a  b` >\n 2").apply(frame).index) == [2]
+    assert list(FilterRows("lot ==\r\n 'x  y'").apply(frame).index) == [0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "~" * 480 + "t",
+        "-" * 480 + "t",
+        "(" * 240 + "t" + ")" * 240,
+        "not " * 120 + "t",
+        "t" + "+t" * 240,
+    ],
+)
+def test_a_deeply_nested_expression_is_read_or_refused(text: str) -> None:
+    """Within the 500 characters that an expression may have, the walk of the tree can still run out of stack."""
+    for use in (lambda: AddColumn("new", text).apply(TABLE), lambda: AddColumn("new", text).code()):
+        with contextlib.suppress(ValueError):
+            use()
+
+
+def test_a_side_that_is_the_same_on_every_row_is_said_to_be_left_out() -> None:
+    for expression in ("t > 1 and 1", "(t > 1) & (1 < 2)"):
+        with pytest.raises(ValueError, match="same on every row: leave it out"):
+            FilterRows(expression).apply(STATUS)

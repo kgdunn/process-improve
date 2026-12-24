@@ -52,12 +52,14 @@ from scipy import stats
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._expression_text import refuse_unreadable
 from process_improve.experiments._formula import (
-    FORMULA_TOO_DEEP,
     UnsafeFormulaError,
     block_levels,
     check_term_count,
     named_levels,
+    one_line,
+    pairwise_rhs,
     real_names,
     stand_ins_for,
     validate_contrast_levels,
@@ -332,10 +334,8 @@ def _build_model_matrix(
     validate_contrast_levels(rhs, design_df)
     # A transform that is not defined at a run (I(A ** 0.5) at A = -1) must not drop the run unsaid.
     data = _patsy_data(design_df, categorical_coding, reduced_rank)
-    try:
+    with refuse_unreadable(rhs, UnsafeFormulaError):  # patsy's evaluator recurses once a term
         dm = dmatrix(rhs, data, NA_action="raise", return_type="dataframe")
-    except RecursionError as error:  # patsy's evaluator recurses once a term: 600 of them are too many
-        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
     X = np.asarray(dm, dtype=float)
     column_names = list(dm.columns)
     return X, column_names, dm.design_info
@@ -359,10 +359,10 @@ def _model_rhs(design_df: pd.DataFrame, model: str | None, factor_names: list[st
     if model == "main_effects":
         rhs = joined
     elif model == "interactions":
-        rhs = f"({joined}) ** 2"
+        rhs = pairwise_rhs(factor_names)
     elif model == "quadratic":
         squared = " + ".join(f"I({f} ** 2)" for f in numeric_factors)
-        rhs = f"({joined}) ** 2 + {squared}" if squared else f"({joined}) ** 2"
+        rhs = pairwise_rhs(factor_names) + (f" + {squared}" if squared else "")
     elif model in SCHEFFE_MODELS:
         rhs = scheffe_formula_rhs(factor_names, model)
     elif "~" in model:
@@ -376,7 +376,7 @@ def _model_rhs(design_df: pd.DataFrame, model: str | None, factor_names: list[st
     else:
         # Assume it is already a valid RHS formula
         rhs = model
-    return rhs
+    return one_line(rhs)
 
 
 def _stand_in_factors(
@@ -483,10 +483,8 @@ def _has_intercept(rhs: str) -> bool:
     components sum to 1 and take it already, so the blocks are then coded in ``L - 1`` columns, as
     a mixture-process model codes its categorical factors.
     """
-    try:
+    with refuse_unreadable(rhs, UnsafeFormulaError):
         return INTERCEPT in ModelDesc.from_formula(rhs).rhs_termlist
-    except RecursionError as error:
-        raise UnsafeFormulaError(FORMULA_TOO_DEEP) from error
 
 
 def _build_context(req: _EvalRequest) -> _EvalContext:
@@ -2905,7 +2903,7 @@ def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[
     nor is a term confounded with the blocks in whole or in part, which is returned third.
     """
     names = [name for name in ctx.factor_names if name != "Block"]
-    rhs = f"({' + '.join(names)}) ** 2" if len(names) > 1 else names[0]
+    rhs = pairwise_rhs(names)
     dm = dmatrix(
         rhs, _patsy_data(ctx.design_df[names], ctx.categorical_coding, ctx.reduced_rank), return_type="dataframe"
     )
@@ -3535,6 +3533,7 @@ def evaluate_design(  # noqa: PLR0913
 
     design_df, factor_names, groups, groups_note = _random_effect_groups(design_df, factor_names, random_effects)
     block_labels = _fixed_block_labels(design_df)
+    model = None if model is None else one_line(model)
     design_df, factor_names, blocks_left_out = _separate_run_columns(design_df, factor_names, model)
     _validate_inputs(design_df, factor_names, alpha, sigma, n_samples)
     _check_power_options(alpha, target_power, sigma_known)

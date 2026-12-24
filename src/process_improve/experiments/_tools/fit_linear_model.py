@@ -23,7 +23,9 @@ class FitLinearModelInput(BaseModel):
             "Model formula in Wilkinson notation, e.g. 'y ~ A*B*C'. "
             "The left-hand side is the response variable name, the right-hand "
             "side specifies the terms. '*' expands to main effects and all "
-            "interactions; ':' denotes a specific interaction; '+' adds terms."
+            "interactions; ':' denotes a specific interaction; '+' adds terms. "
+            "'A**2' is refused: it crosses A with itself, which is A and not its square. For a square, put it in a "
+            "column of its own in data and name that column, or use analyze_experiment, which takes 'I(A ** 2)'."
         ),
     )
     data: list[dict[str, Any]] = Field(
@@ -32,7 +34,8 @@ class FitLinearModelInput(BaseModel):
         description=(
             "List of dictionaries, one per experimental run. Each dict must "
             "contain keys for every factor and the response variable referenced "
-            "in the formula. Example: [{'A': -1, 'B': -1, 'y': 45.2}, ...]"
+            "in the formula. A run where one of them is null is left out of the fit, and library_warnings says "
+            "how many were. Example: [{'A': -1, 'B': -1, 'y': 45.2}, ...]"
         ),
     )
 
@@ -66,6 +69,7 @@ def fit_linear_model(spec: FitLinearModelInput) -> dict[str, Any]:
     """Fit a linear model to experimental data."""
     try:
         from process_improve.config import settings  # noqa: PLC0415
+        from process_improve.experiments._formula import check_term_count  # noqa: PLC0415
         from process_improve.experiments.models import lm, validate_formula_is_safe  # noqa: PLC0415
         from process_improve.experiments.structures import Expt  # noqa: PLC0415
 
@@ -88,6 +92,7 @@ def fit_linear_model(spec: FitLinearModelInput) -> dict[str, Any]:
         # Patsy evaluates formula terms as Python expressions, so a formula from an
         # untrusted caller is a code-execution vector. Only allow a plain Wilkinson
         # formula over the columns actually present in the data.
+        check_term_count(spec.formula)
         validate_formula_is_safe(spec.formula, df.columns)
 
         expt_data = Expt(df)

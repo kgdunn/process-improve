@@ -288,8 +288,11 @@ class TestEvaluateDesign:
         ("model", "refusal"),
         [
             ("interaction", "neither a named model (main_effects, interactions, quadratic"),
-            ("A + " * 600 + "B", "too many terms or parentheses in a row"),  # patsy's evaluator recursed
-            ("(" * 250 + "A" + ")" * 250, "too many terms or parentheses in a row"),  # patsy's tokenizer asserted
+            ("A + " * 600 + "B", "no call is shallow enough"),  # patsy's evaluator recursed
+            (
+                "(" * 250 + "A" + ")" * 250,
+                "250 parentheses open at once, and the limit is 199",
+            ),  # patsy's tokenizer asserted
             ("A + B + I(A ** 0.5)", "missing values"),  # undefined at A = -1: the runs were dropped unsaid
             ("(A + B + C + Block) ** 2 + " + " + ".join(["A"] * 2000), "max_formula_chars"),
             ("A * B * C * Block * " + " * ".join(f"I(A ** {k})" for k in range(2, 10)), "max_formula_terms"),

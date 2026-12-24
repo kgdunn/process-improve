@@ -7,8 +7,13 @@ Python expressions.
 
 from __future__ import annotations
 
+import contextlib
+import inspect
+import itertools
+import json
 import keyword
 import re
+import timeit
 from collections.abc import Callable
 
 import numpy as np
@@ -16,7 +21,12 @@ import pandas as pd
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from patsy import ModelDesc, PatsyError
+from patsy.parse_formula import parse_formula
 
+from process_improve.config import settings
+from process_improve.experiments._expression_text import CallTooDeepError, nesting, one_line, refuse_unreadable
+from process_improve.experiments._formula import _count_terms, check_term_count
 from process_improve.experiments._lm import (
     real_names,
     stand_ins_for,
@@ -25,10 +35,13 @@ from process_improve.experiments._lm import (
     validate_identifiers_are_safe,
     with_stand_ins,
 )
+from process_improve.experiments.across_blocks import fit_across_blocks
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.layouts import tukey_nonadditivity
+from process_improve.experiments.least_squares_means import least_squares_means
+from process_improve.experiments.model_comparison import group_test
 from process_improve.experiments.models import (
     Model,
     UnsafeFormulaError,
@@ -38,7 +51,11 @@ from process_improve.experiments.models import (
     validate_formula_is_safe,
     validate_identifier_is_safe,
 )
+from process_improve.experiments.multistratum import multistratum_anova
+from process_improve.experiments.random_effects import variance_components
+from process_improve.experiments.robust import robust_fit
 from process_improve.multivariate import ASCA
+from process_improve.tool_spec import execute_tool_call
 
 _COLUMNS = ["A", "B", "C", "y", "d"]
 #: No column C beside a formula that calls C(): patsy would find the column first (see TestColumnNamedLikeACall).
@@ -53,7 +70,7 @@ class TestValidateFormulaIsSafe:
             "y ~ A + B + C",
             "y ~ A*B",
             "y ~ A:B + C",
-            "y ~ (A + B)^2",
+            "y ~ (A + B)**2",
             "y ~ A + B - 1",
             "  y ~ A + B  ",
         ],
@@ -89,6 +106,638 @@ class TestValidateFormulaIsSafe:
     def test_dunder_is_rejected_first(self) -> None:
         with pytest.raises(UnsafeFormulaError, match="dunder"):
             validate_formula_is_safe("y ~ A.__class__", _COLUMNS)
+
+
+#: A square written as in Python, or a term crossed with itself. Patsy reads each as the term, with no square.
+_SELF_CROSSINGS = [
+    "y ~ A + B + A**2",
+    "y ~ B + A ** 3",
+    "y ~ A:A",
+    "y ~ A*A",
+    "y ~ A:B:A",
+    "y ~ A*A:B",
+    "y ~ (A + B)*A",
+    "y ~ (A)**2",
+    "y ~ (A - B)**2",
+    "y ~ (A + 1)**2",
+    "y ~ (A:B)**2",
+    "y ~ (B**2 + A)**2",
+    "y**2 ~ A",
+]
+
+
+class TestSelfCrossing:
+    """INF-27: ``A**2`` is ``A`` in a formula, so the square a caller meant was dropped without notice."""
+
+    @pytest.mark.parametrize("formula", _SELF_CROSSINGS)
+    def test_refused_with_what_to_write(self, formula: str) -> None:
+        with pytest.raises(UnsafeFormulaError, match=r"put the power in a column of the data"):
+            validate_formula_is_safe(formula, _COLUMNS)
+        with pytest.raises(UnsafeFormulaError, match=r"Write I\(.* \*\* [23]\) for the power"):
+            validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True)
+
+    @pytest.mark.parametrize("formula", ["y ~ A/A", "y ~ np.log(A)**2", "y ~ C(d):C(d)", "y ~ I(A ** 2)*I(A ** 2)"])
+    def test_refused_for_a_transform_and_for_nesting(self, formula: str) -> None:
+        with pytest.raises(UnsafeFormulaError, match="crosses a term with itself"):
+            validate_formula_is_safe(formula, _CATEGORICAL_COLUMNS, allow_transforms=True, allow_numpy=True)
+
+    @pytest.mark.parametrize(
+        "formula",
+        ["y ~ (A + B + C)**2", "y ~ (A + B)*(A + C)", "y ~ A**1", "y ~ A*B - A:B", "y ~ A + A:B", "y ~ 0 + A*B*C"],
+    )
+    def test_a_crossing_of_groups_passes(self, formula: str) -> None:
+        validate_formula_is_safe(formula, _COLUMNS)
+        validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True)
+
+    @pytest.mark.parametrize("formula", ["y ~ B + A^2", "y ~ (A + B)^2", "y ~ I(A ^ 2)"])
+    def test_a_caret_is_refused(self, formula: str) -> None:
+        """Patsy hands ``A^2`` to Python, which works out the bitwise exclusive or of integers."""
+        with pytest.raises(UnsafeFormulaError, match=r"'\^' is not a power"):
+            validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True)
+        if "I(" not in formula:
+            with pytest.raises(UnsafeFormulaError, match=r"'\^' is not a power"):
+                validate_formula_is_safe(formula, _COLUMNS)
+
+    @pytest.mark.parametrize(
+        "formula",
+        [
+            *(f for f in _SELF_CROSSINGS if "~" in f),
+            *("y ~ A^2", "y ~ B + A^2", "y ~ (A + B)^2", "y ~ I(A ^ 2)", "y ~ A^2.5", "y ~ A ** 0.5", "y ~ A ** -1"),
+            *(
+                "y ~ A ** B",
+                "y ~ (A + B) ** 0.5",
+                "y ~ C(d)**2",
+                "y ~ C(d):C(d)",
+                "y ~ C(d, Sum)*C(d, Sum)",
+                "y ~ d**2",
+            ),
+            *("y ~ A/A", "y ~ np.log(A)**2", "y ~ C(d)^2 + A^2"),
+        ],
+    )
+    def test_what_the_refusal_says_to_write_is_accepted(self, formula: str) -> None:
+        """Follow each message as a reader would: every way out that it names ends in a fit."""
+        runs = pd.DataFrame({"A": [1.0, 2, 3, 4, 5, 6, 7, 8], "B": [1.0, 3, 2, 5, 4, 1, 2, 6], "d": list("uvwuvwuv")})
+        runs["y"] = [3.0, 5, 4, 8, 9, 7, 12, 11]
+        waiting, fitted = [formula], 0
+        while waiting:
+            written = waiting.pop()
+            try:
+                lm(written, runs)
+            except UnsafeFormulaError as error:
+                told = str(error)
+            else:
+                fitted += 1
+                continue
+            if told.endswith("Write '**' in its place."):
+                waiting.append(written.replace("^", "**"))
+                continue
+            if told.startswith("'^'"):
+                written, told = written.replace("^", "**"), told.partition("instead: ")[2]
+            refused = re.match(r"'(.*?)'(?: crosses|: only)", told).group(1)
+            assert refused in written
+            waiting.append(written.replace(refused, re.search(r"name (.*) once\.$", told).group(1)))
+            power = re.search(r"Write (I\(.*\)) for the power of a number", told)
+            assert (power is None) == ("C(d" in refused)
+            if power and "d" not in refused:
+                waiting.append(written.replace(refused, power.group(1)))
+        assert fitted
+
+    def test_the_message_gives_a_column_its_own_name(self) -> None:
+        """A column named I is fitted as I_, a name the reader has never seen."""
+        runs = pd.DataFrame({"I": [1.0, 2, 3, 4, 5, 6], "P": [1.0, 3, 2, 5, 4, 1], "y": [3.0, 5, 4, 8, 9, 7]})
+        coded = pd.DataFrame({"I": [-1.0, 0, 1], "P": [1.0, 0, -1]})
+        for call in (
+            lambda: lm("y ~ I**2 + I(P ** 2)", runs),
+            lambda: analyze_experiment(runs, response_column="y", model="I**2 + I(P ** 2)"),
+            lambda: augment_design(coded, "add_runs_optimal", target_model="I**2 + I(P ** 2)", n_additional_runs=2),
+        ):
+            with pytest.raises(UnsafeFormulaError, match=r"Write I\(I \*\* 2\) for"):
+                call()
+        for fit in (
+            lambda: lm("y ~ I((I - 2) ** 0.5)", runs),
+            lambda: analyze_experiment(
+                runs, response_column="y", model="I((I - 2) ** 0.5)", analysis_type="coefficients", coding="actual"
+            ),
+        ):
+            with pytest.warns(UserWarning, match=r"I\(\(I - 2\) \*\* 0\.5\) has no value there"):
+                fit()
+
+    def test_every_entry_point_refuses_it(self) -> None:
+        runs = pd.DataFrame({"A": [1, 1, 1, 2, 2, 2, 3, 3, 3], "B": [1, 2, 3] * 3})
+        runs["y"] = 10 + 2 * runs["A"] + runs["B"] - 5 * runs["A"] ** 2
+        fitted, coded = lm("y ~ A + B + I(A ** 2)", runs), runs[["A", "B"]] - 2
+        calls: list[Callable[[], object]] = [
+            lambda: lm("y ~ A + B + A**2", runs),
+            lambda: analyze_experiment(runs, response_column="y", model="A + B + A**2"),
+            lambda: evaluate_design(runs[["A", "B"]], model="A + B + A**2"),
+            lambda: augment_design(coded, "add_runs_optimal", target_model="A + A**2", n_additional_runs=2),
+            lambda: tukey_nonadditivity(runs, "y ~ A + A**2"),
+            lambda: group_test(fitted, "A**2"),
+            lambda: ASCA(model="A + A**2").fit(runs[["y"]], runs[["A", "B"]]),
+        ]
+        for call in calls:
+            with pytest.raises(UnsafeFormulaError, match="crosses a term with itself"):
+                call()
+        records = runs.to_dict("records")
+        for tool, inputs in (
+            ("analyze_experiment", {"design_matrix": records, "response_column": "y", "model": "A + B + A**2"}),
+            ("evaluate_design", {"design_matrix": runs[["A", "B"]].to_dict("records"), "model": "A + B + A**2"}),
+            ("fit_linear_model", {"data": records, "formula": "y ~ A + B + A**2"}),
+        ):
+            assert "crosses a term with itself" in execute_tool_call(tool, inputs)["error"]
+
+    @pytest.mark.parametrize("model", ["interactions", "quadratic"])
+    def test_a_named_model_of_one_factor_still_fits(self, model: str) -> None:
+        """The names were written ``(A) ** 2``, which is now refused, so they are written ``A``."""
+        runs = pd.DataFrame({"A": [-1.0, -1, 0, 0, 1, 1], "y": [1.0, 1.2, 2, 2.1, 5, 5.3]})
+        found = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+        terms = ["Intercept", "A", *(["I(A ** 2)"] if model == "quadratic" else [])]
+        assert [row["term"] for row in found["coefficients"]] == terms
+        assert "error" not in evaluate_design(runs[["A"]], model=model)
+        assert len(augment_design(runs[["A"]], "add_runs_optimal", target_model=model, n_additional_runs=2)) > 0
+
+
+#: Pieces of formulas, sound and not: numbers Python cannot read, white space of every kind, half a call.
+_PIECES = ["A", "B", "d", "y", "_", "0B", "1_", "0x", "1", "0", "2", "**", "*", ":", "+", "-", "^", "/", "(", ")", " "]
+_PIECES += [
+    "\n",
+    "\r",
+    "\f",
+    "\t",
+    "~",
+    ".",
+    "np.log(",
+    "I(",
+    "C(",
+    "'",
+    ",",
+    "#",
+    "\\",
+    "é",
+    "if",
+    ";",
+    "[",
+    "{",
+    "\0",
+]
+
+_RUNS = [
+    {"A": a, "B": b, "_": a * b, "d": "xz"[(a + b) % 2], "y": a + b + 0.1 * a * b + 0.01 * a * a * b}
+    for a in (1, 2, 3)
+    for b in (1, 2, 3)
+]
+_SETTINGS = [{"A": run["A"], "B": run["B"]} for run in _RUNS]
+
+#: Every tool that takes a formula, or a term of one, and a call of it with the formula left open.
+_FORMULA_TOOLS: dict[str, Callable[[str], dict[str, object]]] = {
+    "fit_linear_model": lambda f: {"formula": f, "data": _RUNS},
+    "analyze_experiment": lambda f: {
+        "design_matrix": _RUNS,
+        "response_column": "y",
+        "model": f,
+        "analysis_type": "coefficients",
+    },
+    "evaluate_design": lambda f: {"design_matrix": _SETTINGS, "model": f},
+    "variance_components": lambda f: {"data": _RUNS, "formula": f, "random": ["d"]},
+    "multistratum_anova": lambda f: {"data": _RUNS, "model": f, "strata": "d", "response_column": "y"},
+    "visualize_doe": lambda f: {"plot_type": "correlation_map", "design_data": _SETTINGS, "model": f},
+    "recommend_next_step": lambda f: {
+        "factors": [{"name": name, "low": 1, "high": 3} for name in "AB"],
+        "runs": _RUNS,
+        "response_column": "y",
+        "model_terms": [f],
+    },
+}
+
+
+@pytest.mark.filterwarnings("ignore")
+class TestMalformedFormulas:
+    """A tool answers a formula it cannot read with an error of its own, and raises nothing."""
+
+    @pytest.mark.parametrize("tool", _FORMULA_TOOLS)
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "A + 0B",
+            "A + 1_",
+            "A\r\r\rB1",
+            "A + \\\n B",
+            "(A",
+            "A)",
+            "A +",
+            "A B",
+            "A ** ",
+            "'A",
+            "A # B",
+            "A ~ B ~ d",
+        ],
+    )
+    def test_a_formula_that_cannot_be_read(self, tool: str, text: str) -> None:
+        for formula in (text, f"y ~ {text}"):
+            assert execute_tool_call(tool, _FORMULA_TOOLS[tool](formula))["error"]
+
+    @pytest.mark.parametrize("tool", _FORMULA_TOOLS)
+    def test_random_text(self, tool: str) -> None:
+        rng = np.random.default_rng(1973)
+        for i in range(150):
+            text = "".join(rng.choice(_PIECES, size=rng.integers(1, 7)))
+            formula = ("y ~ " if i % 2 else "") + ("A + " if i % 3 else "") + text
+            output = execute_tool_call(tool, _FORMULA_TOOLS[tool](formula))  # a refusal is returned, never raised
+            assert output.get("error", "fitted"), formula
+
+    def test_no_text_makes_the_checks_raise_anything_but_their_refusal(self) -> None:
+        rng = np.random.default_rng(1973)
+        for _ in range(4000):
+            formula = "y ~ " + "".join(rng.choice(_PIECES, size=rng.integers(1, 8)))
+            for modes in ({}, {"allow_transforms": True, "allow_numpy": True}):
+                with contextlib.suppress(UnsafeFormulaError):
+                    validate_formula_is_safe(formula, ["A", "B", "y", "_"], **modes)
+
+    def test_a_response_in_the_model_of_a_tool_that_takes_it_apart(self) -> None:
+        output = execute_tool_call("multistratum_anova", _FORMULA_TOOLS["multistratum_anova"]("y ~ A"))
+        assert output["error"] == "formula may contain at most one '~'."
+
+    @pytest.mark.parametrize("formula", ["A", "A + B", "~ A", " ~ A"])
+    def test_a_formula_without_a_response(self, formula: str) -> None:
+        with pytest.raises(ValueError, match="must name the response"):
+            lm(formula, pd.DataFrame(_RUNS))
+
+
+class TestWhiteSpace:
+    """A line end, a tab or a no-break space in a formula means what a space does, in every tool."""
+
+    @pytest.mark.parametrize(
+        "written",
+        [
+            "A\r + B",
+            "A +\r\n B",
+            "(A +\r\n B)",
+            "\r\nA\r\n  + B\r\n",
+            "A +\n\tB",
+            "A\t+\tB",
+            "A\u00a0+\u00a0B",  # a no-break space, as a word processor or a web page puts beside an operator
+            "A\u2009+\u3000B",
+            "A\x0b+\x0cB",
+        ],
+    )
+    @pytest.mark.parametrize("tool", [name for name in _FORMULA_TOOLS if name != "recommend_next_step"])
+    def test_the_result_is_that_of_the_formula_on_one_line(self, tool: str, written: str) -> None:
+        response = "y ~ " if tool in {"fit_linear_model", "analyze_experiment", "variance_components"} else ""
+        plain, output = (execute_tool_call(tool, _FORMULA_TOOLS[tool](response + text)) for text in ("A + B", written))
+        assert "error" not in plain
+        assert "error" not in output, output
+        same = [
+            {k: v for k, v in found.items() if k not in {"model_summary", "summary_text"}} for found in (plain, output)
+        ]
+        assert _as_text(same[0]) == _as_text(same[1])
+
+    @pytest.mark.parametrize(
+        ("written", "plain"),
+        [
+            ("y ~ I(A **\r\n 2)", "y ~ I(A ** 2)"),
+            ("y\r\n~ A\r\n+ I(A\t** 2)", "y ~ A + I(A ** 2)"),
+            ("y ~ A +\r\n    B +\r\n    A:B\r\n", "y ~ A + B + A:B"),
+        ],
+    )
+    def test_a_transform_and_three_lines(self, written: str, plain: str) -> None:
+        runs = pd.DataFrame(_RUNS)
+        assert dict(lm(written, runs)._OLS.params) == pytest.approx(dict(lm(plain, runs)._OLS.params))
+        found = [
+            execute_tool_call("analyze_experiment", _FORMULA_TOOLS["analyze_experiment"](f)) for f in (written, plain)
+        ]
+        assert [row["term"] for row in found[0]["coefficients"]] == [row["term"] for row in found[1]["coefficients"]]
+
+    def test_the_functions_without_a_tool(self) -> None:
+        runs = pd.DataFrame(_RUNS)
+        blocks = pd.concat([runs.assign(day="a"), runs.assign(day="b", y=runs["y"] + 1)])[["A", "B", "day", "y"]]
+        coded = runs[["A", "B"]] - 2
+        for over_lines in (True, False):
+            plus = " +\r\n " if over_lines else " + "
+            tukey_nonadditivity(runs, f"y ~ (C(A){plus}C(B))")
+            robust_fit(runs[["A", "B", "y"]], "y", f"(A{plus}B)")
+            fit_across_blocks(blocks, ["y"], {"both": f"(A{plus}B)"}, block="day")
+            least_squares_means(runs[["A", "B", "y"]], f"y ~ (C(A){plus}B)", "A")
+            augment_design(coded, "add_runs_optimal", target_model=f"(A{plus}B)", n_additional_runs=2)
+            ASCA(model=f"(C(A){plus}C(B))").fit(runs[["y"]], runs[["A", "B"]])
+            group_test(lm(f"y ~ (A{plus}I(B ** 2))", runs), "I(B **\r\n 2)" if over_lines else "I(B ** 2)")
+
+    def test_white_space_in_a_quoted_label_is_kept(self) -> None:
+        """The label of a level is data: two spaces, or a no-break space, in it are part of its name."""
+        runs = pd.DataFrame({"y": [1.0, 2, 4, 5, 3, 6], "d": ["low  a", "low a", "low\u00a0a"] * 2})
+        for label in ("low  a", "low a", "low\u00a0a"):
+            fitted = lm(f"y ~ C(d,\r\n Treatment('{label}'))", runs)
+            assert fitted._OLS.params["Intercept"] == pytest.approx(runs.loc[runs["d"] == label, "y"].mean())
+
+    @pytest.mark.parametrize("character", ["\u200b", "\u2060", "\ufeff", "\u180e", "\0", "\u3164"])
+    def test_a_character_that_only_looks_like_white_space_is_refused(self, character: str) -> None:
+        for modes in ({}, {"allow_transforms": True, "allow_numpy": True}):
+            for formula in (f"y ~ A{character}+ B", f"y ~ A{character}"):
+                with pytest.raises(UnsafeFormulaError):
+                    validate_formula_is_safe(formula, _COLUMNS, **modes)
+
+    @pytest.mark.parametrize(
+        "formula", ["y ~ A\nB", "y ~ (A\r\nB)", "y ~ A *\n* 2", "y ~ np.\u00a0load(A)", "y ~ A\n**2"]
+    )
+    def test_a_line_end_hides_nothing_from_the_checks(self, formula: str) -> None:
+        with pytest.raises(UnsafeFormulaError):
+            validate_formula_is_safe(formula, _COLUMNS, allow_transforms=True, allow_numpy=True)
+
+
+#: Text of n characters on which a pattern that gives an open quote up starts again at each quote after it. The
+#: pattern that did took 9.6 to 19 s for 40,000 characters of each.
+_HOSTILE: dict[str, Callable[[int], str]] = {
+    "single quotes": lambda n: "A + '" + "\\'" * (n // 2),
+    "double quotes": lambda n: 'A + "' + '\\"' * (n // 2),
+    "both quotes": lambda n: "A + '" + "\\'\\\"" * (n // 4),
+    "quotes and line ends": lambda n: "A + '" + "\\'\r\n" * (n // 4),
+}
+
+
+def _at_depth(frames: int, call: Callable[[], object]) -> object:
+    """Return ``call()`` made from ``frames`` nested calls below this one."""
+    return call() if frames == 0 else _at_depth(frames - 1, call)
+
+
+#: Main effects, then two-factor interactions, of forty factors: 820 terms.
+_FORTY = [f"x{i}" for i in range(40)]
+_ALL_PAIRS = [*_FORTY, *(f"{a}:{b}" for a, b in itertools.combinations(_FORTY, 2))]
+
+
+class TestLongText:
+    """A long formula costs a time in proportion to its length, and one too deep to read is refused."""
+
+    @pytest.mark.parametrize("shape", _HOSTILE)
+    def test_one_line_does_not_start_over_at_each_quote(self, shape: str) -> None:
+        """It takes a millisecond, and at most 0.04 s on a machine at three times its load; before, 8 to 12 s.
+
+        One run, so that the pattern before fails in seconds and not in minutes.
+        """
+        text = _HOSTILE[shape](40_000)
+        assert timeit.timeit(lambda: one_line(text), number=1) < 1.0
+
+    def test_an_open_quote_runs_to_the_end_of_the_text(self) -> None:
+        """What makes the reading linear: the text after an open quote is one piece, kept as it is."""
+        for text in ("a  +  'b\\'  c", "a  +  'b  c", 'a  +  "b  \\'):
+            assert one_line(text) == "a + " + text[6:]
+
+    @pytest.mark.slow
+    @pytest.mark.filterwarnings("ignore")
+    @pytest.mark.parametrize("tool", _FORMULA_TOOLS)
+    def test_a_tool_refuses_text_that_is_too_long_to_read(self, tool: str) -> None:
+        """Flat and nested, each operator, up to the 100,000 characters that the safe mode lets through."""
+        texts = [
+            *("A" + f"{operator}B" * n for operator in ("+", "-", "*", ":", "/", "**", "^") for n in (440, 700, 3000)),
+            *("-" * n + "A" for n in (900, 3000)),
+            *("I(" + "A+" * n + "B)" for n in (900, 3000)),
+            *(f"I({'-' * n}A)" for n in (900, 3000)),
+            *("(" * n + "A" + ")" * n for n in (150, 250, 3000)),
+            *("np.log(" * n + "A" + ")" * n for n in (90, 250)),
+            *("A^" * n + "2" for n in (900, 3000)),
+            *("A^" + "-" * n + "A" for n in (900, 3000)),
+            *("A" + "+B" * 49_000, "A" + "^B" * 49_000, "[" * 99_000),
+            *(text(99_000) for text in _HOSTILE.values()),
+        ]
+        for text in texts:
+            for formula in (text, f"y ~ {text}"):
+                output = execute_tool_call(tool, _FORMULA_TOOLS[tool](formula))  # a refusal is returned, never raised
+                assert output.get("error", "fitted"), formula[:40]
+
+    @pytest.mark.parametrize("modes", [{}, {"allow_transforms": True, "allow_numpy": True}])
+    def test_a_text_past_a_limit_is_told_the_number_and_the_limit_at_any_depth(self, modes: dict[str, bool]) -> None:
+        for text, told in (
+            (
+                "A**" * 1000 + "A",
+                r"within the limits, but reading it needs about 2,0\d\d frames, .* no call is shallow enough",
+            ),
+            ("A**" * 3000 + "A", r"nests 3,000 levels deep.* the limit is 1,000.*\(x1 \+ \.\.\. \+ x40\)\*\*2"),
+            ("A^" * 3000 + "A", "nests 3,000 levels deep.* the limit is 1,000"),
+            ("A + " * 1001 + "B", "nests 1,001 levels deep.* the limit is 1,000"),
+            ("(" * 200 + "A" + ")" * 200, "has 200 parentheses open at once, and the limit is 199"),
+            ("(" * 3000 + "A" + ")" * 3000, "has 3,000 parentheses open at once"),
+        ):
+            for frames in (0, 500):
+                with pytest.raises(UnsafeFormulaError, match=told):
+                    _at_depth(frames, lambda text=text: validate_formula_is_safe(text, _COLUMNS, **modes))
+        validate_formula_is_safe("(" * 199 + "A" + ")" * 199, _COLUMNS, **modes)
+
+    def test_the_cap_on_terms_is_told_at_any_depth(self) -> None:
+        runs = pd.DataFrame(np.eye(40), columns=_FORTY).assign(y=1.0)
+        for terms in (100, 380, 820):
+            formula = "y ~ " + " + ".join(_ALL_PAIRS[:terms])
+            for frames in (0, 500, 700):
+                for call in (
+                    lambda f=formula: lm(f, runs),
+                    lambda f=formula: check_term_count(f),
+                    lambda f=formula: analyze_experiment(runs, response_column="y", model=f),
+                ):
+                    with pytest.raises(ValueError, match=rf"expanded to {terms + 1} terms; .*max_formula_terms=100"):
+                        _at_depth(frames, call)
+
+    def test_the_cap_is_told_where_pythons_parser_runs_out_of_stack(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """As Python 3.11's does, on 820 terms from 700 frames deep; the parser of 3.13 does not use that stack."""
+
+        def runs_out(formula: str) -> None:
+            raise CallTooDeepError("This call is too deep")
+
+        monkeypatch.setattr("process_improve.experiments._formula._parsed_formula", runs_out)
+        with pytest.raises(ValueError, match="expanded to 381 terms"):
+            check_term_count("y ~ " + " + ".join(_ALL_PAIRS[:380]))
+        for within_the_cap in ("y ~ A + B", "y ~ A + 0B"):
+            with pytest.raises(CallTooDeepError):
+                check_term_count(within_the_cap)
+
+    def test_ninety_nine_terms_fit_from_a_caller_seven_hundred_frames_deep(self) -> None:
+        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (120, 40)), columns=_FORTY)
+        runs["y"] = 3 * runs["x0"]
+        used = len(inspect.stack(0))
+        formula = "y ~ " + " + ".join(_ALL_PAIRS[:99])
+        assert _at_depth(700 - used, lambda: lm(formula, runs))._OLS.params["x0"] == pytest.approx(3)
+
+    @pytest.mark.slow
+    @pytest.mark.filterwarnings("ignore")
+    def test_a_sum_within_the_limits_fits_or_is_told_that_the_call_is_too_deep(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Never that the text is at fault, which fits elsewhere, and never a RecursionError."""
+        monkeypatch.setitem(settings._cache, "max_formula_terms", 2000)
+        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (60, 40)), columns=_FORTY)
+        runs["y"] = 3 * runs["x0"]
+        fits = {}
+        for terms, frames in itertools.product((200, 240, 380, 450, 475), (0, 200, 500, 700)):
+            formula = "y ~ " + " + ".join(_ALL_PAIRS[:terms])
+            try:
+                _at_depth(frames, lambda formula=formula: lm(formula, runs, alias_threshold=None))
+                fits[terms, frames] = True
+            except UnsafeFormulaError as error:
+                fits[terms, frames] = False
+                told = re.search(
+                    r"too deep to read the text, which is itself within the limits. The call is ([\d,]+) frames deep, "
+                    r"reading the text needs about ([\d,]+) more, .* leaves ([\d,]+)\. Call from a shallower stack, or "
+                    r"write .*\(x1 \+ \.\.\. \+ x40\)\*\*2",
+                    str(error),
+                )
+                used, needed, free = (int(number.replace(",", "")) for number in told.groups())
+                assert used >= frames
+                assert needed > free
+        assert all(fits[terms, 0] for terms in (200, 240, 380))
+        assert fits[200, 200]
+        assert not any(fits[terms, 700] for terms in (200, 240, 380, 450, 475))
+
+    def test_a_text_that_needs_more_than_the_whole_limit_is_not_sent_to_a_shallower_call(self) -> None:
+        """A sum of 600 terms needs some 1,240 frames of the 1,000 that Python has: no caller is shallow enough."""
+        runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "B": [-1.0, -1.0, 1.0, 1.0], "y": [1.0, 2.0, 3.0, 5.0]})
+        told = r"within the limits, but reading it needs about 1,2\d\d frames, .* is 1,000: no call is shallow enough"
+        with pytest.raises(CallTooDeepError, match=told) as refused:
+            lm("y ~ " + "A + " * 600 + "B", runs)
+        assert "shallower" not in str(refused.value)
+        assert "(x1 + ... + x40)**2" in str(refused.value)
+
+    @pytest.mark.parametrize("error", [ValueError, UnsafeFormulaError])
+    @pytest.mark.parametrize(
+        ("text", "ran_out", "told"),
+        [
+            ("A + B", RecursionError, "call is too deep"),
+            ("A" + "+B" * 1200, RecursionError, "nests 1,200 levels"),
+            ("A + B", MemoryError, "too deep for Python's parser"),
+        ],
+        ids=["the call is deep", "the text is deep", "the parser gives up"],
+    )
+    def test_the_walk_of_a_deep_expression_that_runs_out_of_stack(
+        self, error: type[Exception], text: str, ran_out: type[BaseException], told: str
+    ) -> None:
+        """What recurses without being measured first says the same: the call is too deep, and not the text."""
+        with pytest.raises(error, match=told), refuse_unreadable(text, error):
+            raise ran_out
+
+    @pytest.mark.parametrize(
+        ("text", "parentheses", "levels"),
+        [
+            ("A", 0, 0),
+            ("A + B - C", 0, 2),
+            ("A + B:C + D", 0, 3),
+            ("A*B:C", 0, 2),
+            ("(A + B)**2", 1, 3),
+            ("I(A, (B + C))", 2, 4),
+            ("C(d, Treatment('((((+')) + A", 2, 4),
+            ("((A", 2, 2),
+            ("A))", 0, 0),
+            ("not not A", 0, 2),
+        ],
+    )
+    def test_nesting(self, text: str, parentheses: int, levels: int) -> None:
+        assert nesting(text) == (parentheses, levels)
+
+    @given(st.integers(0, 2**32 - 1))
+    def test_the_terms_are_counted_as_patsy_lists_them(self, seed: int) -> None:
+        rng = np.random.default_rng(seed)
+
+        def part(depth: int) -> str:
+            if depth == 0 or rng.random() < 0.2:
+                return str(rng.choice(["A", "B", "C", "D", "1", "0", "I(A ** 2)"]))
+            operator = str(rng.choice(["+", "+", "-", "*", ":", "/", "**", "sign"]))
+            if operator == "**":
+                return f"({part(depth - 1)})**{rng.integers(1, 4)}"
+            if operator == "sign":
+                return f"({rng.choice(['+', '-'])}{part(depth - 1)})"
+            return f"({part(depth - 1)} {operator} {part(depth - 1)})"
+
+        formula = f"y ~ {part(3)}"
+        try:
+            listed = len(ModelDesc.from_formula(formula).rhs_termlist)
+        except PatsyError:  # an intercept that is crossed
+            return
+        assert _count_terms(parse_formula(formula).args[-1]) == listed
+
+    @pytest.mark.slow
+    def test_every_interaction_of_forty_factors(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Written ``(x0 + ...)**2`` it fits. Written out, its 820 terms need more stack than Python gives a call."""
+        monkeypatch.setitem(settings._cache, "max_formula_terms", 1000)
+        runs = pd.DataFrame(np.random.default_rng(0).choice([-1.0, 1.0], (900, 40)), columns=_FORTY)
+        runs["y"] = 3 * runs["x0"] - 2 * runs["x3"] * runs["x39"]
+        fitted = lm(f"y ~ ({' + '.join(_FORTY)})**2", runs)._OLS.params
+        assert len(fitted) == 821
+        assert (fitted["x0"], fitted["x3:x39"]) == pytest.approx((3, -2))
+        with pytest.raises(UnsafeFormulaError, match=r"no call is shallow enough.* \(x1 \+ \.\.\. \+ x40\)\*\*2"):
+            lm(f"y ~ {' + '.join(_ALL_PAIRS)}", runs)
+
+    def test_a_text_that_is_no_string(self) -> None:
+        """Every function that takes a formula refuses it alike; some gave a bare TypeError or AttributeError."""
+        runs = pd.DataFrame({"A": [1.0, 2, 3, 4], "B": [1.0, 2, 1, 2], "y": [1.0, 2, 2, 5]})
+        for call in (
+            lambda: lm(5, runs),
+            lambda: analyze_experiment(runs, response_column="y", model=5),
+            lambda: evaluate_design(runs[["A", "B"]], model=5),
+            lambda: robust_fit(runs, "y", 5),
+            lambda: augment_design(runs[["A", "B"]] - 2, "add_runs_optimal", target_model=5, n_additional_runs=2),
+            lambda: tukey_nonadditivity(runs, 5),
+            lambda: fit_across_blocks(runs, ["y"], {"a": 5}, block="B"),
+            lambda: least_squares_means(runs, 5, "A"),
+            lambda: variance_components(runs, 5, ["B"]),
+            lambda: multistratum_anova(runs, 5, "B"),
+            lambda: ASCA(model=5).fit(runs[["y"]], runs[["A", "B"]]),
+            lambda: group_test(lm("y ~ A", runs), [5]),
+        ):
+            with pytest.raises(UnsafeFormulaError, match="must be a string, got int"):
+                call()
+
+
+def _as_text(result: object) -> str:
+    """Write a tool's result as text to compare: numbers to eight digits, the formula as given left out."""
+    text = re.sub(r'"model": "[^"]*"', "", json.dumps(result, default=str))
+    return re.sub(r"-?\d+\.\d+(?:e[-+]\d+)?", lambda found: f"{float(found.group()):.8g}", text)
+
+
+class TestRunsLeftOut:
+    """INF-28: a run a term has no value at was left out of the fit without notice."""
+
+    RUNS = pd.DataFrame({"A": [1, 1, 1, 2, 2, 2, 3, 3, 3], "B": [1, 2, 3] * 3, "y": np.arange(9.0) ** 2})
+
+    @pytest.mark.parametrize("term", ["np.log(A - 1.5)", "np.sqrt(A - 2)", "I((A - 2) ** 0.5)"])
+    def test_a_warning_names_the_term_and_the_runs(self, term: str) -> None:
+        told = rf"^3 run\(s\), labelled \[0, 1, 2\], were left out of the fit: {re.escape(term)} has no value there"
+        with pytest.warns(UserWarning, match=told), np.errstate(invalid="ignore"):
+            assert lm(f"y ~ {term} + B", self.RUNS)._OLS.nobs == 6
+        output = execute_tool_call(
+            "analyze_experiment",
+            {
+                "design_matrix": self.RUNS.to_dict("records"),
+                "response_column": "y",
+                "model": f"y ~ {term} + B",
+                "analysis_type": "coefficients",
+            },
+        )
+        assert output["model_summary"]["n_obs"] == 6
+        assert any(re.match(told, record["message"]) for record in output["library_warnings"])
+
+    def test_a_transformed_response_with_no_value(self) -> None:
+        with (
+            pytest.warns(UserWarning, match=r"1 run\(s\), labelled \[0\].*np.log\(y - 0.5\) has no value there"),
+            np.errstate(invalid="ignore"),
+        ):
+            lm("np.log(y - 0.5) ~ A", self.RUNS)
+
+    def test_a_term_with_no_value_at_any_run_is_refused(self) -> None:
+        for fit in (
+            lambda: lm("np.log(1.5 - y) ~ np.log(A - 1.5)", self.RUNS),  # each side has values, never at one run
+            lambda: lm("y ~ np.log(A - 5) + B", self.RUNS),
+            lambda: analyze_experiment(self.RUNS, response_column="y", model="np.log(A - 5) + B"),
+        ):
+            with pytest.raises(ValueError, match=r"No run has a value for every term .*np.log\(A - [15.]+\)"):
+                fit()
+
+    def test_the_runs_that_either_side_leaves_out_are_counted_once(self) -> None:
+        told = r"^4 run\(s\), labelled \[0, 1, 2, 3\].*: np.log\(y - 9.5\) or np.log\(A - 1.5\) has no value there"
+        with pytest.warns(UserWarning, match=told) as caught, np.errstate(invalid="ignore"):
+            assert lm("np.log(y - 9.5) ~ np.log(A - 1.5)", self.RUNS)._OLS.nobs == 5
+        assert sum("left out" in str(w.message) for w in caught) == 1
+
+    def test_a_run_with_a_missing_value_is_counted(self) -> None:
+        runs = self.RUNS.assign(y=self.RUNS["y"].where(self.RUNS.index != 4))
+        output = execute_tool_call(
+            "fit_linear_model",
+            {"formula": "y ~ A + B", "data": runs.astype(object).where(runs.notna(), None).to_dict("records")},
+        )
+        assert [r["message"][:8] for r in output["library_warnings"]] == ["1 run(s)"]
 
 
 class TestValidateFormulaAllowTransforms:

@@ -55,7 +55,7 @@ The recipe is the source of truth. It is a list of typed steps over a source tab
   bit**, for every step type and for random sequences of steps.
 
 Expressions (`AddColumn`, `FilterRows`) are a small, safe language: numbers, column
-names, `+ - * / **`, comparisons, `&`, `|`, `~`, and `log`, `log10`, `exp`, `sqrt`,
+names, `+ - * / **`, comparisons, `and`, `or`, `not` (also `&`, `|`, `~`) between conditions, and `log`, `log10`, `exp`, `sqrt`,
 `abs`. A name with spaces is written in back-ticks, as pandas does: `` `Real coffee` * 2 ``.
 An expression is parsed, never evaluated as Python, so a recipe from a file is data.
 

@@ -35,6 +35,8 @@ from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._blocking import confounding_blocks, exchange_blocks, is_regular_two_level
 from process_improve.experiments._formula import (
+    one_line,
+    pairwise_rhs,
     real_names,
     stand_ins_for,
     validate_contrast_levels,
@@ -854,15 +856,19 @@ def _build_model_rhs(factor_names: list[str], model: str, squared: list[str] | N
     if model == "main_effects":
         rhs = joined
     elif model == "interactions":
-        rhs = f"({joined}) ** 2"
+        rhs = pairwise_rhs(factor_names)
     elif model == "quadratic":
-        rhs = f"({joined}) ** 2" + "".join(f" + I({f} ** 2)" for f in (factor_names if squared is None else squared))
+        squares = factor_names if squared is None else squared
+        rhs = pairwise_rhs(factor_names) + "".join(f" + I({f} ** 2)" for f in squares)
     else:
-        rhs = model
+        rhs = one_line(model)
 
     stand_ins = stand_ins_for(rhs, factor_names)  # as _model_matrix fits it
     validate_formula_is_safe(
-        with_stand_ins(rhs, stand_ins), [stand_ins.get(name, name) for name in factor_names], allow_transforms=True
+        with_stand_ins(rhs, stand_ins),
+        [stand_ins.get(name, name) for name in factor_names],
+        allow_transforms=True,
+        stand_ins=stand_ins,
     )
     return rhs
 

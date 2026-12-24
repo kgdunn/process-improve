@@ -36,12 +36,12 @@ class FindElbowInput(BaseModel):
 
     x: list[float] = Field(
         ...,
-        min_length=6,
-        description="X-axis values (e.g. component numbers, cluster counts).",
+        min_length=11,
+        description="X-axis values (e.g. component numbers, cluster counts), in any order. At least 11 points.",
     )
     y: list[float] = Field(
         ...,
-        min_length=6,
+        min_length=11,
         description="Y-axis values (e.g. explained variance, SSE). Must be same length as x.",
     )
 
@@ -54,12 +54,13 @@ class FindElbowInput(BaseModel):
         "Common use cases: selecting the number of PCA components from a scree plot, determining "
         "optimal cluster count from an elbow plot, or finding a saturation point. "
         "Uses a robust line-fitting approach to identify where two linear regimes meet. "
-        "Returns the index and coordinates of the elbow point."
+        "Needs at least 11 points, since it fits a line to 5 or more points on each side. "
+        "Returns the coordinates of the elbow point, and its index: its position, from 0, in x and y as given."
     ),
     input_model=FindElbowInput,
     examples="""
-    # "Where is the elbow in my scree plot? Components [1,2,3,4,5,6,7,8], variance [40,25,15,8,5,3,2,2]"
-        -> ``find_elbow(x=[1,2,3,4,5,6,7,8], y=[40,25,15,8,5,3,2,2])``
+    # "Where is the elbow in my scree plot? Components 1 to 12, variance [40,25,15,8,3,2,2,1.5,1.2,1,0.8,0.5]"
+        -> ``find_elbow(x=[1,2,3,4,5,6,7,8,9,10,11,12], y=[40,25,15,8,3,2,2,1.5,1.2,1,0.8,0.5])``
     """,
     category="bivariate",
 )
@@ -70,8 +71,12 @@ def find_elbow(spec: FindElbowInput) -> dict[str, Any]:
     try:
         x_arr = np.asarray(spec.x, dtype=float)
         y_arr = np.asarray(spec.y, dtype=float)
-        elbow_idx = find_elbow_point(x_arr, y_arr)
-        elbow_idx = int(elbow_idx)
+        found = find_elbow_point(x_arr, y_arr)
+        if np.isnan(found) or found < 0:  # no two lines that meet, or no value at all
+            return {"error": "No elbow was found: the two ends of the curve do not follow two lines that meet."}
+        # The function's index is into the complete pairs sorted by x, then y: take it back to the lists as given.
+        complete = np.flatnonzero(~(np.isnan(x_arr) | np.isnan(y_arr)))
+        elbow_idx = int(complete[np.lexsort((y_arr[complete], x_arr[complete]))][int(found)])
         return clean(
             {
                 "elbow_index": elbow_idx,

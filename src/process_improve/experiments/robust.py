@@ -16,15 +16,16 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 from statsmodels.tools.sm_exceptions import ConvergenceWarning
 
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._formula import one_line
 from process_improve.experiments._lm import lm
 from process_improve.experiments.analysis import (
     _add_block_term,
-    _drop_incomplete_runs,
     _factor_columns,
     _is_numeric,
     _resolve_model,
     _response_column,
     build_formula,
+    drop_incomplete_runs,
 )
 from process_improve.experiments.designs_utils import BLOCK_COL, WHOLE_PLOT_COL
 from process_improve.experiments.structures import Expt
@@ -203,8 +204,8 @@ def _least_squares_fit(design_matrix: pd.DataFrame, response: str, model: str) -
         raise ValueError(f"The response {response!r} must be a finite number in each run, or missing.")
     df[response_col] = values.astype(float)
     factor_cols = _factor_columns(df, {response_col, "RunOrder", BLOCK_COL, WHOLE_PLOT_COL})
-    model, factor_cols = _resolve_model(df, model, response_col, response, factor_cols)
-    df = _drop_incomplete_runs(df, [response_col, *factor_cols, *([BLOCK_COL] if BLOCK_COL in df.columns else [])])
+    model, factor_cols = _resolve_model(df, one_line(model), response_col, response, factor_cols)
+    df = drop_incomplete_runs(df, [response_col, *factor_cols, *([BLOCK_COL] if BLOCK_COL in df.columns else [])])
     categorical = [c for c in factor_cols if not _is_numeric(df[c])]
     df, formula, _ = _add_block_term(df, build_formula(response_col, factor_cols, model, categorical), model)
     return lm(formula, Expt(df))._OLS

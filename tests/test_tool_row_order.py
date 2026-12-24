@@ -43,6 +43,7 @@ ORDER_IS_DATA: dict[str, str] = {
 KEYS_THAT_FOLLOW_THE_ORDER: dict[str, tuple[tuple[str, ...], str]] = {
     "detect_outliers": (("outlier_indices",), "positions in the input"),
     "detect_multivariate_outliers": (("outlier_indices", "outlier_details"), "positions in the input"),
+    "find_elbow": (("elbow_index",), "a position in the input"),
     "fit_pca": (("outlier_indices", "outlier_details"), "positions in the input"),
     "fit_linear_model": (("summary_text",), "the summary's Durbin-Watson statistic reads the residuals in order"),
     "robust_regression": (
@@ -59,9 +60,7 @@ DIGITS: dict[str, tuple[int, str]] = {
 }
 
 #: Tools that give other numbers for the same rows in another order: the audit item and the issue that holds it.
-KNOWN: dict[str, str] = {
-    "find_elbow": "UNI-28 in #1972: the coordinates of the wrong point when x is not sorted ascending",
-}
+KNOWN: dict[str, str] = {}
 
 
 def _rows(tool_input: dict[str, Any]) -> dict[str, list[Any]]:

@@ -7,11 +7,13 @@ value (:func:`evaluate`) and the pandas code that computes it (:func:`to_code`),
 code a recipe writes does exactly what the recipe did, operation for operation.
 
 Accepted: numbers, column names, ``+ - * / **``, one comparison (``< <= > >= == !=``)
-against a number or a quoted text, ``&``, ``|`` and ``~`` to combine conditions, and
+against a number or a quoted text, over any number of lines, ``&``, ``|`` and ``~`` to combine conditions, and
 the functions in :data:`FUNCTIONS`. ``and``, ``or`` and ``not`` combine conditions as a
 reader expects (``Tmax1 > 290 and Mn < 30000``) and are written as pandas' ``&``, ``|``
-and ``~``. A column name that is not a Python identifier is
-written in back-ticks, as in :meth:`pandas.DataFrame.query`: ``` `Real coffee` * 2 ```.
+and ``~``. Each side of one must itself be true or false on each row: a column of numbers is
+refused, since pandas would combine it bit by bit (write ``status > 0``). A column name
+that is not a Python identifier is written in back-ticks, as in :meth:`pandas.DataFrame.query`:
+``` `Real coffee` * 2 ```.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
+
+from process_improve.experiments._expression_text import one_line, refuse_unreadable
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -77,6 +81,14 @@ _COMPARE: dict[type[ast.cmpop], tuple[Callable[[Any, Any], Any], str]] = {
 }
 #: The operations whose integer result can go past what its type holds, which numpy wraps round without an error.
 _CAN_WRAP = frozenset({operator.add, operator.sub, operator.mul, operator.pow, operator.neg, np.abs})
+#: The frames that the walks of an expression's tree put on the stack for each of its levels, writing it back included.
+_FRAMES_A_LEVEL = 5
+#: The operations that combine conditions, which on numbers would work bit by bit.
+_COMBINES_CONDITIONS = (ast.And, ast.Or, ast.Not, ast.BitAnd, ast.BitOr, ast.Invert)
+#: What to do where a comparison was meant to be made before the joining.
+_PARENTHESES_ADVICE = "'&', '|' and '~' bind before a comparison, so put each comparison in parentheses"
+#: What to do with a side of ``and`` or ``or`` that holds no column.
+_SAME_ON_EVERY_ROW = "It is the same on every row: leave it out, or compare a column with it."
 _QUOTED = re.compile(r"`([^`]*)`")
 _PLACEHOLDER = "__column_{}__"
 
@@ -110,20 +122,22 @@ class Expression:
             quoted.append(match.group(1))
             return _PLACEHOLDER.format(len(quoted) - 1)
 
-        source = _QUOTED.sub(placeholder, text)
-        try:
-            self._tree = ast.parse(source.strip(), mode="eval").body
-        except SyntaxError as error:
-            raise ValueError(f"The expression {text!r} does not parse: {error.msg}.") from None
+        source = one_line(_QUOTED.sub(placeholder, text)).strip()  # a back-ticked name keeps its white space
+        with refuse_unreadable(text, frames_a_level=_FRAMES_A_LEVEL):
+            try:
+                self._tree = ast.parse(source, mode="eval").body
+            except SyntaxError as error:
+                raise ValueError(f"The expression {text!r} does not parse: {error.msg}.") from None
         # Python's parser writes every identifier in its NFKC form, so a plain name is
         # matched on that form; a back-ticked name is matched exactly as written.
-        known = list(columns) if columns is not None else [*_typed_names(source.strip()), *quoted]
+        known = list(columns) if columns is not None else [*_typed_names(source), *quoted]
         lookup = {unicodedata.normalize("NFKC", name): name for name in known}
         lookup.update({_PLACEHOLDER.format(i): name for i, name in enumerate(quoted)})
         self._names = lookup
         self._quoted = quoted
         self._known = set(known)
-        self.columns = self._check(self._tree)
+        with refuse_unreadable(text, frames_a_level=_FRAMES_A_LEVEL):
+            self.columns = self._check(self._tree)
 
     def _check(self, node: ast.expr, *, text_allowed: bool = False) -> list[str]:
         """Return the columns ``node`` names, in order, refusing anything outside the language.
@@ -141,6 +155,13 @@ class Expression:
                 f"{self.text!r} chains comparisons. Join them with 'and' or 'or', for example "
                 "'Tmax1 > 290 and Mn < 30000', or put each one in parentheses."
             )
+        if isinstance(node, ast.Compare) and any(
+            isinstance(part, ast.Constant) and isinstance(part.value, str)
+            for side in (node.left, *node.comparators)
+            for join in _joins(side)
+            for part in ast.iter_child_nodes(join)
+        ):  # lot == 'a' & t: Python reads lot == ('a' & t)
+            raise ValueError(f"{self.text!r} joins a text to a condition. {_PARENTHESES_ADVICE}, and then join them.")
         operation = _operation(node)
         if operation is None:
             raise ValueError(f"{self._shown(node)!r} is not allowed in an expression; see the expression language.")
@@ -161,17 +182,23 @@ class Expression:
             raise ValueError(f"The expression names {missing!r}, which is not a column.")
         return name
 
-    def evaluate(self, frame: pd.DataFrame) -> Any:  # noqa: ANN401 - a Series, or a number for a constant expression
+    def evaluate(self, frame: pd.DataFrame, *, bitwise: bool = False) -> Any:  # noqa: ANN401 - a Series, or a number for a constant expression
         """Return the expression's value over ``frame``: a Series, one value per row.
+
+        ``bitwise`` lets ``&``, ``|`` and ``~`` work on the bits of integers, as the rules of
+        :func:`~process_improve.experiments.covering_array` do. A recipe's steps refuse it.
 
         Raises
         ------
         ValueError
             If a sum, difference, product, power, negation or ``abs`` of integers goes past what their type
             holds (2**63 for 64-bit integers), which numpy would wrap round to a wrong number, or works signed and
-            unsigned 64-bit integers past 2**53 together, which numpy does in floats that round them.
+            unsigned 64-bit integers past 2**53 together, which numpy does in floats that round them. If a side
+            of ``and``, ``or``, ``not``, ``&``, ``|`` or ``~`` is not true or false on each row.
         """
-        return self._value(self._tree, frame)
+        with refuse_unreadable(self.text, frames_a_level=_FRAMES_A_LEVEL):
+            self._bitwise = bitwise
+            return self._value(self._tree, frame)
 
     def _value(self, node: ast.expr, frame: pd.DataFrame) -> Any:  # noqa: ANN401
         if isinstance(node, ast.Constant):
@@ -180,6 +207,10 @@ class Expression:
             return frame[self._names[node.id]]
         function, _, children = cast("_Operation", _operation(node))  # _check admitted it
         operands = [self._value(child, frame) for child in children]
+        if not self._bitwise and isinstance(getattr(node, "op", None), _COMBINES_CONDITIONS):
+            for child, operand in zip(children, operands, strict=True):
+                if not is_condition(operand):
+                    raise self._not_a_condition(child, self._condition_advice(node, child, operand, frame))
         try:
             result = _computed(function, operands)
             past = _past_limits(function, operands, result) if function in _CAN_WRAP else ""
@@ -189,12 +220,84 @@ class Expression:
             raise ValueError(f"{self._shown(node)!r} {past}.")
         return result
 
+    def _not_a_condition(self, node: ast.expr, advice: str) -> ValueError:
+        return ValueError(
+            f"{self._shown(node)!r} in {self.text!r} is not a condition: it must be true or false on each row to be "
+            f"combined with others. {advice}"
+        )
+
+    def _condition_advice(self, node: ast.expr, child: ast.expr, operand: object, frame: pd.DataFrame) -> str:
+        """Say what to write in place of ``child``, a side of ``node`` that is not a condition."""
+        for outer in ast.walk(self._tree):  # t > 1 & s: Python reads t > (1 & s)
+            if isinstance(outer, ast.Compare) and node in [*_joins(outer.left), *_joins(outer.comparators[0])]:
+                return self._regrouped(outer, frame)
+        if isinstance(child, ast.Constant):
+            beside = cast("_Operation", _operation(node))[2]
+            joined_by_or = isinstance(getattr(node, "op", None), (ast.Or, ast.BitOr))
+            for other in beside if joined_by_or else ():  # t == 1 or 2: another value for the comparison beside it
+                if isinstance(other, ast.Compare) and isinstance(other.ops[0], ast.Eq):
+                    compared = ast.Compare(other.left, other.ops, [child])
+                    return f"Compare it with a value, as in ({self._shown(compared)})"
+        if not isinstance(operand, pd.Series):
+            return _SAME_ON_EVERY_ROW
+        return f"Compare it with a value, as in {self._as_condition(child, operand)}"
+
+    def _regrouped(self, outer: ast.Compare, frame: pd.DataFrame) -> str:
+        """Say how to write ``outer``, a side of which joins conditions, with its comparison made before the joining."""
+        left, right = outer.left, outer.comparators[0]
+        last = bool(_joins(left))  # s & t > 1 compares the last of the parts it joins, and t > 1 & s the first
+        side, other = (left, right) if last else (right, left)
+        if _joins(other):
+            return f"{_PARENTHESES_ADVICE}, and then join them."
+        another_value = isinstance(outer.ops[0], ast.Eq) and not any(
+            isinstance(join, ast.BinOp) and isinstance(join.op, ast.BitAnd) for join in _joins(side)
+        )
+
+        def compared(node: ast.expr) -> str:
+            sides = (node, right) if last else (left, node)
+            return f"({self._shown(ast.Compare(sides[0], outer.ops, [sides[1]]))})"
+
+        def written(node: ast.expr, *, at_edge: bool) -> str:
+            if node in _joins(side):
+                if isinstance(node, ast.UnaryOp):
+                    return f"~{written(node.operand, at_edge=at_edge)}"
+                node = cast("ast.BinOp", node)
+                parts = [
+                    written(node.left, at_edge=at_edge and not last),
+                    written(node.right, at_edge=at_edge and last),
+                ]
+                text = f" {_BINARY[type(node.op)][1]} ".join(parts)
+                return text if node is side else f"({text})"
+            if at_edge:
+                return compared(node)
+            if isinstance(node, ast.Constant):
+                if another_value:  # t == 1 | 2
+                    return compared(node)
+                raise self._not_a_condition(node, _SAME_ON_EVERY_ROW)
+            return self._as_condition(node, self._value(node, frame))
+
+        return f"{_PARENTHESES_ADVICE}: {written(side, at_edge=True)}"
+
+    def _as_condition(self, node: ast.expr, value: object) -> str:
+        """Write ``node`` as a condition, in parentheses: itself, or a comparison with a value of its own kind."""
+        shown = self._shown(node)
+        if is_condition(value):
+            return f"({shown})"
+        if isinstance(value, pd.Series) and not pd.api.types.is_numeric_dtype(value):
+            known = [entry for entry in value if isinstance(entry, (str, bool))]
+            if not known:  # dates, or nothing at all: no value to show that the reader could mean
+                raise self._not_a_condition(node, "Compare it with a value of its own kind.")
+            text = python_literal(str(known[0])) if isinstance(known[0], str) else "1"  # 1 is True
+            return f"({shown} == {text})"
+        return f"({shown} > 0)"
+
     def to_code(self, frame: str = "df") -> str:
         """Return the pandas code that computes the expression over the table named ``frame``.
 
         Every operation is parenthesized, so the code groups exactly as the parse did.
         """
-        return self._code(self._tree, frame)
+        with refuse_unreadable(self.text, frames_a_level=_FRAMES_A_LEVEL):
+            return self._code(self._tree, frame)
 
     def _code(self, node: ast.expr, frame: str) -> str:
         if isinstance(node, ast.Constant):
@@ -207,6 +310,15 @@ class Expression:
 
 #: An operation: the function that computes it, how its code joins its operands' code, and its operands.
 _Operation = tuple["Callable[..., Any]", "Callable[[list[str]], str]", list[ast.expr]]
+
+
+def _joins(node: ast.expr) -> list[ast.expr]:
+    """Return the operations at and below ``node`` that join conditions with ``&``, ``|`` or ``~``, up to any other."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Invert):
+        return [node, *_joins(node.operand)]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitAnd, ast.BitOr)):
+        return [node, *_joins(node.left), *_joins(node.right)]
+    return []
 
 
 def _operation(node: ast.expr) -> _Operation | None:
@@ -234,6 +346,11 @@ def _operation(node: ast.expr) -> _Operation | None:
         fn, name = FUNCTIONS[node.func.id]
         return fn, lambda c: f"{name}({c[0]})", [node.args[0]]
     return None
+
+
+def is_condition(value: object) -> bool:
+    """Return whether ``value`` is a condition: a Series that is true or false on each row."""
+    return isinstance(value, pd.Series) and pd.api.types.is_bool_dtype(value)
 
 
 def _integer_info(value: object) -> np.iinfo | None:

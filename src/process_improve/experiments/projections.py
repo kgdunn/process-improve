@@ -30,6 +30,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from process_improve.experiments._formula import pairwise_rhs
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.experiments.evaluate import evaluate_design
 from process_improve.experiments.factor import DesignResult
@@ -75,7 +76,7 @@ def projection_formula(frame: pd.DataFrame, factors: list[str], model: str) -> s
     joined = " + ".join(factors)
     if model == "main_effects":
         return joined
-    rhs = f"({joined}) ** 2" if len(factors) > 1 else joined
+    rhs = pairwise_rhs(factors)
     if model == "quadratic":
         curved = [f for f in factors if pd.api.types.is_numeric_dtype(frame[f]) and frame[f].round(9).nunique() >= 3]
         rhs += "".join(f" + I({f} ** 2)" for f in curved)
