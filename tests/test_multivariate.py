@@ -4463,6 +4463,8 @@ def test_pls_select_n_components_synthetic() -> None:
         "rmsecv",
         "per_fold_rmsecv",
         "se_rmsecv",
+        "rmsecv_scaled",
+        "se_rmsecv_scaled",
         "q2_se",
         "r2y_validated",
         "r2x_validated",
@@ -12544,8 +12546,10 @@ def _select_by_hand(
         "press_x": np.zeros((A, K)),
         "fold_press": np.zeros((A, F)),
         "fold_rmse": np.zeros((A, F)),
+        "fold_scaled": np.zeros((A, F)),
         "oof": np.full((A, N, M), np.nan),
     }
+    out["sd"] = y.std(axis=0, ddof=1) if centred else np.ones(M)  # what the errors of each response are divided by
     for f, (train, test) in enumerate(splits):
         for a in range(1, A + 1):
             if centred:
@@ -12558,6 +12562,7 @@ def _select_by_hand(
             out["press_x"][a - 1] += np.sum((x[test] - x_hat) ** 2, axis=0)
             out["fold_press"][a - 1, f] = np.sum((y[test] - y_hat) ** 2)
             out["fold_rmse"][a - 1, f] = np.sqrt(out["fold_press"][a - 1, f] / (len(test) * M))
+            out["fold_scaled"][a - 1, f] = np.sqrt(np.mean(((y[test] - y_hat) / out["sd"]) ** 2))
             if f < first_repeat:
                 out["oof"][a - 1, test] = y_hat
     coverage = np.zeros(N)
@@ -12573,6 +12578,8 @@ def _select_by_hand(
     out["r2y"] = np.column_stack([r2y, 1 - out["press_y"].sum(axis=1) / tss_y.sum(), r2y.mean(axis=1)])
     out["r2x"] = np.column_stack([1 - out["press_x"] / tss_x, 1 - out["press_x"].sum(axis=1) / tss_x.sum()])
     out["se"] = out["fold_rmse"].std(axis=1, ddof=1) / np.sqrt(F)
+    out["rmsecv_scaled"] = np.sqrt(np.sum(out["press_y"] / out["sd"] ** 2, axis=1) / (n_eff * M))
+    out["se_scaled"] = out["fold_scaled"].std(axis=1, ddof=1) / np.sqrt(F)
     repeats = F // first_repeat
     out["q2_se"] = out["fold_press"].std(axis=1, ddof=1) / np.sqrt(F) * first_repeat / (tss_y.sum() / repeats)
     return out
@@ -12608,12 +12615,18 @@ def test_pls_select_n_components_by_hand_with_repeated_folds() -> None:
         result.r2x_validated, pd.DataFrame(hand["r2x"], index=index, columns=[*X.columns, "total"]), rtol=1e-6
     )
     _assert_series_near(result.press, pd.Series(hand["press_y"].sum(axis=1), index=index, name="PRESS"), rtol=1e-6)
-    best = int(np.argmin(hand["rmsecv"][:, -1])) + 1
+    _assert_series_near(
+        result.rmsecv_scaled, pd.Series(hand["rmsecv_scaled"], index=index, name="RMSECV (scaled Y)"), rtol=1e-6
+    )
+    _assert_series_near(
+        result.se_rmsecv_scaled, pd.Series(hand["se_scaled"], index=index, name="SE(RMSECV, scaled Y)"), rtol=1e-6
+    )
+    best = int(np.argmin(hand["rmsecv_scaled"])) + 1
     assert result.n_components == best
     _assert_frame_near(
         result.cv_predictions, pd.DataFrame(hand["oof"][best - 1], index=Y.index, columns=Y.columns), rtol=1e-6
     )
-    votes = [int(np.argmin(hand["fold_rmse"][:, 3 * r : 3 * r + 3].mean(axis=1))) + 1 for r in range(2)]
+    votes = [int(np.argmin(hand["fold_scaled"][:, 3 * r : 3 * r + 3].mean(axis=1))) + 1 for r in range(2)]
     shares = pd.Series([votes.count(a) / 2 for a in (1, 2, 3)], index=index, name="vote_share")
     _assert_series_near(result.selection_distribution, shares)
     assert result.selection_mode == int(np.argmax(shares.to_numpy())) + 1
@@ -12647,14 +12660,14 @@ def test_pls_select_n_components_hands_its_curves_to_the_rule(monkeypatch: pytes
     (rule, pooled), *per_repeat = calls
     assert rule == "1se"
     assert set(pooled) == {"mean_error", "se_error", "q2_cumulative", "min_q2_increase"}
-    _assert_near(pooled["mean_error"], hand["rmsecv"][:, -1], rtol=1e-6)
-    _assert_near(pooled["se_error"], hand["se"], rtol=1e-6)
-    _assert_near(pooled["q2_cumulative"], hand["r2y"][:, 2], rtol=1e-6)
+    _assert_near(pooled["mean_error"], hand["rmsecv_scaled"], rtol=1e-6)
+    _assert_near(pooled["se_error"], hand["se_scaled"], rtol=1e-6)
+    _assert_near(pooled["q2_cumulative"], hand["r2y"][:, 3], rtol=1e-6)
     assert pooled["min_q2_increase"] == 0.01
     _assert_near(result.q2_se.to_numpy(), hand["q2_se"], rtol=1e-6)
     assert len(per_repeat) == 10
     for r, (name, kwargs) in enumerate(per_repeat):
-        folds = hand["fold_rmse"][:, 5 * r : 5 * r + 5]
+        folds = hand["fold_scaled"][:, 5 * r : 5 * r + 5]
         assert name == "1se"
         assert set(kwargs) == {"mean_error", "se_error"}
         _assert_near(kwargs["mean_error"], folds.mean(axis=1), rtol=1e-6)
@@ -12685,7 +12698,7 @@ def test_pls_select_n_components_votes_only_for_the_rmse_rules_over_repeats(
 
 
 def test_pls_select_n_components_hands_the_scored_counts_to_van_der_voet(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The randomization rule compares each row's squared error, summed over Y, at every count; its settings pass on."""
+    """The randomization rule compares each row's squared error in scaled Y at every count; its settings pass on."""
     calls: list[tuple] = []
 
     def test(per_obs_sse: np.ndarray, **kwargs: object) -> tuple[int, np.ndarray]:
@@ -12700,8 +12713,8 @@ def test_pls_select_n_components_hands_the_scored_counts_to_van_der_voet(monkeyp
     )
     hand = _select_by_hand(X, Y, list(KFold(n_splits=4, shuffle=True, random_state=3).split(X)), 2, 4)
     ((sse, kwargs),) = calls
-    _assert_near(sse, np.sum((Y.to_numpy() - hand["oof"]) ** 2, axis=2), rtol=1e-6)
-    _assert_near(kwargs.pop("total_rmsecv"), hand["rmsecv"][:, -1], rtol=1e-6)
+    _assert_near(sse, np.sum(((Y.to_numpy() - hand["oof"]) / hand["sd"]) ** 2, axis=2), rtol=1e-6)
+    _assert_near(kwargs.pop("total_rmsecv"), hand["rmsecv_scaled"], rtol=1e-6)
     assert kwargs == settings
     assert result.n_components == 2
     _assert_series_near(
@@ -12735,7 +12748,7 @@ def test_pls_select_n_components_leaves_out_a_count_that_cannot_score_a_held_out
     result = PLS.select_n_components(X, Y, cv=KFold(4), max_components=2, selection_rule="randomization")
     ((sse, kwargs),) = calls
     assert sse.shape == (1, 12)
-    np.testing.assert_allclose(kwargs["total_rmsecv"], result.rmsecv["total"].to_numpy()[:1])
+    np.testing.assert_allclose(kwargs["total_rmsecv"], result.rmsecv_scaled.to_numpy()[:1])
     for frame in (result.rmsecv, result.per_fold_rmsecv, result.r2y_validated, result.r2x_validated):
         assert frame.loc[2].isna().all()
         assert frame.loc[1].notna().all()
@@ -12782,6 +12795,8 @@ def test_pls_select_n_components_with_a_splitter_by_hand(scale_inside_folds: boo
     _assert_near(result.r2x_validated.to_numpy(), hand["r2x"], rtol=1e-6)
     _assert_near(result.q2_se.to_numpy(), hand["q2_se"], rtol=1e-6)
     assert list(result.per_fold_rmsecv.columns) == ["fold_1", "fold_2", "fold_3"]
+    _assert_near(result.rmsecv_scaled, hand["rmsecv_scaled"], rtol=1e-6)
+    assert result.n_components == int(np.argmin(hand["rmsecv_scaled"])) + 1
     _assert_near(result.cv_predictions.to_numpy(), hand["oof"][result.n_components - 1], rtol=1e-6)
     assert result.selection_distribution is None
 

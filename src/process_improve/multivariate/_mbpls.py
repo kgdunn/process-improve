@@ -49,6 +49,7 @@ from ._common import (
     epsqrt,
     informative_widths,
     largest_ssq_column,
+    pooling_scale,
     refuse_empty_block,
     resolve_loop_settings,
     rms_held_out_error,
@@ -1379,8 +1380,15 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         Returns
         -------
         sklearn.utils.Bunch
-            With ``n_components`` (int), ``rmsecv`` and ``se_rmsecv`` (Series
-            indexed ``1..A``; the error is over the observed held-out Y cells),
+            With ``n_components`` (int), ``rmsecv_scaled`` and
+            ``se_rmsecv_scaled``, the error it was read from: over the observed
+            held-out Y cells, each target's in its own standard deviations, the
+            scale the model is fitted on, so the choice does not depend on the units
+            of a target (Series indexed ``1..A``; ``"q2_increment"`` reads
+            ``r2y_validated["scaled_total"]``). Then ``rmsecv`` and ``se_rmsecv``,
+            the same error on the original Y scale, where the target with the
+            largest numbers dominates; ``n_components`` does not follow them.
+            Then
             ``per_fold_rmsecv`` (DataFrame, components by fold), ``press`` (Series),
             ``r2y_validated`` (DataFrame with one column per target, plus ``"total"`` on the original Y scale and
             ``"scaled_total"`` with every target weighted equally),
@@ -1454,6 +1462,11 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         press = np.zeros((A, len(targets)))
         n_judged = np.zeros(A)  # the held-out Y cells PRESS sums over
         per_fold = np.full((A, len(splits)), np.nan)
+        # The same errors in each target's standard deviations, the scale the model is fitted on: the choice is
+        # made on these, so it does not follow the units a target is recorded in.
+        to_scaled = pooling_scale(values)
+        press_scaled, n_scaled = np.zeros(A), np.zeros(A)
+        per_fold_scaled = np.full((A, len(splits)), np.nan)
         # Held-out predictions are gathered by row position, as rows may share a label.
         gathered: dict[int, list[pd.DataFrame]] = {a: [] for a in component_index}
         tested = np.zeros(n_samples)  # how often each row is held out, which need not be uniform
@@ -1472,14 +1485,18 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
                 cells = int(np.sum(~np.isnan(residual)))
                 n_judged[a - 1] += cells
                 per_fold[a - 1, fold] = rms_held_out_error(np.nansum(residual**2), cells)
+                scaled_ssq = np.nansum((residual * to_scaled) ** 2)
+                scaled_cells = int(np.sum(~np.isnan(residual[:, to_scaled > 0])))
+                press_scaled[a - 1] += scaled_ssq
+                n_scaled[a - 1] += scaled_cells
+                per_fold_scaled[a - 1, fold] = rms_held_out_error(scaled_ssq, scaled_cells)
                 gathered[a].append(pd.DataFrame(predicted, index=test, columns=targets))
 
         # Weight the "predict the mean" reference by the same per-row coverage that
         # built PRESS, so each row counts in the denominator exactly as often as it
         # counted in the numerator. A splitter that tests some rows more than others,
         # or not at all, is then handled exactly rather than by a flat repeat count.
-        # This is what PLS.select_n_components does, and both sides are on the
-        # original Y scale, so the two are directly comparable. A target with no spread has
+        # This is what PLS.select_n_components does. A target with no spread has
         # no R²: dividing by NaN in place of 0 gives NaN without a warning.
         centred_sq = (values - np.nanmean(values, axis=0)) ** 2
         tss = np.nansum(tested[:, None] * centred_sq, axis=0)
@@ -1490,8 +1507,12 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         # A component with fewer than two folds has no spread (NaN), and nanstd warns of it.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # pragma: no mutate - only RuntimeWarnings arise here
-            se = np.nanstd(per_fold, axis=1, ddof=1) / np.sqrt(np.sum(~np.isnan(per_fold), axis=1))
+            se, se_scaled = (
+                np.nanstd(folds, axis=1, ddof=1) / np.sqrt(np.sum(~np.isnan(folds), axis=1))
+                for folds in (per_fold, per_fold_scaled)
+            )
         se_rmsecv = pd.Series(se, index=component_index, name="SE of RMSECV")
+        rmsecv_scaled = rms_held_out_error(press_scaled, n_scaled)
         r2y_validated = pd.DataFrame(
             np.column_stack([per_target, total, _equal_weight_r2_total(per_target)]),
             index=component_index,
@@ -1500,9 +1521,9 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
 
         recommended = _select_n_components(
             selection_rule,
-            mean_error=rmsecv.to_numpy(),
-            se_error=se_rmsecv.to_numpy(),
-            q2_cumulative=r2y_validated["total"].to_numpy(),
+            mean_error=rmsecv_scaled,
+            se_error=se_scaled,
+            q2_cumulative=r2y_validated["scaled_total"].to_numpy(),
         )
         held_out = pd.concat(gathered[recommended]).groupby(level=0).mean().reindex(range(n_samples)).set_axis(y.index)
 
@@ -1510,6 +1531,8 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             n_components=int(recommended),
             rmsecv=rmsecv,
             se_rmsecv=se_rmsecv,
+            rmsecv_scaled=pd.Series(rmsecv_scaled, index=component_index, name="RMSECV (scaled Y)"),
+            se_rmsecv_scaled=pd.Series(se_scaled, index=component_index, name="SE of RMSECV (scaled Y)"),
             per_fold_rmsecv=pd.DataFrame(
                 per_fold, index=component_index, columns=[f"fold_{i + 1}" for i in range(len(splits))]
             ),

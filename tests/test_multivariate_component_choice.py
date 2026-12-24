@@ -335,14 +335,18 @@ class TestTheMultiblockRandomizationTestIsSequential:
 
 
 class TestTheCriteriaDoNotDependOnUnits:
-    """Two of the six recommendations read errors pooled in the responses' own units (#1978)."""
+    """Two of the six recommendations, and the selectors, read errors pooled in the responses' own units (#1978)."""
+
+    def _tables(self, seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return 40 rows of 8 columns on three latent directions, and two responses of them."""
+        rng = np.random.default_rng(seed)
+        X = pd.DataFrame(rng.standard_normal((40, 3)) @ rng.standard_normal((3, 8)) + rng.standard_normal((40, 8)))
+        return X, pd.DataFrame(X.to_numpy() @ rng.standard_normal((8, 2)) + 2 * rng.standard_normal((40, 2)))
 
     @pytest.mark.parametrize("seed", range(6))
     def test_a_response_in_other_units_changes_no_recommendation(self, seed: int) -> None:
         """Each of two responses times 1000: the table, its standard error and all recommendations stay."""
-        rng = np.random.default_rng(seed)
-        X = pd.DataFrame(rng.standard_normal((40, 3)) @ rng.standard_normal((3, 8)) + rng.standard_normal((40, 8)))
-        Y = pd.DataFrame(X.to_numpy() @ rng.standard_normal((8, 2)) + 2 * rng.standard_normal((40, 2)))
+        X, Y = self._tables(seed)
         settings = {"max_components": 6, "random_state": 0, "n_permutations": 199, "n_cv_permutations": 0}
         as_recorded = PLS.compare_cv_criteria(X, Y, **settings)
         for response in (0, 1):
@@ -354,6 +358,49 @@ class TestTheCriteriaDoNotDependOnUnits:
             )
             columns = ["q2y", "q2y_se", "vdv_p"]
             pd.testing.assert_frame_equal(result.table[columns], as_recorded.table[columns], rtol=1e-5)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize(
+        ("model", "rule"),
+        [
+            *((PLS, rule) for rule in ("1se", "min", "q2_increment", "randomization")),
+            *((MBPLS, rule) for rule in ("1se", "min", "q2_increment")),
+        ],
+    )
+    def test_no_selector_follows_the_units_of_one_response(self, model: type, rule: str) -> None:
+        """Eight tables, either of two responses times 1000: the same count, and the same error it is read from.
+
+        Pooled in the units recorded, ``PLS`` changed its count in 17 of 24 such tables and ``MBPLS`` in 21.
+        """
+        settings = {"max_components": 4, "cv": 5, "n_repeats": 1, "random_state": 0, "selection_rule": rule}
+        for seed in range(8):
+            X, Y = self._tables(seed)
+            data = X if model is PLS else {"a": X.iloc[:, :4], "b": X.iloc[:, 4:]}
+            as_recorded = model.select_n_components(data, Y, **settings)
+            for factors in ([1000.0, 1.0], [1.0, 1000.0]):
+                result = model.select_n_components(data, Y * factors, **settings)
+                assert result.n_components == as_recorded.n_components
+                np.testing.assert_allclose(result.rmsecv_scaled, as_recorded.rmsecv_scaled, rtol=1e-5)
+                np.testing.assert_allclose(result.se_rmsecv_scaled, as_recorded.se_rmsecv_scaled, rtol=1e-5)
+
+    @pytest.mark.slow
+    def test_the_selector_and_the_criteria_table_agree(self) -> None:
+        """Forty tables with two responses, by the same rule and folds: the same count (it differed in 15)."""
+        for seed in range(40):
+            X, Y = self._tables(seed)
+            settings = {"max_components": 5, "random_state": 0, "cv": 5}
+            table = PLS.compare_cv_criteria(X, Y, n_permutations=9, n_cv_permutations=0, **settings)
+            selected = PLS.select_n_components(X, Y, n_repeats=1, **settings)
+            assert table.recommendations.loc["q2_1se", "n_components"] == selected.n_components
+
+    def test_a_model_that_does_not_scale_y_pools_it_as_given(self) -> None:
+        """With no scaling anywhere the caller has weighed the responses, and the choice keeps those weights."""
+        X, Y = self._tables(0)
+        X, Y = X - X.mean(), (Y - Y.mean()) * [100.0, 1.0]
+        with pytest.warns(SpecificationWarning, match="scale_inside_folds=False"):
+            result = PLS.select_n_components(X, Y, max_components=4, scale_inside_folds=False, scale=False, cv=KFold(5))
+        np.testing.assert_allclose(result.rmsecv_scaled, result.rmsecv["total"], rtol=1e-12)
+        np.testing.assert_allclose(result.se_rmsecv_scaled, result.se_rmsecv, rtol=1e-12)
 
     def test_the_standard_error_is_that_of_the_q2_reported(self) -> None:
         """``q2y`` is 1 less the sum over the folds of each fold's part, and ``q2y_se`` the error of that sum."""

@@ -995,6 +995,17 @@ def rms_held_out_error(press: np.ndarray | float, n_cells: np.ndarray | float) -
     return np.sqrt(press / np.where(cells > 0, cells, np.nan))
 
 
+def pooling_scale(y: np.ndarray) -> np.ndarray:
+    """Return what each response's error is multiplied by before errors are pooled over the responses.
+
+    That is 1 over its standard deviation, the scale a model is fitted on, so a count of components chosen
+    on the pooled error does not follow the units a response is recorded in. A response whose observed
+    values are all equal gets 0: it has no scale, and nothing to say about the count.
+    """
+    varies = np.fmax.reduce(y) > np.fmin.reduce(y)  # one per response: reduce runs over the rows, both skip NaN
+    return np.divide(1.0, column_sd(y), out=np.zeros(y.shape[1]), where=varies)
+
+
 def _equal_weight_r2_total(per_target: np.ndarray) -> np.ndarray:
     r"""Pool per-target validated :math:`R^2_Y` with every target weighted equally.
 

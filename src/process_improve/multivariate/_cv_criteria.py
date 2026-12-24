@@ -94,6 +94,7 @@ from ._common import (
     check_whole,
     column_mean,
     column_sd,
+    pooling_scale,
     rms_held_out_error,
 )
 from ._diagnostics import _t2_score_sd
@@ -772,7 +773,8 @@ def _predictive_criteria(
     """
     M = y_values.shape[1]
     n_folds = len(held.held_out_rows)
-    varies = np.fmax.reduce(y_values) > np.fmin.reduce(y_values)  # one per response; both skip NaN
+    scale = pooling_scale(y_values)
+    varies = scale > 0
     with warnings.catch_warnings():  # a response with no observed value, left out of every model, has no mean
         warnings.simplefilter("ignore", RuntimeWarning)  # pragma: no mutate - nanmean warns no other kind
         tss_y = np.nansum((y_values - np.nanmean(y_values, axis=0)) ** 2, axis=0)
@@ -783,7 +785,7 @@ def _predictive_criteria(
 
     judged = ~np.isnan(y_values[:, varies])
     squared_error = held.squared_error[:, :, varies]
-    scaled = squared_error / column_sd(y_values[:, varies]) ** 2
+    scaled = squared_error * scale[varies] ** 2
     rmsecv = rms_held_out_error(np.nansum(scaled, axis=(1, 2)), judged.sum())
     per_fold_rmse = np.column_stack(
         [rms_held_out_error(np.nansum(scaled[:, rows], axis=(1, 2)), judged[rows].sum()) for rows in held.held_out_rows]

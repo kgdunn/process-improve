@@ -223,7 +223,7 @@ components are added.
    result = PLS.select_n_components(X, Y, max_components=8, cv=5)
 
    print(f"Recommended components: {result.n_components}")
-   print(result.rmsecv["total"])  # RMSECV per component count
+   print(result.rmsecv_scaled)  # RMSECV per component count, which the choice is read from
    print(result.r2y_validated["total"])  # Validated R2 of Y
 
 Do not scale the blocks yourself before calling either selector. In-fold
@@ -240,7 +240,13 @@ The result is a ``Bunch`` with:
 
 - ``n_components``: recommended count, chosen by ``selection_rule`` (the
   1-SE rule by default, not the lowest RMSECV; see `Selection Rules`_)
-- ``rmsecv``: root-mean-square error of cross-validation, per Y variable and overall
+- ``rmsecv_scaled`` / ``se_rmsecv_scaled``: the root-mean-square error of
+  cross-validation that count is read from, and its standard error. Each Y
+  variable's error is in its own standard deviations, the scale the model is fitted
+  on, so the recommendation does not depend on the units of a Y variable
+- ``rmsecv``: the same error in the units of Y, per Y variable and overall. The
+  variable with the largest numbers dominates the overall one, and the
+  recommendation does not follow it
 - ``se_rmsecv`` / ``q2_se``: the standard error of that curve, on the RMSECV
   and the :math:`Q^2` scale respectively
 - ``r2y_validated`` / ``r2x_validated``: validated explained variance, per
