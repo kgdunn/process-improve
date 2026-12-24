@@ -13,9 +13,12 @@ Dunnett-vs-control flags and letter display can each be checked against it.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import studentized_range
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
@@ -27,6 +30,7 @@ from process_improve.sensory import (
     tukey_hsd,
 )
 from process_improve.sensory.designed import _compact_letter_display
+from tests._rates import assert_rate
 
 PANELISTS = [f"P{i}" for i in range(7)]
 FORMULATIONS = ["Control", "T1", "T2", "T3", "T4"]
@@ -205,6 +209,105 @@ def test_tukey_matches_scipy_on_balanced_oneway() -> None:
                 assert ours.loc[key, "p_value"] == pytest.approx(reference.pvalue[i, j], abs=1e-6)
 
 
+def _panel_with_missing_high_scorers(rng: np.random.Generator) -> pd.DataFrame:
+    """Return 12 panelists and three products that do not differ; the four highest scorers did not score B."""
+    level = np.sort(rng.normal(5.0, 1.5, 12))
+    return pd.DataFrame(
+        {"panelist_id": f"P{i:02d}", "product": product, "attribute": "A", "score": level[i] + rng.normal(0.0, 0.3)}
+        for i in range(12)
+        for product in "ABC"
+        if not (product == "B" and i >= 8)
+    )
+
+
+def _least_squares_means(panel: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Return the mean of each product over all the panelists, and their covariance, from a dummy-coded fit."""
+    products, panelists = sorted(panel["product"].unique()), sorted(panel["panelist_id"].unique())
+    exog = np.array(
+        [
+            [1.0, *(row.product == p for p in products[1:]), *(row.panelist_id == q for q in panelists[1:])]
+            for row in panel.itertuples()
+        ],
+        dtype=float,
+    )
+    coefficients, rss, rank, _ = np.linalg.lstsq(exog, panel["score"].to_numpy(), rcond=None)
+    # One row per product: the average, over the panelists, of what the model predicts for that product.
+    contrast = np.array(
+        [[1.0, *(p == q for q in products[1:]), *[1 / len(panelists)] * (len(panelists) - 1)] for p in products],
+        dtype=float,
+    )
+    variance = rss[0] / (len(panel) - rank)
+    return contrast @ coefficients, variance * contrast @ np.linalg.inv(exog.T @ exog) @ contrast.T
+
+
+def test_products_are_compared_on_means_adjusted_for_the_panelists() -> None:
+    """Panelists who missed a product do not move it: the means and errors are those of a direct fit."""
+    panel = _panel_with_missing_high_scorers(np.random.default_rng(2))
+    means, covariance = _least_squares_means(panel)
+    result = compare_products(panel, factors=["product"])
+    np.testing.assert_allclose(result.means["adjusted_mean"], means, rtol=1e-9)
+    pairs = [(0, 1), (0, 2), (1, 2)]
+    np.testing.assert_allclose(result.tukey["meandiff"], [means[i] - means[j] for i, j in pairs], atol=1e-9)
+    variances = [covariance[i, i] + covariance[j, j] - 2 * covariance[i, j] for i, j in pairs]
+    np.testing.assert_allclose(result.tukey["se"], np.sqrt(np.divide(variances, 2)), rtol=1e-9)
+    # The plain mean of B is far below the others, because the highest scorers did not score it.
+    plain = result.means.set_index("product")["mean"]
+    assert plain["A"] - plain["B"] > 0.5
+    assert not result.tukey["reject"].any()
+    assert set(result.letters["letters"]) == {"a"}
+
+
+@pytest.mark.slow
+def test_identical_products_are_separated_at_the_stated_rate_when_panelists_missed_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Some pair was called different in every such panel when the plain means were compared; 5% is stated.
+
+    Every panel has the same size, so the studentized range's 5% point is worked out once (scipy takes 0.1 s for it).
+    """
+    n_levels, df_err = 3, 18  # 32 scores, less 12 panelists and 2 differences between products
+    critical = float(studentized_range.ppf(0.95, n_levels, df_err))
+
+    def tail(q_stat: float, *shape: float) -> float:
+        assert shape == (n_levels, df_err)
+        return 0.0 if q_stat > critical else 1.0
+
+    stand_in = SimpleNamespace(ppf=lambda *_: critical, sf=tail)
+    monkeypatch.setattr("process_improve.sensory.designed.studentized_range", stand_in)
+    assert_rate(
+        lambda rng: bool(tukey_hsd(_panel_with_missing_high_scorers(rng), factor="product")["reject"].any()),
+        0.05,
+        draws=1500,
+    )
+
+
+def test_levels_are_ordered_by_their_adjusted_means() -> None:
+    """B is best for each panelist who scored it, and its plain mean is lowest."""
+    panel = _panel_with_missing_high_scorers(np.random.default_rng(2))
+    panel.loc[panel["product"] == "B", "score"] += 0.6
+    result = compare_products(panel, factors=["product"])
+    assert result.means.set_index("product")["mean"].idxmin() == "B"
+    assert result.letters["product"].iloc[0] == "B"
+
+
+def test_products_scored_by_separate_panelists_are_not_compared() -> None:
+    """A and B went to one half of the panel, C and D to the other: only A-B and C-D can be told from the panelists."""
+    rng = np.random.default_rng(6)
+    panel = pd.DataFrame(
+        {"panelist_id": f"P{i}", "product": product, "attribute": "A", "score": i + rng.normal(0.0, 0.3)}
+        for i in range(8)
+        for product in ("AB" if i < 4 else "CD")
+    )
+    result = compare_products(panel, factors=["product"])
+    tukey = result.tukey.set_index(["group1", "group2"])
+    apart = [("A", "C"), ("A", "D"), ("B", "C"), ("B", "D")]
+    assert tukey.loc[apart, ["meandiff", "se", "q_stat", "p_value", "ci_low", "ci_high"]].isna().all(axis=None)
+    assert not tukey["reject"].any()
+    own = panel.pivot_table(index="panelist_id", columns="product", values="score")
+    assert tukey.loc[("A", "B"), "meandiff"] == pytest.approx((own["A"] - own["B"]).mean())
+    assert result.means["adjusted_mean"].isna().all()
+
+
 def test_dunnett_flags_only_the_true_treatment(panel: pd.DataFrame) -> None:
     ref = panel[panel["condition"] == "REF"]
     dunnett = dunnett_vs_control(ref, factor="formulation", control="Control")
@@ -330,7 +433,7 @@ def test_dunnett_skips_attributes_without_a_usable_control() -> None:
 @pytest.mark.parametrize(
     ("helper", "run"),
     [
-        pytest.param("_blocked_error", lambda p: tukey_hsd(p, factor="formulation"), id="tukey-error-model"),
+        pytest.param("_adjusted_means", lambda p: tukey_hsd(p, factor="formulation"), id="tukey-error-model"),
         pytest.param(
             "_scipy_dunnett",
             lambda p: dunnett_vs_control(p, factor="formulation", control="Control"),

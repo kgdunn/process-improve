@@ -403,7 +403,7 @@ effects.
    result.tukey  # all-pairwise Tukey HSD contrasts
    result.dunnett  # each formulation vs the Control
    result.letters  # compact-letter display: shared letter => not separable
-   result.means  # per-level mean with a confidence interval
+   result.means  # per-level mean with a confidence interval, and the adjusted mean
 
 Set ``within="condition"`` to run the post-hoc tests as *simple effects*
 separately within each aging condition, which is the right follow-up once the
@@ -428,6 +428,15 @@ claim across the whole family of comparisons), but over different families:
   where :math:`g` is the number of treatments and :math:`\nu` the error degrees
   of freedom. The compact-letter display in ``result.letters`` summarizes it:
   treatments that share a letter are not separable.
+
+  The means :math:`\bar{y}` are adjusted for the panelists, as the error is: each
+  panelist counts once in every mean. With a complete panel they are the plain
+  means, and the rule above is exact. When a panelist missed a treatment, the
+  adjusted means and their standard errors come from the fitted model, so that a
+  treatment is not marked down because the panelists who score high did not score
+  it. ``result.means`` lists both, as ``mean`` and ``adjusted_mean``. Two treatments
+  that were scored by separate groups of panelists cannot be compared, and their row
+  is ``NaN``.
 
 - **Dunnett** compares **each treatment to one control**. Because those
   comparisons all share the control mean they are correlated, so the critical
