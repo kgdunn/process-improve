@@ -644,6 +644,17 @@ def test_a_term_confounded_with_the_blocks_is_named_and_left_out_of_a_model_that
 
 
 @pytest.mark.slow
+def test_blocks_that_hide_every_factor_are_named_and_no_model_is_blamed() -> None:
+    days = ["1"] * 4 + ["2"] * 4
+    runs = [[-1.0] if day == "1" else [1.0] for day in days]
+    review = reviewed(with_blocks(table_of(runs, [5.1, 4.8, 5.3, 4.9, 7.2, 6.8, 7.1, 7.0]), days))
+    assert "Confounded with the blocks: A. " in review["by_id"]["blocking"]["reason"]
+    assert review["by_id"]["model"]["status"] == "cannot_tell"
+    assert "every factor is confounded with the blocks" in review["by_id"]["model"]["reason"]
+    assert not titles(review) & {"The model does not fit", "The results are too few for the factors"}
+
+
+@pytest.mark.slow
 def test_a_blank_result_is_reviewed_as_its_run_left_out_of_the_table_would_be() -> None:
     settings = np.random.default_rng(42).permutation(np.array(HALF)).tolist()
     results: list[Any] = drawn(settings, np.random.default_rng(43)).tolist()

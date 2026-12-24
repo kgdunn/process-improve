@@ -807,8 +807,10 @@ def _blocking(runs: Runs) -> Answer:
     if not runs.block:
         return Answer("not_applicable", "The table names no blocks.")
     words = f"The table names blocks, and the fits hold them: {len({row['Block'] for row in runs.rows})} blocks."
-    if hidden := _model_of(runs).confounded:
-        words += f" Confounded with the blocks, and left out of the fits: {', '.join(map(runs.headed, hidden))}."
+    chosen = _model_of(runs)
+    if hidden := chosen.confounded:
+        out = "" if set(hidden) >= set(chosen.terms) else ", and left out of the fits"
+        words += f" Confounded with the blocks{out}: {', '.join(map(runs.headed, hidden))}."
         return Answer("concern", words + " A difference between the blocks and such an effect look the same.")
     return Answer("ok", words)
 
@@ -1007,13 +1009,21 @@ def _in_full(runs: Runs) -> Model:
     return (_blending if runs.parts else _factorial)(runs, list(range(len(runs.rows))))
 
 
-def _model(name: str, fit: Fit, call: str, blend: bool = False) -> Answer | None:
-    summary, lack = fit.get("model_summary") or {}, (fit.get("lack_of_fit") or {}).get("p_value")
-    if summary.get("rank_deficient") and blend:
+def _not_estimated(name: str, blend: bool, hidden: bool) -> Answer:
+    """Say why no model the rules know can be estimated: of a mixture, beside the blocks, or for want of results."""
+    if blend:
         return Answer("cannot_tell", f"{name}: the runs cannot estimate any of the blending models these rules know.")
+    if hidden:
+        words = f"{name}: every factor is confounded with the blocks, so no model tells an effect from a difference "
+        return Answer("cannot_tell", words + "between the blocks.")
+    words = f"{name}: the runs with a result are too few to estimate an effect for each factor."
+    return Answer("problem", words, means="too_few")
+
+
+def _model(name: str, fit: Fit, call: str, blend: bool = False, hidden: bool = False) -> Answer | None:
+    summary, lack = fit.get("model_summary") or {}, (fit.get("lack_of_fit") or {}).get("p_value")
     if summary.get("rank_deficient"):
-        words = f"{name}: the runs with a result are too few to estimate an effect for each factor."
-        return Answer("problem", words, means="too_few")
+        return _not_estimated(name, blend, hidden)
     if _exact(fit):
         return Answer("cannot_tell", f"{name}: {EXACT}. Nothing is left to show whether it lacks a term.")
     if isinstance(lack, int | float) and lack < P_VALUE:
@@ -1171,7 +1181,7 @@ def _fit_checks(
         name = runs.heading(response)
         bent = curved.get(response)
         curvature = _curvature(name, fit, call, _by_the_residual(runs, response, bent[1], bent[0]) if bent else None)
-        model = _model(name, fit, call, bool(runs.parts))
+        model = _model(name, fit, call, bool(runs.parts), bool(_model_of(runs, response).confounded))
         if model:
             model.reason += _too_few(runs, response)
         if curvature and curvature.status == "problem" and model and model.status == "ok":
