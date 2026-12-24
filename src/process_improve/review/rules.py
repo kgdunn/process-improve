@@ -1076,7 +1076,8 @@ def _seen(runs: Runs) -> Answer:
         return Answer("not_applicable", "No factor is a number: the response has no curve between labels.")
     if _model_of(runs).kind == "quadratic":
         return Answer("ok", "Some factor has three settings or more, so the runs can see curvature in it.")
-    return UNKNOWN if runs.two_level() and any(runs.centre()) else _unseen(runs, numeric)
+    asked = any(_square(runs, response["name"]) for response in runs.responses)  # a test was, and it gave nothing
+    return UNKNOWN if asked else _unseen(runs, numeric)
 
 
 def _unseen(runs: Runs, numeric: list[str]) -> Answer:

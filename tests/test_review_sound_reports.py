@@ -510,6 +510,13 @@ for words in ("The model is of the loss, which is 100 - y.", "The signs are oppo
         return in_units(data), f"{words}\n" + plain(fitted(data.assign(y=100 - data["y"])))
 
 
+@sound("a loss, with levels the other way round")
+def both_ways(seed: int) -> Case:
+    data = runs(seed)
+    turned = data.assign(Temp=-data["Temp"], y=100 - data["y"])
+    return in_units(data), "The model is of the loss. Temp: -1 = 170, +1 = 150.\n\n" + plain(fitted(turned))
+
+
 for words in (
     "An effect is the average at the low setting minus the average at the high setting.",
     "An effect is the change from the high to the low setting.",

@@ -982,9 +982,11 @@ def test_settings_that_cannot_show_a_curve_are_not_said_to_show_none() -> None:
     corners = np.round(160 + 10 * np.array(factorial(3) * 2) + np.random.default_rng(62).normal(0, 0.2, (16, 3)), 1)
     said, _ = answered(corners.tolist())
     assert (said[0], said[1][:42]) == ("concern", "The settings lie near the two ends of each")
-    screening = [[0, 1, 1, 1], [1, 0, 1, -1], [1, -1, 0, 1], [1, 1, -1, 0]]
-    definitive = [[way * x for x in run] for run in screening for way in (1.0, -1.0)] + [[0.0] * 4]
-    said, asked = answered(definitive)
+    # Nine runs of a 3^4: the squares go with the products of the factors, which main effects leave out.
+    ninths = [[a, b, (a + b) % 3, (a + 2 * b) % 3] for a in range(3) for b in range(3)]
+    said, asked = answered(ninths * 2)
     assert said[0] == "cannot_tell"
     assert said[1].endswith("no test of curvature was made.")
     assert "nothing tested whether the model lacks a curved term" in asked[-1]["said"]
+    said, _ = answered(centred(factorial(3), 3))
+    assert said == ("cannot_tell", rules.UNKNOWN.reason), "a test was asked for, and gave nothing"
