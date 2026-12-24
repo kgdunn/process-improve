@@ -4097,7 +4097,8 @@ def optimize_responses(  # noqa: PLR0913
         best for one response. For two responses that is the worst on the front; for three
         or more it is an estimate, and a point of the front can be worse. The time grows
         with the number of weight vectors and of factors, and two-level categorical factors,
-        whose levels are each searched, multiply it by up to about eight.
+        whose levels are each searched, multiply it by up to 32: a front of six
+        takes half a minute.
     region : DesignRegion or None
         The region the optimum must lie in, for ``"desirability"`` and
         ``"pareto_front"``: the same constraints the design was built under
