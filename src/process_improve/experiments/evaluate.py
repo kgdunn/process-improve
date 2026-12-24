@@ -50,6 +50,7 @@ from patsy import categorical as patsy_categorical
 from patsy.design_info import DesignInfo
 from scipy import stats
 
+from process_improve._linalg import DEFAULT_RTOL, relative_tolerance
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._expression_text import refuse_unreadable
@@ -2563,14 +2564,13 @@ def _compute_alias_structure(ctx: _EvalContext) -> dict[str, Any]:
     """Alias structure: which effects are aliased with which others.
 
     Uses GF(2) arithmetic when the generators describe the whole design; falls back to
-    correlation-based detection otherwise.
+    correlation-based detection otherwise. The chains list full aliases only. Outside the regular
+    fractions two effects can also be aliased in part, as in a Plackett-Burman design; the note
+    then counts those pairs and says where to read them (:func:`_note_beyond_full_aliases`).
     """
     if _generator_chains_apply(ctx):
         return _alias_structure_from_generators(ctx)
-    result = _alias_structure_from_correlation(ctx)
-    if ctx.generators:
-        result["note"] = _cube_only_note(ctx)
-    return result
+    return _alias_structure_from_correlation(ctx) | _note_beyond_full_aliases(ctx)
 
 
 def _treatment_names(ctx: _EvalContext) -> list[str]:
@@ -2876,8 +2876,9 @@ def _compute_confounding(ctx: _EvalContext) -> dict[str, Any]:
     """Confounding structure: pairs of effects that cannot be distinguished."""
     alias_result = _compute_alias_structure(ctx)
     alias_chains = alias_result.get("alias_structure", [])
+    note = {"note": alias_result["note"]} if "note" in alias_result else {}
     if not alias_chains:
-        return {"confounding": [], "note": "No confounding detected."}
+        return {"confounding": [], "note": "No confounding detected."} | note
 
     confounding_list: list[dict[str, Any]] = []
     # Both alias-structure builders write every chain as "effect = alias + alias - alias ...".
@@ -2890,48 +2891,112 @@ def _compute_confounding(ctx: _EvalContext) -> dict[str, Any]:
                 "confounded_with": confounded,
             }
         )
-    return {"confounding": confounding_list}
+    return {"confounding": confounding_list} | note
+
+
+@dataclass
+class _EffectColumns:
+    """The columns of every main effect and two-factor interaction of a design, and what the runs say of them."""
+
+    names: list[str]  # "A", "A:B"
+    slices: list[slice]  # each effect's columns: one, or several for a factor of three or more labels
+    columns: np.ndarray
+    unit: np.ndarray  # the columns centred and scaled to unit length; a constant column is all zeros
+    live: np.ndarray  # whether each column varies over the runs
+
+
+def _effect_columns(ctx: _EvalContext) -> _EffectColumns:
+    """Build the columns of every main effect and two-factor interaction, whatever the model.
+
+    A label factor is in orthogonal contrasts whatever ``categorical_coding`` is: aliasing belongs to
+    the design, and in 0/1 dummy columns a factor would correlate with its own interactions in a full
+    factorial too.
+    """
+    names = [name for name in ctx.factor_names if name != "Block"]
+    data = _patsy_data(ctx.design_df[names], "orthogonal", ctx.reduced_rank)
+    dm = dmatrix(pairwise_rhs(names), data, return_type="dataframe")
+    X = np.asarray(dm, dtype=float)
+    # A label factor with one label in every run has no column, so it has no effect to list.
+    slices = dm.design_info.term_slices
+    terms = {term: cols for term, cols in slices.items() if term.factors and cols.stop > cols.start}
+    std = X.std(axis=0)
+    live = std > np.sqrt(np.finfo(float).eps)
+    unit = np.zeros_like(X)
+    unit[:, live] = (X[:, live] - X[:, live].mean(axis=0)) / (std[live] * np.sqrt(len(X)))
+    effects = [":".join(f.name() for f in term.factors) for term in terms]
+    return _EffectColumns(effects, list(terms.values()), X, unit, live)
+
+
+def _note_beyond_full_aliases(ctx: _EvalContext) -> dict[str, str]:
+    """Return the note of an aliasing read from the columns: the cube's generators, and the partial aliases.
+
+    Two effects are aliased in part when their columns are correlated and yet not full aliases of
+    each other: each biases the other's estimate when it is left out of the model. Empty when there
+    is nothing to say.
+    """
+    notes = [_cube_only_note(ctx)] if ctx.generators else []
+    found = _effect_columns(ctx)
+    first = [columns.start for columns in found.slices]  # the effects' columns follow each other
+    r = np.abs(found.unit.T @ found.unit)
+    between = np.maximum.reduceat(np.maximum.reduceat(r, first, axis=0), first, axis=1)
+    pairs = between[np.triu_indices(len(first), 1)]
+    partial = pairs[(pairs > _CORRELATION_TOLERANCE) & (pairs <= _FULL_ALIAS_THRESHOLD)]
+    if partial.size:
+        notes.append(
+            f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions are partly "
+            f"aliased: their columns are correlated, |r| up to {partial.max():.3g}. Only full aliases are listed. "
+            "For the partial ones, evaluate the main-effects model with the metrics alias_matrix (the bias of each "
+            "main effect by each interaction) and column_correlation (the correlation of each pair)."
+        )
+    return {"note": " ".join(notes)} if notes else {}
+
+
+def _set_by_others(found: _EffectColumns) -> np.ndarray:
+    """Say of each effect whether the other main effects and two-factor interactions reproduce it.
+
+    They do when one of its columns, or a combination of them, has a multiple correlation with the other
+    effects' columns (and the constant) above the threshold of a full alias: 1 for an exact linear
+    combination, which no analysis can separate. One singular value decomposition answers for every
+    effect. An effect with weight in the null space of the columns is an exact combination of the
+    others; for the rest, 1 less the squared multiple correlation is the inverse of the effect's
+    generalized variance inflation factor, read from the pseudo-inverse of the information matrix.
+    """
+    _, sizes, right = np.linalg.svd(found.unit, full_matrices=False)
+    held = sizes > relative_tolerance(sizes)
+    right, sizes = right[held], sizes[held]
+    weights = right.T / sizes
+    in_null_space = 1.0 - (right**2).sum(axis=0) > DEFAULT_RTOL
+    lost = []
+    for columns in found.slices:
+        reproduced = bool(in_null_space[columns].any())
+        if not reproduced:
+            variance = weights[columns] @ weights[columns].T
+            own = found.unit[:, columns].T @ found.unit[:, columns]
+            inflation = float(np.linalg.eigvals(variance @ own).real.max())
+            reproduced = 1.0 - 1.0 / inflation > _FULL_ALIAS_THRESHOLD**2
+        lost.append(reproduced)
+    return np.array(lost)
 
 
 def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[str], list[str]]:
     """Clear main effects and 2FIs, and those lost to the blocks, read from the design's own columns.
 
-    Builds every main-effect and two-factor-interaction column (categorical factors
-    contrast-coded by patsy) and calls a term clear when none of its columns is fully
-    correlated (``|r| > 0.995``) with a column of another main effect or 2FI. A term
+    An effect is clear when the other main effects and two-factor interactions do not reproduce
+    it (:func:`_set_by_others`), so that a model with all of them determines it. A term
     whose column is constant (aliased with the intercept) is not estimable, so not clear;
     nor is a term confounded with the blocks in whole or in part, which is returned third.
     """
-    names = [name for name in ctx.factor_names if name != "Block"]
-    rhs = pairwise_rhs(names)
-    dm = dmatrix(
-        rhs, _patsy_data(ctx.design_df[names], ctx.categorical_coding, ctx.reduced_rank), return_type="dataframe"
-    )
-    X = np.asarray(dm, dtype=float)
-    terms: list[tuple[tuple[str, ...], list[int]]] = [
-        (tuple(f.name() for f in term.factors), list(range(sl.start, sl.stop)))
-        for term, sl in dm.design_info.term_slices.items()
-        if term.factors
-    ]
-    std = X.std(axis=0)
-    live = std > np.sqrt(np.finfo(float).eps)
-    Z = np.zeros_like(X)
-    Z[:, live] = (X[:, live] - X[:, live].mean(axis=0)) / std[live]
-    aliased = np.abs(Z.T @ Z / X.shape[0]) > _FULL_ALIAS_THRESHOLD
-
+    found = _effect_columns(ctx)
     clear_main: list[str] = []
     clear_2fi: list[str] = []
     lost: list[str] = []
-    for factors, cols in terms:
-        if not live[cols].all():
+    for name, columns, reproduced in zip(found.names, found.slices, _set_by_others(found), strict=True):
+        if not found.live[columns].all():
             continue
-        if _lost_to_blocks(X[:, cols], ctx):
-            lost.append(":".join(factors))
-            continue
-        others = [c for other, other_cols in terms if other != factors for c in other_cols if live[c]]
-        if aliased[np.ix_(cols, others)].any():
-            continue
-        (clear_main if len(factors) == 1 else clear_2fi).append(":".join(factors))
+        if _lost_to_blocks(found.columns[:, columns], ctx):
+            lost.append(name)
+        elif not reproduced:
+            (clear_2fi if ":" in name else clear_main).append(name)
     return clear_main, clear_2fi, lost
 
 
@@ -2944,8 +3009,17 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
     from the sets of factors in each word, so the result does not depend on how
     long the factor names are. Two-factor interactions are named ``"A:B"``.
 
+    In any design that is so when the model of the intercept, every main effect and every
+    two-factor interaction determines the effect: its column is not a linear combination of the
+    others. On a regular fraction this is Wu and Hamada's definition, and it gives no more than
+    ``N - 1`` clear effects in ``N`` runs whatever the design. An effect may be clear and yet correlated
+    with others, as in a full factorial with a run lost: it can be estimated free of them, by a model that
+    holds them, with a larger variance. A column that the others reproduce with a multiple correlation above
+    0.995 counts as a combination of them, the threshold ``alias_structure`` lists a full alias at.
+    Squares and interactions of three or more factors are not looked at.
+
     With generators that describe the whole design, the aliases come from the
-    defining relation; otherwise from the correlations of the design's columns.
+    defining relation; otherwise from the design's columns.
 
     In a design run in fixed blocks, an effect confounded with the blocks is not clear:
     it is a difference between blocks. Those effects are listed under
@@ -2974,9 +3048,7 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
     result: dict[str, Any] = {
         "clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi, **named(lost_names)}
     }
-    if ctx.generators:
-        result["note"] = _cube_only_note(ctx)
-    return result
+    return result | _note_beyond_full_aliases(ctx)
 
 
 def _compute_minimum_aberration(ctx: _EvalContext) -> dict[str, Any]:

@@ -97,7 +97,9 @@ class EvaluateDesignInput(BaseModel):
             "outside that model, as every main effect of a resolution III fraction is, has no power; ignores the "
             "model: for the power of the model's coefficients use power), "
             "degrees_of_freedom, alias_structure, alias_matrix, "
-            "confounding, resolution, defining_relation, clear_effects, "
+            "confounding (as alias_structure, full aliases only; notes says when effects are partly aliased), "
+            "resolution, defining_relation, clear_effects (the main effects and two-factor interactions that the "
+            "model of all of them determines), "
             "minimum_aberration, moment_aberration. A matrix of more terms a side than the server's formula-term "
             "cap (settings.max_formula_terms) is left out, its summary values kept, and 'left_out' says so."
         ),

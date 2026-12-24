@@ -416,6 +416,16 @@ is the most factors in an interaction a chain lists:
    print(evaluate_design(half, metric="alias_structure", max_alias_order=2)["alias_structure"][:3])
    # ['A = BD - CE', 'B = AD', 'C = -AE']
 
+``clear_effects`` names the main effects and two-factor interactions that the model of all of them
+determines: an effect whose column is not a linear combination of the others. On a regular
+fraction that is an effect aliased with no other main effect and no two-factor interaction. A
+12-run Plackett-Burman design in 11 factors has no clear effect, a definitive screening design in
+four factors or more has its main effects only, and a design of :math:`N` runs has at most
+:math:`N - 1` of them. Squares are not looked at. In designs like those two, effects are aliased in part:
+``alias_structure`` and ``confounding`` list full aliases only, and ``result["notes"]`` then says how many
+pairs are partly aliased and how large the largest correlation is. The ``alias_matrix`` metric of the
+main-effects model gives the bias, and ``column_correlation`` the correlation of each pair.
+
 A design run in fixed blocks loses the words confounded with its blocks, and every
 alias of those words. A main effect or two-factor interaction among them is the
 difference between blocks, so it is not clear: ``clear_effects`` lists it under

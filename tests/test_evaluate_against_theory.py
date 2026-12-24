@@ -1,0 +1,162 @@
+"""What ``evaluate_design`` says of a design, against what theory or numpy says of it.
+
+Each expected answer here is worked in the test (a rank, a correlation, a dense sample of the region)
+or is what the theory of the design gives; none is recorded from the package.
+"""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from process_improve.experiments import Factor, evaluate_design, generate_design
+
+ALIASING = ["clear_effects", "alias_structure", "confounding"]
+
+
+def _factors(k: int) -> list[Factor]:
+    return [Factor(name=name, low=-1, high=1) for name in "ABCDEFGHJKL"[:k]]
+
+
+def _runs(design) -> pd.DataFrame:
+    """Return a generated design as its coded runs alone, without what the generator recorded."""
+    return pd.DataFrame(design.design)[list(design.factor_names)].astype(float)
+
+
+def _factorial(k: int) -> pd.DataFrame:
+    return pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=k)), columns=list("ABCDEFGH"[:k]))
+
+
+def _plackett_burman_12() -> pd.DataFrame:
+    """Return the 12-run design of Plackett and Burman (1946): their first row turned, and a row of -1."""
+    row = np.array([1, 1, -1, 1, 1, 1, -1, -1, -1, 1, -1], dtype=float)
+    return pd.DataFrame(np.vstack([[np.roll(row, i) for i in range(11)], -np.ones(11)]), columns=list("ABCDEFGHJKL"))
+
+
+def _clear(design, **options) -> list[str]:
+    found = evaluate_design(design, model="main_effects", metric="clear_effects", **options)["clear_effects"]
+    return found["main_effects"] + found["two_factor_interactions"]
+
+
+def _not_combinations_of_the_others(runs: pd.DataFrame) -> list[str]:
+    """Return the effects whose column raises the rank of the intercept and every other effect's column."""
+    columns = {name: runs[name].to_numpy() for name in runs}
+    columns |= {f"{a}:{b}": (runs[a] * runs[b]).to_numpy() for a, b in itertools.combinations(runs, 2)}
+    names, matrix = list(columns), np.column_stack([np.ones(len(runs)), *columns.values()])
+    rank = np.linalg.matrix_rank(matrix)
+    return [n for j, n in enumerate(names, 1) if np.linalg.matrix_rank(np.delete(matrix, j, axis=1)) < rank]
+
+
+class TestClearEffectsOfAnyDesign:
+    """EX6-01: an effect called clear is determined by the model of every main effect and interaction."""
+
+    def test_no_effect_of_a_saturated_plackett_burman_design_is_clear(self) -> None:
+        """Each main effect is correlated 1/3 with the 45 interactions of the others: 66 effects from 12 runs."""
+        runs = _plackett_burman_12()
+        np.testing.assert_allclose(runs.T @ runs, 12 * np.eye(11))
+        assert _clear(runs) == []
+
+    @pytest.mark.parametrize("k", [4, 5, 6, 7, 8])
+    def test_a_definitive_screening_design_has_clear_main_effects_only(self, k: int) -> None:
+        """Its main effects are orthogonal to every second-order term; its interactions are partly aliased."""
+        assert _clear(generate_design(_factors(k), "dsd", random_state=1)) == list("ABCDEFGH"[:k])
+
+    @pytest.mark.parametrize("lost", range(8))
+    def test_every_effect_of_a_factorial_with_one_run_lost_is_clear(self, lost: int) -> None:
+        """Seven runs determine the intercept, three main effects and three interactions."""
+        assert _clear(_factorial(3).drop(index=lost)) == ["A", "B", "C", "A:B", "A:C", "B:C"]
+
+    @pytest.mark.parametrize(
+        ("k", "generators"),
+        [
+            (3, ["C=AB"]),
+            (5, ["D=AB", "E=AC"]),
+            (7, ["D=AB", "E=AC", "F=BC", "G=ABC"]),
+            (6, ["D=AB", "E=AC", "F=-BC"]),
+            (4, ["D=ABC"]),
+            (6, ["E=ABC", "F=BCD"]),
+            (7, ["F=ABCD", "G=ABDE"]),
+            (5, ["E=ABCD"]),
+            (8, ["G=ABCD", "H=ABEF"]),
+        ],
+    )
+    def test_a_regular_fraction_answers_as_its_defining_relation_does(self, k: int, generators: list[str]) -> None:
+        """Wu and Hamada's definition, worked from the words, whether or not the runs come with their generators."""
+        words = [frozenset(g.replace("=", "").replace("-", "")) for g in generators]
+        relation = set(words)
+        for _ in words:
+            relation |= {a ^ b for a, b in itertools.product(relation, words) if a != b}
+        effects = [frozenset(e) for order in (1, 2) for e in itertools.combinations("ABCDEFGH"[:k], order)]
+        expected = [":".join(sorted(e)) for e in effects if all(len(e ^ word) >= 3 for word in relation)]
+        design = generate_design(_factors(k), "fractional_factorial", generators=generators, n_center_points=0)
+        assert _clear(design) == expected
+        assert _clear(_runs(design)) == expected
+
+    @pytest.mark.parametrize("seed", range(12))
+    def test_random_designs_agree_with_numpys_rank(self, seed: int) -> None:
+        """Clear effects are the ones that raise the rank, and never more than N - 1 of them."""
+        rng = np.random.default_rng(seed)
+        n, k = int(rng.integers(6, 17)), int(rng.integers(3, 7))
+        runs = pd.DataFrame(rng.choice([-1.0, 0.0, 1.0], size=(n, k)), columns=list("ABCDEF"[:k]))
+        clear = _clear(runs)
+        assert clear == _not_combinations_of_the_others(runs)
+        assert len(clear) <= n - 1
+
+    def test_an_effect_that_only_rounding_separates_is_not_clear(self) -> None:
+        """Proportions written to three digits add to 0.999 or 1: no analysis separates the components."""
+        blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (0.333, 0.333, 0.333)]
+        runs = pd.DataFrame(blends, columns=list("ABC"), dtype=float)
+        assert not {"A", "B", "C"} & set(_clear(runs))
+
+    @pytest.mark.parametrize("coding", [None, "effect", "orthogonal", "treatment"])
+    def test_label_factors_are_judged_the_same_in_every_coding(self, coding: str | None) -> None:
+        full = pd.DataFrame(list(itertools.product("abc", "xy", [-1.0, 1.0])), columns=["T", "U", "V"])
+        assert _clear(full, categorical_coding=coding) == ["T", "U", "V", "T:U", "T:V", "U:V"]
+        assert evaluate_design(full, metric="confounding", categorical_coding=coding)["notes"] == {
+            "confounding": "No confounding detected."
+        }
+        # Three labels and two factors tied to them: V is a contrast of T's labels in these runs.
+        tied = full.assign(V=np.where(full["T"] == "c", 1.0, -1.0)).drop_duplicates()
+        assert not {"T", "V"} & set(_clear(tied, categorical_coding=coding))
+
+    def test_a_label_factor_that_never_changes_has_no_effect(self) -> None:
+        assert _clear(_factorial(2).assign(C="x")) == ["A", "B", "A:B"]
+
+
+class TestPartialAliasesAreNamed:
+    """EX6-01: the full aliases stay what they are, and the result says when there are partial ones."""
+
+    @pytest.mark.parametrize("design", ["plackett_burman", "dsd", "one run lost"])
+    def test_the_note_counts_the_pairs_and_gives_the_largest_correlation(self, design: str) -> None:
+        runs = {
+            "plackett_burman": _plackett_burman_12,
+            "dsd": lambda: _runs(generate_design(_factors(6), "dsd", random_state=1)),
+            "one run lost": lambda: _factorial(3).iloc[1:],
+        }[design]()
+        columns = [runs[name] for name in runs] + [runs[a] * runs[b] for a, b in itertools.combinations(runs, 2)]
+        r = np.abs(np.corrcoef(np.array(columns)))[np.triu_indices(len(columns), 1)]
+        found = evaluate_design(runs, model="main_effects", metric=ALIASING)
+        assert (found["alias_structure"], found["confounding"]) == ([], [])
+        for metric in ALIASING:
+            note = found["notes"][metric]
+            assert note.startswith(f"{np.sum(r > 1e-8)} of the {r.size} pairs of main effects and two-factor ")
+            assert f"|r| up to {r.max():.3g}." in note
+            assert "alias_matrix" in note
+            assert "column_correlation" in note
+        assert "No confounding detected" not in str(found)
+
+    def test_a_design_with_full_and_partial_aliases_lists_the_first_and_notes_the_second(self) -> None:
+        """A half fraction with a run lost: A and BC are still one column, and no longer orthogonal to B."""
+        half = _factorial(2).assign(C=lambda d: d.A * d.B)
+        found = evaluate_design(pd.concat([half, half.iloc[1:]]), model="main_effects", metric=ALIASING)
+        assert found["alias_structure"] == ["A = BC", "B = AC", "C = AB"]
+        assert found["confounding"][0] == {"effect": "A", "confounded_with": ["BC"]}
+        assert all("partly aliased" in found["notes"][metric] for metric in ALIASING)
+
+    @pytest.mark.parametrize("design_type", ["full_factorial", "ccd", "box_behnken"])
+    def test_a_design_of_orthogonal_effects_has_no_such_note(self, design_type: str) -> None:
+        found = evaluate_design(_runs(generate_design(_factors(4), design_type)), model="quadratic", metric=ALIASING)
+        assert found["notes"] == {"confounding": "No confounding detected."}
