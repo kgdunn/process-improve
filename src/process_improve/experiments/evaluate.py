@@ -1374,14 +1374,18 @@ def _compute_estimable_interactions(ctx: _EvalContext) -> dict[str, Any]:
 
 
 def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
-    """Pairwise correlation summary among the model's second-order terms.
+    """Pairwise correlation among the model's second-order terms, the main effects first taken out of each.
 
-    The pure-quadratic columns ``x_i^2`` have a non-zero mean, so a raw Pearson
-    correlation between them is inflated by that shared offset and depends on
-    the coding.  To get a coding-invariant measure, each second-order column is
-    first residualized against the intercept-and-main-effect block (the
-    content those columns share by construction) and the correlations are taken
-    on the residuals.
+    Each second-order column is residualized against the intercept and the main effects, and the
+    correlations are taken on the residuals: what two second-order terms have in common beyond the
+    first-order model. That does not change when a factor's coding is shifted, which turns ``x^2``
+    into a mix of ``x^2`` and ``x`` and so changes the plain correlation of two columns.
+
+    The plain correlation is in ``column_correlation``, and it is the one that
+    :func:`~process_improve.experiments.compare.compare_designs` gives as ``max_r``. The two agree when
+    the second-order columns are orthogonal to the main effects, as in a definitive screening design; on
+    four columns of a 12-run Plackett-Burman design they are 0.43 and 0.33. Terms beyond second
+    order are left out.
 
     Returns ``max_abs_r``, ``mean_abs_r``, the full correlation ``matrix`` (as
     nested lists), the ordered ``terms``, and ``by_pair``, the sizes by kind of pair (see
@@ -3453,7 +3457,9 @@ def evaluate_design(  # noqa: PLR0913
         ``"confounding"``, ``"resolution"``, ``"defining_relation"``,
         ``"clear_effects"``, ``"minimum_aberration"``, ``"moment_aberration"``.
         ``"g_efficiency"`` is ``100 * p / (N * max d(x))`` (Atkinson, Donev and
-        Tobias; Montgomery), not its square root. The
+        Tobias; Montgomery), not its square root. ``"correlation"`` is between the model's
+        second-order terms once the main effects are taken out of each; for the plain correlation of
+        their columns, the one :func:`compare_designs` reports, use ``"column_correlation"``. The
         optimality-criterion metrics also accept the opposite suffix as an alias
         (e.g. ``"d_optimality"`` for ``"d_efficiency"``, ``"i_optimality"`` for
         ``"average_prediction_variance"``, ``"a_efficiency"`` for

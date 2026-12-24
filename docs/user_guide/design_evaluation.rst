@@ -188,11 +188,12 @@ Term correlation
 ~~~~~~~~~~~~~~~~~
 
 ``correlation`` summarizes the pairwise correlation among the *second-order*
-terms (pure quadratics and two-factor interactions).  Because the
-:math:`x_i^2` columns have a non-zero mean, a naive Pearson correlation is
-inflated by that shared offset and depends on the coding.  The metric instead
-residualizes each second-order column against the intercept-and-main-effect
-block first, giving a coding-invariant measure.  It returns ``max_abs_r``,
+terms (pure quadratics and two-factor interactions).  It first residualizes each
+second-order column against the intercept and the main effects, so it measures what two
+second-order terms have in common beyond the first-order model, and does not change when a
+factor's coding is shifted.  The plain correlation of the columns does change then; it is in
+``column_correlation``, and is the max :math:`|r|` that ``compare_designs`` reports.  The two
+agree when the second-order columns are orthogonal to the main effects.  It returns ``max_abs_r``,
 ``mean_abs_r``, the full ``matrix``, and ``by_pair``: the largest and the mean
 :math:`|r|`, and the number of pairs, for each kind of pair Jones and Nachtsheim
 (2011) tabulate for definitive screening designs: ``two_squares``,
@@ -618,8 +619,9 @@ its information matrix :math:`\mathbf{M} = \mathbf{X}^T\mathbf{X}`:
   worst-estimated combination of the coefficients has variance :math:`\sigma^2/E`,
   and :math:`G` is the prediction variance at the worst point of the cube.
 - :math:`D = |\mathbf{M}|^{1/p}` is the joint precision of all the coefficients, and
-  max :math:`|r|` the largest correlation between two second-order terms, which the
-  correlation map below draws.
+  max :math:`|r|` the largest correlation between the columns of two second-order terms,
+  which the correlation map below draws. The ``correlation`` metric of ``evaluate_design``
+  takes the main effects out of the columns first, and can differ.
 - Power is the probability of detecting a coefficient of ``effect_size`` noise
   standard deviations at ``significance_level``, for the least precisely estimated
   term of each type the model has. This model has no interactions, so that row is

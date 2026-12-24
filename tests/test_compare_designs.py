@@ -578,7 +578,8 @@ def test_without_a_region_the_comparison_is_what_it_was(case):
     """Recorded before ``region`` was added: every value, note and definition is unchanged.
 
     See tests/fixtures/compare_designs_golden/README.md; on the platform that recorded the
-    fixture the result is bit-identical.
+    fixture the result is bit-identical. One definition was reworded since: max_r says which
+    correlation it is.
     """
     designs = {
         label: pd.DataFrame(design["runs"], columns=design["columns"]) for label, design in case["designs"].items()

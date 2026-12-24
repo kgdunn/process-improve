@@ -12,7 +12,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import Factor, evaluate_design, generate_design
+from process_improve.experiments import Factor, compare_designs, evaluate_design, generate_design
+from process_improve.experiments.compare import MEASURES
 
 ALIASING = ["clear_effects", "alias_structure", "confounding"]
 
@@ -295,3 +296,23 @@ class TestTheOrderOfATerm:
         model = "I(A ** 0.5) + I(B / (2 + A)) + C(T, Treatment('A')) + A:B"
         found = evaluate_design(runs, model=model, metric=["correlation", "column_correlation"])
         assert set(found["correlation"]["terms"]) == {"A:B", "I(B / (2 + A))"}
+
+
+def test_each_correlation_of_second_order_terms_is_the_one_its_text_names() -> None:
+    """EX6-07: compare_designs gives the plain correlation, and evaluate_design's correlation the partial one."""
+    runs = _plackett_burman_12()[list("ABCD")]
+    pairs = np.column_stack([runs[a] * runs[b] for a, b in itertools.combinations("ABCD", 2)])
+    base = np.column_stack([np.ones(12), runs])
+    left = pairs - base @ np.linalg.lstsq(base, pairs, rcond=None)[0]
+    plain, partial = (
+        np.abs(np.corrcoef(columns, rowvar=False))[np.triu_indices(6, 1)].max() for columns in (pairs, left)
+    )
+    assert partial > plain + 0.05
+
+    compared = compare_designs({"PB": runs}, model="main_effects")
+    found = evaluate_design(runs, model="interactions", metric=["correlation", "column_correlation"])
+    assert next(iter(compared.values.values()))["max_r"] == pytest.approx(plain)
+    assert found["column_correlation"]["max_abs_r"] == pytest.approx(plain)
+    assert found["correlation"]["max_abs_r"] == pytest.approx(partial)
+    (measure,) = (m for m in MEASURES if m.key == "max_r")
+    assert "plain correlation" in measure.description

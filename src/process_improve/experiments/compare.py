@@ -13,7 +13,7 @@ the same model, in coded units over the cube :math:`[-1, 1]^k`, on the measures 
   :math:`A/p` and :math:`I`, which average; :math:`E` and :math:`G`, which take the
   worst case of the same two quantities; and :math:`D`, which does neither;
 * the largest absolute correlation between two second-order terms, read off the
-  design's correlation map;
+  design's correlation map: the plain correlation of their two columns over the runs;
 * the power to detect a main effect, a two-factor interaction and a quadratic of a
   stated size.
 
@@ -196,7 +196,8 @@ MEASURES: tuple[Measure, ...] = (
         "lower",
         "Neither",
         "The largest absolute correlation between two second-order terms (squares and two-factor "
-        "interactions), whether or not the model includes them.",
+        "interactions), whether or not the model includes them: the plain correlation of their columns over "
+        "the runs, the main effects not taken out.",
     ),
     Measure(
         "power_main",
@@ -884,7 +885,11 @@ def _correlations(x: np.ndarray, names: Sequence[str], categorical: np.ndarray |
 
 
 def _largest_second_order_r(correlations: pd.DataFrame, k: int) -> float | None:
-    """Return the largest |r| between two different second-order terms, or None without a pair."""
+    """Return the largest |r| between two different second-order terms, or None without a pair.
+
+    ``evaluate_design``'s ``column_correlation`` gives the same; its ``correlation`` first takes the main
+    effects out of each column.
+    """
     block = np.abs(correlations.to_numpy()[k:, k:])
     np.fill_diagonal(block, np.nan)
     return None if np.all(np.isnan(block)) else float(np.nanmax(block))
