@@ -511,6 +511,7 @@ def test_a_review_by_rule_passes_the_checker_with_numbers_of_a_hundred_and_more(
     cited = [abs(item["value"]) for check in checks.values() for item in check["evidence"]]
     assert max(cited) > 1e6, "the variance inflation of A:B"
     assert sum(100 <= value < 1e4 for value in cited) >= 2
+    assert not [check["reason"] for check in checks.values() if "e+" in check["reason"]], "2330952, not 2.33095e+06"
 
 
 @pytest.mark.slow
