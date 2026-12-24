@@ -373,7 +373,7 @@ Also:
     results": open while runs wait for a result, and closed when a study opens with every
     result in, so its run sheet comes sooner. Six processes with a known true model: A typical
     process, Main effects only, An interaction, A maximum inside the ranges, Nothing active,
-    and A random process. A mixture
+    and A random process. Each takes a study of one factor too. A mixture
     has one of its own (a synergy and an antagonism).
 - **A whole curve as a result.** A response that is a curve at each run, such as a spectrum
   or a color over time, pasted under the run sheet.

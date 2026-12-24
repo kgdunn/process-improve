@@ -756,7 +756,8 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "random": {
         "label": "A random process",
         "hint": (
-            "Two or three active factors drawn at random, with an interaction or curvature; "
+            "Two or three active factors drawn at random (the one, in a study of one factor), with an interaction or "
+            "curvature; "
             "simulating again draws a new process."
         ),
         "terms": None,
@@ -6312,7 +6313,10 @@ def _term_name(term: tuple[int, ...], names: list[str]) -> str:
 
 
 def _random_terms(k: int, rng: np.random.Generator) -> dict[tuple[int, ...], float]:
-    """Draw a process: two or three active factors, with an interaction or curvature among them."""
+    """Draw a process: two or three active factors, with an interaction or curvature among them.
+
+    The one factor of a study of one is active, with curvature.
+    """
 
     def size() -> float:
         return round(float(rng.choice([-1.0, 1.0]) * rng.uniform(1.5, 4.0)), 2)
@@ -6320,6 +6324,9 @@ def _random_terms(k: int, rng: np.random.Generator) -> dict[tuple[int, ...], flo
     active = sorted(int(i) for i in rng.choice(k, size=min(k, int(rng.integers(2, 4))), replace=False))
     terms: dict[tuple[int, ...], float] = {(): round(float(rng.uniform(40.0, 80.0)), 1)}
     terms.update({(i,): size() for i in active})
+    if len(active) == 1:
+        terms[(active[0], active[0])] = size()
+        return terms
     i, j = (int(v) for v in sorted(rng.choice(active, size=2, replace=False)))
     terms[(i, j) if rng.random() < 0.6 else (i, i)] = size()
     return terms
