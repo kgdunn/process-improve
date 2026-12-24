@@ -247,7 +247,9 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
     year first ("2026-12-24"). For other labels, such as "24/12/2026", "28.1" and
     "3.2", or "morning", ``drift`` is NaN: pass dates, or an ordered categorical. A
     date written as one number with the day first, such as "28012026", cannot be told
-    from a number and is taken in the order of the numbers.
+    from a number and is taken in the order of the numbers. On three sessions the
+    drift of a steady panelist is beyond 0.9 in size about 30% of the time, as any
+    correlation of three points is.
 
     Examples
     --------
