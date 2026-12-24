@@ -2314,7 +2314,7 @@ def _is_proven(desirability: float, exact: optimize.OptimizeResult | None) -> bo
     None does when it is 1, or when it reaches the bound of the exact search, whichever
     search found the setting that scores it.
     """
-    return desirability >= 1.0 - _FULL_DESIRABILITY or (exact is not None and exact.found.proves(desirability))
+    return bool(desirability >= 1.0 - _FULL_DESIRABILITY or (exact is not None and exact.found.proves(desirability)))
 
 
 def _first_starts(
