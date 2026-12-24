@@ -45,6 +45,8 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from . import calls
 from .schema import CHECKS, same
 
@@ -212,16 +214,33 @@ def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> 
 
 
 def model_for(runs: Runs) -> str:
-    """Name the richest model the distinct settings can fit: quadratic, interactions, or main effects."""
-    levels = [len({row[name] for row in runs.rows}) for name in runs.names]
-    columns = [1 if runs.numeric(name) else count - 1 for name, count in zip(runs.names, levels, strict=True)]
-    main = 1 + sum(columns)
-    crossed = main + sum(a * b for a, b in combinations(columns, 2))
-    curved = crossed + len(columns)
-    points = len({runs.settings(row) for row in runs.rows})
-    if all(runs.numeric(name) for name in runs.names) and min(levels) >= 3 and points >= curved:
+    """Name the richest model whose every term the runs can estimate: quadratic, interactions, or main effects.
+
+    The number of distinct settings does not say it: the centre runs of a two-level design give each factor a third
+    setting, and one degree of freedom for all the squares together; and a fraction of resolution IV can hold more
+    settings than there are two-factor interactions, and alias them with one another.
+    """
+    coded = runs.coded()
+    main = [_columns_of([row[name] for row in coded], runs.numeric(name)) for name in runs.names]
+    crossed = [a[:, [i]] * b for a, b in combinations(main, 2) for i in range(a.shape[1])]
+    straight = [np.ones((len(coded), 1)), *main]
+    if all(runs.numeric(name) for name in runs.names) and _estimable([*straight, *crossed, *(x**2 for x in main)]):
         return "quadratic"
-    return "interactions" if points >= crossed else "main_effects"
+    return "interactions" if _estimable([*straight, *crossed]) else "main_effects"
+
+
+def _columns_of(settings: list[Any], numeric: bool) -> np.ndarray:
+    """Return a factor's columns in a model: its coded settings, or one for each label but the first."""
+    if numeric:
+        return np.array(settings, dtype=float)[:, None]
+    labels = list(dict.fromkeys(settings))
+    return np.array([[float(value == label) for label in labels[1:]] for value in settings])
+
+
+def _estimable(columns: list[np.ndarray]) -> bool:
+    """Whether the runs can estimate every column of a model: none is a sum of the others."""
+    matrix = np.hstack(columns)
+    return matrix.shape[1] <= len(matrix) and int(np.linalg.matrix_rank(matrix)) == matrix.shape[1]
 
 
 # --------------------------------------------------------------------------- the calls a rule asks for
