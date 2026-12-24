@@ -62,8 +62,9 @@ MOST_CLAIMS = 120
 QUOTED_MOST = 300  # a quotation's longest length in a review
 #: The names the tools keep for themselves: the block of a run, and its place in the order the runs were made.
 KEPT_NAMES = {"Block", "RunOrder"}
-#: From here a whole number is written with an exponent, as a browser writes it.
-LONGEST_WHOLE = 1e21
+#: The longest whole number written in full. Past it a float skips whole numbers, so digits written out would be ones
+#: that nobody typed: the exponent it gets there does not pass for exact.
+LONGEST_WHOLE = 2**53
 #: Of several responses, the check takes the worst status: one that cannot be judged counts before one that is fine.
 WORST_FIRST = ("problem", "concern", "cannot_tell", "ok")
 
@@ -933,11 +934,14 @@ NOT_CHECKED = [
 def _shown(value: object) -> str:
     """Write a cell of the table: a whole number with all its digits, and any other with 15, which leaves no noise.
 
-    So 20261201.0 is 20261201, which is not the next day's, and 0.1 + 0.2, as a workbook's formula gives it, is 0.3.
+    So 20261201.0 is 20261201, which is not the next day's, and 0.1 + 0.2, as a workbook's formula gives it, is 0.3. A
+    whole number past :data:`LONGEST_WHOLE` has 15 digits too: the page sends the nearest number it can hold.
     """
-    if not isinstance(value, float):
+    if not isinstance(value, int | float) or isinstance(value, bool):
         return str(value)
-    return str(int(value)) if value.is_integer() and abs(value) < LONGEST_WHOLE else f"{value:.15g}"
+    if abs(value) <= LONGEST_WHOLE and value == int(value):
+        return str(int(value))
+    return f"{value:.15g}"
 
 
 def text_of(table: dict[str, Any]) -> str:

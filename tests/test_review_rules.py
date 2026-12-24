@@ -227,6 +227,22 @@ def test_the_table_a_review_quotes_keeps_the_digits_that_tell_two_runs_apart() -
     ]
 
 
+def test_a_whole_number_past_what_a_float_holds_is_quoted_with_no_digit_nobody_typed() -> None:
+    cells = [
+        float(text) for text in ("12345678901234567", "12345678901234568", "9007199254740992", "-9007199254740992")
+    ]
+    cells.append(12345678901234568)  # as the page's JSON writes the first two
+    table = {"columns": columns(Block="block"), "rows": [[cell] for cell in cells]}
+    quoted = rules.text_of(table).splitlines()[1:]
+    assert quoted == [
+        "1.23456789012346e+16",
+        "1.23456789012346e+16",
+        "9007199254740992",
+        "-9007199254740992",
+        "1.23456789012346e+16",
+    ]
+
+
 def test_a_factor_s_range_is_read_without_the_noise_of_a_computed_setting() -> None:
     table = {"columns": columns(A="factor", y="response"), "rows": [[0.1 + 0.2, 1.0], [1.1 * 3, 2.0], [1.8, 3.0]]}
     factor = rules._reading(rules.read(table), table, {}, "reviewed")["factors"][0]
