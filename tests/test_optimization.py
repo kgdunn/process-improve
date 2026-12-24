@@ -2014,31 +2014,6 @@ class TestCategoricalFactorsTakeTheirLevels:
         assert found["levels"]["lot"] in (1, 2)
         assert found["optimal_actual"]["lot"] == found["levels"]["lot"]
 
-    def test_many_combinations_leave_a_front_undominated(self) -> None:
-        """Five categorical factors: past 64 starts each point of the front is searched from the best of each level."""
-        rng = np.random.default_rng(5)
-        labels = [f"S{i}" for i in range(5)]
-        terms = ["Intercept", "A", *labels, "I(A ** 2)", "A:S0", "A:S1", "S2:S3"]
-        rows = [dict(zip(terms, rng.normal(size=len(terms)), strict=True)) for _ in range(2)]
-        models = [self._model(f"y{i}", row, labels) for i, row in enumerate(rows)]
-        goals = [{"response": f"y{i}", "goal": "maximize"} for i in range(2)]
-        front = optimize_responses(models, goals, method="pareto_front", n_pareto_points=11)["pareto_front"]["front"]
-
-        def both(a: np.ndarray, *s: float) -> np.ndarray:
-            return np.array(
-                [
-                    c["Intercept"] + c["A"] * a + sum(c[name] * at for name, at in zip(labels, s, strict=True))
-                    + c["I(A ** 2)"] * a**2 + c["A:S0"] * a * s[0] + c["A:S1"] * a * s[1] + c["S2:S3"] * s[2] * s[3]
-                    for c in rows
-                ]
-            )  # fmt: skip
-
-        grid = np.hstack(list(self._enumerated(both, 5).values()))
-        assert len(front) > 3
-        for entry in front:
-            y = np.array(list(entry["responses"].values()))[:, None]
-            assert not ((grid >= y - 1e-9).all(axis=0) & (grid > y + 1e-4).any(axis=0)).any()
-
     def test_true_and_false_are_labels(self) -> None:
         """The labels come back as Python's own True and False, not NumPy's."""
         runs = pd.DataFrame({"A": [-1.0, 1.0] * 4, "S": [False] * 4 + [True] * 4})

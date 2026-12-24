@@ -3268,25 +3268,6 @@ def _chebyshev(gaps: np.ndarray, weights: np.ndarray) -> float:
     return float((weights * gaps).max() + _PARETO_AUGMENT * gaps.sum())
 
 
-#: The searches for one point of a front, when categorical factors multiply the starts: the best of each combination.
-_STARTS_OF_A_POINT = 64
-
-
-def _most_promising(
-    starts: list[np.ndarray], columns: list[int], gaps: Callable[[np.ndarray], np.ndarray], weights: np.ndarray
-) -> list[np.ndarray]:
-    """Return the starts, or, of more than :data:`_STARTS_OF_A_POINT`, the nearest of each combination of levels.
-
-    *columns* are those of the categorical factors. A combination with no start would never be searched.
-    """
-    if len(starts) <= _STARTS_OF_A_POINT:
-        return starts
-    of_each: dict[bytes, list[np.ndarray]] = {}
-    for x in sorted(starts, key=lambda x: _chebyshev(gaps(x), weights)):
-        of_each.setdefault(x[columns].tobytes(), []).append(x)
-    return [x for group in of_each.values() for x in group[: _STARTS_OF_A_POINT // len(of_each)]]
-
-
 def _least_chebyshev(
     gaps: Callable[[np.ndarray], np.ndarray],
     weights: np.ndarray,
@@ -3457,8 +3438,7 @@ def _pareto_front(
         return (ideal_utility - utility(x)) / spread
 
     weights = _simplex_weights(len(names), n_points)
-    columns = [factor_names.index(name) for name in labels]
-    found = [_least_chebyshev(gaps, w, space, accept, _most_promising(space.starts, columns, gaps, w)) for w in weights]
+    found = [_least_chebyshev(gaps, w, space, accept, space.starts) for w in weights]
     known = [x for x in found if x is not None]  # a weight with no feasible optimum adds no point
     # Each search again from the point of any weight that is best by its own: a start for one can miss a better
     # valley of the models that another found.
