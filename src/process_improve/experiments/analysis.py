@@ -1052,6 +1052,17 @@ class _Fit:
         same_model = np.allclose(refit.fittedvalues, self.ols.fittedvalues, rtol=0.0, atol=1e-8 * scale)
         return refit if same_model or _rank(refit) > _rank(self.ols) else self.ols
 
+    def components(self) -> dict[str, list[str]]:
+        """Return ``{"mixture_components": [...]}``, the factors that are the components of a mixture.
+
+        The list is empty for a fit that is not to blends: a model of process factors without an intercept has
+        the form of a Scheffe model, and this tells them apart. There is no such key for a Scheffe model fitted to
+        runs that do not sum to 1, for which the runs and the model disagree.
+        """
+        pure = _looks_like_mixture(self.df, self.factor_cols)
+        found = list(self.factor_cols if pure else _mixture_components(self.df, self.factor_cols))
+        return {"mixture_components": found} if found or self.model not in SCHEFFE_MODELS else {}
+
     def factor_coding(self) -> tuple[pd.DataFrame, dict[str, Any]]:
         """Return the data on the coefficients' coded scale, and how each factor not already on it was coded."""
         ranges = self.coding if isinstance(self.coding, Mapping) else {}
@@ -1164,9 +1175,7 @@ def _coefficients(fit: _Fit, analysis: str) -> dict[str, Any]:
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
     if not fit.mixture and (coding := fit.factor_coding()[1]):
         result["factor_coding"] = coding
-    components = fit.factor_cols if _looks_like_mixture(fit.df, fit.factor_cols) else None
-    if components := components or _mixture_components(fit.df, fit.factor_cols):
-        result["mixture_components"] = list(components)  # optimize_responses searches the blends of these
+    result |= fit.components()
     result |= _levels_fitted(fit)
     if analysis == "coefficients":
         result |= _joint_inference(shown, fit.alpha, _readable)
@@ -1229,6 +1238,7 @@ def _split_plot(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
         "factor_names": list(fit.factor_cols),
         "coding": "actual" if coding or fit.mixture else "coded",  # a mixture's proportions have no coded scale
         **({"factor_coding": coding} if coding else {}),
+        **fit.components(),
         **result["split_plot"],
     }
     return result
@@ -1406,6 +1416,7 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
     spec = GlmSpec(**fit.glm)
     result = run_glm(fit.df, fit.ols.model.formula, spec, alpha=fit.alpha, new_points=points)
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
+    result |= fit.components()
     if fit.coding == "actual":
         _warn_of_separation(result)
         return result
@@ -1802,7 +1813,7 @@ def analyze_experiment(  # noqa: PLR0913
         each factor of labels in the model, and of its blocks, are under ``factor_levels``, in the order
         the contrasts code them; those of a numeric factor taken as a category, ``C(x)``, are under
         ``numeric_levels``. The factors that are the components of a mixture, whose settings sum to 1 in
-        every run, are under ``mixture_components``.
+        every run, are under ``mixture_components``, an empty list when there are none.
     new_points : DataFrame or None
         For prediction or confirmation testing, and for the predictions of
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the

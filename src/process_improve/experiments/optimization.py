@@ -379,19 +379,28 @@ def _is_blend_model(
     raise ValueError(_not_one_blend(method, others))
 
 
+def fit_says_blend(model: Mapping[str, Any]) -> bool | None:
+    """Whether a fit is of a blend, by what it says of itself, or None when it says nothing.
+
+    ``analyze_experiment`` names the ``"mixture_components"`` of every fit, none for a fit that is not to
+    blends. A result without them, stored by an earlier version, that says how its factors are coded is of
+    process factors: the earlier versions coded no Scheffe model.
+    """
+    if (components := model.get("mixture_components")) is not None:
+        return bool(components)
+    return False if model.get("coding") == "coded" or model.get("factor_coding") else None
+
+
 def _is_of_a_blend(model: Mapping[str, Any], factor_names: list[str]) -> bool:
     """Whether a model of any order is of a blend: what its fit says, or else its form.
 
-    ``analyze_experiment`` names the ``"mixture_components"`` of a fit to blends. A fit without them that
-    says how its factors are coded is of process factors, whatever its form: ``y ~ A * B - 1`` has that of a
-    Scheffe model. Only a model that says neither, such as one written by hand, is read by its form: the
-    Scheffe model of second order or more has no intercept and no power, and a blending term. The linear one
-    has the form of any first-order model without an intercept, so it is not read as a blend.
+    The form decides only for a model whose fit says nothing (:func:`fit_says_blend`), such as one written
+    by hand: ``y ~ A * B - 1`` of process factors has that of a Scheffe model. The Scheffe model of second
+    order or more has no intercept and no power, and a blending term. The linear one has the form of any
+    first-order model without an intercept, so it is not read as a blend.
     """
-    if model.get("mixture_components"):
-        return True
-    if model.get("coding") == "coded" or set(model.get("factor_coding") or {}) & set(factor_names):
-        return False
+    if (says := fit_says_blend(model)) is not None:
+        return says
     crossed = False
     for entry in model["coefficients"]:
         products = [parts for parts, _ in _parsed_terms([entry], factor_names)]
@@ -497,7 +506,7 @@ def _blends_of(
     components: set[str] = set()
     for model, blend in zip(fitted_models, of_a_blend, strict=True):
         parsed = [parts for parts, _ in _parsed_terms(model["coefficients"], factor_names)]
-        says_process = model.get("coding") == "coded" or () in parsed or any(len(parts) > 1 for parts in parsed)
+        says_process = fit_says_blend(model) is False or () in parsed or any(len(parts) > 1 for parts in parsed)
         if not blend and says_process:
             msg = (
                 "One model is of a blend, by its mixture_components or by its form, that of a Scheffe model, and "
@@ -4100,8 +4109,10 @@ def optimize_responses(  # noqa: PLR0913
         gives; one written by hand needs them, or the region. A fit with those
         components is of a blend whatever its form, and one fitted in coded units is
         put back in proportions first, so every setting reported is a proportion. A
-        fit that gives its factors' coding and no components is of process factors, also
-        without an intercept. A model in which some
+        fit that names no components is of process factors, also without an intercept:
+        ``analyze_experiment`` gives an empty list then. Only a model without that key and
+        without its factors' coding, one written by hand say, is read by its form. A model
+        in which some
         factor is not a component needs the region of the mixture and its process
         factors.
 
