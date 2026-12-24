@@ -14317,6 +14317,8 @@ def add_runs(request: dict) -> dict:
         notes.append(_blocks_sentence(coded.to_numpy(dtype=float), extended[BLOCK].tolist(), stored))
     if spec.get("constraints") and _runnable(spec, coded.to_numpy(dtype=float)):
         notes.append(INSIDE_LIMITS)
+    if _order_unknown(spec):
+        notes.append("The order the runs of the table were made in is not known; the runs added since have theirs.")
     factors = _factors(spec)
     return {
         "n_runs": len(rows),
