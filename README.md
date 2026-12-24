@@ -155,7 +155,7 @@ pls = PLS(n_components=n).fit(x_scaler.transform(process.loc[:40]), y_scaler.tra
 interval = pls.prediction_interval(x_scaler.transform(process.loc[41:50]))
 low, high = y_scaler.inverse_transform(interval.lower), y_scaler.inverse_transform(interval.upper)
 
-# Cross-validation picks 6 components, and 48 of the 50 held-out measurements land inside
+# Cross-validation picks 6 components, the most it was allowed, and 48 of the 50 held-out measurements land inside
 inside = (quality.loc[41:50] >= low) & (quality.loc[41:50] <= high)
 print(n, int(inside.to_numpy().sum()))  # 6 48
 

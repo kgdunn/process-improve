@@ -485,8 +485,9 @@ class ASCA(BaseEstimator):
           between them. With one response it is the F test of dropping the term from the model.
         - With heavy-tailed errors it rejects too seldom.
         - Where the errors have a different spread in different groups **and** the groups differ in
-          size, it does not hold its level, as no test of this kind does; with groups of one
-          size it nearly does.
+          size, do not use it: with the wide spread in the small group it can call a term of noise
+          real up to half of the time at a stated 5%, and with the wide spread in the large group
+          it finds almost nothing. With groups of one size it nearly holds its level.
 
         On an unbalanced design the sum of squares tested is the one the term adds to all the others (Type
         III), which is not the one in :attr:`ssq_`. With no degrees of freedom left for the residual

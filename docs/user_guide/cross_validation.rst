@@ -198,6 +198,8 @@ Read ``q2`` before the recommendation. When no component count has a
 does: ``select_n_components``, of PCA, PLS and MBPLS, then returns 1, the smallest
 model there is, and warns that cross-validation supports no component. That is weak
 evidence on a small table, where a component that is real but weak can fail it too.
+No warning is not evidence of a component either: with several responses, one of them
+can pass by chance.
 
 .. note::
 

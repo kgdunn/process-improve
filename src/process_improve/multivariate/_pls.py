@@ -1988,8 +1988,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               no ``r2y_validated`` is above 0. On a small table a real but
               weak component can fail this too.
             - ``rmsecv_scaled`` - RMSECV per component count with the error
-              of each response in that response's standard deviations, the
-              scale the model is fitted on, pooled over the responses
+              of each response in that response's standard deviation over
+              all rows, one number for every fold, pooled over the responses
               (pd.Series, indexed ``1..A``). Where nothing scales Y
               (``scale=False`` and ``scale_inside_folds=False``) the
               responses are pooled as given, here and in the choice.
@@ -2464,7 +2464,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 :math:`s_a > 1/2`; see the module notes.
               - ``cov_perm_p``: sequential permutation *p*-value for the covariance of
                 component ``a``. The components are tested in order, so it is the largest
-                of the *p*-values of components 1 to ``a``, and never falls.
+                of the *p*-values of components 1 to ``a``, and never falls. After a real
+                component, the first component of noise is called significant a little
+                more often than stated: 6% to 8% of the time at 5% in simulated tables of
+                12 to 40 rows.
               - ``angle_component_deg``, ``angle_subspace_deg``: angle between each fold's
                 weight vector :math:`w_a` and the full-data one, and the largest principal
                 angle between the spans of the first ``a`` weights, each scaled by the

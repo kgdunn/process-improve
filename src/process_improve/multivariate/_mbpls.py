@@ -1383,8 +1383,8 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         sklearn.utils.Bunch
             With ``n_components`` (int), ``rmsecv_scaled`` and
             ``se_rmsecv_scaled``, the error it was read from: over the observed
-            held-out Y cells, each target's in its own standard deviations, the
-            scale the model is fitted on, so the choice does not depend on the units
+            held-out Y cells, each target's in its own standard deviation over all
+            rows, one number for every fold, so the choice does not depend on the units
             of a target (Series indexed ``1..A``; ``"q2_increment"`` reads
             ``r2y_validated["scaled_total"]``). Then ``rmsecv`` and ``se_rmsecv``,
             the same error on the original Y scale, where the target with the
@@ -1687,7 +1687,9 @@ def randomization_test_mbpls(
     only if every one before it is: its risk is the largest of the risks of
     components 1 to ``a``. Where Y has nothing to do with X, the rate at which any
     component at all is called significant is then that of the first, the rate
-    stated. Tested on its own, a later component of blocks with more columns than
+    stated. After a real component, the first component of noise is called
+    significant a little more often than that: 6% to 8% of the time at 5% in
+    simulated tables of 12 to 40 rows. Tested on its own, a later component of blocks with more columns than
     rows is not judged at that rate: what the earlier components leave of Y is
     uncorrelated with their scores, and its permuted rows are not.
 

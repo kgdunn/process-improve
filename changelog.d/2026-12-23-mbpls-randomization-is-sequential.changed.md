@@ -4,7 +4,9 @@
   where the first component is weak in X. Each component is now compared with permuted rows of the Y that the ones
   before it leave, and its risk is the largest of its own and theirs: a component after one that is not
   significant is never significant. The first component's risk is as it was, and where Y has nothing to do with X
-  the rate of calling any component real is that of the first. The test is cautious after a first component that
+  the rate of calling any component real is that of the first. After a real component, the first component of
+  noise is called significant a little more often than stated: 6% to 8% of the time at 5% in simulated tables of 12
+  to 40 rows, here and for `cov_perm_p` below. The test is cautious after a first component that
   is weak in X, and can miss a real one there. It also no longer refits the whole model for each permutation
   (#1978).
 - **`cov_perm_p` of `PLS.compare_cv_criteria` never falls from one component to the next.** It was reported for
