@@ -456,6 +456,41 @@ def test_scorecard_a_panelist_who_never_varies_has_no_agreement_or_discriminatio
     assert flat["scale_spread"] == 0.0
 
 
+def _product_table() -> pd.DataFrame:
+    """Return the means of 12 products that differ in ``bitter`` and hardly at all in two attributes scored higher."""
+    rng = np.random.default_rng(8)
+    levels = {"sweet": (8.0, 0.05), "sour": (5.0, 0.05), "bitter": (1.5, 0.7)}
+    return pd.DataFrame(
+        {name: rng.normal(level, spread, 12) for name, (level, spread) in levels.items()},
+        index=[f"T{i}" for i in range(12)],
+    )
+
+
+def test_product_map_shows_differences_between_products():
+    """The map is the singular value decomposition of the centred means, and its main axis is ``bitter``.
+
+    On the means as they stood, component 1 was the attributes' average levels: 0.84 on ``sweet``, 0.15 on ``bitter``.
+    """
+    table = _product_table()
+    left, singular, right = np.linalg.svd((table - table.mean()).to_numpy(), full_matrices=False)
+    result = sensory_analysis._pca_map(table)
+
+    sign = np.sign(np.sum(right[:2].T * result["loadings"].to_numpy(), axis=0))
+    np.testing.assert_allclose(result["loadings"].to_numpy(), right[:2].T * sign, atol=1e-6)
+    np.testing.assert_allclose(result["scores"].to_numpy(), left[:, :2] * singular[:2] * sign, atol=1e-6)
+    np.testing.assert_allclose(result["explained_variance"], (singular**2 / np.sum(singular**2))[:2], atol=1e-8)
+    assert abs(result["loadings"].loc["bitter"].iloc[0]) > 0.99
+
+
+def test_product_map_does_not_depend_on_the_level_of_an_attribute():
+    """A large constant added to an attribute moves every product alike, so the map stays."""
+    table = _product_table()
+    raised = sensory_analysis._pca_map(table.assign(sweet=table["sweet"] + 50.0, bitter=table["bitter"] - 20.0))
+    plain = sensory_analysis._pca_map(table)
+    np.testing.assert_allclose(raised["scores"], plain["scores"], atol=1e-6)
+    np.testing.assert_allclose(raised["loadings"], plain["loadings"], atol=1e-6)
+
+
 def test_dropping_panelist_changes_means():
     validated = validate_descriptive(_panel(), _obs(), mode="observational")
     kept = analyze_descriptive(validated, drop_panelists=None, find_predictive=False)

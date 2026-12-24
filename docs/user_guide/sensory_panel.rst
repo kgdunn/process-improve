@@ -170,7 +170,9 @@ The observational relate output is:
 
 The result also carries supporting context: ``result.product_means`` (each
 product-by-attribute mean with a confidence interval) and ``result.pca`` (a PCA
-sensory map of the products over the attributes).
+sensory map of the products over the attributes, with each attribute centred
+over the products first; the attributes are not scaled, so one in which the products
+differ more weighs more).
 
 The designed-mode relate (factor *effects* rather than associations) is planned;
 ``mode="designed"`` raises ``NotImplementedError`` for now.
