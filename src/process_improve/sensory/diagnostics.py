@@ -313,7 +313,8 @@ def assessor_variance_equality(panel: pd.DataFrame) -> pd.DataFrame:
     each product, and compare these spreads between the assessors with an F test,
     as Levene's test does with absolute deviations. The assessor's level and
     scaling and the product are the same for all the replicates of a cell, so none
-    of them enters. A spread about the product mean of the panel would hold them:
+    of them enters, except where scores sit at an end of the scale: read
+    :func:`boundary_occupancy` first. A spread about the product mean of the panel would hold them:
     an assessor who stretches the scale is further from that mean without being
     noisier.
 
