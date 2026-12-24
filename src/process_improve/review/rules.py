@@ -370,7 +370,14 @@ def _level(value: float, limits: tuple[float, float], under: bool = False) -> st
 
 
 def _figures(value: float, figures: int = 2) -> float:
-    """Round to a few significant figures, as a review writes a number: the checker looks for it in the call."""
+    """Round to a few significant figures, as a review writes a number: the checker looks for it in the call.
+
+    A number with more whole digits than ``figures`` is rounded to the unit instead: JSON writes 2200 with no
+    mark of which of its digits were kept, so the checker reads it as exact to the unit
+    (:func:`~process_improve.review.schema.within`), and 2194.29 quoted as 2200 was not the number of the call.
+    """
+    if math.isfinite(value) and abs(value) >= 10**figures:
+        return float(round(value))
     return float(f"{value:.{figures}g}")
 
 

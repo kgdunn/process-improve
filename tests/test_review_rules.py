@@ -8,6 +8,7 @@ language model wrote, found in the same table.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 from itertools import product
@@ -488,6 +489,28 @@ def test_centre_runs_are_compared_within_the_blocks_or_said_to_show_nothing() ->
     curvature = reviewed({"columns": blocked, "rows": later})["curvature"]
     assert curvature["status"] == "ok", "a shift of 5 between the blocks is not curvature"
     assert "with the blocks and the factors' own effects allowed for" in curvature["reason"]
+
+
+@pytest.mark.parametrize("figures", [2, 6])
+def test_the_checker_takes_every_number_as_the_rules_round_it(figures: int) -> None:
+    """2194.29 went out as 2200, which the checker reads as exact to the unit, so the review did not pass."""
+    mantissas = (1.0, 1.04, 2.19429, 4.5, 9.949, 9.951, 9.99999)
+    values = [sign * m * 10.0**power for sign in (1, -1) for m in mantissas for power in range(-9, 16)]
+    refused = [v for v in [*values, 0.0] if not schema.same(v, rules._figures(v, figures))]
+    assert refused == []
+    assert rules._figures(0.123456789, figures) == float(f"{0.123456789:.{figures}g}"), "a small number as before"
+    assert math.isinf(rules._figures(math.inf, figures))
+
+
+@pytest.mark.slow
+def test_a_review_by_rule_passes_the_checker_with_numbers_of_a_hundred_and_more() -> None:
+    """Two factors set almost alike: a variance inflation in the millions, a residual and effects in the hundreds."""
+    alike = [[-1, -1.02, 10.1], [1, 0.97, 14.0], [-1, -0.95, 11.9], [1, 1.04, 16.1]]
+    alike += [[0, 0.03, 13.0], [0, -0.04, 13.2], [-0.5, -0.47, 12.2], [0.5, 0.55, 13.9]]
+    checks = reviewed({"columns": CENTRED["columns"], "rows": alike})
+    cited = [abs(item["value"]) for check in checks.values() for item in check["evidence"]]
+    assert max(cited) > 1e6, "the variance inflation of A:B"
+    assert sum(100 <= value < 1e4 for value in cited) >= 2
 
 
 @pytest.mark.slow
