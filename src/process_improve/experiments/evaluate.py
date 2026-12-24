@@ -50,7 +50,7 @@ from patsy import categorical as patsy_categorical
 from patsy.design_info import DesignInfo
 from scipy import stats
 
-from process_improve._linalg import DEFAULT_RTOL, relative_tolerance
+from process_improve._linalg import DEFAULT_RTOL, is_singular, relative_tolerance, safe_inverse
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._expression_text import refuse_unreadable
@@ -143,7 +143,7 @@ class _EvalContext:
     p: int
     XtX: np.ndarray
     XtX_inv: np.ndarray | None  # None when X'X is singular
-    is_singular: bool
+    is_singular: bool  # XtX_inv is None: X lacks full rank, or X'X has no inverse in double precision
     rank: int  # of X, decided with each column scaled to unit length
     generators: list[str] | None
     defining_relation: list[str] | None
@@ -515,11 +515,13 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
     # the factors' own units the columns' lengths can differ by many orders (x1 beside x1^2 x2);
     # X'X squares X's condition number, and a full-rank model could fall under the rank tolerance.
     scaled, lengths = _unit_length_columns(X)
+    # Columns so nearly collinear that X has its rank and X'X none in double precision (a condition number of
+    # X above about 1e8) leave no digit in a variance, so the model counts as one the design cannot fit.
     rank = int(np.linalg.matrix_rank(scaled))
-    is_singular = rank < p
     XtX_inv: np.ndarray | None = None
-    if not is_singular:
-        XtX_inv = np.linalg.inv(information(scaled)) / np.outer(lengths, lengths)
+    if rank == p:
+        with contextlib.suppress(np.linalg.LinAlgError):
+            XtX_inv = safe_inverse(information(scaled)) / np.outer(lengths, lengths)
 
     blending = _blending_terms(req, column_names)
     crossed = isinstance(req.region, DesignRegion) and req.region.kind == "mixture" and bool(blending)
@@ -533,7 +535,7 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
         p=p,
         XtX=XtX,
         XtX_inv=XtX_inv,
-        is_singular=is_singular,
+        is_singular=XtX_inv is None,
         rank=rank,
         generators=req.generators,
         defining_relation=req.defining_relation,
@@ -1472,7 +1474,7 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
     known = pairs[~np.isnan(pairs)]
     note = _without_a_correlation(
         [term for term, gone in zip(terms, nothing_left, strict=True) if gone],
-        "the constant and the main effects reproduce its column in these runs",
+        "in these runs the constant and the main effects reproduce the column",
     )
     return {
         "correlation": {
@@ -1711,7 +1713,7 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     both_main = np.isin(first, main) & np.isin(second, main)
     n_model = len(model_terms)
     constant = [name for name, varying in zip(terms, varies, strict=True) if not varying]
-    note = _without_a_correlation(constant, "its column does not vary over these runs")
+    note = _without_a_correlation(constant, "the column does not vary over these runs")
     return {
         "column_correlation": {
             "terms": terms,
@@ -1922,9 +1924,10 @@ def _compute_condition_number(ctx: _EvalContext) -> dict[str, Any]:
     """Condition number of the model matrix X; None for a model the design cannot fit, whose X has no finite one.
 
     With fewer runs than terms ``np.linalg.cond`` compares the singular values of the runs only, and
-    so passes over the directions the design says nothing of.
+    so passes over the directions the design says nothing of. A model of full rank with nearly collinear
+    columns has its number, however large, also where ``X'X`` has no inverse in double precision.
     """
-    if ctx.is_singular:
+    if ctx.rank < ctx.p:
         return {"condition_number": None, "note": "Design is rank-deficient for the specified model."}
     cn = float(np.linalg.cond(ctx.X))
     return {"condition_number": cn}
@@ -1938,7 +1941,7 @@ def _compute_scaled_condition_number(ctx: _EvalContext) -> dict[str, Any]:
     Kuh and Welsch scale this way for their condition indexes; RS/Discover prints it as Cond. No.
     None for a model the design cannot fit, as for ``condition_number``.
     """
-    if ctx.is_singular:
+    if ctx.rank < ctx.p:
         return {"scaled_condition_number": None, "note": "Design is rank-deficient for the specified model."}
     return {"scaled_condition_number": float(np.linalg.cond(_unit_length_columns(ctx.X)[0]))}
 
@@ -2261,10 +2264,11 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
             n_tests += len(tested)
             scaled, lengths = _unit_length_columns(matrix)
             df_resid = ctx.error_df(matrix.shape[0] - matrix.shape[1])
-            if int(np.linalg.matrix_rank(scaled)) < matrix.shape[1] or df_resid <= 0:
+            information = ctx.information(scaled)
+            if int(np.linalg.matrix_rank(scaled)) < matrix.shape[1] or df_resid <= 0 or is_singular(information):
                 n_not_estimable += len(tested)
                 continue
-            inverse = np.linalg.inv(ctx.information(scaled)) / np.outer(lengths, lengths)
+            inverse = np.linalg.inv(information) / np.outer(lengths, lengths)
             outside = np.column_stack([column for term, column in every.items() if term not in held] or [x[:, :0]])
             for j in tested:
                 if _is_aliased(matrix, j, outside):

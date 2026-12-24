@@ -7,3 +7,6 @@
   every run. Under the quadratic model of a 2^2 the `max_abs_r` of `correlation` was 0.0, which reads as uncorrelated,
   and 1.0 for three copies of the same design. It is now `None`, as are the terms' entries in the `matrix`, and
   `result["notes"]` names the terms; pairs that have a correlation keep it. `column_correlation` has the same note.
+- **`evaluate_design` raises no `LinAlgError` for nearly collinear columns.** With a condition number of about 1e8 or
+  more every metric could stop with "Singular matrix". The two condition numbers are now given, and what is read from the
+  coefficients' variances, of which no digit is left, is `None` with the rank-deficient note.

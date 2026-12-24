@@ -252,6 +252,29 @@ class TestAModelTheDesignCannotFit:
         assert {found["notes"][metric] for metric in metrics[:4]} == {found["notes"]["d_efficiency"]}
         assert found["information_matrix"]["e_criterion"] == 0.0
 
+    @pytest.mark.parametrize("gap", [1e-3, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10, 1e-12])
+    def test_nearly_collinear_columns_give_a_number_or_none_and_no_bare_error(self, gap: float) -> None:
+        """C is A but for the gap. X keeps its rank long after X'X has lost it, near a condition number of 1e8."""
+        runs = pd.DataFrame({"A": [-1.0, -1, 1, 1, 0, 0, 0], "B": [-1.0, 1, -1, 1, 0, 0, 0]})
+        runs["C"] = runs["A"] + gap * np.array([1, -2, 3, 1, -1, 2, 0.5])
+        x = np.column_stack([np.ones(7), runs])
+        metrics = ["condition_number", "scaled_condition_number", "d_efficiency", "vif", "screening_power"]
+        found = evaluate_design(runs, model="main_effects", metric=[*metrics, "e_optimality", "clear_effects"])
+        assert found["condition_number"] == pytest.approx(np.linalg.cond(x), rel=1e-3)
+        assert found["scaled_condition_number"] == pytest.approx(
+            np.linalg.cond(x / np.linalg.norm(x, axis=0)), rel=1e-3
+        )
+        if gap >= 1e-6:
+            left = runs["C"] - x[:, :3] @ np.linalg.lstsq(x[:, :3], runs["C"], rcond=None)[0]
+            assert found["vif"]["C"] == pytest.approx(
+                np.sum((runs["C"] - runs["C"].mean()) ** 2) / np.sum(left**2), 0.01
+            )
+            assert found["e_optimality"] > 0
+        if gap <= 1e-9:
+            for metric in ("d_efficiency", "vif", "e_optimality"):
+                assert found[metric] is None
+                assert "rank-deficient" in found["notes"][metric]
+
     @pytest.mark.parametrize("copies", [1, 3])
     def test_a_square_at_two_levels_has_no_correlation(self, copies: int) -> None:
         """Both squares are 1 in every run, so numpy has no correlation for them: 0.0 and 1.0 were rounding."""
