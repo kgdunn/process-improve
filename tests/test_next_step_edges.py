@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -17,6 +18,7 @@ from process_improve.experiments import (
     generate_design,
     recommend_next_step,
 )
+from process_improve.experiments.next_step import _pse
 from process_improve.experiments.projections import projection_formula
 from process_improve.experiments.region import DesignRegion
 from process_improve.experiments.strategy.engine import recommend_strategy
@@ -401,3 +403,13 @@ class TestStrategyEdges:
         listed = recommend_strategy(factors=_continuous(3), existing_data=[1, 2, 3])
         assert frame["strategy_id"] != plain
         assert listed["strategy_id"] == plain
+
+
+def test_contrasts_that_are_mostly_zero_have_a_pseudo_standard_error_of_zero_and_no_warning() -> None:
+    """Results a formula gives, or that are all alike, leave half the contrasts or more at exactly 0."""
+    contrasts = np.array([[0.0, 0.0, 0.0, 0.0, 4.0], [1.0, 2.0, 3.0, 4.0, 40.0]])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pse = _pse(contrasts)
+    # By hand: s0 = 1.5 * 3 = 4.5, the four below 2.5 * 4.5 have a median of 2.5, and 1.5 * 2.5 = 3.75.
+    assert pse.tolist() == [0.0, 3.75]
