@@ -94,7 +94,8 @@ class ComparisonResult:
     letters : pandas.DataFrame
         Compact-letter display: one row per (stratum, attribute, level) with a
         ``letters`` string. Treatments that share a letter are not separable at
-        the chosen ``alpha``.
+        the chosen ``alpha``, or could not be compared: see the NaN rows of
+        ``tukey``.
     means : pandas.DataFrame
         Per (stratum, attribute, level): the ``mean`` of the scores as they stand
         with its confidence interval, ``adjusted_mean`` and ``n``. The adjusted

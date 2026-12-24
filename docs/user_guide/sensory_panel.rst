@@ -451,7 +451,8 @@ claim across the whole family of comparisons), but over different families:
 
   where :math:`g` is the number of treatments and :math:`\nu` the error degrees
   of freedom. The compact-letter display in ``result.letters`` summarizes it:
-  treatments that share a letter are not separable.
+  treatments that share a letter are not separable, or could not be compared: see
+  the ``NaN`` rows of ``result.tukey``.
 
   The means :math:`\bar{y}` are adjusted for the panelists, as the error is: each
   panelist counts once in every mean. With a complete panel they are the plain
