@@ -213,7 +213,12 @@ MOVED = [of for of in FITTED if of[1] == 2 or ("numbers" in of[0] and of[2] in (
 @pytest.mark.parametrize("of", MOVED, ids=str)
 def test_the_factor_moved_along_its_coded_range(of: tuple) -> None:
     case = _case(*of)
+    has_labels = not case.is_number  # a ridge moves through settings in between, and two labels have none
     for plot_type in PLOTS:
+        if plot_type == "ridge_trace" and has_labels:
+            with pytest.raises(ValueError, match=r"\['L'\] are categorical: .*with no setting between them"):
+                _check(case, plot_type, {}, ["T", "L"])
+            continue
         _check(case, plot_type, {}, ["T", "L"])
     _check(case, "cube_plot", {}, ["T", "t", "L"])
 
