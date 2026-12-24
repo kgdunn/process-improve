@@ -3,6 +3,13 @@
   1.0 of each, at a response of 58.3, where the best blend has 17.38. They now search the blends, each proportion 0 or
   more and the sum 1, as `"stationary_point"` does, and say so under `constraint`. A mixture model with a process
   factor is refused without its region, and so is a Scheffé model beside a model with an intercept (#1980).
+- **A mixture fitted in coded units is optimized in proportions.** The settings of a `main_effects`, `interactions` or
+  `quadratic` fit to blends run from -1 to +1, and `optimize_responses` read them as proportions, with a mixture
+  `region` too: for a response of 10 at the first component alone it said 5. The model is now put back in proportions,
+  and `optimal_coded` and `optimal_actual` both hold the blend (#1980).
+- **`"stationary_point"` no longer reads a process model without an intercept as a blend.** A fit of `y ~ A * B - 1` has
+  the form of a Scheffé model; its coding, and no `mixture_components`, say that its factors are not proportions
+  (#1980).
 - **The coefficients of `analyze_experiment` name the components of a mixture**, under `mixture_components`. A linear
   Scheffé model has the form of any first-order model without an intercept, and is now known for a blend by them:
   the steepest paths and `"ridge_analysis"` refuse it, as they refuse a quadratic one, where they stepped off the

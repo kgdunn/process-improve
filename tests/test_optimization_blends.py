@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from process_improve.experiments import DesignRegion, Factor, analyze_experiment, optimize_responses
+from process_improve.experiments.optimization import _in_proportions, _matrix_over
 from process_improve.tool_spec import execute_tool_call
 
 #: A Scheffe quadratic model of a three-plasticizer formulation (#1584): p1, p2, p3, then p1:p2, p1:p3, p2:p3.
@@ -323,3 +324,142 @@ def test_a_first_order_model_without_an_intercept_is_not_taken_for_a_blend() -> 
     found = optimize_responses([model], [{"goal": "maximize", "low": 0.0, "high": 9.0}])["desirability"]
     assert found["optimal_coded"] == pytest.approx({"A": 1.0, "B": 1.0})
     assert "constraint" not in found
+
+
+# ---------------------------------------------------------------------------
+# What a fit says of itself comes before its form, and the blend searched is the one reported
+# ---------------------------------------------------------------------------
+
+#: Ten blends without noise, y = 10 x1 + 5 x2 + 8 x3 + 12 x1 x3, whose best is 12.083 at (0.583, 0, 0.417).
+TEN = pd.DataFrame(
+    [
+        (1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5),
+        (1 / 3, 1 / 3, 1 / 3), (2 / 3, 1 / 6, 1 / 6), (1 / 6, 2 / 3, 1 / 6), (1 / 6, 1 / 6, 2 / 3),
+    ],
+    columns=YARN[0],
+).assign(y=lambda d: 10 * d["x1"] + 5 * d["x2"] + 8 * d["x3"] + 12 * d["x1"] * d["x3"])  # fmt: skip
+WIDE = {"goal": "maximize", "low": 0.0, "high": 30.0}
+
+
+def _columns_of(model: str, blends: np.ndarray) -> np.ndarray:
+    """Return the columns of a named model over blends; its fitted values do not depend on their scale."""
+    columns = [np.ones(len(blends)), *blends.T]
+    if model != "main_effects":
+        columns += [blends[:, i] * blends[:, j] for i, j in itertools.combinations(range(3), 2)]
+    if model == "quadratic":
+        columns += list(blends.T**2)
+    return np.column_stack(columns)
+
+
+@pytest.mark.filterwarnings("ignore")  # an intercept beside components that sum to 1 is one term too many
+@pytest.mark.parametrize("with_region", [False, True])
+@pytest.mark.parametrize("coding", ["coded", "actual"])
+@pytest.mark.parametrize("model", ["main_effects", "interactions", "quadratic"])
+def test_a_named_model_of_blends_gives_the_best_blend_of_its_own_fit(
+    model: str, coding: str, with_region: bool
+) -> None:
+    """Against that model fitted by least squares here, over a grid of the simplex in steps of 0.01.
+
+    In coded units a component runs from -1 to +1. Read as proportions those settings gave 5.59 for a best of 11.18.
+    """
+    fit = analyze_experiment(TEN, response_column="y", model=model, coding=coding, analysis_type="coefficients")
+    region = DesignRegion([Factor(name=name, type="mixture") for name in YARN[0]]) if with_region else None
+    found = optimize_responses([fit], [WIDE], region=region)["desirability"]
+    _assert_blend(found["optimal_actual"])
+    assert found["optimal_coded"] == found["optimal_actual"]
+    theta = np.linalg.lstsq(_columns_of(model, TEN[YARN[0]].to_numpy()), TEN["y"], rcond=None)[0]
+    best = float((_columns_of(model, BLENDS) @ theta).max())
+    assert best - 1e-9 <= found["predicted_responses"]["y"] <= best + 0.001
+    x = np.array([[found["optimal_actual"][name] for name in YARN[0]]])
+    assert found["predicted_responses"]["y"] == pytest.approx((_columns_of(model, x) @ theta).item())
+    (carried,) = found["responses"]  # what the profiler and the overlay plot draw from is in proportions as well
+    assert "factor_coding" not in carried
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_a_front_and_a_stationary_blend_of_coded_fits_are_those_of_the_scheffe_fit() -> None:
+    runs = TEN.assign(cost=2 * TEN["x1"] + TEN["x2"] + 4 * TEN["x3"])
+
+    def fits(model: str | None) -> list[dict]:
+        return [
+            analyze_experiment(runs[[*YARN[0], y]], response_column=y, model=model, analysis_type="coefficients")
+            for y in ("y", "cost")
+        ]
+
+    coded, scheffe = fits("interactions"), fits("scheffe_quadratic")
+    assert (coded[0]["coding"], scheffe[0]["coding"]) == ("coded", "actual")
+    goals = [{"response": "y", "goal": "maximize"}, {"response": "cost", "goal": "minimize"}]
+    ours, theirs = (optimize_responses(f, goals, method="pareto_front")["pareto_front"] for f in (coded, scheffe))
+    assert len(ours["front"]) == len(theirs["front"]) > 5
+    for one, other in zip(ours["front"], theirs["front"], strict=True):
+        assert one["responses"] == pytest.approx(other["responses"], rel=1e-4)
+    one, other = _stationary(coded[0]), _stationary(scheffe[0])
+    assert one["stationary_point_coded"] == pytest.approx(other["stationary_point_coded"], abs=1e-6)
+    assert one["constraint"] == "the components sum to 1"
+    with pytest.raises(ValueError, match="would leave the simplex"):
+        optimize_responses(coded[:1], method="steepest_ascent")
+
+
+def test_a_component_in_coded_units_keeps_its_predictions_and_their_scatter() -> None:
+    """A model of a component from 0.2 to 0.6 and a process factor, written out in the proportion.
+
+    With w = (x - 0.4) / 0.2 the terms 1, w, w^2 and w z are linear in 1, x, x^2, z and x z.
+    """
+    rng = np.random.default_rng(3)
+    spread = rng.normal(size=(4, 4))
+    model = {
+        "factor_names": ["x", "z"],
+        "coefficients": [
+            {"term": term, "coefficient": value}
+            for term, value in (("Intercept", 3.0), ("x", 2.0), ("I(x ** 2)", -1.5), ("x:z", 0.7))
+        ],
+        "coding": "coded",
+        "factor_coding": {"x": {"low": 0.2, "high": 0.6}, "z": {"low": 10.0, "high": 20.0}},
+        "unscaled_covariance": (spread @ spread.T).tolist(),
+    }
+    changed = _in_proportions(model, ["x"])
+    assert changed["factor_coding"] == {"z": {"low": 10.0, "high": 20.0}}
+    assert [entry["term"] for entry in changed["coefficients"]] == ["Intercept", "x", "I(x ** 2)", "x:z", "z"]
+    points = pd.DataFrame(rng.uniform(-1, 1, size=(20, 2)), columns=["x", "z"])
+    in_proportions = points.assign(x=0.4 + 0.2 * points["x"])
+    before, theta = _matrix_over(model, points, "y")
+    after, new = _matrix_over(changed, in_proportions, "y")
+    np.testing.assert_allclose(after @ new, before @ theta)
+    np.testing.assert_allclose(
+        np.einsum("ij,jk,ik->i", after, np.array(changed["unscaled_covariance"]), after),
+        np.einsum("ij,jk,ik->i", before, np.array(model["unscaled_covariance"]), before),
+    )
+    del model["unscaled_covariance"]
+    assert "unscaled_covariance" not in _in_proportions(model, ["x"])
+
+
+@pytest.mark.parametrize("middle", [0.0, 50.0])
+def test_a_process_model_without_an_intercept_is_not_a_blend(middle: float) -> None:
+    """Y = A + 2B + AB over a 2x2 factorial: 4 at (1, 1), and 2 at the "blend" (0, 1) that its form alone suggests."""
+    runs = pd.DataFrame(list(itertools.product((-1.0, 1.0), repeat=2)) * 2, columns=["A", "B"])
+    runs["y"] = runs["A"] + 2 * runs["B"] + runs["A"] * runs["B"]
+    if middle:
+        runs["A"] = middle + 10 * runs["A"]
+    fit = analyze_experiment(runs, response_column="y", model="y ~ A*B - 1", analysis_type="coefficients")
+    corners = {(a, b): a + 2 * b + a * b for a, b in itertools.product((-1.0, 1.0), repeat=2)}
+    for goal, pick in (("maximize", max), ("minimize", min)):
+        found = optimize_responses([fit], [{"goal": goal, "low": -5.0, "high": 5.0}])["desirability"]
+        assert "constraint" not in found
+        if goal == "maximize":  # the least, -2, is along the whole edge B = -1
+            assert tuple(found["optimal_coded"].values()) == pytest.approx(pick(corners, key=corners.get))
+        assert found["predicted_responses"]["y"] == pytest.approx(pick(corners.values()))
+    goals = [{"response": name, "goal": "maximize"} for name in ("y", "z")]
+    front = optimize_responses([fit, {**fit, "response_name": "z"}], goals, method="pareto_front")["pareto_front"]
+    assert [entry["responses"] for entry in front["front"]] == [pytest.approx({"y": 4.0, "z": 4.0})]
+    point = _stationary(fit)  # dy/dA = 1 + B and dy/dB = 2 + A
+    assert point["stationary_point_coded"] == pytest.approx({"A": -2.0, "B": -1.0})
+    canonical = optimize_responses([fit], method="canonical_analysis")["canonical_analysis"]
+    assert canonical["eigenvalues"] == pytest.approx([0.5, -0.5]) or canonical["eigenvalues"] == pytest.approx(
+        [-0.5, 0.5]
+    )
+    path = optimize_responses([fit], method="steepest_ascent")["steepest_path"]
+    assert path["steps"][1]["coded"] == pytest.approx({"A": 0.5 / 5**0.5, "B": 1 / 5**0.5})
+    circle = np.linspace(0, 2 * np.pi, 100_001)
+    best = (np.cos(circle) + 2 * np.sin(circle) + np.cos(circle) * np.sin(circle)).max()
+    ridge = optimize_responses([fit], method="ridge_analysis", radii=[1.0])["ridge_analysis"]["path"]
+    assert ridge[0]["predicted_response"] == pytest.approx(best)
