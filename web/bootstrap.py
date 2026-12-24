@@ -6715,15 +6715,16 @@ def _split_lines(text: str) -> tuple[list[list[str]], str]:
 
     It is the mark that splits every line, the headings included, into the same number of cells, two or more. Of
     several, it is the one that leaves the most of the runs' cells numbers, and of those that leave as many the first
-    of a tab, a semicolon, a comma and a bar. A fraction would not do: a wrong split makes fewer and longer cells. When
-    no mark does, as in a table with a short line, it is the one most often found in the first lines, of those that
-    split the headings: decimal commas are in the numbers, not in the headings.
+    of a tab, a semicolon, a comma and a bar. A fraction would not do: a wrong split makes fewer and longer cells. A bar
+    is also typed inside a cell (10|20), so it is out unless it makes more columns than every other such mark, and then
+    wins a tie. When no mark does, as in a table with a short line, it is the one most often found in the first lines,
+    of those that split the headings: decimal commas are in the numbers, not in the headings.
     """
     import csv  # noqa: PLC0415 - only a reader's own table needs it
 
     split: dict[str, list[list[str]]] = {}
     unclosed: dict[str, csv.Error] = {}
-    heads = []  # the marks that split the line of headings
+    wide = {}  # the marks that split the line of headings, with into how many
     alike = {}  # those that split every line into as many cells, with how many of the runs' cells are numbers
     for mark in "\t;,|":
         try:
@@ -6733,16 +6734,18 @@ def _split_lines(text: str) -> tuple[list[list[str]], str]:
             continue
         lines = [row for row in split[mark] if any(map(str.strip, row))]
         if lines and len(lines[0]) > 1:
-            heads.append(mark)
+            wide[mark] = len(lines[0])
             # A mark at the end of every line splits nothing: two columns or more hold something.
             as_many = len({len(row) for row in lines}) == 1
             if as_many and sum(any(map(str.strip, column)) for column in zip(*lines, strict=True)) > 1:
                 alike[mark] = sum(_is_number(cell.strip(), comma=mark != ",") for row in lines[1:] for cell in row)
+    if "|" in alike and any(wide[mark] >= wide["|"] for mark in alike if mark != "|"):
+        del alike["|"]
     if alike:
-        mark = max(alike, key=lambda m: alike[m])
+        mark = max(alike, key=lambda m: (alike[m], m == "|"))  # a bar still here makes the most columns, and wins a tie
         return split[mark], mark
     sample = "\n".join(text.splitlines()[:20])
-    delimiter = max([mark for mark in ",;\t|" if mark in heads or mark in unclosed] or ",;\t|", key=sample.count)
+    delimiter = max([mark for mark in ",;\t|" if mark in wide or mark in unclosed] or ",;\t|", key=sample.count)
     if delimiter in unclosed:
         raise ValueError(
             "The table could not be split into columns: look for a quote that is opened and never closed."

@@ -847,12 +847,42 @@ def test_of_two_marks_that_split_every_line_the_one_that_leaves_numbers_is_taken
             ["A", "Jo", "3 May, 10:00", 5.5],
         ),
         ("T;C, y\n5;x, 7\n6;z, 8\n", ["T", "C, y"], [5, "x, 7"]),
-        ("T, C|P, bar|y\n1,5|2,5|3\n2,5|3,5|4\n", ["T, C", "P, bar", "y"], [1.5, 2.5, 3]),
+        ("T, C|P, bar|y\n1,5|2,5|3\n2,5|3,5|4\n", ["T", "C|P", "bar|y"], [1, "5|2", "5|3"]),
     ],
-    ids=["two labels and a yield", "the same with tabs", "a note", "times and a yield", "a tie", "bars"],
+    ids=[
+        "two labels and a yield",
+        "the same with tabs",
+        "a note",
+        "times and a yield",
+        "a tie",
+        "as many bars as commas, which reads two ways",
+    ],
 )
 def test_long_labels_do_not_hide_the_mark_between_them(api, text, headings, first):
     """The comma in "Yield, %" splits every line too, into fewer cells of which a larger fraction are numbers."""
+    table = api.ok("api_read_table", {"text": text})
+    assert [c["heading"] for c in table["columns"]] == headings
+    assert table["rows"][0] == first
+
+
+@pytest.mark.parametrize(
+    ("text", "headings", "first"),
+    [
+        ("T|P,y\n10|1,5\n20|2,6\n10|2,7\n", ["T|P", "y"], ["10|1", 5]),
+        ("T|P,y\n10|1,525\n20|2,610\n10|2,700\n", ["T|P", "y"], ["10|1", 525]),
+        ("p|q|r,Cat,Op,y\n2|3|4,a,Jo,5.5\n3|3|3,b,Al,6.5\n", ["p|q|r", "Cat", "Op", "y"], ["2|3|4", "a", "Jo", 5.5]),
+        ("a|b|c;Cat;y\n1|2|5;x;3\n2|3|6;z;4\n", ["a|b|c", "Cat", "y"], ["1|2|5", "x", 3]),
+        (
+            "Catalyst|Solvent|Yield, %\nA|MeOH|51,5\nB|MeOH|60,2\n",
+            ["Catalyst", "Solvent", "Yield, %"],
+            ["A", "MeOH", 51.5],
+        ),
+        ("\n\nT|P|y\n1,5|2,5|3,1\n2,5|3,5|4,1\n", ["T", "P", "y"], [1.5, 2.5, 3.1]),
+    ],
+    ids=["a pair", "a pair and hundreds", "a triple", "a triple and semicolons", "a bar table", "decimal commas"],
+)
+def test_a_bar_splits_the_columns_only_where_it_makes_the_most(api, text, headings, first):
+    """Settings typed as 10|1 in one cell are no two columns, though they leave more numbers."""
     table = api.ok("api_read_table", {"text": text})
     assert [c["heading"] for c in table["columns"]] == headings
     assert table["rows"][0] == first
