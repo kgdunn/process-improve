@@ -190,7 +190,10 @@ def factorial_anova(
         design) yields a single ``source="(model failed)"`` row rather than
         aborting the sweep. A term that the scores cannot test, because a
         combination of its levels has no score, has NaN in every column and the
-        reason in ``note``; ``interactions=False`` can still test the main effects.
+        reason in ``note``. Where the empty combination is one of factors,
+        ``interactions=False`` can still test the main effects; it does not help
+        a factor confounded with the block, such as one whose levels went to
+        separate panelists.
 
     Examples
     --------
