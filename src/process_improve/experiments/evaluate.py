@@ -847,6 +847,8 @@ def _term_degree(term: Term, names: set[str]) -> int | None:
     """Return an upper bound on a term's degree as a polynomial in the factors ``names``, or None if it may be none.
 
     The sum over the term's factors (``A:B`` has two), each factor's degree by :func:`_expression_degree`.
+    That walk takes two frames of Python's stack a level, so an ``I(...)`` of more than about 450 terms in
+    a row is refused, with the frames it needs and the limit.
     """
     degree = 0
     for factor in term.factors:
@@ -1271,8 +1273,10 @@ def _column_orders(ctx: _EvalContext) -> list[int]:
 
     ``0`` for the intercept, ``1`` for a main effect (a label factor's and a block's columns too), ``2``
     for a square ``I(x ** 2)`` or a two-factor interaction ``x:y``, ``3`` for ``I(x ** 3)``,
-    ``I(x ** 2):y`` or ``x:y:z``. A term that is no polynomial, such as ``I(x ** 0.5)`` or
-    ``C(x, Treatment(2))``, has the number of factors it holds.
+    ``I(x ** 2):y`` or ``x:y:z``. A term that is no polynomial has no degree, and is given the number
+    of factors it holds: ``I(1 / (x + 3))``, ``I(x ** 0.5)`` and ``C(x, Treatment(2))`` have order 1, since
+    each is an effect of one factor on its own, as a main effect is. So they count among the main
+    effects in ``alias_matrix`` (``max_abs_main_effect_rows``) and in ``column_correlation``.
     """
     names = {str(name) for name in ctx.design_df.columns}
     orders: list[int] = []

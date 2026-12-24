@@ -415,6 +415,15 @@ class TestTheOrderOfATerm:
         found = evaluate_design(runs, model=model, metric=["correlation", "column_correlation"])
         assert set(found["correlation"]["terms"]) == {"A:B", "I(B / (2 + A))"}
 
+    def test_a_curved_term_of_one_factor_is_a_main_effect_of_the_alias_matrix(self) -> None:
+        """The largest bias over the rows of A, B and the reciprocal, each regressed on by numpy."""
+        runs = self._runs()[["A", "B"]]
+        a, b = runs["A"].to_numpy(), runs["B"].to_numpy()
+        x = np.column_stack([np.ones(len(runs)), a, b, 1 / (a + 3)])
+        weights = np.linalg.lstsq(x, a * b, rcond=None)[0]
+        found = evaluate_design(runs, model="A + B + I(1 / (A + 3))", metric="alias_matrix")["alias_matrix"]
+        assert found["max_abs_main_effect_rows"] == pytest.approx(np.abs(weights[1:]).max())
+
 
 def test_each_correlation_of_second_order_terms_is_the_one_its_text_names() -> None:
     """EX6-07: compare_designs gives the plain correlation, and evaluate_design's correlation the partial one."""
