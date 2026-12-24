@@ -180,12 +180,25 @@ export function encodingKind(values) {
   return present.length && present.every((v) => typeof v === "number" && Number.isFinite(v)) ? "number" : "category";
 }
 
+/**
+ * The smallest and the largest of a list of numbers. One pass, never Math.min(...values): each value would be an
+ * argument of the call, and a browser refuses a call with some 120,000 of them.
+ */
+export function extent(values) {
+  let [low, high] = [Infinity, -Infinity];
+  for (const v of values) {
+    if (v < low) low = v;
+    if (v > high) high = v;
+  }
+  return [low, high];
+}
+
 /** Marker diameters with the area in proportion to each value: MARKER.min at the smallest, MARKER.max at the largest. */
 export function markerSizes(values, { min = MARKER.min, max = MARKER.max } = {}) {
   const finite = values.filter((v) => Number.isFinite(v));
   if (!finite.length) return values.map(() => MARKER.size);
-  const lo = Math.min(...finite);
-  const span = Math.max(...finite) - lo;
+  const [lo, high] = extent(finite);
+  const span = high - lo;
   return values.map((v) => {
     if (!Number.isFinite(v)) return min;
     const fraction = span > 0 ? (v - lo) / span : 0.5;
@@ -313,8 +326,8 @@ function colourScale(values, kind, colours) {
   }
   if (kind !== "number") return () => colours.accent;
   const finite = values.filter(Number.isFinite);
-  const lo = Math.min(...finite);
-  const span = Math.max(...finite) - lo || 1;
+  const [lo, high] = extent(finite);
+  const span = high - lo || 1;
   return (v) => (Number.isFinite(v) ? viridis((v - lo) / span) : colours.muted);
 }
 

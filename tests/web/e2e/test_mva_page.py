@@ -629,3 +629,26 @@ def test_a_project_saves_after_rows_of_a_set_were_filtered_out(page, tmp_path) -
     assert page.evaluate(shown) == ["A (2)", "B (0)"]
     assert save_project(page, path).selections == {"A": [1, 2], "B": []}
     assert page.text_content("#status") == "Ready"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("rows", [130_000, 1_000_000])
+def test_the_data_table_opens_on_a_long_file(page, rows: int) -> None:
+    """WEB3B-16: the table by itself, since charts of so many points take longer than a test should."""
+    painted = page.evaluate(
+        """async (rows) => {
+            const { DataTable } = await import("./table.js");
+            const { Selection } = await import("./selection.js");
+            const root = document.getElementById("table");
+            const values = Array.from({ length: rows }, (_, i) => Math.sin(i));
+            const rowIds = values.map((_, i) => String(i));
+            new DataTable(root, { rowIds, columns: [{ id: "x", values }], selection: new Selection() });
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const canvas = root.querySelector("canvas");
+            const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+            return data.some((v, i) => i % 4 === 3 && v > 0);
+        }""",
+        rows,
+    )
+    assert painted
+    assert page.get_attribute("#table", "aria-rowcount") == str(rows + 1)

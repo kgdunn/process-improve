@@ -22,6 +22,7 @@ import {
   encodingKind,
   explanationSentence,
   explanationTable,
+  extent,
   labelPositions,
   largestShift,
   loadingFigure,
@@ -79,6 +80,16 @@ describe("encodings", () => {
       Math.sqrt((MARKER.min ** 2 + MARKER.max ** 2) / 2),
       Math.sqrt((MARKER.min ** 2 + MARKER.max ** 2) / 2),
     ]);
+  });
+
+  test("sizes and colors take 200,000 values, more than a call takes as arguments", () => {
+    const values = Array.from({ length: 200_000 }, (_, i) => i - 1000);
+    assert.deepEqual(extent(values), [-1000, 198_999]);
+    const sizes = markerSizes(values);
+    assert.deepEqual([sizes[0], sizes.at(-1)], [MARKER.min, MARKER.max]);
+    const points = values.map((colour, i) => ({ id: String(i), x: i, y: 0, colour }));
+    const styles = pointStyles(points, state(), { colour: "number" });
+    assert.deepEqual([styles[0].colour, styles.at(-1).colour], [viridis(0), viridis(1)]);
   });
 
   test("the color scale runs from dark to light", () => {
