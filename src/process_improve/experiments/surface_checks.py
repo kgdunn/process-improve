@@ -42,6 +42,10 @@ from process_improve.experiments.optimization import _FLAT_EIGENVALUE_TOL, _eige
 _NO_CURVATURE_TOL = 1e-9
 #: A residual sum of squares at or below this fraction of the total is no error to test against, only rounding.
 _NO_ERROR_TOL = 1e-12
+#: The axial distances on the two sides of a factor are the same when they differ by no more than this fraction, which
+#: settings rounded to four figures do (1.414 for the square root of 2). The slope then holds at most this fraction
+#: of the distance times the factor's squared coefficient: under 0.002 of that coefficient at a distance of 2.
+_SAME_DISTANCE_TOL = 1e-3
 #: Entries of an axis this close in size tie for the largest, which decides the axis's sign.
 _TIE_TOL = 1e-9
 
@@ -129,10 +133,11 @@ def third_order_contrasts(
         plus, minus = alone & (x[:, i] > 0), alone & (x[:, i] < 0)
         if not (plus.any() and minus.any()):
             raise ValueError(f"{name!r} needs an axial run on each side of the center, the other factors at 0.")
-        if not np.isclose((x[plus, i] ** 2).mean(), (x[minus, i] ** 2).mean()):
+        below, above = (float(np.sqrt((x[side, i] ** 2).mean())) for side in (minus, plus))
+        if not math.isclose(below, above, rel_tol=_SAME_DISTANCE_TOL):
             raise ValueError(
                 f"The axial runs of {name!r} need the same distance from the center on both sides, so that their slope "
-                f"holds no quadratic term; they are at {sorted(set(x[alone, i].tolist()))}."
+                f"holds no quadratic term; it is {below:.6g} below the center and {above:.6g} above it."
             )
         reach = x[plus, i].mean() - x[minus, i].mean()
         axial = (y[plus].mean() - y[minus].mean()) / reach

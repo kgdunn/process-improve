@@ -168,6 +168,24 @@ class TestThirdOrderContrasts:
         # with either balanced star: the full cube and, from four factors, the half; the two together, for k even or odd
         assert accepted == 5 * 2 * {2: 1, 3: 1, 4: 3, 5: 3}[k]
 
+    def test_axial_distances_that_agree_to_four_figures_are_equal(self) -> None:
+        """1.4142 against the root of 2, and at the limit of the tolerance a contrast below 0.002 of b_ii."""
+        rng = np.random.default_rng(0)
+        largest = 0.0
+        for alpha, other in [
+            (math.sqrt(2), 1.4142),
+            (math.sqrt(2), 1.414),
+            *((a, a * 0.99901) for a in (1.0, 1.7, 2.0)),
+        ]:
+            runs = _composite_of(lambda _a, _b: 0.0).replace({math.sqrt(2): other, -math.sqrt(2): -alpha})
+            for _ in range(200):
+                b, (b11, b22, b12) = rng.normal(size=2), rng.normal(size=3)
+                x, z = runs["a"], runs["b"]
+                runs["y"] = b[0] * x + b[1] * z + b11 * x**2 + b22 * z**2 + b12 * x * z
+                found = third_order_contrasts(runs, "y", ["a", "b"], sigma=1.0)["contrasts"]
+                largest = max(largest, abs(found["a"]["contrast"] / b11), abs(found["b"]["contrast"] / b22))
+        assert 0.0015 < largest < 0.002
+
     def test_a_missing_result_is_a_run_lost(self) -> None:
         """A center run lost changes nothing; a cube run lost is refused, whether its row is there or not."""
         runs = _composite_of(lambda a, b: 60 + 2 * a - b + 1.5 * a * b)
@@ -184,7 +202,11 @@ class TestThirdOrderContrasts:
         [
             (_COMPOSITE.drop(index=0), {"sigma": 1.0}, "equally often, and every two factors orthogonal"),
             (pd.concat([_COMPOSITE, _COMPOSITE[3:4]]), {"sigma": 1.0}, "equally often, and every two factors"),
-            (_COMPOSITE.replace({-1.4: -1.2}), {}, r"need the same distance .* they are at \[-1.2, 1.4\]"),
+            (
+                _COMPOSITE.replace({-1.4: -1.2}),
+                {},
+                "need the same distance .* it is 1.2 below the center and 1.4 above it",
+            ),
             (
                 pd.DataFrame(
                     [(-1, -1, 1), (1, -1, -1), (-1, 1, -1), (1, 1, 1), (-2, 0, 0), (2, 0, 0), (0, 0, 0)],
