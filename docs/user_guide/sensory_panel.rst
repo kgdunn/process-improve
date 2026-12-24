@@ -145,7 +145,13 @@ products like the rest of the panel), scale use, and drift across sessions. A
 panelist is flagged only when it is both an outlier and genuinely poor on
 agreement or discrimination. Passing ``drop_panelists="auto"`` removes the
 flagged panelists before relating, so a noisy panelist does not contaminate the
-product conclusions.
+product conclusions. A value that the panel cannot give is ``NaN``, and
+``result.panel.notes`` says why.
+
+Drift is the correlation of a panelist's mean score with the order of the sessions.
+It needs three sessions or more, since two always lie on a line, and labels that give
+an order: numbers, dates, an ordered categorical, or text that differs in one number
+only, such as ``S1`` to ``S12``.
 
 .. code-block:: python
 

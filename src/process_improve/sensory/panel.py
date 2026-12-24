@@ -10,8 +10,8 @@ Before any product conclusion is drawn, each panelist is scored on four axes:
   panel (correlation of the panelist's product-by-attribute means with those
   of the other panelists, the panelist left out; higher is better);
 * **scale use** - a location shift and a spread ratio relative to the panel;
-* **drift** - association between session order and the panelist's mean score
-  (only when more than one session is present).
+* **drift** - correlation of the panelist's mean score with the order of the
+  sessions (only with three or more sessions: two always lie on a line).
 
 Panelists that discriminate poorly, disagree with the panel, or use the scale
 atypically are flagged so the caller can keep or drop them before relating the
@@ -20,11 +20,13 @@ attributes to the product.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 
+from process_improve._linalg import is_negligible
 from process_improve.univariate.metrics import detect_outliers_esd
 
 #: A correlation at or below this with the panel is treated as disagreement
@@ -41,6 +43,15 @@ _DISCRIMINATION_SUSPECT = 0.5
 #: used to flag low-tail outliers; below this the floor rules apply alone.
 _MIN_PANELISTS_FOR_ESD = 4
 
+#: Two session means always lie on a straight line, so their correlation with the
+#: session order is +1 or -1 whatever the scores.
+_MIN_SESSIONS_FOR_DRIFT = 3
+
+#: What each column needs, for the note on a value that is missing.
+_NEEDS = {
+    "drift": "three sessions or more, session labels that give an order, and session means that vary",
+}
+
 
 @dataclass
 class PanelScorecard:
@@ -56,11 +67,15 @@ class PanelScorecard:
         Panelist ids flagged as anomalous.
     reasons : dict
         Maps each flagged panelist id to the list of reasons it was flagged.
+    notes : dict
+        Maps each column that is NaN for some panelist to a sentence that names
+        the panelists and says what the column needs.
     """
 
     table: pd.DataFrame
     flagged: list[str]
     reasons: dict[str, list[str]] = field(default_factory=dict)
+    notes: dict[str, str] = field(default_factory=dict)
 
 
 def _eta_squared(scores: pd.Series, groups: pd.Series) -> float:
@@ -78,6 +93,41 @@ def _eta_squared(scores: pd.Series, groups: pd.Series) -> float:
     for _, grp in scores.groupby(groups):
         ss_between += grp.size * (grp.mean() - grand) ** 2
     return float(ss_between / ss_total)
+
+
+def _session_order(sessions: pd.Series) -> dict[object, int] | None:
+    """Return the position in time of each session label, or None when the labels do not give one.
+
+    Numbers, dates and ordered categories have an order of their own. Text is read as numbers, so that
+    "S2" comes before "S10", when the labels differ in one number only or are dates with the year first.
+    """
+    labels = sessions.dropna().unique()
+    if isinstance(sessions.dtype, pd.CategoricalDtype) and sessions.cat.ordered:
+        return {label: i for i, label in enumerate(sessions.cat.categories)}
+    if pd.api.types.is_numeric_dtype(sessions) or pd.api.types.is_datetime64_any_dtype(sessions):
+        return {label: i for i, label in enumerate(sorted(labels))}
+    numbers = pd.to_numeric(pd.Series(labels, dtype=object), errors="coerce")
+    if numbers.notna().all():
+        return dict(zip(labels, numbers.rank(method="dense").astype(int), strict=True))
+    parts = [re.split(r"(\d+)", str(label)) for label in labels]
+    if len({tuple(part[::2]) for part in parts}) > 1:
+        return None
+    keys = [tuple(int(number) for number in part[1::2]) for part in parts]
+    varying = sum(len(set(column)) > 1 for column in zip(*keys, strict=True))
+    year_first = all(len(part) > 1 and len(part[1]) == 4 for part in parts)
+    if varying != 1 and not year_first:
+        return None
+    return {label: sorted(set(keys)).index(key) for label, key in zip(labels, keys, strict=True)}
+
+
+def _drift(panelist: pd.DataFrame, order: dict[object, int] | None) -> float:
+    """Correlate the mean score of each session with the position of the session."""
+    by_session = panelist.groupby("session", observed=True)["score"].mean().dropna()
+    if order is None or by_session.size < _MIN_SESSIONS_FOR_DRIFT:
+        return float("nan")
+    if is_negligible(np.ptp(by_session), by_session):
+        return float("nan")
+    return float(np.corrcoef(by_session, [order[session] for session in by_session.index])[0, 1])
 
 
 def _low_tail_outliers(values: pd.Series) -> set[str]:
@@ -111,6 +161,14 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
     PanelScorecard
         See the class docstring.
 
+    Notes
+    -----
+    ``drift`` needs the order of the sessions. Numbers, dates and an ordered
+    categorical ``session`` column give one. Text gives one when the labels differ
+    in one number only ("S1" to "S12"), which is read as a number, or are dates with
+    the year first ("2026-12-24"). For other labels, such as "24/12/2026" or
+    "morning", ``drift`` is NaN: pass dates, or an ordered categorical.
+
     Examples
     --------
     >>> card = panel_scorecard(validated.normalized_df)
@@ -123,6 +181,7 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
     grand_mean = panel["score"].mean()
     grand_sd = panel["score"].std()
     panelists = list(panel["panelist_id"].unique())
+    session_order = _session_order(panel["session"])
 
     records: dict[str, dict[str, float]] = {}
     for pid in panelists:
@@ -152,24 +211,22 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
             agreement = float("nan")
 
         pan_scores = pan_panel["score"]
-        # Drift: association of session order with the panelist's mean score.
-        drift = float("nan")
-        if pan_panel["session"].nunique() >= 2:
-            by_session = pan_panel.groupby("session", observed=True)["score"].mean()
-            order = pd.Series(range(by_session.size), index=by_session.index, dtype=float)
-            if by_session.std() > 0:
-                drift = float(by_session.reset_index(drop=True).corr(order.reset_index(drop=True)))
-
         records[str(pid)] = {
             "discrimination": float(np.nanmean(etas)) if etas else float("nan"),
             "agreement": agreement,
             "scale_shift": float(pan_scores.mean() - grand_mean),
             "scale_spread": float(pan_scores.std() / grand_sd) if grand_sd and grand_sd > 0 else float("nan"),
-            "drift": drift,
+            "drift": _drift(pan_panel, session_order),
         }
 
     table = pd.DataFrame.from_dict(records, orient="index")
     table.index.name = "panelist_id"
+    notes = {}
+    for column, needs in _NEEDS.items():
+        missing = list(table.index[table[column].isna()])
+        if missing:
+            who = "every panelist" if len(missing) == len(table) else ", ".join(missing)
+            notes[column] = f"{column} is not computed for {who}: it needs {needs}."
 
     # --- Flagging ------------------------------------------------------
     # Flag only the two axes that threaten product validity: a panelist who
@@ -191,7 +248,7 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
         if why:
             reasons[str(pid)] = why
 
-    return PanelScorecard(table=table, flagged=sorted(reasons), reasons=reasons)
+    return PanelScorecard(table=table, flagged=sorted(reasons), reasons=reasons, notes=notes)
 
 
 def apply_correction(panel: pd.DataFrame, drop: list[str]) -> pd.DataFrame:

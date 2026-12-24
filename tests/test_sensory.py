@@ -417,11 +417,11 @@ def test_relative_outliers_need_four_panelists():
     assert _low_tail_outliers(agreement.iloc[:3]) == set()
 
 
-def _two_session_panel() -> pd.DataFrame:
-    """Return three panelists over two sessions: P1 drifts up a point per session, P2 is steady, P3 never varies."""
+def _three_session_panel() -> pd.DataFrame:
+    """Return three panelists over three sessions: P1 drifts up a point per session, P2 is steady, P3 never varies."""
     rows = []
     for pid in ("P1", "P2", "P3"):
-        for session in (1, 2):
+        for session in (1, 2, 3):
             for product, level in {"X": 2.0, "Y": 5.0, "Z": 8.0}.items():
                 for attribute in ("sweet", "sour"):
                     score = {"P1": level + session, "P2": level, "P3": 5.0}[pid]
@@ -439,21 +439,79 @@ def _two_session_panel() -> pd.DataFrame:
 
 
 @pytest.mark.filterwarnings("ignore:Mean of empty slice:RuntimeWarning")
-def test_scorecard_drift_needs_two_sessions_with_different_means():
+def test_scorecard_drift_needs_sessions_with_different_means():
     """Drift correlates session order with the session means; a panelist whose means do not move has none."""
-    table = panel_scorecard(_two_session_panel()).table
+    card = panel_scorecard(_three_session_panel())
+    table = card.table
     assert table.loc["P1", "drift"] == pytest.approx(1.0)
     assert np.isnan(table.loc["P2", "drift"])
+    assert card.notes["drift"].startswith("drift is not computed for P2, P3: it needs three sessions")
     assert table.loc["P2", "agreement"] == pytest.approx(1.0)
 
 
 @pytest.mark.filterwarnings("ignore:Mean of empty slice:RuntimeWarning")
 def test_scorecard_a_panelist_who_never_varies_has_no_agreement_or_discrimination():
     """With zero spread there is no correlation with the panel and no product effect to measure."""
-    flat = panel_scorecard(_two_session_panel()).table.loc["P3"]
+    flat = panel_scorecard(_three_session_panel()).table.loc["P3"]
     assert np.isnan(flat["agreement"])
     assert np.isnan(flat["discrimination"])
     assert flat["scale_spread"] == 0.0
+
+
+def _drifting_panel(labels) -> pd.DataFrame:
+    """Return two panelists over the sessions named: P1 rises 0.3 a session, with noise, and P2 does not."""
+    rng = np.random.default_rng(12)
+    rows = [
+        {"panelist_id": pid, "session": label, "product": product, "attribute": "sweet", "replicate": 1, "score": score}
+        for i, label in enumerate(labels)
+        for product, level in {"X": 2.0, "Y": 5.0, "Z": 8.0}.items()
+        for pid, score in (("P1", level + 0.3 * i + rng.normal(0, 0.1)), ("P2", level + rng.normal(0, 0.1)))
+    ]
+    return pd.DataFrame(rows).sample(frac=1.0, random_state=1)
+
+
+DAYS = pd.date_range("2026-12-24", periods=12)
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        pytest.param([f"S{i}" for i in range(1, 13)], id="text-with-a-number"),
+        pytest.param([str(i) for i in range(1, 13)], id="numbers-as-text"),
+        pytest.param([f"2026 week {i}" for i in range(1, 13)], id="one-number-varies"),
+        pytest.param(list(DAYS), id="dates"),
+        pytest.param([f"{day:%Y-%m-%d}" for day in DAYS], id="year-first-text"),
+    ],
+)
+def test_drift_follows_the_sessions_in_time(labels):
+    """The labels sorted as text, S1, S10, S11, S12, S2, gave a steady rise a drift near 0."""
+    numbered = panel_scorecard(_drifting_panel(range(1, 13))).table["drift"]
+    assert numbered["P1"] > 0.99
+    np.testing.assert_allclose(panel_scorecard(_drifting_panel(labels)).table["drift"], numbered, atol=1e-12)
+
+
+def test_drift_takes_the_order_of_an_ordered_categorical():
+    names = ["morning", "noon", "evening"]
+    panel = _drifting_panel(names)
+    panel["session"] = pd.Categorical(panel["session"], categories=names, ordered=True)
+    expected = panel_scorecard(_drifting_panel([1, 2, 3])).table["drift"]
+    np.testing.assert_allclose(panel_scorecard(panel).table["drift"], expected, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        pytest.param([1, 2], id="two-sessions"),
+        pytest.param(["morning", "noon", "evening"], id="words"),
+        pytest.param(["week 1", "week 2", "extra 3"], id="unlike-text"),
+        pytest.param([f"{day:%d/%m/%Y}" for day in DAYS], id="day-first-text"),
+    ],
+)
+def test_drift_is_not_computed_without_three_sessions_in_a_known_order(labels):
+    """Two sessions gave every panelist +1 or -1, and words were taken in alphabetical order."""
+    card = panel_scorecard(_drifting_panel(labels))
+    assert card.table["drift"].isna().all()
+    assert card.notes["drift"].startswith("drift is not computed for every panelist")
 
 
 def _product_table() -> pd.DataFrame:
