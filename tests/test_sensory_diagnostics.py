@@ -12,6 +12,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import f_oneway
 
 from process_improve.sensory import (
     assessor_variance_equality,
@@ -19,6 +20,7 @@ from process_improve.sensory import (
     detection_rate,
     mixed_assessor_model,
 )
+from tests._rates import assert_rate
 
 PANEL_COLUMNS = ["panelist_id", "session", "product", "attribute", "replicate", "score"]
 
@@ -240,7 +242,72 @@ class TestAssessorVarianceEquality:
             "p_equal_variance",
             "spread_ratio_max_min",
             "n_assessors",
+            "note",
         ]
+        assert (table["note"] == "").all()
+
+    @staticmethod
+    def _draw(rng: np.random.Generator, *, slopes: object = 1.0, noise: object = 0.3) -> pd.DataFrame:
+        """Ten assessors at unlike levels score 8 products twice, each with a slope and a noise of their own."""
+        product = rng.normal(0.0, 1.5, 8)
+        level, slope, spread = rng.normal(0.0, 1.0, 10), np.broadcast_to(slopes, 10), np.broadcast_to(noise, 10)
+        grid = pd.MultiIndex.from_product([range(10), range(8), (1, 2)], names=["panelist_id", "product", "replicate"])
+        frame = grid.to_frame(index=False)
+        pid = frame["panelist_id"].to_numpy()
+        mean = 5.0 + level[pid] + slope[pid] * product[frame["product"].to_numpy()]
+        frame["score"] = mean + spread[pid] * rng.normal(size=len(frame))
+        return frame.assign(attribute="x")
+
+    @pytest.mark.slow
+    def test_assessors_who_differ_in_level_and_scaling_only_are_rejected_at_the_stated_rate(self) -> None:
+        """The noise is equal, so 5% is right; the residuals about the product means rejected 81%."""
+        slopes = np.linspace(0.5, 1.5, 10)
+        assert_rate(
+            lambda rng: assessor_variance_equality(self._draw(rng, slopes=slopes)).loc[0, "p_equal_variance"] < 0.05,
+            0.05,
+        )
+
+    @pytest.mark.slow
+    def test_a_real_difference_in_noise_is_found_whatever_the_scaling(self) -> None:
+        rng = np.random.default_rng(0)
+        slopes, noise = np.linspace(1.5, 0.5, 10), np.linspace(0.25, 1.0, 10)
+        found = [
+            assessor_variance_equality(self._draw(rng, slopes=slopes, noise=noise)).loc[0, "p_equal_variance"] < 0.05
+            for _ in range(400)
+        ]
+        assert np.mean(found) > 0.75
+
+    def test_the_statistic_is_the_f_test_of_the_replicate_differences(self) -> None:
+        """With two replicates the spread of a cell is the size of their difference, to a constant that F ignores."""
+        panel = self._draw(np.random.default_rng(1), noise=np.linspace(0.2, 0.6, 10))
+        wide = panel.pivot_table(index=["panelist_id", "product"], columns="replicate", values="score")
+        difference = (wide[1] - wide[2]).abs()
+        reference = f_oneway(*[values for _, values in difference.groupby("panelist_id")])
+        row = assessor_variance_equality(panel).loc[0]
+        assert row["levene_stat"] == pytest.approx(reference.statistic)
+        assert row["p_equal_variance"] == pytest.approx(reference.pvalue)
+        pooled = np.sqrt((difference**2).groupby("panelist_id").mean())
+        assert row["spread_ratio_max_min"] == pytest.approx(pooled.max() / pooled.min())
+
+    def test_a_panel_without_replicates_has_no_test(self) -> None:
+        """One score for each product holds noise, scaling and disagreement together, so the row says so."""
+        panel = self._draw(np.random.default_rng(1))
+        row = assessor_variance_equality(panel[panel["replicate"] == 1]).loc[0]
+        assert np.isnan([row["levene_stat"], row["p_equal_variance"], row["spread_ratio_max_min"]]).all()
+        assert row["n_assessors"] == 10
+        assert "without replicates" in row["note"]
+
+    def test_an_assessor_who_repeats_every_score_exactly_differs_from_the_others(self) -> None:
+        """Each assessor's spread is the same for every product, so any difference between them is beyond chance."""
+        rows = [
+            {"panelist_id": pid, "product": product, "attribute": "x", "score": level + sign * spread}
+            for pid, spread in {"p0": 0.0, "p1": 0.5, "p2": 0.5}.items()
+            for product, level in {"A": 2.0, "B": 6.0}.items()
+            for sign in (-1, 1)
+        ]
+        row = assessor_variance_equality(pd.DataFrame(rows)).loc[0]
+        assert row["p_equal_variance"] == 0.0
+        assert row["spread_ratio_max_min"] == np.inf
 
     def test_product_effects_are_removed_before_testing(self) -> None:
         """Assessors who agree perfectly must not be flagged by a large product effect."""

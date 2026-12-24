@@ -34,16 +34,21 @@ doi:10.1016/j.foodqual.2022.104792.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
-from scipy.stats import levene
+from scipy.special import gammaln
+from scipy.stats import f_oneway
+
+from process_improve._linalg import is_negligible
 
 #: Columns every function in this module reads.
 _REQUIRED_COLUMNS: tuple[str, ...] = ("panelist_id", "product", "attribute", "score")
 
-#: Levene needs at least this many observations in a group to say anything about
-#: its spread.
-_MIN_PER_ASSESSOR = 2
+#: The test compares the variation between assessors with the variation within one,
+#: which takes the spreads of two products or more from each.
+_MIN_CELLS_PER_ASSESSOR = 2
 
 
 def _require_panel(panel: pd.DataFrame, caller: str) -> None:
@@ -257,6 +262,42 @@ def detection_rate(
     return table
 
 
+def _compare_replicate_spreads(group: pd.DataFrame) -> tuple[float, float, float, str]:
+    """Compare the assessors' replicate spreads in one attribute: the statistic, p-value, spread ratio and note.
+
+    Each product that an assessor repeated gives one standard deviation, divided by its expected
+    value for normal noise of unit size at that number of replicates, and a one-way analysis of
+    variance compares them between the assessors. This is Levene's test with the spread of each
+    cell in the place of the absolute deviations: the two deviations of a pair of replicates are
+    equal, and counting both would double the degrees of freedom.
+    """
+    cells = group.groupby(["panelist_id", "product"], observed=True)["score"].agg(["count", "var"]).reset_index()
+    cells = cells[cells["count"] >= 2]
+    repeated = cells.groupby("panelist_id")["count"].transform("size")
+    cells = cells[repeated >= _MIN_CELLS_PER_ASSESSOR]
+    if cells["panelist_id"].nunique() < 2:
+        note = (
+            f"Needs at least two assessors who each scored {_MIN_CELLS_PER_ASSESSOR} or more products more than once: "
+            "without replicates, noise cannot be told from scale use and disagreement."
+        )
+        return np.nan, np.nan, np.nan, note
+
+    df = cells["count"] - 1
+    expected = np.sqrt(2 / df) * np.exp(gammaln((df + 1) / 2) - gammaln(df / 2))
+    spreads = np.sqrt(cells["var"]) / expected
+    pooled = np.sqrt((cells["var"] * df).groupby(cells["panelist_id"]).sum() / df.groupby(cells["panelist_id"]).sum())
+    smallest = float(pooled.min())
+    ratio = float(pooled.max() / smallest) if smallest > 0 else float("inf")
+    if is_negligible(np.ptp(spreads), group["score"]):
+        # Every spread is the same, so the F ratio is 0 / 0; the honest answer is "no evidence of inequality".
+        return 0.0, 1.0, ratio, ""
+    with warnings.catch_warnings():
+        # Spreads that are constant within every assessor and differ between them: F is infinite, which is right.
+        warnings.simplefilter("ignore")
+        result = f_oneway(*[values.to_numpy() for _, values in spreads.groupby(cells["panelist_id"])])
+    return float(result.statistic), float(result.pvalue), ratio, ""
+
+
 def assessor_variance_equality(panel: pd.DataFrame) -> pd.DataFrame:
     """Test whether assessors are equally variable, per attribute.
 
@@ -268,13 +309,15 @@ def assessor_variance_equality(panel: pd.DataFrame) -> pd.DataFrame:
     disagreement is understated. This function tests the precondition directly,
     so a caller can tell which of the two they are looking at.
 
-    Method: take residuals as score minus the product mean, within each
-    attribute, which removes the genuine product effects that would otherwise
-    dominate the spread. Then apply Levene's test (median-centered, i.e. the
-    Brown-Forsythe variant, for robustness against non-normal residuals) across
-    assessors.
+    Method: take the standard deviation of the replicates that each assessor gave
+    each product, and compare these spreads between the assessors with an F test,
+    as Levene's test does with absolute deviations. The assessor's level and
+    scaling and the product are the same for all the replicates of a cell, so none
+    of them enters. A spread about the product mean of the panel would hold them:
+    an assessor who stretches the scale is further from that mean without being
+    noisier.
 
-    A small ``p_equal_variance`` means the assessors genuinely differ in spread,
+    A small ``p_equal_variance`` means the assessors genuinely differ in noise,
     and the MAM scaling coefficients for that attribute are measuring partly
     that rather than scale use alone.
 
@@ -282,9 +325,9 @@ def assessor_variance_equality(panel: pd.DataFrame) -> pd.DataFrame:
     ----------
     panel : pandas.DataFrame
         Long-format panel data with ``panelist_id``, ``product``, ``attribute``
-        and ``score`` columns. Replicates are used as-is; more replicates give
-        the test more to work with, but it runs on unreplicated data too by
-        drawing the spread from across products.
+        and ``score`` columns. Rows with the same panelist, product and attribute
+        are replicates. Without replicates the noise of an assessor cannot be
+        told from scale use and disagreement, and the result is NaN.
 
     Returns
     -------
@@ -294,17 +337,19 @@ def assessor_variance_equality(panel: pd.DataFrame) -> pd.DataFrame:
         ``attribute``
             The attribute name.
         ``levene_stat``
-            Levene's test statistic. ``NaN`` when fewer than two assessors have
-            enough observations to have a spread.
+            The F statistic of the comparison. ``NaN`` when fewer than two
+            assessors scored two or more products more than once; ``note`` says so.
         ``p_equal_variance``
-            The p-value for the null "all assessors have the same residual
+            The p-value for the null "all assessors have the same replicate
             spread". Small means they do not.
         ``spread_ratio_max_min``
-            The largest assessor's residual standard deviation divided by the
-            smallest, an effect size to read alongside the p-value. ``inf``
-            where some assessor has no residual spread at all.
+            The largest assessor's replicate standard deviation, pooled over the
+            products, divided by the smallest: an effect size to read alongside
+            the p-value. ``inf`` where some assessor repeated every score exactly.
         ``n_assessors``
-            Number of assessors contributing to the attribute.
+            Number of assessors who scored the attribute.
+        ``note``
+            Why the test could not be computed; empty when it was.
 
     Raises
     ------
@@ -329,39 +374,19 @@ def assessor_variance_equality(panel: pd.DataFrame) -> pd.DataFrame:
 
     rows: list[dict[str, object]] = []
     for attribute, group in working.groupby("attribute", observed=True, sort=True):
-        # Remove the product effect first: without this a large, genuine product
-        # separation inflates every assessor's spread equally and Levene is being
-        # asked about the wrong quantity.
-        residuals = group["score"] - group.groupby("product", observed=True)["score"].transform("mean")
-        by_assessor = [residual.to_numpy() for _pid, residual in residuals.groupby(group["panelist_id"], sort=True)]
-        n_assessors = len(by_assessor)
-
-        usable = [values for values in by_assessor if values.size >= _MIN_PER_ASSESSOR]
-        spreads = np.array([float(np.std(values, ddof=1)) for values in usable])
-        if len(usable) < 2:
-            stat, p_value, ratio = np.nan, np.nan, np.nan
-        else:
-            smallest = float(spreads.min())
-            ratio = float(spreads.max() / smallest) if smallest > 0 else float("inf")
-            if np.allclose(spreads, spreads[0]):
-                # Levene returns NaN on groups that are identical to floating
-                # point; the honest answer there is "no evidence of inequality".
-                stat, p_value = 0.0, 1.0
-            else:
-                result = levene(*usable, center="median")
-                stat, p_value = float(result.statistic), float(result.pvalue)
-
+        stat, p_value, ratio, note = _compare_replicate_spreads(group)
         rows.append(
             {
                 "attribute": str(attribute),
                 "levene_stat": stat,
                 "p_equal_variance": p_value,
                 "spread_ratio_max_min": ratio,
-                "n_assessors": n_assessors,
+                "n_assessors": int(group["panelist_id"].nunique()),
+                "note": note,
             }
         )
 
     return pd.DataFrame(
         rows,
-        columns=["attribute", "levene_stat", "p_equal_variance", "spread_ratio_max_min", "n_assessors"],
+        columns=["attribute", "levene_stat", "p_equal_variance", "spread_ratio_max_min", "n_assessors", "note"],
     )

@@ -82,18 +82,24 @@ scale-compressor does, which shifts the MAM F-test so that real disagreement is
 understated.
 
 :func:`~process_improve.sensory.assessor_variance_equality` tests that
-precondition directly. Residuals are taken against the product mean first, which
-removes the genuine product effects that would otherwise dominate the spread;
-Levene's test (median-centered, the Brown-Forsythe variant) then compares
-assessors:
+precondition directly. It takes the standard deviation of the replicates that each
+assessor gave each product, and compares these spreads between the assessors with an
+F test, as Levene's test does with absolute deviations. The product, and the
+assessor's level and scaling, are the same for all the replicates of a cell, so an
+assessor who stretches or compresses the scale is not taken for a noisy or a quiet
+one:
 
 .. code-block:: pycon
 
    >>> assessor_variance_equality(panel).query("p_equal_variance < 0.05")
-       attribute  levene_stat  p_equal_variance  spread_ratio_max_min  n_assessors
+       attribute  levene_stat  p_equal_variance  spread_ratio_max_min  n_assessors note
    1     bitter          6.42            0.0004                  5.31           11
 
-A small ``p_equal_variance`` means the assessors genuinely differ in spread, and
+The test needs replicates: at least two assessors who each scored two or more products
+more than once. Without them an assessor's noise cannot be told from scale use and
+disagreement; the row is then ``NaN``, and ``note`` says why.
+
+A small ``p_equal_variance`` means the assessors genuinely differ in noise, and
 the MAM's scaling coefficients for that attribute are measuring partly that.
 ``spread_ratio_max_min`` is the effect size to read alongside it: a p-value
 below 0.05 with a ratio of 1.4 across eleven assessors is a different situation
