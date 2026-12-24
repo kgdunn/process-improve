@@ -546,6 +546,11 @@ def _covariance_permutation_pvalues(
 
     A missing cell is held at zero through every deflation, so it adds nothing to the
     cross-product; a Y row carries its missing cells with it when the rows are permuted.
+
+    The components are tested in their fixed order, so the p-value of component ``a`` is the
+    largest of those of components 1 to ``a``. On its own a later component of a wide X is flagged
+    far above the stated rate: the deflated Y is orthogonal to the earlier scores, its permuted
+    rows are not.
     """
     N = x_scaled.shape[0]
     scores = model.scores_.to_numpy()
@@ -569,7 +574,7 @@ def _covariance_permutation_pvalues(
         t = scores[:, [a]]
         x_a = np.where(x_observed, x_a - t @ x_loadings[:, [a]].T, 0.0)
         y_a = np.where(y_observed, y_a - t @ y_loadings[:, [a]].T, 0.0)
-    return p_values
+    return np.maximum.accumulate(p_values)
 
 
 def _jackknife_angle(fold_angles_deg: np.ndarray, n_folds: int) -> np.ndarray:

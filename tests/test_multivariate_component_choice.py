@@ -289,9 +289,35 @@ class TestTheMultiblockRandomizationTestIsSequential:
         return randomization_test_mbpls(model, blocks, y, n_permutations=19, random_state=rng)["risk_pct"].to_numpy()
 
     @pytest.mark.slow
-    def test_a_second_component_of_noise_is_flagged_at_the_stated_rate(self) -> None:
-        """With a first component that X shows clearly, 5% of the second ones are flagged."""
+    def test_a_clear_first_component_leaves_the_second_at_the_stated_rate(self) -> None:
+        """A guard on the caution of the sequence, which the test before it passed too: 5%, and not fewer."""
         assert_rate(lambda rng: bool(self._risks(rng, 4.0)[1] <= 5), 0.05, draws=600)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("model", [MBPLS, PLS])
+    def test_a_later_component_of_wide_blocks_is_not_judged_on_its_own(self, model: type) -> None:
+        """12 rows of 40 columns, two of whose latent variables Y depends on, in a model of 3 components.
+
+        On its own the third component, of noise, was flagged in 24% of the tables by the multiblock
+        test and in 35% by the covariance test of PLS. In sequence it is so in 1% to 2%.
+        """
+        rng = np.random.default_rng(31)
+        flagged = []
+        for _ in range(150):
+            latent = rng.standard_normal((12, 2))
+            axes = np.linalg.qr(rng.standard_normal((40, 2)))[0] * np.sqrt(40)
+            X = pd.DataFrame(2 * latent @ axes.T + rng.standard_normal((12, 40)))
+            y = pd.DataFrame(latent.sum(axis=1) + 0.5 * rng.standard_normal(12))
+            if model is MBPLS:
+                blocks = {"a": X.iloc[:, :20], "b": X.iloc[:, 20:]}
+                fitted = MBPLS(n_components=3).fit(blocks, y)
+                p = randomization_test_mbpls(fitted, blocks, y, n_permutations=19, random_state=rng)["risk_pct"] / 100
+            else:
+                settings = {"max_components": 3, "cv": 3, "n_permutations": 19, "n_cv_permutations": 0}
+                p = PLS.compare_cv_criteria(X, y, random_state=rng, **settings).table["cov_perm_p"]
+            assert p.is_monotonic_increasing
+            flagged.append(p[3] <= 0.05)
+        assert np.mean(flagged) <= 0.06
 
     @pytest.mark.slow
     def test_a_weak_first_component_does_not_make_the_second_look_real(self) -> None:

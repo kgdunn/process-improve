@@ -2429,7 +2429,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 on :math:`t_a` relative to the training slope. PRESS falls exactly when
                 :math:`s_a > 1/2`; see the module notes.
               - ``cov_perm_p``: sequential permutation *p*-value for the covariance of
-                component ``a``.
+                component ``a``. The components are tested in order, so it is the largest
+                of the *p*-values of components 1 to ``a``, and never falls.
               - ``angle_component_deg``, ``angle_subspace_deg``: angle between each fold's
                 weight vector :math:`w_a` and the full-data one, and the largest principal
                 angle between the spans of the first ``a`` weights, each scaled by the

@@ -3323,7 +3323,8 @@ def test_the_randomization_test_counts_the_permutations_that_reach_the_fit_by_ha
     exceed = (_chance_by_hand(model, blocks, y, [draws.permutation(10) for _ in range(20)]) >= observed).sum(axis=0)
     assert np.all((exceed > 0) & (exceed < 20))  # counts that depend on the permutations drawn
     expected = pd.DataFrame(
-        {"observed": observed, "risk_pct": 100.0 * (exceed + 1) / 21}, index=pd.Index([1, 2], name="component")
+        {"observed": observed, "risk_pct": 100.0 * (np.maximum.accumulate(exceed) + 1) / 21},
+        index=pd.Index([1, 2], name="component"),
     )
     for _ in range(2):  # the same seed draws the same permutations
         result = randomization_test_mbpls(model, blocks, y, n_permutations=20, random_state=11)
@@ -3376,7 +3377,8 @@ def test_the_randomization_test_fits_each_permutation_with_the_models_own_settin
     assert np.any(exceed != converged)  # the two estimators' nulls differ
     result = randomization_test_mbpls(model, blocks, y, n_permutations=100, random_state=5)
     expected = pd.DataFrame(
-        {"observed": observed, "risk_pct": 100.0 * (exceed + 1) / 101}, index=pd.Index([1, 2], name="component")
+        {"observed": observed, "risk_pct": 100.0 * (np.maximum.accumulate(exceed) + 1) / 101},
+        index=pd.Index([1, 2], name="component"),
     )
     pd.testing.assert_frame_equal(result, expected, rtol=1e-12)
 

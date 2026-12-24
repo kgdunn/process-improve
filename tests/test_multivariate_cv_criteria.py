@@ -1018,7 +1018,7 @@ def _covariance_pvalues_by_hand(
         t = scores[:, [a]]
         x_a = np.where(x_seen, x_a - t @ x_loadings[:, [a]].T, 0.0)
         y_a = np.where(y_seen, y_a - t @ y_loadings[:, [a]].T, 0.0)
-    return np.array(p_values)
+    return np.array([max(p_values[: a + 1]) for a in range(len(p_values))])
 
 
 def _score_correlation_by_hand(x: np.ndarray, y: np.ndarray, splits: list, n_components: int) -> np.ndarray:

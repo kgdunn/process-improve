@@ -1650,13 +1650,22 @@ def randomization_test_mbpls(
     relationship between X and Y beyond the ``a - 1`` components before it".
     The test takes the blocks and Y as the model's first ``a - 1`` components
     leave them, permutes the rows of that Y, fits one component with the
-    model's own settings, and recomputes the test statistic. The risk is the
-    fraction of permutations whose statistic equals or exceeds the original
-    model's. This is the sequence of tests behind ``cov_perm_p`` in
+    model's own settings, and recomputes the test statistic. This is the sequence of tests behind ``cov_perm_p`` in
     :meth:`PLS.compare_cv_criteria`: a component is compared with the first
     one that chance finds in what is left, not with the ``a``-th one that chance
-    finds in all of Y, which is weaker. Read the risks in order and stop at the
-    first component that is not significant.
+    finds in all of Y, which is weaker.
+
+    The components are tested in their fixed order, and a component is significant
+    only if every one before it is: its risk is the largest of the risks of
+    components 1 to ``a``. Where Y has nothing to do with X, the rate at which any
+    component at all is called significant is then that of the first, the rate
+    stated. Tested on its own, a later component of blocks with more columns than
+    rows is not judged at that rate: what the earlier components leave of Y is
+    uncorrelated with their scores, and its permuted rows are not.
+
+    The test is cautious after a first component that is weak in X: its scores carry
+    some of the noise in X into what is left of Y, and a real component after it can
+    be missed.
 
     Statistic: per-component absolute correlation between the super X-score
     and the super Y-score, ``|t_super(:,a)' u_super(:,a)| / (||t|| * ||u||)``.
@@ -1684,7 +1693,8 @@ def randomization_test_mbpls(
 
         - ``observed`` : the actual model's per-component statistic.
         - ``risk_pct`` : Monte-Carlo estimate (in %) of the right-tail
-          probability, ``100 * (n_exceed + 1) / (n_permutations + 1)``. Low
+          probability, ``100 * (n_exceed + 1) / (n_permutations + 1)``, or that
+          of an earlier component where it is larger, so it never falls. Low
           values (e.g. < 5%) suggest the component is significant; values near
           50% suggest the component is no better than chance.
 
@@ -1748,8 +1758,8 @@ def randomization_test_mbpls(
         y_def = y_def - np.outer(super_scores[:, a], model.super_y_loadings_.to_numpy()[:, a])
 
     component_names = list(range(1, a_components + 1))
-    # See the `risk_pct` note in the docstring for why both sides carry the + 1.
-    risk_pct = 100.0 * (n_exceed + 1) / (n_permutations + 1)
+    # See the `risk_pct` note in the docstring for why both sides carry the + 1, and why it never falls.
+    risk_pct = np.maximum.accumulate(100.0 * (n_exceed + 1) / (n_permutations + 1))
     return pd.DataFrame(
         {"observed": observed, "risk_pct": risk_pct},
         index=pd.Index(component_names, name="component"),
