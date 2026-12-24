@@ -248,16 +248,32 @@ class Review(Part):
     not_checked: list[Text] = Field(max_length=20)
 
 
-#: The headline, by the most serious finding: for a finished analysis, then for a plan (of runs or of an analysis).
-RATINGS = {  # derived from the findings, never written by the reviewer
-    "changes_conclusion": ("Do not rely on the conclusions as written", "Do not go on as planned"),
-    "limits_conclusion": ("The conclusions hold, with limits", "The plan holds, with limits"),
+#: The headline, by the most serious thing the review marks: for a finished analysis whose conclusions were judged, for
+#: one whose conclusions were not, then for a plan (of runs or of an analysis).
+RATINGS = {  # derived from the review's marks, never written by the reviewer
+    "changes_conclusion": (
+        "Do not rely on the conclusions as written",
+        "Do not rely on the conclusions as written",
+        "Do not go on as planned",
+    ),
+    "limits_conclusion": (
+        "The conclusions hold, with limits",
+        "The analysis has limits; no conclusion was judged",
+        "The plan holds, with limits",
+    ),
     "presentation": (
         "The conclusions hold; the document has errors to fix",
+        "The document has errors to fix; no conclusion was judged",
         "The plan holds; the document has errors to fix",
     ),
-    None: ("The conclusions hold", "No conclusions to check yet; the design is sound"),
+    None: (
+        "The conclusions hold",
+        "No check found a problem; no conclusion was judged",
+        "No conclusions to check yet; the design is sound",
+    ),
 }
+#: The headline of a plan with nothing against it, where some check was left at "cannot tell".
+UNANSWERED = "No check found a problem; some could not be answered"
 #: The headline when no check applies and no number is checked: the document holds no experiment to hold or not.
 NO_EXPERIMENT = "No designed experiment to review"
 STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
@@ -270,11 +286,22 @@ STATISTICS: dict[str, Callable[[Sequence[float]], float]] = {
 
 
 def rating(review: Review) -> str:
-    """Return the one-line verdict: it is set by the most serious finding, and worded for what the document is."""
+    """Return the one-line verdict: set by the most serious mark of the review, and worded for what the document is.
+
+    The marks are the findings, and also a conclusion not supported or a check that is a problem, which a reviewer can
+    leave without a finding. It says no more than the review did: conclusions nobody judged do not hold, and a design
+    with a question unanswered is not sound.
+    """
     if not review.claims and all(check.status == "not_applicable" for check in review.checks):
         return NO_EXPERIMENT
-    worst = min((f.severity for f in review.findings), key=list(RATINGS).index, default=None)
-    return RATINGS[worst][review.reading.state != "analysis_done"]
+    verdicts, statuses = ({c.verdict for c in review.conclusions}, {c.status for c in review.checks})
+    marks: list[str] = [f.severity for f in review.findings]
+    marks += ["changes_conclusion"] if "not_supported" in verdicts else []
+    marks += ["limits_conclusion"] if "problem" in statuses or "cannot_tell" in verdicts else []
+    worst = min(marks, key=list(RATINGS).index, default=None)
+    if review.reading.state == "analysis_done":
+        return RATINGS[worst][0 if verdicts else 1]
+    return UNANSWERED if worst is None and "cannot_tell" in statuses else RATINGS[worst][2]
 
 
 def within(printed: float) -> float:

@@ -53,15 +53,22 @@ chain, the name of a design) must be in that output word for word.
 8. **Can you check it yourself?** The link to Factorial and the Python code.
 
 The headline is not written by the reviewer. It follows from the most serious
-finding, and from what the document is: a finished analysis has conclusions,
-and a plan (of the runs, or of the analysis of results) does not yet.
+mark of the review, and from what the document is: a finished analysis has
+conclusions, and a plan (of the runs, or of the analysis of results) does not
+yet. A mark is a finding, and also a conclusion or a check: a conclusion that is
+`not_supported` counts as `changes_conclusion`, and one that is `cannot_tell`, or
+a check that is a `problem`, as `limits_conclusion` at least. So write the
+finding for each of them: the headline does not wait for it.
 
-| Most serious finding | A finished analysis | A plan, or results with no analysis |
-|---|---|---|
-| `changes_conclusion` | Do not rely on the conclusions as written | Do not go on as planned |
-| `limits_conclusion` | The conclusions hold, with limits | The plan holds, with limits |
-| `presentation` | The conclusions hold; the document has errors to fix | The plan holds; the document has errors to fix |
-| none | The conclusions hold | No conclusions to check yet; the design is sound |
+| Most serious mark | A finished analysis | The same, with no conclusion judged | A plan, or results with no analysis |
+|---|---|---|---|
+| `changes_conclusion` | Do not rely on the conclusions as written | Do not rely on the conclusions as written | Do not go on as planned |
+| `limits_conclusion` | The conclusions hold, with limits | The analysis has limits; no conclusion was judged | The plan holds, with limits |
+| `presentation` | The conclusions hold; the document has errors to fix | The document has errors to fix; no conclusion was judged | The plan holds; the document has errors to fix |
+| none | The conclusions hold | No check found a problem; no conclusion was judged | No conclusions to check yet; the design is sound |
+
+A plan with no mark, and a check left at `cannot_tell`, has the headline "No
+check found a problem; some could not be answered".
 
 A review that gives no number and answers every check `not_applicable` has the
 headline "No designed experiment to review", whatever its findings.

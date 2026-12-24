@@ -123,7 +123,7 @@ python -m process_improve.review page review.json trace.jsonl report.html
 `document.txt` is the document's text, when you have it as text: the checker
 then refuses a quotation that is not in the document. Quote the document's own
 words, never a paraphrase. Fix and rerun until the checker prints `OK`. The verdict in the headline is
-derived from the most serious finding; you do not write it. `page` refuses a
+derived from the most serious finding, check or conclusion; you do not write it. `page` refuses a
 review the checker does not pass.
 
 The page ends with two things the reader can check the review with. Code makes

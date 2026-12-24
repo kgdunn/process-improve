@@ -556,3 +556,16 @@ def test_a_term_is_known_by_the_ways_a_report_writes_it(cell: str, term: str) ->
     runs = rules.read(table_of(factorial(2)))
     assert rules._term(cell, runs) == term
     assert rules._term(f"{cell} and more", runs) is None
+
+
+# --------------------------------------------------------------------------- the headline
+@pytest.mark.slow
+def test_a_review_by_rule_does_not_say_that_conclusions_it_never_read_hold() -> None:
+    """The numbers of this report are right and its conclusion is the opposite of them."""
+    table, report = report_of("a 2^4 with centre runs, one interaction", seed=30)
+    review = reviewed(table, f"{report}\n\nWe conclude that D has the largest effect, and A has none.")
+    assert review["findings"] == []
+    assert review["said"] == "OK: No check found a problem; no conclusion was judged"
+    alone = reviewed(table)
+    assert alone["findings"] == []
+    assert alone["said"] == "OK: No check found a problem; some could not be answered", "the design as stated, for one"

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tomllib
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from importlib.metadata import metadata
 from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
@@ -170,7 +170,7 @@ def test_the_findings_come_most_serious_first(review: dict, calls: list) -> None
 
 def test_a_plan_with_no_findings_has_its_own_verdict(review: dict) -> None:
     """A document with no conclusions yet cannot have conclusions that hold."""
-    review["findings"] = []
+    unmarked(review)
     review["reading"]["state"] = "plan_only"
     assert schema.rating(schema.Review.model_validate(review)) == "No conclusions to check yet; the design is sound"
 
@@ -180,6 +180,56 @@ def test_a_plan_with_findings_is_told_not_to_go_on(review: dict, state: str) -> 
     """A plan has no conclusions to rely on yet, so its headline speaks of the plan."""
     review["reading"]["state"] = state
     assert schema.rating(schema.Review.model_validate(review)) == "Do not go on as planned"
+
+
+def unmarked(review: dict, verdicts: Sequence[str] = ("supported",), statuses: Sequence[str] = ("ok",)) -> dict:
+    """Leave a review with no finding, and with these verdicts on its conclusions and these answers to its checks."""
+    review["findings"] = []
+    review["conclusions"] = [review["conclusions"][0] | {"verdict": each, "evidence": ["T1"]} for each in verdicts]
+    for at, check in enumerate(review["checks"]):
+        check["status"] = statuses[at] if at < len(statuses) else "ok"
+    return review
+
+
+VERDICTS = {"none read": (), "all supported": ("supported",) * 3, "one not": ("supported", "not_supported")}
+ANSWERS = {"all ok": ("ok",), "one unanswered": ("cannot_tell",), "a concern": ("concern",), "a problem": ("problem",)}
+
+
+@pytest.mark.parametrize("state", ["analysis_done", "data_no_analysis", "plan_only"])
+@pytest.mark.parametrize("severity", [None, "presentation", "limits_conclusion", "changes_conclusion"])
+@pytest.mark.parametrize("answers", ANSWERS)
+@pytest.mark.parametrize("verdicts", VERDICTS)
+def test_the_headline_says_no_more_than_the_marks_under_it(
+    review: dict, calls: list, verdicts: str, answers: str, severity: str | None, state: str
+) -> None:
+    """A review that read no conclusion said that they hold, and one with red marks and no finding said so in green."""
+    finding = review["findings"][0]
+    unmarked(review, VERDICTS[verdicts], ANSWERS[answers])
+    review["reading"]["state"] = state
+    if severity:
+        review["findings"] = [finding | {"severity": severity}]
+    assert problems(review, calls) == [], "the checker takes each of them"
+    headline = schema.rating(schema.Review.model_validate(review))
+    if verdicts != "all supported":
+        assert "conclusions hold" not in headline
+    if answers in ("one unanswered", "a problem") or severity:
+        assert "sound" not in headline
+    if verdicts == "one not" or severity == "changes_conclusion":
+        assert headline.startswith("Do not ")
+    elif answers == "a problem" or severity == "limits_conclusion":
+        assert "limits" in headline
+    green = render.HEADLINE_TONE[headline] == "good"
+    judged = verdicts == "all supported" or (state != "analysis_done" and verdicts == "none read")
+    assert green == (severity is None and judged and answers in GREEN[state == "analysis_done"])
+
+
+#: The answers a green headline can stand over. Judged conclusions hold with a check unanswered, a plan does not.
+GREEN = {True: ("all ok", "one unanswered", "a concern"), False: ("all ok", "a concern")}
+
+
+def test_a_conclusion_nobody_could_judge_limits_the_headline(review: dict) -> None:
+    unmarked(review, ("supported", "cannot_tell"))
+    assert schema.rating(schema.Review.model_validate(review)) == "The conclusions hold, with limits"
 
 
 def no_experiment(review: dict) -> dict:
@@ -214,10 +264,11 @@ def test_the_headline_takes_the_colour_of_the_finding_that_sets_it(
 ) -> None:
     """Red, ochre or grey as the finding's own pill, for a finished analysis and for a plan, and green with none."""
     review["reading"]["state"] = state
-    review["findings"] = [f | {"severity": severity} for f in review["findings"]] if severity else []
+    findings = [f | {"severity": severity} for f in review["findings"]] if severity else []
+    unmarked(review)["findings"] = findings
     parsed = schema.Review.model_validate(review)  # the verdict alone: no conclusion's findings are left to cite
     headline = schema.rating(parsed)
-    assert headline in schema.RATINGS[severity][state != "analysis_done"]
+    assert headline == schema.RATINGS[severity][0 if state == "analysis_done" else 2]
     assert f'<p class="rating {tone}">{headline}</p>' in render.verdict(parsed)
     if severity:
         assert f'<span class="pill {tone}">' in render.findings(parsed), "the same colour as the finding's pill"
@@ -227,9 +278,10 @@ def test_the_headline_takes_the_colour_of_the_finding_that_sets_it(
 
 def test_every_headline_has_its_colour() -> None:
     """A headline added to the ratings and not given a colour fails here, and on the page with a KeyError."""
-    headlines = {headline for pair in schema.RATINGS.values() for headline in pair} | {schema.NO_EXPERIMENT}
+    headlines = {headline for each in schema.RATINGS.values() for headline in each}
+    headlines |= {schema.NO_EXPERIMENT, schema.UNANSWERED}
     assert set(render.HEADLINE_TONE) == headlines
-    assert len(headlines) == 2 * len(schema.RATINGS) + 1, "no two severities share a headline"
+    assert len(headlines) == 3 * len(schema.RATINGS) - 1 + 2, "one is the same with conclusions judged or not"
 
 
 @pytest.mark.parametrize("still", ["a number", "a check"])
