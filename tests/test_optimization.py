@@ -2014,6 +2014,51 @@ class TestCategoricalFactorsTakeTheirLevels:
         assert found["levels"]["lot"] in (1, 2)
         assert found["optimal_actual"]["lot"] == found["levels"]["lot"]
 
+    @pytest.mark.slow
+    def test_six_categorical_factors_leave_no_point_of_a_front_beaten(self) -> None:
+        """64 combinations, each a saddle or a valley of its own, against every one over a grid of A and B.
+
+        With one start for each combination, chosen before the search, a point of this front was beaten by 10%
+        of the range.
+        """
+        rng = np.random.default_rng(466)
+        labels = [f"S{i}" for i in range(6)]
+        rows: list[dict[str, float]] = []
+        for _ in range(2):
+            row = {"Intercept": 50.0}
+            for name in ("A", "B"):
+                row |= {name: rng.normal(0, 0.6), f"I({name} ** 2)": rng.normal(1.5, 3)}
+            row["A:B"] = rng.normal(0, 4)
+            for label in labels:
+                row |= {label: rng.normal(0, 0.6), f"A:{label}": rng.normal(0, 1.2), f"B:{label}": rng.normal(0, 1.2)}
+            rows.append(row)
+        models = [
+            self._model(f"y{i}", row, labels) | {"factor_names": ["A", "B", *labels]} for i, row in enumerate(rows)
+        ]
+        goals = [{"response": f"y{i}", "goal": "maximize"} for i in range(2)]
+        front = optimize_responses(models, goals, method="pareto_front", n_pareto_points=5)["pareto_front"]["front"]
+        a, b = (side.ravel() for side in np.meshgrid(self.GRID[::5], self.GRID[::5]))
+        grid = []
+        for at in itertools.product((-1.0, 1.0), repeat=6):
+            s = dict(zip(labels, at, strict=True))
+            grid.append(
+                [
+                    50 + c["A:B"] * a * b + sum(c[label] * v for label, v in s.items())
+                    + sum(
+                        x * (c[name] + sum(c[f"{name}:{label}"] * v for label, v in s.items()))
+                        + c[f"I({name} ** 2)"] * x**2
+                        for name, x in (("A", a), ("B", b))
+                    )
+                    for c in rows
+                ]
+            )  # fmt: skip
+        on_grid = np.hstack(grid)
+        size = np.ptp(on_grid, axis=1)[:, None]
+        assert len(front) == 5
+        for entry in front:
+            y = np.array(list(entry["responses"].values()))[:, None]
+            assert ((on_grid - y) / size).min(axis=0).max() < 1e-6
+
     def test_true_and_false_are_labels(self) -> None:
         """The labels come back as Python's own True and False, not NumPy's."""
         runs = pd.DataFrame({"A": [-1.0, 1.0] * 4, "S": [False] * 4 + [True] * 4})
