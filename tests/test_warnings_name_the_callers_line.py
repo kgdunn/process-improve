@@ -127,6 +127,13 @@ def _t_shaped(*, constant_f_column: bool = False, empty_f_column: bool = False) 
     return d_matrix, DataFrameDict(blocks)
 
 
+def _asca_with_a_combination_missing() -> ASCA:
+    """Fit ASCA, interaction included, to two runs of five of the six combinations of a 2 x 3 design."""
+    runs = [(a, b) for a in ("lo", "hi") for b in ("m1", "m2", "m3") if (a, b) != ("hi", "m3")] * 2
+    values = pd.DataFrame(np.random.default_rng(0).standard_normal((10, 3)))
+    return ASCA(n_components=1).fit(values, pd.DataFrame(runs, columns=["A", "B"]))
+
+
 def _unbalanced_asca() -> ASCA:
     """Fit ASCA to a crossed 2 x 3 design with one cell short of its replicates."""
     rng = np.random.default_rng(1)
@@ -506,6 +513,14 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         r"Asked for 9 axes",
     ),
     # The other analyses
+    "ASCA: terms that the design cannot tell apart": (
+        _asca_with_a_combination_missing,
+        r"The design cannot tell its terms apart",
+    ),
+    "ASCA: a term that the others span is not tested": (
+        lambda: _asca_with_a_combination_missing().permutation_test(n_permutations=9, random_state=0),
+        r"Term 'A' cannot be tested",
+    ),
     "ASCA: an unbalanced design": (
         _unbalanced_asca,
         r"The design is unbalanced",

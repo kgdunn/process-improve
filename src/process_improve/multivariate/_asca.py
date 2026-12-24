@@ -45,7 +45,15 @@ from process_improve.experiments._formula import (
 )
 from process_improve.univariate.metrics import benjamini_hochberg
 
-from ._common import DataMatrix, _model_method, check_whole, epsqrt, refuse_empty_block, user_stacklevel
+from ._common import (
+    DataMatrix,
+    SpecificationWarning,
+    _model_method,
+    check_whole,
+    epsqrt,
+    refuse_empty_block,
+    user_stacklevel,
+)
 from ._pca import PCA
 from ._preprocessing import MCUVScaler
 from .plots import effect_summary_plot as _effect_summary_plot
@@ -319,6 +327,7 @@ class ASCA(BaseEstimator):
         self.residuals_ = centred - pd.DataFrame(explained, index=X.index, columns=X.columns)
         self._term_ranks = term_ranks
 
+        self._warn_of_shared_terms()
         self._summarise_sums_of_squares(float((centred.to_numpy() ** 2).sum()))
         self.models_ = {name: self._fit_term_pca(name) for name in self.terms_}
         self.is_fitted_ = True
@@ -381,6 +390,42 @@ class ASCA(BaseEstimator):
             "question). Read the percentages as indicative rather than as a partition.",
             stacklevel=user_stacklevel(),
         )
+
+    def _own_directions(self, term: str) -> tuple[np.ndarray, np.ndarray]:
+        """Return a basis of what the mean and the other terms span, and one of what this term adds to it."""
+        others = [self._design_array[:, columns] for name, columns in self._term_columns.items() if name != term]
+        nuisance = np.column_stack([np.ones(len(self._design_array)), *others])
+        basis = _directions(nuisance, nuisance)
+        block = self._design_array[:, self._term_columns[term]]
+        return basis, _directions(block - basis @ (basis.T @ block), block)
+
+    def _warn_of_shared_terms(self) -> None:
+        """Say which terms the design cannot tell apart: a combination of levels never run leaves some."""
+        widths = {name: columns.stop - columns.start for name, columns in self._term_columns.items()}
+        own = {name: self._own_directions(name)[1].shape[1] for name in self.terms_}
+        shared = [f"{name} ({own[name]} of {widths[name]})" for name in self.terms_ if own[name] < widths[name]]
+        if shared:
+            warnings.warn(
+                "The design cannot tell its terms apart, as when a combination of levels was never run. Degrees of "
+                f"freedom that are a term's own, of those it has: {', '.join(shared)}. What these terms share is "
+                "split between their effect matrices, sums of squares and PCA models in one of many ways that fit "
+                "equally well. Fit fewer terms, such as model='main_effects', or run the missing combination.",
+                SpecificationWarning,
+                stacklevel=user_stacklevel(),
+            )
+
+    def _is_testable(self, term: str) -> bool:
+        """Say whether the term has a direction of its own to be tested on, with a warning when it has none."""
+        if self._own_directions(term)[1].shape[1]:
+            return True
+        warnings.warn(
+            f"Term {term!r} cannot be tested: the other terms of the model already span it, so nothing in the "
+            "response is its own, and its p-value is NaN. Fit the model without the terms that contain it, such as "
+            "the interactions (model='main_effects'), to test it.",
+            SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+        return False
 
     def _fit_term_pca(self, term: str) -> PCA:
         """PCA of one term's effect matrix, with the component count capped at its rank.
@@ -447,6 +492,12 @@ class ASCA(BaseEstimator):
         III), which is not the one in :attr:`ssq_`. With no degrees of freedom left for the residual
         there is nothing to compare a term with, and every p-value is 1.
 
+        Where a combination of levels was never run, some terms share directions. A term is tested on
+        those that are its own, so on fewer than its degrees of freedom, and one that has none, because
+        the other terms span it, has a p-value of NaN, with a :class:`SpecificationWarning`. In a 2 x 3
+        design with one combination missing, that is the two-level factor when the interaction is in
+        the model; the main-effects model tests it.
+
         References
         ----------
         Langsrud, Ø. (2005). Rotation tests. *Statistics and Computing*, 15(1), 53-60.
@@ -456,7 +507,8 @@ class ASCA(BaseEstimator):
         pvalues = {}
         for name in self.terms_:
             observed, null = self._null_ssq(name, int(n_permutations), rng)
-            pvalues[name] = float(_upper_tail(observed.sum(), null.sum(axis=1)))
+            tail = float(_upper_tail(observed.sum(), null.sum(axis=1)))
+            pvalues[name] = tail if self._is_testable(name) else np.nan
         self.pvalues_ = pd.Series(pvalues, name="p-value")
         return self.pvalues_
 
@@ -469,11 +521,7 @@ class ASCA(BaseEstimator):
         plus the residuals called a term of noise real 20% of the time at a stated 5%.
         """
         response = sum(effect.to_numpy() for effect in self.effect_matrices_.values()) + self.residuals_.to_numpy()
-        others = [self._design_array[:, columns] for name, columns in self._term_columns.items() if name != term]
-        nuisance = np.column_stack([np.ones(len(response)), *others])
-        basis = _directions(nuisance, nuisance)
-        block = self._design_array[:, self._term_columns[term]]
-        own = _directions(block - basis @ (basis.T @ block), block)
+        basis, own = self._own_directions(term)
         left = response - basis @ (basis.T @ response)
         # What rounding leaves of a response that the other terms explain exactly is no evidence for this one.
         left[np.abs(left) <= DEFAULT_RTOL * np.abs(response).max(axis=0)] = 0.0
@@ -537,7 +585,8 @@ class ASCA(BaseEstimator):
             peaks where the effect is concentrated.
 
             ``selected`` is empty when no subset clears ``alpha``, which is the honest
-            answer for a term that carries nothing.
+            answer for a term that carries nothing. A term that the other terms span cannot be
+            tested: its p-values are NaN, with a :class:`SpecificationWarning`.
 
         Raises
         ------
@@ -571,8 +620,11 @@ class ASCA(BaseEstimator):
         names = [str(self.feature_names_in_[index]) for index in order]
         observed = np.cumsum(per_variable[order])
         draws = np.cumsum(np.sort(null, axis=1)[:, ::-1], axis=1)
-        raw = _upper_tail(observed, draws)
-        corrected = benjamini_hochberg(raw).p_adjusted  # alpha sets which are rejected, not these
+        if self._is_testable(term):
+            raw = _upper_tail(observed, draws)
+            corrected = benjamini_hochberg(raw).p_adjusted  # alpha sets which are rejected, not these
+        else:
+            raw = corrected = np.full(observed.size, np.nan)
         # How far above its own null each subset sits. With a few hundred draws the
         # smallest attainable p-value is reached by many subset sizes at once, so the
         # p-value alone cannot say which subset is best; this can, and it is the quantity

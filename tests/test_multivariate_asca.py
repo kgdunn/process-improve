@@ -20,7 +20,7 @@ from scipy.linalg import null_space, orth
 from scipy.stats import f as f_dist
 from statsmodels.stats.multitest import multipletests
 
-from process_improve.multivariate.methods import ASCA, PCA, effect_summary_plot
+from process_improve.multivariate.methods import ASCA, PCA, SpecificationWarning, effect_summary_plot
 
 
 def _two_factor_design(
@@ -218,6 +218,73 @@ def test_asca_p_values_do_not_depend_on_the_order_of_the_rows(n_features: int) -
         pvalues = shuffled.permutation_test(n_permutations=199, random_state=1)
         pd.testing.assert_series_equal(pvalues, expected, rtol=1e-12)
         pd.testing.assert_frame_equal(shuffled.vasca("A", n_permutations=199, random_state=1).table, table, rtol=1e-9)
+
+
+def _one_combination_missing(
+    a_size: float = 0.0, b_size: float = 0.0, seed: int = 0
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Three runs of five of the six combinations, (hi, m3) never run; noise of 1 in 4 responses."""
+    rng = np.random.default_rng(seed)
+    design = pd.DataFrame(
+        [(a, b) for a in ("lo", "hi") for b in ("m1", "m2", "m3") if (a, b) != ("hi", "m3")] * 3, columns=["A", "B"]
+    )
+    X = pd.DataFrame(rng.standard_normal((len(design), 4)), columns=list("wxyz"))
+    X["w"] += a_size * (design["A"] == "hi") + b_size * (design["B"] == "m2")
+    return X, design
+
+
+def test_asca_names_the_terms_a_missing_combination_leaves_shared() -> None:
+    """A lies in the span of B and A:B, which each keep one of their two; the main effects are all their own."""
+    X, design = _one_combination_missing()
+    with (
+        pytest.warns(UserWarning, match="The design is unbalanced"),
+        pytest.warns(SpecificationWarning, match=r"those it has: A \(0 of 1\), B \(1 of 2\), A:B \(1 of 2\)\."),
+    ):
+        ASCA().fit(X, design)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SpecificationWarning)
+        warnings.filterwarnings("ignore", message="The design is unbalanced")
+        ASCA(model="main_effects").fit(X, design)
+
+
+@pytest.mark.filterwarnings("ignore:The design (is unbalanced|cannot tell)")
+def test_asca_does_not_test_a_term_on_rounding_error() -> None:
+    """A real effect of A: NaN with the interaction in the model, found without it; B, real too, is found (#1978).
+
+    A's columns less what the other terms span are 1e-16, and the first scheme divided by them.
+    """
+    X, design = _one_combination_missing(a_size=8.0, b_size=8.0)
+    model = ASCA().fit(X, design)
+    with pytest.warns(
+        SpecificationWarning, match=r"^Term 'A' cannot be tested: the other terms of the model"
+    ) as caught:
+        pvalues = model.permutation_test(n_permutations=199, random_state=0)
+    assert len(caught) == 1
+    assert np.isnan(pvalues["A"])
+    assert pvalues["B"] == 0.005
+    assert ["p=" in label for label in model.effect_summary_plot().data[0].text] == [False, True, True, False]
+    with pytest.warns(SpecificationWarning, match=r"^Term 'A' cannot be tested"):
+        result = model.vasca("A", n_permutations=199, random_state=0)
+    assert result.selected == []
+    assert np.isnan(result.p_value)
+    assert result.table[["p_value", "p_value_fdr"]].isna().all().all()
+    assert model.vasca("B", n_permutations=199, random_state=0).selected == ["w"]
+
+    main = ASCA(model="main_effects").fit(X, design).permutation_test(n_permutations=199, random_state=0)
+    assert (main == 0.005).all()
+
+
+@pytest.mark.filterwarnings("ignore:The design (is unbalanced|cannot tell)", "ignore:Term 'A' cannot be tested")
+def test_asca_tests_a_term_on_the_directions_that_are_its_own() -> None:
+    """B keeps one direction of two: with one response its p-value is the F test on 1 and 10 degrees of freedom."""
+    X, design = _one_combination_missing(b_size=1.0, seed=2)
+    y = X["w"].to_numpy()
+    pvalue = ASCA().fit(X[["w"]], design).permutation_test(n_permutations=9999, random_state=0)["B"]
+    full = np.column_stack([np.ones(len(design)), *_crossed_columns(design).values()])
+    left = [y @ null_space(matrix.T) for matrix in (full, np.delete(full, slice(2, 4), axis=1))]
+    assert [len(part) for part in left] == [10, 11]
+    expected = f_dist.sf((left[1] @ left[1] - left[0] @ left[0]) / (left[0] @ left[0] / 10), 1, 10)
+    assert pvalue == pytest.approx(expected, abs=5 * np.sqrt(expected * (1 - expected) / 9999) + 1e-4)
 
 
 def test_asca_a_design_with_no_residual_has_nothing_to_compare_a_term_with() -> None:

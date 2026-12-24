@@ -1758,10 +1758,8 @@ def effect_summary_plot(
     terms = [*model.terms_, "residual"] if setdict["include_residual"] else list(model.terms_)
     percents = [float(model.ssq_percent_[name]) for name in terms]
     pvalues = getattr(model, "pvalues_", None)
-    labels = [
-        f"{percent:.1f}%" if pvalues is None or name not in pvalues else f"{percent:.1f}%<br>p={pvalues[name]:.3f}"
-        for name, percent in zip(terms, percents, strict=True)
-    ]
+    tested = {} if pvalues is None else {name: f"<br>p={p:.3f}" for name, p in pvalues.items() if not np.isnan(p)}
+    labels = [f"{percent:.1f}%{tested.get(name, '')}" for name, percent in zip(terms, percents, strict=True)]
 
     fig.add_trace(
         go.Bar(
