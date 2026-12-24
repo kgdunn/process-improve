@@ -344,6 +344,8 @@ def _extract_b_and_B(  # noqa: N802
 # A Scheffe model: its components sum to 1
 # ---------------------------------------------------------------------------
 
+#: The methods that work inside a mixture region; the others ignore one.
+_IN_A_MIXTURE_REGION = {"desirability", "pareto_front", "stationary_point", "canonical_analysis"}
 #: What a result says when it was worked on the simplex.
 _SUM_TO_ONE = "the components sum to 1"
 #: How far below zero a component of a stationary blend may be, by rounding, and still be on the simplex.
@@ -356,9 +358,9 @@ def _is_blend_model(
     """Whether a model of at most second order is of a blend, whose components sum to 1.
 
     The components are not free to move one at a time, so the surface has no meaning off the
-    simplex, and neither has a stationary point, a gradient or a sphere worked there. A mixture
-    *region* of the model's factors, or the model itself (:func:`_is_of_a_blend`), says that they
-    are the components.
+    simplex, and neither has a stationary point, a gradient or a sphere worked there. The model
+    says that they are the components (:func:`_is_of_a_blend`), and for a *method* that works in
+    a mixture region, so does a *region* that is a mixture of its factors.
 
     Raises
     ------
@@ -369,10 +371,12 @@ def _is_blend_model(
         factors), or a region that is not a mixture of these factors.
     """
     terms = [parts for parts, _ in _parsed_terms(model["coefficients"], factor_names, max_order=2)]
+    is_mixture = region is not None and region.kind == "mixture" and set(region.mixture_names) == set(factor_names)
+    if is_mixture and method in _IN_A_MIXTURE_REGION:
+        return True
     if not _is_of_a_blend(model, factor_names):
         return False
     alone = {parts[0] for parts in terms if len(parts) == 1}
-    is_mixture = region is not None and region.kind == "mixture" and set(region.mixture_names) == set(factor_names)
     others = set(factor_names) - set(model.get("mixture_components") or alone)
     if not others and (region is None or is_mixture):
         return True
@@ -410,9 +414,28 @@ def _is_of_a_blend(model: Mapping[str, Any], factor_names: list[str]) -> bool:
     return crossed
 
 
-def _components_of(fitted_models: Sequence[Mapping[str, Any]], region: DesignRegion | None) -> list[str]:
-    """Return the mixture components, as the region names them, or else the fits."""
-    if region is not None and region.mixture_names:
+def check_components(model: Mapping[str, Any], factor_names: Sequence[str], region: DesignRegion | None = None) -> None:
+    """Refuse ``"mixture_components"`` that name no factor of the model, or others than the *region*'s."""
+    components = model.get("mixture_components") or []
+    if isinstance(components, str) or (unknown := sorted(set(components) - set(factor_names))):
+        wrong = components if isinstance(components, str) else unknown
+        msg = f"mixture_components is a list of the model's factors, which are {list(factor_names)}; got {wrong!r}."
+        raise ValueError(msg)
+    if components and region is not None and region.mixture_names and set(components) != set(region.mixture_names):
+        msg = (
+            f"The model's mixture_components are {sorted(components)}, and the region's are "
+            f"{sorted(region.mixture_names)}: give the region of the mixture the model was fitted to."
+        )
+        raise ValueError(msg)
+
+
+def _components_of(
+    fitted_models: Sequence[Mapping[str, Any]], factor_names: list[str], region: DesignRegion | None, method: str
+) -> list[str]:
+    """Return the mixture components, as the region names them for a *method* that works in one, or else the fits."""
+    for model in fitted_models:
+        check_components(model, factor_names, region)
+    if region is not None and region.mixture_names and method in _IN_A_MIXTURE_REGION:
         return list(region.mixture_names)
     return list(dict.fromkeys(name for model in fitted_models for name in model.get("mixture_components") or ()))
 
@@ -3690,6 +3713,7 @@ def _check_fitted_models(fitted_models: list[dict[str, Any]], method: str) -> No
                 "(analyze_experiment returns them alongside 'coefficients'). Add e.g. 'factor_names': ['A', 'B']."
             )
             raise ValueError(msg)
+        check_components(model, model["factor_names"])
     if method in _SINGLE_RESPONSE_METHODS and len(fitted_models) > 1:
         names = [m.get("response_name", f"model {i}") for i, m in enumerate(fitted_models)]
         msg = (
@@ -4281,7 +4305,7 @@ def optimize_responses(  # noqa: PLR0913
     blends = None if region is not None else _blends_of(fitted_models, factor_names, search_bounds, method)
     region = blends if region is None else region
     searched = {"constraint": _SUM_TO_ONE} if blends is not None else {}
-    components = _components_of(fitted_models, region)
+    components = _components_of(fitted_models, factor_names, region, method)
     given = [name for model in fitted_models for name in model.get("factor_coding") or {} if name in components]
     factor_ranges = {**dict.fromkeys(given, _AS_GIVEN), **(factor_ranges or {})}  # a proportion is reported as it is
     fitted_models = [_in_proportions(model, components) for model in fitted_models]
