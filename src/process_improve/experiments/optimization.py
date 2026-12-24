@@ -414,7 +414,8 @@ def _in_proportions(model: dict[str, Any], components: Sequence[str]) -> dict[st
     A model of a mixture fitted in coded units has each component from -1 to +1 over its range, while the
     blends are searched as proportions, which are 0 or more and sum to 1. Each coded setting is
     ``(proportion - center) / half range``, so the model is written out again as a polynomial in the
-    proportions, and the covariance of its coefficients with it.
+    proportions, and the covariance of its coefficients with it. ``"component_coding"`` keeps the
+    ranges, for the fitted object itself, which still takes coded settings.
     """
     coding = model.get("factor_coding") or {}
     ranges = {name: _span(coding[name]) for name in components if name in coding}
@@ -423,6 +424,7 @@ def _in_proportions(model: dict[str, Any], components: Sequence[str]) -> dict[st
     left = {**model, "factor_coding": {name: how for name, how in coding.items() if name not in ranges}}
     if model.get("coding") == "actual":
         return left
+    left["component_coding"] = {name: {"low": low, "high": high} for name, (low, high) in ranges.items()}
     order = {name: j for j, name in enumerate(model["factor_names"])}
     rows: dict[tuple[str, ...], np.ndarray] = {}  # each product of the new model, by the old coefficients
     for i, term in enumerate(_term_monomials(model["coefficients"], model["factor_names"])):
@@ -3549,11 +3551,13 @@ def _intervals_at_point(
         )
         raise ValueError(msg)
 
-    new_point = pd.DataFrame([{name: point_coded[name] for name in factor_names}])
-
     intervals: dict[str, Any] = {}
     for i, (results_obj, model) in enumerate(zip(fitted_results, fitted_models, strict=True)):
         resp_name = model.get("response_name", f"Response {i + 1}")
+        # A component is a proportion here, and at a coded setting in a fit to coded factors.
+        ends = {name: _span(how) for name, how in model.get("component_coding", {}).items()}
+        coded = {name: (2.0 * point_coded[name] - low - high) / (high - low) for name, (low, high) in ends.items()}
+        new_point = pd.DataFrame([{name: coded.get(name, point_coded[name]) for name in factor_names}])
         try:
             record = _run_prediction(results_obj, new_point, alpha=significance_level)["predictions"][0]
         except (AttributeError, KeyError, TypeError, ValueError, PatsyError) as exc:
