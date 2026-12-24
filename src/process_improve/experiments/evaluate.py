@@ -939,25 +939,31 @@ def _region_average(ctx: _EvalContext) -> tuple[float, str | None]:
 def _region_maximum(ctx: _EvalContext) -> float:
     """Return the largest prediction variance over the region: over the sample and boundary points, then searched.
 
-    With ``max_search="optimize"`` over the cuboidal region, a compass search climbs from the
-    best ``_SEARCH_STARTS`` points (each keeping its categorical levels), stepping each
-    quantitative factor up and down inside ``[-1, 1]`` and halving the step when no move helps.
+    With ``max_search="optimize"`` over the cuboidal or the spherical region, a compass search climbs from the
+    best ``_SEARCH_STARTS`` points (each keeping its categorical levels), stepping each quantitative
+    factor up and down inside the region and halving the step when no move helps.
     """
-    interior, boundary = _region_prediction_variance(ctx)
-    found = float(np.max(np.concatenate([interior, boundary])))
     categorical = _categorical_levels(ctx)
     continuous = [f for f in ctx.factor_names if f not in categorical]
-    if ctx.max_search != "optimize" or not _is_cube(ctx.region) or not continuous:
-        return found
-    interior_df, boundary_df = _points_in_box_region(ctx, "cuboidal")
-    points = pd.concat([interior_df, boundary_df], ignore_index=True)
-    values = np.concatenate([interior, boundary])
+    if ctx.max_search != "optimize" or not isinstance(ctx.region, str) or not continuous:
+        return float(np.max(np.concatenate(_region_prediction_variance(ctx))))
+    points = pd.concat(_points_in_box_region(ctx, ctx.region), ignore_index=True)
+    values = _prediction_variance_of_frame(ctx, points)
     starts = points.iloc[np.argsort(values)[::-1][:_SEARCH_STARTS]].reset_index(drop=True)
-    return max(found, _compass_search(ctx, starts, continuous))
+    return max(float(values.max()), _compass_search(ctx, starts, continuous))
+
+
+def _back_inside(points: np.ndarray, region: str) -> np.ndarray:
+    """Put each point that left the region on its surface: of the cube, or of the ball of radius ``sqrt(k)``."""
+    if region == "cuboidal":
+        return np.clip(points, -1.0, 1.0)
+    radius = np.sqrt(points.shape[1])
+    return points / np.maximum(np.linalg.norm(points, axis=1, keepdims=True) / radius, 1.0)
 
 
 def _compass_search(ctx: _EvalContext, starts: pd.DataFrame, continuous: list[str]) -> float:
-    """Climb the prediction variance from each starting point by a compass search inside the cube."""
+    """Climb the prediction variance from each starting point by a compass search inside the cube or the ball."""
+    assert isinstance(ctx.region, str)
     current = starts.copy()
     best = _prediction_variance_of_frame(ctx, current)
     step = 0.5
@@ -967,7 +973,7 @@ def _compass_search(ctx: _EvalContext, starts: pd.DataFrame, continuous: list[st
         moves = np.vstack([np.eye(k), -np.eye(k)]) * step
         neighbours = current.loc[current.index.repeat(2 * k)].reset_index(drop=True)
         shift = np.tile(moves, (len(current), 1))
-        neighbours[continuous] = np.clip(neighbours[continuous].to_numpy(dtype=float) + shift, -1.0, 1.0)
+        neighbours[continuous] = _back_inside(neighbours[continuous].to_numpy(dtype=float) + shift, ctx.region)
         values = _prediction_variance_of_frame(ctx, neighbours).reshape(len(current), 2 * k)
         choice = values.argmax(axis=1)
         better = values[np.arange(len(current)), choice] > best + 1e-12
@@ -996,7 +1002,8 @@ def _region_prediction_variance(ctx: _EvalContext) -> tuple[np.ndarray, np.ndarr
         is the integral over the region, which boundary points would bias upward.
     boundary : ndarray
         ``d(x)`` at the boundary points added when ``include_vertices`` is set (the cube
-        vertices, crossed with every combination of categorical levels; or the support
+        vertices, crossed with every combination of categorical levels; for the spherical region
+        a point of its surface for every point of the sample too; or the support
         points of a :class:`DesignRegion`), where the worst case usually sits. Used only
         for the maximum (G). Empty when ``include_vertices`` is off.
     """
@@ -1019,12 +1026,14 @@ def _prediction_variance_of_frame(ctx: _EvalContext, points: pd.DataFrame) -> np
 
 
 def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Uniform sample and corner points of the cuboidal or spherical region.
+    """Uniform sample and boundary points of the cuboidal or spherical region.
 
     The quantitative factors are sampled over *region* (which is validated); each
     categorical factor (a label column) uniformly over its observed levels. The corners
     are every cube vertex of the quantitative factors crossed with every combination of
-    categorical levels, so no (vertex, level) pair is missed.
+    categorical levels, so no (vertex, level) pair is missed. The ball's surface holds the
+    corners and far more, and its largest prediction variance is on that surface, so the sample is
+    also pushed out to it, each point along its own direction.
     """
     cat_levels = {
         f: list(ctx.design_df[f].unique())
@@ -1042,6 +1051,10 @@ def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame,
         return pd.DataFrame(interior), pd.DataFrame()
     axes = [(-1.0, 1.0)] * len(cont_names) + list(cat_levels.values())
     boundary = pd.DataFrame(list(itertools.product(*axes)), columns=cont_names + list(cat_levels))
+    if region == "spherical" and cont_names:
+        surface = points / np.linalg.norm(points, axis=1, keepdims=True) * np.sqrt(len(cont_names))
+        pushed_out = pd.DataFrame(interior | {f: surface[:, j] for j, f in enumerate(cont_names)})
+        boundary = pd.concat([boundary, pushed_out], ignore_index=True)
     return pd.DataFrame(interior), boundary
 
 
@@ -1098,7 +1111,7 @@ def _region_label(region: str | DesignRegion | pd.DataFrame) -> str:
 
 
 def _is_cube(region: str | DesignRegion | pd.DataFrame) -> bool:
-    """Say whether the region is the cube ``[-1, 1]^k``, where the exact average and the search apply."""
+    """Say whether the region is the cube ``[-1, 1]^k``, where the exact average applies."""
     return isinstance(region, str) and region == "cuboidal"
 
 
@@ -1211,10 +1224,16 @@ def _compute_g_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     max_pv = _region_maximum(ctx)
 
     g_eff = 100.0 * ctx.p / (ctx.N * max_pv) if max_pv > 0 else None
-    return {
+    result: dict[str, Any] = {
         "g_efficiency": float(g_eff) if g_eff is not None else None,
         "max_prediction_variance": max_pv,
     }
+    if ctx.max_search == "optimize" and isinstance(ctx.region, DesignRegion):
+        result["note"] = (
+            "max_search='optimize' climbs inside the cuboidal and the spherical region only; over this region the "
+            "maximum is the largest value at the sample and the support points."
+        )
+    return result
 
 
 def _compute_average_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
@@ -3501,7 +3520,8 @@ def evaluate_design(  # noqa: PLR0913
         When *True* (default), boundary points are added for the maximum, so the
         worst-case (G) value is represented: for the cuboidal or spherical region
         the ``2**k`` cube vertices of the quantitative factors, crossed with every
-        combination of categorical levels; for a :class:`DesignRegion`, its
+        combination of categorical levels; for the spherical region also *n_samples* points
+        of its surface, where its largest prediction variance is; for a :class:`DesignRegion`, its
         support points (extreme vertices and edge midpoints for a mixture).  They
         are used only for the maximum, not for the region average.
     fds_resolution : int or None
@@ -3551,10 +3571,11 @@ def evaluate_design(  # noqa: PLR0913
     max_search : {"sample", "optimize"}
         How the region maximum of the prediction variance (in ``g_efficiency``) is found.
         ``"sample"`` (default) takes the largest value over the sample and the boundary
-        points. ``"optimize"`` then climbs from the best of those points by a compass
-        search inside the cube, so a maximum between the vertices is found rather than
+        points, so it can fall a little short of the maximum. ``"optimize"`` then climbs from the
+        best of those points by a compass
+        search inside the cube or the ball, so a maximum between the vertices is found rather than
         missed: the variance of a design's projection often peaks inside a face or an
-        edge. Over a :class:`DesignRegion` it is the sample's maximum.
+        edge. Over a :class:`DesignRegion` it is the sample's maximum, and a note says so.
     random_effects : mapping of str to float, or None
         For runs that share random effects: each key a column of the design that labels a
         run's group (the ``WholePlot`` of a split-plot design; the rows and the columns of a

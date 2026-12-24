@@ -316,3 +316,72 @@ def test_each_correlation_of_second_order_terms_is_the_one_its_text_names() -> N
     assert found["correlation"]["max_abs_r"] == pytest.approx(partial)
     (measure,) = (m for m in MEASURES if m.key == "max_r")
     assert "plain correlation" in measure.description
+
+
+class TestTheMaximumOverTheBall:
+    """EX6-04: over the ball of radius sqrt(k) the largest prediction variance is at no point exceeded."""
+
+    @staticmethod
+    def _second_order(x: np.ndarray) -> np.ndarray:
+        pairs = [x[:, i] * x[:, j] for i, j in itertools.combinations(range(x.shape[1]), 2)]
+        return np.column_stack([np.ones(len(x)), x, x**2, *pairs])
+
+    def _largest_of_a_dense_sample(self, runs: pd.DataFrame) -> float:
+        """Return the largest variance at 200,000 points of the ball and 200,000 of its surface, by numpy alone."""
+        k = runs.shape[1]
+        directions = np.random.default_rng(99).normal(size=(200_000, k))
+        surface = directions / np.linalg.norm(directions, axis=1, keepdims=True) * np.sqrt(k)
+        inside = surface * np.random.default_rng(98).uniform(size=(200_000, 1)) ** (1 / k)
+        x = self._second_order(runs.to_numpy())
+        rows = self._second_order(np.vstack([surface, inside]))
+        return float(np.max(np.sum(rows @ np.linalg.inv(x.T @ x) * rows, axis=1)))
+
+    @pytest.mark.parametrize(("design_type", "k"), [("box_behnken", 3), ("ccd", 5), ("dsd", 3)])
+    def test_no_point_of_the_ball_has_a_larger_prediction_variance(self, design_type: str, k: int) -> None:
+        design = generate_design(_factors(k), design_type, random_state=1)
+        dense = self._largest_of_a_dense_sample(_runs(design))
+        options = {"model": "quadratic", "metric": "g_efficiency", "region": "spherical", "n_samples": 20_000}
+        climbed = evaluate_design(design, max_search="optimize", **options)
+        n, p = len(design.design), 1 + 2 * k + k * (k - 1) // 2
+        assert climbed["max_prediction_variance"] >= dense * (1 - 1e-9)
+        assert climbed["max_prediction_variance"] == pytest.approx(dense, rel=0.02)
+        assert climbed["g_efficiency"] == pytest.approx(100 * p / (n * climbed["max_prediction_variance"]))
+        # The default takes its largest value from a sample that holds the surface: close, and never above.
+        sampled = evaluate_design(design, **options)["max_prediction_variance"]
+        assert dense * 0.98 < sampled <= climbed["max_prediction_variance"] * (1 + 1e-9)
+
+    def test_a_box_behnken_design_in_three_factors_by_hand(self) -> None:
+        """On the axes the points (sqrt(3), 0, 0) are farther out than any run; the variance there is a lower bound."""
+        runs = _runs(generate_design(_factors(3), "box_behnken", n_center_points=3, random_state=1))
+        x = self._second_order(runs.to_numpy())
+        axis = self._second_order(np.array([[np.sqrt(3), 0.0, 0.0]]))[0]
+        at_the_axis = axis @ np.linalg.inv(x.T @ x) @ axis
+        found = evaluate_design(
+            runs, model="quadratic", metric="g_efficiency", region="spherical", max_search="optimize", n_samples=50
+        )
+        assert found["max_prediction_variance"] >= at_the_axis * (1 - 1e-9)
+
+    def test_the_average_over_the_ball_does_not_see_the_surface_points(self) -> None:
+        """The average is over the uniform sample alone: a straight line has 1/N + (sum x^2) / N, E[r^2] = k^2/(k+2)."""
+        runs = _factorial(3)
+        found = evaluate_design(
+            runs, model="main_effects", metric=["average_prediction_variance", "fds"], region="spherical"
+        )
+        assert found["average_prediction_variance"] == pytest.approx((1 + 9 / 5) / 8, rel=5e-3)
+        assert found["fds"]["max_prediction_variance"] == pytest.approx((1 + 3) / 8)
+
+    def test_a_label_factor_keeps_its_labels_while_the_others_climb(self) -> None:
+        """T is a -1/+1 factor of its own, orthogonal to the rest: the maximum is that of the ball, plus 1/N."""
+        ball = _runs(generate_design(_factors(3), "box_behnken", n_center_points=3, random_state=1))
+        both = pd.concat([ball.assign(T="p"), ball.assign(T="q")], ignore_index=True)
+        model = "A + B + C + A:B + A:C + B:C + I(A ** 2) + I(B ** 2) + I(C ** 2)"
+        options = {"metric": "g_efficiency", "region": "spherical", "max_search": "optimize", "n_samples": 5000}
+        alone = evaluate_design(ball, model=model, **options)["max_prediction_variance"]
+        found = evaluate_design(both, model=f"{model} + T", **options)["max_prediction_variance"]
+        assert found == pytest.approx(alone / 2 + 1 / 30, rel=1e-8)
+
+    def test_a_region_the_search_does_not_climb_in_says_so(self) -> None:
+        design = generate_design([Factor(name=n, type="mixture") for n in "xyz"], "mixture", random_state=1)
+        found = evaluate_design(design, metric="g_efficiency", max_search="optimize", n_samples=500)
+        assert "climbs inside the cuboidal and the spherical region only" in found["notes"]["g_efficiency"]
+        assert "notes" not in evaluate_design(design, metric="g_efficiency", n_samples=500)

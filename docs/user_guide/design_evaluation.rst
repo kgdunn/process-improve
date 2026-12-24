@@ -266,9 +266,10 @@ Two options make the region average and maximum exact rather than sampled:
   model's degree is read from its formula, and the smallest rule that is exact for it is
   used.
 - ``max_search="optimize"`` climbs from the best sampled and corner points by a compass
-  search inside the cube. The largest prediction variance of a design's projection often
+  search inside the cube, or inside the ball when ``region="spherical"``. The largest
+  prediction variance of a design's projection often
   lies inside a face or an edge, where a sample can miss it and overstate the
-  G-efficiency.
+  G-efficiency. Over a region with constraints there is no such search, and a note says so.
 
 .. code-block:: python
 
@@ -511,7 +512,8 @@ design region.  The sampling is fully controllable and seeded:
      - ``True``
      - Append the :math:`2^k` cube corners (crossed with every combination of
        categorical levels), where the worst-case prediction variance usually
-       sits. They serve the maximum only; the average and the FDS distribution
+       sits; for the spherical region, also ``n_samples`` points of its surface.
+       They serve the maximum only; the average and the FDS distribution
        come from the uniform sample.
    * - ``random_state``
      - ``42``
