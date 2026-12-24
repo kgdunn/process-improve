@@ -504,7 +504,8 @@ design region.  The sampling is fully controllable and seeded:
    * - ``region``
      - ``"cuboidal"``
      - ``"cuboidal"`` samples :math:`[-1, 1]^k`; ``"spherical"`` samples the
-       ball of radius :math:`\sqrt{k}`.
+       ball of radius :math:`\sqrt{k}`, through the cube's corners. (The spherical
+       region of ``integrated_bias`` and ``region_moments`` has radius 1.)
    * - ``n_samples``
      - ``100_000``
      - Number of random points drawn over the region.

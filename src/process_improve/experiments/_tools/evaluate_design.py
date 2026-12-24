@@ -145,7 +145,8 @@ class EvaluateDesignInput(BaseModel):
         description=(
             "Region the prediction-variance metrics (average_prediction_variance, g_efficiency, fds) are taken "
             "over: pass metadata['region'] from generate_design for a constrained or mixture design, or "
-            "'cuboidal' / 'spherical'. Default: the cube."
+            "'cuboidal' (-1 to 1 on each factor) / 'spherical' (the ball of radius sqrt(k), through the cube's "
+            "corners). Default: the cube."
         ),
     )
     random_state: int = Field(

@@ -14,6 +14,7 @@ import pytest
 
 from process_improve.experiments import Factor, compare_designs, evaluate_design, generate_design
 from process_improve.experiments.compare import MEASURES
+from process_improve.experiments.design_bias import integrated_bias
 
 ALIASING = ["clear_effects", "alias_structure", "confounding"]
 
@@ -385,3 +386,20 @@ class TestTheMaximumOverTheBall:
         found = evaluate_design(design, metric="g_efficiency", max_search="optimize", n_samples=500)
         assert "climbs inside the cuboidal and the spherical region only" in found["notes"]["g_efficiency"]
         assert "notes" not in evaluate_design(design, metric="g_efficiency", n_samples=500)
+
+
+def test_each_spherical_region_gives_its_radius_and_averages_over_it() -> None:
+    """EX6-08: a straight line in a 2^3 has the scaled variance 1 + r^2, and E[r^2] = R^2 k / (k + 2) in a ball."""
+    runs = _factorial(3)
+    found = evaluate_design(
+        runs, model="main_effects", metric="average_prediction_variance", region="spherical", random_state=5
+    )
+    assert "radius sqrt(3) = 1.732" in found["notes"]["region"]
+    assert 8 * found["average_prediction_variance"] == pytest.approx(1 + 3 * 3 / 5, rel=5e-3)
+    bias = integrated_bias(runs, degree=1, true_degree=2, region="spherical")
+    assert "radius 1 " in bias["region"]
+    assert bias["variance"] == pytest.approx(1 + 3 / 5)
+    assert "cube" in integrated_bias(runs, region="cuboidal")["region"]
+    # A metric that is not taken over the region says nothing of it, and nor does the cube.
+    assert "notes" not in evaluate_design(runs, model="main_effects", metric="d_efficiency", region="spherical")
+    assert "notes" not in evaluate_design(runs, model="main_effects", metric="g_efficiency")

@@ -218,6 +218,9 @@ CATEGORICAL_CODINGS = ("effect", "treatment", "orthogonal")
 #: in (effect coding) when ``categorical_coding`` is left to its default; the others describe the design.
 _FITTED_CODING_METRICS = frozenset({"power", "replicates_for_power", "vif"})
 
+#: The metrics taken over the region.
+_REGION_METRICS = frozenset({"average_prediction_variance", "g_efficiency", "fds"})
+
 #: The models named in place of a formula.
 _NAMED_MODELS = ("main_effects", "interactions", "quadratic", *SCHEFFE_MODELS)
 
@@ -1108,6 +1111,18 @@ def _region_label(region: str | DesignRegion | pd.DataFrame) -> str:
     if isinstance(region, pd.DataFrame):
         return "candidates"
     return region.kind if region.kind != "box" else "constrained"
+
+
+def _region_note(ctx: _EvalContext, metrics: list[str]) -> dict[str, str]:
+    """Return the note that gives the spherical region its radius, when a metric is taken over it."""
+    if not isinstance(ctx.region, str) or ctx.region != "spherical" or not _REGION_METRICS.intersection(metrics):
+        return {}
+    k = len(ctx.factor_names) - len(_categorical_levels(ctx))
+    return {
+        "region": f"The spherical region is the ball of radius sqrt({k}) = {math.sqrt(k):.4g} about the center, in "
+        "coded units: the ball through the corners of the cube. integrated_bias and region_moments take the ball of "
+        "radius 1."
+    }
 
 
 def _is_cube(region: str | DesignRegion | pd.DataFrame) -> bool:
@@ -3498,7 +3513,10 @@ def evaluate_design(  # noqa: PLR0913
         Design region over which the region-based metrics (``average_prediction_variance``,
         ``g_efficiency``, ``fds``) integrate the prediction variance.
         ``"cuboidal"`` is ``[-1, 1]^k``; ``"spherical"`` is the ball of radius
-        ``sqrt(k)``. A :class:`~process_improve.experiments.DesignRegion`
+        ``sqrt(k)`` for ``k`` quantitative factors, the one through the cube's corners, and
+        ``result["notes"]["region"]`` gives that radius. It is not the ball of radius 1 that
+        :func:`~process_improve.experiments.design_bias.integrated_bias` calls spherical.
+        A :class:`~process_improve.experiments.DesignRegion`
         restricts the average and the maximum to settings that satisfy its
         constraints (a box), lie on its constrained simplex (a mixture), or both (a
         mixture-process region): a constrained design should not be judged on corners
@@ -3728,6 +3746,7 @@ def evaluate_design(  # noqa: PLR0913
         if note:
             notes[m] = note
         results.update(result)
+    notes |= _region_note(ctx, metrics)
     if block_note:
         notes["blocks"] = block_note
     if groups_note:
