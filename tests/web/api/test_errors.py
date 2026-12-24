@@ -2363,28 +2363,13 @@ def test_a_model_term_from_the_library_is_checked_before_it_enters_a_formula(boo
         bootstrap._checked_term("os.system", ["T"])
 
 
-def _after_a_failed_search(api, bootstrap, example, monkeypatch) -> str:
-    """Return the refusal of a fit whose search failed: under the app's links it hardly ever does, so it is made to."""
-    fit = bootstrap.doe.analyze_experiment
-
-    def failed(*args: object, **options: object) -> dict:
-        out = fit(*args, **options)
-        return out | {"glm": out["glm"] | {"converged": False}} if "glm" in out else out
-
-    passed = {**_spec(response_info=PASSED)(example), "responses": _by_temperature(example, 6, 10, 14)}
-    with monkeypatch.context() as patched:
-        patched.setattr(bootstrap.doe, "analyze_experiment", failed)
-        return api.error("api_analyze_runs", passed)
-
-
-def test_every_refusal_bootstrap_can_make_has_a_case_here(api, bootstrap, example, monkeypatch):
+def test_every_refusal_bootstrap_can_make_has_a_case_here(api, bootstrap, example):
     """A ``raise ValueError`` added to ``web/bootstrap.py`` must come with a case in ``REFUSALS``."""
     shown = [refusal(api, example, case) for case in REFUSALS]
     # A guard on what the library returns, which no request reaches: its message is read off a direct call.
     with pytest.raises(ValueError, match="Unexpected model term") as guard:
         bootstrap._checked_term("os.system", ["T"])
     shown.append(str(guard.value))
-    shown.append(_after_a_failed_search(api, bootstrap, example, monkeypatch))
     patterns = refusals_in_bootstrap()
     assert len(patterns) >= 25, "the reading of web/bootstrap.py found its refusals"
     untested = [text for text, p in patterns.items() if not any(p.fullmatch(message) for message in shown)]

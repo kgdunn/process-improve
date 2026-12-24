@@ -4082,8 +4082,6 @@ def _glm_analysis(
             new_points=points,
         )
     glm = out["glm"]
-    if "converged" in glm:  # there only when the search for the estimates failed
-        raise ValueError("The search for the model's coefficients did not converge. Choose a smaller model.")
     if "separation" in glm:  # the library names the runs by their rows in the coded settings
         runs = sorted(orders[row] for row in glm["separation"]["runs"])
         said = f"run {runs[0]}" if len(runs) == 1 else f"runs {_listed([str(run) for run in runs])}"
