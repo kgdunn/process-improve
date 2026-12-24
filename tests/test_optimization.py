@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import itertools
+import json
 import re
 import warnings
+from collections.abc import Callable, Sequence
 from types import MappingProxyType
 
 import numpy as np
@@ -17,6 +20,7 @@ from process_improve.experiments._desirability import (
     desirability_target,
     individual_desirability,
 )
+from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.factor import Factor
 from process_improve.experiments.optimization import (
     _build_model_evaluator,
@@ -30,6 +34,7 @@ from process_improve.experiments.optimization import (
     optimize_responses,
 )
 from process_improve.experiments.region import DesignRegion
+from process_improve.experiments.sequential import steepest_path
 from process_improve.tool_spec import get_tool_specs
 
 # ---------------------------------------------------------------------------
@@ -1914,6 +1919,215 @@ class TestCodedHandoff:
         assert fit["factor_coding"]["S"] == {"low": "Dry", "high": "Wet"}
         best = optimize_responses([fit], [{"goal": "maximize", "low": 10, "high": 23}])["desirability"]
         assert best["optimal_actual"] == pytest.approx({"T": 200.0, "S": 1.0})
+        assert best["levels"] == {"S": "Wet"}
+
+
+class TestCategoricalFactorsTakeTheirLevels:
+    """A two-level categorical factor is at -1 or +1, and every other method says why it cannot move (EX7A-05)."""
+
+    GRID = np.linspace(-1.0, 1.0, 201)
+
+    @staticmethod
+    def _model(name: str, terms: dict[str, float], labels: Sequence[str] = ("S",)) -> dict:
+        return {
+            "response_name": name,
+            "factor_names": ["A", *labels],
+            "coefficients": [{"term": term, "coefficient": value} for term, value in terms.items()],
+            "factor_coding": {label: {"low": "Dry", "high": "Wet"} for label in labels},
+        }
+
+    @classmethod
+    def _enumerated(cls, response: Callable[..., np.ndarray], n: int = 1) -> dict[tuple[float, ...], np.ndarray]:
+        """Return the response over the grid of A at each combination of the levels, worked in this test."""
+        return {at: response(cls.GRID, *at) for at in itertools.product((-1.0, 1.0), repeat=n)}
+
+    def test_the_best_level_is_taken_where_the_target_lies_between_the_levels(self) -> None:
+        """The target is met at S = 0.02, which is no setting: the best is at a level and scores 0.3."""
+        model = self._model("y", {"Intercept": 49.98, "A": 0.98, "S": 8.0})
+        goal = {"goal": "target", "low": 40.0, "target": 50.0, "high": 60.0}
+        found = optimize_responses([model], [goal])["desirability"]
+        y = self._enumerated(lambda a, s: 49.98 + 0.98 * a + 8.0 * s)
+        best = {at: float((1 - np.abs(values - 50.0) / 10.0).max()) for at, values in y.items()}
+        assert found["composite_desirability"] == pytest.approx(max(best.values()))
+        assert (found["optimal_coded"]["S"],) == max(best, key=best.get)
+        assert found["levels"] == {"S": "Wet"}
+        assert found["proven_optimal"]
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_curved_models_over_two_categorical_factors_match_the_enumeration(self, seed: int) -> None:
+        rng = np.random.default_rng(seed)
+        terms = ("Intercept", "A", "S", "U", "I(A ** 2)", "A:S", "A:U", "S:U")
+        rows = [dict(zip(terms, rng.normal(size=len(terms)), strict=True)) for _ in range(2)]
+        models = [self._model(f"y{i}", row, ("S", "U")) for i, row in enumerate(rows)]
+        goals = [
+            {"response": "y0", "goal": "target", "low": -2.0, "target": 0.1, "high": 2.0},
+            {"response": "y1", "goal": "maximize", "low": -4.0, "high": 6.0},
+        ]
+
+        def composite(a: np.ndarray, s: float, u: float) -> np.ndarray:
+            y0, y1 = (
+                c["Intercept"] + c["A"] * a + c["S"] * s + c["U"] * u + c["I(A ** 2)"] * a**2
+                + c["A:S"] * a * s + c["A:U"] * a * u + c["S:U"] * s * u
+                for c in rows
+            )  # fmt: skip
+            d0 = np.clip(np.where(y0 < 0.1, (y0 + 2) / 2.1, (2 - y0) / 1.9), 0, 1)
+            return np.sqrt(d0 * np.clip((y1 + 4) / 10, 0, 1))
+
+        found = optimize_responses(models, goals, n_alternatives=1)["desirability"]
+        best = max(float(values.max()) for values in self._enumerated(composite, 2).values())
+        assert found["composite_desirability"] >= best - 1e-9
+        for point in (found, *found["alternatives"]):
+            at = point["optimal_coded"]
+            assert {abs(at["S"]), abs(at["U"])} == {1.0}
+            assert point["composite_desirability"] == pytest.approx(float(composite(at["A"], at["S"], at["U"])))
+            assert point["levels"] == {name: "Wet" if at[name] > 0 else "Dry" for name in ("S", "U")}
+
+    def test_every_front_point_is_at_a_level_and_undominated(self) -> None:
+        rows = ({"Intercept": 5.0, "A": 1.0, "S": 0.4, "A:S": 0.5}, {"Intercept": 5.0, "A": -1.0, "S": 0.3})
+        models = [self._model(f"y{i}", row) for i, row in enumerate(rows)]
+        goals = [{"response": f"y{i}", "goal": "maximize"} for i in range(2)]
+        front = optimize_responses(models, goals, method="pareto_front")["pareto_front"]["front"]
+        grid = np.hstack(
+            list(self._enumerated(lambda a, s: np.array([5 + a + 0.4 * s + 0.5 * a * s, 5 - a + 0.3 * s])).values())
+        )
+        assert len(front) > 5
+        for entry in front:
+            assert entry["levels"] == {"S": "Wet" if entry["coded"]["S"] > 0 else "Dry"}
+            assert abs(entry["coded"]["S"]) == 1.0
+            y = np.array(list(entry["responses"].values()))[:, None]
+            assert not ((grid >= y - 1e-9).all(axis=0) & (grid > y + 1e-6).any(axis=0)).any()
+
+    def test_search_bounds_hold_a_factor_at_one_level(self) -> None:
+        model = self._model("y", {"Intercept": 5.0, "A": 1.0, "S": 2.0})
+        goal = {"goal": "maximize", "low": 0.0, "high": 10.0}
+        found = optimize_responses([model], [goal], search_bounds={"S": (-1.41, 0.0)})["desirability"]
+        assert (found["levels"], found["predicted_responses"]["y"]) == ({"S": "Dry"}, pytest.approx(4.0))
+        with pytest.raises(ValueError, match=r"'S' is categorical, at -1 or \+1, and its search_bounds"):
+            optimize_responses([model], [goal], search_bounds={"S": (-0.5, 0.5)})
+
+    def test_labels_that_read_as_numbers_are_labels(self) -> None:
+        """Lots 1 and 2, given as categories: no lot 1.5. The model lists them under ``factor_levels``."""
+        runs = pd.DataFrame({"A": [-1.0, 1.0] * 4, "lot": pd.Categorical([1] * 4 + [2] * 4)})
+        runs["y"] = 10 + 0.5 * runs["A"] + 4 * runs["lot"].astype(float)
+        fit = analyze_experiment(runs, response_column="y", model="main_effects", analysis_type="coefficients")
+        found = optimize_responses([fit], [{"goal": "target", "low": 10, "target": 16, "high": 22}])["desirability"]
+        assert found["levels"]["lot"] in (1, 2)
+        assert found["optimal_actual"]["lot"] == found["levels"]["lot"]
+
+    @pytest.mark.slow
+    def test_six_categorical_factors_leave_no_point_of_a_front_beaten(self) -> None:
+        """64 combinations, each a saddle or a valley of its own, against every one over a grid of A and B.
+
+        With one start for each combination, chosen before the search, a point of this front was beaten by 10%
+        of the range.
+        """
+        rng = np.random.default_rng(466)
+        labels = [f"S{i}" for i in range(6)]
+        rows: list[dict[str, float]] = []
+        for _ in range(2):
+            row = {"Intercept": 50.0}
+            for name in ("A", "B"):
+                row |= {name: rng.normal(0, 0.6), f"I({name} ** 2)": rng.normal(1.5, 3)}
+            row["A:B"] = rng.normal(0, 4)
+            for label in labels:
+                row |= {label: rng.normal(0, 0.6), f"A:{label}": rng.normal(0, 1.2), f"B:{label}": rng.normal(0, 1.2)}
+            rows.append(row)
+        models = [
+            self._model(f"y{i}", row, labels) | {"factor_names": ["A", "B", *labels]} for i, row in enumerate(rows)
+        ]
+        goals = [{"response": f"y{i}", "goal": "maximize"} for i in range(2)]
+        front = optimize_responses(models, goals, method="pareto_front", n_pareto_points=5)["pareto_front"]["front"]
+        a, b = (side.ravel() for side in np.meshgrid(self.GRID[::5], self.GRID[::5]))
+        grid = []
+        for at in itertools.product((-1.0, 1.0), repeat=6):
+            s = dict(zip(labels, at, strict=True))
+            grid.append(
+                [
+                    50 + c["A:B"] * a * b + sum(c[label] * v for label, v in s.items())
+                    + sum(
+                        x * (c[name] + sum(c[f"{name}:{label}"] * v for label, v in s.items()))
+                        + c[f"I({name} ** 2)"] * x**2
+                        for name, x in (("A", a), ("B", b))
+                    )
+                    for c in rows
+                ]
+            )  # fmt: skip
+        on_grid = np.hstack(grid)
+        size = np.ptp(on_grid, axis=1)[:, None]
+        assert len(front) == 5
+        for entry in front:
+            y = np.array(list(entry["responses"].values()))[:, None]
+            assert ((on_grid - y) / size).min(axis=0).max() < 1e-6
+
+    def test_true_and_false_are_labels(self) -> None:
+        """The labels come back as Python's own True and False, not NumPy's."""
+        runs = pd.DataFrame({"A": [-1.0, 1.0] * 4, "S": [False] * 4 + [True] * 4})
+        runs["y"] = 10 + 0.5 * runs["A"] + 4 * runs["S"]
+        fit = analyze_experiment(runs, response_column="y", model="main_effects", analysis_type="coefficients")
+        found = optimize_responses([fit], [{"goal": "maximize", "low": 10, "high": 22}])["desirability"]
+        assert found["levels"]["S"] is True
+
+    @pytest.mark.parametrize(
+        ("method", "way_out"),
+        [
+            ("stationary_point", r"method='canonical_analysis' with restrictions=\['S == 1'\] does for 'Wet'"),
+            ("canonical_analysis", r"method='canonical_analysis' with restrictions=\['S == 1'\]"),
+            ("ridge_analysis", r"method='ridge_analysis' with restrictions=\['S == 1'\]"),
+            ("steepest_ascent", "Fit the runs of one level on their own"),
+            ("steepest_descent", "Fit the runs of one level on their own"),
+        ],
+    )
+    def test_a_method_that_moves_every_factor_refuses_it(self, method: str, way_out: str) -> None:
+        model = self._model("y", {"Intercept": 5.0, "A": 1.0, "S": 2.0, "I(A ** 2)": -1.0, "A:S": 0.5})
+        with pytest.raises(ValueError, match=rf"'S' is 'Dry' at -1 and 'Wet' at \+1, .*{way_out}"):
+            optimize_responses([model], method=method)
+
+    def test_the_steepest_paths_of_one_response_and_of_several_refuse_it(self) -> None:
+        model = self._model("y", {"Intercept": 5.0, "A": 1.0, "S": 2.0})
+        for given in (model, {"y": model, "z": {**model, "response_name": "z"}}):
+            with pytest.raises(ValueError, match="with no setting between them, and 'steepest_path' moves"):
+                steepest_path(given, 0.5)
+
+    def test_a_path_leaves_alone_a_categorical_factor_that_no_term_uses(self) -> None:
+        model = self._model("y", {"Intercept": 5.0, "A": 1.0})
+        path = optimize_responses([model], method="steepest_ascent")["steepest_path"]
+        assert {step["coded"]["S"] for step in path["steps"]} == {0.0}
+
+    @pytest.mark.parametrize("level", [-1, 1])
+    def test_restrictions_hold_it_at_a_level(self, level: int) -> None:
+        """At a level y = c + (1 + s/2) A - A^2, whose stationary point is A = (1 + s/2) / 2."""
+        model = self._model("y", {"Intercept": 5.0, "A": 1.0, "S": 2.0, "I(A ** 2)": -1.0, "A:S": 0.5})
+        held = {"restrictions": [f"S == {level}"]}
+        point = optimize_responses([model], method="canonical_analysis", **held)["stationary_point"]
+        assert point["stationary_point_coded"] == pytest.approx({"A": (1 + level / 2) / 2, "S": level})
+        path = optimize_responses([model], method="ridge_analysis", **held)["ridge_analysis"]["path"]
+        assert {round(entry["coded"]["S"], 9) for entry in path} == {level}
+        with pytest.raises(ValueError, match="with no setting between them"):
+            optimize_responses([model], method="ridge_analysis", restrictions=["S == 0.5"])
+
+    def test_models_that_label_the_levels_differently_are_refused(self) -> None:
+        one = self._model("y", {"Intercept": 5.0, "A": 1.0, "S": 2.0})
+        other = {**one, "response_name": "z", "factor_coding": {"S": {"low": "Wet", "high": "Dry"}}}
+        goals = [{"response": name, "goal": "maximize", "low": 0, "high": 9} for name in "yz"]
+        with pytest.raises(ValueError, match="code the labels of S differently"):
+            optimize_responses([one, other], goals)
+
+    def test_more_combinations_than_are_searched_are_refused_with_a_way_out(self) -> None:
+        labels = [f"S{i}" for i in range(7)]
+        model = self._model("y", {"Intercept": 5.0, "A:S0": 1.0, **dict.fromkeys(labels, 0.5)}, labels)
+        goal = {"goal": "maximize", "low": 0.0, "high": 20.0}
+        # Every model first-order: the exact search takes all the levels at once.
+        slopes = dict(zip(labels, (3.0, -2.0, 1.5, 0.4, -0.3, 2.5, -1.0), strict=True))
+        straight = self._model("y", {"Intercept": 5.0, "A": 1.0, **slopes}, labels)
+        found = optimize_responses([straight], [{"goal": "maximize", "low": 0.0, "high": 30.0}])["desirability"]
+        corners = np.array(list(itertools.product((-1, 1), repeat=7))) @ list(slopes.values())
+        assert found["predicted_responses"]["y"] == pytest.approx(6.0 + corners.max())
+        assert found["proven_optimal"] is True
+        assert json.loads(json.dumps(found)) == found
+        with pytest.raises(ValueError, match=r"128 combinations of levels, and at most 64 .*\{'S0': \(0, 1\)\}"):
+            optimize_responses([model], [goal])
+        found = optimize_responses([model], [goal], search_bounds={"S0": (0, 1)})["desirability"]
+        assert found["predicted_responses"]["y"] == pytest.approx(5 + 1 + 7 * 0.5)
 
 
 class TestCanonicalForms:

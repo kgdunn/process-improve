@@ -8,6 +8,7 @@ the front against a dense grid of the design region.
 from __future__ import annotations
 
 import itertools
+import threading
 import warnings
 
 import numpy as np
@@ -20,6 +21,7 @@ from process_improve.experiments.optimization import (
     _non_dominated,
     _pareto_front,
     _ridge_analysis,
+    _RidgeAt,
     _simplex_weights,
     optimize_responses,
     restriction_basis,
@@ -507,6 +509,131 @@ def test_front_is_reproducible() -> None:
     first = _pareto_front(*args)["front"]
     second = _pareto_front(*args)["front"]
     assert [p["responses"] for p in first] == [p["responses"] for p in second]
+
+
+# ---------------------------------------------------------------------------
+# No setting of the region beats a point of the front (EX7A-03)
+# ---------------------------------------------------------------------------
+
+
+def _polynomial(terms: dict[str, float], x: np.ndarray, names: tuple[str, ...]) -> np.ndarray:
+    """Evaluate a second-order model at the rows of *x*; a square is written "AA", a product "AB"."""
+    columns = {name: x[:, j] for j, name in enumerate(names)}
+    return sum(
+        value * np.prod([columns[letter] for letter in term], axis=0) if term else np.full(len(x), value)
+        for term, value in terms.items()
+    )
+
+
+def _named(name: str, terms: dict[str, float], names: tuple[str, ...]) -> dict[str, object]:
+    def written(term: str) -> str:
+        if not term:
+            return "Intercept"
+        return f"I({term[0]} ** 2)" if len(term) == 2 and term[0] == term[1] else ":".join(term)
+
+    coefs = [{"term": written(term), "coefficient": value} for term, value in terms.items()]
+    return {"response_name": name, "factor_names": list(names), "coefficients": coefs}
+
+
+def _best_first(values: np.ndarray, goal: dict[str, object]) -> np.ndarray:
+    """Return a response as a quantity of which more is better."""
+    if goal["goal"] == "target":
+        return -np.abs(values - goal["target"])
+    return values if goal["goal"] == "maximize" else -values
+
+
+#: Each case is its factors, the terms of each response, and its goals ("max", "min" or a target).
+FRONTS = {
+    "one response lacks a factor": ("AB", [{"": 50, "A": 5}, {"": 80, "A": -4, "B": 3, "BB": -3}], ["max", "max"]),
+    "each response lacks a factor": (
+        "AB",
+        [{"": 9, "A": 2, "AA": -1.5}, {"": 5, "A": 1, "B": 1, "BB": -2}],
+        ["max", "min"],
+    ),
+    "a target on a response that lacks a factor": (
+        "AB",
+        [{"": 50, "A": 5}, {"": 80, "A": -4, "B": 3, "AB": 2}],
+        [52, "max"],
+    ),
+    "a factor in no response": (
+        "ABC",
+        [{"": 1, "A": 2, "AB": 1}, {"": 1, "A": -1, "B": 0.5, "BB": -1}],
+        ["max", "max"],
+    ),
+    "identical responses": ("AB", [{"": 1, "A": 2, "BB": -1}, {"": 1, "A": 2, "BB": -1}], ["max", "max"]),
+    "one response is constant": ("AB", [{"": 7}, {"": 1, "A": 2, "BB": -1}], ["max", "max"]),
+    "three factors, three responses, each lacking one": (
+        "ABC",
+        [{"": 5, "A": 2, "B": -1, "BB": 1.5}, {"": 9, "B": 2, "C": 1, "BC": -2}, {"": 3, "A": 1, "C": 1.5, "CC": -1}],
+        ["max", "min", "max"],
+    ),
+    "a front in two valleys": (
+        "ABC",
+        [
+            {"": 5, "A": 0.941, "C": 0.337, "AC": 0.516, "AA": 0.118, "CC": 0.578},
+            {
+                "": 5, "A": 0.158, "B": 0.015, "C": -0.601, "AB": 0.344, "AC": -2.111, "BC": -0.975,
+                "AA": -0.101, "BB": 0.753, "CC": 0.927,
+            },
+        ],
+        ["max", "max"],
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-9, 1e9])
+@pytest.mark.parametrize("case", sorted(FRONTS))
+def test_no_setting_of_the_region_dominates_a_front_point(case: str, scale: float) -> None:
+    """Against a grid of the cube worked in this test, to one part in ten thousand of each response's range.
+
+    The scale is a change of units of every response, which leaves the settings of the front where they are.
+    """
+    letters, responses, wanted = FRONTS[case]
+    names = tuple(letters)
+    responses = [{term: value * scale for term, value in terms.items()} for terms in responses]
+    goals = [
+        {"response": f"y{i}", "goal": f"{kind}imize"}
+        if isinstance(kind, str)
+        else {"response": f"y{i}", "goal": "target", "target": kind * scale}
+        for i, kind in enumerate(wanted)
+    ]
+    models = [_named(f"y{i}", terms, names) for i, terms in enumerate(responses)]
+    result = _pareto_front(models, goals, list(names), n_points=11)
+
+    axis = np.linspace(-1, 1, 201 if len(names) == 2 else 41)
+    grid = np.array(np.meshgrid(*[axis] * len(names))).reshape(len(names), -1).T
+    on_grid = np.column_stack(
+        [_best_first(_polynomial(t, grid, names), g) for t, g in zip(responses, goals, strict=True)]
+    )
+    size = np.where(np.ptp(on_grid, axis=0) > 0, np.ptp(on_grid, axis=0), scale)
+    assert result["front"]
+    for entry in result["front"]:
+        x = np.array([[entry["coded"][name] for name in names]])
+        own = np.array([_best_first(_polynomial(t, x, names), g)[0] for t, g in zip(responses, goals, strict=True)])
+        gain = (on_grid - own) / size
+        assert not ((gain >= -1e-9).all(axis=1) & (gain > 1e-4).any(axis=1)).any(), entry
+
+
+def test_the_nadir_is_the_worst_of_each_response_on_the_front() -> None:
+    """Yield 50 + 5A and purity 80 - 4A + 3B - 3B^2: on the front B is 0.5, so the worst purity is 76.75, at A = 1.
+
+    It was 70, the purity at (1, -1), where the yield is no better.
+    """
+    letters, responses, _ = FRONTS["one response lacks a factor"]
+    models = [_named(name, terms, tuple(letters)) for name, terms in zip(("yield", "purity"), responses, strict=True)]
+    goals = [{"response": name, "goal": "maximize"} for name in ("yield", "purity")]
+    result = _pareto_front(models, goals, list(letters))
+    assert result["ideal"] == pytest.approx({"yield": 55.0, "purity": 84.75})
+    assert result["nadir"] == pytest.approx({"yield": 45.0, "purity": 76.75})
+    assert [entry["coded"]["B"] for entry in result["front"]] == pytest.approx([0.5] * len(result["front"]), abs=1e-3)
+
+
+def test_a_factor_that_no_response_uses_stays_at_its_middle() -> None:
+    letters, responses, _ = FRONTS["a factor in no response"]
+    models = [_named(f"y{i}", terms, tuple(letters)) for i, terms in enumerate(responses)]
+    front = _pareto_front(models, [{"response": f"y{i}", "goal": "maximize"} for i in range(2)], list(letters))["front"]
+    assert len(front) > 5
+    assert {round(entry["coded"]["C"], 9) for entry in front} == {0.0}
 
 
 def test_front_needs_a_trade_off() -> None:
@@ -1029,3 +1156,81 @@ def test_the_agent_tool_takes_the_focus_of_the_next_stage() -> None:
     met = optimize_responses_tool(spec)["ridge_analysis"]["first_bound"]
     assert met["restriction"] == "x3 == 0.08"
     assert met["predicted_response"] == pytest.approx(8.101, abs=5e-4)
+
+
+# ---------------------------------------------------------------------------
+# The units of the response say nothing about the settings (EX7A-01)
+# ---------------------------------------------------------------------------
+
+#: The factor on every coefficient: a response in other units.
+SCALES = (1e-6, 1.0, 1e6, 1e9)
+
+
+def composite_fit(scale: float, noise: np.ndarray) -> dict[str, object]:
+    """Fit a surface centered on a rotatable composite design to its runs, by least squares outside the package."""
+    a = np.sqrt(2)
+    x = np.array([(-1, -1), (1, -1), (-1, 1), (1, 1), (-a, 0), (a, 0), (0, -a), (0, a), (0, 0), (0, 0), (0, 0)])
+    y = scale * (7.3 - 1.1 * x[:, 0] ** 2 + 0.45 * x[:, 1] ** 2 + 0.3 * x[:, 0] * x[:, 1] + noise)
+    matrix = np.column_stack([np.ones(len(x)), x, x**2, x[:, 0] * x[:, 1]])
+    return model("y", tuple(np.linalg.lstsq(matrix, y, rcond=None)[0]))
+
+
+@pytest.mark.parametrize("case", sorted(RIDGE_CASES))
+@pytest.mark.parametrize("direction", ["maximize", "minimize"])
+def test_the_ridge_does_not_move_with_the_units_of_the_response(case: str, direction: str) -> None:
+    coefs, names = RIDGE_CASES[case]
+
+    def path(scale: float) -> np.ndarray:
+        scaled = [{**entry, "coefficient": entry["coefficient"] * scale} for entry in coefs]
+        ridge = _ridge_analysis(scaled, names, direction=direction, n_radii=6, max_radius=1.5)
+        return np.array([[entry["coded"][name] for name in names] for entry in ridge["path"]])
+
+    for scale in SCALES:
+        np.testing.assert_allclose(path(scale), path(1.0), rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_a_surface_centred_to_rounding_keeps_its_ridge_on_the_spheres(scale: float) -> None:
+    """The fitted slopes are rounding in the response's units. The best on the unit circle is the closed form's."""
+    ridge = optimize_responses([composite_fit(scale, np.zeros(11))], method="ridge_analysis", n_steps=4)
+    path = ridge["ridge_analysis"]["path"]
+    assert [np.hypot(*entry["coded"].values()) for entry in path] == pytest.approx([0, 0.25, 0.5, 0.75, 1.0])
+    largest_eigenvalue = (-1.1 + 0.45) / 2 + np.hypot((1.1 + 0.45) / 2, 0.15)
+    assert path[-1]["predicted_response"] == pytest.approx(scale * (7.3 + largest_eigenvalue))
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_a_focus_at_the_stationary_point_of_noisy_runs_keeps_the_ridge_on_the_spheres(scale: float) -> None:
+    """The slopes at the focus are rounding. The search is run aside: at 1e9 it once did not return."""
+    found: list[tuple[float, float, float]] = []
+
+    def trace() -> None:
+        for seed in range(8):
+            fitted = composite_fit(scale, np.random.default_rng(seed).normal(0.0, 0.05, 11))
+            b0, b, B = _extract_b_and_B(fitted["coefficients"], ["A", "B"])
+            focus = np.linalg.solve(-2.0 * B, b)
+            ridge = optimize_responses(
+                [fitted], method="ridge_analysis", radii=[1.0], focus=dict(zip("AB", focus, strict=True))
+            )["ridge_analysis"]
+            (entry,) = ridge["path"]
+            x = np.array(list(entry["coded"].values()))
+            best = b0 + focus @ b / 2 + np.linalg.eigvalsh(B)[-1]  # at the stationary point, and one unit along
+            found.append((float(np.linalg.norm(x - focus)), entry["predicted_response"] / scale, best / scale))
+
+    worker = threading.Thread(target=trace, daemon=True)
+    worker.start()
+    worker.join(timeout=60)
+    assert not worker.is_alive(), "the ridge about the stationary point did not return"
+    assert len(found) == 8
+    for radius, predicted, best in found:
+        assert radius == pytest.approx(1.0)
+        assert predicted == pytest.approx(best)
+
+
+def test_a_slope_that_vanishes_along_the_ridge_is_solved_on_either_side_of_the_hard_case() -> None:
+    """With no slope along B at all, the ridge follows A until the radius the curvature allows, 0.5, then turns."""
+    path = _ridge_analysis(
+        coefficients((0.0, 3e6, 0.0, -4e6, -1e6, 0.0)), ["A", "B"], direction="maximize", at=_RidgeAt([0.25, 0.5, 1.0])
+    )["path"]
+    assert [abs(entry["coded"]["B"]) for entry in path] == pytest.approx([0.0, 0.0, np.sqrt(0.75)], abs=1e-7)
+    assert [entry["coded"]["A"] for entry in path] == pytest.approx([0.25, 0.5, 0.5])

@@ -700,3 +700,12 @@ def test_each_spherical_region_gives_its_radius_and_averages_over_it() -> None:
     # A metric that is not taken over the region says nothing of it, and nor does the cube.
     assert "notes" not in evaluate_design(runs, model="main_effects", metric="d_efficiency", region="spherical")
     assert "notes" not in evaluate_design(runs, model="main_effects", metric="g_efficiency")
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("held", [5.0, [0.1 + 0.2, 0.3] * 4], ids=["exactly", "to rounding"])
+def test_a_factor_that_does_not_vary_is_not_coded_and_takes_the_main_effects_with_it(held: float | list[float]) -> None:
+    """Its interaction with a factor is that factor times a constant, so no main effect is clear."""
+    runs = pd.DataFrame(list(itertools.product((-1.0, 1.0), repeat=2)) * 2, columns=["A", "B"]).assign(C=held)
+    clear = evaluate_design(runs, metric="clear_effects")["clear_effects"]
+    assert clear == {"main_effects": [], "two_factor_interactions": ["A:B"]}

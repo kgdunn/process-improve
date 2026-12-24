@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import analyze_experiment
+from process_improve.experiments import analyze_experiment, optimize_responses
 from process_improve.experiments.visualization.plots import create_plot
 
 
@@ -104,3 +104,21 @@ def test_the_title_says_which_ridge_and_the_metadata_where_the_others_are_held()
 def test_a_term_beyond_second_order_is_refused_by_name() -> None:
     with pytest.raises(ValueError, match=r"second-order model.*I\(A \*\* 3\)"):
         _trace({"Intercept": 1.0, "A": 2.0, "I(A ** 3)": 1.0}, ["A"])
+
+
+def test_a_categorical_factor_is_refused_as_the_ridge_analysis_refuses_it() -> None:
+    """The catalyst was drawn at 0.47, between "new" and "old". Left out of the factors plotted, it is held at one."""
+    runs = pd.DataFrame({"T": np.tile([-1.0, 0.0, 1.0], 8), "catalyst": np.repeat(["new", "old"], 12)})
+    side = np.where(runs["catalyst"] == "old", 1.0, -1.0)
+    runs["y"] = 50 + 3 * runs["T"] - 1.5 * runs["T"] ** 2 + 5 * side + runs["T"] * side
+    fit = analyze_experiment(
+        runs, response_column="y", model="y ~ T * catalyst + I(T ** 2)", analysis_type="coefficients"
+    )
+    words = "'catalyst' is 'new' at -1 and 'old' at \\+1, with no setting between them, and 'ridge_analysis' moves"
+    with pytest.raises(ValueError, match=words):
+        create_plot("ridge_trace", analysis_results=fit).to_spec()
+    with pytest.raises(ValueError, match=words):
+        optimize_responses([fit], method="ridge_analysis")
+    options = {"factors_to_plot": ["T"], "hold_values": {"catalyst": 1.0}}
+    radii, response, _ = _read(create_plot("ridge_trace", analysis_results=fit, **options).to_spec())
+    np.testing.assert_allclose(response, 55 + 4 * radii - 1.5 * radii**2, rtol=1e-9)

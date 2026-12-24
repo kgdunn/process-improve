@@ -1186,6 +1186,16 @@ class TestCurvatureTest:
         assert set(ct) == {"error"}
         assert ct["error"].startswith("No block holds both center points and factorial points")
 
+    def test_one_corner_beside_the_center_runs_gives_no_verdict(self) -> None:
+        """A block holds both kinds of run, yet the block and the two slopes reproduce the center runs."""
+        df = pd.DataFrame({"A": [0.0, 0, 0, -1, 1, -1], "B": [0.0, 0, 0, -1, -1, 1], "Block": [1, 1, 1, 1, 2, 2]})
+        df["y"] = [10.1, 9.9, 10.0, 7.0, 12.0, 9.0]
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert set(ct) == {"error"}
+        assert ct["error"].startswith("These runs cannot tell curvature from the effects of the factors and the blocks")
+
     def test_a_factor_of_labels_has_its_center_points_in_the_numeric_factors(self) -> None:
         """EX5-10 (#1969): a 2^2 with three center runs at each supplier was said to have no center points."""
         corners = [(a, b) for b in (150.0, 200.0) for a in (1.0, 3.0)]

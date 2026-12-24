@@ -2612,6 +2612,30 @@ class TestBoxPlotsRefuseABlend:
         with pytest.raises(ValueError, match="Scheffe model of a blend"):
             plot.to_spec()
 
+    @pytest.mark.parametrize("coding", ["coded", "actual"])
+    def test_a_process_model_without_an_intercept_is_drawn(self, coding: str) -> None:
+        """Y = A + 2B + AB has the form of a Scheffe model, and its fit says that it is not one."""
+        runs = pd.DataFrame([(a, b, a + 2 * b + a * b) for a in (-1.0, 1.0) for b in (-1.0, 1.0)] * 2)
+        runs.columns = ["A", "B", "y"]
+        fit = analyze_experiment(
+            runs, response_column="y", model="y ~ A*B - 1", coding=coding, analysis_type="coefficients"
+        )
+        spec = create_plot("contour", analysis_results=fit, factors_to_plot=["A", "B"]).to_spec()
+        style = next(layer.style for layer in spec.panels[0].layers if "z_matrix" in layer.style)
+        a, b = np.meshgrid(style["x_grid"], style["y_grid"])
+        np.testing.assert_allclose(style["z_matrix"], a + 2 * b + a * b, atol=1e-9)
+
+    @pytest.mark.filterwarnings("ignore")  # an intercept beside components that sum to 1 is one term too many
+    @pytest.mark.parametrize("plot_type", ["contour", "perturbation", "ridge_trace"])
+    def test_a_coded_fit_to_blends_is_refused(self, plot_type: str) -> None:
+        """It was drawn over the cube of coded settings, most of which are no blend."""
+        blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (0.4, 0.3, 0.3)]
+        runs = pd.DataFrame(blends, columns=["x1", "x2", "x3"]).assign(y=[10.0, 5, 8, 9, 12, 7, 9])
+        fit = analyze_experiment(runs, response_column="y", model="main_effects", analysis_type="coefficients")
+        assert fit["coding"] == "coded"
+        with pytest.raises(ValueError, match=r"another fit to blends.*ternary plot"):
+            create_plot(plot_type, analysis_results=fit, factors_to_plot=["x1", "x2"]).to_spec()
+
     def test_visualize_doe_refuses_it(self) -> None:
         with pytest.raises(ValueError, match="Scheffe model of a blend"):
             visualize_doe(

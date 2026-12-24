@@ -37,7 +37,11 @@ from process_improve.experiments.optimization import (
     _coded_to_actual,
     _parsed_terms,
     _ranges_from_coding,
+    _refuse_labels,
     _scatter_of,
+    check_components,
+    is_of_a_blend,
+    refuse_constant_total,
 )
 from process_improve.experiments.region import DesignRegion, _exact_affine
 
@@ -51,6 +55,8 @@ _DIRECTIONS = {"maximize": "ascent", "minimize": "descent"}
 _NO_SLOPE = 1e-9
 #: How far past a limit, in coded units, a point may sit and still be on it: rounding of the step that reached it.
 _ON_LIMIT = 1e-9
+#: How far from 1 a constraint may hold the total of a mixture's components.
+_ON_TOTAL = 1e-6
 
 
 class _Leg:
@@ -194,7 +200,12 @@ def steepest_path(
         cannot set the path, or the base breaks a limit or sits where no direction within them
         improves the model. Also if the base names a factor whose coding has equal ends, or one
         that is not finite, so a setting of it has no coded value; or if two responses' models
-        code a factor from different ranges.
+        code a factor from different ranges. Also if a model has a term in a two-level categorical
+        factor, which has no settings for a path to step through, or is of a mixture
+        (``analyze_experiment`` names its ``mixture_components``) and no equality among the
+        constraints holds the components' total at 1. The path of such a model also keeps
+        each component at 0 or more, as if ``"x1 >= 0"`` were among the constraints, so its
+        base is a blend.
 
     Examples
     --------
@@ -241,6 +252,7 @@ def steepest_path(
     missing = [key for key in ("coefficients", "factor_names") if key not in model]
     if missing:
         raise ValueError(f"model has no {missing}: pass the result of analyze_experiment, or write them out.")
+    _refuse_labels([model], list(model["factor_names"]), "steepest_path")
     start = _coded(base or {}, list(model["factor_names"]), _ranges_from_coding([dict(model)], None) or {})
     return _path_from(dict(model), start, step, n_steps, goal, constraints)
 
@@ -288,6 +300,7 @@ def _compromise_path(
             )
     fits = {name: dict(one) for name, one in models.items()}
     names = list(dict.fromkeys(factor for one in fits.values() for factor in one["factor_names"]))
+    _refuse_labels(list(fits.values()), names, "steepest_path")
     ranges = _ranges_from_coding([{"response_name": name, **one} for name, one in fits.items()], None) or {}
     start = _coded(base or {}, names, ranges)
     gradients = {name: _gradient(one["coefficients"], names, start) for name, one in fits.items()}
@@ -303,6 +316,9 @@ def _compromise_path(
         ],
         "factor_names": names,
         "factor_coding": ranges,
+        "mixture_components": [
+            name for name in names if any(name in _components(one, list(one["factor_names"])) for one in fits.values())
+        ],
     }
     try:
         path = _path_from(together, start, *steps, "maximize", constraints)
@@ -359,6 +375,8 @@ def _path_from(
         )
     way = slopes if goal == "maximize" else -slopes
     texts, normals, bounds, equal = _limits([] if constraints is None else constraints, names, ranges)
+    if components := _components(model, names):
+        texts, normals, bounds, equal = _on_the_simplex(components, names, ranges, (texts, normals, bounds, equal))
     legs = _legs(start, way, (normals, bounds, equal), texts)
     first = legs[0]
     lead, increment = _increment(first.direction, step, names, ranges)
@@ -830,6 +848,54 @@ def _tested_directions(
     statistic = np.maximum(size - along**2 / lengths, 0.0) / (k - 1)
     p_value = stats.chi2.sf(statistic * (k - 1), k - 1) if math.isinf(df) else stats.f.sf(statistic, k - 1, df)
     return table.assign(f_statistic=statistic, p_value=p_value, in_cone=statistic <= critical)
+
+
+def _components(model: Mapping[str, Any], names: list[str]) -> list[str]:
+    """Return the mixture components of a model: those its fit names, or every factor of one that is of a blend.
+
+    A fit that says what it is gets the answer of ``optimize_responses(method="steepest_ascent")``.
+    """
+    check_components(model, names)
+    refuse_constant_total(model)
+    if not is_of_a_blend(model, names, "steepest_path"):
+        return []
+    return list(model.get("mixture_components") or names)
+
+
+def _on_the_simplex(
+    components: Sequence[str],
+    names: list[str],
+    ranges: Mapping[str, Mapping[str, float]],
+    limits: tuple[list[str], np.ndarray, np.ndarray, np.ndarray],
+) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
+    """Return the *limits* of a path, as :func:`_limits` does, with each of a mixture's *components* at 0 or more.
+
+    Raises
+    ------
+    ValueError
+        If no equality among the limits holds the components' total, or one holds it at other than 1.
+    """
+    texts, normals, bounds, equal = limits
+    total = np.array([_unit(name, ranges) if name in components else 0.0 for name in names])  # for one coded unit
+    centers = {name: sum(_ends(name, ranges)) / 2.0 for name in components}
+    weights = np.linalg.lstsq(normals[equal].T, total, rcond=None)[0] if equal.any() else np.zeros(0)
+    if not equal.any() or not np.allclose(normals[equal].T @ weights, total):
+        raise ValueError(
+            "The model is of a blend, whose components sum to 1; a path of steepest ascent moves each factor on its "
+            f"own and would leave the simplex. Give steepest_path the constraint '{' + '.join(components)} == 1' and "
+            "a base that is a blend, each component 0 or more: the path then keeps the total, and turns or stops "
+            "where a component reaches 0. Or use optimize_responses with method='desirability' for the best blend."
+        )
+    if abs((held := float(weights @ bounds[equal]) + sum(centers.values())) - 1.0) > _ON_TOTAL:
+        raise ValueError(f"The constraints hold the total of the components {list(components)} at {held:g}, not at 1.")
+    rows = np.array([[-_unit(name, ranges) if name == one else 0.0 for name in names] for one in components])
+    kept = [f"{name} >= 0" for name in components]
+    return (
+        [*texts, *kept],
+        np.vstack([normals, rows]),
+        np.append(bounds, list(centers.values())),
+        np.append(equal, np.zeros(len(kept), dtype=bool)),
+    )
 
 
 def _limits(

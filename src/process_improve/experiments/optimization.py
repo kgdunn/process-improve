@@ -38,7 +38,7 @@ import numbers
 import re
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
@@ -46,6 +46,7 @@ import pandas as pd
 from patsy import PatsyError
 from scipy import optimize, special, stats
 
+from process_improve._linalg import is_negligible
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._desirability import (
@@ -343,6 +344,8 @@ def _extract_b_and_B(  # noqa: N802
 # A Scheffe model: its components sum to 1
 # ---------------------------------------------------------------------------
 
+#: The methods that work inside a mixture region; the others ignore one.
+_IN_A_MIXTURE_REGION = {"desirability", "pareto_front", "stationary_point", "canonical_analysis"}
 #: What a result says when it was worked on the simplex.
 _SUM_TO_ONE = "the components sum to 1"
 #: How far below zero a component of a stationary blend may be, by rounding, and still be on the simplex.
@@ -350,46 +353,245 @@ _SIMPLEX_EDGE = 1e-9
 
 
 def _is_blend_model(
-    coefficients: list[dict[str, Any]], factor_names: list[str], region: DesignRegion | None, method: str
+    model: Mapping[str, Any], factor_names: list[str], region: DesignRegion | None, method: str
 ) -> bool:
-    """Whether a second-order model is a Scheffe model of a blend, whose components sum to 1.
+    """Whether a model of at most second order is of a blend, whose components sum to 1.
 
-    A Scheffe quadratic model has no intercept and no squares: a term for each component and
-    for each pair. Its components are not free to move one at a time, so its surface has no
-    meaning off the simplex, and neither has a stationary point, a gradient or a sphere
-    worked there. A mixture *region* says which factors are the components. Without one, a
-    model of that form in which every factor has its own term is read as a blend of all its
-    factors, which is how :func:`~process_improve.experiments.analyze_experiment` fits one.
+    The components are not free to move one at a time, so the surface has no meaning off the
+    simplex, and neither has a stationary point, a gradient or a sphere worked there. The model
+    says that they are the components (:func:`is_of_a_blend`), and for a *method* that works in
+    a mixture region, so does a *region* that is a mixture of its factors.
 
     Raises
     ------
     ValueError
-        If the model has that form and cannot be read as a blend of all its factors: a
+        If the model is of a blend and cannot be read as one of all its factors:
+        ``"mixture_components"`` that leave out a factor, a
         factor with no term of its own (the form of a mixture model crossed with process
         factors), or a region that is not a mixture of these factors.
     """
-    terms = [parts for parts, _ in _parsed_terms(coefficients, factor_names, max_order=2)]
-    pairs = [parts for parts in terms if len(parts) == 2]
-    crossed = any(first != second for first, second in pairs)
-    if not crossed or () in terms or any(first == second for first, second in pairs):
-        return False  # no cross-product, or an intercept or a square: not a Scheffe quadratic model
-    alone = {parts[0] for parts in terms if len(parts) == 1}
+    terms = [parts for parts, _ in _parsed_terms(model["coefficients"], factor_names, max_order=2)]
     is_mixture = region is not None and region.kind == "mixture" and set(region.mixture_names) == set(factor_names)
-    if alone == set(factor_names) and (region is None or is_mixture):
+    if is_mixture and method in _IN_A_MIXTURE_REGION:
         return True
+    if not is_of_a_blend(model, factor_names, method):
+        return False
+    alone = {parts[0] for parts in terms if len(parts) == 1}
+    others = set(factor_names) - set(model.get("mixture_components") or alone)
+    if not others and (region is None or is_mixture):
+        return True
+    raise ValueError(_not_one_blend(method, others))
+
+
+#: The methods that a stored result of a fit, which does not say whether it is of a blend, was never refused by for
+#: its form: they still read it as a model of process factors. A model written by hand has no ``"coding"``.
+_ANSWERS_A_STORED_FIT = {"desirability", "pareto_front", "steepest_path"}
+
+
+def fit_says_blend(model: Mapping[str, Any]) -> bool | None:
+    """Whether a fit is of a blend, by what it says of itself, or None when it says nothing.
+
+    ``analyze_experiment`` names the ``"mixture_components"`` of a fit to blends, and gives an empty list for one
+    whose runs show that the factors move freely. A result without the key, as one stored by an earlier version,
+    still names its model, and a Scheffe model is of a blend.
+    """
+    from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS  # noqa: PLC0415
+
+    if (components := model.get("mixture_components")) is not None:
+        return bool(components)
+    return True if (model.get("model_summary") or {}).get("model") in SCHEFFE_MODELS else None
+
+
+def refuse_constant_total(model: Mapping[str, Any]) -> None:
+    """Refuse a fit whose runs hold a total of the factors, other than 1, that no method or plot would keep.
+
+    ``analyze_experiment`` gives it as ``"constant_total"``. The factors are then the parts of a blend in other
+    units, percent say, or proportions that were rounded, and a setting at another total was never run.
+    """
+    held = model.get("constant_total")
+    if not held:
+        return
+    names, low, high = held["factors"], held["low"], held["high"]
+    if low is None:
+        found = f"The runs hold a combination of the factors {names} constant"
+        remedy = "Leave one of them out of the model, as the others set it, and fit it again."
+    elif high - low <= _ON_RESTRICTION * abs(high):
+        found = f"The runs hold the total of {names} at {high:g}"
+        remedy = f"Give them as fractions of the total, each divided by {high:g}, so that they sum to 1, and fit again."
+    else:
+        found = f"The settings of {names} sum to between {low:g} and {high:g} in the runs"
+        remedy = "Give them as fractions that sum to 1 in every run, and fit model='scheffe_quadratic' to them."
     msg = (
-        f"The model has no intercept and no squared terms, the form of a Scheffe model of a blend, but {method!r} "
-        "cannot read it as a blend of all its factors"
-        + (f": {sorted(set(factor_names) - alone)} have no term of their own" if alone != set(factor_names) else "")
-        + ". For a mixture with process factors, or a mixture region with other factors, use method='desirability' "
-        "with the region."
+        f"{found}, so they are the parts of a blend and do not move one at a time: the model says nothing of a "
+        f"setting with another total. {remedy}"
     )
     raise ValueError(msg)
 
 
+def is_of_a_blend(model: Mapping[str, Any], factor_names: list[str], method: str) -> bool:
+    """Whether a model of any order is of a blend: what its fit says, or else its form.
+
+    The form decides only for a model whose fit says nothing (:func:`fit_says_blend`): one written by hand, or a
+    stored result. ``y ~ A * B - 1`` of process factors has the form of a Scheffe model too, so the methods that
+    answered for a stored result whatever its form (:data:`_ANSWERS_A_STORED_FIT`) still do. The Scheffe model of
+    second order or more has no intercept and no power, and a blending term. The linear one has the form of any
+    first-order model without an intercept, so it is not read as a blend.
+    """
+    if (says := fit_says_blend(model)) is not None:
+        return says
+    if "coding" in model and method in _ANSWERS_A_STORED_FIT:
+        return False
+    crossed = False
+    for entry in model["coefficients"]:
+        products = [parts for parts, _ in _parsed_terms([entry], factor_names)]
+        if len(products) == 1 and len(set(products[0])) < max(len(products[0]), 1):
+            return False  # the intercept or a power; a cubic difference, of two products, is a blending term
+        crossed = crossed or len(set(products[0])) > 1
+    return crossed
+
+
+def check_components(model: Mapping[str, Any], factor_names: Sequence[str], region: DesignRegion | None = None) -> None:
+    """Refuse ``"mixture_components"`` that name no factor of the model, or others than the *region*'s."""
+    components = model.get("mixture_components") or []
+    if isinstance(components, str) or (unknown := sorted(set(components) - set(factor_names))):
+        wrong = components if isinstance(components, str) else unknown
+        msg = f"mixture_components is a list of the model's factors, which are {list(factor_names)}; got {wrong!r}."
+        raise ValueError(msg)
+    if components and region is not None and region.mixture_names and set(components) != set(region.mixture_names):
+        msg = (
+            f"The model's mixture_components are {sorted(components)}, and the region's are "
+            f"{sorted(region.mixture_names)}: give the region of the mixture the model was fitted to."
+        )
+        raise ValueError(msg)
+
+
+def _components_of(
+    fitted_models: Sequence[Mapping[str, Any]], factor_names: list[str], region: DesignRegion | None, method: str
+) -> list[str]:
+    """Return the mixture components, as the region names them for a *method* that works in one, or else the fits."""
+    for model in fitted_models:
+        check_components(model, factor_names, region)
+    if region is not None and region.mixture_names and method in _IN_A_MIXTURE_REGION:
+        return list(region.mixture_names)
+    return list(dict.fromkeys(name for model in fitted_models for name in model.get("mixture_components") or ()))
+
+
+def _in_proportions(model: dict[str, Any], components: Sequence[str]) -> dict[str, Any]:
+    """Return *model* with its mixture *components* as proportions, in place of coded settings.
+
+    A model of a mixture fitted in coded units has each component from -1 to +1 over its range, while the
+    blends are searched as proportions, which are 0 or more and sum to 1. Each coded setting is
+    ``(proportion - center) / half range``, so the model is written out again as a polynomial in the
+    proportions, and the covariance of its coefficients with it. ``"component_coding"`` keeps the
+    ranges, for the fitted object itself, which still takes coded settings.
+    """
+    coding = model.get("factor_coding") or {}
+    ranges = {name: _span(coding[name]) for name in components if name in coding}
+    if not ranges:
+        return model
+    left = {**model, "factor_coding": {name: how for name, how in coding.items() if name not in ranges}}
+    if model.get("coding") == "actual":
+        return left
+    left["component_coding"] = {name: {"low": low, "high": high} for name, (low, high) in ranges.items()}
+    order = {name: j for j, name in enumerate(model["factor_names"])}
+    rows: dict[tuple[str, ...], np.ndarray] = {}  # each product of the new model, by the old coefficients
+    for i, term in enumerate(_term_monomials(model["coefficients"], model["factor_names"])):
+        for parts, sign in term:
+            expanded: list[tuple[tuple[str, ...], float]] = [((), float(sign))]
+            for part in parts:
+                low, high = ranges.get(part, (-1.0, 1.0))
+                slope, shift = 2.0 / (high - low), -(high + low) / (high - low)
+                expanded = [
+                    (more, value * by)
+                    for product, value in expanded
+                    for more, by in (((*product, part), slope), (product, shift))
+                    if by != 0.0
+                ]
+            for product, value in expanded:
+                row = rows.setdefault(
+                    tuple(sorted(product, key=order.__getitem__)), np.zeros(len(model["coefficients"]))
+                )
+                row[i] += value
+    change = np.array(list(rows.values()))
+    values = change @ np.array([float(entry["coefficient"]) for entry in model["coefficients"]])
+    left["coefficients"] = [
+        {"term": _written(product), "coefficient": float(value)} for product, value in zip(rows, values, strict=True)
+    ]
+    if model.get("unscaled_covariance") is not None:
+        covariance = np.asarray(model["unscaled_covariance"], dtype=float)
+        left["unscaled_covariance"] = (change @ covariance @ change.T).tolist()
+    return left
+
+
+def _written(product: tuple[str, ...]) -> str:
+    """Return the name of the term that is a product of factors, a power as ``I(A ** 2)``: see :func:`_parse_term`."""
+    powers = [(name, product.count(name)) for name in dict.fromkeys(product)]
+    return ":".join(name if n == 1 else f"I({name} ** {n})" for name, n in powers) or "Intercept"
+
+
+def _not_one_blend(method: str, others: set[str]) -> str:
+    """Say why *method* cannot read a Scheffe model as a blend of all its factors, *others* not being components."""
+    return (
+        f"The model is of a blend, by its mixture_components or by its form, that of a Scheffe model, but {method!r} "
+        "cannot read it as a blend of all its factors"
+        + (f": {sorted(others)} have no term of their own, or are not components" if others else "")
+        + ". For a mixture with process factors, or a mixture region with other factors, use method='desirability' "
+        "with the region."
+    )
+
+
+def _blends_of(
+    fitted_models: list[dict[str, Any]],
+    factor_names: list[str],
+    search_bounds: tuple[float, float] | dict[str, tuple[float, float]] | None,
+    method: str,
+) -> DesignRegion | None:
+    """Return the region of blends to search for models of a blend given without a region; None for other models.
+
+    The stationary point of such a model is found on the simplex, so its best blend is too: the
+    components are 0 or more and sum to 1, within any *search_bounds* given.
+
+    Raises
+    ------
+    ValueError
+        If a factor of the models is not a component, so that a region has to say what each factor
+        is, or if one model is of a blend and another is not.
+    """
+    if method not in {"desirability", "pareto_front"}:
+        return None
+    of_a_blend = [is_of_a_blend(model, factor_names, method) for model in fitted_models]
+    if not any(of_a_blend):
+        return None
+    components: set[str] = set()
+    for model, blend in zip(fitted_models, of_a_blend, strict=True):
+        parsed = [parts for parts, _ in _parsed_terms(model["coefficients"], factor_names)]
+        says_process = "coding" in model or () in parsed or any(len(parts) > 1 for parts in parsed)
+        if not blend and says_process:
+            msg = (
+                "One model is of a blend, by its mixture_components or by its form, that of a Scheffe model, and "
+                "another is not, so nothing says whether the factors are proportions that sum to 1. Give the "
+                "mixture region, or, for factors that are not proportions, an intercept of 0 in the model without one."
+            )
+            raise ValueError(msg)
+        components |= set(model.get("mixture_components") or [parts[0] for parts in parsed if len(parts) == 1])
+    if others := set(factor_names) - components:
+        raise ValueError(_not_one_blend(method, others))
+    # Lazy: region imports the design engines, which import this module.
+    from process_improve.experiments.factor import Factor, FactorType  # noqa: PLC0415
+    from process_improve.experiments.region import DesignRegion  # noqa: PLC0415
+
+    limits = zip(factor_names, _resolve_search_bounds(search_bounds, factor_names), strict=True)
+    return DesignRegion(
+        [
+            Factor(name=name, type=FactorType.mixture, low=max(low, 0.0), high=min(high, 1.0))
+            for name, (low, high) in limits
+        ]
+    )
+
+
 #: What 'canonical_analysis' says of a blend, in place of forms written for factors that move one at a time.
 _NO_CANONICAL_FORM_OF_A_BLEND = (
-    "The model is a Scheffe model of a blend: its components sum to 1, so the canonical forms, which are written "
+    "The model is a model of a blend: its components sum to 1, so the canonical forms, which are written "
     "for factors that move one at a time, do not describe it. 'stationary_point' gives the stationary blend, "
     "its kind and the eigenvalues in the free directions of the simplex. Give restrictions that hold the "
     "components' total, such as ['x1 + x2 + x3 == 1'] with the components' names, for the canonical form in the "
@@ -398,7 +600,7 @@ _NO_CANONICAL_FORM_OF_A_BLEND = (
 
 
 def _blend_for_method(
-    coefficients: list[dict[str, Any]],
+    model: Mapping[str, Any],
     factor_names: list[str],
     region: DesignRegion | None,
     method: str,
@@ -421,7 +623,7 @@ def _blend_for_method(
         mixture region, or if the model cannot be read as a blend of all its factors
         (:func:`_is_blend_model`).
     """
-    if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(coefficients, factor_names, region, method):
+    if method not in _SINGLE_RESPONSE_METHODS or not _is_blend_model(model, factor_names, region, method):
         return False
     total = None if restrictions is None else _held_total(*restrictions)
     if total is not None and (total <= 0 or (region is not None and abs(total - 1.0) > _ON_RESTRICTION)):
@@ -433,7 +635,7 @@ def _blend_for_method(
         raise ValueError(msg)
     if restrictions is not None and total is None:
         msg = (
-            f"The model is a Scheffe model of a blend, and the restrictions do not hold the components' total, so "
+            f"The model is a model of a blend, and the restrictions do not hold the components' total, so "
             f"{method!r} would leave the simplex. Give restrictions that hold it, such as "
             f"{' + '.join(factor_names)} == 1, or use method='desirability' with the mixture region to optimize."
         )
@@ -442,7 +644,7 @@ def _blend_for_method(
         return False
     if method not in {"stationary_point", "canonical_analysis"}:
         msg = (
-            f"The model is a Scheffe model of a blend, whose components sum to 1; {method!r} moves each factor "
+            f"The model is a model of a blend, whose components sum to 1; {method!r} moves each factor "
             "on its own and would leave the simplex. Use method='stationary_point' for the stationary blend, or "
             "method='desirability' with the mixture region to optimize"
             + (
@@ -457,14 +659,14 @@ def _blend_for_method(
 
 
 def _blend_bounds(
-    coefficients: list[dict[str, Any]], factor_names: list[str], restrictions: tuple[np.ndarray, np.ndarray] | None
+    model: Mapping[str, Any], factor_names: list[str], restrictions: tuple[np.ndarray, np.ndarray] | None
 ) -> tuple[float, float] | None:
     """Return the bounds (0, total) each component of a blend keeps, when the restrictions hold the total; else None.
 
     Without them a ridge of a Scheffe model would be checked against the cube from -1 to 1, which holds
     negative proportions.
     """
-    if restrictions is None or not _is_blend_model(coefficients, factor_names, None, "ridge_analysis"):
+    if restrictions is None or not _is_blend_model(model, factor_names, None, "ridge_analysis"):
         return None
     total = _held_total(*restrictions)
     return None if total is None else (0.0, total)
@@ -1066,7 +1268,9 @@ def _steepest_path(
     factor_names = model["factor_names"]
     start = _coded_point(base or {}, factor_names, "base")
     coding, constraints = _path_limits(region, factor_names, dict(factor_ranges or {}))
+    # A model of a blend was refused before this, so the path is told not to read the model by its form again.
     path_model = {"coefficients": model["coefficients"], "factor_names": factor_names, "factor_coding": coding}
+    path_model["mixture_components"] = []
     goal = "minimize" if direction == "descent" else "maximize"
     try:
         return _path_from(path_model, start, step_size, n_steps, goal, constraints)  # type: ignore[arg-type]
@@ -1313,6 +1517,142 @@ class _SearchSpace:
         return [c for c in self.constraints if "jac" not in c or np.any(c["jac"](start)[free] != 0.0)]
 
 
+#: The most combinations of the levels of categorical factors that are searched one by one, six such factors, and
+#: about the most searches they start together: from 32 combinations on each has fewer starts than one factor has.
+_MOST_COMBINATIONS = 64
+_MOST_STARTS = 256
+
+
+def _labels_of(fitted_models: Sequence[Mapping[str, Any]], factor_names: Sequence[str]) -> dict[str, tuple[Any, Any]]:
+    """Return the two labels, at coded -1 and +1, of each two-level categorical factor of the models.
+
+    ``analyze_experiment`` codes such a factor -1 and +1, gives its labels as its ``factor_coding``, and
+    lists it under ``factor_levels``, which tells the labels 1 and 2 from the ends of a range.
+
+    Raises
+    ------
+    ValueError
+        If two models code a factor's labels differently.
+    """
+    found: dict[str, tuple[Any, Any]] = {}
+    for model in fitted_models:
+        coding, levels = model.get("factor_coding") or {}, model.get("factor_levels") or {}
+        for name in factor_names:
+            if name not in coding:
+                continue
+            low, high = (
+                end.item() if isinstance(end, np.generic) else end
+                for end in (coding[name]["low"], coding[name]["high"])
+            )
+            if name not in levels and all(
+                isinstance(end, numbers.Real) and not isinstance(end, bool) for end in (low, high)
+            ):
+                continue  # the ends of a numeric factor's range
+            if found.setdefault(name, (low, high)) != (low, high):
+                msg = (
+                    f"The models code the labels of {name} differently (from {found[name][0]!r} to {found[name][1]!r}, "
+                    f"and from {low!r} to {high!r}), so a coded setting does not mean the same in each. Fit them all "
+                    "to runs with the same two labels."
+                )
+                raise ValueError(msg)
+    return found
+
+
+def _refuse_labels(
+    fitted_models: Sequence[Mapping[str, Any]],
+    factor_names: list[str],
+    method: str,
+    restrictions: tuple[np.ndarray, np.ndarray] | None = None,
+) -> None:
+    """Refuse a two-level categorical factor for a *method* that moves the factors through settings in between.
+
+    One that the *restrictions* of a ridge or a canonical analysis hold at a level is not moved, and neither is
+    one that no term uses on a path of steepest ascent. The other methods search each level.
+    """
+    if method in {"desirability", "pareto_front"}:
+        return
+    second_order = method in {"stationary_point", "canonical_analysis", "ridge_analysis"}
+    labels = _labels_of(fitted_models, factor_names)
+    if restrictions is not None:
+        frame = _Frame.of(restrictions, len(factor_names))
+        moved = np.abs(frame.basis).max(axis=0, initial=0.0) > _SAME_DIRECTION
+        off = np.abs(np.abs(frame.origin) - 1.0) > _ON_RESTRICTION
+        left = {name for j, name in enumerate(factor_names) if moved[j] or off[j]}
+    elif second_order:
+        left = set(factor_names)
+    else:
+        left = {
+            part for m in fitted_models for parts, _ in _parsed_terms(m["coefficients"], factor_names) for part in parts
+        }
+    labels = {name: ends for name, ends in labels.items() if name in left}
+    if not labels:
+        return
+    name, (low, high) = next(iter(labels.items()))
+    surface = "ridge_analysis" if method == "ridge_analysis" else "canonical_analysis"
+    hold = (
+        f"Hold each at a level, as method={surface!r} with restrictions=['{name} == 1'] does for {high!r}, or"
+        if second_order
+        else "Fit the runs of one level on their own, or"
+    )
+    msg = (
+        f"{sorted(labels)} are categorical: {name!r} is {low!r} at -1 and {high!r} at +1, with no setting between "
+        f"them, and {method!r} moves each factor through such settings. {hold} use optimize_responses with "
+        "method='desirability', which searches each level."
+    )
+    raise ValueError(msg)
+
+
+def _at_levels(space: _SearchSpace, labels: Mapping[str, Any], factor_names: list[str]) -> _SearchSpace:
+    """Return *space* with every categorical factor at one of its two levels, and each start at each combination.
+
+    Such a factor is like one with a ``min_when_used``: it is at -1, or at +1 and no less. Each search keeps
+    the levels of its start, and the exact search chooses among them. A level outside the search box is left out.
+
+    Raises
+    ------
+    ValueError
+        If the search box holds neither level of a factor, or there are more than
+        :data:`_MOST_COMBINATIONS` combinations to start from.
+    """
+    if not labels:
+        return space
+    choices: dict[int, list[float]] = {}
+    for name in labels:
+        j = factor_names.index(name)
+        low, high = space.bounds[j]
+        choices[j] = [level for level in (-1.0, 1.0) if low <= level <= high]
+        if not choices[j]:
+            msg = f"{name!r} is categorical, at -1 or +1, and its search_bounds ({low:g}, {high:g}) hold neither."
+            raise ValueError(msg)
+        space.bounds[j] = (choices[j][0], choices[j][-1])
+        if len(choices[j]) == 2:
+            space.gaps.append((j, -1.0, 1.0))
+    if space.straight is not None:
+        space.straight = replace(space.straight, bounds=space.bounds, gaps=space.gaps)
+    combinations = math.prod(len(levels) for levels in choices.values())
+    if space.starts and combinations > _MOST_COMBINATIONS:
+        msg = (
+            f"The categorical factors {sorted(labels)} have {combinations} combinations of levels, and at most "
+            f"{_MOST_COMBINATIONS} are searched; 'desirability' alone searches more, where every model is first-order. "
+            "Hold some of them at one level with search_bounds, as "
+            f"{{{next(iter(labels))!r}: (0, 1)}} does at +1."
+        )
+        raise ValueError(msg)
+    placed: list[np.ndarray] = []
+    for levels in itertools.product(*choices.values()):
+        for start in space.starts[: _MOST_STARTS // combinations]:
+            at = start.copy()
+            at[list(choices)] = levels
+            placed.append(at)
+    space.starts = placed
+    return space
+
+
+def _levels_at(labels: Mapping[str, tuple[Any, Any]], coded: Mapping[str, float]) -> dict[str, dict[str, Any]]:
+    """Return ``{"levels": ...}``, the label of each categorical factor at a coded setting; empty without one."""
+    return {"levels": {name: ends[int(coded[name] > 0)] for name, ends in labels.items()}} if labels else {}
+
+
 def _search_space(
     factor_names: list[str],
     search_bounds: tuple[float, float] | dict[str, tuple[float, float]] | None,
@@ -1345,7 +1685,7 @@ def _search_space(
             (lows + highs) / 2.0,
             *(np.asarray(rng.uniform(lows, highs)) for _ in range(n_starts - 1)),
         ]
-        return _SearchSpace(bounds, [], starts, straight=StraightRegion(bounds))
+        return _SearchSpace(bounds, [], starts[:n_starts], straight=StraightRegion(bounds))
 
     _refuse_rules(region)
     if set(region.names) != set(factor_names):
@@ -1792,12 +2132,6 @@ def _closest_to_specification(
     def ramps(z: np.ndarray) -> np.ndarray:
         return _ramp_values([f(z[:n]) for f in evaluators], goals)
 
-    def with_t(c: dict[str, Any]) -> dict[str, Any]:
-        wider = {**c, "fun": lambda z: c["fun"](z[:n])}
-        if "jac" in c:  # the constraint does not depend on t
-            wider["jac"] = lambda z: np.append(c["jac"](z[:n]), 0.0)
-        return wider
-
     every_ramp = {"type": "ineq", "fun": lambda z: ramps(z) - z[n]}
     best: tuple[float, np.ndarray] | None = None
     for x0 in space.starts:
@@ -1807,7 +2141,7 @@ def _closest_to_specification(
             z0,
             method="SLSQP",
             bounds=[*space.bounds_at(x0), (None, 1.0)],
-            constraints=[every_ramp, *map(with_t, space.constraints_at(x0))],
+            constraints=[every_ramp, *(_with_bound(c, n) for c in space.constraints_at(x0))],
         )
         x = res.x[:n]
         t = float(ramps(res.x).min())
@@ -1892,6 +2226,7 @@ class _Scored:
     importances: list[float] | None
     factor_ranges: dict[str, dict[str, float]] | None
     region: DesignRegion | None
+    labels: dict[str, tuple[Any, Any]]
 
     def at(self, x: np.ndarray) -> dict[str, Any]:
         """Return the settings, the predicted responses and their desirabilities at coded settings ``x``."""
@@ -1907,7 +2242,7 @@ class _Scored:
             point["within_region"] = _within_region(self.region, self.factor_names, x)
         if self.factor_ranges:
             point["optimal_actual"] = _coded_to_actual(point["optimal_coded"], self.factor_ranges)
-        return point
+        return point | _levels_at(self.labels, point["optimal_coded"])
 
 
 def _alternatives(results: list[optimize.OptimizeResult], n_alternatives: int) -> list[np.ndarray]:
@@ -2001,7 +2336,8 @@ def _optimize_desirability(  # noqa: PLR0913
 
     # With straight models over straight constraints the best setting is found exactly, and proven. That
     # takes no starting points, which cost the most to find in a region whose factors can be left out.
-    space = _search_space(factor_names, search_bounds, region, rng, n_starts=0)
+    labels = _labels_of(fitted_models, factor_names)
+    space = _at_levels(_search_space(factor_names, search_bounds, region, rng, n_starts=0), labels, factor_names)
     exact = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
     if exact is not None and exact.found.proven and space.gaps and not n_alternatives:
         results = [exact]
@@ -2009,8 +2345,9 @@ def _optimize_desirability(  # noqa: PLR0913
         # Start from the center of the searched region, then sample across it, so
         # that widening the bounds actually widens where the search looks.
         # Where factors can be left out a search keeps its start's set of them, so more sets are started from.
-        n_starts = (_STARTS_OVER_SETS if space.gaps else 10) + 10 * n_alternatives
+        n_starts = (_STARTS_OVER_SETS if region is not None and region.gaps else 10) + 10 * n_alternatives
         space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=neg_composite)
+        space = _at_levels(space, labels, factor_names)
         space.constraints.extend(limits)
         space.starts[:0] = _first_starts(exact, evaluators, goals, space, accept)
         results = _with_exact(_multistart_results(neg_composite, space, accept), exact, bool(space.gaps))
@@ -2036,7 +2373,7 @@ def _optimize_desirability(  # noqa: PLR0913
         )
 
     names = [m.get("response_name", "response") for m in fitted_models]
-    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region)
+    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region, labels)
     proven = proven or _is_proven(composite_d, exact)  # the search over the sets may have reached the bound
     result = scored.at(best_result.x) | {"optimizer_success": bool(best_result.success), "proven_optimal": proven}
     if n_alternatives:
@@ -2050,7 +2387,7 @@ def _is_proven(desirability: float, exact: optimize.OptimizeResult | None) -> bo
     None does when it is 1, or when it reaches the bound of the exact search, whichever
     search found the setting that scores it.
     """
-    return desirability >= 1.0 - _FULL_DESIRABILITY or (exact is not None and exact.found.proves(desirability))
+    return bool(desirability >= 1.0 - _FULL_DESIRABILITY or (exact is not None and exact.found.proves(desirability)))
 
 
 def _first_starts(
@@ -2129,11 +2466,9 @@ def _exact_result(
 # Ridge analysis
 # ---------------------------------------------------------------------------
 
-#: Below this, ``b`` counts as having no component along the leading eigenspace.
+#: A slope along the leading eigenspace this small, relative to the others or to the curvature over the sphere's
+#: radius, is rounding, and so is a difference of two eigenvalues beside the largest in size.
 _RIDGE_HARD_CASE_TOL = 1e-10
-#: Initial distance from the spectrum when bracketing the Lagrange multiplier.
-_RIDGE_BRACKET_START = 1e-6
-_RIDGE_BRACKET_MAX = 1e12
 #: What is left of a unit candidate direction once the restricted directions are taken out, below which it is rounding.
 _SAME_DIRECTION = 1e-9
 #: How far, relative to the settings' size, a point may miss a restriction and still meet it.
@@ -2174,7 +2509,15 @@ def _ridge_point(
     eigenvalue, so no interior multiplier exists; the optimum for any larger
     radius is the limiting point plus a step along the leading eigenvector.
     A model whose stationary point sits at the center (``b = 0``) is the common
-    instance, and its ridge runs straight along that eigenvector.
+    instance, and its ridge runs straight along that eigenvector. A fitted model
+    has a *b* of rounding there, in the response's units, so its size is judged
+    against the other slopes and against the curvature over the radius.
+
+    The unknown is the multiplier's distance from the leading eigenvalue, not the
+    multiplier: next to a large eigenvalue the spacing of floats is wider than the
+    distances that matter. With ``g_1`` the slope along the leading eigenspace, the
+    distance lies between ``|g_1| / (2 radius)`` and ``||g|| / (2 radius)``, since no
+    eigenvalue is nearer the multiplier than the leading one.
 
     Parameters
     ----------
@@ -2199,38 +2542,33 @@ def _ridge_point(
     g = eigenvectors.T @ b
     edge = float(eigenvalues[-1] if maximise else eigenvalues[0])
     sign = 1.0 if maximise else -1.0
-    scale = max(1.0, float(np.abs(eigenvalues).max()))
-
-    def point_at(mu: float) -> np.ndarray:
-        return eigenvectors @ (-0.5 * g / (eigenvalues - mu))
-
-    leading = np.isclose(eigenvalues, edge, rtol=1e-10, atol=1e-12)
-    if np.all(np.abs(g[leading]) <= _RIDGE_HARD_CASE_TOL * max(1.0, float(np.linalg.norm(g)))):
+    curvature = float(np.abs(eigenvalues).max())
+    leading = is_negligible(eigenvalues - edge, curvature, rtol=_RIDGE_HARD_CASE_TOL)
+    gaps = np.where(leading, 0.0, eigenvalues - edge)
+    slope = float(np.linalg.norm(g[leading]))
+    if is_negligible(slope, [float(np.linalg.norm(g)), curvature * radius], rtol=_RIDGE_HARD_CASE_TOL):
+        slope = 0.0
         limit = np.zeros_like(g)
-        limit[~leading] = -0.5 * g[~leading] / (eigenvalues[~leading] - edge)
+        limit[~leading] = -0.5 * g[~leading] / gaps[~leading]
         limit_radius = float(np.linalg.norm(limit))
         if limit_radius <= radius:
             step = np.sqrt(max(radius**2 - limit_radius**2, 0.0))
             limit[leading] = step / np.sqrt(float(leading.sum()))
             return eigenvectors @ limit, edge
+        g = np.where(leading, 0.0, g)
 
-    # Bracket the multiplier strictly outside the spectrum, then solve. Work on
-    # 1 / ||x(mu)||, which is smooth and near-linear in mu; ||x(mu)|| itself
-    # blows up at the inner end of the bracket.
-    def residual(mu: float) -> float:
-        return 1.0 / float(np.linalg.norm(point_at(mu))) - 1.0 / radius
+    def coordinates(distance: float) -> np.ndarray:
+        # A slope of zero gives a zero, also at a distance of 0 from its eigenvalue.
+        return np.divide(-0.5 * g, gaps - sign * distance, out=np.zeros_like(g), where=g != 0.0)
 
-    offset = _RIDGE_BRACKET_START * scale
-    while residual(edge + sign * offset) > 0.0:
-        offset /= 4.0
-    inner = edge + sign * offset
-    outer = edge + sign * offset
-    while residual(outer) < 0.0 and abs(outer - edge) < _RIDGE_BRACKET_MAX:
-        outer = edge + (outer - edge) * 4.0
+    # Solve on 1 / ||x(mu)||, which is smooth and near-linear in mu; ||x(mu)|| itself
+    # blows up at the inner end of the bracket. The ends are moved out by more than rounding.
+    def residual(distance: float) -> float:
+        return 1.0 / float(np.linalg.norm(coordinates(distance))) - 1.0 / radius
 
-    lo, hi = sorted((inner, outer))
-    mu = float(optimize.brentq(residual, lo, hi, xtol=1e-14, rtol=8.9e-16))
-    return point_at(mu), mu
+    inner, outer = (end / (2.0 * radius) for end in (slope * (1.0 - 1e-9), float(np.linalg.norm(g)) * (1.0 + 1e-9)))
+    distance = float(optimize.brentq(residual, inner, outer, xtol=np.finfo(float).tiny, rtol=8.9e-16, maxiter=1000))
+    return eigenvectors @ coordinates(distance), edge + sign * distance
 
 
 def _ridge_analysis(
@@ -2804,10 +3142,12 @@ def _first_bound(
 #: Weight on the augmentation term in the Chebyshev scalarization. Small enough
 #: not to distort the front, large enough to reject weakly-dominated points.
 _PARETO_AUGMENT = 1e-4
+#: Two settings whose Chebyshev distances differ by no more than this are as good as each other.
+_SAME_DISTANCE = 1e-10
 #: Relative tolerance when deciding that one objective vector dominates another.
 _PARETO_TOL = 1e-9
-#: Below this, an objective is flat across the payoff table and is not rescaled.
-_SPREAD_FLOOR = 1e-12
+#: An objective that falls by less than this fraction of its range over the region is flat across the payoff table.
+_SPREAD_FLOOR = 1e-6
 #: Tighter than SLSQP's default, since each evaluation is a polynomial.
 _SLSQP_OPTIONS = {"ftol": 1e-12, "maxiter": 500}
 
@@ -2937,18 +3277,27 @@ def _front_entries(
     return entries
 
 
+def _spread(payoff_utility: np.ndarray, size: np.ndarray) -> np.ndarray:
+    """Return how far each objective falls over a payoff table, or its *size* where that is next to nothing."""
+    fall = payoff_utility.diagonal() - payoff_utility.min(axis=0)
+    return np.where(fall > _SPREAD_FLOOR * size, fall, size)
+
+
 def _payoff_table(
     best_of: Callable[[Callable[[np.ndarray], float]], np.ndarray],
     raw: Callable[[np.ndarray], np.ndarray],
     utility: Callable[[np.ndarray], np.ndarray],
-    senses: list[tuple[str, float | None]],
-    n_objectives: int,
+    size: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Optimize each objective alone and record what every response does there.
+    """Optimize each objective in turn, then the others with it held, and record what every response does there.
 
     The diagonal of the result is the ideal point; the worst entry in each column
     estimates the nadir. Together they set the scale each objective is normalized
     by, so responses in different units carry equal say in the scalarization.
+
+    An objective often has many optima, as when a factor has no part in it: the best of them for the others is
+    the one on the front, and any other would give a nadir that no point of the front has. *size* is how far
+    each objective ranges over the region, which the first optimization is scaled by.
 
     Returns
     -------
@@ -2956,12 +3305,73 @@ def _payoff_table(
         The table in raw response units and in utility units, both (m, m).
     """
 
-    def negated(x: np.ndarray, index: int) -> float:
-        return float(-utility(x)[index])
+    def alone(x: np.ndarray, index: int) -> float:
+        return float(-utility(x)[index] / size[index])
 
-    anchors = [best_of(functools.partial(negated, index=i)) for i in range(n_objectives)]
-    payoff_raw = np.array([raw(x) for x in anchors])
-    return payoff_raw, np.array([_as_utilities(row, senses) for row in payoff_raw])
+    best = [best_of(functools.partial(alone, index=i)) for i in range(len(size))]
+    first = np.array([utility(x) for x in best])
+    ideal, spread = first.diagonal(), _spread(first, size)
+
+    def held(x: np.ndarray, index: int) -> float:
+        gaps = (ideal - utility(x)) / spread
+        return float(gaps[index] + _PARETO_AUGMENT * gaps.sum())
+
+    anchors = [best_of(functools.partial(held, index=i)) for i in range(len(size))]
+    payoff_raw, payoff_utility = np.array([raw(x) for x in anchors]), np.array([utility(x) for x in anchors])
+    # Holding an objective costs it a hair: the ideal is its value alone.
+    np.fill_diagonal(payoff_raw, [raw(x)[i] for i, x in enumerate(best)])
+    np.fill_diagonal(payoff_utility, ideal)
+    return payoff_raw, payoff_utility
+
+
+def _with_bound(constraint: dict[str, Any], n: int) -> dict[str, Any]:
+    """Return a constraint on ``n`` settings as one on the settings and a bound ``t`` after them, which it ignores."""
+    wider = {**constraint, "fun": lambda z: constraint["fun"](z[:n])}
+    if "jac" in constraint:
+        wider["jac"] = lambda z: np.append(constraint["jac"](z[:n]), 0.0)
+    return wider
+
+
+def _chebyshev(gaps: np.ndarray, weights: np.ndarray) -> float:
+    """Return the augmented Chebyshev distance: the largest weighted gap, and a little of every gap.
+
+    The sum is of the gaps themselves. Weighted, it would say nothing of a response whose weight is 0, and a point
+    that another beats on that response alone would be as good.
+    """
+    return float((weights * gaps).max() + _PARETO_AUGMENT * gaps.sum())
+
+
+def _least_chebyshev(
+    gaps: Callable[[np.ndarray], np.ndarray],
+    weights: np.ndarray,
+    space: _SearchSpace,
+    accept: Callable[[np.ndarray], bool],
+    starts: Sequence[np.ndarray],
+) -> np.ndarray | None:
+    """Return the setting of least augmented Chebyshev distance that SLSQP reaches from *starts*, or None.
+
+    The largest of several gaps has a corner where two are equal, which is where most points of a front lie, and
+    a gradient search stops short on one. So the search is for the least ``t`` that no weighted gap exceeds.
+    """
+    n = len(space.bounds)
+    below = {"type": "ineq", "fun": lambda z: z[n] - weights * gaps(z[:n])}
+    best: tuple[float, np.ndarray] | None = None
+    for x0 in starts:
+        res = optimize.minimize(
+            lambda z: float(z[n] + _PARETO_AUGMENT * gaps(z[:n]).sum()),
+            np.append(x0, (weights * gaps(x0)).max()),
+            method="SLSQP",
+            bounds=[*space.bounds_at(x0), (None, None)],
+            constraints=[below, *(_with_bound(c, n) for c in space.constraints_at(x0))],
+            options=_SLSQP_OPTIONS,
+        )
+        x = res.x[:n]
+        distance = _chebyshev(gaps(x), weights)
+        # As good to rounding is not better: a factor that no response uses stays where the first start has it.
+        better = best is None or distance < best[0] - _SAME_DISTANCE
+        if better and np.isfinite(distance) and accept(x):
+            best = (distance, x)
+    return None if best is None else best[1]
 
 
 def _pareto_front(
@@ -2986,7 +3396,9 @@ def _pareto_front(
     Method: augmented weighted Chebyshev scalarization, solved with SLSQP from
     several starts, over a Das-Dennis lattice of weights, then filtered to the
     non-dominated set. Each response is normalized by the range of its own
-    payoff table, so responses in different units carry equal say.
+    payoff table, so responses in different units carry equal say. The table is
+    of settings on the front: each response is optimized, then the others with it
+    held, since a response that lacks a factor has its best at any level of it.
 
     NSGA-II would be the usual choice, and is the wrong one here. It is built
     for expensive black-box objectives, where a population is the only way to
@@ -3060,12 +3472,17 @@ def _pareto_front(
         space = _SearchSpace(bounds, [], starts)
     else:
         space = _search_space(factor_names, search_bounds, region, rng, n_starts=8)
+    labels = _labels_of(fitted_models, factor_names)
+    space = _at_levels(space, labels, factor_names)
 
     def raw(x: np.ndarray) -> np.ndarray:
         return np.array([evaluator(x) for evaluator in evaluators])
 
     def utility(x: np.ndarray) -> np.ndarray:
         return _as_utilities(raw(x), senses)
+
+    def accept(x: np.ndarray) -> bool:
+        return _within_region(region, factor_names, x) is not False
 
     def best_of(objective: Callable[[np.ndarray], float]) -> np.ndarray | None:
         # shortcut: with min_when_used factors each front point keeps the set of factors one of the 8 starts
@@ -3083,20 +3500,29 @@ def _pareto_front(
             raise RuntimeError("Pareto front: no start converged inside the region for a single objective.")
         return x
 
-    payoff_raw, payoff_utility = _payoff_table(anchor, raw, utility, senses, len(names))
+    # How far each response ranges over the region: that of a response in small units is as large as any other's.
+    size = np.ptp([utility(x) for x in space.starts], axis=0)
+    size = np.where(size > 0, size, 1.0)
+    payoff_raw, payoff_utility = _payoff_table(anchor, raw, utility, size)
     ideal_utility = payoff_utility.diagonal().copy()
-    nadir_utility = payoff_utility.min(axis=0)
-    spread = np.where(np.abs(ideal_utility - nadir_utility) > _SPREAD_FLOOR, ideal_utility - nadir_utility, 1.0)
+    spread = _spread(payoff_utility, size)
 
-    def chebyshev(x: np.ndarray, w: np.ndarray) -> float:
-        gap = w * (ideal_utility - utility(x)) / spread
-        return float(gap.max() + _PARETO_AUGMENT * gap.sum())
+    def gaps(x: np.ndarray) -> np.ndarray:
+        return (ideal_utility - utility(x)) / spread
 
     weights = _simplex_weights(len(names), n_points)
-    found = [best_of(functools.partial(chebyshev, w=w)) for w in weights]
-    points = np.array([x for x in found if x is not None])  # a weight with no feasible optimum adds no point
-    keep = _non_dominated(np.array([utility(x) for x in points]))
+    found = [_least_chebyshev(gaps, w, space, accept, space.starts) for w in weights]
+    known = [x for x in found if x is not None]  # a weight with no feasible optimum adds no point
+    # Each search again from the point of any weight that is best by its own: a start for one can miss a better
+    # valley of the models that another found.
+    again = [
+        _least_chebyshev(gaps, w, space, accept, [min(known, key=lambda x: _chebyshev(gaps(x), w))])
+        for w in (weights if known else [])
+    ]
+    points = np.array([x for x in again if x is not None])
+    keep = _non_dominated(np.array([utility(x) / size for x in points]))
     front = _front_entries(points[keep], raw, factor_names, names)
+    front = [entry | _levels_at(labels, entry["coded"]) for entry in front]
 
     return {
         "objectives": [{"response": name, "goal": senses[i][0]} for i, name in enumerate(names)],
@@ -3196,11 +3622,13 @@ def _intervals_at_point(
         )
         raise ValueError(msg)
 
-    new_point = pd.DataFrame([{name: point_coded[name] for name in factor_names}])
-
     intervals: dict[str, Any] = {}
     for i, (results_obj, model) in enumerate(zip(fitted_results, fitted_models, strict=True)):
         resp_name = model.get("response_name", f"Response {i + 1}")
+        # A component is a proportion here, and at a coded setting in a fit to coded factors.
+        ends = {name: _span(how) for name, how in model.get("component_coding", {}).items()}
+        coded = {name: (2.0 * point_coded[name] - low - high) / (high - low) for name, (low, high) in ends.items()}
+        new_point = pd.DataFrame([{name: coded.get(name, point_coded[name]) for name in factor_names}])
         try:
             record = _run_prediction(results_obj, new_point, alpha=significance_level)["predictions"][0]
         except (AttributeError, KeyError, TypeError, ValueError, PatsyError) as exc:
@@ -3324,6 +3752,8 @@ def _check_fitted_models(fitted_models: list[dict[str, Any]], method: str) -> No
                 "(analyze_experiment returns them alongside 'coefficients'). Add e.g. 'factor_names': ['A', 'B']."
             )
             raise ValueError(msg)
+        check_components(model, model["factor_names"])
+        refuse_constant_total(model)
     if method in _SINGLE_RESPONSE_METHODS and len(fitted_models) > 1:
         names = [m.get("response_name", f"model {i}") for i, m in enumerate(fitted_models)]
         msg = (
@@ -3516,6 +3946,7 @@ def _desirability_result(  # noqa: PLR0913
             "importance": importances[i],  # response_importance, when given, in place of the goal's
             **_scatter_of(model),
             **{key: model[key] for key in ("factor_coding", "factor_levels") if model.get(key)},
+            **{key: model[key] for key in ("mixture_components",) if key in model},
         }
         for i, (model, goal) in enumerate(zip(fitted_models, aligned_goals, strict=True))
     ]
@@ -3570,6 +4001,14 @@ def optimize_responses(  # noqa: PLR0913
         - ``"coding"`` and ``"factor_coding"`` (optional) - the scale of the
           coefficients and each factor's coded range, as ``analyze_experiment``
           reports them. A model without them is taken to be coded.
+
+        A two-level categorical factor, whose ``"factor_coding"`` holds two
+        labels, takes its two levels only, coded -1 and +1.
+        ``"desirability"`` and ``"pareto_front"`` search each combination of
+        levels, up to 64 of them, and give the labels under ``"levels"``; hold a
+        factor at one level with *search_bounds*, as ``{"S": (0, 1)}`` for +1.
+        The other methods move each factor through settings in between and
+        refuse one, unless *restrictions* hold it at a level.
 
     goals : list[dict] or None
         Per-response optimization goals.  Each dict has keys:
@@ -3694,7 +4133,12 @@ def optimize_responses(  # noqa: PLR0913
     n_pareto_points : int
         Target number of weight vectors for ``method="pareto_front"``. The front
         returned is usually smaller, since dominated and duplicate solutions are
-        dropped.
+        dropped. The ``nadir`` is the worst of each response over the points that are
+        best for one response. For two responses that is the worst on the front; for three
+        or more it is an estimate, and a point of the front can be worse. The time grows
+        with the number of weight vectors and of factors, and two-level categorical factors,
+        whose levels are each searched, multiply it by up to about fifty: a front
+        with six takes about half a minute.
     region : DesignRegion or None
         The region the optimum must lie in, for ``"desirability"`` and
         ``"pareto_front"``: the same constraints the design was built under
@@ -3723,7 +4167,24 @@ def optimize_responses(  # noqa: PLR0913
         inside when no component is negative. ``"canonical_analysis"`` gives
         that stationary point and no canonical forms, which are written for
         factors that move one at a time, unless *restrictions* hold the
-        components' total.
+        components' total. ``"desirability"`` and ``"pareto_front"``, given such a
+        model of any order and no region, search the blends of its factors: each
+        proportion 0 or more, and within *search_bounds* if given, their sum 1.
+        The result then carries the same ``constraint``. A linear Scheffé model is
+        known for one by the ``"mixture_components"`` that ``analyze_experiment``
+        gives; one written by hand needs them, or the region. A fit with those
+        components is of a blend whatever its form, and one fitted in coded units is
+        put back in proportions first, so every setting reported is a proportion. A
+        fit with an empty list, which ``analyze_experiment`` gives when the runs show that
+        the factors move freely, is of process factors, also without an intercept. A fit
+        whose runs hold another total of the factors, such as components in percent, has a
+        ``"constant_total"`` instead and is refused: give fractions that sum to 1. A model
+        written by hand has none of these and is read by its form. Neither has a result
+        stored by an earlier version: one of a named Scheffé model is of a blend, and any
+        other is searched over its box, as it was then. Fit such a mixture again, whether
+        by a formula or, in coded units, by ``"main_effects"``, ``"interactions"`` or
+        ``"quadratic"``. A model in which some factor is not a component needs the region of the mixture and its process
+        factors.
 
         The desirability result also carries ``proven_optimal``: whether no
         setting of the region scores higher than the one reported, to one
@@ -3827,7 +4288,8 @@ def optimize_responses(  # noqa: PLR0913
         fix every factor, go with a method other than ``"ridge_analysis"`` and
         ``"canonical_analysis"``, or, for a blend, do not hold the components' total or
         hold it at 0 or less, or at other than 1 with a mixture *region*, if a
-        model of that form cannot be read as a blend of all its factors, if
+        model of that form cannot be read as a blend of all its factors, or stands
+        beside a model with an intercept or a square and no region is given, if
         ``"stationary_point"`` or ``"canonical_analysis"``
         gets a factor name that no model term uses (unless no direction the restrictions leave moves
         such factors alone), if a single-response method
@@ -3835,7 +4297,11 @@ def optimize_responses(  # noqa: PLR0913
         ``"steepest_descent"``, ``"ridge_analysis"``) gets more than one model, if
         a method that needs goals is called without them, or if a model's
         coefficients are in actual units, two models code a factor from
-        different ranges, or *factor_ranges* disagrees with a model's coding.
+        different ranges or labels, or *factor_ranges* disagrees with a model's coding.
+        Also for a two-level categorical factor: with a method other than
+        ``"desirability"`` and ``"pareto_front"`` that would move it, with
+        *search_bounds* that hold neither of its levels, or for more than 64
+        combinations of levels to search.
         A path of steepest ascent or descent also raises it for a *base* that names a
         factor the model lacks or gives a value that is not finite, or that goes with
         another method, and for a *region* with constraints on categorical factors, or
@@ -3880,16 +4346,23 @@ def optimize_responses(  # noqa: PLR0913
     _check_fitted_models(fitted_models, method)
     _check_ridge_options(method, radii, multipliers, focus, restrictions)
     _check_path_base(method, base)
-    factor_ranges = _ranges_from_coding(fitted_models, factor_ranges, region.mixture_names if region else ())
-
     # Use factor_names from the first model as the canonical ordering
     factor_names = fitted_models[0]["factor_names"]
+    blends = None if region is not None else _blends_of(fitted_models, factor_names, search_bounds, method)
+    region = blends if region is None else region
+    searched = {"constraint": _SUM_TO_ONE} if blends is not None else {}
+    components = _components_of(fitted_models, factor_names, region, method)
+    given = [name for model in fitted_models for name in model.get("factor_coding") or {} if name in components]
+    factor_ranges = {**dict.fromkeys(given, _AS_GIVEN), **(factor_ranges or {})}  # a proportion is reported as it is
+    fitted_models = [_in_proportions(model, components) for model in fitted_models]
+    factor_ranges = _ranges_from_coding(fitted_models, factor_ranges, components)
     coefficients = fitted_models[0]["coefficients"]
     restriction_rows = None if restrictions is None else _restriction_rows(restrictions, factor_names)
 
     result: dict[str, Any] = {"method": method, "factor_names": factor_names}
-    blend = _blend_for_method(coefficients, factor_names, region, method, restriction_rows)
+    blend = _blend_for_method(fitted_models[0], factor_names, region, method, restriction_rows)
     region = None if blend is not False else _region_for_method(region, method)
+    _refuse_labels(fitted_models, factor_names, method, restriction_rows)
 
     if method == "stationary_point":
         result["stationary_point"] = _find_stationary_point(
@@ -3930,12 +4403,13 @@ def optimize_responses(  # noqa: PLR0913
             random_state=random_state,
             n_alternatives=_check_alternatives(n_alternatives),
         )
+        result["desirability"] |= searched
 
     elif method == "ridge_analysis":
         ridge = _ridge_within_bounds(
             coefficients,
             factor_names,
-            _blend_bounds(coefficients, factor_names, restriction_rows) if search_bounds is None else search_bounds,
+            _blend_bounds(fitted_models[0], factor_names, restriction_rows) if search_bounds is None else search_bounds,
             ridge_direction,
             n_steps,
             _RidgeAt(radii, multipliers, _coded_point(focus, factor_names, "focus"), restriction_rows),
@@ -3959,6 +4433,7 @@ def optimize_responses(  # noqa: PLR0913
             factor_ranges,
             "front",
         )
+        result["pareto_front"] |= searched
 
     return result
 
