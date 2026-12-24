@@ -3147,69 +3147,71 @@ def _note_beyond_full_aliases(ctx: _EvalContext) -> dict[str, str]:
     between = np.maximum.reduceat(np.maximum.reduceat(r, first, axis=0), first, axis=1)
     pairs = between[np.triu_indices(len(first), 1)]
     partial = pairs[(pairs > _CORRELATION_TOLERANCE) & (pairs <= _FULL_ALIAS_THRESHOLD)]
-    counted = f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions are partly aliased"
+    counted = f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions"
     if partial.size and _mixture_components(ctx):
         notes.append(
-            f"{counted}: their columns are correlated, |r| up to {partial.max():.3g}, as the components of a mixture add "
-            "to 1. alias_structure and confounding list full aliases only."
+            f"{counted} are partly aliased: their columns are correlated, |r| up to {partial.max():.3g}, as the "
+            "components of a mixture add to 1. alias_structure and confounding list full aliases only."
         )
     elif partial.size:
         notes.append(
-            f"{counted}: their columns, the factors coded about their centers, are correlated, |r| up to "
-            f"{partial.max():.3g}. alias_structure and confounding list full aliases only. For the partial ones, "
-            "evaluate the main-effects model of the coded design with the metrics alias_matrix (the bias of each main "
-            "effect by each interaction) and column_correlation (the correlation of each pair)."
+            f"{counted} are partly aliased: their columns, the factors coded about their centers, are correlated, "
+            f"|r| up to {partial.max():.3g}. alias_structure and confounding list full aliases only. For the partial "
+            "ones, evaluate the main-effects model of the coded design with the metrics alias_matrix (the bias of "
+            "each main effect by each interaction) and column_correlation (the correlation of each pair)."
         )
     return {"note": " ".join(notes)} if notes else {}
 
 
-def _set_by_others(found: _EffectColumns) -> np.ndarray:
-    """Say of each effect whether the other main effects and two-factor interactions reproduce it.
+def _multiple_correlations(found: _EffectColumns) -> np.ndarray:
+    """Return each effect's multiple correlation with the other main effects and two-factor interactions.
 
-    They do when one of its columns, or a combination of them, has a multiple correlation with the other
-    effects' columns (and the constant) above the threshold of a full alias: 1 for an exact linear
-    combination, which no analysis can separate. One singular value decomposition answers for every
-    effect. An effect with weight in the null space of the columns is an exact combination of the
-    others; for the rest, 1 less the squared multiple correlation is the inverse of the effect's
-    generalized variance inflation factor, read from the pseudo-inverse of the information matrix.
+    The largest correlation between a combination of the effect's columns and one of the others' (and the
+    constant): 1 for an exact linear combination, which no analysis can separate. One singular
+    value decomposition answers for every effect. An effect with weight in the null space of the columns is
+    an exact combination of the others; for the rest, 1 less the squared multiple correlation is the inverse
+    of the effect's generalized variance inflation factor, read from the pseudo-inverse of the
+    information matrix.
     """
     _, sizes, right = np.linalg.svd(found.unit, full_matrices=False)
     held = sizes > relative_tolerance(sizes)
     right, sizes = right[held], sizes[held]
     weights = right.T / sizes
     in_null_space = 1.0 - (right**2).sum(axis=0) > DEFAULT_RTOL
-    lost = []
-    for columns in found.slices:
-        reproduced = bool(in_null_space[columns].any())
-        if not reproduced:
+    correlations = np.ones(len(found.slices))
+    for place, columns in enumerate(found.slices):
+        if not in_null_space[columns].any():
             variance = weights[columns] @ weights[columns].T
             own = found.unit[:, columns].T @ found.unit[:, columns]
             inflation = float(np.linalg.eigvals(variance @ own).real.max())
-            reproduced = 1.0 - 1.0 / inflation > _FULL_ALIAS_THRESHOLD**2
-        lost.append(reproduced)
-    return np.array(lost)
+            correlations[place] = math.sqrt(max(1.0 - 1.0 / inflation, 0.0))
+    return correlations
 
 
-def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[str], list[str]]:
-    """Clear main effects and 2FIs, and those lost to the blocks, read from the design's own columns.
+def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Clear main effects and 2FIs, those lost to the blocks, and those nearly reproduced, read from the columns.
 
     An effect is clear when the other main effects and two-factor interactions do not reproduce
-    it (:func:`_set_by_others`), so that a model with all of them determines it. A term
+    it (:func:`_multiple_correlations`), so that a model with all of them determines it. A term
     whose column is constant (aliased with the intercept) is not estimable, so not clear;
-    nor is a term confounded with the blocks in whole or in part, which is returned third.
+    nor is a term confounded with the blocks in whole or in part, which is returned third. Returned fourth
+    are the terms that are not clear for a multiple correlation above the threshold and below 1.
     """
     found = _effect_columns(ctx)
     clear_main: list[str] = []
     clear_2fi: list[str] = []
     lost: list[str] = []
-    for name, columns, reproduced in zip(found.names, found.slices, _set_by_others(found), strict=True):
+    nearly: list[str] = []
+    for name, columns, correlation in zip(found.names, found.slices, _multiple_correlations(found), strict=True):
         if not found.live[columns].all():
             continue
         if _lost_to_blocks(found.columns[:, columns], ctx):
             lost.append(name)
-        elif not reproduced:
+        elif correlation <= _FULL_ALIAS_THRESHOLD:
             (clear_2fi if ":" in name else clear_main).append(name)
-    return clear_main, clear_2fi, lost
+        elif correlation < 1.0:
+            nearly.append(name)
+    return clear_main, clear_2fi, lost, nearly
 
 
 def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
@@ -3259,11 +3261,17 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
             "clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi, **named(lost_names)}
         }
 
-    clear_main, clear_2fi, lost_names = _clear_effects_from_correlation(ctx)
+    clear_main, clear_2fi, lost_names, nearly = _clear_effects_from_correlation(ctx)
     result: dict[str, Any] = {
         "clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi, **named(lost_names)}
     }
-    return result | _note_beyond_full_aliases(ctx)
+    by_threshold = (
+        f"Not listed as clear, although the runs determine them: {', '.join(nearly)}. The other effects reproduce each "
+        "with a multiple correlation above 0.995, so its variance is inflated more than 100 times."
+        if nearly
+        else None
+    )
+    return result | _note(by_threshold, _note_beyond_full_aliases(ctx).get("note"))
 
 
 def _compute_minimum_aberration(ctx: _EvalContext) -> dict[str, Any]:
@@ -3634,7 +3642,8 @@ def evaluate_design(  # noqa: PLR0913
         ``"confounding"``, ``"resolution"``, ``"defining_relation"``,
         ``"clear_effects"`` (the main effects and two-factor interactions that are not a linear
         combination of the others: a multiple correlation with them above 0.995, a variance
-        inflation above 100, counts as one), ``"minimum_aberration"``, ``"moment_aberration"``.
+        inflation above 100, counts as one, and the note names the effects left out for that
+        alone), ``"minimum_aberration"``, ``"moment_aberration"``.
         ``"clear_effects"``, ``"alias_structure"`` and ``"confounding"`` first code each numeric factor
         about its center, so they do not depend on the units of the settings; the components of a
         mixture stay proportions. The center is the

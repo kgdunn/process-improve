@@ -110,6 +110,26 @@ class TestClearEffectsOfAnyDesign:
         assert clear == _not_combinations_of_the_others(runs)
         assert len(clear) <= n - 1
 
+    @pytest.mark.parametrize("seed", [0, 12])
+    def test_an_effect_left_out_by_the_threshold_alone_is_named(self, seed: int) -> None:
+        """Twelve random runs of four factors determine all ten effects, some with a variance inflated 100 times."""
+        runs = pd.DataFrame(np.random.default_rng(seed).uniform(-1, 1, size=(12, 4)), columns=list("ABCD"))
+        centered = runs - (runs.min() + runs.max()) / 2
+        assert len(_not_combinations_of_the_others(centered)) == 10
+        columns = {name: centered[name].to_numpy() for name in runs}
+        columns |= {f"{a}:{b}": (centered[a] * centered[b]).to_numpy() for a, b in itertools.combinations(runs, 2)}
+        above = []
+        for name, column in columns.items():
+            others = np.column_stack([np.ones(12), *[other for key, other in columns.items() if key != name]])
+            left = column - others @ np.linalg.lstsq(others, column, rcond=None)[0]
+            if np.sum(left**2) < (1 - 0.995**2) * np.sum((column - column.mean()) ** 2):
+                above.append(name)
+        assert 0 < len(above) < 10
+        found = evaluate_design(runs, model="main_effects", metric=["clear_effects", "alias_structure"])
+        assert set(_clear(runs)) == set(columns) - set(above)
+        assert f"although the runs determine them: {', '.join(above)}. " in found["notes"]["clear_effects"]
+        assert "although" not in found["notes"]["alias_structure"]
+
     def test_an_effect_that_only_rounding_separates_is_not_clear(self) -> None:
         """Proportions written to three digits add to 0.999 or 1: no analysis separates the components."""
         blends = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5), (0.333, 0.333, 0.333)]
