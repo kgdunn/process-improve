@@ -50,6 +50,7 @@ from patsy import categorical as patsy_categorical
 from patsy.design_info import DesignInfo
 from scipy import stats
 
+from process_improve._linalg import DEFAULT_RTOL, is_singular, relative_tolerance, safe_inverse
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._expression_text import refuse_unreadable
@@ -142,7 +143,7 @@ class _EvalContext:
     p: int
     XtX: np.ndarray
     XtX_inv: np.ndarray | None  # None when X'X is singular
-    is_singular: bool
+    is_singular: bool  # XtX_inv is None: X lacks full rank, or X'X has no inverse in double precision
     rank: int  # of X, decided with each column scaled to unit length
     generators: list[str] | None
     defining_relation: list[str] | None
@@ -175,6 +176,16 @@ class _EvalContext:
     def error_df(self, df_resid: int) -> float:
         """Return the degrees of freedom of a test's error: infinite when sigma is known, else *df_resid*."""
         return math.inf if self.sigma_known else df_resid
+
+    @property
+    def no_fit_note(self) -> str:
+        """Say why a metric read from the coefficients' variances has no value, when ``is_singular``."""
+        if self.rank < self.p:
+            return "Design is rank-deficient for the specified model."
+        return (
+            "The model's columns are so nearly collinear that no digit is left in the variances of its coefficients "
+            "(see condition_number)."
+        )
 
     def information(self, X: np.ndarray) -> np.ndarray:
         """Return ``X'X``, or ``X' V^-1 X`` when the runs share random effects (:func:`_random_effects_information`)."""
@@ -216,6 +227,9 @@ CATEGORICAL_CODINGS = ("effect", "treatment", "orthogonal")
 #: The metrics that describe a fitted model's coefficients, so they keep the coding the model is fitted
 #: in (effect coding) when ``categorical_coding`` is left to its default; the others describe the design.
 _FITTED_CODING_METRICS = frozenset({"power", "replicates_for_power", "vif"})
+
+#: The metrics taken over the region.
+_REGION_METRICS = frozenset({"average_prediction_variance", "g_efficiency", "fds"})
 
 #: The models named in place of a formula.
 _NAMED_MODELS = ("main_effects", "interactions", "quadratic", *SCHEFFE_MODELS)
@@ -511,11 +525,13 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
     # the factors' own units the columns' lengths can differ by many orders (x1 beside x1^2 x2);
     # X'X squares X's condition number, and a full-rank model could fall under the rank tolerance.
     scaled, lengths = _unit_length_columns(X)
+    # Columns so nearly collinear that X has its rank and X'X none in double precision (a condition number of
+    # X above about 1e8) leave no digit in a variance, so the model counts as one the design cannot fit.
     rank = int(np.linalg.matrix_rank(scaled))
-    is_singular = rank < p
     XtX_inv: np.ndarray | None = None
-    if not is_singular:
-        XtX_inv = np.linalg.inv(information(scaled)) / np.outer(lengths, lengths)
+    if rank == p:
+        with contextlib.suppress(np.linalg.LinAlgError):
+            XtX_inv = safe_inverse(information(scaled)) / np.outer(lengths, lengths)
 
     blending = _blending_terms(req, column_names)
     crossed = isinstance(req.region, DesignRegion) and req.region.kind == "mixture" and bool(blending)
@@ -529,7 +545,7 @@ def _build_context(req: _EvalRequest) -> _EvalContext:
         p=p,
         XtX=XtX,
         XtX_inv=XtX_inv,
-        is_singular=is_singular,
+        is_singular=XtX_inv is None,
         rank=rank,
         generators=req.generators,
         defining_relation=req.defining_relation,
@@ -663,7 +679,7 @@ def _settings_over(region: DesignRegion, rng: np.random.Generator) -> pd.DataFra
 def _compute_d_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     """D-efficiency: 100 * det(X'X)^(1/p) / N."""
     if ctx.is_singular:
-        return {"d_efficiency": None, "note": "Design is rank-deficient for the specified model."}
+        return {"d_efficiency": None, "note": ctx.no_fit_note}
     sign, logdet = np.linalg.slogdet(ctx.XtX)
     # X'X of full rank is positive definite; this only guards an ill-conditioned matrix
     # that clears matrix_rank's tolerance yet gets a non-positive sign from slogdet.
@@ -839,23 +855,34 @@ def _operation_degree(node: ast.BinOp, names: set[str]) -> int | None:
     return left if isinstance(node.op, ast.Div) and right == 0 else None
 
 
+def _term_degree(term: Term, names: set[str]) -> int | None:
+    """Return an upper bound on a term's degree as a polynomial in the factors ``names``, or None if it may be none.
+
+    The sum over the term's factors (``A:B`` has two), each factor's degree by :func:`_expression_degree`.
+    That walk takes two frames of Python's stack a level, so an ``I(...)`` of more than about 450 terms in
+    a row is refused, with the frames it needs and the limit.
+    """
+    degree = 0
+    for factor in term.factors:
+        code = getattr(factor, "code", None)
+        if not isinstance(code, str):
+            return None
+        with refuse_unreadable(code, UnsafeFormulaError):  # the walk recurses once a level
+            part = _expression_degree(ast.parse(code, mode="eval").body, names)
+        if part is None:
+            return None
+        degree += part
+    return degree
+
+
 def _model_degree(design_info: DesignInfo, names: set[str]) -> int | None:
     """Return an upper bound on the model's degree as a polynomial in the factors ``names``, or None.
 
-    Read from the model's formula, so it does not depend on the numbers: a term's degree is the
-    sum over its factors (``A:B`` has two), and each factor's is :func:`_expression_degree`.
+    Read from the model's formula, so it does not depend on the numbers: the highest :func:`_term_degree`.
     """
-    highest = 0
-    for term in design_info.terms:
-        degree = 0
-        for factor in term.factors:
-            code = getattr(factor, "code", None)
-            part = _expression_degree(ast.parse(code, mode="eval").body, names) if isinstance(code, str) else None
-            if part is None:
-                return None
-            degree += part
-        highest = max(highest, degree)
-    return highest
+    degrees = [_term_degree(term, names) for term in design_info.terms]
+    known = [degree for degree in degrees if degree is not None]
+    return max(known, default=0) if len(known) == len(degrees) else None
 
 
 def _model_names(design_info: DesignInfo) -> set[str]:
@@ -932,25 +959,31 @@ def _region_average(ctx: _EvalContext) -> tuple[float, str | None]:
 def _region_maximum(ctx: _EvalContext) -> float:
     """Return the largest prediction variance over the region: over the sample and boundary points, then searched.
 
-    With ``max_search="optimize"`` over the cuboidal region, a compass search climbs from the
-    best ``_SEARCH_STARTS`` points (each keeping its categorical levels), stepping each
-    quantitative factor up and down inside ``[-1, 1]`` and halving the step when no move helps.
+    With ``max_search="optimize"`` over the cuboidal or the spherical region, a compass search climbs from the
+    best ``_SEARCH_STARTS`` points (each keeping its categorical levels), stepping each quantitative
+    factor up and down inside the region and halving the step when no move helps.
     """
-    interior, boundary = _region_prediction_variance(ctx)
-    found = float(np.max(np.concatenate([interior, boundary])))
     categorical = _categorical_levels(ctx)
     continuous = [f for f in ctx.factor_names if f not in categorical]
-    if ctx.max_search != "optimize" or not _is_cube(ctx.region) or not continuous:
-        return found
-    interior_df, boundary_df = _points_in_box_region(ctx, "cuboidal")
-    points = pd.concat([interior_df, boundary_df], ignore_index=True)
-    values = np.concatenate([interior, boundary])
+    if ctx.max_search != "optimize" or not isinstance(ctx.region, str) or not continuous:
+        return float(np.max(np.concatenate(_region_prediction_variance(ctx))))
+    points = pd.concat(_points_in_box_region(ctx, ctx.region), ignore_index=True)
+    values = _prediction_variance_of_frame(ctx, points)
     starts = points.iloc[np.argsort(values)[::-1][:_SEARCH_STARTS]].reset_index(drop=True)
-    return max(found, _compass_search(ctx, starts, continuous))
+    return max(float(values.max()), _compass_search(ctx, starts, continuous))
+
+
+def _back_inside(points: np.ndarray, region: str) -> np.ndarray:
+    """Put each point that left the region on its surface: of the cube, or of the ball of radius ``sqrt(k)``."""
+    if region == "cuboidal":
+        return np.clip(points, -1.0, 1.0)
+    radius = np.sqrt(points.shape[1])
+    return points / np.maximum(np.linalg.norm(points, axis=1, keepdims=True) / radius, 1.0)
 
 
 def _compass_search(ctx: _EvalContext, starts: pd.DataFrame, continuous: list[str]) -> float:
-    """Climb the prediction variance from each starting point by a compass search inside the cube."""
+    """Climb the prediction variance from each starting point by a compass search inside the cube or the ball."""
+    assert isinstance(ctx.region, str)
     current = starts.copy()
     best = _prediction_variance_of_frame(ctx, current)
     step = 0.5
@@ -960,7 +993,7 @@ def _compass_search(ctx: _EvalContext, starts: pd.DataFrame, continuous: list[st
         moves = np.vstack([np.eye(k), -np.eye(k)]) * step
         neighbours = current.loc[current.index.repeat(2 * k)].reset_index(drop=True)
         shift = np.tile(moves, (len(current), 1))
-        neighbours[continuous] = np.clip(neighbours[continuous].to_numpy(dtype=float) + shift, -1.0, 1.0)
+        neighbours[continuous] = _back_inside(neighbours[continuous].to_numpy(dtype=float) + shift, ctx.region)
         values = _prediction_variance_of_frame(ctx, neighbours).reshape(len(current), 2 * k)
         choice = values.argmax(axis=1)
         better = values[np.arange(len(current)), choice] > best + 1e-12
@@ -989,7 +1022,8 @@ def _region_prediction_variance(ctx: _EvalContext) -> tuple[np.ndarray, np.ndarr
         is the integral over the region, which boundary points would bias upward.
     boundary : ndarray
         ``d(x)`` at the boundary points added when ``include_vertices`` is set (the cube
-        vertices, crossed with every combination of categorical levels; or the support
+        vertices, crossed with every combination of categorical levels; for the spherical region
+        a point of its surface for every point of the sample too; or the support
         points of a :class:`DesignRegion`), where the worst case usually sits. Used only
         for the maximum (G). Empty when ``include_vertices`` is off.
     """
@@ -1012,12 +1046,14 @@ def _prediction_variance_of_frame(ctx: _EvalContext, points: pd.DataFrame) -> np
 
 
 def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Uniform sample and corner points of the cuboidal or spherical region.
+    """Uniform sample and boundary points of the cuboidal or spherical region.
 
     The quantitative factors are sampled over *region* (which is validated); each
     categorical factor (a label column) uniformly over its observed levels. The corners
     are every cube vertex of the quantitative factors crossed with every combination of
-    categorical levels, so no (vertex, level) pair is missed.
+    categorical levels, so no (vertex, level) pair is missed. The ball's surface holds the
+    corners and far more, and its largest prediction variance is on that surface, so the sample is
+    also pushed out to it, each point along its own direction.
     """
     cat_levels = {
         f: list(ctx.design_df[f].unique())
@@ -1035,6 +1071,10 @@ def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame,
         return pd.DataFrame(interior), pd.DataFrame()
     axes = [(-1.0, 1.0)] * len(cont_names) + list(cat_levels.values())
     boundary = pd.DataFrame(list(itertools.product(*axes)), columns=cont_names + list(cat_levels))
+    if region == "spherical" and cont_names:
+        surface = points / np.linalg.norm(points, axis=1, keepdims=True) * np.sqrt(len(cont_names))
+        pushed_out = pd.DataFrame(interior | {f: surface[:, j] for j, f in enumerate(cont_names)})
+        boundary = pd.concat([boundary, pushed_out], ignore_index=True)
     return pd.DataFrame(interior), boundary
 
 
@@ -1090,8 +1130,20 @@ def _region_label(region: str | DesignRegion | pd.DataFrame) -> str:
     return region.kind if region.kind != "box" else "constrained"
 
 
+def _region_note(ctx: _EvalContext, metrics: list[str]) -> dict[str, str]:
+    """Return the note that gives the spherical region its radius, when a metric is taken over it."""
+    if not isinstance(ctx.region, str) or ctx.region != "spherical" or not _REGION_METRICS.intersection(metrics):
+        return {}
+    k = len(ctx.factor_names) - len(_categorical_levels(ctx))
+    return {
+        "region": f"The spherical region is the ball of radius sqrt({k}) = {math.sqrt(k):.4g} about the center, in "
+        "coded units: the ball through the corners of the cube. integrated_bias and region_moments take the ball of "
+        "radius 1."
+    }
+
+
 def _is_cube(region: str | DesignRegion | pd.DataFrame) -> bool:
-    """Say whether the region is the cube ``[-1, 1]^k``, where the exact average and the search apply."""
+    """Say whether the region is the cube ``[-1, 1]^k``, where the exact average applies."""
     return isinstance(region, str) and region == "cuboidal"
 
 
@@ -1199,15 +1251,21 @@ def _compute_g_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     ``max_prediction_variance`` is returned so either can be formed.
     """
     if ctx.is_singular:
-        return {"g_efficiency": None, "note": "Design is rank-deficient for the specified model."}
+        return {"g_efficiency": None, "note": ctx.no_fit_note}
 
     max_pv = _region_maximum(ctx)
 
     g_eff = 100.0 * ctx.p / (ctx.N * max_pv) if max_pv > 0 else None
-    return {
+    result: dict[str, Any] = {
         "g_efficiency": float(g_eff) if g_eff is not None else None,
         "max_prediction_variance": max_pv,
     }
+    if ctx.max_search == "optimize" and isinstance(ctx.region, DesignRegion):
+        result["note"] = (
+            "max_search='optimize' climbs inside the cuboidal and the spherical region only; over this region the "
+            "maximum is the largest value at the sample and the support points."
+        )
+    return result
 
 
 def _compute_average_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
@@ -1217,26 +1275,30 @@ def _compute_average_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
     prediction, which an I-optimal design minimizes.
     """
     if ctx.is_singular:
-        return {"average_prediction_variance": None, "note": "Design is rank-deficient for the specified model."}
+        return {"average_prediction_variance": None, "note": ctx.no_fit_note}
     average, note = _region_average(ctx)
     return {"average_prediction_variance": average, **({"note": note} if note else {})}
 
 
-def _term_order(name: str) -> int:
-    """Classify a model-matrix column by its polynomial order.
+def _column_orders(ctx: _EvalContext) -> list[int]:
+    """Return the polynomial order of each model column: the sum of the exponents of its term's factors.
 
-    Returns ``0`` for the intercept, ``1`` for a main effect, and ``2`` for a
-    second-order term (a pure quadratic ``I(x ** 2)`` or a two-factor
-    interaction ``x:y``).  Sufficient for the response-surface models this
-    module evaluates; higher powers are reported as their interaction depth.
+    ``0`` for the intercept, ``1`` for a main effect (a label factor's and a block's columns too), ``2``
+    for a square ``I(x ** 2)`` or a two-factor interaction ``x:y``, ``3`` for ``I(x ** 3)``,
+    ``I(x ** 2):y`` or ``x:y:z``. A term that is no polynomial has no degree, and is given the number
+    of factors it holds: ``I(1 / (x + 3))``, ``I(x ** 0.5)`` and ``C(x, Treatment(2))`` have order 1, since
+    each is an effect of one factor on its own, as a main effect is. So they count among the main
+    effects in ``alias_matrix`` (``max_abs_main_effect_rows``) and in ``column_correlation``.
     """
-    if name.lower() == "intercept" or name == "1":
-        return 0
-    if ":" in name:
-        return name.count(":") + 1
-    if "**" in name or name.startswith("I("):
-        return 2
-    return 1
+    names = {str(name) for name in ctx.design_df.columns}
+    orders: list[int] = []
+    for term, columns in ctx.design_info.term_slices.items():
+        order = _term_degree(term, names)
+        if order is None:
+            nodes = [node for factor in term.factors for node in ast.walk(ast.parse(factor.code, mode="eval"))]
+            order = len({ast.dump(node) for node in nodes if _names_a_factor(node, names)})
+        orders += [order] * (columns.stop - columns.start)
+    return orders if ctx.kept_columns is None else [orders[j] for j in ctx.kept_columns]
 
 
 def _compute_a_optimality(ctx: _EvalContext) -> dict[str, Any]:
@@ -1247,7 +1309,7 @@ def _compute_a_optimality(ctx: _EvalContext) -> dict[str, Any]:
     normalized score in the same spirit as ``d_efficiency`` (higher is better).
     """
     if ctx.is_singular:
-        return {"a_optimality": None, "note": "Design is rank-deficient for the specified model."}
+        return {"a_optimality": None, "note": ctx.no_fit_note}
 
     assert ctx.XtX_inv is not None
     trace = float(np.trace(ctx.XtX_inv))
@@ -1265,6 +1327,12 @@ def _compute_e_optimality(ctx: _EvalContext) -> dict[str, Any]:
     parameter space is supported by the design.  ``e_efficiency`` scales it by
     the run count for comparison across designs of different size.
     """
+    if ctx.is_singular:
+        return {
+            "e_optimality": None,
+            "e_efficiency": None,
+            "note": ctx.no_fit_note,
+        }
     min_eig = float(np.linalg.eigvalsh(ctx.XtX).min())
     return {
         "e_optimality": min_eig,
@@ -1304,7 +1372,7 @@ def _compute_information_matrix(ctx: _EvalContext) -> dict[str, Any]:
         "log_determinant": float(logdet) if estimable else None,
         "d_criterion": float(np.exp(logdet / ctx.p)) if estimable else 0.0,
         "eigenvalues": eigenvalues.tolist(),
-        "e_criterion": float(eigenvalues.min()),
+        "e_criterion": 0.0 if ctx.is_singular else float(eigenvalues.min()),  # not its rounding error
         "rank": ctx.rank,
         "n_parameters": ctx.p,
         "n_runs": ctx.N,
@@ -1359,22 +1427,32 @@ def _compute_estimable_interactions(ctx: _EvalContext) -> dict[str, Any]:
 
 
 def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
-    """Pairwise correlation summary among the model's second-order terms.
+    """Pairwise correlation among the model's second-order terms, the main effects first taken out of each.
 
-    The pure-quadratic columns ``x_i^2`` have a non-zero mean, so a raw Pearson
-    correlation between them is inflated by that shared offset and depends on
-    the coding.  To get a coding-invariant measure, each second-order column is
-    first residualized against the intercept-and-main-effect block (the
-    content those columns share by construction) and the correlations are taken
-    on the residuals.
+    Each second-order column is residualized against the intercept and the main effects, and the
+    correlations are taken on the residuals: what two second-order terms have in common beyond the
+    first-order model. That does not change when a factor's coding is shifted, which turns ``x^2``
+    into a mix of ``x^2`` and ``x`` and so changes the plain correlation of two columns.
+
+    The plain correlation is in ``column_correlation``, and it is the one that
+    :func:`~process_improve.experiments.compare.compare_designs` gives as ``max_r``. The two agree when
+    the second-order columns are orthogonal to the main effects, as in a definitive screening design; on
+    four columns of a 12-run Plackett-Burman design they are 0.43 and 0.33. Terms beyond second
+    order are left out, and the note names them.
 
     Returns ``max_abs_r``, ``mean_abs_r``, the full correlation ``matrix`` (as
     nested lists), the ordered ``terms``, and ``by_pair``, the sizes by kind of pair (see
     :func:`_by_pair`): Jones and Nachtsheim's (2011) Table 3 for a definitive screening design
     under the full quadratic model.
+
+    A second-order term that the first-order model reproduces, such as a square at two levels, has no
+    correlation: its row and column of ``matrix`` are ``None``, and the note names it. ``max_abs_r`` and
+    ``mean_abs_r`` are over the other pairs, and ``None`` when there is none.
     """
-    second_idx = [i for i, c in enumerate(ctx.column_names) if _term_order(c) == 2]
-    base_idx = [i for i, c in enumerate(ctx.column_names) if _term_order(c) in (0, 1)]
+    orders = _column_orders(ctx)
+    second_idx = [i for i, order in enumerate(orders) if order == 2]
+    base_idx = [i for i, order in enumerate(orders) if order in (0, 1)]
+    left_out = _left_out_of_second_order(ctx, orders)
     if len(second_idx) < 2:
         return {
             "correlation": {
@@ -1384,33 +1462,68 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
                 "terms": [ctx.column_names[i] for i in second_idx],
                 "by_pair": {},
                 "note": "Fewer than two second-order terms; no pairwise correlation.",
-            }
+            },
+            **_note(left_out),
         }
 
+    terms = [ctx.column_names[i] for i in second_idx]
     second = ctx.X[:, second_idx]
     base = ctx.X[:, base_idx]
     # Residualize the second-order columns against [intercept, main effects].
     resid = second - base @ (np.linalg.pinv(base) @ second)
 
+    # What is left of a column that the first-order model reproduces, a square at two levels say, is rounding.
+    left = np.linalg.norm(resid - resid.mean(axis=0), axis=0)
+    nothing_left = left <= _CORRELATION_TOLERANCE * np.linalg.norm(second, axis=0)
     with np.errstate(invalid="ignore", divide="ignore"):
         corr = np.corrcoef(resid, rowvar=False)
-    corr = np.nan_to_num(corr, nan=0.0)
-    corr = np.atleast_2d(corr)
+    corr[nothing_left, :] = np.nan
+    corr[:, nothing_left] = np.nan
 
-    m = corr.shape[0]
-    iu = np.triu_indices(m, k=1)
-    off_diag = np.abs(corr[iu])
-    max_abs = float(off_diag.max()) if off_diag.size else 0.0
-    mean_abs = float(off_diag.mean()) if off_diag.size else 0.0
+    pairs = np.abs(corr[np.triu_indices(len(terms), k=1)])
+    known = pairs[~np.isnan(pairs)]
+    note = _without_a_correlation(
+        [term for term, gone in zip(terms, nothing_left, strict=True) if gone],
+        "in these runs the constant and the main effects reproduce the column",
+    )
     return {
         "correlation": {
-            "max_abs_r": max_abs,
-            "mean_abs_r": mean_abs,
-            "matrix": corr.tolist(),
-            "terms": [ctx.column_names[i] for i in second_idx],
-            "by_pair": _by_pair(corr, [ctx.column_names[i] for i in second_idx]),
-        }
+            "max_abs_r": _largest_abs(pairs),
+            "mean_abs_r": float(known.mean()) if known.size else None,
+            "matrix": _with_none(corr),
+            "terms": terms,
+            "by_pair": _by_pair(corr, terms),
+        },
+        **_note(note, left_out),
     }
+
+
+def _left_out_of_second_order(ctx: _EvalContext, orders: list[int]) -> str | None:
+    """Say which of the model's terms are beyond second order, so that a second-order metric does not hold them."""
+    beyond = [name for name, order in zip(ctx.column_names, orders, strict=True) if order > 2]
+    return f"Only second-order terms are compared; beyond second order: {', '.join(beyond)}." if beyond else None
+
+
+def _note(*parts: str | None) -> dict[str, str]:
+    """Return a metric's note made of the parts there are; empty when there is none."""
+    given = [part for part in parts if part]
+    return {"note": " ".join(given)} if given else {}
+
+
+def _without_a_correlation(terms: list[str], why: str) -> str | None:
+    """Say which terms have no correlation with another; None when every term has one."""
+    return f"No correlation is given for {', '.join(terms)}: {why}." if terms else None
+
+
+def _with_none(matrix: np.ndarray) -> list[list[float | None]]:
+    """Return a matrix as nested lists, None for an entry that does not exist."""
+    return [[None if np.isnan(value) else float(value) for value in row] for row in matrix]
+
+
+def _largest_abs(r: np.ndarray) -> float | None:
+    """Return the largest size among the correlations ``r`` of some pairs: 0.0 without a pair, None if none exists."""
+    sizes = np.abs(r[~np.isnan(r)])
+    return float(sizes.max()) if sizes.size else (None if r.size else 0.0)
 
 
 #: The kinds of pair of second-order terms, in Jones and Nachtsheim's (2011) notation: two squares
@@ -1457,7 +1570,8 @@ def _by_pair(corr: np.ndarray, terms: list[str]) -> dict[str, dict[str, float | 
         first, second = factors[i], factors[j]
         if first is None or second is None or set(first) == set(second):
             continue
-        sizes.setdefault(_second_order_pair(first, second), []).append(abs(float(corr[i, j])))
+        if not np.isnan(corr[i, j]):
+            sizes.setdefault(_second_order_pair(first, second), []).append(abs(float(corr[i, j])))
     return {
         kind: {"max_abs_r": max(sizes[kind]), "mean_abs_r": float(np.mean(sizes[kind])), "n_pairs": len(sizes[kind])}
         for kind in SECOND_ORDER_PAIRS
@@ -1480,9 +1594,11 @@ def _compute_estimate_correlation(ctx: _EvalContext) -> dict[str, Any]:
     Returns ``terms``, ``matrix`` (the correlations, as nested lists) and ``by_pair``.
     """
     if ctx.is_singular:
-        return {"estimate_correlation": None, "note": "Design is rank-deficient for the specified model."}
+        return {"estimate_correlation": None, "note": ctx.no_fit_note}
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
-    second_idx = [i for i, c in enumerate(ctx.column_names) if _term_order(c) == 2]
+    orders = _column_orders(ctx)
+    second_idx = [i for i, order in enumerate(orders) if order == 2]
+    left_out = _left_out_of_second_order(ctx, orders)
     terms = [ctx.column_names[i] for i in second_idx]
     if len(second_idx) < 2:
         return {
@@ -1491,12 +1607,16 @@ def _compute_estimate_correlation(ctx: _EvalContext) -> dict[str, Any]:
                 "matrix": [[1.0]] if second_idx else [],
                 "by_pair": {},
                 "note": "Fewer than two second-order terms; no pairwise correlation.",
-            }
+            },
+            **_note(left_out),
         }
     inverse = ctx.XtX_inv[np.ix_(second_idx, second_idx)]
     scale = np.sqrt(np.diag(inverse))
     corr = inverse / np.outer(scale, scale)
-    return {"estimate_correlation": {"terms": terms, "matrix": corr.tolist(), "by_pair": _by_pair(corr, terms)}}
+    return {
+        "estimate_correlation": {"terms": terms, "matrix": corr.tolist(), "by_pair": _by_pair(corr, terms)},
+        **_note(left_out),
+    }
 
 
 def _omitted_two_factor_interactions(ctx: _EvalContext) -> tuple[np.ndarray, list[str]]:
@@ -1559,12 +1679,6 @@ def _alias_columns(ctx: _EvalContext) -> tuple[np.ndarray, list[str]]:
     return X2, names
 
 
-def _largest_abs(r: np.ndarray) -> float:
-    """Return the largest size among the correlations ``r`` that exist, or 0.0 when there is none."""
-    sizes = np.abs(r[~np.isnan(r)])
-    return float(sizes.max()) if sizes.size else 0.0
-
-
 def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     """Pearson correlation between every pair of columns: the model's terms, and the terms left out of it.
 
@@ -1578,15 +1692,17 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     terms, where the alias matrix is not.
 
     A column that does not vary over the runs has no correlation: each square of a two-level
-    design. Its row and column of the matrix are ``None``, and ``constant_terms`` names it.
+    design. Its row and column of the matrix are ``None``, and ``constant_terms`` and the note name it.
 
     Returns ``terms`` (the ``model_terms``, then the ``alias_terms``), the ``matrix`` of
     correlations from -1 to +1 (nested lists), and the largest size between two different
     terms: over every pair (``max_abs_r``), between two main-effect columns
     (``max_abs_r_main_effects``; a covariate's column and a block's count as such), and between
-    a term of the model and a term outside it (``max_abs_r_model_and_alias``).
+    a term of the model and a term outside it (``max_abs_r_model_and_alias``). Each is ``None`` when it
+    has pairs and none of them has a correlation.
     """
-    kept = [i for i, name in enumerate(ctx.column_names) if _term_order(name) != 0]
+    orders = _column_orders(ctx)
+    kept = [i for i, order in enumerate(orders) if order != 0]
     X2, alias_terms = _alias_columns(ctx)
     model_terms = [ctx.column_names[i] for i in kept]
     terms = [*model_terms, *alias_terms]
@@ -1602,20 +1718,24 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
     r[~varies, :] = np.nan
     r[:, ~varies] = np.nan
 
-    pairs = np.where(np.triu(np.ones(r.shape, dtype=bool), 1), r, np.nan)  # each pair of different terms, once
-    main = [i for i, name in enumerate(model_terms) if _term_order(name) == 1]
+    first, second = np.triu_indices(len(terms), 1)  # each pair of different terms, once
+    main = [place for place, i in enumerate(kept) if orders[i] == 1]
+    both_main = np.isin(first, main) & np.isin(second, main)
     n_model = len(model_terms)
+    constant = [name for name, varying in zip(terms, varies, strict=True) if not varying]
+    note = _without_a_correlation(constant, "the column does not vary over these runs")
     return {
         "column_correlation": {
             "terms": terms,
             "model_terms": model_terms,
             "alias_terms": alias_terms,
-            "matrix": [[None if np.isnan(value) else float(value) for value in row] for row in r],
-            "max_abs_r": _largest_abs(pairs),
-            "max_abs_r_main_effects": _largest_abs(pairs[np.ix_(main, main)]),
+            "matrix": _with_none(r),
+            "max_abs_r": _largest_abs(r[first, second]),
+            "max_abs_r_main_effects": _largest_abs(r[first, second][both_main]),
             "max_abs_r_model_and_alias": _largest_abs(r[:n_model, n_model:]),
-            "constant_terms": [name for name, varying in zip(terms, varies, strict=True) if not varying],
-        }
+            "constant_terms": constant,
+        },
+        **_note(note),
     }
 
 
@@ -1635,7 +1755,7 @@ def _compute_alias_matrix(ctx: _EvalContext) -> dict[str, Any]:
     norm ``frobenius_norm``.
     """
     if ctx.is_singular:
-        return {"alias_matrix": None, "note": "Design is rank-deficient for the specified model."}
+        return {"alias_matrix": None, "note": ctx.no_fit_note}
 
     assert ctx.XtX_inv is not None
     X2, alias_terms = _alias_columns(ctx)
@@ -1654,7 +1774,7 @@ def _compute_alias_matrix(ctx: _EvalContext) -> dict[str, Any]:
         }
 
     alias = ctx.XtX_inv @ ctx.X.T @ X2
-    main_rows = [i for i, c in enumerate(ctx.column_names) if _term_order(c) == 1]
+    main_rows = [i for i, order in enumerate(_column_orders(ctx)) if order == 1]
     max_abs = float(np.max(np.abs(alias)))
     max_main = float(np.max(np.abs(alias[main_rows, :]))) if main_rows else 0.0
     return {
@@ -1693,10 +1813,11 @@ def _compute_fds(ctx: _EvalContext) -> dict[str, Any]:
     region, since the FDS curve is the distribution over the region; boundary points
     would bias it upward. Its value at fraction 1 is the maximum over the region,
     which the boundary points added by ``include_vertices`` help locate, so the curve
-    ends at ``max_prediction_variance``, the value ``g_efficiency`` uses.
+    ends at ``max_prediction_variance``. That is the value ``g_efficiency`` uses with the default
+    ``max_search="sample"``; with ``"optimize"`` it uses the larger one that its search finds.
     """
     if ctx.is_singular:
-        return {"fds": None, "note": "Design is rank-deficient for the specified model."}
+        return {"fds": None, "note": ctx.no_fit_note}
 
     pv, boundary = _region_prediction_variance(ctx)
     pv = np.sort(pv)
@@ -1734,7 +1855,7 @@ def _compute_fds(ctx: _EvalContext) -> dict[str, Any]:
 def _compute_prediction_variance(ctx: _EvalContext) -> dict[str, Any]:
     """Prediction variance ``d(x) = x' (X'X)^-1 x`` at each point of a region given as points, else at each run."""
     if ctx.is_singular:
-        return {"prediction_variance": None, "note": "Design is rank-deficient for the specified model."}
+        return {"prediction_variance": None, "note": ctx.no_fit_note}
 
     # ``XtX_inv`` is non-None whenever the design is not singular (guarded above).
     assert ctx.XtX_inv is not None
@@ -1765,7 +1886,7 @@ def _compute_estimation_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     errors are not those of the effect-coded coefficients a fit reports.
     """
     if ctx.is_singular:
-        return {"estimation_efficiency": None, "note": "Design is rank-deficient for the specified model."}
+        return {"estimation_efficiency": None, "note": ctx.no_fit_note}
     assert ctx.XtX_inv is not None
     variances = np.diag(ctx.XtX_inv)
     return {
@@ -1789,29 +1910,49 @@ def _compute_vif(ctx: _EvalContext) -> dict[str, Any]:
     linear blending columns sum to one, so the classical form (which centers the columns)
     is undefined for them; the same expression is reported, as commercial software does: it is finite
     whenever the model is estimable, and the cross-product terms read as usual.
+
+    With random effects ``c = (X' V^-1 X)^-1``, and the sum of squares is taken in the same metric,
+    about the generalized least squares mean: ``z' V^-1 z``, with ``z`` the column less that mean. The VIF
+    is then still the coefficient's variance over what it would be were its column orthogonal to the
+    others in the same groups of runs, so it is 1 for every term of an orthogonal split-plot design.
+    What setting a factor once for each whole plot costs its coefficient is no collinearity, and is in
+    ``estimation_efficiency``.
     """
     if ctx.is_singular:
-        return {"vif": None, "note": "Design is rank-deficient for the specified model."}
+        return {"vif": None, "note": ctx.no_fit_note}
 
     assert ctx.XtX_inv is not None
     centred_ss = ((ctx.X - ctx.X.mean(axis=0)) ** 2).sum(axis=0)
+    if ctx.random_effects:
+        with_constant = ctx.information(np.column_stack([np.ones(ctx.N), ctx.X]))
+        centred_ss = np.diag(ctx.information(ctx.X - with_constant[0, 1:] / with_constant[0, 0]))
     vif = np.diag(ctx.XtX_inv) * centred_ss
     return {"vif": {name: float(vif[i]) for i, name in enumerate(ctx.column_names) if not _is_intercept_col(name)}}
 
 
-def _compute_condition_number(ctx: _EvalContext) -> dict[str, float]:
-    """Condition number of the model matrix X."""
+def _compute_condition_number(ctx: _EvalContext) -> dict[str, Any]:
+    """Condition number of the model matrix X; None for a model the design cannot fit, whose X has no finite one.
+
+    With fewer runs than terms ``np.linalg.cond`` compares the singular values of the runs only, and
+    so passes over the directions the design says nothing of. A model of full rank with nearly collinear
+    columns has its number, however large, also where ``X'X`` has no inverse in double precision.
+    """
+    if ctx.rank < ctx.p:
+        return {"condition_number": None, "note": ctx.no_fit_note}
     cn = float(np.linalg.cond(ctx.X))
     return {"condition_number": cn}
 
 
-def _compute_scaled_condition_number(ctx: _EvalContext) -> dict[str, float]:
+def _compute_scaled_condition_number(ctx: _EvalContext) -> dict[str, Any]:
     """Condition number of the model matrix X with each column scaled to unit length.
 
     The scaling removes what the factors' units contribute, so the number measures only how
     nearly the columns are collinear: 1 for orthogonal columns, whatever their units. Belsley,
     Kuh and Welsch scale this way for their condition indexes; RS/Discover prints it as Cond. No.
+    None for a model the design cannot fit, as for ``condition_number``.
     """
+    if ctx.rank < ctx.p:
+        return {"scaled_condition_number": None, "note": ctx.no_fit_note}
     return {"scaled_condition_number": float(np.linalg.cond(_unit_length_columns(ctx.X)[0]))}
 
 
@@ -1886,7 +2027,7 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     if ctx.is_singular:
         return {
             "power": None,
-            "note": "Design is rank-deficient for the specified model.",
+            "note": ctx.no_fit_note,
             "power_sigma_known": bool(ctx.sigma_known),
         }
 
@@ -1990,7 +2131,7 @@ def _compute_replicates_for_power(ctx: _EvalContext) -> dict[str, Any]:
             "number other than 0.",
         }
     if ctx.is_singular:
-        return {"replicates_for_power": None, "note": "Design is rank-deficient for the specified model."}
+        return {"replicates_for_power": None, "note": ctx.no_fit_note}
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
     sigma = ctx.sigma if ctx.sigma is not None else 1.0
     copies = np.arange(1, _MAX_REPLICATES + 1)
@@ -2133,10 +2274,11 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
             n_tests += len(tested)
             scaled, lengths = _unit_length_columns(matrix)
             df_resid = ctx.error_df(matrix.shape[0] - matrix.shape[1])
-            if int(np.linalg.matrix_rank(scaled)) < matrix.shape[1] or df_resid <= 0:
+            information = ctx.information(scaled)
+            if int(np.linalg.matrix_rank(scaled)) < matrix.shape[1] or df_resid <= 0 or is_singular(information):
                 n_not_estimable += len(tested)
                 continue
-            inverse = np.linalg.inv(ctx.information(scaled)) / np.outer(lengths, lengths)
+            inverse = np.linalg.inv(information) / np.outer(lengths, lengths)
             outside = np.column_stack([column for term, column in every.items() if term not in held] or [x[:, :0]])
             for j in tested:
                 if _is_aliased(matrix, j, outside):
@@ -2563,14 +2705,13 @@ def _compute_alias_structure(ctx: _EvalContext) -> dict[str, Any]:
     """Alias structure: which effects are aliased with which others.
 
     Uses GF(2) arithmetic when the generators describe the whole design; falls back to
-    correlation-based detection otherwise.
+    correlation-based detection otherwise. The chains list full aliases only. Outside the regular
+    fractions two effects can also be aliased in part, as in a Plackett-Burman design; the note
+    then counts those pairs and says where to read them (:func:`_note_beyond_full_aliases`).
     """
     if _generator_chains_apply(ctx):
         return _alias_structure_from_generators(ctx)
-    result = _alias_structure_from_correlation(ctx)
-    if ctx.generators:
-        result["note"] = _cube_only_note(ctx)
-    return result
+    return _alias_structure_from_correlation(ctx) | _note_beyond_full_aliases(ctx)
 
 
 def _treatment_names(ctx: _EvalContext) -> list[str]:
@@ -2578,10 +2719,83 @@ def _treatment_names(ctx: _EvalContext) -> list[str]:
     return [name for name in ctx.factor_names if name not in {"Block", "RunOrder"}]
 
 
-def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
-    """Mark the runs that are not center runs: those with a numeric factor away from zero.
+#: Settings of a factor closer than this fraction of its range are one setting, and mirror each other.
+_SAME_SETTING = 1e-9
+#: Most distinct settings of a factor whose pairs are searched for its center.
+_MOST_SETTINGS = 2000
 
-    A center run has every numeric factor at zero, so the column of an effect of those
+
+def _center_of_symmetry(values: np.ndarray) -> float:
+    """Return the setting about which the most runs have a mirrored setting: the center of a factor's settings.
+
+    A run lost from a symmetric design, or one added to it, moves the middle of the range and not this
+    center. It is the middle of the range for a symmetric design, and a tie goes to the center nearest that
+    middle, as it does for the levels 0, 1 and 10 run equally often, which have no center of symmetry.
+    """
+    ordered = np.sort(values)
+    middle = float(ordered[0] + ordered[-1]) / 2.0
+    same = max(_SAME_SETTING * float(ordered[-1] - ordered[0]), relative_tolerance(ordered, rtol=1e-12))
+    first = np.flatnonzero(np.diff(ordered, prepend=-np.inf) > same)
+    if len(first) > _MOST_SETTINGS:
+        # shortcut: the pairs of settings are too many to hold; group their sums in parts if such a design is met.
+        return middle
+    levels, runs = ordered[first], np.diff(first, append=len(ordered))
+    # Two levels mirror each other about half their sum, and a level mirrors itself. So a center's runs are
+    # those of every pair of levels with its sum.
+    i, j = np.triu_indices(len(levels))
+    sums = levels[i] + levels[j]
+    order = np.argsort(sums)
+    start = np.flatnonzero(np.diff(sums[order], prepend=-np.inf) > 2.0 * same)
+    mirrored = np.add.reduceat(np.where(i == j, runs[i], runs[i] + runs[j])[order], start)
+    centers = np.add.reduceat(sums[order], start) / np.diff(start, append=len(order)) / 2.0
+    best = centers[mirrored == mirrored.max()]
+    away = np.abs(best - middle)
+    return float(best[away <= away.min() + same].mean())  # two at one distance, one on each side: the middle
+
+
+def _mixture_components(ctx: _EvalContext) -> list[str]:
+    """Return the factors that are the components of a mixture, whose proportions add to 1 in every run.
+
+    Those the region or a Scheffe model declares; else every factor, when no setting is below 0 and each run adds
+    to 1 within the rounding of written proportions (three of 0.333).
+    """
+    if isinstance(ctx.region, DesignRegion) and ctx.region.kind in ("mixture", "mixture_process"):
+        return [f.name for f in ctx.region.factors if f.type == FactorType.mixture]
+    names = _treatment_names(ctx)
+    if ctx.is_scheffe:
+        return names
+    settings = ctx.design_df[names]
+    if not all(pd.api.types.is_numeric_dtype(settings[name]) for name in names):
+        return []
+    proportions = settings.to_numpy(dtype=float)
+    blends = len(names) > 1 and proportions.min() >= 0 and np.allclose(proportions.sum(axis=1), 1.0, rtol=0, atol=0.01)
+    return names if blends else []
+
+
+def _coded_about_center(ctx: _EvalContext) -> pd.DataFrame:
+    """Return the design with each numeric factor measured from its center, in units of half its range.
+
+    An effect is one of coded factors: with levels 150 and 170 the product of two factors is nearly a
+    combination of the factors themselves, whatever the design. The center is
+    :func:`_center_of_symmetry`. A factor that does not vary, one of labels, and the components of a
+    mixture, which have no coded units, stay as they are.
+    """
+    design = ctx.design_df.copy()
+    components = _mixture_components(ctx)
+    for name in ctx.factor_names:
+        if name in components or not pd.api.types.is_numeric_dtype(design[name]):
+            continue
+        values = design[name].astype(float)
+        low, high = float(values.min()), float(values.max())
+        if high - low > relative_tolerance([low, high], rtol=1e-12):  # else rounding in a constant setting
+            design[name] = (values - _center_of_symmetry(values.to_numpy())) / ((high - low) / 2.0)
+    return design
+
+
+def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
+    """Mark the runs that are not center runs: those with a numeric factor away from its center.
+
+    A center run has every numeric factor coded zero, so the column of an effect of those
     factors is zero there. It tells such an effect apart from the blocks only through its
     difference from the other runs of its block, which is the curvature, so the blocks are
     judged without it. A design with no numeric factor has no center runs.
@@ -2589,7 +2803,7 @@ def _runs_off_center(ctx: _EvalContext) -> np.ndarray:
     numeric = [name for name in _treatment_names(ctx) if pd.api.types.is_numeric_dtype(ctx.design_df[name])]
     if not numeric:
         return np.ones(len(ctx.design_df), dtype=bool)
-    return (ctx.design_df[numeric].to_numpy(dtype=float) != 0).any(axis=1)
+    return ~np.isclose(_coded_about_center(ctx)[numeric].to_numpy(dtype=float), 0.0).all(axis=1)
 
 
 def _lost_to_blocks(columns: np.ndarray, ctx: _EvalContext) -> bool:
@@ -2834,7 +3048,7 @@ def _term_word(column: str, factor_names: list[str]) -> str:
 
 
 def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
-    """Detect aliasing via correlation of model matrix columns.
+    """Detect aliasing via correlation of the columns of the coded factors' effects (:func:`_coded_about_center`).
 
     One chain per alias set, keyed by its first main effect or two-factor interaction, with
     the aliases of up to ``max_alias_order`` factors; a set with none of them is left out.
@@ -2845,7 +3059,8 @@ def _alias_structure_from_correlation(ctx: _EvalContext) -> dict[str, Any]:
     # Build an expanded model matrix with higher-order terms for alias detection
     factor_str = " + ".join(ctx.factor_names)
     order = min(len(ctx.factor_names), max(2, ctx.max_alias_order))
-    dm = dmatrix(f"({factor_str}) ** {order}", ctx.patsy_data, return_type="dataframe")
+    data = _patsy_data(_coded_about_center(ctx), ctx.categorical_coding, ctx.reduced_rank)
+    dm = dmatrix(f"({factor_str}) ** {order}", data, return_type="dataframe")
     X_full = np.asarray(dm, dtype=float)
     col_names = list(dm.columns)
     orders = [name.count(":") + 1 for name in col_names]
@@ -2876,8 +3091,9 @@ def _compute_confounding(ctx: _EvalContext) -> dict[str, Any]:
     """Confounding structure: pairs of effects that cannot be distinguished."""
     alias_result = _compute_alias_structure(ctx)
     alias_chains = alias_result.get("alias_structure", [])
+    note = {"note": alias_result["note"]} if "note" in alias_result else {}
     if not alias_chains:
-        return {"confounding": [], "note": "No confounding detected."}
+        return {"confounding": [], "note": "No confounding detected."} | note
 
     confounding_list: list[dict[str, Any]] = []
     # Both alias-structure builders write every chain as "effect = alias + alias - alias ...".
@@ -2890,49 +3106,122 @@ def _compute_confounding(ctx: _EvalContext) -> dict[str, Any]:
                 "confounded_with": confounded,
             }
         )
-    return {"confounding": confounding_list}
+    return {"confounding": confounding_list} | note
 
 
-def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[str], list[str]]:
-    """Clear main effects and 2FIs, and those lost to the blocks, read from the design's own columns.
+@dataclass
+class _EffectColumns:
+    """The columns of every main effect and two-factor interaction of a design, and what the runs say of them."""
 
-    Builds every main-effect and two-factor-interaction column (categorical factors
-    contrast-coded by patsy) and calls a term clear when none of its columns is fully
-    correlated (``|r| > 0.995``) with a column of another main effect or 2FI. A term
-    whose column is constant (aliased with the intercept) is not estimable, so not clear;
-    nor is a term confounded with the blocks in whole or in part, which is returned third.
+    names: list[str]  # "A", "A:B"
+    slices: list[slice]  # each effect's columns: one, or several for a factor of three or more labels
+    columns: np.ndarray
+    unit: np.ndarray  # the columns centred and scaled to unit length; a constant column is all zeros
+    live: np.ndarray  # whether each column varies over the runs
+
+
+def _effect_columns(ctx: _EvalContext) -> _EffectColumns:
+    """Build the columns of every main effect and two-factor interaction, whatever the model.
+
+    The numeric factors are coded about their centers first (:func:`_coded_about_center`).
+    A label factor is in orthogonal contrasts whatever ``categorical_coding`` is: aliasing belongs to
+    the design, and in 0/1 dummy columns a factor would correlate with its own interactions in a full
+    factorial too.
     """
     names = [name for name in ctx.factor_names if name != "Block"]
-    rhs = pairwise_rhs(names)
-    dm = dmatrix(
-        rhs, _patsy_data(ctx.design_df[names], ctx.categorical_coding, ctx.reduced_rank), return_type="dataframe"
-    )
+    data = _patsy_data(_coded_about_center(ctx)[names], "orthogonal", ctx.reduced_rank)
+    dm = dmatrix(pairwise_rhs(names), data, return_type="dataframe")
     X = np.asarray(dm, dtype=float)
-    terms: list[tuple[tuple[str, ...], list[int]]] = [
-        (tuple(f.name() for f in term.factors), list(range(sl.start, sl.stop)))
-        for term, sl in dm.design_info.term_slices.items()
-        if term.factors
-    ]
+    # A label factor with one label in every run has no column, so it has no effect to list.
+    slices = dm.design_info.term_slices
+    terms = {term: cols for term, cols in slices.items() if term.factors and cols.stop > cols.start}
     std = X.std(axis=0)
     live = std > np.sqrt(np.finfo(float).eps)
-    Z = np.zeros_like(X)
-    Z[:, live] = (X[:, live] - X[:, live].mean(axis=0)) / std[live]
-    aliased = np.abs(Z.T @ Z / X.shape[0]) > _FULL_ALIAS_THRESHOLD
+    unit = np.zeros_like(X)
+    unit[:, live] = (X[:, live] - X[:, live].mean(axis=0)) / (std[live] * np.sqrt(len(X)))
+    effects = [":".join(f.name() for f in term.factors) for term in terms]
+    return _EffectColumns(effects, list(terms.values()), X, unit, live)
 
+
+def _note_beyond_full_aliases(ctx: _EvalContext) -> dict[str, str]:
+    """Return the note of an aliasing read from the columns: the cube's generators, and the partial aliases.
+
+    Two effects are aliased in part when their columns are correlated and yet not full aliases of
+    each other: each biases the other's estimate when it is left out of the model. Empty when there
+    is nothing to say.
+    """
+    notes = [_cube_only_note(ctx)] if ctx.generators else []
+    found = _effect_columns(ctx)
+    first = [columns.start for columns in found.slices]  # the effects' columns follow each other
+    r = np.abs(found.unit.T @ found.unit)
+    between = np.maximum.reduceat(np.maximum.reduceat(r, first, axis=0), first, axis=1)
+    pairs = between[np.triu_indices(len(first), 1)]
+    partial = pairs[(pairs > _CORRELATION_TOLERANCE) & (pairs <= _FULL_ALIAS_THRESHOLD)]
+    counted = f"{partial.size} of the {pairs.size} pairs of main effects and two-factor interactions"
+    if partial.size and _mixture_components(ctx):
+        notes.append(
+            f"{counted} are partly aliased: their columns are correlated, |r| up to {partial.max():.3g}, as the "
+            "components of a mixture add to 1. alias_structure and confounding list full aliases only."
+        )
+    elif partial.size:
+        notes.append(
+            f"{counted} are partly aliased: their columns, the factors coded about their centers, are correlated, "
+            f"|r| up to {partial.max():.3g}. alias_structure and confounding list full aliases only. For the partial "
+            "ones, evaluate the main-effects model of the coded design with the metrics alias_matrix (the bias of "
+            "each main effect by each interaction) and column_correlation (the correlation of each pair)."
+        )
+    return {"note": " ".join(notes)} if notes else {}
+
+
+def _multiple_correlations(found: _EffectColumns) -> np.ndarray:
+    """Return each effect's multiple correlation with the other main effects and two-factor interactions.
+
+    The largest correlation between a combination of the effect's columns and one of the others' (and the
+    constant): 1 for an exact linear combination, which no analysis can separate. One singular
+    value decomposition answers for every effect. An effect with weight in the null space of the columns is
+    an exact combination of the others; for the rest, 1 less the squared multiple correlation is the inverse
+    of the effect's generalized variance inflation factor, read from the pseudo-inverse of the
+    information matrix.
+    """
+    _, sizes, right = np.linalg.svd(found.unit, full_matrices=False)
+    held = sizes > relative_tolerance(sizes)
+    right, sizes = right[held], sizes[held]
+    weights = right.T / sizes
+    in_null_space = 1.0 - (right**2).sum(axis=0) > DEFAULT_RTOL
+    correlations = np.ones(len(found.slices))
+    for place, columns in enumerate(found.slices):
+        if not in_null_space[columns].any():
+            variance = weights[columns] @ weights[columns].T
+            own = found.unit[:, columns].T @ found.unit[:, columns]
+            inflation = float(np.linalg.eigvals(variance @ own).real.max())
+            correlations[place] = math.sqrt(max(1.0 - 1.0 / inflation, 0.0))
+    return correlations
+
+
+def _clear_effects_from_correlation(ctx: _EvalContext) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Clear main effects and 2FIs, those lost to the blocks, and those nearly reproduced, read from the columns.
+
+    An effect is clear when the other main effects and two-factor interactions do not reproduce
+    it (:func:`_multiple_correlations`), so that a model with all of them determines it. A term
+    whose column is constant (aliased with the intercept) is not estimable, so not clear;
+    nor is a term confounded with the blocks in whole or in part, which is returned third. Returned fourth
+    are the terms that are not clear for a multiple correlation above the threshold and below 1.
+    """
+    found = _effect_columns(ctx)
     clear_main: list[str] = []
     clear_2fi: list[str] = []
     lost: list[str] = []
-    for factors, cols in terms:
-        if not live[cols].all():
+    nearly: list[str] = []
+    for name, columns, correlation in zip(found.names, found.slices, _multiple_correlations(found), strict=True):
+        if not found.live[columns].all():
             continue
-        if _lost_to_blocks(X[:, cols], ctx):
-            lost.append(":".join(factors))
-            continue
-        others = [c for other, other_cols in terms if other != factors for c in other_cols if live[c]]
-        if aliased[np.ix_(cols, others)].any():
-            continue
-        (clear_main if len(factors) == 1 else clear_2fi).append(":".join(factors))
-    return clear_main, clear_2fi, lost
+        if _lost_to_blocks(found.columns[:, columns], ctx):
+            lost.append(name)
+        elif correlation <= _FULL_ALIAS_THRESHOLD:
+            (clear_2fi if ":" in name else clear_main).append(name)
+        elif correlation < 1.0:
+            nearly.append(name)
+    return clear_main, clear_2fi, lost, nearly
 
 
 def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
@@ -2944,8 +3233,20 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
     from the sets of factors in each word, so the result does not depend on how
     long the factor names are. Two-factor interactions are named ``"A:B"``.
 
+    In any design that is so when the model of the intercept, every main effect and every
+    two-factor interaction determines the effect: its column is not a linear combination of the
+    others. Each numeric factor is first measured from its center (:func:`_center_of_symmetry`), so the
+    answer does not depend on the units or the origin of its settings. On a regular fraction this is
+    Wu and Hamada's definition, and it gives no more than ``N - 1`` clear effects in ``N`` runs
+    whatever the design. An effect may be clear and yet correlated with others, as in a full factorial
+    with a run lost: it can be estimated free of them, by a model that holds them, with a larger
+    variance. A column that the others reproduce with a multiple correlation above 0.995 (a variance
+    inflation above 100) counts as a combination of them, the threshold ``alias_structure`` lists a full
+    alias at.
+    Squares and interactions of three or more factors are not looked at.
+
     With generators that describe the whole design, the aliases come from the
-    defining relation; otherwise from the correlations of the design's columns.
+    defining relation; otherwise from the design's columns.
 
     In a design run in fixed blocks, an effect confounded with the blocks is not clear:
     it is a difference between blocks. Those effects are listed under
@@ -2970,13 +3271,17 @@ def _compute_clear_effects(ctx: _EvalContext) -> dict[str, Any]:
             "clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi, **named(lost_names)}
         }
 
-    clear_main, clear_2fi, lost_names = _clear_effects_from_correlation(ctx)
+    clear_main, clear_2fi, lost_names, nearly = _clear_effects_from_correlation(ctx)
     result: dict[str, Any] = {
         "clear_effects": {"main_effects": clear_main, "two_factor_interactions": clear_2fi, **named(lost_names)}
     }
-    if ctx.generators:
-        result["note"] = _cube_only_note(ctx)
-    return result
+    by_threshold = (
+        f"Not listed as clear, although the runs determine them: {', '.join(nearly)}. The other effects reproduce each "
+        "with a multiple correlation above 0.995, so its variance is inflated more than 100 times."
+        if nearly
+        else None
+    )
+    return result | _note(by_threshold, _note_beyond_full_aliases(ctx).get("note"))
 
 
 def _compute_minimum_aberration(ctx: _EvalContext) -> dict[str, Any]:
@@ -3257,7 +3562,8 @@ def _validate_inputs(
                 f"evaluate_design expects factor settings in coded units (-1 and +1 at the low and high "
                 f"levels), but columns {uncoded} reach |x| = {float(largest[uncoded].max()):g}. In actual "
                 "units the efficiencies and the region-based metrics are on the wrong scale; pass the "
-                "DesignResult, or code the columns first.",
+                "DesignResult, or code the columns first. (clear_effects, alias_structure and confounding code the "
+                "factors themselves.)",
                 category=UserWarning,
                 stacklevel=user_stacklevel(),
             )
@@ -3344,9 +3650,22 @@ def evaluate_design(  # noqa: PLR0913
         average power of each kind of test of a screening study, Jones and Nachtsheim's Table 7;
         it ignores *model*), ``"degrees_of_freedom"``, ``"alias_structure"``,
         ``"confounding"``, ``"resolution"``, ``"defining_relation"``,
-        ``"clear_effects"``, ``"minimum_aberration"``, ``"moment_aberration"``.
+        ``"clear_effects"`` (the main effects and two-factor interactions that are not a linear
+        combination of the others: a multiple correlation with them above 0.995, a variance
+        inflation above 100, counts as one, and the note names the effects left out for that
+        alone), ``"minimum_aberration"``, ``"moment_aberration"``.
+        ``"clear_effects"``, ``"alias_structure"`` and ``"confounding"`` first code each numeric factor
+        about its center, so they do not depend on the units of the settings; the components of a
+        mixture stay proportions. The center is the
+        setting about which the most runs have a mirrored setting, so a run lost from a symmetric
+        design, or one added to it, does not move it; a tie goes to the center nearest the middle of
+        the range. A factor whose settings have no center of symmetry (levels 0, 1 and 10; a
+        constrained region) has an origin by that rule all the same, and in a design too small to
+        fit every effect the clear effects depend on it.
         ``"g_efficiency"`` is ``100 * p / (N * max d(x))`` (Atkinson, Donev and
-        Tobias; Montgomery), not its square root. The
+        Tobias; Montgomery), not its square root. ``"correlation"`` is between the model's
+        second-order terms once the main effects are taken out of each; for the plain correlation of
+        their columns, the one :func:`compare_designs` reports, use ``"column_correlation"``. The
         optimality-criterion metrics also accept the opposite suffix as an alias
         (e.g. ``"d_optimality"`` for ``"d_efficiency"``, ``"i_optimality"`` for
         ``"average_prediction_variance"``, ``"a_efficiency"`` for
@@ -3366,7 +3685,10 @@ def evaluate_design(  # noqa: PLR0913
         Design region over which the region-based metrics (``average_prediction_variance``,
         ``g_efficiency``, ``fds``) integrate the prediction variance.
         ``"cuboidal"`` is ``[-1, 1]^k``; ``"spherical"`` is the ball of radius
-        ``sqrt(k)``. A :class:`~process_improve.experiments.DesignRegion`
+        ``sqrt(k)`` for ``k`` quantitative factors, the one through the cube's corners, and
+        ``result["notes"]["region"]`` gives that radius. It is not the ball of radius 1 that
+        :func:`~process_improve.experiments.design_bias.integrated_bias` calls spherical.
+        A :class:`~process_improve.experiments.DesignRegion`
         restricts the average and the maximum to settings that satisfy its
         constraints (a box), lie on its constrained simplex (a mixture), or both (a
         mixture-process region): a constrained design should not be judged on corners
@@ -3388,7 +3710,8 @@ def evaluate_design(  # noqa: PLR0913
         When *True* (default), boundary points are added for the maximum, so the
         worst-case (G) value is represented: for the cuboidal or spherical region
         the ``2**k`` cube vertices of the quantitative factors, crossed with every
-        combination of categorical levels; for a :class:`DesignRegion`, its
+        combination of categorical levels; for the spherical region also *n_samples* points
+        of its surface, where its largest prediction variance is; for a :class:`DesignRegion`, its
         support points (extreme vertices and edge midpoints for a mixture).  They
         are used only for the maximum, not for the region average.
     fds_resolution : int or None
@@ -3438,10 +3761,12 @@ def evaluate_design(  # noqa: PLR0913
     max_search : {"sample", "optimize"}
         How the region maximum of the prediction variance (in ``g_efficiency``) is found.
         ``"sample"`` (default) takes the largest value over the sample and the boundary
-        points. ``"optimize"`` then climbs from the best of those points by a compass
-        search inside the cube, so a maximum between the vertices is found rather than
-        missed: the variance of a design's projection often peaks inside a face or an
-        edge. Over a :class:`DesignRegion` it is the sample's maximum.
+        points, so it falls short of the maximum, by more with more factors and fewer samples, and
+        the G-efficiency reads high. ``"optimize"`` then climbs from the best of those points by a
+        compass search inside the cube or the ball, so a maximum between the vertices is found
+        rather than missed: the variance of a design's projection often peaks inside a face or an
+        edge. Over a :class:`DesignRegion` it is the sample's maximum, and a note says so. The
+        maximum of ``fds`` is always that of ``"sample"``.
     random_effects : mapping of str to float, or None
         For runs that share random effects: each key a column of the design that labels a
         run's group (the ``WholePlot`` of a split-plot design; the rows and the columns of a
@@ -3594,6 +3919,7 @@ def evaluate_design(  # noqa: PLR0913
         if note:
             notes[m] = note
         results.update(result)
+    notes |= _region_note(ctx, metrics)
     if block_note:
         notes["blocks"] = block_note
     if groups_note:

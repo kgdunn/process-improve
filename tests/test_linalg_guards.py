@@ -224,7 +224,7 @@ RAW_INVERSIONS: dict[str, int] = {
     "experiments/designs_omars_ilp.py": 2,
     "experiments/designs_space_filling.py": 3,
     "experiments/designs_split_plot.py": 2,
-    "experiments/evaluate.py": 2,
+    "experiments/evaluate.py": 1,
     "experiments/life_test_analysis.py": 1,
     "experiments/model_comparison.py": 1,
     "experiments/optimal_measures.py": 2,

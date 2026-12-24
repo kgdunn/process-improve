@@ -25,6 +25,9 @@ freedom (section 13.7). A combination of :math:`\beta_2` that :math:`X_{2.1}^\to
 to 0 cannot be detected.
 
 The regions are the unit sphere (with its inside) and the cube :math:`[-1, 1]^k`, in coded units.
+The unit sphere is Box and Draper's region of interest, of radius 1, and lies inside the cube. The
+``region="spherical"`` of :func:`~process_improve.experiments.evaluate.evaluate_design` is another ball, of
+radius :math:`\sqrt{k}`, through the cube's corners: averages over the two are not comparable.
 The average of :math:`\prod_i x_i^{e_i}` over the cube is :math:`\prod_i 1/(e_i + 1)`, and over the
 sphere :math:`\prod_i (e_i - 1)!! / \prod_{j=1}^{|e|/2} (k + 2j)`, when every :math:`e_i` is even;
 it is 0 otherwise.
@@ -67,6 +70,11 @@ if TYPE_CHECKING:
 
 #: The regions whose moments are known exactly.
 REGIONS = ("spherical", "cuboidal")
+#: What :func:`integrated_bias` calls each region in its result.
+_REGION_WORDS = {
+    "spherical": "the ball of radius 1 about the center, in coded units",
+    "cuboidal": "the cube from -1 to 1 on each factor, in coded units",
+}
 #: Most entries of the exponent table a moment matrix is built from: its terms squared times the factors.
 _MAX_EXPONENTS = 20_000_000
 #: Decimals a setting is rounded to before distinct design points are counted, as ``evaluate_design`` does.
@@ -140,6 +148,8 @@ def region_moments(factors: int | Sequence[str], degree: int, region: str = "sph
         The highest degree of a term.
     region : {"spherical", "cuboidal"}, default "spherical"
         The unit sphere with its inside, or the cube from -1 to 1 on each factor, in coded units.
+        The sphere has radius 1; the spherical region of :func:`evaluate_design` has radius
+        ``sqrt(k)`` for ``k`` factors.
 
     Returns
     -------
@@ -317,7 +327,8 @@ def integrated_bias(
     true_degree : int, default 2
         The degree of the true polynomial, above ``degree``.
     region : {"spherical", "cuboidal"}, default "spherical"
-        The region the averages are taken over, as in :func:`region_moments`.
+        The region the averages are taken over, as in :func:`region_moments`: the sphere has radius
+        1, not the ``sqrt(k)`` of :func:`evaluate_design`'s spherical region.
     factors : sequence of str or None, default None
         The factor columns; every column but ``RunOrder``, ``Block`` and ``WholePlot`` when ``None``.
     coefficients : mapping of str to float or None, default None
@@ -330,6 +341,7 @@ def integrated_bias(
     -------
     dict
         - ``variance``: :math:`V`, the integrated variance.
+        - ``region``: the region the averages are over, in words, with its size in coded units.
         - ``fitted_terms`` and ``omitted_terms``: the terms of :math:`x_1` and :math:`x_2`.
         - ``alias_matrix``: :math:`A = M_{11}^{-1} M_{12}`, the design's, a DataFrame.
         - ``region_alias_matrix``: :math:`\mu_{11}^{-1}\mu_{12}`, the alias matrix an all-bias design has.
@@ -391,6 +403,7 @@ def integrated_bias(
     bias = alias.T @ mu11 @ alias - mu12.T @ alias - alias.T @ mu12 + mu22
     found: dict[str, Any] = {
         "variance": float(np.trace(np.linalg.solve(m11, mu11))),
+        "region": _REGION_WORDS[region],
         "fitted_terms": fitted_labels,
         "omitted_terms": omitted_labels,
         "alias_matrix": pd.DataFrame(alias, index=fitted_labels, columns=omitted_labels),
