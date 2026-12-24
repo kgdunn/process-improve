@@ -548,7 +548,7 @@ export function componentsFigure(cv, options = {}) {
       yaxis: { title: { text: "Cumulative R² and Q²" }, gridcolor: colours.line, zerolinecolor: colours.muted },
       legend: { orientation: "h", x: 0, y: 1.02, yanchor: "bottom" },
       annotations:
-        best < 0
+        best < 0 || cv.note
           ? []
           : [
               {
@@ -579,8 +579,11 @@ export function componentsSentence(cv, current) {
     k < 0
       ? ""
       : ` With ${current}: Q²${cv.block} ${fixed(cv.q2[k])} ± ${fixed(cv.q2se[k])}, R²${cv.block} ${fixed(cv.r2[k])}.`;
+  // With no component supported there is no recommendation to give: the note says why, and what the count is.
+  const answer =
+    cv.note || `Recommended: ${cv.recommended} component${cv.recommended === 1 ? "" : "s"}, by ${cv.rule}.`;
   return (
-    `Recommended: ${cv.recommended} component${cv.recommended === 1 ? "" : "s"}, by ${cv.rule}.${using} ` +
+    `${answer}${using} ` +
     `Q²${cv.block} is R²${cv.block} measured on ${where} by a model that never saw them (${cv.folds} fits per count).`
   );
 }

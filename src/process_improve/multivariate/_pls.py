@@ -58,8 +58,11 @@ from ._common import (
     constant_columns,
     epsqrt,
     largest_ssq_column,
+    one_unless_supported,
+    pooling_scale,
     refuse_empty_block,
     resolve_loop_settings,
+    rms_held_out_error,
     score_variances,
     unobserved_columns,
     user_stacklevel,
@@ -221,13 +224,20 @@ def _direct_weights(x_weights: np.ndarray, x_loadings: np.ndarray) -> np.ndarray
     return x_weights @ safe_inverse(x_loadings.T @ x_weights, what="(x_loadings' @ x_weights)")
 
 
+def _judged_folds(per_fold: np.ndarray) -> np.ndarray:
+    """Return the folds (columns) in which some component count (row) has a value."""
+    return np.compress(~np.isnan(per_fold).all(axis=0), per_fold, axis=1)
+
+
 def _standard_error(per_fold: np.ndarray) -> np.ndarray:
     """Return the standard error of each row's mean over its folds (columns), ``ddof=1``.
 
-    A row is NaN in every fold or in none (a count that left a held-out row unpredicted
-    is NaN throughout), so its standard error is NaN or ``std / sqrt(folds)``; with a
-    single fold there is no spread to measure.
+    A fold that judged nothing, having no observed Y cell, is NaN in every row and is left out.
+    In the others a row is NaN in every fold or in none (a count that left a held-out row
+    unpredicted is NaN throughout), so its standard error is NaN or ``std / sqrt(folds)``; with
+    a single fold there is no spread to measure.
     """
+    per_fold = _judged_folds(per_fold)
     folds = per_fold.shape[1]
     if folds < 2:
         return np.full(per_fold.shape[0], np.nan)
@@ -1969,14 +1979,31 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         result : sklearn.utils.Bunch
             With keys:
 
-            - ``n_components`` - recommended number of components (int).
-            - ``rmsecv`` - pooled RMSECV per component count
-              (pd.DataFrame, indexed ``1..A``; columns are the Y-variable
-              names plus ``"total"``).
-            - ``per_fold_rmsecv`` - per-fold total RMSECV (pd.DataFrame,
-              indexed ``1..A``; one column per fold across all repeats).
-              Drives the 1-SE rule.
-            - ``se_rmsecv`` - standard error of the per-fold RMSECV per
+            - ``n_components`` - recommended number of components (int),
+              read from ``rmsecv_scaled`` and ``se_rmsecv_scaled`` (from
+              ``r2y_validated["scaled_total"]`` for ``"q2_increment"``), so
+              it does not depend on the units a response is recorded in.
+              It is 1, with a :class:`SpecificationWarning`, when no count
+              predicts any response better than its mean does, that is when
+              no ``r2y_validated`` is above 0. On a small table a real but
+              weak component can fail this too.
+            - ``rmsecv_scaled`` - RMSECV per component count with the error
+              of each response in that response's standard deviation over
+              all rows, one number for every fold, pooled over the responses
+              (pd.Series, indexed ``1..A``). Where nothing scales Y
+              (``scale=False`` and ``scale_inside_folds=False``) the
+              responses are pooled as given, here and in the choice.
+            - ``se_rmsecv_scaled`` - its standard error over the folds
+              (pd.Series, indexed ``1..A``).
+            - ``rmsecv`` - RMSECV per component count on the original Y
+              scale (pd.DataFrame, indexed ``1..A``; columns are the
+              Y-variable names plus ``"total"``). The response with the
+              largest numbers dominates ``"total"``, and ``n_components``
+              does not follow it.
+            - ``per_fold_rmsecv`` - per-fold total RMSECV on the original
+              Y scale (pd.DataFrame, indexed ``1..A``; one column per fold
+              across all repeats).
+            - ``se_rmsecv`` - standard error of ``per_fold_rmsecv`` per
               component count (pd.Series, indexed ``1..A``).
             - ``q2_se`` - standard error on the Q2 scale (the per-fold total
               PRESS standard error divided by the total Y sum-of-squares),
@@ -2018,10 +2045,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Notes
         -----
         The pooled RMSECV in ``rmsecv["total"]`` is the square root of the
-        total PRESS over all fold-test rows divided by ``(N_eff * M)`` where
-        ``N_eff = N * n_repeats`` under repeated CV; the ``per_fold_rmsecv``
-        column for fold *f* is the square root of fold-*f*'s sum-of-squared
-        residuals over its own test rows.
+        total PRESS divided by the number of held-out Y cells it sums over: the
+        observed ones, each counted as often as its row was held out
+        (``N * M * n_repeats`` for a complete Y under repeated CV). A missing Y
+        cell is in neither. The ``per_fold_rmsecv`` column for fold *f* is the
+        same over fold *f*'s own test rows, NaN for a fold with no observed Y cell.
 
         References
         ----------
@@ -2087,6 +2115,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # Per-fold total-RMSECV across every fold-fit (n_folds_total columns).
         # Drives the 1-SE rule's standard error.
         per_fold_rmse = np.full((A, n_folds_total), np.nan)
+        # The same errors in the responses' standard deviations, which the choice is made on: a model that
+        # scales weighs the responses alike, whatever their units. One that does not weighs them as given.
+        press_scaled = np.zeros(A)
+        per_fold_scaled = np.full((A, n_folds_total), np.nan)
         # Per-fold total PRESS (sum of squared Y residuals over the fold), on the
         # same linear scale as the Q2 normalization; used to put a +/-1 SE band
         # on the Q2 curve, mirroring PCA's se_press -> q2_se rescaling.
@@ -2107,6 +2139,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # A held-out row with nothing observed in X has no prediction, as predict gives it none (#1148): it is
         # judged as a row with no observed response is, and left out of PRESS and its reference (#1114).
         y_values = np.where(_rows_with_data(x_values)[:, np.newaxis], Y.to_numpy(), np.nan)
+        to_scaled = pooling_scale(y_values) if centred else np.ones(M)
         for fold_idx, (train_idx, test_idx) in enumerate(splits):
             model = cls(n_components=A, **pls_kwargs)
             (x_centre, x_scale), (y_centre, y_scale) = _fit_fold(
@@ -2119,7 +2152,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             x_test = x_values[test_idx]
             x_test_model = (x_test - x_centre) / x_scale
             y_test = y_values[test_idx]
-            n_test = len(test_idx)
+            judged = np.sum(~np.isnan(y_test), axis=0)
             y_loadings = np.asarray(model.y_loadings_)  # shape (M, A)
             x_loadings = model.x_loadings_.to_numpy()  # shape (K, A)
             for a in range(1, A + 1):
@@ -2131,18 +2164,22 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 fold_press = float(np.nansum(residuals_y**2))
                 press_y[a - 1] += np.nansum(residuals_y**2, axis=0)
                 press_x[a - 1] += np.nansum((x_test - x_hat) ** 2, axis=0)
-                per_fold_rmse[a - 1, fold_idx] = np.sqrt(fold_press / max(1, n_test * M))
+                per_fold_rmse[a - 1, fold_idx] = rms_held_out_error(fold_press, judged.sum())
+                fold_scaled = float(np.nansum((residuals_y * to_scaled) ** 2))
+                press_scaled[a - 1] += fold_scaled
+                per_fold_scaled[a - 1, fold_idx] = rms_held_out_error(fold_scaled, judged @ (to_scaled > 0))
                 per_fold_press_total[a - 1, fold_idx] = fold_press
                 if fold_idx < first_repeat_fold_count:
                     oof[a - 1, test_idx, :] = y_hat
 
-        press_y, press_x, per_fold_rmse, per_fold_press_total = (
+        press_y, press_x, per_fold_rmse, per_fold_press_total, per_fold_scaled = (
             np.where(unscored[:, np.newaxis], np.nan, values)
-            for values in (press_y, press_x, per_fold_rmse, per_fold_press_total)
+            for values in (press_y, press_x, per_fold_rmse, per_fold_press_total, per_fold_scaled)
         )
+        press_scaled = np.where(unscored, np.nan, press_scaled)
 
-        # PRESS accumulates one residual per test-row evaluation, so the
-        # divisor is the actual number of those evaluations. Counting them
+        # PRESS accumulates one residual per observed Y cell of a test-row
+        # evaluation, so the divisor is the number of those cells. Counting them
         # directly, rather than assuming the splitter partitions the rows once
         # per repeat, is what makes a non-partition splitter come out right:
         # the docstring accepts any sklearn splitter, and a ShuffleSplit
@@ -2153,7 +2190,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         test_counts = np.zeros(N)
         for _, test_idx in splits:
             test_counts[test_idx] += 1.0
-        n_eff = float(test_counts.sum())
+        n_judged_y = test_counts @ ~np.isnan(y_values)  # one per response
 
         # The TSS denominators are weighted by the same per-row coverage, so
         # each row contributes to the "predict the mean" reference exactly as
@@ -2168,7 +2205,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         tss_x = np.nansum(test_counts[:, None] * x_centred_sq, axis=0)
 
         rmsecv = pd.DataFrame(
-            np.column_stack([np.sqrt(press_y / n_eff), np.sqrt(press_y.sum(axis=1) / (n_eff * M))]),
+            np.column_stack(
+                [rms_held_out_error(press_y, n_judged_y), rms_held_out_error(press_y.sum(axis=1), n_judged_y.sum())]
+            ),
             index=component_index,
             columns=[*y_columns, "total"],
         )
@@ -2204,6 +2243,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         se_values = _standard_error(per_fold_rmse)
         se_rmsecv = pd.Series(se_values, index=component_index, name="SE(RMSECV)")
 
+        rmsecv_scaled = rms_held_out_error(press_scaled, n_judged_y @ (to_scaled > 0))
+        se_scaled = _standard_error(per_fold_scaled)
+
         # Q2 standard error: the standard error of the per-fold total PRESS, rescaled by the
         # Y sum-of-squares that normalizes the validated Q2 (Q2_Y_total = 1 - PRESS /
         # tss_y.sum()). This is the half-width of a +/-1 SE band around the
@@ -2235,12 +2277,12 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 "no recommendation can be made. Likely cause: a per-fold zero-variance Y "
                 "column, or every fold trivially degenerate."
             )
-        # Per-observation squared total residual at every component count.
+        # Per-observation squared residual, summed over the scaled responses, at every component count.
         # Drives Van der Voet's randomization test; cheap to compute and
         # otherwise diagnostic (rows of oof[a] that are NaN - typically
         # because some custom splitter never held them out - are skipped via
         # nansum).
-        per_obs_sse = np.nansum((y_values[None, :, :] - oof) ** 2, axis=2)  # (A, N)
+        per_obs_sse = np.nansum(((y_values[None, :, :] - oof) * to_scaled) ** 2, axis=2)  # (A, N)
 
         randomization_pvalues: pd.Series | None = None
         if selection_rule == "randomization":
@@ -2249,7 +2291,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             scored = np.flatnonzero(~unscored)
             pick, scored_p = _vandervoet_randomization(
                 per_obs_sse[scored],
-                total_rmsecv=total_rmsecv[scored],
+                total_rmsecv=rmsecv_scaled[scored],
                 n_permutations=n_permutations,
                 alpha=alpha,
                 random_state=random_state,
@@ -2261,11 +2303,12 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         else:
             recommended = _select_n_components(
                 selection_rule,
-                mean_error=total_rmsecv,
-                se_error=se_values,
-                q2_cumulative=r2y_validated["total"].to_numpy(),
+                mean_error=rmsecv_scaled,
+                se_error=se_scaled,
+                q2_cumulative=r2y_validated["scaled_total" if centred else "total"].to_numpy(),
                 min_q2_increase=min_q2_increase,
             )
+        recommended = one_unless_supported(recommended, r2y_validated.drop(columns="total"))
         cv_predictions = pd.DataFrame(oof[recommended - 1], index=Y.index, columns=Y.columns)
 
         # Stability selection: re-apply the chosen rule per repeat and
@@ -2278,14 +2321,16 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         selection_distribution: pd.Series | None = None
         selection_mode: int | None = None
         selection_is_stable: bool | None = None
-        # The fold loop gives every (component count, fold) cell of per_fold_rmse a finite
-        # value, the root of a nansum, so every repeat has folds to judge and casts a vote. A
+        # Every repeat holds out every row, so it has folds with an observed Y cell to judge and
+        # casts a vote; a fold with none is left out of its mean and standard error. A
         # count that left a held-out row unpredicted is NaN in every fold, and the rules pass
         # over it (#676). The 1se and min rules read no Q2 curve.
         if selection_rule in ("1se", "min") and repeats > 1:
             votes: list[int] = []
             for r in range(repeats):
-                fold_subset = per_fold_rmse[:, r * first_repeat_fold_count : (r + 1) * first_repeat_fold_count]
+                fold_subset = _judged_folds(
+                    per_fold_scaled[:, r * first_repeat_fold_count : (r + 1) * first_repeat_fold_count]
+                )
                 pick = _select_n_components(
                     selection_rule, mean_error=fold_subset.mean(axis=1), se_error=_standard_error(fold_subset)
                 )
@@ -2302,6 +2347,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             rmsecv=rmsecv,
             per_fold_rmsecv=per_fold_rmsecv,
             se_rmsecv=se_rmsecv,
+            rmsecv_scaled=pd.Series(rmsecv_scaled, index=component_index, name="RMSECV (scaled Y)"),
+            se_rmsecv_scaled=pd.Series(se_scaled, index=component_index, name="SE(RMSECV, scaled Y)"),
             q2_se=q2_se,
             r2y_validated=r2y_validated,
             r2x_validated=r2x_validated,
@@ -2401,9 +2448,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
               - ``r2y``, ``q2y``, ``q2y_se``: in-sample :math:`R^2_Y` (pooled in scaled
                 units), cross-validated :math:`Q^2_Y` (every target weighted equally, which
-                for one target is the ordinary :math:`Q^2`), and its standard error across
-                folds.
-              - ``vdv_p``: van der Voet *p*-value against the minimum-PRESS model.
+                for one target is the ordinary :math:`Q^2`), and the standard error of that
+                :math:`Q^2_Y` across folds.
+              - ``vdv_p``: van der Voet *p*-value against the model with the lowest RMSECV.
               - ``cv_anova_p``: CV-ANOVA *p*-value for the whole model, one response only
                 (NaN otherwise). It is a monotone function of :math:`Q^2`.
               - ``r_train``, ``r_cv``, ``r_cv_threshold``, ``r_cv_p``: correlation of
@@ -2416,7 +2463,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 on :math:`t_a` relative to the training slope. PRESS falls exactly when
                 :math:`s_a > 1/2`; see the module notes.
               - ``cov_perm_p``: sequential permutation *p*-value for the covariance of
-                component ``a``.
+                component ``a``. The components are tested in order, so it is the largest
+                of the *p*-values of components 1 to ``a``, and never falls. After a real
+                component, the first component of noise is called significant a little
+                more often than stated: 6% to 8% of the time at 5% in simulated tables of
+                12 to 40 rows.
               - ``angle_component_deg``, ``angle_subspace_deg``: angle between each fold's
                 weight vector :math:`w_a` and the full-data one, and the largest principal
                 angle between the spans of the first ``a`` weights, each scaled by the
@@ -2445,8 +2496,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               structural rules count leading components that pass, stopping at the first
               failure, and can return 0. For ``subspace_stability``, a pair of components
               that swap inside a stable span (the span of the first fails, the span of
-              both passes) counts as two.
-            - ``press`` (pandas.Series): cross-validated PRESS in original Y units.
+              both passes) counts as two. ``q2_1se`` and ``van_der_voet`` pool the errors of
+              several responses after dividing each response's by its standard deviation, the
+              scale the model is fitted on, so a change of units changes no recommendation.
+            - ``press`` (pandas.Series): cross-validated PRESS in original Y units, summed
+              over the responses as they are recorded; no recommendation is read from it.
             - ``press_baseline`` (float): PRESS of predicting each held-out row by its
               training fold's mean.
             - ``d_ratios`` (pandas.DataFrame): Procrustes D ratio per fold and component.

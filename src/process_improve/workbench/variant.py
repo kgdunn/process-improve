@@ -24,7 +24,9 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pandas as pd
 
+from process_improve._linalg import is_negligible
 from process_improve.multivariate import PCA, PLS, MCUVScaler
+from process_improve.multivariate._common import no_component_note
 
 from ._expressions import python_literal
 from .recipe import RowId, _is_row_id, _text, _texts
@@ -167,9 +169,11 @@ class Variant:
             # molecular weight) would decide the count alone. The folds re-center and re-scale it as before.
             result = PLS.select_n_components(x, y / y.std(), random_state=random_state)
             q2, held_out, folds = result.r2y_validated["total"], "rows", result.per_fold_rmsecv.shape[1]
+            note = no_component_note(result.r2y_validated)
         else:
             result = PCA.select_n_components(x, random_state=random_state)
             q2, held_out, folds = result.q2, "cells", result.per_fold_press.shape[1]
+            note = no_component_note(q2)
         largest = dataclasses.replace(self, n_components=len(q2)).fit(table)
         return CrossValidation(
             variant=self,
@@ -181,6 +185,7 @@ class Variant:
             held_out=held_out,
             folds=int(folds),
             random_state=random_state,
+            note=note,
         )
 
     def to_python(self, frame: str = "df") -> str:
@@ -278,16 +283,23 @@ class Fit:
         cumulative = [1.0 - r / total for r in residual]
         return [cumulative[0], *np.diff(cumulative).tolist()]
 
+    @property
+    def has_residual(self) -> bool:
+        """Whether the components leave anything of the fitted rows: with every component there is, SPE is rounding."""
+        spe = self.model.spe_.iloc[:, -1]
+        return not bool(np.all(is_negligible(spe.dropna(), self.x_scaled.loc[spe.index])))
+
     def limits(self, conf_level: float = 0.95) -> dict[str, float]:
         """Return the T² and SPE limits at ``conf_level``.
 
         ``"T2"`` judges the rows the model was fitted to, by the beta law, and ``"T2 new rows"``
-        the rows it left out or never saw, by the F law (#978).
+        the rows it left out or never saw, by the F law (#978). ``"SPE"`` is NaN when the model
+        :attr:`has no residual <has_residual>`: there is no SPE to judge.
         """
         return {
             "T2": float(self.model.hotellings_t2_limit(conf_level, judged_rows="fitted")),
             "T2 new rows": float(self.model.hotellings_t2_limit(conf_level, judged_rows="new")),
-            "SPE": float(self.model.spe_limit(conf_level=conf_level)),
+            "SPE": float(self.model.spe_limit(conf_level=conf_level)) if self.has_residual else float("nan"),
         }
 
     def explain_group(
@@ -372,7 +384,8 @@ class CrossValidation:
     q2_se : pd.Series
         One standard error of ``q2``, from the spread over the folds.
     n_components : int
-        The number of components the selector's rule recommends.
+        The number of components the selector's rule recommends. It is 1 or more, so read
+        ``note`` first.
     rule : str
         That rule: ``"min"`` (the lowest prediction error) or ``"1se"`` (the fewest
         components within one standard error of it).
@@ -382,6 +395,9 @@ class CrossValidation:
         The number of fold fits behind each number of components, over all repeats.
     random_state : int
         The seed of the fold assignment.
+    note : str or None
+        That cross-validation supports no component, in words, when no Q² is above 0: the
+        warning the selector gave. None otherwise.
     """
 
     variant: Variant
@@ -393,6 +409,7 @@ class CrossValidation:
     held_out: str
     folds: int
     random_state: int
+    note: str | None = None
 
     def to_python(self) -> str:
         """Return the code that repeats this cross-validation, after the variant's code defines ``X`` and ``Y``."""

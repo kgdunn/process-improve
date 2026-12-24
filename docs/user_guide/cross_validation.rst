@@ -193,6 +193,14 @@ PCA defaults to ``"min"``; PLS defaults to ``"1se"``.
        whose predictive ability is statistically indistinguishable from the
        lowest-RMSECV one, at significance level ``alpha``.
 
+Read ``q2`` before the recommendation. When no component count has a
+:math:`Q^2` above 0, none predicts a held-out value better than the column mean
+does: ``select_n_components``, of PCA, PLS and MBPLS, then returns 1, the smallest
+model there is, and warns that cross-validation supports no component. That is weak
+evidence on a small table, where a component that is real but weak can fail it too.
+No warning is not evidence of a component either: with several responses, one of them
+can pass by chance.
+
 .. note::
 
    The original Wold PRESS-ratio cutoff, the ``threshold`` argument of
@@ -218,7 +226,7 @@ components are added.
    result = PLS.select_n_components(X, Y, max_components=8, cv=5)
 
    print(f"Recommended components: {result.n_components}")
-   print(result.rmsecv["total"])  # RMSECV per component count
+   print(result.rmsecv_scaled)  # RMSECV per component count, which the choice is read from
    print(result.r2y_validated["total"])  # Validated R2 of Y
 
 Do not scale the blocks yourself before calling either selector. In-fold
@@ -235,7 +243,13 @@ The result is a ``Bunch`` with:
 
 - ``n_components``: recommended count, chosen by ``selection_rule`` (the
   1-SE rule by default, not the lowest RMSECV; see `Selection Rules`_)
-- ``rmsecv``: root-mean-square error of cross-validation, per Y variable and overall
+- ``rmsecv_scaled`` / ``se_rmsecv_scaled``: the root-mean-square error of
+  cross-validation that count is read from, and its standard error. Each Y
+  variable's error is in its own standard deviations, the scale the model is fitted
+  on, so the recommendation does not depend on the units of a Y variable
+- ``rmsecv``: the same error in the units of Y, per Y variable and overall. The
+  variable with the largest numbers dominates the overall one, and the
+  recommendation does not follow it
 - ``se_rmsecv`` / ``q2_se``: the standard error of that curve, on the RMSECV
   and the :math:`Q^2` scale respectively
 - ``r2y_validated`` / ``r2x_validated``: validated explained variance, per

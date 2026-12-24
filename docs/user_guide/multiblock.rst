@@ -120,7 +120,7 @@ The natural multi-block split is:
    model = MBPLS(n_components=3).fit(x_blocks, y_df)
    print(model.display_results())
 
-   # How predictive is each component? Lower risk_pct = more significant.
+   # Which components are real? Read in order: a risk is never below that of a component before it.
    sig = randomization_test_mbpls(model, x_blocks, y_df, n_permutations=200, random_state=0)
    print(sig)
 

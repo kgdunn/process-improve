@@ -46,6 +46,7 @@ from ._common import (
     components_to_fit,
     constant_columns,
     epsqrt,
+    one_unless_supported,
     refuse_empty_block,
     resolve_loop_settings,
     unobserved_columns,
@@ -1714,8 +1715,8 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         """Horn (1965) parallel analysis component-count estimate.
 
         Generates ``n_simulations`` random matrices of the same shape as
-        ``X``, computes their eigenvalues, and retains every observed
-        component whose eigenvalue exceeds the ``quantile`` of the null
+        ``X``, scales them as ``X`` is scaled, computes their eigenvalues,
+        and retains every observed component whose eigenvalue exceeds the ``quantile`` of the null
         distribution at the same rank. Widely regarded in psychometrics
         as the best simple retention rule for PCA.
 
@@ -1750,7 +1751,12 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             Unlike :meth:`minka_mle`, which is mean-centered but never
             unit-variance scaled, parallel analysis defaults to autoscaling
             here so wildly different column scales do not dominate the null
-            comparison.
+            comparison. The null matrices are scaled the same way, so the
+            eigenvalues of a correlation matrix are compared with those of
+            correlation matrices. With ``False``, ``X`` stays in its own
+            units while the ``"normal"`` null has unit variance, so use
+            ``surrogate="permutation"`` unless noise in ``X`` has unit
+            variance too.
         random_state : int, numpy.random.Generator or None, optional
             Seed or generator for the null-matrix simulations.
 
@@ -1801,11 +1807,14 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             msg = f"surrogate must be one of {known_surrogates}; got {surrogate!r}."
             raise ValueError(msg)
 
+        varies = np.ptp(X_arr, axis=0) > 0  # a constant column adds nothing to X's trace, nor to the null's
         rng = np.random.default_rng(random_state)
         null_eigs = np.zeros((n_simulations, observed.size))
         for i in range(n_simulations):
             if surrogate == "normal":
                 R = rng.standard_normal((n, p))
+                if scale and n > 1:  # as X was: the trace is then the same in every draw, and in X
+                    R = R * varies / R.std(axis=0, ddof=1)
             else:
                 # Permute each column on its own. Shuffling whole rows would leave the
                 # correlation structure exactly as it is and produce no null at all.
@@ -1981,7 +1990,11 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         result : sklearn.utils.Bunch
             With keys:
 
-            - ``n_components`` - recommended number of components (int).
+            - ``n_components`` - recommended number of components (int). It is
+              1, with a :class:`SpecificationWarning`, when no count predicts
+              a held-out value better than its column's mean does, that is
+              when no ``q2`` is above 0. With as many components as the data
+              have, ``q2`` is 0 under ``"ekf"`` whatever the data are.
             - ``press`` - pooled PRESS per component count (pd.Series,
               indexed ``1..A_max``). Under ``cv_scheme="ekf"`` with
               ``scale_inside_folds=True`` this is measured in the space each
@@ -2185,6 +2198,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             q2_cumulative=q2.to_numpy(),
             min_q2_increase=min_q2_increase,
         )
+        recommended = one_unless_supported(recommended, q2)
 
         # A criterion that never turns over has not found an optimum: it has run
         # out of components to evaluate. The count returned is then the largest

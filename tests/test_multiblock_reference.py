@@ -3274,34 +3274,71 @@ def _association(model: MBPLS) -> np.ndarray:
     return np.where(size > EPSQRT, np.abs(np.sum(t * u, axis=0)) / np.where(size > EPSQRT, size, 1.0), 0.0)
 
 
-def test_the_randomization_test_counts_the_permutations_that_reach_the_fit_by_hand() -> None:
-    """Each permutation of Y's rows is fitted afresh; a component's risk counts those at least as associated.
+def _chance_by_hand(
+    model: MBPLS, blocks: dict[str, pd.DataFrame], y: pd.DataFrame, orders: list[np.ndarray], passes: int = 1
+) -> np.ndarray:
+    """Return the association of one component with permuted rows of what the model's earlier components leave of Y.
 
-    The third component has no Y-score, so its association is 0 in the fit and in every
-    permutation: a tie, which counts, so its risk is 100%. The permutations are drawn as
-    ``random_state`` draws them, with the rows of Y taken by position.
+    One row per permutation, one column per component. The blocks and Y are autoscaled and deflated
+    here from the fitted scores and loadings, and the component is ``passes`` rounds of the
+    hierarchical NIPALS of Westerhuis, Kourti and MacGregor (1998); one round is exact for one response.
     """
-    blocks, y = _blocks_of_two_directions()
+    scaled = {name: ((block - block.mean()) / block.std()).to_numpy() for name, block in blocks.items()}
+    y_left = ((y - y.mean()) / y.std()).to_numpy()
+    out = np.zeros((len(orders), model.n_components_))
+    for a in range(model.n_components_):
+        for k, order in enumerate(orders):
+            permuted = y_left[order]
+            u = permuted[:, np.argmax((permuted**2).sum(axis=0))]
+            for _ in range(passes):
+                scores = []
+                for block in scaled.values():
+                    weights = block.T @ u
+                    scores.append(block @ weights / np.linalg.norm(weights) / np.sqrt(block.shape[1]))
+                super_weight = np.array(scores) @ u
+                t = np.array(scores).T @ super_weight / np.linalg.norm(super_weight)
+                c = permuted.T @ t / (t @ t)
+                u = permuted @ c / (c @ c)
+            out[k, a] = abs(t @ u) / (np.linalg.norm(t) * np.linalg.norm(u))
+        t = model.super_scores_.to_numpy()[:, a]
+        scaled = {
+            name: block - np.outer(t, model.block_loadings_[name].to_numpy()[:, a]) for name, block in scaled.items()
+        }
+        y_left = y_left - np.outer(t, model.super_y_loadings_.to_numpy()[:, a])
+    return out
+
+
+def test_the_randomization_test_counts_the_permutations_that_reach_the_fit_by_hand() -> None:
+    """Component a is tested on what the a - 1 before it leave: Y's rows are permuted there, and one component fitted.
+
+    The permutations are drawn as ``random_state`` draws them, with the rows of Y taken by position.
+    """
+    rng = np.random.default_rng(5)
+    blocks = {"a": pd.DataFrame(rng.standard_normal((10, 3))), "b": pd.DataFrame(rng.standard_normal((10, 2)))}
+    y = pd.DataFrame({"y": 0.3 * blocks["a"][0] + 0.8 * blocks["b"][1] + rng.standard_normal(10)})
     y.index = [f"r{i}" for i in range(10)][::-1]  # labels that differ from the positions
-    with pytest.warns(SpecificationWarning, match="nothing left in Y"):
-        model = MBPLS(n_components=3).fit(blocks, y)
+    model = MBPLS(n_components=2).fit(blocks, y)
     observed = _association(model)
-    assert observed[2] == 0.0
-    rng = np.random.default_rng(11)
-    exceed = np.zeros(3)
-    for _ in range(20):
-        with pytest.warns(SpecificationWarning, match="nothing left in Y"):
-            permuted = MBPLS(n_components=3).fit(blocks, y.iloc[rng.permutation(10)])
-        exceed += _association(permuted) >= observed
-    assert np.all((exceed[:2] > 0) & (exceed[:2] < 20))  # counts that depend on the permutations drawn
-    assert exceed[2] == 20
+    draws = np.random.default_rng(11)
+    exceed = (_chance_by_hand(model, blocks, y, [draws.permutation(10) for _ in range(20)]) >= observed).sum(axis=0)
+    assert np.all((exceed > 0) & (exceed < 20))  # counts that depend on the permutations drawn
     expected = pd.DataFrame(
-        {"observed": observed, "risk_pct": 100.0 * (exceed + 1) / 21}, index=pd.Index([1, 2, 3], name="component")
+        {"observed": observed, "risk_pct": 100.0 * (np.maximum.accumulate(exceed) + 1) / 21},
+        index=pd.Index([1, 2], name="component"),
     )
     for _ in range(2):  # the same seed draws the same permutations
-        with pytest.warns(SpecificationWarning, match="nothing left in Y"):
-            result = randomization_test_mbpls(model, blocks, y, n_permutations=20, random_state=11)
+        result = randomization_test_mbpls(model, blocks, y, n_permutations=20, random_state=11)
         pd.testing.assert_frame_equal(result, expected, rtol=1e-12)
+
+
+def test_a_component_with_no_y_score_has_a_risk_of_100_percent() -> None:
+    """The blocks hold two directions: the third component's association is 0, which every permutation reaches."""
+    blocks, y = _blocks_of_two_directions()
+    with pytest.warns(SpecificationWarning, match="nothing left in Y"):
+        model = MBPLS(n_components=3).fit(blocks, y)
+    result = randomization_test_mbpls(model, blocks, y, n_permutations=20, random_state=11)
+    assert result.loc[3, "observed"] == 0.0
+    assert result.loc[3, "risk_pct"] == 100.0
 
 
 def test_the_randomization_test_draws_200_permutations_by_default() -> None:
@@ -3313,29 +3350,13 @@ def test_the_randomization_test_draws_200_permutations_by_default() -> None:
     np.testing.assert_allclose(risk * 201 / 100, np.round(risk * 201 / 100), atol=1e-9)
 
 
-def _fits_recorded(monkeypatch: pytest.MonkeyPatch) -> list[tuple[dict, list]]:
-    """Record the settings of every MBPLS fitted from here on, and the row labels of the Y it is given."""
-    seen: list[tuple[dict, list]] = []
-    fit = MBPLS.fit
-
-    def recording_fit(self: MBPLS, X: dict[str, pd.DataFrame], y: pd.DataFrame) -> MBPLS:
-        seen.append((self.get_params(), list(y.index)))
-        return fit(self, X, y)
-
-    monkeypatch.setattr(MBPLS, "fit", recording_fit)
-    return seen
-
-
-def test_the_randomization_test_refits_each_permutation_with_the_models_own_settings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Each permutation is fitted with the fitted model's settings, only the rows of Y changed (#1072).
+def test_the_randomization_test_fits_each_permutation_with_the_models_own_settings() -> None:
+    """Each permutation's component is fitted with the fitted model's settings (#1072).
 
     The model stops every component after two NIPALS passes, as ``tol=1e-2`` and ``max_iter=2``
     say, on three responses, where two passes do not converge. The permuted fits used to take
     the defaults and converge, so the model's statistic was set against the null of another
-    estimator: 17 and 5 of these 20 permutations reach it with its own settings, 19 and 3 with
-    the defaults.
+    estimator.
     """
     rng = np.random.default_rng(1)
     latent = rng.standard_normal((12, 2))
@@ -3344,43 +3365,41 @@ def test_the_randomization_test_refits_each_permutation_with_the_models_own_sett
         "b": pd.DataFrame(latent @ rng.standard_normal((2, 2)) + 0.5 * rng.standard_normal((12, 2))),
     }
     y = pd.DataFrame(0.3 * latent @ rng.standard_normal((2, 3)) + rng.standard_normal((12, 3)), columns=list("pqr"))
-    settings = {"tol": 1e-2, "max_iter": 2, "algorithm": "nipals", "missing_data_settings": {}}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", SpecificationWarning)  # two passes do not converge
+    settings = {"tol": 1e-12, "max_iter": 2, "algorithm": "nipals", "missing_data_settings": {}}
+    with pytest.warns(SpecificationWarning, match="converge"):
         model = MBPLS(n_components=2, **settings).fit(blocks, y)
-        observed = _association(model)
-        draws = np.random.default_rng(5)
-        exceed = np.zeros(2)
-        for _ in range(20):
-            permuted = MBPLS(n_components=2, **settings).fit(blocks, y.iloc[draws.permutation(12)])
-            exceed += _association(permuted) >= observed
-        seen = _fits_recorded(monkeypatch)
-        result = randomization_test_mbpls(model, blocks, y, n_permutations=20, random_state=5)
+    observed = _association(model)
+    draws = np.random.default_rng(5)
+    orders = [draws.permutation(12) for _ in range(100)]
+    exceed, converged = (
+        (_chance_by_hand(model, blocks, y, orders, passes) >= observed).sum(axis=0) for passes in (2, 99)
+    )
+    assert np.any(exceed != converged)  # the two estimators' nulls differ
+    result = randomization_test_mbpls(model, blocks, y, n_permutations=100, random_state=5)
     expected = pd.DataFrame(
-        {"observed": observed, "risk_pct": 100.0 * (exceed + 1) / 21}, index=pd.Index([1, 2], name="component")
+        {"observed": observed, "risk_pct": 100.0 * (np.maximum.accumulate(exceed) + 1) / 101},
+        index=pd.Index([1, 2], name="component"),
     )
     pd.testing.assert_frame_equal(result, expected, rtol=1e-12)
-    assert [params for params, _ in seen] == [model.get_params()] * 20
 
 
-def test_the_randomization_test_takes_a_random_state_and_seed_is_its_deprecated_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_randomization_test_takes_a_random_state_and_seed_is_its_deprecated_name() -> None:
     """``random_state`` takes an int or a Generator, as across the package; ``seed`` still works, and warns."""
     blocks, y = _blocks_of_two_directions()
     model = MBPLS(n_components=1).fit(blocks, y)
-    draws = np.random.default_rng(4)
-    rows = [list(y.index[draws.permutation(10)]) for _ in range(3)]
-    seen = _fits_recorded(monkeypatch)
-    randomization_test_mbpls(model, blocks, y, n_permutations=3, random_state=4)
-    randomization_test_mbpls(model, blocks, y, n_permutations=3, random_state=np.random.default_rng(4))
+    from_int = randomization_test_mbpls(model, blocks, y, n_permutations=50, random_state=4)
+    from_generator = randomization_test_mbpls(
+        model, blocks, y, n_permutations=50, random_state=np.random.default_rng(4)
+    )
     message = (
         r"^process_improve\.multivariate\.methods\.randomization_test_mbpls\(seed=\.\.\.\) is deprecated since "
         r"2\.4\.0 and will be removed in 3\.0; use random_state instead\.$"
     )
     with pytest.warns(DeprecationWarning, match=message):
-        randomization_test_mbpls(model, blocks, y, n_permutations=3, seed=4)
-    assert [labels for _, labels in seen] == rows * 3
+        from_seed = randomization_test_mbpls(model, blocks, y, n_permutations=50, seed=4)
+    pd.testing.assert_frame_equal(from_generator, from_int)
+    pd.testing.assert_frame_equal(from_seed, from_int)
+    assert not randomization_test_mbpls(model, blocks, y, n_permutations=50, random_state=5).equals(from_int)
     with (
         pytest.warns(DeprecationWarning, match=message),
         pytest.raises(TypeError, match=r"^Pass random_state only: seed is its deprecated name\.$"),

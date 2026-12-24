@@ -23,6 +23,7 @@ from sklearn.model_selection import KFold, RepeatedKFold, RepeatedStratifiedKFol
 from sklearn.utils import Bunch
 from sklearn.utils.validation import check_array
 
+from process_improve._linalg import is_negligible
 from process_improve._warnings import user_stacklevel
 
 # Names re-exported to the rest of the package. Declared explicitly so CodeQL
@@ -982,6 +983,59 @@ def _vandervoet_randomization(
             recommended = a + 1
             break
     return recommended, p_values
+
+
+def rms_held_out_error(press: np.ndarray | float, n_cells: np.ndarray | float) -> np.ndarray:
+    """Return the root mean squared held-out error: PRESS over the held-out cells that entered it.
+
+    A cell with no observed value, or no prediction, adds nothing to PRESS, so it is not counted
+    either. Counting it made the error too small by the root of the fraction observed. The error is
+    NaN, not 0, where no cell was judged.
+    """
+    cells = np.asarray(n_cells, dtype=float)
+    return np.sqrt(press / np.where(cells > 0, cells, np.nan))
+
+
+def no_component_note(q2: pd.DataFrame | pd.Series) -> str | None:
+    """Say that cross-validation supports no component, or return None where some Q2 is above 0.
+
+    ``q2`` has one row per component count evaluated, and a column per response and for the responses
+    pooled where there are several: a count that predicts one response is support. Under the ekf
+    scheme of PCA, as many components as the data have leave a held-out cell at the column mean it
+    started from, so that Q2 is 0 whatever the data are.
+    """
+    judged = pd.DataFrame(q2).dropna(how="all")
+    if judged.empty or bool(((judged > 0) & ~is_negligible(judged, 1.0)).any(axis=None)):
+        return None
+    return (
+        f"Cross-validation supports no component: none of the {len(judged)} component counts evaluated predicts a "
+        "held-out value better than its column's mean does (no Q2 is above 0). The count returned is 1, the smallest "
+        "model there is, not a component found. On a small table a component that is real but weak can fail this too."
+    )
+
+
+def one_unless_supported(recommended: int, q2: pd.DataFrame | pd.Series) -> int:
+    """Return ``recommended``, or 1 with a warning when :func:`no_component_note` has something to say.
+
+    Where no count predicts better than the mean, the lowest error is only the least bad: on noise, that of
+    the full rank for PCA.
+    """
+    note = no_component_note(q2)
+    if note is None:
+        return recommended
+    warnings.warn(note, SpecificationWarning, stacklevel=user_stacklevel())
+    return 1
+
+
+def pooling_scale(y: np.ndarray) -> np.ndarray:
+    """Return what each response's error is multiplied by before errors are pooled over the responses.
+
+    That is 1 over its standard deviation, the scale a model is fitted on, so a count of components chosen
+    on the pooled error does not follow the units a response is recorded in. A response whose observed
+    values are all equal gets 0: it has no scale, and nothing to say about the count.
+    """
+    varies = np.fmax.reduce(y) > np.fmin.reduce(y)  # one per response: reduce runs over the rows, both skip NaN
+    return np.divide(1.0, column_sd(y), out=np.zeros(y.shape[1]), where=varies)
 
 
 def _equal_weight_r2_total(per_target: np.ndarray) -> np.ndarray:

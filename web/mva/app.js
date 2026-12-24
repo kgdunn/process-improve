@@ -165,10 +165,12 @@ async function refit() {
   await drawComponents();
 }
 
-const limitsOf = (name) => [
-  { value: state.fit.limits["0.95"][name], label: "95%" },
-  { value: state.fit.limits["0.99"][name], label: "99%" },
-];
+// A model with every component leaves no residual: its SPE has no limit (null), and no line to draw.
+const limitsOf = (name) =>
+  [
+    { value: state.fit.limits["0.95"][name], label: "95%" },
+    { value: state.fit.limits["0.99"][name], label: "99%" },
+  ].filter((limit) => limit.value !== null);
 
 async function bindViews() {
   const Plotly = await plotly();
@@ -212,7 +214,7 @@ async function bindViews() {
       (s) =>
         sequenceFigure([{ name: "SPE", ids: fit().rowIds, y: fit().SPE }], fitted(s), {
           limits: limitsOf("SPE"),
-          yTitle: "SPE",
+          yTitle: limitsOf("SPE").length ? "SPE" : "SPE (no residual left)",
         }),
       { Plotly },
     ),

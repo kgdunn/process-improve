@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from tests.web._browser import close
@@ -149,6 +151,20 @@ def test_cross_validation_runs_when_asked_and_a_bar_sets_the_number_of_component
 
 
 @pytest.mark.dataset
+def test_on_noise_the_page_says_that_no_component_is_supported(page) -> None:
+    """The statement stands first and alone: no recommendation beside it, on the chart or off, and no fit "warned"."""
+    noise = pd.DataFrame(np.random.default_rng(1).normal(size=(24, 5)), columns=list("abcde")).to_csv(index=False)
+    page.set_input_files("#open-file", {"name": "noise.csv", "mimeType": "text/csv", "buffer": noise.encode()})
+    ready(page)
+    page.click("#cross-validate")
+    page.wait_for_function("document.getElementById('cv').data?.length === 2")
+    sentence = page.text_content("#cv-sentence")
+    assert sentence.startswith("Cross-validation supports no component")
+    assert "Recommended" not in sentence
+    assert "supports no component" not in page.text_content("#cv-notes")
+    assert page.evaluate("document.getElementById('cv').layout.annotations.length") == 0
+
+
 def test_why_are_these_rows_different_ranks_the_variables_with_their_evidence(page) -> None:
     open_ldpe(page)
     page.evaluate("cols => window.__mva.store.select('cols', cols)", ["Conv", "Mn", "Mw", "LCB", "SCB"])
