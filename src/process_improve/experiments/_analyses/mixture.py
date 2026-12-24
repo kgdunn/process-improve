@@ -84,6 +84,50 @@ def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
     return fractions if np.allclose(settings.sum(axis=1), 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE) else []
 
 
+#: A total of the factors is constant to rounding, or nearly so, when it varies over the runs by no more than this
+#: fraction of what the factor that varies the most adds to it. The factors of a factorial give 1 or more.
+_CONSTANT, _NEARLY_CONSTANT = 1e-6, 0.2
+
+
+def what_the_runs_hold(df: pd.DataFrame, factor_cols: list[str], *, scheffe_form: bool) -> dict[str, Any]:
+    """Return what the runs show of a total that the numeric factors keep, as entries of a fit's result.
+
+    - ``{"mixture_components": [...]}``: factors between 0 and 1 whose settings sum to 1 in every run.
+    - ``{"mixture_components": []}``: the factors move freely, so a model of them is of process factors. No sum of
+      the factors' columns, each times a constant, is the same in every run or nearly so: a factorial has none.
+    - ``{"constant_total": {...}}``: another sum is the same in every run, such as that of components in percent, or
+      for a model of *scheffe_form* nearly so. It has the ``factors`` in the sum, and the ``low`` and ``high`` of
+      their total over the runs, both ``None`` for factors that enter the sum with different weights.
+    - Nothing: the runs do not show it, as a design with no more runs than factors.
+    """
+    numeric = [c for c in factor_cols if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])]
+    values = df[numeric].to_numpy(dtype=float)
+    values = np.unique(values[np.isfinite(values).all(axis=1)], axis=0)
+    varies = np.ptp(values, axis=0) > 0 if len(values) else np.zeros(len(numeric), dtype=bool)
+    names, values = [name for name, moves in zip(numeric, varies, strict=True) if moves], values[:, varies]
+    if len(names) < 2:
+        return {"mixture_components": []}
+    if np.isin(values, (0.0, 1.0)).all():  # the indicators of a categorical factor's levels, or a factorial
+        return {} if np.allclose(values.sum(axis=1), 1.0) else {"mixture_components": []}
+    weights, _, rank, _ = np.linalg.lstsq(values, np.ones(len(values)), rcond=None)
+    parts = np.ptp(values * weights, axis=0)
+    spread = np.ptp(values @ weights) / parts.max() if parts.max() > 0 else np.inf
+    if spread > _NEARLY_CONSTANT:
+        return {"mixture_components": []}
+    exact = spread <= _CONSTANT
+    tolerance = _CONSTANT if exact else _NEARLY_CONSTANT
+    held = np.flatnonzero(parts > tolerance * parts.max())
+    alike = bool(np.ptp(weights[held]) <= tolerance * np.abs(weights).max())
+    # With no more runs than factors some weights always give a constant; equal ones are no accident.
+    if not (alike and (exact or scheffe_form)) and not (exact and len(values) > rank):
+        return {}
+    factors, total = [names[j] for j in held], values[:, held].sum(axis=1)
+    if alike and values[:, held].min() >= -1e-9 and np.allclose(total, 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE):
+        return {"mixture_components": factors}
+    low, high = (float(total.min()), float(total.max())) if alike else (None, None)
+    return {"constant_total": {"factors": factors, "low": low, "high": high}}
+
+
 def spans_constant(ols_result: RegressionResultsWrapper) -> bool:
     """Whether a fit with no intercept has terms that make up the constant to within ``BLEND_SUM_TOLERANCE``.
 

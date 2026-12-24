@@ -359,7 +359,7 @@ def _is_blend_model(
 
     The components are not free to move one at a time, so the surface has no meaning off the
     simplex, and neither has a stationary point, a gradient or a sphere worked there. The model
-    says that they are the components (:func:`_is_of_a_blend`), and for a *method* that works in
+    says that they are the components (:func:`is_of_a_blend`), and for a *method* that works in
     a mixture region, so does a *region* that is a mixture of its factors.
 
     Raises
@@ -374,7 +374,7 @@ def _is_blend_model(
     is_mixture = region is not None and region.kind == "mixture" and set(region.mixture_names) == set(factor_names)
     if is_mixture and method in _IN_A_MIXTURE_REGION:
         return True
-    if not _is_of_a_blend(model, factor_names):
+    if not is_of_a_blend(model, factor_names, method):
         return False
     alone = {parts[0] for parts in terms if len(parts) == 1}
     others = set(factor_names) - set(model.get("mixture_components") or alone)
@@ -383,28 +383,64 @@ def _is_blend_model(
     raise ValueError(_not_one_blend(method, others))
 
 
+#: The methods that a stored result of a fit, which does not say whether it is of a blend, was never refused by for
+#: its form: they still read it as a model of process factors. A model written by hand has no ``"coding"``.
+_ANSWERS_A_STORED_FIT = {"desirability", "pareto_front", "steepest_path"}
+
+
 def fit_says_blend(model: Mapping[str, Any]) -> bool | None:
     """Whether a fit is of a blend, by what it says of itself, or None when it says nothing.
 
-    ``analyze_experiment`` names the ``"mixture_components"`` of every fit, none for a fit that is not to
-    blends. A result without them, stored by an earlier version, that says how its factors are coded is of
-    process factors: the earlier versions coded no Scheffe model.
+    ``analyze_experiment`` names the ``"mixture_components"`` of a fit to blends, and gives an empty list for one
+    whose runs show that the factors move freely. A result without the key, as one stored by an earlier version,
+    still names its model, and a Scheffe model is of a blend.
     """
+    from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS  # noqa: PLC0415
+
     if (components := model.get("mixture_components")) is not None:
         return bool(components)
-    return False if model.get("coding") == "coded" or model.get("factor_coding") else None
+    return True if (model.get("model_summary") or {}).get("model") in SCHEFFE_MODELS else None
 
 
-def _is_of_a_blend(model: Mapping[str, Any], factor_names: list[str]) -> bool:
+def refuse_constant_total(model: Mapping[str, Any]) -> None:
+    """Refuse a fit whose runs hold a total of the factors, other than 1, that no method or plot would keep.
+
+    ``analyze_experiment`` gives it as ``"constant_total"``. The factors are then the parts of a blend in other
+    units, percent say, or proportions that were rounded, and a setting at another total was never run.
+    """
+    held = model.get("constant_total")
+    if not held:
+        return
+    names, low, high = held["factors"], held["low"], held["high"]
+    if low is None:
+        found = f"The runs hold a combination of the factors {names} constant"
+        remedy = "Leave one of them out of the model, as the others set it, and fit it again."
+    elif high - low <= _ON_RESTRICTION * abs(high):
+        found = f"The runs hold the total of {names} at {high:g}"
+        remedy = f"Give them as fractions of the total, each divided by {high:g}, so that they sum to 1, and fit again."
+    else:
+        found = f"The settings of {names} sum to between {low:g} and {high:g} in the runs"
+        remedy = "Give them as fractions that sum to 1 in every run, and fit model='scheffe_quadratic' to them."
+    msg = (
+        f"{found}, so they are the parts of a blend and do not move one at a time: the model says nothing of a "
+        f"setting with another total. {remedy}"
+    )
+    raise ValueError(msg)
+
+
+def is_of_a_blend(model: Mapping[str, Any], factor_names: list[str], method: str) -> bool:
     """Whether a model of any order is of a blend: what its fit says, or else its form.
 
-    The form decides only for a model whose fit says nothing (:func:`fit_says_blend`), such as one written
-    by hand: ``y ~ A * B - 1`` of process factors has that of a Scheffe model. The Scheffe model of second
-    order or more has no intercept and no power, and a blending term. The linear one has the form of any
+    The form decides only for a model whose fit says nothing (:func:`fit_says_blend`): one written by hand, or a
+    stored result. ``y ~ A * B - 1`` of process factors has the form of a Scheffe model too, so the methods that
+    answered for a stored result whatever its form (:data:`_ANSWERS_A_STORED_FIT`) still do. The Scheffe model of
+    second order or more has no intercept and no power, and a blending term. The linear one has the form of any
     first-order model without an intercept, so it is not read as a blend.
     """
     if (says := fit_says_blend(model)) is not None:
         return says
+    if "coding" in model and method in _ANSWERS_A_STORED_FIT:
+        return False
     crossed = False
     for entry in model["coefficients"]:
         products = [parts for parts, _ in _parsed_terms([entry], factor_names)]
@@ -523,13 +559,13 @@ def _blends_of(
     """
     if method not in {"desirability", "pareto_front"}:
         return None
-    of_a_blend = [_is_of_a_blend(model, factor_names) for model in fitted_models]
+    of_a_blend = [is_of_a_blend(model, factor_names, method) for model in fitted_models]
     if not any(of_a_blend):
         return None
     components: set[str] = set()
     for model, blend in zip(fitted_models, of_a_blend, strict=True):
         parsed = [parts for parts, _ in _parsed_terms(model["coefficients"], factor_names)]
-        says_process = fit_says_blend(model) is False or () in parsed or any(len(parts) > 1 for parts in parsed)
+        says_process = "coding" in model or () in parsed or any(len(parts) > 1 for parts in parsed)
         if not blend and says_process:
             msg = (
                 "One model is of a blend, by its mixture_components or by its form, that of a Scheffe model, and "
@@ -1232,7 +1268,9 @@ def _steepest_path(
     factor_names = model["factor_names"]
     start = _coded_point(base or {}, factor_names, "base")
     coding, constraints = _path_limits(region, factor_names, dict(factor_ranges or {}))
+    # A model of a blend was refused before this, so the path is told not to read the model by its form again.
     path_model = {"coefficients": model["coefficients"], "factor_names": factor_names, "factor_coding": coding}
+    path_model["mixture_components"] = []
     goal = "minimize" if direction == "descent" else "maximize"
     try:
         return _path_from(path_model, start, step_size, n_steps, goal, constraints)  # type: ignore[arg-type]
@@ -3715,6 +3753,7 @@ def _check_fitted_models(fitted_models: list[dict[str, Any]], method: str) -> No
             )
             raise ValueError(msg)
         check_components(model, model["factor_names"])
+        refuse_constant_total(model)
     if method in _SINGLE_RESPONSE_METHODS and len(fitted_models) > 1:
         names = [m.get("response_name", f"model {i}") for i, m in enumerate(fitted_models)]
         msg = (
@@ -3907,6 +3946,7 @@ def _desirability_result(  # noqa: PLR0913
             "importance": importances[i],  # response_importance, when given, in place of the goal's
             **_scatter_of(model),
             **{key: model[key] for key in ("factor_coding", "factor_levels") if model.get(key)},
+            **{key: model[key] for key in ("mixture_components",) if key in model},
         }
         for i, (model, goal) in enumerate(zip(fitted_models, aligned_goals, strict=True))
     ]
@@ -4135,11 +4175,15 @@ def optimize_responses(  # noqa: PLR0913
         gives; one written by hand needs them, or the region. A fit with those
         components is of a blend whatever its form, and one fitted in coded units is
         put back in proportions first, so every setting reported is a proportion. A
-        fit that names no components is of process factors, also without an intercept:
-        ``analyze_experiment`` gives an empty list then. Only a model without that key and
-        without its factors' coding, one written by hand say, is read by its form. A model
-        in which some
-        factor is not a component needs the region of the mixture and its process
+        fit with an empty list, which ``analyze_experiment`` gives when the runs show that
+        the factors move freely, is of process factors, also without an intercept. A fit
+        whose runs hold another total of the factors, such as components in percent, has a
+        ``"constant_total"`` instead and is refused: give fractions that sum to 1. A model
+        written by hand has none of these and is read by its form. Neither has a result
+        stored by an earlier version: one of a named Scheffé model is of a blend, and any
+        other is searched over its box, as it was then. Fit such a mixture again, whether
+        by a formula or, in coded units, by ``"main_effects"``, ``"interactions"`` or
+        ``"quadratic"``. A model in which some factor is not a component needs the region of the mixture and its process
         factors.
 
         The desirability result also carries ``proven_optimal``: whether no

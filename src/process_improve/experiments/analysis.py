@@ -66,6 +66,7 @@ from process_improve.experiments._analyses.mixture import (
     run_mixture_lenth,
     run_mixture_significance,
     spans_constant,
+    what_the_runs_hold,
 )
 from process_improve.experiments._analyses.model_selection import (
     _Formula,
@@ -1052,16 +1053,21 @@ class _Fit:
         same_model = np.allclose(refit.fittedvalues, self.ols.fittedvalues, rtol=0.0, atol=1e-8 * scale)
         return refit if same_model or _rank(refit) > _rank(self.ols) else self.ols
 
-    def components(self) -> dict[str, list[str]]:
-        """Return ``{"mixture_components": [...]}``, the factors that are the components of a mixture.
+    def components(self) -> dict[str, Any]:
+        """Return the entries of the result that say whether the fit is to blends, as far as the runs show it.
 
-        The list is empty for a fit that is not to blends: a model of process factors without an intercept has
-        the form of a Scheffe model, and this tells them apart. There is no such key for a Scheffe model fitted to
-        runs that do not sum to 1, for which the runs and the model disagree.
+        A model of process factors without an intercept has the form of a Scheffe model, so its form does not say.
+        A named Scheffe model fitted to proportions rounded so far that their sums miss 1 says so by its name.
         """
         pure = _looks_like_mixture(self.df, self.factor_cols)
-        found = list(self.factor_cols if pure else _mixture_components(self.df, self.factor_cols))
-        return {"mixture_components": found} if found or self.model not in SCHEFFE_MODELS else {}
+        if found := list(self.factor_cols if pure else _mixture_components(self.df, self.factor_cols)):
+            return {"mixture_components": found}
+        no_intercept = not any(name == "Intercept" for name in self.ols.model.exog_names)
+        held = what_the_runs_hold(self.df, self.factor_cols, scheffe_form=no_intercept)
+        total = held.get("constant_total")
+        rounded = total is not None and total["low"] is not None and 0.8 < total["low"] <= total["high"] < 1.2
+        named = self.model in SCHEFFE_MODELS
+        return {} if named and (rounded or held.get("mixture_components") == []) else held
 
     def factor_coding(self) -> tuple[pd.DataFrame, dict[str, Any]]:
         """Return the data on the coefficients' coded scale, and how each factor not already on it was coded."""
@@ -1813,7 +1819,9 @@ def analyze_experiment(  # noqa: PLR0913
         each factor of labels in the model, and of its blocks, are under ``factor_levels``, in the order
         the contrasts code them; those of a numeric factor taken as a category, ``C(x)``, are under
         ``numeric_levels``. The factors that are the components of a mixture, whose settings sum to 1 in
-        every run, are under ``mixture_components``, an empty list when there are none.
+        every run, are under ``mixture_components``, an empty list when the runs show that the factors move
+        freely. Runs that hold another total of the factors, as those of components in percent do, have it
+        under ``constant_total`` instead: its ``factors``, and the ``low`` and ``high`` of their total.
     new_points : DataFrame or None
         For prediction or confirmation testing, and for the predictions of
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the
