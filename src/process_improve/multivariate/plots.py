@@ -1698,7 +1698,7 @@ def effect_summary_plot(
     with the residual alongside for scale. This is the plot to read first: it says which
     factor the variation actually belongs to, before any score plot is opened.
 
-    Permutation p-values are annotated on the bars when
+    The p-values are annotated on the bars when
     :meth:`~process_improve.multivariate.ASCA.permutation_test` has been run, because a
     term's fraction and its significance answer different questions: a term can hold a large
     fraction simply by having many degrees of freedom.

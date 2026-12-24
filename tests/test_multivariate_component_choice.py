@@ -200,8 +200,9 @@ class TestCrossValidationThatSupportsNoComponent:
 class TestAscaTestsHoldTheirLevel:
     """A term with no effect was called real in 20% of the tables, at a stated 5% (#1978).
 
-    A 2 x 3 design with two runs per combination, four responses, and 19 permutations: p is 0.05, the
-    smallest there is, when the observed sum of squares is above all 19. The other two terms are real
+    A 2 x 3 design with two runs per combination, four responses, and 19 random
+    rotations unless said otherwise: p is 0.05, the smallest there is, when the observed sum of squares is above
+    all 19. The other two terms are real
     and large where ``other_terms`` is not 0.
     """
 
@@ -216,12 +217,29 @@ class TestAscaTestsHoldTheirLevel:
         return pd.DataFrame(X)
 
     @pytest.mark.slow
-    @pytest.mark.parametrize(("term", "other_terms"), [("A", 5.0), ("B", 0.0), ("A:B", 5.0)])
-    def test_the_permutation_test_rejects_noise_at_its_level(self, term: str, other_terms: float) -> None:
-        """At 5%, whatever the size of the other terms."""
+    def test_every_term_of_noise_is_rejected_at_its_level(self) -> None:
+        """At 5% and at 1%, for each of the three terms of 1,500 tables of noise."""
+        rng = np.random.default_rng(0)
+        pvalues = pd.DataFrame(
+            [
+                ASCA()
+                .fit(self._response(rng, "A", 0.0), self.DESIGN)
+                .permutation_test(n_permutations=99, random_state=rng)
+                for _ in range(1500)
+            ]
+        )
+        for term in ("A", "B", "A:B"):
+            for level in (0.05, 0.01):
+                rejected = iter(pvalues[term] <= level)
+                assert_rate(lambda _, rejected=rejected: next(rejected), level, draws=1500)
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("term", ["A", "A:B"])
+    def test_large_other_terms_leave_the_level_as_it_is(self, term: str) -> None:
+        """The two terms beside the one tested are 5 noise standard deviations each."""
 
         def rejects(rng: np.random.Generator) -> bool:
-            model = ASCA().fit(self._response(rng, term, other_terms), self.DESIGN)
+            model = ASCA().fit(self._response(rng, term, 5.0), self.DESIGN)
             return bool(model.permutation_test(n_permutations=19, random_state=rng)[term] <= 0.05)
 
         assert_rate(rejects, 0.05, draws=600)
@@ -247,9 +265,9 @@ class TestAscaTestsHoldTheirLevel:
             .fit(self._response(rng, term, 5.0, 1.5), self.DESIGN)
             .permutation_test(n_permutations=99, random_state=rng)[term]
             <= 0.05
-            for _ in range(100)
+            for _ in range(200)
         ]
-        assert np.mean(found) >= 0.8
+        assert np.mean(found) >= 0.92
 
 
 class TestTheMultiblockRandomizationTestIsSequential:

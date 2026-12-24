@@ -9,7 +9,6 @@ below are the ones that showed it.
 
 from __future__ import annotations
 
-import itertools
 import pathlib
 import re
 import warnings
@@ -17,6 +16,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.linalg import null_space, orth
 from scipy.stats import f as f_dist
 from statsmodels.stats.multitest import multipletests
 
@@ -174,41 +174,50 @@ def test_asca_permutation_test_finds_an_injected_interaction() -> None:
     assert model.permutation_test(n_permutations=199, random_state=0)["A:B"] <= 0.01
 
 
-def test_asca_permutation_test_agrees_with_the_f_test_of_one_normal_response() -> None:
-    """One response with normal errors: the permutation p-values are those of the classical two-way ANOVA.
+def _f_test(y: np.ndarray, full: np.ndarray, columns: slice) -> float:
+    """Return the p-value of dropping ``columns`` from the full model of one response."""
+    reduced = np.delete(full, columns, axis=1)
+    left = [float(np.sum((y - matrix @ np.linalg.lstsq(matrix, y)[0]) ** 2)) for matrix in (full, reduced)]
+    df = (full.shape[1] - reduced.shape[1], len(y) - full.shape[1])
+    return float(f_dist.sf((left[1] - left[0]) / df[0] / (left[0] / df[1]), *df))
 
-    The design is unbalanced. The statistic of a term with one degree of freedom is then the F
-    test's, so A's p-value is compared; the F test is that of dropping A from the full model.
-    """
+
+@pytest.mark.parametrize("balanced", [True, False])
+def test_asca_test_of_one_response_is_the_f_test(balanced: bool) -> None:
+    """With one response every term's p-value is that of the F test, to 5 standard errors of 9999 draws."""
     rng = np.random.default_rng(8)
-    X, design, _ = _two_factor_design(n_features=6, replicates=4)
-    keep = np.r_[0:10, 11:21, 22:24]
-    design = design.iloc[keep].reset_index(drop=True)
-    X = pd.DataFrame({"y": rng.standard_normal(len(design)) + 0.1 * (design["A"] == "hi")})
-    with pytest.warns(UserWarning, match="unbalanced"):
-        model = ASCA().fit(X, design)
-    full = np.column_stack([np.ones(len(X)), *_crossed_columns(design).values()])
-    left = [np.linalg.lstsq(matrix, X["y"])[1][0] for matrix in (full, np.delete(full, 1, axis=1))]
-    df = len(X) - full.shape[1]
-    p_value = f_dist.sf((left[1] - left[0]) / (left[0] / df), 1, df)
-    assert 0.05 < p_value < 0.6
-    assert model.permutation_test(n_permutations=4999, random_state=0)["A"] == pytest.approx(p_value, abs=0.03)
+    _, design, _ = _two_factor_design(replicates=2)
+    if not balanced:
+        design = design.drop([1, 6]).reset_index(drop=True)
+    full = np.column_stack([np.ones(len(design)), *_crossed_columns(design).values()])
+    for size in (0.0, 0.8, 1.6):
+        X = pd.DataFrame({"y": rng.standard_normal(len(design)) + size * (design["A"] == "hi")})
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="The design is unbalanced")
+            pvalues = ASCA().fit(X, design).permutation_test(n_permutations=9999, random_state=1)
+        for name, columns in {"A": slice(1, 2), "B": slice(2, 4), "A:B": slice(4, 6)}.items():
+            expected = _f_test(X["y"].to_numpy(), full, columns)
+            assert pvalues[name] == pytest.approx(expected, abs=5 * np.sqrt(expected * (1 - expected) / 9999) + 1e-4)
 
 
-def test_asca_permutation_test_of_one_factor_is_the_exact_test_of_its_arrangements() -> None:
-    """One factor, 4 rows at one level and 3 at the other: the p-value is that over all 35 ways to deal the rows."""
-    X = pd.DataFrame(np.random.default_rng(3).exponential(size=(7, 2)) + np.outer([1.0] * 4 + [0.0] * 3, [1.0, 0.0]))
-    design = pd.DataFrame({"A": ["hi"] * 4 + ["lo"] * 3})
-    with pytest.warns(UserWarning, match="unbalanced"):
-        model = ASCA().fit(X, design)
-    values = X.to_numpy()
-    distances = []
-    for first in itertools.combinations(range(7), 4):
-        chosen = np.isin(np.arange(7), first)
-        distances.append(np.sum((values[chosen].mean(axis=0) - values[~chosen].mean(axis=0)) ** 2))
-    exact = np.mean(np.array(distances) >= distances[0] * (1 - 1e-9))  # the first arrangement is the one observed
-    assert 0.05 < exact < 0.6
-    assert model.permutation_test(n_permutations=9999, random_state=0)["A"] == pytest.approx(exact, abs=0.02)
+@pytest.mark.parametrize("n_features", [3, 20])
+def test_asca_p_values_do_not_depend_on_the_order_of_the_rows(n_features: int) -> None:
+    """The same table and seed, its rows in six orders: the same p-values (#1978).
+
+    The first scheme that held its level read them off a basis that followed the row order: A went from
+    0.05 to 0.53 on one table.
+    """
+    X, design, _ = _two_factor_design(a_size=0.3, b_size=0.3, noise=1.0, replicates=2, n_features=max(n_features, 6))
+    X = X.iloc[:, :n_features]
+    model = ASCA().fit(X, design)
+    expected = model.permutation_test(n_permutations=199, random_state=1)
+    table = model.vasca("A", n_permutations=199, random_state=1).table
+    for seed in range(6):
+        order = np.random.default_rng(seed).permutation(len(X))
+        shuffled = ASCA().fit(X.iloc[order], design.iloc[order])
+        pvalues = shuffled.permutation_test(n_permutations=199, random_state=1)
+        pd.testing.assert_series_equal(pvalues, expected, rtol=1e-12)
+        pd.testing.assert_frame_equal(shuffled.vasca("A", n_permutations=199, random_state=1).table, table, rtol=1e-9)
 
 
 def test_asca_a_design_with_no_residual_has_nothing_to_compare_a_term_with() -> None:
@@ -686,25 +695,31 @@ def test_asca_of_a_constant_response_has_nothing_to_test() -> None:
     assert (result.table["p_value"] == 1.0).all()
 
 
-def _null_by_hand(Z: pd.DataFrame, full: np.ndarray, columns: slice, n: int, rng: np.random.Generator) -> np.ndarray:
-    """Per-variable sums of squares of one term's effect, refitted to responses permuted as Huh and Jhun (2001) do.
+def _tested_by_hand(
+    Z: pd.DataFrame, full: np.ndarray, columns: slice, n: int, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """One term's sum of squares per variable, and in each of n random rotations (Langsrud, 2005).
 
-    Each response is written in an orthonormal basis of what the other terms and the mean leave free,
-    permuted there, turned back into rows, and the whole design is refitted to it.
+    The response is written in an orthonormal basis of what the other terms and the mean leave
+    free. Its own directions there give the sum of squares, and random ones, the Q of normal
+    draws, its null; that needs only the cross-product, so its square root stands in for the response.
     """
-    solver, others = np.linalg.pinv(full), np.delete(full, columns, axis=1)
-    basis = np.linalg.qr(others, mode="complete")[0][:, others.shape[1] :]
-    np.testing.assert_allclose(basis.T @ others, 0, atol=1e-12)
-    free = basis.T @ Z.to_numpy()
+    free = null_space(np.delete(full, columns, axis=1).T)
+    left = free.T @ Z.to_numpy()
+    own = orth(free.T @ full[:, columns])
+    _, sizes, axes = np.linalg.svd(left, full_matrices=False)
+    signs = np.sign([axis[np.argmax(np.abs(axis))] for axis in axes])
+    square_root = np.zeros((len(left), Z.shape[1]))
+    square_root[: len(sizes)] = np.diag(sizes * signs) @ axes
     null = []
     for _ in range(n):
-        response = basis @ free[rng.permutation(len(free))]
-        null.append(((full[:, columns] @ (solver @ response)[columns]) ** 2).sum(axis=0))
-    return np.array(null)
+        directions, _ = np.linalg.qr(rng.standard_normal(own.shape))
+        null.append(((directions.T @ square_root) ** 2).sum(axis=0))
+    return ((own.T @ left) ** 2).sum(axis=0), np.array(null)
 
 
 def test_asca_permutation_test_at_its_defaults_by_hand() -> None:
-    """999 permutations of what the other terms leave of the response, refitted; (1 + #null >= observed) / 1000."""
+    """999 random rotations of what the other terms leave of the response; (1 + #null >= observed) / 1000."""
     X, design, _ = _two_factor_design(a_size=0.3, b_size=0.15, interaction=0.2, noise=1.0, seed=4)
     model = ASCA().fit(X, design)
     Z = X - X.mean()
@@ -712,7 +727,9 @@ def test_asca_permutation_test_at_its_defaults_by_hand() -> None:
     rng = np.random.default_rng(11)
     expected = {}
     for name, columns in {"A": slice(1, 2), "B": slice(2, 4), "A:B": slice(4, 6)}.items():
-        null = _null_by_hand(Z, full, columns, 999, rng).sum(axis=1)
+        observed, null = _tested_by_hand(Z, full, columns, 999, rng)
+        np.testing.assert_allclose(observed, (effects[name].to_numpy() ** 2).sum(axis=0), rtol=1e-9)
+        null = null.sum(axis=1)
         expected[name] = (1 + np.sum(null >= (effects[name].to_numpy() ** 2).sum())) / 1000
     # p-values away from the floor and from 1
     assert min(expected.values()) > 0.002
@@ -737,7 +754,7 @@ def test_vasca_at_its_defaults_by_hand(units: float) -> None:
         per_variable = (effects[name] ** 2).sum()
         ranking = per_variable.sort_values(ascending=False).index.tolist()
         observed = np.cumsum(per_variable[ranking].to_numpy())
-        null = _null_by_hand(Z, full, columns, 999, np.random.default_rng(0))
+        _, null = _tested_by_hand(Z, full, columns, 999, np.random.default_rng(0))
         draws = np.cumsum(-np.sort(-null, axis=1), axis=1)
         raw = (1 + (draws >= observed).sum(axis=0)) / 1000
         fdr = multipletests(raw, method="fdr_bh")[1]
