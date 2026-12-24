@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover - exercised via env-without-plotly
     go = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
     make_subplots = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
 
-from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order
+from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order, refusal_lines
 from process_improve.visualization.colors import (
     DOE_PALETTE,
     SURFACE_COLORSCALE,
@@ -93,7 +93,7 @@ class PlotlyAdapter(AbstractAdapter):
         ensure_themes()
         n = len(spec.panels)
         if n == 0:
-            return go.Figure().to_dict()
+            return self._refusal(spec).to_dict()
 
         if n == 1:  # noqa: SIM108
             fig = self._single_panel(spec.panels[0], spec.title)
@@ -117,6 +117,20 @@ class PlotlyAdapter(AbstractAdapter):
         """
         ensure_themes()
         return self._single_panel(panel, panel.title).to_dict()
+
+    def _refusal(self, spec: ChartSpec) -> go.Figure:
+        """Return a page that says why there is no chart: the title, and the reason below it, without axes."""
+        title, reason = refusal_lines(spec)
+        page = PanelSpec()
+        fig = go.Figure()
+        fig.update_layout(
+            title=dict(text="<br>".join(title)), width=page.width, height=page.height, template=DEFAULT_THEME
+        )
+        fig.update_xaxes(visible=False)
+        fig.update_yaxes(visible=False)
+        if reason:
+            fig.add_annotation(text="<br>".join(reason), x=0.5, y=0.5, xref="paper", yref="paper", showarrow=False)
+        return fig
 
     # ------------------------------------------------------------------
     # Single-panel rendering

@@ -9,6 +9,7 @@ the coefficients are on.
 from __future__ import annotations
 
 import itertools
+import warnings
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,7 @@ import statsmodels.formula.api as smf
 
 from process_improve.experiments import analyze_experiment
 from process_improve.experiments.visualization.plots import create_plot, surfaces
+from process_improve.visualization.spec import ChartSpec
 
 #: Two factors in their own units, with the settings at coded -1 and +1.
 RANGES = {"Temp": (150.0, 200.0), "Time": (10.0, 30.0)}
@@ -441,3 +443,54 @@ def test_a_block_held_is_the_analysis_s_own_prediction_in_that_block() -> None:
             hold_values={"Cat": "v", "Block": block},
         ).to_spec()
         assert square.metadata["vertices"][-1]["value"] == pytest.approx(expected["predicted"], rel=1e-9)
+
+
+#: The plots that draw a model from its coefficients, each with the number of factors it needs.
+_OF_COEFFICIENTS = {
+    "contour": 2, "surface_3d": 2, "square_plot": 2, "cube_plot": 3, "perturbation": 2, "profiler": 2,
+    "ridge_trace": 2, "steepest_ascent_path": 2, "desirability_contour": 2, "overlay": 2,
+}  # fmt: skip
+
+
+def _pass_or_fail(kind: str, *, separated: bool) -> ChartSpec:
+    """Draw a logistic model of 24 runs in which A decides every outcome, or all but every fifth."""
+    names = list("ABC")[: _OF_COEFFICIENTS[kind]]
+    runs = pd.DataFrame(
+        list(itertools.product((-1.0, 1.0), repeat=len(names))) * (24 // 2 ** len(names)), columns=names
+    )
+    runs["y"] = (runs["A"] > 0).astype(float)
+    if not separated:
+        runs.loc[::5, "y"] = 1 - runs.loc[::5, "y"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the analysis warns that the results separate
+        found = analyze_experiment(
+            runs, response_column="y", model="main_effects", analysis_type="glm", family="binomial"
+        )["glm"]
+    goal = {"goal": "maximize", "low": -2.0, "high": 2.0}
+    several = kind in ("desirability_contour", "overlay")
+    results = {"optimization": {"responses": [{**found, "name": "y", **goal}]}} if several else found
+    return create_plot(
+        kind, analysis_results=results, design_data=runs.to_dict("records"), response_column="y", factors_to_plot=names
+    ).to_spec()
+
+
+@pytest.mark.parametrize("kind", _OF_COEFFICIENTS)
+def test_a_model_with_a_term_that_has_no_estimate_is_refused_by_name(kind: str) -> None:
+    """It stopped with "float() argument must be a string or a real number, not 'NoneType'"."""
+    with pytest.raises(ValueError, match=r"no estimate of Intercept, A, B.*the note under 'separation' says why"):
+        _pass_or_fail(kind, separated=True)
+
+
+@pytest.mark.parametrize("kind", _OF_COEFFICIENTS)
+def test_a_logistic_model_with_every_estimate_is_drawn(kind: str) -> None:
+    assert _pass_or_fail(kind, separated=False).panels
+
+
+def test_a_blend_with_a_term_that_has_no_estimate_is_refused_by_name() -> None:
+    blends = [{"x1": a, "x2": b, "x3": 1 - a - b} for a, b in ((1, 0), (0, 1), (0, 0), (0.5, 0.5), (0.5, 0), (0, 0.5))]
+    results = {
+        "factor_names": ["x1", "x2", "x3"],
+        "coefficients": [{"term": "x1", "coefficient": None}, *({"term": x, "coefficient": 1.0} for x in ("x2", "x3"))],
+    }
+    with pytest.raises(ValueError, match="The model has no estimate of x1"):
+        create_plot("ternary", analysis_results=results, design_data=blends).to_spec()

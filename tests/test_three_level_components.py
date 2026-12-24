@@ -137,6 +137,62 @@ def test_the_docstring_example_prints_what_it_shows():
 
 
 # --------------------------------------------------------------------------- what is refused
+NINE = pd.DataFrame(list(itertools.product(range(3), repeat=2)), columns=["A", "B"])
+
+
+@pytest.mark.parametrize(
+    ("kept", "said"),
+    [
+        ([0, 1, 2, 3, 4, 5, 6, 7], "8 runs, 8 of them different"),
+        ([*range(9), 4], "10 runs, 9 of them different"),
+        ([0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8], "12 runs, 9 of them different"),
+        ([0, 3, 6, 1, 4, 7, 2, 5, 8, 0, 4, 8], "12 runs, 9 of them different"),
+        ([0, 1, 4, 5, 6, 8], "6 runs, 6 of them different"),
+    ],
+    ids=["a lost run", "a run made twice", "a level of A twice", "a fraction added", "each level twice"],
+)
+def test_runs_that_are_not_balanced_are_refused(kept, said):
+    """With y = 10 A exactly, a lost run gave B, AB and AB^2 a sum of squares of 37.5 each (EX1B-03, #1969)."""
+    runs = NINE.assign(y=10.0 * NINE["A"])
+    assert interaction_components(runs, "y", ["A", "B"])["sum_of_squares"].tolist() == pytest.approx([600, 0, 0, 0])
+    with pytest.raises(ValueError, match=f"equally often, or of a regular fraction of it; the design has {said}"):
+        interaction_components(runs.iloc[kept], "y", ["A", "B"])
+
+
+@pytest.mark.dataset
+def test_a_published_design_that_confounds_a_component_gives_its_published_sums_of_squares():
+    """Montgomery, Example 9.2: nine runs of A and B in three blocks, by AB^2, so a 3^(3-1) in A, B and the block.
+
+    He prints 131.56 for A, 0.22 for B and 10.89 for the blocks, and leaves AB, 2.89, as the error.
+    """
+    runs = catalogue("montgomery-2013", "montgomery-3-2-in-three-blocks")
+    table = interaction_components(runs, "y", ["A", "B", "block"]).set_index("component")
+    found = table["sum_of_squares"].round(2)
+    assert (found["A"], found["B"], found["block"]) == (131.56, 0.22, 10.89)
+    assert found["A*B^2"] == 10.89, "the component confounded with the blocks"
+    assert found["A*B"] == 2.89
+    defining = table[table["df"] == 0]
+    assert len(defining) == 1
+    assert defining["sum_of_squares"].isna().all()
+
+
+@pytest.mark.parametrize("replicates", [1, 2])
+def test_a_fraction_gives_the_sums_of_squares_of_its_analysis_of_variance(replicates):
+    """Four factors in nine runs: each main effect has the sum of squares statsmodels gives it, and its aliases too."""
+    runs = NINE.assign(C=(NINE["A"] + NINE["B"]) % 3, D=(NINE["A"] + 2 * NINE["B"]) % 3)
+    runs = pd.concat([runs] * replicates, ignore_index=True)
+    runs["y"] = np.random.default_rng(4).normal(size=len(runs))
+    table = interaction_components(runs, "y", list("ABCD")).set_index("component")["sum_of_squares"]
+    renamed = runs.rename(columns=str.lower)  # patsy's C() would read a column named C
+    for factor in "abcd":
+        others = [f for f in "abcd" if f != factor]
+        full, without = (
+            smf.ols("y ~ " + " + ".join(f"C({f})" for f in names), renamed).fit() for names in ("abcd", others)
+        )
+        assert table[factor.upper()] == pytest.approx(without.ssr - full.ssr)
+    assert (table["AB"], table["AB2"]) == (pytest.approx(table["C"]), pytest.approx(table["D"]))
+
+
 @pytest.mark.parametrize(
     ("data", "factors", "message"),
     [

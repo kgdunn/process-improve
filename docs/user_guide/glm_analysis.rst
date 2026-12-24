@@ -54,8 +54,54 @@ redemption by 1.18. The result also holds:
   trial per run they say nothing of the fit;
 - the ``fitted`` mean of each run with its interval.
 
+With a single pass or fail in each run, the Wald test of a small design has little power, so a large p-value there is
+no evidence that a factor has no effect. Eight such runs of three factors cannot give a small one at all: over every
+outcome, the least p-value of a main effect is 0.178. Counts out of ``trials``, or replicated runs, give the test power.
+
 The interval for a mean is worked on the scale of the link and carried back, so a proportion's
 interval stays between 0 and 1, and is not symmetric about the fitted value.
+
+When a factor decides the outcome
+---------------------------------
+
+In a small pass and fail experiment, every unit may pass at one setting of a factor and every unit fail at
+the other. The likelihood then rises for ever as the factor's coefficient grows, so no finite estimate exists,
+and a Wald test at the value where the search stopped is of no use: its standard error grows faster than the
+coefficient. The results are said to *separate*. The same happens when only one label of a factor has all
+passes or all failures, and for a count that is 0 in every run at a label.
+
+.. code-block:: python
+
+   tested = pd.DataFrame({
+       "Seal": [-1, 1, -1, 1, -1, 1, -1, 1],
+       "Speed": [-1, -1, 1, 1, -1, -1, 1, 1],
+       "passed": [0, 1, 0, 1, 0, 1, 0, 1],
+   })
+   out = analyze_experiment(
+       tested, response_column="passed", model="main_effects", analysis_type="glm", family="binomial",
+   )["glm"]
+   print(out["separation"]["terms_whose_removal_ends_it"])              # ['Seal']
+   print(out["separation"]["terms_without_finite_estimate"])            # ['Seal', 'Speed']
+   print(out["coefficients"][1]["p_value"])                             # None
+
+The call warns. ``separation`` names the terms without a finite estimate, whose coefficient, standard error,
+Wald test and interval are None: Speed is among them, as with every run at 0 or 1 nothing is left to estimate it
+from. It also names the terms whose removal ends the separation, here Seal. There may be none, as when either of
+two factors would separate the results.
+
+Neither the size of these effects nor a p-value for them can be estimated from such runs. Do not take the
+separation itself for evidence. With few runs for the terms of the model, a response that no factor affects often
+separates by chance: of the 254 outcomes of eight runs of three factors that are not all alike, 40% separate
+completely, with every run at 0 or 1. To get an answer:
+
+- replicate the runs, or make runs at settings between the two, where some units pass and some fail;
+- test several units in each run, and give the number that passed with ``trials``;
+- fit a model with fewer terms.
+
+A separated run is fitted exactly, whatever the spread of the response, so it says nothing of the dispersion, and
+few other runs are left to estimate it from. With ``dispersion="pearson"`` or ``"deviance"`` the ``dispersion`` and
+every standard error, Wald test and interval are therefore None where the results separate, and ``dispersion_note``
+says why.
 
 Families, links and conventions
 -------------------------------

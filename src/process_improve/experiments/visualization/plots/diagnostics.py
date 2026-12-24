@@ -98,6 +98,7 @@ def _studentized(plot: BasePlot) -> tuple[np.ndarray, dict[str, float]] | None:
 
 
 _NOT_STUDENTIZED = "needs a fit with two or more residual degrees of freedom"
+_FITTED_EXACTLY = "the model fits every run exactly"
 
 
 def _studentized_chart(
@@ -121,7 +122,8 @@ def _studentized_chart(
     """
     found = _studentized(plot)
     if found is None:
-        return ChartSpec(title=f"{title} - {_NOT_STUDENTIZED}", plot_type=plot_type)
+        spare = (plot.analysis_results.get("model_summary") or {}).get("df_residual") or 0
+        return ChartSpec(title=f"{title} - {_NOT_STUDENTIZED if spare < 2 else _FITTED_EXACTLY}", plot_type=plot_type)
     values, limits = found
     individual, simultaneous = limits["individual"], limits["simultaneous"]
     amber, red = DOE_PALETTE["threshold_me"], DOE_PALETTE["threshold_sme"]
@@ -665,6 +667,9 @@ class BoxCoxPlot(BasePlot):
     bounds the confidence interval. The optimal lambda is at the peak. The likelihood at each
     lambda is that of the model of ``analysis_results`` fitted to the response at that power,
     so the peak and the interval are those of ``analyze_experiment(..., analysis_type="box_cox")``.
+    Where that analysis withholds lambda, as with fewer than two residual degrees of freedom or an
+    exact fit, nothing is drawn: the title says that no power can be chosen, and the text below it,
+    ``metadata["reason"]``, is the analysis's reason.
 
     Without a fitted model the profile is of the response alone, about its mean, and the title
     says so: with real effects the response's own distribution says nothing of the model's errors.
@@ -690,15 +695,15 @@ class BoxCoxPlot(BasePlot):
             those the model was fitted to, or the fit is weighted.
         """
         found = self._response_and_model()
-        if found is None or len(found[0]) < 3:
+        if found is None or not len(found[0]):
             return ChartSpec(title="Box-Cox Plot - insufficient data: pass design_data with the response column")
         y, exog = found
         if np.any(y <= 0):
             return ChartSpec(title="Box-Cox Plot - requires all positive response values")
 
         profile = _profile(y, np.ones((len(y), 1)) if exog is None else exog)
-        if profile.residual_df < 1:
-            return ChartSpec(title="Box-Cox Plot - the model leaves no residual degrees of freedom")
+        if profile.withheld:  # the analysis gives no lambda either, for the same reason
+            return ChartSpec(title="Box-Cox Plot - no power can be chosen", metadata={"reason": profile.withheld})
         title = "Box-Cox Transformation" + (" of the Response Alone" if exog is None else "")
 
         # The scaled power's sum of squares holds the transform's Jacobian: this is the log-likelihood at each lambda.
@@ -830,7 +835,8 @@ class BoxCoxPlot(BasePlot):
         elif len(y) == summary.get("n_obs"):
             y = to_model_scale(y, summary)
             residual = y - x @ np.linalg.lstsq(x, y, rcond=None)[0]
-            expected = summary["mse_residual"] * summary["df_residual"]
+            # A saturated fit has no residual mean square, and a residual sum of squares of 0.
+            expected = summary["mse_residual"] * summary["df_residual"] if summary["df_residual"] else 0.0
             same = bool(np.isclose(residual @ residual, expected, rtol=1e-6, atol=1e-12 * float(y @ y)))
         else:  # some of the runs, or others: every term is defined at each of them
             same = len(complete) == len(y)

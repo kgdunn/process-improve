@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import textwrap
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -79,3 +80,11 @@ class AbstractAdapter(ABC):
         Any
             Native representation for this panel.
         """
+
+
+def refusal_lines(spec: ChartSpec) -> tuple[list[str], list[str]]:
+    """Return the title and the reason of a chart that is not drawn, one without panels, in lines that fit across it.
+
+    The reason is the spec's ``metadata["reason"]``, and may be empty: many titles say all there is to say.
+    """
+    return textwrap.wrap(spec.title, 60), textwrap.wrap(str(spec.metadata.get("reason", "")), 80)

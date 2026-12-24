@@ -19,13 +19,14 @@ from scipy import stats
 from statsmodels.stats.diagnostic import het_breuschpagan
 
 from process_improve.experiments import Factor, TrueProcess, generate_design
-from process_improve.experiments._analyses._shared import with_block_contrasts
+from process_improve.experiments._analyses._shared import with_block_contrasts, with_error
 from process_improve.experiments._analyses.box_cox import _recommendation, box_cox_transform
+from process_improve.experiments._analyses.curvature import _run_curvature_test
 from process_improve.experiments._analyses.diagnostics import _in_run_order, _run_residual_diagnostics
 from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.mixture import spans_constant
 from process_improve.experiments._analyses.ols_extractors import _type_ii_by_rank, marginal_tests
-from process_improve.experiments._analyses.prediction import _in_response_units
+from process_improve.experiments._analyses.prediction import _in_response_units, _run_confirmation_test
 from process_improve.experiments._analyses.transforms import to_model_scale, to_original_scale, transform_label
 from process_improve.experiments.analysis import (
     analyze_experiment,
@@ -788,6 +789,36 @@ def _residual_diagnostics(df: pd.DataFrame) -> dict:
     return found["residual_diagnostics"]
 
 
+class TestResidualsOfAnExactFit:
+    """A model can fit every run exactly with degrees of freedom to spare: its residuals are then rounding (EX5-23)."""
+
+    @pytest.mark.parametrize("scale", [1e-9, 1.0, 1e9])
+    @pytest.mark.parametrize("model", ["main_effects", "A"])
+    def test_a_constant_response_or_an_exact_plane_has_no_residual_to_test(self, model: str, scale: float) -> None:
+        """Shapiro and Wilk's statistic of y = 5 in every run was 0.849, with a p-value of 0.093."""
+        df = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        df["y"] = scale * (5.0 + (0.3 * df["A"] if model == "A" else 0.0))
+        found = analyze_experiment(df, response_column="y", model=model, analysis_type="residual_diagnostics")
+        assert found["model_summary"]["df_residual"] > 0
+        rd = found["residual_diagnostics"]
+        assert rd["shapiro_wilk"] == rd["breusch_pagan"] == {"statistic": None, "p_value": None}
+        assert rd["durbin_watson"] is None
+        assert rd["externally_studentized_residuals"] == rd["cooks_distance"] == [None] * 8
+        assert rd["note"].startswith("The model fits every run exactly")
+
+    @pytest.mark.parametrize("offset", [0.0, 1e6])
+    def test_small_residuals_that_are_not_rounding_are_tested(self, offset: float) -> None:
+        df = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        noise = np.random.default_rng(1).normal(size=8)
+        df["y"] = offset + 100 * df["A"] + 1e-3 * noise
+        rd = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="residual_diagnostics")[
+            "residual_diagnostics"
+        ]
+        residuals = sm.OLS(noise, sm.add_constant(df[list("ABC")])).fit().resid
+        assert rd["shapiro_wilk"]["statistic"] == pytest.approx(stats.shapiro(residuals).statistic, rel=1e-4)
+        assert rd["durbin_watson"] is not None
+
+
 class TestResidualsInRunOrder:
     """#802 G3: the residuals' lag-1 autocorrelation in run order, which is why BHH randomize."""
 
@@ -1059,6 +1090,102 @@ class TestCurvatureTest:
         df = pd.DataFrame(runs, columns=["A", "B"]).assign(y=np.arange(len(runs), dtype=float) ** 0.5)
         ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")
         assert (ct["curvature_test"]["n_center_points"], ct["curvature_test"]["n_factorial_points"]) == (3, 4)
+
+    @staticmethod
+    def _composite_in_two_blocks() -> pd.DataFrame:
+        """Return a two-factor composite design: 4 corner and 3 center runs, then 4 axial and 3 center runs."""
+        corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+        axial = [(-1.414, 0.0), (1.414, 0.0), (0.0, -1.414), (0.0, 1.414)]
+        runs = pd.DataFrame([*corners, *[(0.0, 0.0)] * 3, *axial, *[(0.0, 0.0)] * 3], columns=["A", "B"])
+        return runs.assign(Block=[1] * 7 + [2] * 7)
+
+    def test_the_contrast_is_made_within_the_blocks(self) -> None:
+        """The center runs of the axial block say nothing of curvature: it is block 1's corners less its centers."""
+        df = self._composite_in_two_blocks()
+        rng = np.random.default_rng(2)
+        df["y"] = 10 + df["A"] + 5.0 * (df["Block"] == 2) + rng.normal(0, 0.3, len(df))
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        y = df["y"].to_numpy()
+        difference = y[:4].mean() - y[4:7].mean()
+        pure = ((y[4:7] - y[4:7].mean()) ** 2).sum() + ((y[11:] - y[11:].mean()) ** 2).sum()
+        t = difference / np.sqrt(pure / 4 * (1 / 4 + 1 / 3))
+        assert (ct["difference"], ct["df_pure_error"]) == (pytest.approx(difference), 4)
+        assert ct["t_statistic"] == pytest.approx(t)
+        assert ct["p_value"] == pytest.approx(2 * stats.t.sf(abs(t), 4))
+        assert ct["F_statistic"] == pytest.approx(ct["ss_curvature"] / ct["ms_pure_error"])
+        assert "adjusted for the shifts between the blocks" in ct["note"]
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("shift", [0.0, 2.0, 5.0])
+    def test_a_shift_between_the_blocks_is_not_read_as_curvature(self, shift: float) -> None:
+        """EX5-19 (#1969): without curvature, 5% are significant at any shift; it was 22% at 2 sd and 82% at 5."""
+        df = self._composite_in_two_blocks()
+
+        def significant(rng: np.random.Generator) -> bool:
+            runs = df.assign(y=df["A"] + shift * (df["Block"] == 2) + rng.normal(size=len(df)))
+            ct = _run_curvature_test(runs, "y", ["A", "B"], group_cols=["A", "B", "Block"])["curvature_test"]
+            return ct["significant"]
+
+        assert_rate(significant, 0.05, draws=500)
+
+    @pytest.mark.parametrize("centers", [(2, 2), (3, 3)])
+    def test_blocks_with_the_two_kinds_of_run_in_one_proportion_change_nothing(self, centers: tuple[int, int]) -> None:
+        """A 2^3 in two blocks confounded with ABC, with as many center runs in each: the difference of the means."""
+        corners = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        corners["Block"] = np.where(corners.prod(axis=1) > 0, 2, 1)
+        added = pd.DataFrame({"A": 0.0, "B": 0.0, "C": 0.0, "Block": [1] * centers[0] + [2] * centers[1]})
+        df = pd.concat([corners, added], ignore_index=True)
+        df["y"] = 3 * df["A"] + 4.0 * df["Block"] + np.random.default_rng(3).normal(size=len(df))
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        n_center = sum(centers)
+        assert ct["difference"] == pytest.approx(df["y"][:8].mean() - df["y"][8:].mean())
+        assert ct["std_error"] == pytest.approx(np.sqrt(ct["ms_pure_error"] * (1 / 8 + 1 / n_center)))
+        assert "note" not in ct
+
+    def test_a_lost_corner_run_does_not_put_the_main_effects_into_the_contrast(self) -> None:
+        """The corners' mean is then off the center by the main effects: on an exact plane there is no curvature."""
+        df = pd.DataFrame({"A": [-1, 1, -1, 0, 0, 0], "B": [-1, -1, 1, 0, 0, 0]})
+        df["y"] = 10.0 + 5 * df["A"] + 3 * df["B"] + [0, 0, 0, -0.1, 0.0, 0.1]
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert ct["difference"] == pytest.approx(0.0, abs=1e-12)
+        assert ct["factorial_point_mean"] - ct["center_point_mean"] == pytest.approx(-8 / 3)
+
+    def test_center_runs_that_share_no_block_with_a_corner_give_no_verdict(self) -> None:
+        df = _two_factor_with_center().assign(Block=[1, 1, 1, 1, 2, 2, 2])
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert set(ct) == {"error"}
+        assert ct["error"].startswith("No block holds both center points and factorial points")
+
+    def test_a_factor_of_labels_has_its_center_points_in_the_numeric_factors(self) -> None:
+        """EX5-10 (#1969): a 2^2 with three center runs at each supplier was said to have no center points."""
+        corners = [(a, b) for b in (150.0, 200.0) for a in (1.0, 3.0)]
+        one = pd.DataFrame([*corners, *[(2.0, 175.0)] * 3], columns=["A", "B"])
+        df = pd.concat([one.assign(supplier="old"), one.assign(supplier="new")], ignore_index=True)
+        corner = df["A"] != 2
+        df["y"] = 4.0 * (df["supplier"] == "new") + 3.0 * corner + np.random.default_rng(5).normal(0, 0.1, len(df))
+        ct = analyze_experiment(df, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert (ct["n_center_points"], ct["n_factorial_points"], ct["df_pure_error"]) == (6, 8, 4)
+        assert ct["difference"] == pytest.approx(df["y"][corner].mean() - df["y"][~corner].mean())
+        assert ct["significant"] is True
+        # Center runs at one supplier and corners at the other: their difference may be the suppliers'.
+        apart = df[corner == (df["supplier"] == "new")]
+        ct = analyze_experiment(apart, response_column="y", model="main_effects", analysis_type="curvature_test")[
+            "curvature_test"
+        ]
+        assert "never at the same labels" in ct["error"]
+        only = pd.DataFrame({"supplier": ["old", "old", "new", "new"], "y": [1.0, 2.0, 3.0, 5.0]})
+        ct = analyze_experiment(only, response_column="y", model="main_effects", analysis_type="curvature_test")
+        assert ct["curvature_test"] == {"error": "No center points in design."}
 
     def test_curvature_needs_replicated_runs(self) -> None:
         """One center run gives no pure error to test the curvature against."""
@@ -1901,6 +2028,51 @@ class TestConfirmationTest:
             observed_at_new=[60.0, 61.0, 59.0],
         )["confirmation_test"]
         assert ct["confirmed"] is False
+
+    @pytest.mark.parametrize("model", ["main_effects", "y ~ A * B * C"], ids=["main effects", "saturated"])
+    @pytest.mark.parametrize("n_runs", [1, 2, 3, 8])
+    def test_with_a_known_sigma_the_mean_is_judged_on_the_normal_distribution(self, model: str, n_runs: int) -> None:
+        """The interval is z sqrt(se_fit**2 + sigma**2 / m), so never wider than one run's (EX5-09, #1969)."""
+        runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        runs["y"] = 10 + 2 * runs["A"] + np.random.default_rng(1).normal(size=8)
+        new = pd.DataFrame({"A": [1.0], "B": [1.0], "C": [1.0]}).loc[[0] * n_runs].reset_index(drop=True)
+        ct = analyze_experiment(
+            runs, response_column="y", model=model, analysis_type="confirmation_test", sigma=1.0,
+            new_points=new, observed_at_new=[12.0] * n_runs,
+        )["confirmation_test"]  # fmt: skip
+        [test] = ct["mean_tests"]
+        leverage = (4 if model == "main_effects" else 8) / 8  # p / n in an orthogonal design
+        half = stats.norm.ppf(0.975) * np.sqrt(leverage + 1 / n_runs)
+        assert (test["pi_high"] - test["pi_low"]) / 2 == pytest.approx(half)
+        assert test["pi_high"] - test["pi_low"] <= (ct["results"][0]["pi_high"] - ct["results"][0]["pi_low"]) * (
+            1 + 1e-12
+        )
+        assert ct["confirmed"] is test["within_PI"] is not None
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("formula", ["y ~ A + B + C", "y ~ A * B * C"], ids=["main effects", "saturated"])
+    def test_a_true_model_with_a_known_sigma_fails_to_confirm_at_the_stated_rate(self, formula: str) -> None:
+        """Read from t on the 4 residual degrees of freedom, the rate was 0.006, and saturated there was no verdict."""
+        runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+        new = pd.DataFrame({"A": [1.0] * 3, "B": [1.0] * 3, "C": [1.0] * 3})
+
+        def not_confirmed(rng: np.random.Generator) -> bool:
+            fit = smf.ols(formula, data=runs.assign(y=10 + 2 * runs["A"] + rng.normal(size=8))).fit()
+            ct = _run_confirmation_test(with_error(fit, 1.0), new, list(12 + rng.normal(size=3)))["confirmation_test"]
+            return ct["confirmed"] is False
+
+        assert_rate(not_confirmed, 0.05, draws=1000)
+
+    def test_a_fit_without_an_error_gives_no_verdict_on_the_runs(self) -> None:
+        """A saturated fit has no interval: neither the mean nor a run of its own is judged against one."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the saturated fit divides by its zero degrees of freedom
+            ct = analyze_experiment(
+                _two_factor_data(), response_column="y", model="interactions", analysis_type="confirmation_test",
+                new_points=pd.DataFrame({"A": [0.0], "B": [0.0]}), observed_at_new=[28.0],
+            )["confirmation_test"]  # fmt: skip
+        assert (ct["confirmed"], ct["all_within_PI"]) == (None, None)
+        assert [r["within_PI"] for r in ct["results"]] == [None]
 
     def test_confirmation_missing_args(self) -> None:
         """Verify confirmation test returns error when args missing."""

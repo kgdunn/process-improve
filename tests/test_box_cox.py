@@ -25,6 +25,7 @@ from process_improve.experiments._analyses.box_cox import (
     box_cox_profile,
     box_cox_shifted_profile,
 )
+from tests._rates import assert_rate
 
 
 def _runs(source: str, name: str) -> pd.DataFrame:
@@ -136,16 +137,74 @@ def test_each_end_is_where_s_lambda_meets_the_critical_value(interval):
         assert len(y) * np.log(profile.sse(low) / profile.s_min) == pytest.approx(stats.chi2.ppf(0.95, 1))
 
 
-@pytest.mark.parametrize("interval", ["t", "chi2_residual"])
-def test_a_model_that_leaves_no_residual_df_has_no_interval_on_them(interval):
-    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "B": [-1.0, -1.0, 1.0, 1.0], "y": [3.0, 5.0, 4.0, 9.0]})
-    found = _box_cox(runs, ["A", "B"], "A + B + A:B")
-    assert found["residual_df"] == 0
-    assert found["intervals"][interval] is None
-    assert found["intervals"]["likelihood"] is not None
-    exog = np.asarray(dmatrix("A + B + A:B", runs), dtype=float)
-    with pytest.raises(ValueError, match=f"The '{interval}' interval needs residual degrees of freedom"):
-        box_cox_profile(runs["y"].to_numpy(dtype=float), exog, interval=interval)
+#: An unreplicated 2^3 and the models that leave 0, 1 and 2 residual degrees of freedom.
+CUBE = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+FEW = {0: "A * B * C", 1: "(A + B + C) ** 2", 2: "A * B + A:C + C"}
+
+
+def _log_linear(rng: np.random.Generator) -> pd.DataFrame:
+    """Return the runs with a response whose log is linear in the factors: the true lambda is 0."""
+    return CUBE.assign(y=np.exp(3 + 0.3 * CUBE["A"] + 0.2 * CUBE["B"] + rng.normal(0, 0.1, len(CUBE))))
+
+
+@pytest.mark.parametrize("residual_df", [0, 1])
+def test_a_model_with_too_few_residual_df_has_no_power_and_a_note_says_why(residual_df):
+    """EX5-23 (#1969): some power took the one residual to zero, and half of the intervals had no width."""
+    runs = _log_linear(np.random.default_rng(0))
+    model = "interactions" if residual_df else FEW[0]  # one is what the default model leaves
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the saturated fit divides by its zero degrees of freedom
+        found = analyze_experiment(
+            runs, response_column="y", model=model, analysis_type="box_cox", box_cox_shifts=[-1.0, 0.0, 5.0]
+        )["box_cox"]
+    for withheld in (found, found["shifted"]):
+        assert withheld["residual_df"] == residual_df
+        assert withheld["lambda"] is withheld["sse"] is None
+        assert withheld["note"].startswith(f"The model leaves {residual_df} residual degree")
+    assert found["lambda_ci"] is found["recommendation"] is found["transformed_values"] is None
+    assert found["intervals"] == {"likelihood": None, "t": None, "chi2_residual": None}
+    assert found["shifted"]["regions"] is None
+    json.dumps(found)
+    exog = np.asarray(dmatrix(FEW[residual_df], runs), dtype=float)
+    with pytest.raises(ValueError, match=r"choosing a power by the likelihood needs 2 or more.*Fit a smaller model"):
+        box_cox_profile(runs["y"].to_numpy(dtype=float), exog)
+    with pytest.raises(ValueError, match=r"name the transform, such as transform='log'"):
+        analyze_experiment(runs, response_column="y", model=model, transform="box_cox")
+
+
+def test_a_power_and_a_shift_need_one_residual_df_more_than_a_power():
+    runs = _log_linear(np.random.default_rng(0))
+    exog = np.asarray(dmatrix(FEW[2], runs), dtype=float)
+    found = _run_box_cox(runs, "y", exog=exog, shifts=[-1.0, 0.0, 5.0])["box_cox"]
+    assert found["residual_df"] == 2
+    assert found["lambda"] is not None
+    assert "note" not in found
+    assert found["shifted"]["lambda"] is None
+    assert "choosing a power and a shift by the likelihood needs 3 or more" in found["shifted"]["note"]
+
+
+@pytest.mark.parametrize("y", [[5.0] * 6, [2.0, 2.0, 4.0, 4.0, 6.0, 6.0]], ids=["constant", "on the plane"])
+def test_a_response_the_model_fits_exactly_has_no_power(y):
+    """Residual degrees of freedom are left, and no residual: at lambda = 1 the second lies on the line."""
+    runs = pd.DataFrame({"x": [-1.0, -1.0, 0.0, 0.0, 1.0, 1.0], "y": y})
+    exog = np.column_stack([np.ones(6), runs["x"]])
+    found = _run_box_cox(runs, "y", exog=exog)["box_cox"]
+    assert (found["lambda"], found["residual_df"]) == (None, 4)
+    assert found["note"].startswith("The model fits every run exactly")
+    with pytest.raises(ValueError, match="fits every run exactly"):
+        box_cox_profile(runs["y"].to_numpy(), exog)
+
+
+@pytest.mark.slow
+def test_at_the_least_residual_df_allowed_the_t_interval_holds_the_true_power_at_its_stated_rate():
+    """At one residual degree of freedom the same interval missed the true power in half of the cases."""
+    exog = np.asarray(dmatrix(FEW[2], CUBE), dtype=float)
+
+    def missed(rng: np.random.Generator) -> bool:
+        low, high = box_cox_profile(_log_linear(rng)["y"].to_numpy(), exog, interval="t")[1]
+        return not low <= 0 <= high
+
+    assert_rate(missed, 0.05, draws=300)
 
 
 def test_an_unknown_convention_is_refused():
@@ -258,12 +317,10 @@ def test_the_two_powers_regions_take_two_degrees_of_freedom():
     assert found["confidence_level"] == pytest.approx(0.9)
 
 
-def test_a_model_that_leaves_no_residual_df_has_only_the_likelihood_region():
-    y = np.array([3.0, 5.0, 4.0, 9.0])
-    found = box_cox_shifted_profile(y, np.eye(4), [0.0, 1.0, 2.0])
-    assert found["regions"]["t"] is None
-    assert found["regions"]["chi2_residual"] is None
-    assert found["regions"]["likelihood"] is not None
+def test_a_shifted_response_the_model_fits_exactly_has_no_pair():
+    found = box_cox_shifted_profile(np.full(6, 5.0), np.ones((6, 1)), [0.0, 1.0, 2.0])
+    assert found["lambda"] is found["shift"] is found["regions"] is None
+    assert found["note"].startswith("The model fits every run exactly")
 
 
 @pytest.mark.parametrize(

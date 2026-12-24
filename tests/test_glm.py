@@ -7,6 +7,7 @@ gamma model with a log link, both in SAS's GENMOD.
 
 from __future__ import annotations
 
+import itertools
 import json
 
 import numpy as np
@@ -15,9 +16,11 @@ import pytest
 from scipy import stats
 
 from process_improve.experiments import reference_catalogue
-from process_improve.experiments._analyses.glm import GlmSpec, run_glm
+from process_improve.experiments._analyses.glm import GlmSpec, _separation, run_glm
 from process_improve.experiments._tools.analyze_experiment import AnalyzeExperimentInput, analyze_experiment_tool
 from process_improve.experiments.analysis import analyze_experiment
+from process_improve.tool_spec import execute_tool_call
+from tests._rates import assert_rate
 
 
 def _runs(name: str) -> pd.DataFrame:
@@ -145,6 +148,14 @@ def test_a_trials_column_with_a_zero_is_refused_as_a_list_with_one_is(coupons):
     for trials in ("n", coupons["n"].tolist()):
         with pytest.raises(ValueError, match="Every run's number of trials must be positive"):
             analyze_experiment(coupons, trials=trials, **options)
+
+
+@pytest.mark.parametrize("link", ["log", "identity", "sqrt"])
+def test_a_poisson_response_of_zeros_alone_is_refused(link):
+    """The fit stopped on statsmodels' "The first guess on the deviance function returned a nan"."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "y": [0, 0, 0, 0]})
+    with pytest.raises(ValueError, match="Every count is 0, so a Poisson model has no rate to estimate"):
+        analyze_experiment(runs, response_column="y", model="A", analysis_type="glm", family="poisson", link=link)
 
 
 def test_the_trials_column_is_not_a_factor(coupons):
@@ -320,3 +331,338 @@ def test_an_over_dispersed_count_is_still_tested_against_a_dispersion_of_1():
     estimated = run_glm(defects, "c ~ D + F", GlmSpec("poisson", dispersion="pearson"))
     assert estimated["goodness_of_fit"] == fixed["goodness_of_fit"]
     assert fixed["goodness_of_fit"]["pearson"]["p_value"] is not None
+
+
+# --------------------------------------------------------------------------- separated results (INF-01, #1969)
+#: A coefficient with no finite estimate has none of these.
+WITHHELD = ("std_error", "z_value", "p_value", "ci_low", "ci_high")
+SQUARE = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=2)), columns=["A", "B"])
+
+
+def _separated(runs: pd.DataFrame, model: str = "main_effects", **options: object) -> dict:
+    """Return the generalized linear model of runs that separate, checking that the caller is warned of it once."""
+    with pytest.warns(UserWarning, match="The results separate") as told:
+        found = analyze_experiment(runs, response_column="y", model=model, analysis_type="glm", **options)["glm"]
+    assert [str(w.message) for w in told] == [found["separation"]["note"]]
+    return found
+
+
+@pytest.mark.parametrize("coding", ["auto", "actual"])
+def test_a_factor_that_decides_the_outcome_is_named_and_not_given_a_wald_p_value(coding):
+    """Its p-value was 0.9992."""
+    runs = SQUARE.loc[np.repeat(range(4), 3)].reset_index(drop=True).assign(y=lambda d: (d["A"] > 0) * 1.0)
+    found = _separated(runs.assign(A=runs["A"] + 300), family="binomial", coding=coding)
+    assert found["separation"]["terms_whose_removal_ends_it"] == ["A"]
+    assert found["separation"]["terms_without_finite_estimate"] == ["A", "B"], "with every run at 0 or 1, none is left"
+    assert found["separation"]["runs"] == list(range(12))
+    for row in found["coefficients"]:
+        assert {value for key, value in row.items() if key != "term"} == {None}, "22.6 was where the search stopped"
+    note = found["separation"]["note"]
+    assert "Neither the size of their effects nor a p-value can be estimated from these runs" in note
+    assert "not evidence of an effect" in note
+    assert "No other run is left to settle a coefficient, so none has an estimate, the intercept's included." in note
+    assert "give the passes out of trials, or fit a model with fewer terms" in note
+
+
+@pytest.mark.parametrize("link", ["logit", "probit", "cloglog"])
+@pytest.mark.parametrize("cell", [0.0, 20.0], ids=["all fail", "all pass"])
+def test_a_cell_that_is_all_0_or_all_1_leaves_the_other_estimates_as_the_other_runs_give_them(link, cell):
+    """Quasi-complete separation: B is estimated from the labels whose outcome varies, and tested as usual."""
+    runs = pd.DataFrame(list(itertools.product(["cold", "hot", "mid"], [-1.0, 1.0])), columns=["T", "B"])
+    runs["y"] = np.where(runs["T"] == "hot", cell, 9.0 + 2 * runs["B"])
+    found = _separated(runs, family="binomial", trials=20, link=link)
+    assert found["separation"]["terms_whose_removal_ends_it"] == ["T"]
+    assert found["separation"]["terms_without_finite_estimate"] == ["T"]
+    assert found["separation"]["runs"] == [2, 3]
+    rows = {row["term"]: row for row in found["coefficients"]}
+    assert all(rows["T[S.hot]"][key] is None for key in ("coefficient", *WITHHELD))
+    assert "The intercept rests on those runs too, and has no estimate either." in found["separation"]["note"]
+    rest = runs[runs["T"] != "hot"]
+    alone = analyze_experiment(
+        rest, response_column="y", model="main_effects", analysis_type="glm", family="binomial", trials=20, link=link
+    )["glm"]
+    expected = next(row for row in alone["coefficients"] if row["term"] == "B")
+    for key in ("coefficient", *WITHHELD):
+        assert rows["B"][key] == pytest.approx(expected[key], rel=1e-4)
+
+
+def test_a_cell_of_counts_of_zero_separates_a_poisson_model():
+    """B is estimated from the other cell, whose counts of 10 and 14 give its standard error."""
+    runs = pd.concat([SQUARE] * 2, ignore_index=True)
+    runs["y"] = np.where(runs["A"] > 0, 0.0, 6.0 + runs["B"])
+    found = _separated(runs, family="poisson")
+    assert found["separation"]["terms_without_finite_estimate"] == ["A"]
+    assert "a mean of exactly 0" in found["separation"]["note"]
+    assert found["coefficients"][2]["std_error"] == pytest.approx(np.sqrt((1 / 10 + 1 / 14) / 4), rel=1e-4)
+
+
+def test_a_count_of_one_and_a_chance_of_one_under_the_log_link_are_no_ends():
+    """A mean count goes on past 1, and under the log link a chance of 1 is reached at a predictor of 0."""
+    counts = pd.concat([SQUARE] * 2, ignore_index=True)
+    counts["y"] = np.where(counts["A"] > 0, 1.0, 5.0)
+    assert "separation" not in run_glm(counts, "y ~ A + B", "poisson")
+    passed = pd.DataFrame({"A": [-1.0, -1.0, 1.0, 1.0], "y": [8.0, 9.0, 0.0, 0.0]})
+    assert run_glm(passed, "y ~ A", GlmSpec("binomial", link="log", trials=20))["separation"][
+        "terms_whose_removal_ends_it"
+    ] == ["A"]
+
+
+def test_two_terms_that_separate_only_together_each_end_it():
+    """The outcome is the sign of A + B, and neither factor alone puts the passes to one side."""
+    runs = pd.DataFrame({"A": [-1.0, 0.5, 1.0, -0.5], "B": [0.5, -1.0, -0.5, 1.0], "y": [0.0, 0.0, 1.0, 1.0]})
+    separation = _separated(runs, family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == ["A", "B"]
+    assert "The results do not separate without A or without B." in separation["note"]
+
+
+def test_one_corner_that_passes_separates_without_either_factor():
+    """Every run passes at A and B high and fails elsewhere: at A low alone, every run fails."""
+    runs = pd.concat([SQUARE] * 2, ignore_index=True).assign(y=lambda d: (d["A"] + d["B"] > 0) * 1.0)
+    separation = _separated(runs, family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == []
+    assert separation["terms_without_finite_estimate"] == ["A", "B"]
+
+
+@pytest.mark.parametrize(("model", "ending"), [("main_effects", []), ("A + B", ["A"])])
+def test_a_factor_that_separates_nothing_is_not_said_to(model, ending):
+    """A decides the outcome, C goes up with A, and B has no part in it; "through A, B, C" was the note."""
+    runs = pd.DataFrame({
+        "A": [-1.0, -0.9, -0.8, -0.7, 0.7, 0.8, 0.9, 1.0],
+        "B": [1.0, -1.0] * 4,
+        "C": [-1.0, -0.5, -1.0, -0.2, 0.5, 1.0, 0.2, 1.0],
+    })  # fmt: skip
+    separation = _separated(runs.assign(y=(runs["A"] > 0) * 1.0), model=model, family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == ending
+    assert separation["terms_without_finite_estimate"] == [*("AB" if ending else "ABC")]
+    assert "through" not in separation["note"]
+    assert ("No single term is what separates the results" in separation["note"]) == (not ending)
+
+
+def test_a_parent_of_an_interaction_of_labels_does_not_end_the_separation():
+    """36 runs of L by M with one cell all 0: the formula without L codes L:M in full, and spans the same model."""
+    runs = pd.DataFrame(list(itertools.product("ab", "pqr")) * 6, columns=["L", "M"])
+    runs["y"] = np.random.default_rng(1).integers(0, 2, 36).astype(float)
+    runs.loc[(runs["L"] == "a") & (runs["M"] == "p"), "y"] = 0.0
+    separation = _separated(runs, model="y ~ L * M", family="binomial")["separation"]
+    assert separation["terms_whose_removal_ends_it"] == ["L:M"]
+    assert "The results do not separate without L:M." in separation["note"]
+    assert "separation" in run_glm(runs, "y ~ M + L:M", "binomial")
+    assert "separation" in run_glm(runs, "y ~ L + L:M", "binomial")
+
+
+@pytest.mark.slow
+def test_the_terms_that_end_a_separation_are_those_a_refit_without_them_finds():
+    """Random designs of a numeric factor and two of labels with an interaction, each refitted without each term."""
+    rng = np.random.default_rng(31)
+    compared = {True: 0, False: 0}
+    for draw in range(150):
+        n = int(rng.integers(8, 33))
+        runs = pd.DataFrame(
+            {"A": rng.uniform(-1, 1, n), "L": rng.choice(list("pqr"), n), "M": rng.choice(list("uv"), n)}
+        )
+        chance = 1 / (1 + np.exp(-(draw % 4) * 2 * runs["A"] + rng.normal(0, 0.5, n)))
+        runs["y"] = (rng.random(n) < chance).astype(float)
+        terms = [["A", "L", "M", "L:M"], ["A", "L", "A:L"]][draw % 2]
+        try:
+            found = run_glm(runs, f"y ~ {' + '.join(terms)}", "binomial")
+        except ValueError:  # a cell without a run
+            continue
+        if "separation" not in found:
+            continue
+        for term in terms:
+            left = " + ".join(t for t in terms if t != term)
+            try:
+                ends = "separation" not in run_glm(runs, f"y ~ {left}", "binomial")
+            except ValueError:
+                continue
+            assert (term in found["separation"]["terms_whose_removal_ends_it"]) == ends, (draw, term)
+            compared[ends] += 1
+    assert min(compared.values()) >= 20
+
+
+def test_the_terms_are_judged_on_the_runs_that_were_fitted():
+    """np.log(x) has no value in the first run, which is left out; without that term it would come back."""
+    runs = pd.DataFrame({
+        "x": [-1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "B": [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0],
+        "y": [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    }, index=[0, 0, 1, 2, 3, 4, 5])  # fmt: skip
+    found = run_glm(runs, "y ~ np.log(x) + B", "binomial")
+    assert found["separation"]["terms_whose_removal_ends_it"] == ["np.log(x)"]
+    assert len(found["fitted"]) == 6
+
+
+def test_a_model_of_one_term_and_no_intercept_can_lose_it():
+    runs = pd.DataFrame({"x": [-1.0, -2.0, 1.0, 2.0], "y": [0.0, 0.0, 1.0, 1.0]})
+    assert run_glm(runs, "y ~ x - 1", "binomial")["separation"]["terms_whose_removal_ends_it"] == ["x"]
+
+
+def test_results_that_are_all_the_same_are_not_laid_on_a_term():
+    found = _separated(pd.concat([SQUARE] * 2).assign(y=0.0), family="binomial")
+    assert found["separation"]["terms_whose_removal_ends_it"] == []
+    assert "Every result is the same." in found["separation"]["note"]
+
+
+def test_a_model_of_the_intercept_alone_separates_when_every_result_is_the_same():
+    separation = run_glm(SQUARE.assign(y=1.0), "y ~ 1", "binomial")["separation"]
+    assert separation["terms_without_finite_estimate"] == []
+    assert "no finite estimate: the intercept." in separation["note"]
+
+
+def test_one_factor_separates_when_its_ranges_for_0_and_1_meet_in_a_point_at_most():
+    """The closed form of Albert and Anderson's condition for one numeric factor, on 300 draws of 6 runs."""
+    rng = np.random.default_rng(0)
+    seen = set()
+    for _ in range(300):
+        x, y = rng.integers(0, 5, 6), rng.integers(0, 2, 6)
+        if np.ptp(x) == 0 or np.ptp(y) == 0:
+            continue
+        zero, one = x[y == 0], x[y == 1]
+        expected = zero.max() <= one.min() or one.max() <= zero.min()
+        exog = np.column_stack([np.ones(6), 350.0 + 0.01 * x])
+        diverging, separated = _separation(exog, np.where(y == 1, 1, -1))
+        assert diverging.any() == separated.any() == expected
+        seen.add(bool(expected))
+    assert seen == {True, False}
+
+
+def test_a_steep_fit_that_is_not_separated_keeps_its_wald_tests():
+    """Its means are within 1e-12 of 0 and 1 at the ends, and its estimate is finite: the middle runs overlap."""
+    x = np.array([-60.0, -40.0, -1.0, 0.0, 1.0, 40.0, 60.0])
+    runs = pd.DataFrame({"x": x, "y": [0.0, 0.0, 3.0, 10.0, 17.0, 20.0, 20.0]})
+    found = run_glm(runs, "y ~ x", GlmSpec("binomial", trials=20))
+    assert min(row["predicted"] for row in found["fitted"]) < 1e-12
+    assert "separation" not in found
+    assert found["coefficients"][1]["p_value"] < 0.001
+    assert found["goodness_of_fit"]["hosmer_lemeshow"]["p_value"] > 0.99, "it was not a number: 0 over 0 at x = 60"
+
+
+def test_the_tool_passes_the_separation_on_and_gives_no_p_value():
+    runs = [{"A": a, "B": b, "y": int(a > 0)} for a in (-1, 1) for b in (-1, 1) for _ in range(3)]
+    found = execute_tool_call(
+        "analyze_experiment",
+        {"design_matrix": runs, "response_column": "y", "analysis_type": "glm", "family": "binomial",
+         "model": "main_effects"},
+    )  # fmt: skip
+    assert found["glm"]["coefficients"][1]["p_value"] is None
+    assert [w["message"] for w in found["library_warnings"]] == [found["glm"]["separation"]["note"]]
+    json.dumps(found)
+
+
+def test_a_null_response_separates_as_often_as_the_guide_says():
+    """All 254 outcomes of a 2^3 that are not all alike, each as likely as another when no factor has an effect."""
+    cube = np.array(list(itertools.product([-1.0, 1.0], repeat=3)))
+    exog = np.column_stack([np.ones(8), cube])
+    outcomes = [np.array(y) for y in itertools.product([-1, 1], repeat=8) if len(set(y)) > 1]
+    complete = [_separation(exog, sides)[1].all() for sides in outcomes]
+    assert len(outcomes) == 254
+    assert np.mean(complete) == pytest.approx(0.40, abs=0.005)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("trials", [1, 5], ids=["0 or 1", "none or all of 5"])
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_no_separated_fit_reads_its_dispersion_off_rounding(dispersion, trials):
+    """Every outcome of a 2^3: the estimate was 5e-10, and factors without any evidence came out at p = 2e-19."""
+    cube = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+    spec = GlmSpec("binomial", trials=trials, dispersion=dispersion)
+    withheld = 0
+    for outcome in itertools.product([0.0, float(trials)], repeat=8):
+        if len(set(outcome)) == 1:
+            continue
+        found = run_glm(cube.assign(y=outcome), "y ~ A + B + C", spec)
+        given = [row["p_value"] for row in found["coefficients"] if row["p_value"] is not None]
+        assert min(given, default=1.0) > 1e-6
+        if len(found.get("separation", {}).get("runs", [])) == 8:
+            withheld += 1
+            assert found["dispersion"] is None
+            assert found["dispersion_method"] == dispersion
+            assert found["dispersion_note"].startswith("The dispersion is not estimated where the results separate")
+            assert {row[key] for row in found["coefficients"] for key in WITHHELD} == {None}
+            assert {row[key] for row in found["fitted"] for key in ("ci_low", "ci_high")} == {None}
+    assert withheld == 102
+
+
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_beside_a_separated_label_an_estimated_dispersion_gives_no_test(dispersion):
+    """One degree of freedom is left in the other runs, and a null B came out below 0.05 in 28% of draws."""
+    runs = pd.DataFrame(list(itertools.product("abc", [-1.0, 1.0])), columns=["T", "B"])
+    runs["y"] = [9.0, 12.0, 0.0, 0.0, 8.0, 13.0]
+    found = _separated(runs, family="binomial", trials=20, dispersion=dispersion)
+    fixed = _separated(runs, family="binomial", trials=20)
+    assert found["dispersion"] is None
+    assert found["dispersion_note"].startswith("The dispersion is not estimated where the results separate")
+    assert {row[key] for row in found["coefficients"] for key in WITHHELD} == {None}
+    assert {row[key] for row in found["fitted"] for key in ("ci_low", "ci_high")} == {None}
+    assert found["coefficients"][-1]["coefficient"] == pytest.approx(fixed["coefficients"][-1]["coefficient"])
+    assert fixed["coefficients"][-1]["p_value"] is not None, "with the dispersion fixed, B is tested"
+    assert "dispersion_note" not in fixed
+
+
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_counts_that_the_model_fits_exactly_are_refused_wherever_the_search_stops(dispersion):
+    """The chances 0.2, 0.5 and 0.8 lie on a logistic line in x; no run is at 0 or 1, so nothing separates."""
+    for trials in (1, 10, 1e4, 1e8, 1e10, 1e12):
+        runs = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 2, "y": np.array([0.2, 0.5, 0.8] * 2) * trials})
+        with pytest.raises(ValueError, match="fits every run exactly, so the dispersion"):
+            run_glm(runs, "y ~ x", GlmSpec("binomial", trials=trials, dispersion=dispersion))
+        with pytest.raises(ValueError, match="fits every run exactly, so the dispersion"):
+            run_glm(runs.assign(y=0.3 * trials), "y ~ x", GlmSpec("binomial", trials=trials, dispersion=dispersion))
+
+
+@pytest.mark.parametrize("trials", [1, 1e4, 1e8, 1e10, 1e12])
+def test_a_good_fit_of_large_counts_is_not_taken_for_an_exact_one(trials):
+    """Binomial noise on the same line: at 1e8 trials the fit was refused, though its dispersion is about 1."""
+    chance = np.array([0.2, 0.5, 0.8] * 4)
+    noise = np.random.default_rng(0).normal(size=12) * np.sqrt(chance * (1 - chance) * trials)
+    y = np.array([1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1.0]) if trials == 1 else np.round(chance * trials + noise)
+    runs = pd.DataFrame({"x": [-1.0, 0.0, 1.0] * 4, "y": y})
+    found = run_glm(runs, "y ~ x", GlmSpec("binomial", trials=trials, dispersion="pearson"))
+    assert 0.2 < found["dispersion"] < 3
+
+
+@pytest.mark.parametrize("scale", [1e-12, 1.0, 1e12])
+def test_whether_a_gaussian_fit_is_exact_does_not_depend_on_the_units(scale):
+    """The tolerance was 1e-10 at least, so every response in units a billion times larger was fitted exactly."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0, -1.0, 1.0], "y": scale * np.array([2.0, 3.0, 2.1, 3.2])})
+    assert run_glm(runs, "y ~ A", "gaussian")["dispersion"] == pytest.approx(0.0125 * scale**2)
+    with pytest.raises(ValueError, match="fits every run exactly"):
+        run_glm(runs.assign(y=scale * np.array([2.0, 3.0, 2.0, 3.0])), "y ~ A", "gaussian")
+
+
+def _null_wald_p_value(rng: np.random.Generator, replicates: int, formula: str) -> float | None:
+    """Return the Wald p-value given for A in a 2^4 of runs that pass or fail by the toss of a coin."""
+    runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=4)) * replicates, columns=list("ABCD"))
+    y = rng.integers(0, 2, len(runs)).astype(float)
+    return run_glm(runs.assign(y=y), formula, "binomial")["coefficients"][1]["p_value"]
+
+
+@pytest.mark.slow
+def test_with_many_runs_the_wald_test_of_a_null_factor_holds_its_level():
+    """320 runs of one unit each, none of which separates."""
+    assert_rate(lambda rng: _null_wald_p_value(rng, 20, "y ~ A + B + C + D") < 0.05, 0.05, draws=1500)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("formula", ["y ~ A + B + C + D", "y ~ (A + B + C + D) ** 2"], ids=["main", "interactions"])
+def test_in_a_small_design_the_wald_p_values_given_are_not_below_their_level_too_often(formula):
+    """In 16 runs the test does not reach its 5%: 0.6% of the main effects tested, and none beside the interactions.
+
+    It therefore calls few factors real by chance, and has little power to find one that is.
+    """
+    rng = np.random.default_rng(0)
+    given = [p for p in (_null_wald_p_value(rng, 1, formula) for _ in range(300)) if p is not None]
+    assert len(given) > 10
+    assert np.mean(np.array(given) < 0.05) < 0.03
+
+
+@pytest.mark.slow
+def test_no_outcome_of_eight_single_runs_gives_a_main_effect_a_small_p_value():
+    """The guide says that the least p-value over every outcome of an unreplicated 2^3 is 0.178."""
+    cube = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
+    given = []
+    for outcome in itertools.product([0.0, 1.0], repeat=8):
+        if len(set(outcome)) > 1:
+            rows = run_glm(cube.assign(y=outcome), "y ~ A + B + C", "binomial")["coefficients"][1:]
+            given += [row["p_value"] for row in rows if row["p_value"] is not None]
+    assert len(given) > 300
+    assert min(given) == pytest.approx(0.178, abs=5e-4)

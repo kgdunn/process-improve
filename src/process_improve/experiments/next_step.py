@@ -1072,11 +1072,9 @@ def _curvature(study: _Study, design: _Design, model: _Model, alpha: float) -> d
 def _centre_runs_test(study: _Study, design: _Design, alpha: float) -> dict[str, Any]:
     """Test the center runs' mean against the two-level runs' mean, against the repeats (:func:`_run_curvature_test`).
 
-    The test ignores the blocks, so it is not made when the blocks hold the center runs
-    (:func:`_blocks_hold_the_centre_runs`): the result then holds an ``error``, as when there are no repeats.
+    The test compares the two kinds of run within the blocks. When the blocks hold the center runs
+    (:func:`_blocks_hold_the_centre_runs`) the result holds an ``error``, as when there are no repeats.
     """
-    if _blocks_hold_the_centre_runs(study, design):
-        return {"error": "The center runs share no block with a two-level run: the blocks hide any curvature."}
     return _run_curvature_test(study.data, "y", study.names, alpha, _repeats(study))["curvature_test"]
 
 

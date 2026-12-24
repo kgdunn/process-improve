@@ -101,6 +101,17 @@ def test_box_cox_suggests_nothing_when_the_results_need_no_transform(api, held, 
     assert plain["box_cox"] is None or plain["box_cox"]["suggests"] is None
 
 
+def test_box_cox_says_nothing_with_one_run_to_spare(api):
+    """An unreplicated 2^3 with its interactions: some power takes the one residual to zero whatever the results are."""
+    factors = [{"name": name, "low": -1, "high": 1} for name in "ABC"]
+    design = api.ok("api_make_design", {"design_type": "full_factorial", "factors": factors, "n_center_points": 0})
+    held = {key: design[key] for key in ("spec", "columns", "rows")}
+    results = [12.0, 19.0, 14.0, 26.0, 11.0, 22.0, 15.0, 31.0]
+    analysis = api.ok("api_analyze_runs", {**held, "responses": results, "model": "interactions"})
+    assert analysis["summary"]["df_residual"] == 1
+    assert analysis["box_cox"] is None
+
+
 def test_a_simulated_process_s_true_values_are_not_set_beside_a_transformed_fit(api, held, simulated):
     request = {**transformed(held, "sqrt"), "responses": simulated["responses"], "truth": simulated["truth"]}
     analysis = api.ok("api_analyze_runs", request)

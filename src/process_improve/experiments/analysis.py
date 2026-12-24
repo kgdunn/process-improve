@@ -1404,19 +1404,40 @@ def _glm(fit: _Fit, points: pd.DataFrame | None) -> dict[str, Any]:
     result = run_glm(fit.df, fit.ols.model.formula, spec, alpha=fit.alpha, new_points=points)
     result["coding"] = "actual" if fit.coding == "actual" else "coded"
     if fit.coding == "actual":
+        _warn_of_separation(result)
         return result
     coded_df, coding = fit.factor_coding()
     formula = fit.coefficient_formula()
     if coding or formula != fit.ols.model.formula:
-        coded = run_glm(coded_df, formula, spec, alpha=fit.alpha)
+        coded = run_glm(coded_df, formula, spec, alpha=fit.alpha, as_given=(fit.ols.model.formula, fit.df))
         refit, given = ([row["predicted"] for row in found["fitted"]] for found in (coded, result))
-        if not np.allclose(refit, given, rtol=1e-6, atol=1e-10):
+        # Where the results separate, each search stops at its own small distance from 0 or 1.
+        if not np.allclose(refit, given, rtol=1e-6, atol=1e-6 if "separation" in result else 1e-10):
             warnings.warn(_NOT_THE_SAME_MODEL, category=UserWarning, stacklevel=user_stacklevel())
         result["coefficients_actual"] = result["coefficients"]
-        result["coefficients"] = [row | {"term": _readable(row["term"])} for row in coded["coefficients"]]
+        result |= {key: _readable_terms(coded[key]) for key in _GLM_BY_TERM if key in coded}
     if coding:
         result["factor_coding"] = coding
+    _warn_of_separation(result)
     return result
+
+
+#: The entries of a generalized linear model that name its terms, and so depend on how the factors are coded.
+_GLM_BY_TERM = ("coefficients", "separation")
+
+
+def _readable_terms(entry: list[dict[str, Any]] | dict[str, Any]) -> list[dict[str, Any]] | dict[str, Any]:
+    """Return an entry of :data:`_GLM_BY_TERM` with its terms named as the coefficients of the other analyses are."""
+    if isinstance(entry, list):
+        return [row | {"term": _readable(row["term"])} for row in entry]
+    named = {key: [_readable(name) for name in names] for key, names in entry.items() if key.startswith("terms_")}
+    return entry | named | {"note": _readable(entry["note"])}
+
+
+def _warn_of_separation(result: dict[str, Any]) -> None:
+    """Warn, once for the two scales, that the results separate, so that some coefficients have no finite estimate."""
+    if "separation" in result:
+        warnings.warn(result["separation"]["note"], category=UserWarning, stacklevel=user_stacklevel())
 
 
 def _no_effects_beside_components() -> dict[str, Any]:
@@ -1587,7 +1608,11 @@ def analyze_experiment(  # noqa: PLR0913
         quantiles, which ``ME`` and ``SME`` keep as published, are 2.57 and 5.22. For the
         t-ratio every contrast is put on one variance; the effects of a design with
         squares do not have one, and ``lenth_note`` then says to read the t-ratios.
-        The curvature test uses pure error from the replicated runs.
+        The curvature test uses pure error from the replicated runs. It compares the center with the
+        two-level runs within the blocks and at the same labels of a categorical factor, whose center
+        points are those with every numeric factor at 0; ``curvature_test`` has a ``note`` when that
+        makes the ``difference`` another than that of the two means, and an ``error`` when no block holds
+        both kinds of run.
 
         Each of the ``"coefficients"`` carries its ``std_error``, ``t_value``, ``p_value``, its
         interval ``ci_low`` to ``ci_high`` at the ``confidence_level`` of 1 - ``significance_level``,
@@ -1621,7 +1646,8 @@ def analyze_experiment(  # noqa: PLR0913
         small, and 1,000 above 10,000 runs; the draws are fixed by the design, and the order of the rows
         does not matter. They add about a twentieth to the time of a call for these diagnostics alone,
         and up to a half where the p-value is small. Where the statistic has one
-        value whatever the responses are, both are ``None`` and a ``note`` says so. Its ``durbin_watson`` is
+        value whatever the responses are, both are ``None`` and a ``note`` says so. A model that fits every
+        run exactly has no residual to test, so every test is ``None``, with a ``note``. Its ``durbin_watson`` is
         worked in the rows' order. With a ``RunOrder`` column, its ``run_order`` entry holds
         the residuals' lag-1 autocorrelation in run order, with its standard error 1/sqrt(N),
         and the Durbin-Watson statistic in run order, and ``positions``, each residual's place in
@@ -1629,6 +1655,12 @@ def analyze_experiment(  # noqa: PLR0913
         is more than twice its standard error, a sign that successive runs are serially
         dependent, which is why Box, Hunter and Hunter randomize the run order. Without one,
         ``run_order["known"]`` is ``False``.
+
+        ``"box_cox"`` chooses the power of the response by the profile likelihood of the model:
+        ``lambda``, its interval ``lambda_ci`` and a ``recommendation``. The model must leave two
+        residual degrees of freedom or more, and not fit every run exactly: with fewer, some power
+        takes the residuals to zero whatever the responses are. These are ``None`` otherwise, and a
+        ``note`` says why.
 
         ``"split_plot"`` is for a design whose hard-to-change factors change only
         between whole plots. Every other analysis is ordinary least squares, which
@@ -1676,7 +1708,20 @@ def analyze_experiment(  # noqa: PLR0913
         ``deviance`` and ``pearson_chi2``, the ``goodness_of_fit`` tests (Hosmer and Lemeshow's
         for the binomial family; Pearson's and the deviance's have a p-value only where the dispersion is
         known, as for a count, and ``goodness_of_fit_note`` says so otherwise), and the ``fitted`` mean of
-        each run with its interval; with ``new_points``, ``predictions`` there as well.
+        each run with its interval; with ``new_points``, ``predictions`` there as well. When a term
+        decides the outcome, as when every unit fails at one label of a factor, its coefficient has no
+        finite estimate: the result then has ``separation``, with a warning. It names the
+        ``terms_without_finite_estimate``, whose coefficients, standard errors and tests are ``None``, and
+        the ``terms_whose_removal_ends_it``: those without which the results do not separate, which may be none.
+        Neither the size of such an effect nor a p-value can be estimated from the runs, and that they
+        separate is not evidence of an effect: in a small design a response that no factor affects often
+        does so too. Replicate the runs, give the passes out of ``trials``, or fit fewer terms.
+        With a single pass or fail in each run the Wald test of a small design has little power, so a large
+        p-value there is no evidence of no effect. Eight such runs of three factors cannot give a small one at
+        all: the least of a main effect over every outcome is 0.178. Counts out of ``trials``, or replicates,
+        give the test power.
+        A ``dispersion`` to estimate, ``"pearson"`` or ``"deviance"``, is not estimated where the
+        results separate: it is ``None``, as is every standard error, and ``dispersion_note`` says why.
         See :func:`~process_improve.experiments._analyses.glm.run_glm`.
         ``"model_selection"`` searches the terms of the model for those the data support, one
         term entering or leaving at a time under effect heredity: an interaction is in the
@@ -1713,7 +1758,9 @@ def analyze_experiment(  # noqa: PLR0913
         fitted on the transformed response, so predictions and intervals are on that
         scale (reported as ``prediction_scale`` / ``scale``), and confirmation runs are
         transformed the same way before they are compared. ``"box_cox"`` alone chooses ``lambda``
-        by the profile likelihood of the model. A response outside the transform's
+        by the profile likelihood of the model, and raises ``ValueError`` when the runs cannot choose one:
+        when the model leaves fewer than two residual degrees of freedom, where some power takes the
+        residuals to zero whatever the responses are, or fits every run exactly. A response outside the transform's
         domain raises ``ValueError``, and so does a parameter that takes it past double precision.
     coding : {"auto", "actual", "coded"}, dict or None, default "auto"
         The scale of the ``"coefficients"``, the ``"confidence_intervals"`` and the

@@ -2747,7 +2747,8 @@ class TestBoxCoxPlotEdgeCases:
         data = [{"y": 5.0}, {"y": 6.0}]
         plot = create_plot("box_cox", design_data=data, response_column="y")
         spec = plot.to_spec()
-        assert "insufficient data" in spec.title.lower()
+        assert "The model leaves 1 residual degree of freedom" in spec.metadata["reason"]
+        assert spec.panels == []
 
     def test_a_run_without_a_response_is_left_out_of_the_profile(self) -> None:
         # #1679: its NaN made every log-likelihood NaN, and the optimal lambda the grid's first, -3.
@@ -2767,6 +2768,12 @@ class TestBoxCoxPlotEdgeCases:
         """EX8-01: the response rebuilt as fitted + residuals was profiled about its mean, with no model."""
         plot = create_plot("box_cox", analysis_results={"residual_diagnostics": residual_diagnostics})
         assert "pass design_data with the response column" in plot.to_spec().title
+
+    def test_a_response_that_does_not_vary_has_no_profile(self) -> None:
+        """Every power fits it exactly, so the likelihood has no maximum (EX5-23, #1969)."""
+        spec = create_plot("box_cox", design_data=[{"y": 5.0}] * 6, response_column="y").to_spec()
+        assert "The model fits every run exactly" in spec.metadata["reason"]
+        assert spec.panels == []
 
     def test_response_column_missing_from_design_data(self) -> None:
         """A response column absent from the design columns yields no values."""

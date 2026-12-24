@@ -4038,10 +4038,6 @@ def _checked_results(y: pd.Series, orders: list[int], spec: dict) -> None:
         raise ValueError(f"{said[float(y.iloc[0])]} in every run, so {label} shows no effect to fit.")
 
 
-#: How near 0, or 1 for a chance, a fitted mean is when the results separate: no finite coefficients reach it.
-SEPARATED = 1e-6
-
-
 def _glm_analysis(
     coded: pd.DataFrame, y: pd.Series, spec: dict, model: tuple[Any, list[str], tuple[str, ...]], runs: pd.DataFrame
 ) -> dict[str, Any]:
@@ -4086,10 +4082,8 @@ def _glm_analysis(
             new_points=points,
         )
     glm = out["glm"]
-    means = np.array([row["predicted"] for row in glm["fitted"]])
-    edge = (means < SEPARATED) | ((means > 1 - SEPARATED) if family == "binomial" else False)
-    if edge.any():
-        runs = sorted(run for run, at in zip(orders, edge, strict=True) if at)
+    if "separation" in glm:  # the library names the runs by their rows in the coded settings
+        runs = sorted(orders[row] for row in glm["separation"]["runs"])
         said = f"run {runs[0]}" if len(runs) == 1 else f"runs {_listed([str(run) for run in runs])}"
         # Its coefficients run off to infinity: the fit stops somewhere along the way, at numbers that mean nothing.
         raise ValueError(
@@ -4772,10 +4766,9 @@ def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str
     ``lambda`` and its 95% interval ``ci``; ``suggests``, the transform of :data:`TRANSFORMS` the interval
     holds nearest lambda (``log`` at 0, ``sqrt`` at 0.5, ``inverse`` at -1), or None when it holds 1, the
     results as they are, or none of them; and ``current``, the transform fitted. None when the method
-    cannot be used: a result at 0 or below, or no residual degrees of freedom to judge a fit by.
+    cannot be used: a result at 0 or below, or too few residual degrees of freedom to choose a power by,
+    as the library judges.
     """
-    if not (raw > 0).all() or fit["out"]["model_summary"]["df_residual"] < 1:
-        return None
     try:
         with _listening():
             found = doe.analyze_experiment(
@@ -4789,7 +4782,7 @@ def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str
     except (ValueError, np.linalg.LinAlgError):
         return None
     found = found.get("box_cox") or {}
-    if "lambda" not in found:
+    if found.get("lambda") is None:  # the results or the model's residuals cannot choose one
         return None
     low, high = found["lambda_ci"]
     inside = [t for t, power in BOX_COX_POWERS.items() if low <= power <= high]
