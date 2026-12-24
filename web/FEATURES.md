@@ -280,7 +280,7 @@ Also:
   - *Details:* A correlation map of the study's own runs, with sentences that name each
     aliased or correlated pair of terms. The map runs from -1 to +1: blue for two terms that
     move opposite ways, red for two that move together, and the color of the page for
-    neither, with a key beside it.
+    neither, with a key beside it. A run marked as failed is left out of it, as of every fit.
 - **Experiments like yours.** The plan beside what others in your field have published.
 - **Room for a large study.** Up to 40 factors.
   - *Details:* Interactions are modeled for up to 12.

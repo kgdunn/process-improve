@@ -412,7 +412,7 @@ import {
 import { redrawRuns } from "./picture.js";
 import { drawFieldChart } from "./field-chart.js";
 import { RUN_ORDER_SEED, briefHtml, canonicalJson, chartsHtml, procedureHtml, report, runSheetHtml, sha256, stampRows, termsHtml } from "./report.js";
-import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, failedLimitCode, figureCode, fittedRuns, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
+import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, failedLimitCode, failedPlaces, figureCode, fittedRuns, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
 import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
@@ -2918,7 +2918,7 @@ async function showCorrelation() {
   words.replaceChildren(...correlationWords(found, prettyTerm).map((sentence) => el("p", "", sentence)));
   renderPairs(found);
   if (state.plotlyJs) {
-    const python = figureAfter("run", () => correlationCode(design.spec.factors.map((f) => f.name)));
+    const python = figureAfter("run", () => correlationCode(design.spec.factors.map((f) => f.name), failedPlaces(design)));
     await draw($("#correlation-plot"), () => correlationFigure(found.terms, found.matrix, found.k), state.plotlyJs, 360, { python });
   }
 }
@@ -4079,6 +4079,7 @@ function setFailed(place, failed) {
   state.design = { ...state.design, columns, rows };
   renderRuns();
   renderStudyBar();
+  offerCorrelation(); // an open map is of the runs that did not fail
   resultsChanged();
   setStatus(failed ? "The run is marked as failed: it stays on the run sheet, with no result." : "The run is to make again.");
 }

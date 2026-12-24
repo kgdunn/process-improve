@@ -2368,6 +2368,19 @@ def test_the_design_s_correlation_map_code_draws_the_page_s_map(api, node, monke
 
 
 @pytest.mark.slow
+def test_the_correlation_map_s_code_leaves_out_the_runs_that_failed_as_the_page_does(api, node, monkeypatch):
+    held = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0)
+    found = api.ok("api_correlations", held)
+    places = javascript(node, source("python.js"), [("failedPlaces", [held])])[0]
+    assert places == [i for i, row in enumerate(held["rows"]) if row[-1] == "failed"]
+    design, results = ("designCode", [held["spec"]]), ("resultsCode", [held, held["responses"]])
+    code = panel(node, design, results, ("correlationCode", [list("ABC"), places]))
+    drawn = drawn_by(monkeypatch, code)["figure"].data[0]
+    same_map(drawn, found["terms"], found["matrix"])
+    assert np.asarray(drawn.z)[0, 1] == pytest.approx(-0.5), "A and B, over the six runs that count"
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("limits", [[], LIMITS[:1]], ids=["the cube", "inside limits"])
 def test_the_comparison_s_figures_code_draws_the_page_s_curves_and_maps(api, node, monkeypatch, limits):
     made, held_designs = generate_all(api, FACTORS, "main_quadratic", limits)

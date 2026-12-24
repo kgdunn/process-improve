@@ -219,6 +219,7 @@ READS: dict[str, list[str]] = {
         "adjusted_r_squared: number",
     ],
     "correlation map": [
+        "constant: list",
         "terms[]: str",
         "matrix[]: list",
         "k: int",

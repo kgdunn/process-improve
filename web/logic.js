@@ -215,12 +215,15 @@ const ONE_COLUMN = 0.999;
  * each known less precisely, and the blocks of a blocked design count as one; a term that moves with one the model
  * leaves out is aliased with it, and takes its effect. Only terms that are one column to the runs "cannot" be told
  * apart: short of that the words say how nearly. The three largest pairs are said, and how many more the table
- * lists. ``shown`` writes a term as the page shows it.
+ * lists. A term of the model that is at one value in every run (``constant``) is said first. ``shown`` writes a term as the page shows it.
  */
 export function correlationWords(found, shown = (term) => term) {
-  const { pairs, n_pairs: count, listed_from: listed, together_from: together, inseparable_from: inseparable } = found;
+  const { pairs, n_pairs: count, listed_from: listed, together_from: together, inseparable_from: inseparable, constant = [] } = found;
+  const still = constant.length
+    ? [`${listNames(constant.map(shown))} ${constant.length === 1 ? "does" : "do"} not change over these runs, so they say nothing of ${constant.length === 1 ? "its effect" : "their effects"}.`]
+    : [];
   if (!count) {
-    return [`Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${listed}.`];
+    return [...still, `Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${listed}.`];
   }
   const said = pairs.slice(0, 3).map(({ a, b, r, both, blocks }) => {
     const [first, second] = [shown(a), blocks ? THE_BLOCKS : shown(b)];
@@ -237,7 +240,7 @@ export function correlationWords(found, shown = (term) => term) {
   });
   const more = count - said.length;
   if (more > 0) said.push(`${more} more ${more === 1 ? "pair moves" : "pairs move"} together as far; the table lists the largest.`);
-  return said;
+  return [...still, ...said];
 }
 
 /** The most factors the page models the interactions of; mirrors bootstrap.MAX_INTERACTION_FACTORS. */

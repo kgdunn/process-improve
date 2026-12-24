@@ -1909,6 +1909,15 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda _: {**HALF_FRACTION, "kind": "foldover"},
         "The runs of a fold-over would fall outside your limits on the settings.",
     ),
+    "correlations: every run failed": (
+        "api_correlations",
+        lambda ex: {
+            **ex["held"],
+            "columns": [*ex["held"]["columns"], "Confirmation run"],
+            "rows": [[*row, "failed"] for row in ex["held"]["rows"]],
+        },
+        "Every run of the design failed, so there are no runs to draw this map of.",
+    ),
     "add runs: every run failed": (
         "api_add_runs",
         lambda ex: {

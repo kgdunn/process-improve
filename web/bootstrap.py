@@ -9347,7 +9347,8 @@ def correlations(request: dict) -> dict:
     The terms are the main effects, the squares and the two-factor interactions, and the number for a pair is the
     absolute correlation between their columns over the runs, as ``compare_designs`` reckons it: 0 for a pair the
     runs tell apart in full, 1 for a pair they cannot tell apart at all. ``terms`` and ``matrix`` are the map; a
-    term that does not vary in the runs has no correlation.
+    term that does not vary in the runs has no correlation, and ``constant`` lists those of the model the design
+    estimates: the runs left once some have failed may all be at one setting of a factor.
 
     ``pairs`` lists the pairs that matter to the model the design estimates (``model``): two of its terms, which
     are then known less precisely (``both``), or one of its terms with a term it leaves out, whose effect would
@@ -9361,7 +9362,7 @@ def correlations(request: dict) -> dict:
     pair moves together a little.
 
     The runs are the ones a model is fitted to: a design made here, or runs as given, such as a table of the
-    reader's own, without the confirmation runs, which no fit uses.
+    reader's own, without the confirmation runs, which no fit uses, and the runs marked failed, which have no result.
     """
     spec = _checked_spec(request.get("spec") or {})
     if _mixture(spec):
@@ -9373,7 +9374,9 @@ def correlations(request: dict) -> dict:
         raise ValueError(
             f"This map is drawn for 2 to {MAX_INTERACTION_FACTORS} factors, and the study has {len(names)}."
         )
-    runs = _design_runs(_runs_frame(request, spec))
+    _, _, runs = _study_runs(request)
+    if runs is None:
+        raise ValueError("Every run of the design failed, so there are no runs to draw this map of.")
     coded = _coded(runs, spec["factors"])
     with _listening():
         (frame,) = compare_designs({"runs": coded}).correlations.values()
@@ -9404,6 +9407,7 @@ def correlations(request: dict) -> dict:
         "matrix": r.tolist(),
         "k": len(names),
         "model": spec["model"],
+        "constant": [term for i, term in enumerate(terms) if term in estimated and math.isnan(r[i, i])],
         "pairs": together[:MOST_PAIRS],
         "n_pairs": len(together),
         "listed_from": PARTLY_TOGETHER,

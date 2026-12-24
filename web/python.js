@@ -329,6 +329,14 @@ export function fittedRuns(design) {
   return design.rows.map((row) => at < 0 || !["yes", "path"].includes(String(row[at] ?? "").trim().toLowerCase()));
 }
 
+/** The places, among the runs step 2 lists, of the runs marked failed ("failed", as best.js marks them). */
+export function failedPlaces(design) {
+  const at = design.columns.indexOf(CONFIRMATION);
+  const kept = fittedRuns(design);
+  const marks = design.rows.filter((_, i) => kept[i]).map((row) => String(row[at] ?? "").trim().toLowerCase());
+  return marks.flatMap((mark, i) => (mark === "failed" ? [i] : []));
+}
+
 /** The decimals the page rounds simulated results to: two significant decimals below the noise's size. */
 const decimals = (sigma) => Math.max(0, 2 - Math.floor(Math.log10(sigma)));
 
@@ -1005,9 +1013,10 @@ const correlationMap = [
 
 /**
  * The design's own correlation map, after step 2's ``X``: the absolute correlation between each pair of terms over
- * the runs, as the comparison reckons it. ``factors`` names the columns of ``X`` that are factors.
+ * the runs, as the comparison reckons it. ``factors`` names the columns of ``X`` that are factors, and ``failed``
+ * holds the places of the runs that failed (failedPlaces), which no model is fitted to.
  */
-export function correlationCode(factors) {
+export function correlationCode(factors, failed = []) {
   return [
     "import plotly.graph_objects as go",
     "from process_improve.experiments import compare_designs",
@@ -1016,7 +1025,8 @@ export function correlationCode(factors) {
     '# The figure "Correlation map": how far each pair of terms moves together over the runs. 0: the runs tell the',
     "# two apart in full. +1 or -1: they cannot tell them apart at all. The sign says whether the two move the same",
     "# way or opposite ways.",
-    `compared = compare_designs({"runs": X[${repr(factors)}]}${levelArg()})`,
+    ...(failed.length ? ["# The runs that failed are left out: they have no result, so no model is fitted to them."] : []),
+    `compared = compare_designs({"runs": X[${repr(factors)}]${failed.length ? `.drop(index=${repr(failed)})` : ""}}${levelArg()})`,
     "correlations = list(compared.correlations.values())[0]  # of the one design compared: these runs",
     ...correlationMap,
   ].join("\n");

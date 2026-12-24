@@ -2121,6 +2121,14 @@ describe("what the correlation map of a study's runs says", () => {
     ]);
   });
 
+  test("a term that every run holds at one value is said first", () => {
+    const one = correlationWords({ ...found([]), constant: ["B"] }, shown);
+    assert.equal(one[0], "B does not change over these runs, so they say nothing of its effect.");
+    assert.equal(one.length, 2);
+    const [two] = correlationWords({ ...found([{ a: "C", b: "D", r: 1, both: true }]), constant: ["B", "A:B"] }, shown);
+    assert.equal(two, "B and A·B do not change over these runs, so they say nothing of their effects.");
+  });
+
   test("a term aliased with one the model leaves out takes its effect", () => {
     const [said] = correlationWords(found([{ a: "A", b: "B:C", r: 1, both: false }]), shown);
     assert.equal(said, "A is aliased with B·C, which the model leaves out (|r| = 1): an effect of B·C shows as A's.");
