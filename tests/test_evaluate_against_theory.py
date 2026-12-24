@@ -378,6 +378,16 @@ class TestTheOrderOfATerm:
         found = evaluate_design(self._runs(), model=self.MODEL, metric=["correlation", "estimate_correlation"])
         assert set(found["correlation"]["terms"]) == set(self.SECOND_ORDER)
         assert set(found["estimate_correlation"]["terms"]) == set(self.SECOND_ORDER)
+        for metric in ("correlation", "estimate_correlation"):
+            note = found["notes"][metric]
+            assert note.startswith("Only second-order terms are compared; beyond second order: ")
+            assert all(term in note for term in ("I(A ** 3)", "I(A ** 2):B", "A:B:C"))
+
+    def test_a_model_with_one_second_order_term_names_the_cubic_ones_too(self) -> None:
+        metrics = ["correlation", "estimate_correlation"]
+        found = evaluate_design(self._runs(), model="A + B + A:B + I(A ** 3)", metric=metrics)
+        assert all(found["notes"][m].endswith("beyond second order: I(A ** 3).") for m in metrics)
+        assert "notes" not in evaluate_design(self._runs(), model="A + B + A:B + I(A ** 2)", metric=metrics)
 
     def test_a_cubic_term_beside_a_quadratic_model_changes_no_correlation_of_its_terms(self) -> None:
         """Each second-order column less its regression on the constant and main effects, whatever else is fitted."""

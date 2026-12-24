@@ -1422,7 +1422,7 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
     :func:`~process_improve.experiments.compare.compare_designs` gives as ``max_r``. The two agree when
     the second-order columns are orthogonal to the main effects, as in a definitive screening design; on
     four columns of a 12-run Plackett-Burman design they are 0.43 and 0.33. Terms beyond second
-    order are left out.
+    order are left out, and the note names them.
 
     Returns ``max_abs_r``, ``mean_abs_r``, the full correlation ``matrix`` (as
     nested lists), the ordered ``terms``, and ``by_pair``, the sizes by kind of pair (see
@@ -1436,6 +1436,7 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
     orders = _column_orders(ctx)
     second_idx = [i for i, order in enumerate(orders) if order == 2]
     base_idx = [i for i, order in enumerate(orders) if order in (0, 1)]
+    left_out = _left_out_of_second_order(ctx, orders)
     if len(second_idx) < 2:
         return {
             "correlation": {
@@ -1445,7 +1446,8 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
                 "terms": [ctx.column_names[i] for i in second_idx],
                 "by_pair": {},
                 "note": "Fewer than two second-order terms; no pairwise correlation.",
-            }
+            },
+            **_note(left_out),
         }
 
     terms = [ctx.column_names[i] for i in second_idx]
@@ -1476,8 +1478,20 @@ def _compute_correlation(ctx: _EvalContext) -> dict[str, Any]:
             "terms": terms,
             "by_pair": _by_pair(corr, terms),
         },
-        **({"note": note} if note else {}),
+        **_note(note, left_out),
     }
+
+
+def _left_out_of_second_order(ctx: _EvalContext, orders: list[int]) -> str | None:
+    """Say which of the model's terms are beyond second order, so that a second-order metric does not hold them."""
+    beyond = [name for name, order in zip(ctx.column_names, orders, strict=True) if order > 2]
+    return f"Only second-order terms are compared; beyond second order: {', '.join(beyond)}." if beyond else None
+
+
+def _note(*parts: str | None) -> dict[str, str]:
+    """Return a metric's note made of the parts there are; empty when there is none."""
+    given = [part for part in parts if part]
+    return {"note": " ".join(given)} if given else {}
 
 
 def _without_a_correlation(terms: list[str], why: str) -> str | None:
@@ -1566,7 +1580,9 @@ def _compute_estimate_correlation(ctx: _EvalContext) -> dict[str, Any]:
     if ctx.is_singular:
         return {"estimate_correlation": None, "note": "Design is rank-deficient for the specified model."}
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
-    second_idx = [i for i, order in enumerate(_column_orders(ctx)) if order == 2]
+    orders = _column_orders(ctx)
+    second_idx = [i for i, order in enumerate(orders) if order == 2]
+    left_out = _left_out_of_second_order(ctx, orders)
     terms = [ctx.column_names[i] for i in second_idx]
     if len(second_idx) < 2:
         return {
@@ -1575,12 +1591,16 @@ def _compute_estimate_correlation(ctx: _EvalContext) -> dict[str, Any]:
                 "matrix": [[1.0]] if second_idx else [],
                 "by_pair": {},
                 "note": "Fewer than two second-order terms; no pairwise correlation.",
-            }
+            },
+            **_note(left_out),
         }
     inverse = ctx.XtX_inv[np.ix_(second_idx, second_idx)]
     scale = np.sqrt(np.diag(inverse))
     corr = inverse / np.outer(scale, scale)
-    return {"estimate_correlation": {"terms": terms, "matrix": corr.tolist(), "by_pair": _by_pair(corr, terms)}}
+    return {
+        "estimate_correlation": {"terms": terms, "matrix": corr.tolist(), "by_pair": _by_pair(corr, terms)},
+        **_note(left_out),
+    }
 
 
 def _omitted_two_factor_interactions(ctx: _EvalContext) -> tuple[np.ndarray, list[str]]:
@@ -1699,7 +1719,7 @@ def _compute_column_correlation(ctx: _EvalContext) -> dict[str, Any]:
             "max_abs_r_model_and_alias": _largest_abs(r[:n_model, n_model:]),
             "constant_terms": constant,
         },
-        **({"note": note} if note else {}),
+        **_note(note),
     }
 
 
