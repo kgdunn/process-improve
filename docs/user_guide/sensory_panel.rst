@@ -379,6 +379,13 @@ panelist who skipped a sample, a missing cell), and the interaction terms test
 whether one factor's effect depends on another, for example whether aging shifts
 some formulations more than others.
 
+The row of a factor is its main effect: its levels are compared on their averages
+over the levels of the other factors, with an interaction in the model or without
+one. When a combination of the levels has no score at all, the interaction and the
+main effects it touches have no single value. Those rows are ``NaN``, with the
+reason in the ``note`` column; ``interactions=False`` can still test the main
+effects.
+
 .. code-block:: python
 
    from process_improve.sensory import compare_products

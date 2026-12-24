@@ -16,6 +16,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.formula.api import ols
+from statsmodels.stats.anova import anova_lm
 
 from process_improve.sensory import (
     ComparisonResult,
@@ -87,6 +89,76 @@ def test_factorial_anova_null_attribute_has_no_formulation_effect(panel: pd.Data
     assert attr_b.loc["formulation:condition", "p_value"] > 0.05
     # Aging is still present on B.
     assert attr_b.loc["condition", "p_value"] < 1e-3
+
+
+def _crossover_panel(seed: int = 4, conditions: tuple[str, str] = ("cold", "warm")) -> pd.DataFrame:
+    """Return a balanced 3 x 2 panel whose condition effect changes sign between formulations, with no main effect."""
+    rng = np.random.default_rng(seed)
+    sign = {"F1": 1.0, "F2": -1.0, "F3": 0.0}
+    return pd.DataFrame(
+        {
+            "panelist_id": pid,
+            "formulation": form,
+            "condition": cond,
+            "attribute": "A",
+            "score": 5.0 + sign[form] * (1 if cond == conditions[0] else -1) + rng.normal(0.0, 0.5),
+        }
+        for pid in PANELISTS
+        for form in sign
+        for cond in conditions
+    )
+
+
+def _level_sum_of_squares(panel: pd.DataFrame, factor: str) -> float:
+    """Sum over the levels of n (level mean - grand mean)^2: a main effect on balanced data, by hand."""
+    levels = panel.groupby(factor)["score"].agg(["size", "mean"])
+    return float((levels["size"] * (levels["mean"] - panel["score"].mean()) ** 2).sum())
+
+
+@pytest.mark.parametrize("interactions", [True, False])
+def test_main_effect_rows_are_the_hand_sums_of_squares(interactions: bool) -> None:
+    """On balanced data a main effect is the spread of its level means, with the interaction in the model or not.
+
+    The rows tested each factor at the first level of the other: 18.06 against 0.25 for the condition here.
+    """
+    panel = _crossover_panel()
+    table = factorial_anova(panel, factors=["formulation", "condition"], interactions=interactions).set_index("source")
+    for factor in ("formulation", "condition", "panelist_id"):
+        assert table.loc[factor, "sum_sq"] == pytest.approx(_level_sum_of_squares(panel, factor), rel=1e-9)
+    assert table.loc["condition", "p_value"] > 0.05
+
+
+def test_main_effects_do_not_depend_on_which_level_sorts_first() -> None:
+    first = factorial_anova(_crossover_panel(), factors=["formulation", "condition"])
+    renamed = factorial_anova(_crossover_panel(conditions=("warm", "cold")), factors=["formulation", "condition"])
+    np.testing.assert_allclose(renamed["sum_sq"], first["sum_sq"], rtol=1e-9)
+
+
+def test_unbalanced_anova_matches_statsmodels_with_sum_to_zero_contrasts() -> None:
+    panel = _crossover_panel().drop(index=[0, 7, 8, 20, 33])
+    panel["Sum"] = 1.0  # a column with the name of the contrast must not stand in for it
+    table = factorial_anova(panel, factors=["formulation", "condition"]).set_index("source")
+    fit = ols(
+        "score ~ C(formulation, Sum) * C(condition, Sum) + C(panelist_id, Sum)", data=panel.drop(columns="Sum")
+    ).fit()
+    reference = anova_lm(fit, typ=3).drop(index="Intercept")
+    np.testing.assert_allclose(table["sum_sq"], reference["sum_sq"], rtol=1e-9)
+    np.testing.assert_allclose(table["p_value"], reference["PR(>F)"], rtol=1e-9)
+
+
+@pytest.mark.filterwarnings("ignore:The design matrix is rank-deficient")
+@pytest.mark.filterwarnings("ignore:covariance of constraints does not have full rank")
+def test_a_combination_nobody_scored_leaves_the_effects_it_touches_untested() -> None:
+    """The main effects and the interaction have no one value then; the block's does, and so has every additive row."""
+    panel = _crossover_panel()
+    panel = panel[~((panel["formulation"] == "F3") & (panel["condition"] == "warm"))]
+    table = factorial_anova(panel, factors=["formulation", "condition"]).set_index("source")
+    untested = ["formulation", "condition", "formulation:condition"]
+    assert table.loc[untested, ["df", "sum_sq", "mean_sq", "F", "p_value"]].isna().all(axis=None)
+    assert table.loc[untested, "note"].str.contains("has no score").all()
+    assert np.isfinite(table.loc[["panelist_id", "Residual"], "sum_sq"]).all()
+    additive = factorial_anova(panel, factors=["formulation", "condition"], interactions=False)
+    assert np.isfinite(additive.loc[additive["source"] != "Residual", "p_value"]).all()
 
 
 def test_factorial_anova_missing_column_raises(panel: pd.DataFrame) -> None:

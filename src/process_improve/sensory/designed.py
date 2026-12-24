@@ -56,7 +56,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -66,6 +66,9 @@ from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
 from process_improve.univariate.metrics import _check_probability, confidence_interval
+
+if TYPE_CHECKING:
+    from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 #: Regular expression that recovers the original column name from a patsy
 #: ``C(Q('name'))`` term, so ANOVA tables read in the caller's own vocabulary.
@@ -113,12 +116,36 @@ def _clean_term(term: str) -> str:
 
 
 def _formula(factors: list[str], block: str | None, *, interactions: bool) -> str:
-    """Build the OLS formula for one attribute."""
+    """Build the OLS formula for one attribute.
+
+    The levels are coded to sum to zero. With patsy's default coding, the Type III row of a factor
+    that is in an interaction tests that factor at one level of the other, not its main effect.
+    """
     joiner = " * " if (interactions and len(factors) > 1) else " + "
-    terms = joiner.join(f"C(Q('{f}'))" for f in factors)
+    terms = joiner.join(f"C(Q('{f}'), Sum)" for f in factors)
     if block is not None:
-        terms = f"{terms} + C(Q('{block}'))"
+        terms = f"{terms} + C(Q('{block}'), Sum)"
     return f"score ~ {terms}"
+
+
+def _untestable_terms(model: RegressionResultsWrapper) -> set[str]:
+    """Return the terms of ``model`` that the scores cannot test, because a combination of levels has none.
+
+    A term is testable when each of its coefficients has one least-squares value, whatever the
+    other coefficients are. Where a combination is empty, the solver still returns a number, which
+    is one of many that fit equally well.
+    """
+    exog = np.asarray(model.model.exog, dtype=float)
+    if np.linalg.matrix_rank(exog) == exog.shape[1]:
+        return set()
+    unique = np.linalg.pinv(exog) @ exog
+    data = model.model.data
+    info = getattr(data, "model_spec", None) or data.design_info  # statsmodels 0.15 holds it as model_spec, 0.14 not
+    return {
+        term.name()
+        for term in info.terms
+        if not np.allclose(unique[info.slice(term)], np.eye(exog.shape[1])[info.slice(term)], atol=1e-8)
+    }
 
 
 def factorial_anova(
@@ -138,7 +165,9 @@ def factorial_anova(
     factors : list of str
         Column names of the fixed factors of interest (e.g.
         ``["formulation", "condition"]``). With more than one factor and
-        ``interactions=True`` their full crossed model is fitted.
+        ``interactions=True`` their full crossed model is fitted. The row of a
+        factor is then still its main effect: its levels are compared on their
+        averages over the levels of the other factors, each level counted equally.
     block : str or None
         Column treated as a blocking factor (default ``"panelist_id"``). Pass
         ``None`` for no block.
@@ -152,7 +181,9 @@ def factorial_anova(
         ``F`` and ``p_value``. The ``Residual`` row gives the error term. An
         attribute whose model cannot be fitted (too few observations, a singular
         design) yields a single ``source="(model failed)"`` row rather than
-        aborting the sweep.
+        aborting the sweep. A term that the scores cannot test, because a
+        combination of its levels has no score, has NaN in every column and the
+        reason in ``note``; ``interactions=False`` can still test the main effects.
 
     Examples
     --------
@@ -163,12 +194,15 @@ def factorial_anova(
         raise KeyError(f"panel is missing required column(s): {missing}")
 
     formula = _formula(factors, block, interactions=interactions)
+    # Only the model's own columns: a column named "Sum" or "C" would hide patsy's name of that spelling.
+    columns = list(dict.fromkeys(["score", *factors, *([block] if block else [])]))
     rows: list[dict[str, Any]] = []
     for attribute in sorted(panel["attribute"].unique()):
         sub = panel[panel["attribute"] == attribute].dropna(subset=["score"])
         try:
-            model = ols(formula, data=sub).fit()
+            model = ols(formula, data=sub[columns]).fit()
             table = anova_lm(model, typ=3)
+            untestable = _untestable_terms(model)
         except Exception as exc:  # noqa: BLE001 - degenerate design should not abort the sweep
             rows.append(
                 {
@@ -185,6 +219,16 @@ def factorial_anova(
             continue
         for term, record in table.iterrows():
             if term == "Intercept":
+                continue
+            if term in untestable:
+                rows.append(
+                    {
+                        "attribute": str(attribute),
+                        "source": _clean_term(str(term)),
+                        **dict.fromkeys(("df", "sum_sq", "mean_sq", "F", "p_value"), float("nan")),
+                        "note": "Not testable: a combination of the levels in the model has no score.",
+                    }
+                )
                 continue
             df_term = float(record["df"])
             ss_term = float(record["sum_sq"])
