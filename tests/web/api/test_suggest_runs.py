@@ -412,7 +412,7 @@ def test_a_block_of_one_run_is_named_for_what_it_cannot_say(api):
     study = in_two_blocks(api, plane, 30, 0)
     grown = held_of(api.ok("api_add_runs", {**study, "kind": "suggested", "n_runs": 1}))
     found = [api.ok("api_suggest_runs", {**grown, "responses": [*study["responses"], y]}) for y in (71.0, 171.0)]
-    assert "Block 3 is one run: its result cannot be told apart from the shift of its block" in found[0]["blocks"]
+    assert "Block 3 has one result: it cannot be told apart from the shift of its block" in found[0]["blocks"]
     first, second = (reply["runs"][0]["predicted"] for reply in found)
     # Its result moves the average block, as in every prediction of the page, by a third of its change, and no more.
     assert second - first == pytest.approx(100 / 3, abs=0.1)

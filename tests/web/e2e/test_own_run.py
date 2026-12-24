@@ -69,7 +69,7 @@ def test_in_a_study_run_in_blocks_the_page_says_what_the_run_does_where_it_is_ad
     assert "it changes no effect and does not help to judge the noise, but it moves every prediction" in hint
     assert "with the rest" not in hint
     page.click("#own-run > summary")
-    said = "Block 3 is one run."
+    said = "Block 3 has one result."
     assert said not in page.text_content("#what-if-said")
     own_run(page, T=163, P=1.4, F=12.5)
     page.wait_for_function("(said) => document.querySelector('#what-if-said').textContent.includes(said)", arg=said)

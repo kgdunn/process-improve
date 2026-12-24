@@ -5691,8 +5691,9 @@ LONE_RUN = "so {it} no effect of a factor and {help} not help to judge the noise
 
 
 def _lone_blocks(blocks: pd.Series) -> str | None:
-    """Say what the blocks of one run each do to the fit and to its predictions, or None when there are none.
+    """Say what the blocks of one result each do to the fit and to its predictions, or None when there are none.
 
+    A block counts the results that are in: one of five runs with one result is such a block until the next is typed.
     With the block's own effect fitted to it, such a run has no residual and tells nothing of the factors. The
     predictions are for the average block, each block counted alike, so with it the average moves by its result less
     the prediction there without it, divided by the number of blocks.
@@ -5703,13 +5704,13 @@ def _lone_blocks(blocks: pd.Series) -> str | None:
         return None
     if len(alone) == 1:
         return (
-            f"Block {alone[0]} is one run. Its result only sets how far that block is shifted, "
+            f"Block {alone[0]} has one result. It only sets how far that block is shifted, "
             f"{LONE_RUN.format(it='it changes', help='does')}. It does move every prediction, since a prediction is "
             f"for the average of the {len(sizes)} blocks, each counted alike: by its result minus the prediction there "
             f"without it, divided by {len(sizes)}."
         )
     return (
-        f"Blocks {_listed(alone)} are one run each. Their results only set how far those blocks are shifted, "
+        f"Blocks {_listed(alone)} have one result each. These only set how far those blocks are shifted, "
         f"{LONE_RUN.format(it='they change', help='do')}. They do move every prediction, since a prediction is for the "
         f"average of the {len(sizes)} blocks, each counted alike."
     )
@@ -14389,7 +14390,7 @@ def _refuse_shifts(model: str, spec: dict) -> NoReturn:
 
 
 def _shifts_taken_out(blocks: pd.Series) -> str:
-    """Say that the blocks' shifts are taken out of the results, and which blocks are one run and so say nothing."""
+    """Say that the blocks' shifts are taken out of the results, and which blocks have one result and so say nothing."""
     said = (
         "This study was run in blocks. The shifts between the blocks are taken out of the results first, so the best "
         "so far and the predictions are those of the average block."
@@ -14398,9 +14399,8 @@ def _shifts_taken_out(blocks: pd.Series) -> str:
     if not alone:
         return said
     return (
-        f"{said} {'Block' if len(alone) == 1 else 'Blocks'} {_listed(alone)} {'is' if len(alone) == 1 else 'are each'} "
-        "one run: its result cannot be told apart from the shift of its block, so it does not say which settings are "
-        "better."
+        f"{said} {'Block' if len(alone) == 1 else 'Blocks'} {_listed(alone)} "
+        f"{'has' if len(alone) == 1 else 'each have'} one result: it cannot be told apart from the shift of its block, so it does not say which settings are better."
     )
 
 

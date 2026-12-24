@@ -138,9 +138,22 @@ def test_a_block_of_one_run_moves_every_prediction_by_the_rule_the_page_gives_an
     assert after["summary"]["df_residual"] == before["summary"]["df_residual"]
     best = [api.ok("api_best_settings", one)["predicted"] for one in ({**request}, held)]
     assert best[0] - best[1] == pytest.approx(off / 3), "the prediction at the best settings, as every other"
-    assert after["lone_blocks"].startswith("Block 3 is one run.")
+    assert after["lone_blocks"].startswith("Block 3 has one result. It only sets how far that block is shifted,")
     assert after["lone_blocks"].endswith("by its result minus the prediction there without it, divided by 3.")
     assert after["lone_blocks"] in after["notes"]
+
+
+def test_a_block_whose_first_result_is_in_is_not_called_one_run(api):
+    """The second block has five runs, and one result so far: the page speaks of the result."""
+    held = in_blocks(api)
+    second = [i for i, block in enumerate(run_sheet(held)["Block"]) if block == 2]
+    assert len(second) == 5
+    results = [None if i in second[1:] else v for i, v in enumerate(held["responses"])]
+    said = api.ok("api_analyze_runs", {**held, "responses": results})["lone_blocks"]
+    assert said.startswith("Block 2 has one result. It only sets how far that block is shifted,")
+    assert "one run" not in said
+    results[second[1]] = held["responses"][second[1]]
+    assert api.ok("api_analyze_runs", {**held, "responses": results})["lone_blocks"] is None
 
 
 def test_two_blocks_of_one_run_are_named_together(api):
@@ -150,7 +163,7 @@ def test_two_blocks_of_one_run_are_named_together(api):
         added = api.ok("api_add_runs", {**grown, "kind": "own", "settings": {**MADE, "T": t}})
         grown = {**grown, **held_of(added), "responses": [*grown["responses"], 55.0]}
     said = api.ok("api_analyze_runs", grown)["lone_blocks"]
-    assert said.startswith("Blocks 3 and 4 are one run each.")
+    assert said.startswith("Blocks 3 and 4 have one result each. These only set")
     assert "the average of the 4 blocks" in said
 
 
