@@ -350,6 +350,18 @@ def test_a_process_factor_beside_a_mixture_is_fitted_as_one(settings: tuple, tot
 
 
 @pytest.mark.slow
+def test_a_run_out_of_line_beside_process_factors_is_named_with_no_effect_to_compare() -> None:
+    """A blending coefficient is the response of a pure part, not an effect, so no second fit is asked for."""
+    rng = np.random.default_rng(13)
+    runs = rng.permutation(np.array([[*blend, way] for way in (-1, 1) for blend in centroid(3) * 2]))
+    results = 10 + 5 * runs[:, 0] + 0.3 * rng.standard_normal(len(runs))
+    results[6] += 6
+    table = table_of(runs.tolist(), results)
+    asked = rules.plan(rules.read(table), {each["id"]: each for each in rules.by_rule(table)[1]})
+    assert [each["tool"] for each in asked] == ["evaluate_design", "evaluate_design", "analyze_experiment"]
+
+
+@pytest.mark.slow
 def test_the_blocks_of_a_mixture_are_in_its_fit() -> None:
     rng = np.random.default_rng(10)
     runs = [[*blend, day] for day in (1, 2) for blend in rng.permutation(np.array(centroid(3))).tolist()]
@@ -546,6 +558,27 @@ def test_a_report_of_a_model_that_no_fit_here_is_of_is_not_told_that_its_numbers
     compared = review["by_id"]["data_as_analyzed"]
     assert compared["status"] == "cannot_tell"
     assert compared["reason"].endswith("A model with other terms, or other units, can give them.")
+
+
+def test_a_fit_of_a_report_s_terms_is_asked_for_once_and_not_when_they_are_the_model_s_own() -> None:
+    runs = rules.read(table_of(factorial(2) * 2, np.arange(8.0)))
+    lines = ["Term | Effect", "A | 1", "B | 2", "A x B | 3"]
+    alone = [call["input"].get("model") for call in rules.plan(runs)]
+    models = [call["input"].get("model") for call in rules.plan(runs, {}, "\n".join(lines))]
+    assert models == alone, "the rules fit these terms already"
+    twice = "\n".join([*lines[:3], "", *lines[:3]])
+    assert [call["input"].get("model") for call in rules.plan(runs, {}, twice)] == [*alone, "A + B"]
+
+
+def test_a_fit_that_gives_no_term_for_the_curvature_leaves_the_tool_s_own_reason() -> None:
+    table = table_of(centred(factorial(2), 1), np.arange(5.0))
+    first = {"curvature_test": {"error": "No pure error."}}
+    made = {
+        each["id"]: each | {"outcome": "ok", "output": {"model_summary": {"rank_deficient": False}} | first}
+        for each in rules.plan(rules.read(table))
+    }
+    found = status(rules.write(table, made), "curvature")
+    assert found == ("cannot_tell", "y: the centre runs cannot show curvature. No pure error.")
 
 
 @pytest.mark.parametrize(

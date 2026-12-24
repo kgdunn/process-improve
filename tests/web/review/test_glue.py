@@ -359,6 +359,7 @@ HALVES = laid("f", num=math("3"), den=math("8"))
         ("<m:m><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>2</m:t></m:r></m:e></m:mr></m:m>", "[1 2]"),
         ("<m:eqArr><m:e><m:r><m:t>a=1</m:t></m:r></m:e><m:e><m:r><m:t>2b=3</m:t></m:r></m:e></m:eqArr>", "a=1; 2b=3"),
         (laid("borderBox", e=math("F=9")), "F=9"),
+        (laid("rad", e="") + math("5"), "√()5"),  # a box of the equation that was never filled
     ],
 )
 def test_the_numbers_of_a_word_document_are_the_ones_it_shows(glue: ModuleType, paragraph: str, read_as: str) -> None:
