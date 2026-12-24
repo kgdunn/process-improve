@@ -32,6 +32,8 @@ from process_improve.workbench import Project, Recipe, SourceFile, Variant
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from process_improve.multivariate import PCA, PLS
+
 #: The examples the page offers, by name: the file in the package and how to read it.
 EXAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "ldpe": ("multivariate/LDPE/LDPE.csv", {"index_col": 0}),
@@ -206,6 +208,11 @@ def apply_recipe(request: dict) -> dict:
     return _table_payload(Recipe.from_dict(request["recipe"]))
 
 
+def _ellipse(model: PCA | PLS, judged_rows: str) -> dict[str, list[float]]:
+    x, y = model.ellipse_coordinates(score_horiz=1, score_vert=2, conf_level=0.95, judged_rows=judged_rows)
+    return {"x": np.asarray(x).tolist(), "y": np.asarray(y).tolist()}
+
+
 def fit(request: dict) -> dict:
     """Fit a variant to the recipe's table: every row's scores, T² and SPE, the loadings, limits and ellipse."""
     recipe = Recipe.from_dict(request["recipe"])
@@ -214,11 +221,9 @@ def fit(request: dict) -> dict:
     a = result.variant.n_components
     loadings = result.model.loadings_ if result.variant.kind == "PCA" else result.model.x_loadings_
     limits = {str(level): result.limits(level) for level in (0.95, 0.99)}
-    ellipse = {}
-    if a >= 2:
-        # The score plot shows the rows the model was fitted to, so the ellipse is theirs (#978).
-        x, y = result.model.ellipse_coordinates(score_horiz=1, score_vert=2, conf_level=0.95, judged_rows="fitted")
-        ellipse = {"x": np.asarray(x).tolist(), "y": np.asarray(y).tolist()}
+    # The rows the model was fitted to and the rows it left out each have an ellipse, as they have a T² limit (#978).
+    ellipse = _ellipse(result.model, "fitted") if a >= 2 else {}
+    new_rows = _ellipse(result.model, "new") if a >= 2 and len(result.excluded) else {}
     return {
         "rowIds": [str(label) for label in rows.index],
         "scores": rows.iloc[:, :a].to_numpy().T.tolist(),
@@ -230,6 +235,7 @@ def fit(request: dict) -> dict:
         "r2x": result.r2x(),
         "limits": limits,
         "ellipse": ellipse,
+        "ellipse new rows": new_rows,
         "code": recipe.to_python() + "\n" + result.variant.to_python(),
     }
 

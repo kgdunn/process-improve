@@ -444,3 +444,48 @@ def test_a_project_of_two_models_says_which_is_shown_and_saves_both(page, tmp_pa
     ready(page)
     assert [v.name for v in save_project(page, tmp_path / "one.mvproj").variants] == ["Three columns"]
     assert page.text_content("#status").startswith('Saved without the model "Quality", which this table cannot fit')
+
+
+# ---------------------------------------------------------------------------
+# A row is judged by the limit of its own kind (WEB3B-04)
+# ---------------------------------------------------------------------------
+
+
+def lines_of(page: Any, div: str) -> list[list]:  # noqa: ANN401
+    """Return each limit line of a chart: where it is, its dash, and its label."""
+    return page.evaluate(
+        """(div) => { const { shapes, annotations } = document.getElementById(div).layout;
+                      return shapes.map((s, k) => [s.y0, s.line.dash, annotations[k].text]); }""",
+        div,
+    )
+
+
+def test_excluded_rows_have_a_t2_limit_and_an_ellipse_of_their_own(page) -> None:
+    open_table(page, "one.csv", table_of(1))
+    limits = page.evaluate("window.__mva.state.fit.limits")
+    pinned = [[limits[level]["T2"], "dash", label] for level, label in (("0.95", "95%"), ("0.99", "99%"))]
+    assert lines_of(page, "t2") == pinned, "with every row fitted the chart is as it was"
+    assert [t["name"] for t in traces(page, "scores")] == ["Fitted", "T² limit, 95%"]
+
+    page.evaluate("window.__mva.store.select('rows', ['0', '1', '2'])")
+    page.click("#exclude")
+    page.wait_for_function("document.getElementById('t2').layout.shapes.length === 4")
+    ready(page)
+    limits = page.evaluate("window.__mva.state.fit.limits")
+    assert lines_of(page, "t2") == [
+        [limits["0.95"]["T2"], "dash", "95%, fitted rows"],
+        [limits["0.99"]["T2"], "dash", "99%, fitted rows"],
+        [limits["0.95"]["T2 new rows"], "dot", "95%, excluded rows (hollow)"],
+        [limits["0.99"]["T2 new rows"], "dot", "99%, excluded rows (hollow)"],
+    ]
+    top = page.evaluate("document.getElementById('t2')._fullLayout.yaxis.range[1]")
+    assert top > limits["0.99"]["T2 new rows"], "every line is inside the chart"
+    assert len(lines_of(page, "spe")) == 2, "SPE has one pair of limits"
+    names = [t["name"] for t in traces(page, "scores")]
+    assert names[-2:] == ["T² limit, 95%, fitted rows", "T² limit, 95%, excluded rows (hollow)"]
+    # The rows are still selected: the marks over them stay hollow, and the words under the chart are its description.
+    assert set(traces(page, "t2")[1]["symbols"]) == {"circle-open"}
+    for chart in ("scores", "spe", "t2"):
+        note = page.get_attribute(f"#{chart}", "aria-describedby")
+        assert "Hollow points are the rows left out of it" in page.text_content(f"#{note}")
+        assert page.is_visible(f"#{note}")

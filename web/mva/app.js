@@ -16,8 +16,12 @@ import {
   componentsSentence,
   componentTitle,
   projectSentence,
+  rowKindsNote,
   scatterFigure,
   sequenceFigure,
+  speLimits,
+  t2Ellipses,
+  t2Limits,
 } from "./views.js";
 
 /** The Plotly.js that Python's plotly ships, unless the build names another in the app's wheels/manifest.json. */
@@ -235,6 +239,11 @@ function describeModel(before = "") {
   $("model-summary").textContent = fit
     ? `${before}${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${fit.r2x.map((r) => (100 * r).toFixed(1)).join(" + ")}%`
     : "";
+  for (const chart of ["scores", "spe", "t2"]) {
+    const note = fit ? rowKindsNote(fit, chart) : "";
+    $(`${chart}-note`).textContent = note;
+    $(`${chart}-note`).hidden = !note;
+  }
   $("model-columns").hidden = !fit;
   if (!fit) return;
   $("model-columns-title").textContent = columnsTitle(fit);
@@ -251,13 +260,6 @@ function forgetFit() {
   describeModel();
   showToolbar();
 }
-
-// A model with every component leaves no residual: its SPE has no limit (null), and no line to draw.
-const limitsOf = (name) =>
-  [
-    { value: state.fit.limits["0.95"][name], label: "95%" },
-    { value: state.fit.limits["0.99"][name], label: "99%" },
-  ].filter((limit) => limit.value !== null);
 
 async function bindViews(Plotly) {
   const fit = () => state.fit;
@@ -276,7 +278,7 @@ async function bindViews(Plotly) {
           {
             xTitle: componentTitle("t", 1, fit().r2x[0]),
             yTitle: componentTitle("t", 2, fit().r2x[1]),
-            ellipse: fit().ellipse.x ? { ...fit().ellipse, name: "T² limit, 95%" } : null,
+            ellipses: t2Ellipses(fit()),
           },
         ),
       { Plotly },
@@ -299,8 +301,8 @@ async function bindViews(Plotly) {
       "rows",
       (s) =>
         sequenceFigure([{ name: "SPE", ids: fit().rowIds, y: fit().SPE }], fitted(s), {
-          limits: limitsOf("SPE"),
-          yTitle: limitsOf("SPE").length ? "SPE" : "SPE (no residual left)",
+          limits: speLimits(fit()),
+          yTitle: speLimits(fit()).length ? "SPE" : "SPE (no residual left)",
         }),
       { Plotly },
     ),
@@ -310,7 +312,7 @@ async function bindViews(Plotly) {
       "rows",
       (s) =>
         sequenceFigure([{ name: "T²", ids: fit().rowIds, y: fit().T2 }], fitted(s), {
-          limits: limitsOf("T2"),
+          limits: t2Limits(fit()),
           yTitle: "T²",
         }),
       { Plotly },
@@ -349,6 +351,7 @@ async function crossValidate() {
 async function drawComponents() {
   if (!state.cv) return;
   const Plotly = await plotly();
+  if (!state.cv) return; // another file was opened while Plotly loaded
   const stale = cvStale();
   const figure = componentsFigure(state.cv, { current: state.variant.n_components, stale });
   $("cv-sentence").textContent =

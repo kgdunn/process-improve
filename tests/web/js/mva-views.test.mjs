@@ -24,8 +24,12 @@ import {
   plain,
   pointStyles,
   projectSentence,
+  rowKindsNote,
   scatterFigure,
   sequenceFigure,
+  speLimits,
+  t2Ellipses,
+  t2Limits,
   viridis,
 } from "../../../web/mva/views.js";
 
@@ -157,10 +161,10 @@ describe("the scatter", () => {
 
   test("color categories get legend keys, the ellipse a dashed line, and an annotation an arrow", () => {
     const points = cloud().map((p, i) => ({ ...p, colour: i < 30 ? "Normal" : "Upset" }));
-    const ellipse = { x: [1, 0, -1, 0, 1], y: [0, 1, 0, -1, 0] };
+    const ellipses = [{ x: [1, 0, -1, 0, 1], y: [0, 1, 0, -1, 0], name: "T² limit" }];
     const figure = scatterFigure(points, state(), {
       colourTitle: "Regime",
-      ellipse,
+      ellipses,
       annotations: [{ id: "54", text: "Batch 54" }],
     });
     const keys = figure.data.filter((t) => t.legendgroup === "colour");
@@ -211,6 +215,7 @@ describe("bars and sequences", () => {
     assert.deepEqual(line.x, [1, 2, 3, 4]);
     assert.equal(line.marker.symbol[3], "circle-open");
     assert.deepEqual(marks.customdata, ["3", "4"]);
+    assert.deepEqual(marks.marker.symbol, ["circle", "circle-open"], "a marked row that is excluded stays hollow");
   });
 });
 
@@ -258,6 +263,62 @@ describe("how many components", () => {
     assert.match(componentsSentence({ ...cv, recommended: 1, heldOut: "rows" }), /^Recommended: 1 component, .*rows/);
     assert.match(componentsSentence({ ...cv, q2: [0.3, 0.5, null] }, 3), /With 3: Q²X not available ± 0.06/);
     assert.doesNotMatch(componentsSentence(cv, 7), /With/);
+  });
+});
+
+describe("each kind of row has its own limit", () => {
+  const curve = (r) => ({ x: [r, 0, -r], y: [0, r, 0] });
+  const fit = (excluded) => ({
+    excluded,
+    limits: {
+      0.95: { T2: 6.92, "T2 new rows": 10.84, SPE: 1.5 },
+      0.99: { T2: 9.2, "T2 new rows": 17.37, SPE: 2.1 },
+    },
+    ellipse: curve(1),
+    "ellipse new rows": excluded.length ? curve(2) : {},
+  });
+
+  test("with every row fitted the T² chart and the score plot are as they were", () => {
+    const all = fit([]);
+    assert.deepEqual(t2Limits(all), [
+      { value: 6.92, label: "95%" },
+      { value: 9.2, label: "99%" },
+    ]);
+    assert.deepEqual(t2Ellipses(all), [{ ...curve(1), name: "T² limit, 95%" }]);
+    assert.deepEqual(
+      ["scores", "spe", "t2"].map((chart) => rowKindsNote(all, chart)),
+      ["", "", ""],
+    );
+  });
+
+  test("with rows excluded each kind of row gets the reply's number for it, on a line of its own", () => {
+    const some = fit(["3"]);
+    const { shapes, annotations } = sequenceFigure([{ name: "T²", ids: ["1", "3"], y: [1, 2] }], state(), {
+      limits: t2Limits(some),
+    }).layout;
+    assert.deepEqual(
+      shapes.map((line, k) => [line.y0, line.line.dash, annotations[k].text, annotations[k].xanchor]),
+      [
+        [6.92, "dash", "95%, fitted rows", "right"],
+        [9.2, "dash", "99%, fitted rows", "right"],
+        [10.84, "dot", "95%, excluded rows (hollow)", "left"],
+        [17.37, "dot", "99%, excluded rows (hollow)", "left"],
+      ],
+    );
+    const [fitted, left] = scatterFigure(cloud(), state(), { ellipses: t2Ellipses(some) }).data.slice(-2);
+    assert.deepEqual([fitted.name, fitted.x, fitted.line.dash], ["T² limit, 95%, fitted rows", [1, 0, -1], "dash"]);
+    assert.deepEqual([left.name, left.x, left.line.dash], ["T² limit, 95%, excluded rows (hollow)", [2, 0, -2], "dot"]);
+    const note = rowKindsNote(some, "t2");
+    assert.match(note, /Filled points .* dashed lines, 6\.92 \(95%\) and 9\.2 \(99%\)\./);
+    assert.match(note, /Hollow points .* dotted lines, 10\.8 \(95%\) and 17\.4 \(99%\)\./);
+    assert.match(rowKindsNote(some, "spe"), /both lines are computed from those rows/);
+  });
+
+  test("a limit that is not defined draws no line, and one ellipse less goes unmentioned", () => {
+    const none = { ...fit(["3"]), ellipse: {}, limits: { 0.95: { SPE: null }, 0.99: { SPE: null } } };
+    assert.deepEqual(speLimits(none), []);
+    assert.deepEqual(t2Ellipses(none), []);
+    assert.deepEqual([rowKindsNote(none, "spe"), rowKindsNote(none, "scores")], ["", ""]);
   });
 });
 

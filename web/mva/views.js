@@ -100,6 +100,67 @@ export function projectSentence(variants) {
   return parts.join(" ");
 }
 
+/** A number to three significant figures, or "not defined" for one the reply marks as not defined (null). */
+export const significant = (value, digits = 3) =>
+  Number.isFinite(value) ? String(Number(value.toPrecision(digits))) : "not defined";
+
+const LEVELS = [
+  ["0.95", "95%"],
+  ["0.99", "99%"],
+];
+
+/**
+ * The T² lines, each for the kind of row it judges: a row the model was fitted to pulls the model towards itself,
+ * so its T² has a lower limit than that of a row the model left out. With no row left out there is one kind.
+ */
+export function t2Limits(fit) {
+  const lines = (name, words, look) =>
+    LEVELS.map(([level, label]) => ({ value: fit.limits[level][name], label: label + words, ...look })).filter(
+      (limit) => limit.value !== null,
+    );
+  if (!fit.excluded.length) return lines("T2", "", {});
+  return [
+    ...lines("T2", ", fitted rows", {}),
+    ...lines("T2 new rows", ", excluded rows (hollow)", { dash: "dot", side: "left" }),
+  ];
+}
+
+/** The SPE lines; a model with every component leaves no residual, so its SPE has no limit (null) and no line. */
+export const speLimits = (fit) =>
+  LEVELS.map(([level, label]) => ({ value: fit.limits[level].SPE, label })).filter((limit) => limit.value !== null);
+
+/** The score plot's T² ellipses, one for each kind of row on it, as t2Limits. */
+export function t2Ellipses(fit) {
+  if (!fit.ellipse.x) return [];
+  if (!fit.excluded.length) return [{ ...fit.ellipse, name: "T² limit, 95%" }];
+  return [
+    { ...fit.ellipse, name: "T² limit, 95%, fitted rows" },
+    { ...fit["ellipse new rows"], name: "T² limit, 95%, excluded rows (hollow)", dash: "dot" },
+  ];
+}
+
+/**
+ * Which line, or ellipse, belongs to which point, in words: under the chart, and read out with it. "" when every
+ * row is fitted, or the chart ("scores", "spe" or "t2") has no line.
+ */
+export function rowKindsNote(fit, chart) {
+  if (!fit.excluded.length) return "";
+  const filled = "Filled points are the rows the model was fitted to";
+  const hollow = "Hollow points are the rows left out of it";
+  if (chart === "spe")
+    return speLimits(fit).length ? `${filled}, and both lines are computed from those rows. ${hollow}.` : "";
+  if (chart === "scores")
+    return fit.ellipse.x
+      ? `${filled}: compare them with the dashed ellipse. ${hollow}: compare them with the dotted ellipse.`
+      : "";
+  const values = (name) => LEVELS.map(([level, label]) => `${significant(fit.limits[level][name])} (${label})`);
+  return (
+    `${filled}: compare them with the dashed lines, ${values("T2").join(" and ")}. ` +
+    `${hollow}: compare them with the dotted lines, ${values("T2 new rows").join(" and ")}. ` +
+    "A row the model was fitted to pulls the model towards itself, so its limit is the lower one."
+  );
+}
+
 /** How a list of values encodes: "number" when every value present is a finite number, else "category". */
 export function encodingKind(values) {
   const present = values.filter((v) => v !== null && v !== undefined && v !== "");
@@ -268,7 +329,7 @@ export const plain = (text) =>
  *   xTitle, yTitle,            the axis titles (componentTitle writes a score plot's)
  *   colourTitle, sizeTitle,    what the color and size encode, for the legend and the color bar
  *   labels: "auto" | "all" | "none", maxLabels,
- *   ellipse: { x: [], y: [], name },   the T² ellipse, or any closed curve
+ *   ellipses: [{ x: [], y: [], name, dash }],   the T² ellipses, or any closed curves
  *   origin: true,              dashed lines through zero
  *   annotations: [{ id, text }],       an arrow at a point, with its text
  *   height, colors
@@ -329,14 +390,14 @@ export function scatterFigure(points, state, options = {}) {
         type,
       ),
     );
-  if (options.ellipse) {
+  for (const { name, x, y, dash = "dash" } of options.ellipses ?? []) {
     data.push({
       type: "scatter",
       mode: "lines",
-      name: options.ellipse.name ?? "T² limit",
-      x: options.ellipse.x,
-      y: options.ellipse.y,
-      line: { color: colours.muted, dash: "dash", width: 1 },
+      name,
+      x,
+      y,
+      line: { color: colours.muted, dash, width: 1 },
       hoverinfo: "skip",
     });
   }
@@ -461,7 +522,7 @@ export function barFigure(items, state, options = {}) {
       font: { color: colours.fg },
       xaxis: { tickangle: -45, automargin: true },
       yaxis: { title: { text: options.yTitle ?? "" }, gridcolor: colours.line, zerolinecolor: colours.muted },
-      shapes: (options.limits ?? []).map((limit) => limitLine(limit.value, colours)),
+      shapes: (options.limits ?? []).map((limit) => limitLine(limit, colours)),
       annotations: (options.limits ?? []).map((limit) => limitLabel(limit, colours)),
       dragmode: "select",
       selections: [],
@@ -472,9 +533,10 @@ export function barFigure(items, state, options = {}) {
 
 /**
  * A line per series in run order, with the rows of a group marked: the raw data behind a contribution bar, or a
- * T² or SPE chart against its limits. Rows are linked by id; an excluded row is hollow.
+ * T² or SPE chart against its limits. Rows are linked by id; an excluded row is hollow, in the group or not.
  *
- * series: [{ name, ids: [], y: [] }]; options: { group: Set of ids, limits: [{ value, label }], yTitle, colors }
+ * series: [{ name, ids: [], y: [] }]; options: { group: Set of ids, yTitle, colors,
+ *   limits: [{ value, label, dash: "dash" | "dot", side: "right" | "left" }] }, side being its label's
  */
 export function sequenceFigure(series, state, options = {}) {
   const colours = options.colours ?? LIGHT;
@@ -510,7 +572,12 @@ export function sequenceFigure(series, state, options = {}) {
         customdata: marked.map((i) => s.ids[i]),
         hoverinfo: "skip",
         // Solid and outlined, as a selected point is on a scatter: hollow means excluded, and only that.
-        marker: { color: colour, size: 9, line: { color: colours.fg, width: 1.5 } },
+        marker: {
+          color: colour,
+          size: 9,
+          symbol: marked.map((i) => (state.excluded.has(s.ids[i]) ? "circle-open" : "circle")),
+          line: { color: colours.fg, width: 1.5 },
+        },
         showlegend: false,
       },
     ];
@@ -529,7 +596,7 @@ export function sequenceFigure(series, state, options = {}) {
         dtick: series[0]?.ids.length > 40 ? undefined : 5,
       },
       yaxis: { title: { text: options.yTitle ?? "" }, gridcolor: colours.line },
-      shapes: (options.limits ?? []).map((limit) => limitLine(limit.value, colours)),
+      shapes: (options.limits ?? []).map((limit) => limitLine(limit, colours)),
       annotations: (options.limits ?? []).map((limit) => limitLabel(limit, colours)),
       legend: { orientation: "h", x: 0, y: 1.02, yanchor: "bottom" },
       dragmode: "select",
@@ -625,7 +692,7 @@ export function componentsSentence(cv, current) {
   );
 }
 
-const limitLine = (value, colours) => ({
+const limitLine = ({ value, dash = "dash" }, colours) => ({
   type: "line",
   xref: "paper",
   yref: "y",
@@ -633,15 +700,15 @@ const limitLine = (value, colours) => ({
   x1: 1,
   y0: value,
   y1: value,
-  line: { color: colours.muted, dash: "dash", width: 1 },
+  line: { color: colours.muted, dash, width: 1 },
 });
 
 const limitLabel = (limit, colours) => ({
   xref: "paper",
   yref: "y",
-  x: 1,
+  x: limit.side === "left" ? 0 : 1,
   y: limit.value,
-  xanchor: "right",
+  xanchor: limit.side ?? "right",
   yanchor: "bottom",
   text: plain(limit.label ?? ""),
   showarrow: false,

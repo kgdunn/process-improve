@@ -55,7 +55,8 @@
         <p class="hint" id="model-columns-list"></p>
       </details>
       <button type="button" id="use-all-columns" hidden>Put the columns left out into X</button>
-      <div id="scores" role="img" aria-label="Score plot"></div>
+      <div id="scores" role="img" aria-label="Score plot" aria-describedby="scores-note"></div>
+      <p class="hint" id="scores-note" hidden></p>
     </section>
 
     <section class="panel" aria-labelledby="loadings-title">
@@ -65,12 +66,14 @@
 
     <section class="panel" aria-labelledby="spe-title">
       <h2 id="spe-title">SPE, in run order</h2>
-      <div id="spe" role="img" aria-label="SPE chart"></div>
+      <div id="spe" role="img" aria-label="SPE chart" aria-describedby="spe-note"></div>
+      <p class="hint" id="spe-note" hidden></p>
     </section>
 
     <section class="panel" aria-labelledby="t2-title">
       <h2 id="t2-title">Hotelling's T², in run order</h2>
-      <div id="t2" role="img" aria-label="Hotelling's T-squared chart"></div>
+      <div id="t2" role="img" aria-label="Hotelling's T-squared chart" aria-describedby="t2-note"></div>
+      <p class="hint" id="t2-note" hidden></p>
     </section>
 
     <section class="panel wide" id="cv-panel" aria-labelledby="cv-title" hidden>

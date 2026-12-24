@@ -1521,9 +1521,9 @@ What a careful reader, or an organization, asks before using a tool.
 - **[The multivariate page](mva/).** For data with many measurements of each row: PCA and
   PLS on an example or your own file.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
-    loading, SPE and T² plots, "How many components?" by cross-validation, which says so when
-    it supports none, and "Why are these rows different?". The app does not link to
-    it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
+    loading, SPE and T² plots, a T² limit of their own for the rows you exclude, "How many
+    components?" by cross-validation, which says so when it supports none, and "Why are these
+    rows different?". The app does not link to it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
 - **[Second opinion](second-opinion/).** A second opinion on a designed experiment: its
   design, its power, every number it prints and each conclusion. Send in a report of your
   own, open one of three stored examples, or run the reviewer skill on your own computer. A
