@@ -21,6 +21,7 @@ from tests.web.e2e._page import (
     factor_table,
     generate,
     headers,
+    last_reply,
     name_response,
     open_library,
     practise,
@@ -226,6 +227,28 @@ def test_runs_added_to_a_study_left_meanwhile_stay_out_of_the_study_opened(blank
     assert page.is_hidden("#status"), "nothing is being added any more"
     saved = saved_studies(page, lambda studies: len(studies) == 2)
     assert sorted(len(s["design"]["rows"]) for s in saved) == [8, opened], "each study is kept as it was"
+
+
+def test_runs_chosen_for_main_effects_and_squares_are_analyzed_with_them_here_and_when_reopened(blank_page):
+    page = blank_page
+    set_factors(page, [{"name": name, "low": 0, "high": 10} for name in ("V", "W", "X", "Y", "Z")])
+    page.check('input[name="aim"][value="main_quadratic"]')
+    generate(page, design_type="plackett_burman", n_center_points=0)
+    practise(page)
+    add(page, "optimal")
+
+    def analyzed() -> tuple[list[str], int]:
+        found = last_reply(page, "api_analyze_runs")["result"]
+        return [c["term"] for c in found["coefficients"]], found["summary"]["df_residual"]
+
+    terms, spare = analyzed()
+    assert {"V", "I(V ** 2)", "I(Z ** 2)"} <= set(terms)
+    assert "V:W" not in terms
+    assert spare >= 4
+    saved_studies(page, lambda kept: bool(kept) and len(kept[0]["design"]["rows"]) == len(run_sheet(page)))
+    page.reload()
+    page.wait_for_function("window.__pi?.count('api_analyze_runs') >= 1 && window.__pi.idle()")
+    assert analyzed() == (terms, spare)
 
 
 def test_runs_simulated_for_a_study_left_meanwhile_stay_out_of_the_new_one(blank_page):

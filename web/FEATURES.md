@@ -1037,7 +1037,9 @@ Also:
   [Show me](https://factori.al/?example=worked&show=next)
   - *Details:* Runs added to the design are a fold-over, axial runs, center runs, runs chosen
     for the model, runs where a model of every run expects the most to gain (when no quadratic
-    fits the results), or every run again. The new study's ranges move along the steepest ascent.
+    fits the results), or every run again. The study is then analyzed with the largest model its
+    runs fit, or with main effects and squares when it aims at those and its runs cannot fit the
+    full quadratic model. The new study's ranges move along the steepest ascent.
 - **The path past your ranges, as runs to make.** When better results lie past the ranges, the
   app lists four runs along the path of steepest ascent, each with its settings. You make
   them one at a time and stop at the first that does worse than the run before it. One

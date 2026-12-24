@@ -13699,7 +13699,7 @@ def next_runs(request: dict) -> dict:
     results call for (see :func:`_recommended`), or None, with ``waiting`` saying why when there is
     a reason the reader can act on. Each offer is one of :data:`EXTENSIONS`, in that order, and
     only where it applies: ``kind``, its ``label`` for the button, the ``runs`` it adds, ``why`` in a
-    sentence or two, ``model``, the largest model the design then estimates in full, and ``blocked``.
+    sentence or two, ``model``, what the grown design is analyzed with, and ``blocked``.
     ``added`` holds the runs themselves before they are made, each factor's setting by its name, and
     ``reasons`` what each is for, so the page can show a move's runs and its price before a reader pays it.
     An extension whose runs would break a limit on the settings is not offered, and ``notes`` says so.
@@ -13831,7 +13831,7 @@ def _recommended_runs(request: dict, whole: dict, design: pd.DataFrame) -> dict[
         "label": f"Add these {len(new)} runs",
         "why": found["headline"],
         "said": f"Runs {{first}} to {{last}} are the runs the results called for. {headline}",
-        "model": _largest_model(np.vstack([before, new]), kinds),
+        "model": _grown_model(whole, np.vstack([before, new]), kinds),
         "blocked": found["action"] != "add_center_points",
     }
 
@@ -14300,7 +14300,7 @@ def _suggested_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str
         "why": "Where a model of every run expects the most to gain.",
         "said": f"{'Run {first} is' if one else 'Runs {first} to {last} are'} where a model of every run expected "
         f"the most to gain{inside}.",
-        "model": _largest_model(np.vstack([before, new]), kinds),
+        "model": _grown_model(spec, np.vstack([before, new]), kinds),
         "blocked": False,
     }
 
@@ -14324,7 +14324,7 @@ def add_runs(request: dict) -> dict:
     study's seed (its ``random_state`` option) plus the number of runs before them. A blocked extension puts
     them in a block of their own: the run sheet gains its Block column the first time, the runs before
     in block 1, and a confirmation run in no block. The study is then a design of runs as given (its
-    ``design_type`` is ``given``), estimating the largest model its runs estimate in full, and its notes
+    ``design_type`` is ``given``), analyzed with the model :func:`_grown_model` gives, and its notes
     say what was added and what the design now separates. The reply is a design as :func:`make_design`
     returns it, with ``added``, the number of runs added.
     """
@@ -14542,6 +14542,21 @@ def _largest_model(coded: np.ndarray, kinds: list[str], blocks: list[int] | None
     return next((m for m in reversed(MODELS) if fits.get(m)), MODELS[0])
 
 
+def _grown_model(spec: dict, coded: np.ndarray, kinds: list[str]) -> str:
+    """Return the model a study with runs added is analyzed with: the largest its runs, coded, estimate in full.
+
+    Main effects and squares are none of :data:`MODELS`, so a study that aims at them keeps them by name once its runs
+    fit them, unless they fit the full quadratic model, which holds them. Any other model would leave the squares
+    out, or be a model that the runs were not chosen for.
+    """
+    largest = _largest_model(coded, kinds)
+    aims = MAIN_QUADRATIC in (spec.get("aim"), spec["model"]) and spec.get("aim") != "interactions"
+    if not aims or largest == "quadratic" or len(kinds) > MAX_INTERACTION_FACTORS:
+        return largest
+    n_terms, rank = _model_rank(coded, kinds, MAIN_QUADRATIC)
+    return MAIN_QUADRATIC if rank == n_terms else largest
+
+
 def _optimal_runs(frame: pd.DataFrame, formula: str, n_new: int, region: DesignRegion | None) -> dict[str, Any] | None:
     """Add ``n_new`` D-optimal runs to ``frame`` for ``formula``; None where the limits leave too little room."""
     try:
@@ -14565,7 +14580,7 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
 
     ``new`` holds the runs added, coded, a row each; ``label`` names them for the button, ``why`` says what they
     are for, ``said`` what the design's notes say of them once added (its ``{first}`` and ``{last}`` are the run
-    order of the first and last), ``model`` is the largest model the design then estimates, and ``blocked``
+    order of the first and last), ``model`` is what the grown design is analyzed with, and ``blocked``
     whether they are a block of their own.
     """
     names = [f["name"] for f in spec["factors"]]
@@ -14670,7 +14685,7 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
             "said": "Runs {first} to {last} make every run of the design again.",
         }
     out["new"] = pd.DataFrame(result["new_runs"], columns=names).to_numpy(dtype=float)
-    out["model"] = _largest_model(np.vstack([coded, out["new"]]), kinds)
+    out["model"] = _grown_model(spec, np.vstack([coded, out["new"]]), kinds)
     return out
 
 
