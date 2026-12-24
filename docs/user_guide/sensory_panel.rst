@@ -148,6 +148,13 @@ flagged panelists before relating, so a noisy panelist does not contaminate the
 product conclusions. A value that the panel cannot give is ``NaN``, and
 ``result.panel.notes`` says why.
 
+Discrimination is the fraction of the variance of a panelist's scores that is between
+products, adjusted for the degrees of freedom and averaged over the attributes. It is
+near 0 for a panelist who cannot tell the products apart, whatever the number of
+products, replicates and attributes, and 1 for one who repeats every score exactly. It
+needs replicates: with one score for each product, the products cannot be told from the
+noise.
+
 Drift is the correlation of a panelist's mean score with the order of the sessions.
 It needs three sessions or more, since two always lie on a line, and labels that give
 an order: numbers, dates, an ordered categorical, or text that differs in one number

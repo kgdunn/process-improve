@@ -4,8 +4,11 @@ Panel-anomaly scorecard for descriptive panel data.
 
 Before any product conclusion is drawn, each panelist is scored on four axes:
 
-* **discrimination** - does the panelist separate the products (mean
-  eta-squared of the product effect across attributes; higher is better);
+* **discrimination** - does the panelist separate the products (the fraction of
+  the variance of the panelist's scores that is between products, adjusted for
+  degrees of freedom and averaged over the attributes: near 0 for a panelist who
+  cannot tell the products apart, 1 for one who repeats every score exactly). It
+  needs products scored more than once;
 * **agreement** - does the panelist rank the products like the rest of the
   panel (correlation of the panelist's product-by-attribute means with those
   of the other panelists, the panelist left out; higher is better);
@@ -37,7 +40,14 @@ _AGREEMENT_FLOOR = 0.0
 #: one of these absolute levels, so a tight, healthy cluster is not flagged just
 #: because one member sits at its low edge.
 _AGREEMENT_SUSPECT = 0.5
-_DISCRIMINATION_SUSPECT = 0.5
+
+#: The discrimination level comes from 2,000 simulated panelists for each layout of 6
+#: products. Below it fall, of the panelists with no product information, 97% with 2
+#: replicates and 8 attributes, and all with 4 replicates and 8 or more; of those whose
+#: products differ by as much as their replicates (a standard deviation each), 9% and 1%,
+#: and none of those whose products differ by twice that. Few scores separate the two badly:
+#: with 3 attributes and 2 replicates the figures are 88% and 20%.
+_DISCRIMINATION_SUSPECT = 0.25
 
 #: Minimum number of panelists before the Extreme Studentized Deviate test is
 #: used to flag low-tail outliers; below this the floor rules apply alone.
@@ -49,6 +59,7 @@ _MIN_SESSIONS_FOR_DRIFT = 3
 
 #: What each column needs, for the note on a value that is missing.
 _NEEDS = {
+    "discrimination": "an attribute in which the panelist scored a product more than once, and scores that vary",
     "drift": "three sessions or more, session labels that give an order, and session means that vary",
 }
 
@@ -78,21 +89,23 @@ class PanelScorecard:
     notes: dict[str, str] = field(default_factory=dict)
 
 
-def _eta_squared(scores: pd.Series, groups: pd.Series) -> float:
-    """Return the eta-squared of the ``groups`` effect on ``scores``."""
-    valid = scores.notna()
+def _adjusted_eta_squared(scores: pd.Series, groups: pd.Series) -> float:
+    """Return the fraction of the variance of ``scores`` that is between ``groups``, adjusted for degrees of freedom.
+
+    Eta-squared itself is 1 when every group has one score, and averages (J - 1) / (J K - 1) for J
+    groups of K scores that do not differ. This is ``1 - MS_within / MS_total``, the adjusted
+    R-squared of the one-way model: it averages 0 for groups that do not differ, in any layout,
+    and can fall below 0. It is NaN when no group has two scores.
+    """
+    valid = scores.notna() & groups.notna()
     scores = scores[valid]
     groups = groups[valid]
-    if scores.size < 2 or groups.nunique() < 2:
+    n_groups = groups.nunique()
+    if n_groups < 2 or scores.size <= n_groups or is_negligible(np.ptp(scores), scores):
         return float("nan")
-    grand = scores.mean()
-    ss_total = float(((scores - grand) ** 2).sum())
-    if ss_total == 0:
-        return float("nan")
-    ss_between = 0.0
-    for _, grp in scores.groupby(groups):
-        ss_between += grp.size * (grp.mean() - grand) ** 2
-    return float(ss_between / ss_total)
+    ss_within = float(((scores - scores.groupby(groups, observed=True).transform("mean")) ** 2).sum())
+    ms_total = float(scores.var(ddof=1))
+    return 1.0 - ss_within / (scores.size - n_groups) / ms_total
 
 
 def _session_order(sessions: pd.Series) -> dict[object, int] | None:
@@ -188,11 +201,12 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
         pan_panel = panel[panel["panelist_id"] == pid]
         pan_cell = cell[cell["panelist_id"] == pid]
 
-        # Discrimination: mean eta-squared of the product effect across
-        # attributes (an attribute with no real product effect simply
-        # contributes a low value to everyone, which does not bias flagging).
+        # Discrimination: mean over the attributes (an attribute with no real
+        # product effect simply contributes a low value to everyone, which does
+        # not bias flagging).
         etas = [
-            _eta_squared(grp["score"], grp["product"]) for _attr, grp in pan_panel.groupby("attribute", observed=True)
+            _adjusted_eta_squared(grp["score"], grp["product"])
+            for _attr, grp in pan_panel.groupby("attribute", observed=True)
         ]
         # Agreement: a single correlation of the panelist's product-by-attribute
         # cell means with the panel consensus over the whole space. Stacking the
@@ -212,7 +226,7 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
 
         pan_scores = pan_panel["score"]
         records[str(pid)] = {
-            "discrimination": float(np.nanmean(etas)) if etas else float("nan"),
+            "discrimination": float(pd.Series(etas, dtype=float).mean()),
             "agreement": agreement,
             "scale_shift": float(pan_scores.mean() - grand_mean),
             "scale_spread": float(pan_scores.std() / grand_sd) if grand_sd and grand_sd > 0 else float("nan"),

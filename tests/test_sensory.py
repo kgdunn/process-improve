@@ -36,7 +36,7 @@ from process_improve.sensory.analysis import (
     relate_observational,
 )
 from process_improve.sensory.ingest import _compare_maps, reshape_to_long
-from process_improve.sensory.panel import _eta_squared, _low_tail_outliers
+from process_improve.sensory.panel import _DISCRIMINATION_SUSPECT, _adjusted_eta_squared, _low_tail_outliers
 from process_improve.sensory.validation import is_validated
 from process_improve.univariate.metrics import benjamini_hochberg
 
@@ -364,16 +364,76 @@ def test_scorecard_clean_panel_has_no_flags():
         pytest.param([5.0], ["X"], id="one-score"),
         pytest.param([5.0, 6.0], ["X", "X"], id="one-product"),
         pytest.param([5.0, np.nan], ["X", "Y"], id="one-score-once-missing-is-dropped"),
-        pytest.param([5.0, 5.0], ["X", "Y"], id="no-variation"),
+        pytest.param([5.1, 5.1, 5.1, 5.1], ["X", "X", "Y", "Y"], id="no-variation"),
+        pytest.param([5.0, 6.0, 9.0], ["X", "Y", "Z"], id="no-replicate"),
     ],
 )
-def test_discrimination_is_undefined_without_two_products_and_some_spread(scores, products):
-    """Eta-squared needs two products and a nonzero total sum of squares; otherwise it is NaN, not 0 or 1."""
-    assert np.isnan(_eta_squared(pd.Series(scores), pd.Series(products)))
+def test_discrimination_is_undefined_without_replicates_two_products_and_some_spread(scores, products):
+    """Without these there is nothing to measure the products against, so it is NaN, not 0 or 1."""
+    assert np.isnan(_adjusted_eta_squared(pd.Series(scores), pd.Series(products)))
 
 
 def test_discrimination_of_perfectly_separated_products_is_one():
-    assert _eta_squared(pd.Series([1.0, 1.0, 3.0, 3.0]), pd.Series(list("XXYY"))) == pytest.approx(1.0)
+    assert _adjusted_eta_squared(pd.Series([1.0, 1.0, 3.0, 3.0]), pd.Series(list("XXYY"))) == pytest.approx(1.0)
+
+
+def test_discrimination_is_the_adjusted_r_squared_of_the_one_way_model():
+    """Unequal replicates included: statsmodels' adjusted R-squared, and the mean of it over the attributes."""
+    smf = pytest.importorskip("statsmodels.formula.api")
+    panel = _panel(anomalous="P8").drop(index=[0, 5, 9, 220])
+    table = panel_scorecard(panel).table
+    for pid, scores in panel.groupby("panelist_id"):
+        fits = [smf.ols("score ~ C(product)", data=one).fit().rsquared_adj for _, one in scores.groupby("attribute")]
+        assert table.loc[pid, "discrimination"] == pytest.approx(np.mean(fits), abs=1e-12)
+
+
+def _random_panel(rng, *, replicates: int, attributes: int, informed: float, panelists: int = 8) -> pd.DataFrame:
+    """Return a panel on 6 products, attributes at unlike levels, the noise 1 and the products' spread ``informed``.
+
+    Only the panelists after the first four have the product information.
+    """
+    level = np.linspace(1.0, 9.0, attributes)
+    truth = rng.normal(0.0, 1.0, (6, attributes))
+    grid = pd.MultiIndex.from_product(
+        [range(panelists), range(6), range(attributes), range(replicates)],
+        names=["panelist_id", "product", "attribute", "replicate"],
+    ).to_frame(index=False)
+    pid, product, attribute = (grid[name].to_numpy() for name in ("panelist_id", "product", "attribute"))
+    signal = np.where(pid >= 4, informed * truth[product, attribute], 0.0)
+    grid["score"] = level[attribute] + signal + rng.normal(0.0, 1.0, len(grid))
+    return grid.astype({"panelist_id": str, "product": str, "attribute": str}).assign(session=1)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("replicates", [2, 4])
+@pytest.mark.parametrize("attributes", [3, 8, 20])
+def test_discrimination_separates_guessers_from_panelists_in_every_layout(replicates, attributes):
+    """Panelists who cannot tell the products apart average 0, and those who can lie above the suspect level.
+
+    Eta-squared averaged 0.45 with two replicates and 0.22 with four for the first kind.
+    """
+    rng = np.random.default_rng(attributes)
+    panels = 16
+    values = np.array(
+        [
+            panel_scorecard(_random_panel(rng, replicates=replicates, attributes=attributes, informed=2.0)).table[
+                "discrimination"
+            ]
+            for _ in range(panels)
+        ]
+    )
+    guessers, informed = values[:, :4].ravel(), values[:, 4:].ravel()
+    assert abs(guessers.mean()) < 4 * guessers.std() / np.sqrt(guessers.size)
+    assert np.mean(guessers > _DISCRIMINATION_SUSPECT) < (0.25 if attributes == 3 else 0.1)
+    assert np.mean(informed > _DISCRIMINATION_SUSPECT) > 0.95
+
+
+def test_discrimination_is_not_computed_without_replicates():
+    """One score for each product gave every panelist a perfect 1.0, noise included."""
+    rng = np.random.default_rng(0)
+    card = panel_scorecard(_random_panel(rng, replicates=1, attributes=3, informed=0.0))
+    assert card.table["discrimination"].isna().all()
+    assert card.notes["discrimination"].startswith("discrimination is not computed for every panelist: it needs")
 
 
 def _two_panelist_panel() -> pd.DataFrame:
@@ -438,7 +498,6 @@ def _three_session_panel() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-@pytest.mark.filterwarnings("ignore:Mean of empty slice:RuntimeWarning")
 def test_scorecard_drift_needs_sessions_with_different_means():
     """Drift correlates session order with the session means; a panelist whose means do not move has none."""
     card = panel_scorecard(_three_session_panel())
@@ -449,7 +508,6 @@ def test_scorecard_drift_needs_sessions_with_different_means():
     assert table.loc["P2", "agreement"] == pytest.approx(1.0)
 
 
-@pytest.mark.filterwarnings("ignore:Mean of empty slice:RuntimeWarning")
 def test_scorecard_a_panelist_who_never_varies_has_no_agreement_or_discrimination():
     """With zero spread there is no correlation with the panel and no product effect to measure."""
     flat = panel_scorecard(_three_session_panel()).table.loc["P3"]
