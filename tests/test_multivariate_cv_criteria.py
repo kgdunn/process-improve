@@ -132,7 +132,10 @@ def test_q2_matches_select_n_components(m: int) -> None:
     rtol = 1e-10 if m == 1 else 1e-6
     np.testing.assert_allclose(result.table["q2y"], reference.r2y_validated["scaled_total"], rtol=rtol)
     np.testing.assert_allclose(result.press, reference.press, rtol=rtol)
-    np.testing.assert_allclose(result.table["q2y_se"], reference.q2_se, rtol=rtol)
+    # select_n_components pools Y in its own units, so it is given Y in standard deviations: its "total" is then q2y.
+    scaled = PLS.select_n_components(X, Y / Y.std(), max_components=5, cv=7, n_repeats=1, random_state=0)
+    np.testing.assert_allclose(result.table["q2y"], scaled.r2y_validated["total"], rtol=rtol)
+    np.testing.assert_allclose(result.table["q2y_se"], scaled.q2_se, rtol=rtol)
 
 
 def test_van_der_voet_pvalues_match_direct_call() -> None:
@@ -142,7 +145,7 @@ def test_van_der_voet_pvalues_match_direct_call() -> None:
     held = _heldout_pass(_folds(X, Y, 5, cv=KFold(7, shuffle=True, random_state=3)), Y.to_numpy(), 5)
     rmsecv = np.sqrt(held.press_y.sum(axis=1) / len(X))
     _, p_values = _vandervoet_randomization(
-        held.per_obs_sse, total_rmsecv=rmsecv, n_permutations=99, alpha=0.05, random_state=rng_vdv
+        held.squared_error.sum(axis=2), total_rmsecv=rmsecv, n_permutations=99, alpha=0.05, random_state=rng_vdv
     )
     np.testing.assert_allclose(result.table["vdv_p"], p_values)
 
@@ -939,12 +942,20 @@ def _folds_by_hand(X: pd.DataFrame, Y: pd.DataFrame, splits: list, n_components:
 
 
 def _held_out_by_hand(folds: list[dict], y: np.ndarray, n_components: int) -> dict:
-    """PRESS, the slope ratio and the pooled held-out t-u correlation, row by row, over the observed Y cells."""
+    """PRESS, the slope ratio and the pooled held-out t-u correlation, row by row, over the observed Y cells.
+
+    What is pooled over the responses is the squared error over the response's variance, for
+    RMSECV and van der Voet, and over its total sum of squares, for the fraction of Q2 lost.
+    """
     A, (N, M), G = n_components, y.shape, len(folds)
+    values = [column[~np.isnan(column)] for column in y.T]
+    used = np.array([np.ptp(v) > 0 for v in values])  # a constant response has no part in what is pooled
+    variance = np.array([np.var(v, ddof=1) if varies else np.inf for v, varies in zip(values, used, strict=True)])
+    tss = np.array([np.sum((v - v.mean()) ** 2) if varies else np.inf for v, varies in zip(values, used, strict=True)])
     out = {
         "press_y": np.zeros((A, M)),
         "per_obs_sse": np.full((A, N), np.nan),
-        "per_fold_press": np.zeros((A, G)),
+        "per_fold_lost": np.zeros((A, G)),
         "per_fold_rmse": np.zeros((A, G)),
         "press_baseline": 0.0,
     }
@@ -953,7 +964,7 @@ def _held_out_by_hand(folds: list[dict], y: np.ndarray, n_components: int) -> di
         cells = 0
         for row, i in enumerate(fold["test"]):
             seen = ~np.isnan(y[i])
-            cells += int(seen.sum())
+            cells += int((seen & used).sum())
             residual = y[i, seen] - fold["y_centre"][seen]
             out["press_baseline"] += float(residual @ residual)
             for a in range(A):
@@ -967,10 +978,12 @@ def _held_out_by_hand(folds: list[dict], y: np.ndarray, n_components: int) -> di
                     tu[a], tt[a], uu[a] = tu[a] + t * u, tt[a] + t * t, uu[a] + u * u
                 residual = residual - t * c_units
                 out["press_y"][a, seen] += residual**2
-                out["per_fold_press"][a, k] += residual @ residual
+                out["per_fold_lost"][a, k] += np.sum(residual**2 / tss[seen]) / used.sum()
+                out["per_fold_rmse"][a, k] += np.sum(residual**2 / variance[seen])
                 if seen.any():
-                    out["per_obs_sse"][a, i] = residual @ residual
-        out["per_fold_rmse"][:, k] = np.sqrt(out["per_fold_press"][:, k] / cells) if cells else np.nan
+                    out["per_obs_sse"][a, i] = np.sum(residual**2 / variance[seen])
+        out["per_fold_rmse"][:, k] = np.sqrt(out["per_fold_rmse"][:, k] / cells) if cells else np.nan
+    out["rmsecv"] = np.sqrt(np.nansum(out["per_obs_sse"], axis=1) / (~np.isnan(y))[:, used].sum())
     out["slope_ratio"] = np.where(weight > 0, numerator / np.where(weight > 0, weight, 1.0), np.nan)
     out["slope_weight"] = weight
     out["r_cv"] = tu / np.sqrt(tt * uu)
@@ -1119,7 +1132,7 @@ def _compare_by_hand(X: pd.DataFrame, Y: pd.DataFrame, splits: list, settings: d
     q2_per_target = 1.0 - held["press_y"] / tss
     q2_total = 1.0 - held["press_y"].sum(axis=1) / tss.sum()
     G = len(splits)
-    rmsecv = np.sqrt(held["press_y"].sum(axis=1) / seen.sum())
+    rmsecv = held["rmsecv"]
     vdv_recommended, vdv_p = _vandervoet_randomization(
         held["per_obs_sse"], total_rmsecv=rmsecv, n_permutations=n_permutations, alpha=alpha, random_state=rng_vdv
     )
@@ -1159,7 +1172,7 @@ def _compare_by_hand(X: pd.DataFrame, Y: pd.DataFrame, splits: list, settings: d
         {
             "r2y": model.r2_cumulative_.to_numpy(),
             "q2y": np.nanmean(np.where(tss > 0, q2_per_target, np.nan), axis=1),
-            "q2y_se": np.std(held["per_fold_press"], axis=1, ddof=1) / np.sqrt(G) * G / tss.sum(),
+            "q2y_se": np.std(held["per_fold_lost"], axis=1, ddof=1) / np.sqrt(G) * G,
             "vdv_p": vdv_p,
             "cv_anova_p": cv_anova,
             "r_train": np.sum(t * u, axis=0) / np.sqrt(np.sum(t * t, axis=0) * np.sum(u * u, axis=0)),
@@ -1521,16 +1534,15 @@ def test_held_out_pass_on_folds_built_by_hand() -> None:
     Row 0, y = 4, scaled loading 0.5 (1 in units): residual 3, then 3 - 2 * 1 = 1; the slope
     numerator is 2 * 3 * 1 = 6 over a weight of 4, s = 1.5; u = (3 / 2) * 0.5 / 0.25 = 3. The
     second component's loading is 0: no weight, so no slope ratio, u = 0 and no correlation.
-    Rows 1 and 2 have no response: no residual, so no RMSE over their fold and no SSE.
+    Rows 1 and 2 have no response: no residual, and no squared error.
     """
     folds = [_fold_by_hand([0], [[2.0, 1.0]], [0.5, 0.0]), _fold_by_hand([1, 2], [[1.0, 1.0], [3.0, 2.0]], [0.5, 0.0])]
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # no weight: 0 / 0, silently
         held = _heldout_pass(folds, np.array([[4.0], [np.nan], [np.nan]]), 2)
     np.testing.assert_array_equal(held.press_y, [[1.0], [1.0]])
-    np.testing.assert_array_equal(held.per_obs_sse, [[1.0, np.nan, np.nan], [1.0, np.nan, np.nan]])
-    np.testing.assert_array_equal(held.per_fold_press, [[1.0, 0.0], [1.0, 0.0]])
-    np.testing.assert_array_equal(held.per_fold_rmse, [[1.0, np.nan], [1.0, np.nan]])
+    np.testing.assert_array_equal(held.squared_error[:, :, 0], [[1.0, np.nan, np.nan], [1.0, np.nan, np.nan]])
+    np.testing.assert_array_equal(np.concatenate(held.held_out_rows), [0, 1, 2])
     assert held.press_baseline == 9.0
     np.testing.assert_array_equal(held.slope_ratio, [1.5, np.nan])
     np.testing.assert_array_equal(held.slope_weight, [4.0, 0.0])
@@ -1915,7 +1927,7 @@ def test_the_one_se_rule_is_handed_rmsecv_and_its_standard_error(monkeypatch: py
     held = _held_out_by_hand(_folds_by_hand(X, Y, list(cv.split(X)), 3), Y.to_numpy(), 3)
     [(rule, kwargs)] = calls
     assert rule == "1se"
-    _assert_near(kwargs["mean_error"], np.sqrt(held["press_y"].sum(axis=1) / Y.notna().to_numpy().sum()), rtol=1e-6)
+    _assert_near(kwargs["mean_error"], held["rmsecv"], rtol=1e-6)
     _assert_near(kwargs["se_error"], np.std(held["per_fold_rmse"], axis=1, ddof=1) / np.sqrt(5), rtol=1e-6)
 
 

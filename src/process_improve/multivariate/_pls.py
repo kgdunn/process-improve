@@ -2414,9 +2414,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
               - ``r2y``, ``q2y``, ``q2y_se``: in-sample :math:`R^2_Y` (pooled in scaled
                 units), cross-validated :math:`Q^2_Y` (every target weighted equally, which
-                for one target is the ordinary :math:`Q^2`), and its standard error across
-                folds.
-              - ``vdv_p``: van der Voet *p*-value against the minimum-PRESS model.
+                for one target is the ordinary :math:`Q^2`), and the standard error of that
+                :math:`Q^2_Y` across folds.
+              - ``vdv_p``: van der Voet *p*-value against the model with the lowest RMSECV.
               - ``cv_anova_p``: CV-ANOVA *p*-value for the whole model, one response only
                 (NaN otherwise). It is a monotone function of :math:`Q^2`.
               - ``r_train``, ``r_cv``, ``r_cv_threshold``, ``r_cv_p``: correlation of
@@ -2458,8 +2458,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               structural rules count leading components that pass, stopping at the first
               failure, and can return 0. For ``subspace_stability``, a pair of components
               that swap inside a stable span (the span of the first fails, the span of
-              both passes) counts as two.
-            - ``press`` (pandas.Series): cross-validated PRESS in original Y units.
+              both passes) counts as two. ``q2_1se`` and ``van_der_voet`` pool the errors of
+              several responses after dividing each response's by its standard deviation, the
+              scale the model is fitted on, so a change of units changes no recommendation.
+            - ``press`` (pandas.Series): cross-validated PRESS in original Y units, summed
+              over the responses as they are recorded; no recommendation is read from it.
             - ``press_baseline`` (float): PRESS of predicting each held-out row by its
               training fold's mean.
             - ``d_ratios`` (pandas.DataFrame): Procrustes D ratio per fold and component.

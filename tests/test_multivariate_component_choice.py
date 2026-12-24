@@ -288,3 +288,39 @@ class TestTheMultiblockRandomizationTestIsSequential:
         """Y depends on a second latent variable, which half of the noise's size carries into X."""
         rng = np.random.default_rng(2)
         assert np.mean([self._risks(rng, 2.0, 0.5)[1] <= 5 for _ in range(100)]) >= 0.8
+
+
+class TestTheCriteriaDoNotDependOnUnits:
+    """Two of the six recommendations read errors pooled in the responses' own units (#1978)."""
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_a_response_in_other_units_changes_no_recommendation(self, seed: int) -> None:
+        """Each of two responses times 1000: the table, its standard error and all recommendations stay."""
+        rng = np.random.default_rng(seed)
+        X = pd.DataFrame(rng.standard_normal((40, 3)) @ rng.standard_normal((3, 8)) + rng.standard_normal((40, 8)))
+        Y = pd.DataFrame(X.to_numpy() @ rng.standard_normal((8, 2)) + 2 * rng.standard_normal((40, 2)))
+        settings = {"max_components": 6, "random_state": 0, "n_permutations": 199, "n_cv_permutations": 0}
+        as_recorded = PLS.compare_cv_criteria(X, Y, **settings)
+        for response in (0, 1):
+            in_other_units = Y.copy()
+            in_other_units[response] *= 1000.0
+            result = PLS.compare_cv_criteria(X, in_other_units, **settings)
+            pd.testing.assert_series_equal(
+                result.recommendations["n_components"], as_recorded.recommendations["n_components"]
+            )
+            columns = ["q2y", "q2y_se", "vdv_p"]
+            pd.testing.assert_frame_equal(result.table[columns], as_recorded.table[columns], rtol=1e-5)
+
+    def test_the_standard_error_is_that_of_the_q2_reported(self) -> None:
+        """``q2y`` is 1 less the sum over the folds of each fold's part, and ``q2y_se`` the error of that sum."""
+        X, Y = _two_responses(missing=0)
+        Y["y2"] *= 50.0
+        folds = KFold(5, shuffle=True, random_state=0)
+        settings = {"cv": folds, "max_components": 2}
+        table = PLS.compare_cv_criteria(X, Y, n_cv_permutations=0, random_state=0, **settings).table
+        selected = PLS.select_n_components(X, Y, **settings)
+        lost = (Y - selected.cv_predictions) ** 2 / ((Y - Y.mean()) ** 2).sum() / 2
+        parts = np.array([lost.iloc[test].to_numpy().sum() for _, test in folds.split(X)])
+        row = table.loc[selected.n_components]
+        assert row["q2y"] == pytest.approx(1 - parts.sum(), rel=1e-6)
+        assert row["q2y_se"] == pytest.approx(5 * parts.std(ddof=1) / np.sqrt(5), rel=1e-6)
