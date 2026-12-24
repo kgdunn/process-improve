@@ -127,9 +127,72 @@ class TestThirdOrderContrasts:
         assert out["a"]["contrast"] == pytest.approx(0.2)
         assert out["b"]["contrast"] == pytest.approx(0.0, abs=1e-12)
 
+    @pytest.mark.parametrize("k", [2, 3, 4, 5])
+    def test_every_design_it_accepts_gives_zero_on_a_second_order_surface(self, k: int) -> None:
+        """Random second-order surfaces, over designs with runs lost, run twice and axial runs moved (EX7A-06).
+
+        Each cube is the full factorial or the half fraction with ``xk = x1 ... x(k-1)``, of resolution III for
+        three factors. A design is refused, or its contrasts are 0 on every surface.
+        """
+        rng = np.random.default_rng(k)
+        full = np.array(list(itertools.product([-1.0, 1.0], repeat=k)))
+        half = full[full.prod(axis=1) > 0]
+        axial = np.vstack([sign * 1.7 * np.eye(k) for sign in (-1, 1)])
+        moved = axial.copy()
+        moved[0] *= 0.8
+        accepted = 0
+        for cube, star in itertools.product(
+            (
+                full,
+                half,
+                full[1:],
+                half[1:],
+                np.vstack([full, full[:1]]),
+                np.vstack([full, half]),
+                full[: 2 ** (k - 1)],
+            ),
+            (axial, moved, np.vstack([axial, axial[:1]])),
+        ):
+            x = np.vstack([cube, star, np.zeros((2, k))])
+            names = [f"x{i + 1}" for i in range(k)]
+            runs = pd.DataFrame(x, columns=names)
+            for _ in range(5):
+                intercept, linear, quadratic = rng.normal(), rng.normal(size=k), rng.normal(size=(k, k))
+                runs["y"] = intercept + x @ linear + np.einsum("ij,jk,ik->i", x, quadratic, x)
+                try:
+                    out = third_order_contrasts(runs, "y", names, sigma=1.0)
+                except ValueError:
+                    break
+                accepted += 1
+                assert [c["contrast"] for c in out["contrasts"].values()] == pytest.approx([0.0] * k, abs=1e-12)
+        # with either balanced star: the full cube and, from four factors, the half; the two together, for k even or odd
+        assert accepted == 5 * 2 * {2: 1, 3: 1, 4: 3, 5: 3}[k]
+
+    def test_a_missing_result_is_a_run_lost(self) -> None:
+        """A center run lost changes nothing; a cube run lost is refused, whether its row is there or not."""
+        runs = _composite_of(lambda a, b: 60 + 2 * a - b + 1.5 * a * b)
+        centre = runs.assign(y=runs["y"].where(runs[["a", "b"]].any(axis=1)))
+        out = third_order_contrasts(centre, "y", ["a", "b"], sigma=1.0)["contrasts"]
+        assert out["a"]["contrast"] == pytest.approx(0.0, abs=1e-12)
+        lost = runs.assign(y=runs["y"].where(runs["a"] + runs["b"] != 2))
+        for table in (lost, lost.dropna()):
+            with pytest.raises(ValueError, match="equally often, and every two factors orthogonal"):
+                third_order_contrasts(table, "y", ["a", "b"], sigma=1.0)
+
     @pytest.mark.parametrize(
         ("runs", "options", "message"),
         [
+            (_COMPOSITE.drop(index=0), {"sigma": 1.0}, "equally often, and every two factors orthogonal"),
+            (pd.concat([_COMPOSITE, _COMPOSITE[3:4]]), {"sigma": 1.0}, "equally often, and every two factors"),
+            (_COMPOSITE.replace({-1.4: -1.2}), {}, r"need the same distance .* they are at \[-1.2, 1.4\]"),
+            (
+                pd.DataFrame(
+                    [(-1, -1, 1), (1, -1, -1), (-1, 1, -1), (1, 1, 1), (-2, 0, 0), (2, 0, 0), (0, 0, 0)],
+                    columns=["a", "b", "c"],
+                ).assign(y=0.0),
+                {"factor_cols": ["a", "b", "c"], "sigma": 1.0},
+                "alias the slope of 'a' with the interaction of 'b' and 'c'",
+            ),
             (_COMPOSITE, {"factor_cols": ["time"]}, "two factors or more"),
             (_COMPOSITE.query("time != 1 and time != -1"), {}, "no factorial cube"),
             (_FIRST, {}, "'time' needs an axial run on each side"),

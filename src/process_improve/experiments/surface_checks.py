@@ -88,7 +88,12 @@ def third_order_contrasts(
     ------
     ValueError
         If there are fewer than two factors, no runs of a factorial cube, a factor without an
-        axial run on each side of the center, or no replicated runs and no ``sigma``.
+        axial run on each side of the center, or no replicated runs and no ``sigma``. Also where a
+        slope would hold another term of the second-order model, so that the contrast would not be
+        0 under it: a cube that is not balanced and orthogonal, as when one of its runs is lost (or
+        has no response) or run twice; a cube of resolution III, in which a factor's slope is
+        aliased with the interaction of two others, as in a small composite design; or a factor
+        whose axial runs are farther out on one side than on the other.
 
     Examples
     --------
@@ -109,11 +114,14 @@ def third_order_contrasts(
     names = list(factor_cols)
     if len(names) < 2:
         raise ValueError(f"A composite design has two factors or more; got {names}.")
+    design = design[design[response_col].notna()]  # a run without a result is a run lost
     x = design[names].to_numpy(dtype=float)
     y = design[response_col].to_numpy(dtype=float)
     cube = np.all(np.isclose(np.abs(x), 1.0), axis=1)
     if cube.sum() < 2:
         raise ValueError("The design has no factorial cube: no two runs with every factor at -1 or +1.")
+    _check_cube(x[cube], "that the slope of each holds no other term")
+    _refuse_aliased_slopes(x[cube], names)
     scale, scale_df = _run_sigma(design, response_col, names, sigma)
     contrasts = {}
     for i, name in enumerate(names):
@@ -121,6 +129,11 @@ def third_order_contrasts(
         plus, minus = alone & (x[:, i] > 0), alone & (x[:, i] < 0)
         if not (plus.any() and minus.any()):
             raise ValueError(f"{name!r} needs an axial run on each side of the center, the other factors at 0.")
+        if not np.isclose((x[plus, i] ** 2).mean(), (x[minus, i] ** 2).mean()):
+            raise ValueError(
+                f"The axial runs of {name!r} need the same distance from the center on both sides, so that their slope "
+                f"holds no quadratic term; they are at {sorted(set(x[alone, i].tolist()))}."
+            )
         reach = x[plus, i].mean() - x[minus, i].mean()
         axial = (y[plus].mean() - y[minus].mean()) / reach
         factorial = float(y[cube] @ x[cube, i] / cube.sum())
@@ -232,6 +245,27 @@ def curvature_contrast(
     }
 
 
+def _check_cube(cube: np.ndarray, so: str) -> None:
+    """Refuse cube runs that are not balanced and orthogonal, as when one is lost or run twice; ``so`` says what for."""
+    signs = np.sign(cube)  # every setting is -1 or +1 to rounding
+    if signs.sum(axis=0).any() or np.triu(signs.T @ signs, 1).any():
+        raise ValueError(
+            f"The cube runs need each factor at -1 and at +1 equally often, and every two factors orthogonal, so {so}."
+        )
+
+
+def _refuse_aliased_slopes(cube: np.ndarray, names: list[str]) -> None:
+    """Refuse a balanced cube in which a factor's slope holds the interaction of two others (resolution III)."""
+    signs = np.sign(cube)
+    for i, j, k in itertools.combinations(range(len(names)), 3):
+        if signs[:, i] @ (signs[:, j] * signs[:, k]):
+            raise ValueError(
+                f"The cube runs alias the slope of {names[i]!r} with the interaction of {names[j]!r} and "
+                f"{names[k]!r}, so it does not agree with the slope of the axial runs under a second-order model. "
+                "The contrasts need a cube of resolution IV or higher."
+            )
+
+
 def _two_block_composite(
     x: np.ndarray, blocks: np.ndarray, block_col: str
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -265,12 +299,7 @@ def _two_block_composite(
         raise ValueError(f"Blocks {others} hold no cube run and no axial run; the design has two blocks.")
     if not (kinds["center"] & cube_block).any() or not (kinds["center"] & star_block).any():
         raise ValueError("Each block needs a center run, which its curvature is measured against.")
-    cube = x[kinds["cube"]]
-    if not np.allclose(cube.T @ cube, len(cube) * np.eye(x.shape[1])) or not np.allclose(cube.sum(axis=0), 0.0):
-        raise ValueError(
-            "The cube runs need each factor at -1 and at +1 equally often, and every two factors orthogonal, so that "
-            "their mean holds no linear or interaction term."
-        )
+    _check_cube(x[kinds["cube"]], "that their mean holds no linear or interaction term")
     axial = x[kinds["axial"]]
     distances = np.abs(axial).max(axis=1)
     if not np.allclose(distances, distances[0]):
