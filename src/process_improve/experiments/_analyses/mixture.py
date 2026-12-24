@@ -50,10 +50,7 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve.experiments._analyses._shared import has_error_variance, with_percent_of_total
 from process_improve.experiments._analyses.ols_extractors import has_labels, inseparable_note, marginal_tests
-
-#: How far from 1 a run's proportions may sum and still be read as a blend: proportions printed
-#: to three decimals (1/3 as 0.333) sum to 0.999 or 1.001.
-BLEND_SUM_TOLERANCE = 1e-2
+from process_improve.experiments.designs_utils import BLEND_SUM_TOLERANCE
 
 #: The directions a component's effect is read along: Cox's, and Piepel's.
 EFFECT_DIRECTIONS = ("cox", "piepel")

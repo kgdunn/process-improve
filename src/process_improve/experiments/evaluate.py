@@ -53,7 +53,6 @@ from scipy import stats
 from process_improve._linalg import DEFAULT_RTOL, is_singular, relative_tolerance, safe_inverse
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE
 from process_improve.experiments._expression_text import refuse_unreadable
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
@@ -82,7 +81,12 @@ from process_improve.experiments.designs_mixture_of_mixtures import (
 )
 from process_improve.experiments.designs_mixture_process import ReducedRank, category_levels, mixture_process_model
 from process_improve.experiments.designs_three_level import MODULUS
-from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL, orthogonal_contrasts
+from process_improve.experiments.designs_utils import (
+    BLEND_SUM_TOLERANCE,
+    RESERVED_COLUMN_NAMES,
+    WHOLE_PLOT_COL,
+    orthogonal_contrasts,
+)
 from process_improve.experiments.factor import DesignResult, Factor, FactorType
 from process_improve.experiments.region import DesignRegion
 from process_improve.experiments.true_process import _canonical

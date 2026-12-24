@@ -49,6 +49,11 @@ COLUMN_COL = "Column"
 #: The metadata entry that holds each run's plot, for each column a design with plots adds.
 PLOT_COLUMNS = {"whole_plot": WHOLE_PLOT_COL, "subplot": SUB_PLOT_COL, "row": ROW_COL, "column": COLUMN_COL}
 
+#: How far from 1 a run's proportions may sum and still be read as a blend: proportions printed
+#: to three decimals (1/3 as 0.333) sum to 0.999 or 1.001. It is here, and not beside the analysis of
+#: a mixture, so that a design is evaluated without loading what a model is fitted with.
+BLEND_SUM_TOLERANCE = 1e-2
+
 #: Columns that ``build_design_result`` adds to a design, so no factor may use these names:
 #: ``RunOrder`` on every design, ``Block`` on a blocked one and ``WholePlot`` on a split-plot one.
 RESERVED_COLUMN_NAMES = ("RunOrder", BLOCK_COL, WHOLE_PLOT_COL)
