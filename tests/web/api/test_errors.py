@@ -1677,6 +1677,14 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda _: {"factors": FACTORS, "model": "main_effects", "pace": 0.5},
         "pace must be a number from 1 to 100.",
     ),
+    "simpler model: every result fitted exactly": (
+        "api_simpler_model",
+        lambda ex: {**ex["held"], "responses": [60.0 + row[2] / 10 for row in ex["held"]["rows"]]},
+        (
+            "The model fits every result exactly, so these runs leave no noise to judge a simpler model by: take out "
+            "the terms whose coefficients are zero, in the list of terms."
+        ),
+    ),
     "suggested runs: a goal of learning": (
         "api_suggest_runs",
         lambda ex: {

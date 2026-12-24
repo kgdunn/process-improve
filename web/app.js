@@ -5134,8 +5134,9 @@ function renderAnalysis(reply) {
   // What the results say, in sentences, with what a reader must know of the fit: its notes and its warnings.
   const shown = [
     ...asideParts(),
-    // A mixture's model is chosen by name: the search for a simpler one is not offered for it.
-    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: !mixture }),
+    // A mixture's model is chosen by name: the search for a simpler one is not offered for it, nor for a fit of every
+    // result exactly, which leaves no noise to search by.
+    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: !mixture && !(r.findings ?? []).some((f) => f.kind === "exact") }),
     ...comparisonParts(r),
     ...noteList(r.notes),
     ...warningList(reply.warnings),
@@ -5917,7 +5918,7 @@ function comparisonParts(r) {
     levelTable(c),
   ];
   if (!d) {
-    if (c.levels.length === 2) parts.push(said("hint", "A difference is tested once each level has two runs or more."));
+    if (c.levels.length === 2) parts.push(said("hint", c.levels.every((level) => level.n > 1) ? NO_NOISE_WITHIN : "A difference is tested once each level has two runs or more."));
     return parts;
   }
   const named = d.paired ? PAIRED_TESTS : COMPARISON_TESTS;
@@ -5954,6 +5955,9 @@ function testTable(named, columns, rows, terms) {
   return tests;
 }
 
+/** What is said where the levels have runs enough to be tested and are not: their repeats agree exactly. */
+const NO_NOISE_WITHIN = "These runs leave no noise to test the levels by.";
+
 /** The words of a comparison that open their definition. */
 const SEVERAL_TERMS = { "one-way analysis of variance": "one-way-anova", "Tukey's intervals": "tukey" };
 
@@ -5973,7 +5977,7 @@ function severalParts(c) {
   }
   parts.push(levelTable(c));
   if (!v) {
-    parts.push(said("hint", "The levels are compared once a level has two runs or more, to measure the noise."));
+    parts.push(said("hint", c.levels.some((level) => level.n > 1) ? NO_NOISE_WITHIN : "The levels are compared once a level has two runs or more, to measure the noise."));
     return parts;
   }
   parts.push(...checkParts(c));

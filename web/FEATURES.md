@@ -363,8 +363,8 @@ Also:
     effect and does not help to judge the noise. It moves every prediction, which is for the
     average block, by its result minus the prediction there without it, divided by the number of
     blocks. The page says so beside the boxes, and with the predictions once the result is in.
-    The same holds for one run added from a model of every run. Not for a mixture, nor for a design with a factor that is hard to
-    change.
+    The same holds for one run added from a model of every run. Not for a mixture, nor for a
+    design with a factor that is hard to change.
 - **Practice before you spend a run.** Simulated results from a process whose true behavior is
   known, to see whether the analysis finds it. You set the noise, simulate again for new noise,
   and show the true process when you want it.
@@ -484,7 +484,9 @@ Also:
   of the runs. Each says its verdict and opens to a sentence and its statistic.
   [Show me](https://factori.al/?example=worked&show=checks)
   - *Details:* A check to look at is open already. What the runs cannot tell is said so: a
-    model that uses every run, or a study with no repeated runs. The fit is a check to look
+    model that uses every run, a study with no repeated runs, or results that the model fits
+    exactly, such as numbers worked out from a formula. Those leave no noise to judge by, so
+    Learn then gives no standard error, interval or test, and says why. The fit is a check to look
     at when the model's predictions change over the runs by less than 4 times their average
     standard error (the adequate precision): too little to trust the shape of the surface,
     or a best setting taken from it, even where one effect stands out. A study of a blend

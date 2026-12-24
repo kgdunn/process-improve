@@ -563,6 +563,8 @@ describe("words and numbers", () => {
     assert.equal(fitStatistics(all, 13, [14, 15])[1], "Still to run: 14, 15");
     assert.deepEqual(fitStatistics(all, 12, [14], [3, 9]).slice(1, 3), ["Still to run: 14", "Failed: 3, 9"]);
     assert.match(fitStatistics({ ...all, r_squared_pred: null }, 15)[3], /^Predicted R² cannot be computed/);
+    const alike = fitStatistics({ r_squared: null, r_squared_adj: null, r_squared_pred: null, df_residual: 4 }, 11);
+    assert.deepEqual(alike.slice(1), ["R² cannot be computed: the results do not vary", "Residual degrees of freedom = 4"]);
     const saturated = fitStatistics({ r_squared: 1, df_residual: 0 }, 4);
     assert.deepEqual([saturated[1], saturated.at(-1)], ["R² = 1.000", "Residual degrees of freedom = 0"]);
   });
@@ -669,6 +671,9 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "fit", explained: 1, unseen: 0 }), "The model explains 100% of the variation in y, and about 0% in runs it has not seen.");
     assert.match(say({ kind: "saturated", lenth: true }), /the effects are judged by Lenth's method\.$/);
     assert.match(say({ kind: "saturated", lenth: false }), /no effect can be tested\.$/);
+    assert.match(say({ kind: "exact", alike: false }), /^The model fits every result for .* exactly, so these runs leave no noise to judge by/);
+    assert.match(say({ kind: "exact", alike: true }), /^Every result for .* is the same, so these runs leave no noise to judge by/);
+    assert.match(say({ kind: "fit", explained: null, unseen: null }), /^There is no variation in .* for the model to explain\.$/);
     assert.equal(say({ kind: "lack_of_fit" }), "The repeated runs agree more closely than the model fits them: a term may be missing.");
     assert.equal(
       say({ kind: "imprecise", precision: 2.3456 }),

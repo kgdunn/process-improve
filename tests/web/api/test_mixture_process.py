@@ -245,7 +245,10 @@ def triangle_at(api, design: dict, **more: object) -> dict:
 
 def test_the_triangle_is_drawn_at_the_middle_of_the_process_until_there_are_best_settings(api):
     plots = triangle_at(api, make(api, budget=20))
-    assert list(plots["figures"]) == ["residuals"]
+    assert plots["figures"] == {}, "the results are the model's own: they leave no residuals to draw"
+    design = make(api, budget=20)
+    noisy = triangle_at(api, design, responses=simulated(design, TRUTH, noise=0.3))
+    assert list(noisy["figures"]) == ["residuals"]
     assert plots["process_at"] == [
         {"name": "Thickness", "at": "middle", "value": 60.0, "coded": 0.0, "units": "um", "best": None}
     ]

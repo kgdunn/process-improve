@@ -1368,7 +1368,9 @@ export function fitStatistics(s, completed, pending = [], failed = []) {
     ["Predicted R²", s.r_squared_pred],
   ];
   // A run with leverage 1 is fitted exactly whatever its result, so the fit without it cannot predict it.
-  const predicted = known(s.r_squared_pred)
+  const predicted = !known(s.r_squared)
+    ? ["R² cannot be computed: the results do not vary"]
+    : known(s.r_squared_pred)
     ? []
     : ["Predicted R² cannot be computed: at least one run cannot be predicted from the others"];
   return [
@@ -1499,7 +1501,11 @@ const FINDINGS = {
     `${f.factors.length === 1 ? "it" : "any of them"} alone.`,
   depends: (f) => `The effect of ${f.factor} depends on ${f.on}: interpret the two together, not one at a time.`,
   curves: (f, { label }) => `${label} curves over ${f.factor}: its best setting may lie inside the range, not at an end.`,
+  exact: (f, { label }) =>
+    `${f.alike ? `Every result for ${label} is the same` : `The model fits every result for ${label} exactly`}, ` +
+    "so these runs leave no noise to judge by: no effect can be tested.",
   fit(f, { label }) {
+    if (f.explained === null) return `There is no variation in ${label} for the model to explain.`; // a ratio that does not exist
     const seen = `The model explains ${percentWords(f.explained)} of the variation in ${label}`;
     return f.unseen === null ? `${seen}.` : `${seen}, and about ${percentWords(f.unseen)} in runs it has not seen.`;
   },

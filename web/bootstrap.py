@@ -3953,7 +3953,7 @@ def _analysis(
     if comparison and comparison["difference"] and truth:  # a two-level factor's coefficient is half its difference
         true = next((c.get("true_value") for c in coefficients if c["term"] == names[0]), None)
         comparison["difference"]["true"] = None if true is None else 2 * true
-    diagnostics = _diagnostics(coded, y_done, fit["formula"], order, int(out["model_summary"]["df_residual"]))
+    diagnostics = _diagnostics(coded, y_done, fit["formula"], order, out)
     terms = _model_terms(model, names, categorical)
     if spec["design_type"] == "taguchi" and not any(":" in term for term in terms):
         # A model with interactions has the alias chains' note instead.
@@ -4226,7 +4226,7 @@ def _judged(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) -> tu
 
     ``data`` holds the coded runs with a result and those results, and ``runs`` the same runs of the run sheet.
     """
-    if not _plot_columns(spec):
+    if not _plot_columns(spec) or fit["out"]["no_noise"]:
         return fit["out"], fit, {}
     split = _split_plot(data, fit, _plot_groups(runs, spec), spec)
     notes = [*fit["notes"], split["note"]]
@@ -4430,18 +4430,20 @@ TANGLED_VIF = 10.0
 
 
 def _diagnostics(
-    coded: pd.DataFrame, y: pd.Series, formula: str, order: list[int] | None, residual_df: int
+    coded: pd.DataFrame, y: pd.Series, formula: str, order: list[int] | None, out: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
     """Return what the fitted model says of each run: its fitted value, residual, leverage and Cook's distance.
 
-    None when the model uses every run (no ``residual_df``): there is then no residual to judge.
+    None when the model uses every run: there is then no residual to judge.
 
     ``studentized`` is the residual in standard deviations, with the run itself left out of the fit that
     estimates them. It follows Student's t when the run is like the others, so ``unusual`` marks a run past
     the t value that one of the study's runs in :func:`significance` would pass by chance (the Bonferroni outlier
     test): a fixed limit of 3 would mark runs of a small study that are nothing out of the way. Each run is named
-    by its place in the order the runs were made, and the values are on the model's scale.
+    by its place in the order the runs were made, and the values are on the model's scale. Where the fit ``out``
+    has ``no_noise`` the residuals are rounding: each is 0, and none is judged.
     """
+    residual_df, exact = int(out["model_summary"]["df_residual"]), bool(out["no_noise"])
     if residual_df < 1:
         return None
     with warnings.catch_warnings():
@@ -4464,15 +4466,15 @@ def _diagnostics(
     limit = float(t_distribution.ppf(1 - significance() / (2 * n), residual_df - 1)) if residual_df > 1 else math.inf
     rows = []
     for i in range(n):
-        studentized = finite(found["externally_studentized_residuals"][i])
+        studentized = None if exact else finite(found["externally_studentized_residuals"][i])
         rows.append(
             {
                 "run": order[i] if order else i + 1,
                 "fitted": finite(found["fitted_values"][i]),
-                "residual": finite(found["residuals"][i]),
+                "residual": 0.0 if exact else finite(found["residuals"][i]),
                 "studentized": studentized,
                 "leverage": finite(found["leverage"][i]),
-                "cooks": finite(found["cooks_distance"][i]),
+                "cooks": None if exact else finite(found["cooks_distance"][i]),
                 "unusual": studentized is not None and abs(studentized) > limit,
             }
         )
@@ -4521,6 +4523,8 @@ def _fit_findings(
     """
     found: list[dict[str, Any]] = []
     if summary["df_residual"] > 0:
+        if summary["mse_residual"] is None:  # see _noise_judged
+            found.append({"kind": "exact", "alike": summary["response_min"] == summary["response_max"]})
         unseen = summary.get("r_squared_pred")
         found.append(
             {"kind": "fit", "explained": summary["r_squared"], "unseen": None if unseen is None else max(unseen, 0)}
@@ -4699,7 +4703,8 @@ def _findings(
     terms show no sign of an effect (``no_sign``), which effects matter, are too small to matter or cannot be told
     yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms cannot be told from each
     other (``tangled``), which effects depend on another factor
-    (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``),
+    (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``, and
+    ``exact`` first where it fits every result, so that nothing can be tested),
     whether its predictions change too little over the runs to read its surface (``imprecise``),
     whether a term may be missing (``lack_of_fit``), and which runs to look at again (``unusual``). The same
     results give the same findings.
@@ -4905,7 +4910,8 @@ def _comparison(
 
     Runs in ``blocks`` of two, one at each level, are pairs: the difference is taken within each pair, which
     leaves the blocks' effects out of it (see :func:`_paired_difference`). Runs in other blocks have no
-    comparison: the model's analysis of variance, with its blocks, compares the levels.
+    comparison: the model's analysis of variance, with its blocks, compares the levels. Nor have runs that agree
+    exactly at every level (in every pair, differences that agree): they leave no noise to test the levels by.
     """
     factors = spec["factors"]
     if len(factors) != 1:
@@ -4921,6 +4927,11 @@ def _comparison(
         for setting in np.unique(x)
     ]
     out: dict[str, Any] = {"factor": factor["name"], "levels": levels, "difference": None, "several": None}
+    from process_improve.experiments._analyses._shared import fits_exactly  # noqa: PLC0415 - loads statsmodels
+
+    within = y - np.array([y[x == setting].mean() for setting in x]) if pairs is None else np.diff(pairs, axis=0)[0]
+    if len(within) and fits_exactly(within - within.mean(), y):
+        return out
     if len(levels) > 2 and _categorical(factor):  # two levels have their difference
         out["several"] = _several_levels(levels, control)
         return out
@@ -5112,7 +5123,8 @@ def _level(factor: dict, setting: float, values: np.ndarray, runs: list[int]) ->
     name = _level_at(factor, setting) if _categorical(factor) else _actual(factor, setting)
     n = len(values)
     sd = float(values.std(ddof=1)) if n > 1 else None
-    half = float(_critical_t(n - 1) * sd / math.sqrt(n)) if sd is not None else None
+    # Results that are all alike have no spread to make an interval from.
+    half = float(_critical_t(n - 1) * sd / math.sqrt(n)) if sd is not None and np.ptp(values) > 0 else None
     mean = float(values.mean())
     return {
         "level": name,
@@ -5379,6 +5391,7 @@ def _mixture_analysis(
             "The model uses every run, so no degrees of freedom are left to estimate the error and nothing can "
             "be tested. Add runs, or fit fewer terms."
         )
+    notes += [note for note in (out["no_noise"],) if note]
     return {
         "spec": spec,
         "model": model,
@@ -5453,7 +5466,7 @@ def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str
             f"These {summary['n_obs']} runs cannot fit this model: only {summary['model_rank']} of its "
             f"{summary['n_terms']} coefficients can be estimated from them."
         )
-    return out
+    return _noise_judged(out, frame, y, names)
 
 
 def _blend_process_analysis(
@@ -5521,6 +5534,7 @@ def _blend_process_analysis(
             "The model uses every run, so no degrees of freedom are left to estimate the error and nothing can "
             "be tested. Add runs."
         )
+    notes += [note for note in (out["no_noise"],) if note]
     return {
         "spec": spec,
         "model": model,
@@ -5555,7 +5569,7 @@ def _mixture_fit(blends: pd.DataFrame, y: pd.Series, model: str, analyses: list[
             "smaller model."
         )
     _relay(heard)
-    return out
+    return _noise_judged(out, blends, y, list(blends.columns))
 
 
 def _mixture_source(source: str) -> str:
@@ -5651,6 +5665,10 @@ def _fit_estimable(
     vifs = _vifs(coded, out, names)
     notes += _correlated_sentences(vifs, labels, names)
     lenth, said = None, []
+    out = _noise_judged(out, coded, y, names)
+    if note := out["no_noise"]:
+        said = [note]
+        notes += said
     if summary["df_residual"] == 0:
         lenth, said = _saturated(coded, y, formula, _fitted_terms(out, names), labels, names)
         notes += said
@@ -5695,6 +5713,69 @@ def _lone_blocks(blocks: pd.Series) -> str | None:
         f"{LONE_RUN.format(it='they change', help='do')}. They do move every prediction, since a prediction is for the "
         f"average of the {len(sizes)} blocks, each counted alike."
     )
+
+
+#: What a fit says of the noise, estimated by its residuals: none of it means anything once they are rounding.
+NOISE_STATISTICS = (
+    "mse_residual",
+    "std_dev_residual",
+    "coefficient_of_variation",
+    "adequate_precision",
+    "average_fitted_variance",
+    "press",
+    "f_statistic",
+    "f_p_value",
+    "log_likelihood",
+    "aic",
+    "aicc",
+    "bic",
+    "aic_step",
+    "model_note",
+)
+
+
+def _noise_judged(out: dict[str, Any], frame: pd.DataFrame, y: pd.Series, names: list[str]) -> dict[str, Any]:
+    """Return a fit's output with ``no_noise``: None, or a note when the model fits every result exactly.
+
+    Its residuals are then rounding, and so is every number worked from them: each is taken out (None), as it is
+    for a model that uses every run. ``frame`` holds the runs as they were fitted.
+    """
+    # The module loads statsmodels, which the page installs only for a fit; the fit is made by now.
+    from process_improve.experiments._analyses._shared import fits_exactly  # noqa: PLC0415
+
+    summary, coefficients = out["model_summary"], out["coefficients"]
+    results = y.to_numpy(dtype=float)
+    matrix = _model_matrix(frame, [c["term"] for c in coefficients], names)
+    residuals = results - matrix @ np.array([c["coefficient"] for c in coefficients], dtype=float)
+    if summary["df_residual"] < 1 or not fits_exactly(residuals, results):
+        return {**out, "no_noise": None}
+    alike = np.ptp(results) == 0
+    judged = {
+        "model_summary": summary
+        | {key: None for key in NOISE_STATISTICS if key in summary}
+        | {"ss_residual": 0.0}
+        | (dict.fromkeys(("r_squared", "r_squared_adj", "r_squared_pred")) if alike else {}),
+        "coefficients": [
+            c | dict.fromkeys(("std_error", "t_value", "p_value", "ci_low", "ci_high")) for c in coefficients
+        ],
+        "no_noise": (
+            f"The noise is zero: {'every result is the same' if alike else 'the model fits every result exactly'}, so "
+            "no standard error, interval or test can be formed. Results worked out from a formula are like this; if "
+            "these were measured, type every digit that was read."
+        ),
+    }
+    if "anova_table" in out:
+        judged["anova_table"] = [
+            row
+            | {"F": None, "p_value": None}
+            | ({"sum_sq": 0.0, "mean_sq": 0.0} if row["source"] == "Residual" else {})
+            for row in out["anova_table"]
+        ]
+    if (out.get("lack_of_fit") or {}).get("df_pure_error"):
+        note = "The noise is zero, so the ratio of lack of fit to pure error cannot be formed."
+        untested = {"note": note} | out["lack_of_fit"] | dict.fromkeys(("f_statistic", "p_value", "significant"))
+        judged["lack_of_fit"] = untested
+    return {**out, **judged}
 
 
 def _vifs(coded: pd.DataFrame, out: dict[str, Any], names: list[str]) -> dict[str, float]:
@@ -7674,8 +7755,13 @@ def _chosen_pair(raw: object, axes: list[str]) -> list[str] | None:
     return list(raw)
 
 
+def _residuals_drawn(out: dict[str, Any]) -> bool:
+    """Say whether a fit has residuals to draw: not when it uses every run, nor when they are rounding."""
+    return out["model_summary"]["df_residual"] > 0 and not out["no_noise"]
+
+
 def _more_charts(
-    spec: dict, axes: list[str], pair: list[str], coded: pd.DataFrame, transform: str | None, residual_df: int
+    spec: dict, axes: list[str], pair: list[str], coded: pd.DataFrame, transform: str | None, *, residuals: bool
 ) -> dict[str, list[str]]:
     """List the page's further charts this study can draw (see :data:`MORE_CHARTS`), each with the factors it draws.
 
@@ -7692,8 +7778,8 @@ def _more_charts(
         "surface_3d": pair if surface else None,
         # The library prints the corners on the model's scale, so a transformed fit has no cube.
         "cube": corners if len(corners) == len("xyz") and transform is None else None,
-        "normal_probability": [] if residual_df > 0 else None,
-        "residuals_order": [] if residual_df > 0 else None,
+        "normal_probability": [] if residuals else None,
+        "residuals_order": [] if residuals else None,
         "prediction_variance": pair if surface else None,
     }
     return {key: drawn[key] for key in MORE_CHARTS if drawn[key] is not None}
@@ -7963,14 +8049,14 @@ def plots(request: dict) -> dict:
         # the simulated process is in the response's units: its surface has nothing to put back
         draw("true_contour", "contour", {"coefficients": _truth(process)}, None, factors_to_plot=pair, **shading)
         del figures.asked["true_contour"]  # drawn from the simulation, which a reader's own analysis does not have
-    if fit["out"]["model_summary"]["df_residual"] > 0:
+    if _residuals_drawn(fit["out"]):
         draw("residuals", "residuals_vs_fitted", out, transform)
     if fit["lenth"]:
         effects = doe.analyze_experiment(
             coded, y, model=fit["formula"], analysis_type="effects", significance_level=significance()
         )["effects"]
         draw("half_normal", "half_normal", {"effects": effects, "lenth_method": fit["lenth"]}, transform)
-    more = _more_charts(spec, axes, pair, coded, transform, fit["out"]["model_summary"]["df_residual"])
+    more = _more_charts(spec, axes, pair, coded, transform, residuals=_residuals_drawn(fit["out"]))
     for key, drawn in more.items():
         chart = MORE_CHARTS[key]
         options = {**({"factors_to_plot": drawn} if drawn else {}), **(shading if chart.on_surface else {})}
@@ -8027,6 +8113,11 @@ def simpler_model(request: dict) -> dict:
             raise ValueError(
                 "The model uses every run, so none is left to compare a simpler model with: "
                 "judge the effects by Lenth's method, in the table of effects."
+            )
+        if fit["out"]["no_noise"]:
+            raise ValueError(
+                "The model fits every result exactly, so these runs leave no noise to judge a simpler model by: take "
+                "out the terms whose coefficients are zero, in the list of terms."
             )
         before = _factor_terms(_fitted_terms(fit["out"], columns), spec)
         if _nested(before, spec):
@@ -8472,7 +8563,7 @@ def _mixture_plots(request: dict, spec: dict) -> dict:
     truth = request.get("truth")
     true = _true_coefficients(truth, names) if truth else None
     figures = {}
-    if out["model_summary"]["df_residual"] > 0:
+    if _residuals_drawn(out):
         rows = blends.assign(**{response: y}).to_dict("records")
         figure = create_plot(
             "residuals_vs_fitted",
@@ -8538,7 +8629,7 @@ def _blend_process_plots(request: dict, spec: dict) -> dict:
             frame, y, spec, request.get("model") or spec["model"], ["coefficients", "residual_diagnostics"]
         )
     figures = {}
-    if out["model_summary"]["df_residual"] > 0:
+    if _residuals_drawn(out):
         figure = create_plot(
             "residuals_vs_fitted",
             analysis_results=out,
@@ -10524,7 +10615,8 @@ class _FittedModel:
         self.fitted = x @ self.beta  # at the runs the model is fitted to
         self.inverse = np.linalg.pinv(x.T @ x)
         summary = self.out["model_summary"]
-        self.df = int(summary["df_residual"])
+        # The degrees of freedom the noise is estimated with: none where the model fits every result exactly.
+        self.df = 0 if summary["mse_residual"] is None else int(summary["df_residual"])
         self.mse = float(summary["mse_residual"]) if self.df > 0 else None
         self.t = float(stats.t.ppf(1 - (1 - confidence_level()) / 2, self.df)) if self.df > 0 else None
         fractions = (np.arange(predicted_runs()) + 0.5) / predicted_runs()
@@ -13544,7 +13636,8 @@ def functional(request: dict) -> dict:
             {"name": str(name), "variance": float(row["variance_ratio"]), "kept": bool(row["kept"])}
             for name, row in result.components.iterrows()
         ],
-        "notes": fit["notes"],
+        # Whether the runs leave noise is asked of the curves, not of the average the terms were found with.
+        "notes": [note for note in fit["notes"] if note != fit["out"]["no_noise"]],
         "plotly_js": plotly.offline.get_plotlyjs_version(),
     }
     if request.get("target") is not None:
