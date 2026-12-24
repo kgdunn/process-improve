@@ -15,6 +15,11 @@ import {
   componentsFigure,
   componentsSentence,
   componentTitle,
+  contributionItems,
+  explanationSentence,
+  explanationTable,
+  largestShift,
+  percents,
   projectSentence,
   rowKindsNote,
   scatterFigure,
@@ -237,7 +242,7 @@ async function refit() {
 function describeModel(before = "") {
   const fit = state.fit;
   $("model-summary").textContent = fit
-    ? `${before}${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${fit.r2x.map((r) => (100 * r).toFixed(1)).join(" + ")}%`
+    ? `${before}${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${percents(fit.r2x)}`
     : "";
   for (const chart of ["scores", "spe", "t2"]) {
     const note = fit ? rowKindsNote(fit, chart) : "";
@@ -382,48 +387,52 @@ function forgetExplanation() {
   $("explanation").hidden = true;
 }
 
+/**
+ * Why a group of rows differs from the rest, about one component throughout: the one of those on the score plot
+ * where the group sits furthest from the rest. The variables are ranked by their contribution to that component,
+ * so the bars, the sentence, the table and the raw data all name the same ones.
+ */
+async function explainGroup(group) {
+  const ask = (components) =>
+    call("api_explain", { recipe: state.recipe, variant: variant(), group, components, top: 3 });
+  const plotted = await ask(state.fit.scores.length > 1 ? [1, 2] : [1]);
+  const component = largestShift(plotted.scoreDifference);
+  const own = await ask([Number(component.replace("PC", ""))]);
+  return { ...own, scoreDifference: plotted.scoreDifference, component };
+}
+
 async function explain() {
   const asked = state.modelKey;
   const group = [...store.selected("rows")];
-  const reply = await call("api_explain", {
-    recipe: state.recipe,
-    variant: variant(),
-    group,
-    components: [1, 2],
-    top: 3,
-  });
+  const reply = await explainGroup(group);
   const Plotly = await plotly();
   if (asked !== state.modelKey) return; // the model changed meanwhile: this explains one no longer on the page
   forgetExplanation();
-  const ranked = Object.entries(reply.scoreDifference).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-  const component = ranked[0][0];
   $("explanation").hidden = false;
-  $("explanation-sentence").textContent = sentence(reply, group.length);
-  const items = reply.variables.map((id, k) => ({ id, value: reply.contributions[component][k] }));
+  $("explanation-sentence").textContent = explanationSentence(reply, group.length);
+  const items = contributionItems(reply);
   const views = [
     bindView(
       $("contributions"),
       store,
       "cols",
       (s) =>
-        barFigure(items, s, { sort: true, yTitle: `Contribution to the shift in ${component.replace("PC", "t")}` }),
+        barFigure(items, s, {
+          sort: true,
+          yTitle: `Contribution to the shift in ${reply.component.replace("PC", "t")}`,
+        }),
       { Plotly },
     ),
   ];
-  const summary = reply.summary;
-  const rows = reply.top.map((name) => {
-    const k = reply.variables.indexOf(name);
-    const cells = [
-      name,
-      summary["group mean"][k],
-      summary["reference mean"][k],
-      summary["difference in reference SDs"][k],
-    ];
-    return `<tr>${cells.map((c, i) => `<td>${i ? Number(c).toPrecision(4) : escapeHtml(c)}</td>`).join("")}</tr>`;
-  });
-  $("summary").innerHTML =
-    "<tr><th>Variable</th><th>Group mean</th><th>Rest mean</th><th>Difference, in SDs of the rest</th></tr>" +
-    rows.join("");
+  $("summary").replaceChildren(
+    ...explanationTable(reply).map((cells, row) => {
+      const tr = document.createElement("tr");
+      tr.append(
+        ...cells.map((text) => Object.assign(document.createElement(row ? "td" : "th"), { textContent: text })),
+      );
+      return tr;
+    }),
+  );
   // Every container first, then the charts: a chart drawn while it is the grid's only child takes the whole width.
   const group_ = new Set(reply.evidence.group);
   const boxes = reply.evidence.series.map((series) => {
@@ -452,22 +461,6 @@ async function explain() {
   explanation = views;
   await Promise.all(views.map((view) => view.ready));
 }
-
-function sentence(reply, n) {
-  const moves = Object.entries(reply.scoreDifference)
-    .map(([pc, d]) => `${Math.abs(d).toFixed(2)} ${d < 0 ? "lower" : "higher"} on ${pc.replace("PC", "t")}`)
-    .join(" and ");
-  const top = reply.top[0];
-  const k = reply.variables.indexOf(top);
-  const sds = reply.summary["difference in reference SDs"][k];
-  return (
-    `The ${n} selected rows sit ${moves} than the other ${reply.reference.length} fitted rows, on average. ` +
-    `${top} contributes most: its average is ${Math.abs(sds).toFixed(1)} standard deviations ${sds < 0 ? "below" : "above"} the rest's.`
-  );
-}
-
-const escapeHtml = (text) =>
-  String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 // ---------------------------------------------------------------------------
 // Files
@@ -659,7 +652,7 @@ const rowLabels = (ids) => {
   return [...ids].map((id) => labels.get(id));
 };
 
-window.__mva = { store, state, call };
+window.__mva = { store, state, call, explainGroup };
 status(window.__mvaNative ? "Ready" : "Starting Python...", window.__mvaNative ? "ok" : "busy");
 if (!window.__mvaNative)
   call("api_version").then(

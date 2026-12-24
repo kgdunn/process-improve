@@ -96,13 +96,20 @@ Measured under Pyodide on LDPE: 0.6 s for PCA on 14 columns, 6.6 s for PLS (14 X
 
 ## 4. Why is this group different? (`Fit.explain_group`)
 
-Lasso a group of points on a score plot. `explain_group(group, reference=None)` returns,
-for each component of the plot:
+Lasso a group of points on a score plot. `explain_group(group, reference=None)` returns, for each
+component asked for:
 
 - the per-variable contributions to the difference between the group's average score
   and the rest's (`group_contributions` with `reference`), ranked by size;
 - the raw data of the top variables, in run order, with the group marked, so each bar
   has its evidence beside it.
+
+The page is about one component throughout: the one of the two on the score plot on which the group sits
+furthest from the rest, which the sentence names. The variables are ranked by their contribution to that
+component, so the longest bar, the variable said to contribute most, the table and the raw data agree.
+A variable that does not change in the other rows (a valve that opened in the group only) has no
+standard deviation there: the page says that the difference in standard deviations is not defined, and
+why, and gives the difference in the variable's own units.
 
 ## 5. The project file (`.mvproj`, `save_project` / `load_project`)
 

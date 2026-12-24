@@ -18,9 +18,14 @@ import {
   componentTitle,
   componentsFigure,
   componentsSentence,
+  contributionItems,
   encodingKind,
+  explanationSentence,
+  explanationTable,
   labelPositions,
+  largestShift,
   markerSizes,
+  percents,
   plain,
   pointStyles,
   projectSentence,
@@ -319,6 +324,77 @@ describe("each kind of row has its own limit", () => {
     assert.deepEqual(speLimits(none), []);
     assert.deepEqual(t2Ellipses(none), []);
     assert.deepEqual([rowKindsNote(none, "spe"), rowKindsNote(none, "scores")], ["", ""]);
+  });
+});
+
+describe("why a group of rows differs, in words", () => {
+  /** An explanation of rows 4 and 5 by one variable; `valve` is its values in rows 1 to 5, 1 to 3 the reference. */
+  const reply = (valve, sds, overrides = {}) => {
+    const mean = (values) => {
+      const known = values.filter((v) => v !== null);
+      return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
+    };
+    const [rest, group] = [mean(valve.slice(0, 3)), mean(valve.slice(3))];
+    return {
+      variables: ["valve"],
+      top: ["valve"],
+      component: "PC2",
+      contributions: { PC2: [-1.5] },
+      scoreDifference: { PC1: 0.25, PC2: -1.5 },
+      reference: ["1", "2", "3"],
+      evidence: { rowIds: ["1", "2", "3", "4", "5"], series: [{ name: "valve", values: valve }] },
+      summary: {
+        "group mean": [group],
+        "reference mean": [rest],
+        difference: [group === null || rest === null ? null : group - rest],
+        "difference in reference SDs": [sds],
+      },
+      ...overrides,
+    };
+  };
+  const last = (r) => explanationSentence(r, 2).split("contributes most: ")[1];
+
+  test("the sentence names the component it is about, and gives the difference in standard deviations", () => {
+    assert.equal(
+      explanationSentence(reply([1, 2, 3, 0, 0], -2), 2),
+      "The 2 selected rows sit 0.25 higher on t1 and 1.50 lower on t2 than the other 3 fitted rows, on average. " +
+        "The shift is largest on t2, so the bars, the table and the charts below are about t2. " +
+        "valve contributes most: its average is 2.0 standard deviations below the rest's.",
+    );
+    const one = reply([1, 2, 3, 0, 0], -2, { component: "PC1", scoreDifference: { PC1: 0.25 } });
+    assert.match(explanationSentence(one, 1), /^The 1 selected row sits 0\.25 higher on t1 than .* average\. valve/);
+    assert.deepEqual(contributionItems(reply([1, 2, 3, 0, 0], -2)), [{ id: "valve", value: -1.5 }]);
+    assert.equal(largestShift({ PC1: null, PC2: -0.1 }), "PC2");
+    assert.equal(largestShift({ PC1: -2, PC2: 1 }), "PC1");
+  });
+
+  test("a variable that does not change in the other rows is not said to differ by 0.0", () => {
+    const shut = reply([0, 0, 0, 1, 1], null);
+    assert.equal(
+      last(shut),
+      "its average is 1 above the rest's, in its own units. That difference in standard deviations is not defined, " +
+        "because valve does not change in the other rows.",
+    );
+    assert.deepEqual(explanationTable(shut), [
+      ["Variable", "Group mean", "Rest mean", "Difference", "Difference, in SDs of the rest"],
+      ["valve", "1.000", "0.000", "1.000", "not defined: no change in the rest"],
+    ]);
+  });
+
+  test("so are a rest of one value and an average of nothing", () => {
+    const single = reply([null, 3, null, 1, 1], null);
+    assert.match(last(single), /^its average is 2 below .* because the other rows have one value of valve\.$/);
+    assert.equal(explanationTable(single)[1][4], "not defined: too few values in the rest");
+    const empty = reply([1, 2, 3, null, null], null);
+    assert.match(last(empty), /^its average is not defined, because the selected rows have no value of it\.$/);
+    assert.deepEqual(explanationTable(empty)[1], ["valve", "not defined", "2.000", "not defined", "not defined"]);
+    assert.match(last(reply([null, null, null, 1, 1], null)), /because the other rows have no value of it\.$/);
+    assert.match(explanationSentence(reply([1, 2, 3, 0, 0], -2, { scoreDifference: { PC1: null } }), 2), /not defined on t1/);
+  });
+
+  test("the fractions of X explained are not 0.0% when there is no variance to explain", () => {
+    assert.equal(percents([0.648, 0.33]), "64.8 + 33.0%");
+    assert.match(percents([null, null]), /^not defined/);
   });
 });
 

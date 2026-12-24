@@ -348,7 +348,9 @@ class Fit:
         top_variables = list(biggest.index[: max(0, top)])
         raw, _ = self.variant.blocks(self.table)
         g, r = raw.loc[group_ids], raw.loc[reference_ids]
-        spread = r.std(ddof=1).replace(0.0, np.nan)
+        spread = r.std(ddof=1)
+        # Copies of 0.1 have a standard deviation of rounding error, not of zero: that is no spread either.
+        spread = spread.mask([bool(is_negligible(spread[c], r[c], rtol=1e-12)) for c in r.columns])
         summary = pd.DataFrame(
             {
                 "group mean": g.mean(),
@@ -442,7 +444,8 @@ class GroupExplanation:
     summary : pd.DataFrame
         Per variable, in the same order, the group's and the reference's means in the
         table's own units, their difference, and the difference in units of the
-        reference's standard deviation.
+        reference's standard deviation: NaN for a variable that does not change over
+        the reference, or a reference of one row.
     evidence : pd.DataFrame
         The raw values of the top variables for every row, in table order, with
         ``in_group`` and ``in_reference`` flags: what to draw beside the bars.

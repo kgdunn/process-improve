@@ -489,3 +489,71 @@ def test_excluded_rows_have_a_t2_limit_and_an_ellipse_of_their_own(page) -> None
         note = page.get_attribute(f"#{chart}", "aria-describedby")
         assert "Hollow points are the rows left out of it" in page.text_content(f"#{note}")
         assert page.is_visible(f"#{note}")
+
+
+# ---------------------------------------------------------------------------
+# What an explanation says of the group (WEB3B-05, WEB3B-09)
+# ---------------------------------------------------------------------------
+
+
+def test_a_valve_that_opened_in_the_group_only_is_said_to_differ(page) -> None:
+    open_table(page, "valve.csv", table_of(1).assign(valve=[0] * 20 + [1] * 5))
+    page.evaluate("window.__mva.store.select('rows', ['20', '21', '22', '23', '24'])")
+    page.click("#explain")
+    page.wait_for_selector("#explanation:not([hidden])")
+    ready(page)
+    said = page.text_content("#explanation-sentence")
+    assert "valve contributes most: its average is 1 above the rest's, in its own units." in said
+    assert "not defined, because valve does not change in the other rows." in said
+    row = page.evaluate("Array.from(document.querySelectorAll('#summary tr:nth-child(2) td'), (td) => td.textContent)")
+    assert row == ["valve", "1.000", "0.000", "1.000", "not defined: no change in the rest"]
+
+
+def test_one_row_to_compare_with_has_no_standard_deviation(page) -> None:
+    table = table_of(1, rows=8)
+    open_table(page, "few.csv", table)
+    page.evaluate("window.__mva.store.select('rows', ['0', '1', '2', '3', '4', '5', '6'])")
+    page.click("#explain")
+    page.wait_for_selector("#explanation:not([hidden])")
+    ready(page)
+    assert "than the other 1 fitted row, on average" in page.text_content("#explanation-sentence")
+    assert "because the other rows have one value of" in page.text_content("#explanation-sentence")
+    cells = page.evaluate("Array.from(document.querySelectorAll('#summary td:last-child'), (td) => td.textContent)")
+    assert set(cells) == {"not defined: too few values in the rest"}
+
+
+@pytest.mark.slow
+@pytest.mark.dataset
+def test_the_variable_said_to_contribute_most_has_the_longest_bar(page) -> None:
+    """On 200 groups of five LDPE batches; ranked over both components, the two differed for one in four."""
+    open_ldpe(page)
+    rng = np.random.default_rng(20261224)
+    groups = [[str(i) for i in rng.choice(np.arange(1, 55), size=5, replace=False)] for _ in range(200)]
+    answers = page.evaluate(
+        """async (groups) => {
+            const { barFigure, contributionItems, explanationSentence, explanationTable } = await import("./views.js");
+            const state = window.__mva.store.snapshot("cols");
+            const out = [];
+            for (const group of groups) {
+                const reply = await window.__mva.explainGroup(group);
+                const [bars] = barFigure(contributionItems(reply), state, { sort: true }).data;
+                const heights = bars.y.map(Math.abs);
+                out.push({
+                    longest: bars.customdata[heights.indexOf(Math.max(...heights))],
+                    first: bars.customdata.slice(0, 3),
+                    said: explanationSentence(reply, 5).match(/([^ ]+) contributes most/)[1],
+                    listed: explanationTable(reply).slice(1).map((row) => row[0]),
+                    drawn: reply.evidence.series.map((series) => series.name),
+                    shift: reply.scoreDifference,
+                    component: reply.component,
+                });
+            }
+            return out;
+        }""",
+        groups,
+    )
+    assert len(answers) == 200
+    for answer in answers:
+        assert answer["said"] == answer["longest"], answer
+        assert answer["listed"] == answer["drawn"] == answer["first"], answer
+        assert abs(answer["shift"][answer["component"]]) == max(abs(d) for d in answer["shift"].values())

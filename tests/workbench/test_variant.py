@@ -229,6 +229,18 @@ def test_missing_cells_still_give_every_variable_a_contribution() -> None:
     assert np.isfinite(explanation.contributions.to_numpy()).all()
 
 
+@pytest.mark.parametrize("shut", [0.0, 0.1])
+def test_a_variable_that_does_not_change_in_the_reference_has_no_difference_in_its_spreads(shut: float) -> None:
+    """WEB3B-05: twenty copies of 0.1 have a standard deviation of 1e-17, which made the difference 6e16 of them."""
+    table = synthetic(n=25).assign(valve=[shut] * 20 + [1.0] * 5)
+    summary = Variant("PCA", 2, y_columns=("y",)).fit(table).explain_group(list(table.index[20:])).summary
+    assert summary.loc["valve", "difference"] == pytest.approx(1.0 - shut)
+    assert np.isnan(summary.loc["valve", "difference in reference SDs"])
+    rest, group = table["x0"].iloc[:20], table["x0"].iloc[20:]
+    by_hand = (group.mean() - rest.mean()) / rest.std(ddof=1)
+    assert summary.loc["x0", "difference in reference SDs"] == pytest.approx(by_hand)
+
+
 @pytest.mark.parametrize(
     ("group", "reference", "message"),
     [

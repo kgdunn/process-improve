@@ -104,6 +104,12 @@ export function projectSentence(variants) {
 export const significant = (value, digits = 3) =>
   Number.isFinite(value) ? String(Number(value.toPrecision(digits))) : "not defined";
 
+/** Fractions as percents: "64.8 + 33.0%". A model of columns that do not change has no variance to explain. */
+export const percents = (fractions) =>
+  fractions.every(Number.isFinite)
+    ? `${fractions.map((r) => (100 * r).toFixed(1)).join(" + ")}%`
+    : "not defined: the columns of X do not change";
+
 const LEVELS = [
   ["0.95", "95%"],
   ["0.99", "99%"],
@@ -317,6 +323,79 @@ export function viridis(t) {
 }
 
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+
+/** The component on which the group sits furthest from the rest: { PC1: -1.2, PC2: 0.3 } gives "PC1". */
+export const largestShift = (scoreDifference) =>
+  Object.entries(scoreDifference).reduce((a, b) => (Math.abs(b[1]) > Math.abs(a[1]) ? b : a))[0];
+
+/** The bars of an explanation: each variable's contribution to the shift on the component it is about. */
+export const contributionItems = (reply) =>
+  reply.variables.map((id, k) => ({ id, value: reply.contributions[reply.component][k] }));
+
+/** One variable's row of an explanation's summary; `values` counts its values in the rows compared against. */
+function summaryOf(reply, name) {
+  const k = reply.variables.indexOf(name);
+  const reference = new Set(reply.reference);
+  const { values } = reply.evidence.series.find((s) => s.name === name);
+  return {
+    group: reply.summary["group mean"][k],
+    rest: reply.summary["reference mean"][k],
+    difference: reply.summary.difference[k],
+    sds: reply.summary["difference in reference SDs"][k],
+    values: reply.evidence.rowIds.filter((id, i) => reference.has(id) && Number.isFinite(values[i])).length,
+  };
+}
+
+/**
+ * What an explanation says, in words. A value the reply marks as not defined (null) is said to be so, with the
+ * reason: a variable that does not change in the other rows has no standard deviation there to compare with, and
+ * it can still be the plainest difference there is (a valve that was open in the group only).
+ */
+export function explanationSentence(reply, n) {
+  const moves = Object.entries(reply.scoreDifference).map(([pc, d]) => {
+    const t = pc.replace("PC", "t");
+    return Number.isFinite(d)
+      ? `${Math.abs(d).toFixed(2)} ${d < 0 ? "lower" : "higher"} on ${t}`
+      : `at a distance that is not defined on ${t}`;
+  });
+  const drawn = reply.component.replace("PC", "t");
+  const about =
+    moves.length > 1
+      ? `The shift is largest on ${drawn}, so the bars, the table and the charts below are about ${drawn}. `
+      : "";
+  const [name] = reply.top;
+  return (
+    `The ${plural(n, "selected row")} ${n === 1 ? "sits" : "sit"} ${moves.join(" and ")} than the other ` +
+    `${plural(reply.reference.length, "fitted row")}, on average. ${about}` +
+    `${name} contributes most: ${averageOf(name, summaryOf(reply, name))}`
+  );
+}
+
+function averageOf(name, { group, rest, difference, sds, values }) {
+  if (!Number.isFinite(group)) return "its average is not defined, because the selected rows have no value of it.";
+  if (!Number.isFinite(rest)) return "the rest's average is not defined, because the other rows have no value of it.";
+  if (Number.isFinite(sds))
+    return `its average is ${Math.abs(sds).toFixed(1)} standard deviations ${sds < 0 ? "below" : "above"} the rest's.`;
+  const why = values > 1 ? `${name} does not change in the other rows` : `the other rows have one value of ${name}`;
+  return (
+    `its average is ${significant(Math.abs(difference))} ${difference < 0 ? "below" : "above"} the rest's, ` +
+    `in its own units. That difference in standard deviations is not defined, because ${why}.`
+  );
+}
+
+/** The table under the bars, a header and a row for each top variable, as text. */
+export function explanationTable(reply) {
+  const cell = (value) => (Number.isFinite(value) ? value.toPrecision(4) : "not defined");
+  return [
+    ["Variable", "Group mean", "Rest mean", "Difference", "Difference, in SDs of the rest"],
+    ...reply.top.map((name) => {
+      const { group, rest, difference, sds, values } = summaryOf(reply, name);
+      const why = values > 1 ? ": no change in the rest" : ": too few values in the rest";
+      const known = Number.isFinite(sds) || !Number.isFinite(difference);
+      return [name, cell(group), cell(rest), cell(difference), cell(sds) + (known ? "" : why)];
+    }),
+  ];
+}
 
 /** Text safe to put in a Plotly label or hover, which Plotly reads as a little HTML. */
 export const plain = (text) =>
