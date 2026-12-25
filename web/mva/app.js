@@ -6,7 +6,7 @@
 // values the model never saw, only when asked, since it fits the model many times over.
 
 import { bindView } from "./link.js";
-import { Selection } from "./selection.js";
+import { Selection, idsComeFrom, readingOf } from "./selection.js";
 import { DataTable } from "./table.js";
 import {
   barFigure,
@@ -17,6 +17,7 @@ import {
   contributionItems,
   explanationSentence,
   explanationTable,
+  forgottenSentence,
   largestShift,
   loadingFigure,
   percents,
@@ -124,16 +125,27 @@ function plotly() {
 // ---------------------------------------------------------------------------
 
 /**
- * Begin again, as on a page just opened: the rows of another file can carry the ids of this one's (0, 1, 2, ...),
- * so nothing the reader chose for this file, and nothing computed from it, may stay. Only showTable calls this,
- * and every file, example and project passes through showTable.
+ * Forget what is held about rows by their ids, and the charts, whose points carry them: the ids now name other
+ * rows. Only showTable calls this and startOver, and every table passes through showTable.
  */
+function forgetRows() {
+  store.forget();
+  state.others = state.others.map((other) => ({
+    ...other,
+    excluded: [],
+    forgotten: (other.forgotten ?? 0) + other.excluded.length,
+  }));
+  forgetFit();
+  forgetExplanation();
+}
+
+/** Begin again, as on a page just opened: nothing the reader chose for the table before, or computed from it, stays. */
 function startOver() {
   store.forget();
   state.variant = firstVariant();
   state.others = [];
   showVariant();
-  sayOfProject("");
+  sayBeside("project-note", "");
   forgetFit();
   forgetExplanation();
   forgetCrossValidation();
@@ -145,18 +157,25 @@ function showVariant() {
   $("components").value = state.variant.n_components;
 }
 
-/** Say what the page did with the project's models; it stays on the page, as the status line does not. */
-function sayOfProject(text) {
-  $("project-note").textContent = text;
-  $("project-note").hidden = !text;
+/** Put a sentence in its place on the page, where it stays, as the status line does not; "" for nothing to say. */
+function sayBeside(id, text) {
+  $(id).textContent = text;
+  $(id).hidden = !text;
 }
 
 /**
- * Show a table. The same file again, and a recipe step on it, keep the reader's exclusions, sets and model, since
- * its row ids still name the same rows. Another file, or a `project`, which brings its own of each, begins again.
+ * Show a table. The reader's exclusions and sets stay only while the row ids come from where they did (a recipe step,
+ * or the same file read in the same way), so that they name the same rows. The model stays while the file is read
+ * in the same way. A `project` brings its own of each. What is not kept is said beside the table.
  */
 function showTable(reply, { project = false } = {}) {
-  if (state.table && (project || reply.recipe.source.sha256 !== state.recipe.source.sha256)) startOver();
+  const before = state.recipe;
+  const held = { excluded: store.excluded().size, sets: store.sets(), others: state.others };
+  const readAlike = !before || (!project && readingOf(before) === readingOf(reply.recipe));
+  const sameIds = !before || (readAlike && idsComeFrom(before) === idsComeFrom(reply.recipe));
+  if (!readAlike) startOver();
+  else if (!sameIds) forgetRows();
+  sayBeside("rows-note", sameIds ? "" : forgottenSentence(held, { project, readAlike }));
   state.opened += 1;
   state.table = reply;
   state.recipe = reply.recipe;
@@ -245,9 +264,7 @@ function describeModel(before = "") {
     ? `${before}${fit.rowIds.length - fit.excluded.length} rows fitted, ${fit.excluded.length} excluded; R²X ${percents(fit.r2x)}`
     : "";
   for (const chart of ["scores", "spe", "t2"]) {
-    const note = fit ? chartNote(fit, chart) : "";
-    $(`${chart}-note`).textContent = note;
-    $(`${chart}-note`).hidden = !note;
+    sayBeside(`${chart}-note`, fit ? chartNote(fit, chart) : "");
   }
   $("model-columns").hidden = !fit;
   if (!fit) return;
@@ -528,7 +545,7 @@ async function openProject(file) {
     state.others = others;
     showVariant();
     store.exclude(first.excluded);
-    sayOfProject(projectSentence(reply.variants));
+    sayBeside("project-note", projectSentence(reply.variants));
   }
   for (const [name, rows] of Object.entries(reply.selections)) store.saveSet(name, rows);
   await refit();

@@ -23,6 +23,7 @@ import {
   explanationSentence,
   explanationTable,
   extent,
+  forgottenSentence,
   labelPositions,
   largestShift,
   loadingFigure,
@@ -461,6 +462,24 @@ describe("which model the page shows", () => {
     assert.equal(columnsTitle(fit("PLS", ["y"], ["c"])), "The model uses 2 of 4 columns of numbers as X and 1 as Y");
     assert.equal(columnsSentence(fit("PLS", ["y"], ["c"])), "X: a, b. Y: y. Left out of the model: c.");
     assert.equal(columnsSentence(fit("PCA", ["y"], [])), "X: a, b. Chosen as Y, which PCA does not use: y.");
+  });
+
+  test("what is not kept of the table before is counted, with the reason", () => {
+    const held = {
+      excluded: 3,
+      sets: [{ name: "upset" }],
+      others: [
+        { name: "Q", excluded: ["5"] },
+        { name: "R", excluded: [] },
+      ],
+    };
+    assert.equal(
+      forgottenSentence(held, { readAlike: false }),
+      'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table name other rows.',
+    );
+    assert.match(forgottenSentence(held, { readAlike: true }), /the set "upset", 1 excluded row of the model "Q"\. The/);
+    assert.match(forgottenSentence({ ...held, sets: [] }, { project: true }), /3 excluded rows\. The project has its own/);
+    assert.equal(forgottenSentence({ excluded: 0, sets: [], others: held.others }, { readAlike: false }), "");
   });
 
   test("a stored model the page cannot fit is said, and one it shows as stored needs no words", () => {

@@ -18,6 +18,7 @@ import pytest
 
 from process_improve.multivariate import PCA
 from process_improve.workbench import Project, Recipe, SourceFile, Variant
+from process_improve.workbench.recipe import SetIndex, Step
 from tests.web._browser import close
 from tests.web._support import ROOT, WEB, load_module
 
@@ -248,10 +249,12 @@ def open_table(page: Any, name: str, table: pd.DataFrame) -> None:  # noqa: ANN4
     ready(page)
 
 
-def project_of(table: pd.DataFrame, *variants: Variant, **selections: list) -> dict:
+def project_of(
+    table: pd.DataFrame | bytes, *variants: Variant, steps: tuple[Step, ...] = (), **selections: list
+) -> dict:
     """Return a project file that Python wrote, not the page, as the file input takes it."""
-    content = table.to_csv(index=False).encode()
-    project = Project(Recipe(SourceFile.of("project.csv", content)), content, variants, selections)
+    content = table if isinstance(table, bytes) else table.to_csv(index=False).encode()
+    project = Project(Recipe(SourceFile.of("project.csv", content), steps), content, variants, selections)
     return {"name": "project.mvproj", "mimeType": "application/zip", "buffer": project.to_bytes()}
 
 
@@ -325,6 +328,70 @@ def test_the_same_file_and_a_recipe_step_keep_what_the_reader_chose(page) -> Non
     ready(page)
     assert held(page) == {"excluded": ["0", "1", "2"], "sets": {"bad": ["0", "1"]}}
     assert "22 rows fitted, 3 excluded" in page.text_content("#model-summary")
+
+
+def excluded_values(page: Any, column: str) -> list:  # noqa: ANN401
+    """Return a column's values in the excluded rows: which rows those are, whatever their ids."""
+    return page.evaluate(
+        """(name) => { const { state, store } = window.__mva;
+                       const { values } = state.table.columns.find((c) => c.id === name);
+                       return values.filter((_, i) => store.isExcluded(state.table.rowIds[i])); }""",
+        column,
+    )
+
+
+@pytest.mark.dataset
+@pytest.mark.parametrize("then", ["file", "example"])
+def test_the_same_file_read_in_another_way_excludes_no_other_rows(page, then) -> None:
+    """A project that numbers the LDPE rows from 0 calls batches 52 to 54 rows 51 to 53: other batches here."""
+    content = LDPE.read_bytes()
+    rows = (51, 52, 53)
+    open_project(page, project_of(content, Variant("PCA", 2, excluded=rows), upset=list(rows)))
+    assert "51 rows fitted, 3 excluded" in page.text_content("#model-summary")
+    upset = pd.read_csv(LDPE, index_col=0).loc[[52, 53, 54], "Tin"].tolist()
+    assert excluded_values(page, "Tin") == upset
+    if then == "example":
+        page.click("#open-example")
+    else:
+        page.set_input_files("#open-file", {"name": "LDPE.csv", "mimeType": "text/csv", "buffer": content})
+    page.wait_for_function("window.__mva.state.recipe.source.options.index_col === 0 && window.__mva.state.fit")
+    ready(page)
+    assert held(page) == {"excluded": [], "sets": {}}
+    assert "54 rows fitted, 0 excluded" in page.text_content("#model-summary")
+    said = (
+        'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table name other rows.'
+    )
+    assert page.text_content("#rows-note") == said
+
+    # Read alike, the ids name the same batches: the example, then the file itself, keep them.
+    page.evaluate("ids => window.__mva.store.exclude(ids)", UPSET)
+    page.wait_for_function("window.__mva.state.fit.excluded.length === 3")
+    page.set_input_files("#open-file", {"name": "same.csv", "mimeType": "text/csv", "buffer": content})
+    page.wait_for_function("window.__mva.state.recipe.source.name === 'same.csv'")
+    ready(page)
+    assert excluded_values(page, "Tin") == upset
+    assert page.is_hidden("#rows-note")
+
+
+def test_undoing_the_step_that_set_the_row_ids_excludes_no_other_rows(page) -> None:
+    table = table_of(1).assign(batch=range(1, 26))
+    models = (
+        Variant("PCA", 2, x_columns=tuple("abcde"), excluded=(1, 2), name="M"),
+        Variant("PCA", 1, x_columns=("a", "b"), excluded=(3,), name="Q"),
+    )
+    open_project(page, project_of(table, *models, steps=(SetIndex("batch"),), late=[24, 25]))
+    assert held(page) == {"excluded": ["1", "2"], "sets": {"late": ["24", "25"]}}
+    page.click("#undo")
+    page.wait_for_function("window.__mva.state.table.rowIds[0] === '0' && window.__mva.state.fit")
+    ready(page)
+    assert excluded_values(page, "batch") == [], "they were batches 1 and 2, which are rows 0 and 1 now"
+    assert held(page) == {"excluded": [], "sets": {}}
+    assert page.text_content("#rows-note") == (
+        'Not kept from the table before: 2 excluded rows, the set "late", 1 excluded row of the model "Q". '
+        "The row ids of this table name other rows."
+    )
+    assert page.input_value("#components") == "2", "the model names columns, so it stays"
+    assert page.evaluate("window.__mva.state.fit.variables") == [*"abcde", "batch"], "a column of numbers again"
 
 
 @pytest.mark.parametrize("change", ["components", "kind", "excluded", "columns"])

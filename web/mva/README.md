@@ -144,16 +144,20 @@ the excluded rows, and **named sets** (a saved lasso) with set algebra: union,
 intersection, difference. Every view subscribes. Changes are batched, so a lasso of
 5,000 points causes one redraw. The store saves to and loads from the project file.
 
-**What belongs to a file goes with it.** Row ids are often 0, 1, 2, ..., so another file's rows carry
-the same ids. `showTable` in `app.js` is the one way a table reaches the page. When the source file is
-another one (by its SHA-256), or a project is opened, it forgets the selection, the exclusions, the
-saved sets, the model's settings, the fit and its charts, the explanation and the cross-validation. The
-same file again, and a recipe step, keep the reader's exclusions, sets and model, since the ids still
-name the same rows; only the selection is cleared. `refit` is the one way a model reaches the page: a
-change of model removes "Why these rows are different", which was computed from the model before, and
-marks the cross-validation as old. When the new model cannot be fitted, the summary says that the
-charts still show the one before. The text typed into the recipe's boxes stays, since the reader has
-not used it yet.
+**What belongs to a table goes with it.** Row ids are often 0, 1, 2, ..., so another table's rows can
+carry the same ids. `showTable` in `app.js` is the one way a table reaches the page. The exclusions and
+the saved sets stay only while the ids name the same rows, which `idsComeFrom` in `selection.js` decides:
+the same file (its SHA-256), of the same format, read with the same options, with the same steps up to
+the last one that makes a column the row ids. Dropping or filtering rows changes no id. The same bytes
+read with the first column as ids and without it are two tables here. When the ids come from elsewhere,
+the exclusions, the sets and the charts go, and a sentence above the table says how many were not kept.
+When the file is another one, or read in another way, or a project is opened, the model's settings, the
+explanation and the cross-validation go too, and the page starts again. The text typed into the recipe's
+boxes stays, since the reader has not used it yet.
+
+`refit` is the one way a model reaches the page: a change of model removes "Why these rows are
+different", which was computed from the model before, and marks the cross-validation as old. When the new
+model cannot be fitted, the summary says that the charts still show the one before.
 
 ## 7. Linked views (`web/mva/views.js`, `web/mva/link.js`)
 

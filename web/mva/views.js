@@ -81,6 +81,22 @@ export function columnsSentence({ variables, variant, leftOut }) {
   return parts.join(" ");
 }
 
+/**
+ * What was not kept of the table before, and why; "" when nothing was held. `held` is the count of excluded rows,
+ * the saved sets and the project's other models. A reading that is alike keeps those models, not their exclusions.
+ */
+export function forgottenSentence({ excluded, sets, others }, { project, readAlike }) {
+  const parts = [];
+  if (excluded) parts.push(plural(excluded, "excluded row"));
+  if (sets.length) parts.push(`${sets.length === 1 ? "the set" : "the sets"} ${sets.map((s) => `"${s.name}"`).join(", ")}`);
+  if (readAlike)
+    for (const { name, excluded: rows } of others)
+      if (rows.length) parts.push(`${plural(rows.length, "excluded row")} of the model "${name}"`);
+  if (!parts.length) return "";
+  const why = project ? "The project has its own" : "The row ids of this table name other rows";
+  return `Not kept from the table before: ${parts.join(", ")}. ${why}.`;
+}
+
 /** What the page did with the models of a project it opened: "" when the only one is shown as it was stored. */
 export function projectSentence(variants) {
   const named = (v) => `"${v.name}" (${v.kind}, ${plural(v.n_components, "component")})`;

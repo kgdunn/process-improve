@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { SET_COLOURS, Selection, combine, idOf } from "../../../web/mva/selection.js";
+import { SET_COLOURS, Selection, combine, idOf, idsComeFrom, readingOf } from "../../../web/mva/selection.js";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -221,4 +221,34 @@ test("forgetting leaves the store as a new one, colors included, and tells the v
   assert.deepEqual(calls, [["cols", "excluded", "hover", "rows", "sets"]]);
   store.saveSet("first of the next file", ["0"]);
   assert.equal(store.sets()[0].colour, SET_COLOURS[0]);
+});
+
+describe("whether the ids still name the same rows", () => {
+  const recipe = (options, steps = [], source = {}) => ({
+    source: { name: "a.csv", format: "csv", sha256: "ab", options, ...source },
+    steps,
+  });
+  const index = { kind: "set_index", column: "batch" };
+  const filter = { kind: "filter_rows", expression: "a > 0" };
+
+  test("they do after a step that drops, filters or adds, and for the same bytes read alike under another name", () => {
+    const from = idsComeFrom(recipe({ index_col: 0, sep: ";" }));
+    assert.equal(idsComeFrom(recipe({ sep: ";", index_col: 0 }, [filter], { name: "b.csv" })), from);
+    assert.equal(idsComeFrom(recipe({}, [index, filter])), idsComeFrom(recipe({}, [index])));
+  });
+
+  test("they may not after another reading of the file, or a step that sets the ids coming or going", () => {
+    const from = idsComeFrom(recipe({}));
+    for (const other of [
+      recipe({ index_col: 0 }),
+      recipe({ skiprows: 1 }),
+      recipe({}, [index]),
+      recipe({}, [], { sha256: "cd" }),
+      recipe({}, [], { format: "excel" }),
+    ])
+      assert.notEqual(idsComeFrom(other), from);
+    assert.equal(readingOf(recipe({}, [index])), readingOf(recipe({})), "a step does not change the reading");
+    const renumbered = { kind: "add_column", name: "batch", expression: "a + 1" };
+    assert.notEqual(idsComeFrom(recipe({}, [renumbered, index])), idsComeFrom(recipe({}, [index])));
+  });
 });
