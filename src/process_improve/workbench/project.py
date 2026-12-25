@@ -169,10 +169,6 @@ class Project:
         for variant, fit, arrays in zip(project.variants, fits, stored, strict=True):
             for name, refitted in _arrays(fit).items():
                 saved = arrays.get(name)
-                if name == "scores" and saved is not None and saved.ndim == refitted.ndim:
-                    # A file written before 25 December 2026 holds T2 beside the scores of a variant that asks for
-                    # more components than X has columns.
-                    saved = saved[:, : refitted.shape[1]]
                 if saved is None or saved.shape != refitted.shape:
                     checks.append(Check(variant.name, name, float("inf"), ok=False))
                     continue
@@ -195,7 +191,9 @@ def _source_member(recipe: Recipe) -> str:
 
 def _arrays(fit: Fit) -> dict[str, np.ndarray]:
     rows = fit.rows()
-    a = fit.n_components
+    # As many columns as the variant asks for. Where X has fewer, those after the scores are T2, SPE and the excluded
+    # flag: a wrong name for them, kept so that a file opens as reproduced on every version of format 1.
+    a = fit.variant.n_components
     return {
         "scores": rows.iloc[:, :a].to_numpy(dtype=float),
         "loadings": (fit.model.loadings_ if isinstance(fit.model, PCA) else fit.model.x_loadings_).to_numpy(),

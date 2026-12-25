@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import base64
 import importlib.util
-import io
 import json
 import warnings
-import zipfile
 from pathlib import Path
 from types import ModuleType
 
@@ -16,7 +14,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from process_improve.workbench import Project, Recipe, SourceFile, Variant
+from process_improve.workbench import Recipe, SourceFile
 
 GLUE = Path(__file__).parents[3] / "web" / "mva" / "bootstrap.py"
 X = ["Tin", "Tmax1", "Tout1", "Tmax2", "Tout2", "Tcin1", "Tcin2", "z1", "z2", "Fi1", "Fi2", "Fs1", "Fs2", "Press"]
@@ -350,23 +348,3 @@ def test_more_components_than_x_has_columns_fits_what_there_is(glue, kind: str, 
     np.testing.assert_allclose(reply["T2"][:11], by_hand, rtol=1e-6)
     explained = ask(glue, "api_explain", {"recipe": recipe, "variant": model, "group": ["0", "1"]})
     assert set(explained["contributions"]) == {f"PC{a + 1}" for a in range(len(x))}
-
-
-@pytest.mark.filterwarnings("ignore:The requested number of components")
-def test_a_project_saved_with_t2_beside_its_scores_still_reproduces() -> None:
-    """The page saved three "scores" of two columns, the third being T2: such a file opens as reproduced."""
-    source = (
-        pd.DataFrame(np.random.default_rng(1).normal(size=(12, 2)), columns=["a", "b"]).to_csv(index=False).encode()
-    )
-    project = Project(Recipe(SourceFile.of("two.csv", source)), source, (Variant("PCA", 3),))
-    rows = Variant("PCA", 3).fit(project.table()).rows()
-    old = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(project.to_bytes())) as new, zipfile.ZipFile(old, "w") as archive:
-        for name in new.namelist():
-            member = io.BytesIO(new.read(name))
-            if name.endswith("scores.npy"):
-                assert np.load(member).shape == (12, 2)
-                member = io.BytesIO()
-                np.save(member, rows.iloc[:, :3].to_numpy(dtype=float))
-            archive.writestr(name, member.getvalue())
-    assert Project.open(old.getvalue()).reproduces
