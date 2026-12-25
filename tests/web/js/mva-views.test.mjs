@@ -479,7 +479,7 @@ describe("which model the page shows", () => {
     const gone = { excluded: 3, sets: [{ name: "upset", whole: true, rows: 3 }] };
     assert.equal(
       goneSentence(gone, [], false),
-      'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table name other rows.',
+      'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table may name other rows.',
     );
     const others = [
       { name: "Q", rows: 1 },

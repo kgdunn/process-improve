@@ -100,7 +100,7 @@ export function goneSentence({ excluded, sets }, others, project) {
   for (const { name, whole, rows } of sets) parts.push(whole ? `the set "${name}"` : `${plural(rows, "row")} of the set "${name}"`);
   for (const { name, rows } of others) if (rows) parts.push(`${plural(rows, "excluded row")} of the model "${name}"`);
   if (!parts.length) return "";
-  const why = project ? "Opening the project replaced what was there" : "The row ids of this table name other rows";
+  const why = project ? "Opening the project replaced what was there" : "The row ids of this table may name other rows";
   return `Not kept from the table before: ${parts.join(", ")}. ${why}.`;
 }
 

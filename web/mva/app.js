@@ -557,7 +557,7 @@ async function saveProject() {
     }
     others.push(kept);
     without(other.excluded.length - kept.excluded.length, excludedOf(other.name));
-    without(forgotten, excludedOf(other.name), "because the row ids now name other rows");
+    without(forgotten, excludedOf(other.name), "because the row ids may now name other rows");
   }
   const reply = await call("api_save", {
     recipe,

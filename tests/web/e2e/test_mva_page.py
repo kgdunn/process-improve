@@ -384,9 +384,7 @@ def test_the_same_file_read_in_another_way_excludes_no_other_rows(page, then) ->
     ready(page)
     assert held(page) == {"excluded": [], "sets": {}}
     assert "54 rows fitted, 0 excluded" in page.text_content("#model-summary")
-    said = (
-        'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table name other rows.'
-    )
+    said = 'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table may name other rows.'
     assert page.text_content("#rows-note") == said
 
     # Read alike, the ids name the same batches: the example, then the file itself, keep them.
@@ -414,7 +412,7 @@ def test_undoing_the_step_that_set_the_row_ids_excludes_no_other_rows(page) -> N
     assert held(page) == {"excluded": [], "sets": {}}
     assert page.text_content("#rows-note") == (
         'Not kept from the table before: 2 excluded rows, the set "late", 1 excluded row of the model "Q". '
-        "The row ids of this table name other rows."
+        "The row ids of this table may name other rows."
     )
     assert page.input_value("#components") == "2", "the model names columns, so it stays"
     assert page.evaluate("window.__mva.state.fit.variables") == [*"abcde", "batch"], "a column of numbers again"
@@ -787,7 +785,7 @@ def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None
         ready(page)
     saved = save_project(page, tmp_path / "undone.mvproj")
     assert [v.excluded for v in saved.variants] == [(), ()]
-    said = 'Saved without 3 excluded rows of the model "Q", because the row ids now name other rows.'
+    said = 'Saved without 3 excluded rows of the model "Q", because the row ids may now name other rows.'
     assert page.text_content("#status") == said
 
 
