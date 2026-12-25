@@ -575,7 +575,9 @@ def _of_column(table: Table, places: list[int], notes: Mapping[int, str]) -> dic
 
     chosen = next((reading for reading in expected if len(given_by(reading)) == len(places)), None)
     if chosen is None and expected[0].stated and len(plain) == len(places):
-        words = f"{_each(table, places, STANDS)}, and not as the heading '{column.heading}' {SAID} Check which one "
+        words = (
+            f"{_each(table, places, places, STANDS)}, and not as the heading '{column.heading}' {SAID} Check which one "
+        )
         return dict.fromkeys(places, words + "the report means.")
     chosen = chosen or next((reading for reading in _others(any_) if len(given_by(reading)) == len(places)), None)
     chosen = chosen or max(expected, key=lambda reading: sum(_tells(table.numbers[at]) for at in given_by(reading)))
@@ -592,20 +594,30 @@ def _of_column(table: Table, places: list[int], notes: Mapping[int, str]) -> dic
     return found | dict.fromkeys(plain & {*held}, "")
 
 
-def _each(table: Table, places: list[int], what: str) -> str:
-    """Say what each of some numbers of one column is: "Each of the 3 coefficients is twice the fit's"."""
-    kind = CALLED[table.numbers[places[0]].key]
-    return f"The {table.called(places[0])} {what}" if len(places) == 1 else f"Each of the {len(places)} {kind}s {what}"
+def _each(table: Table, some: list[int], places: list[int], what: str) -> str:
+    """Say what some numbers of a column are: "2 of the 3 coefficients are twice the fit's", or "Each of the 3 ..."."""
+    if len(some) == 1:
+        return f"The {table.called(some[0])} {what}"
+    one = table.numbers[some[0]]
+    held = max(one.tests, len(places))
+    if len(some) == held:
+        return f"Each of the {held} {CALLED[one.key]}s {what}"
+    return f"{len(some)} of the {held} {CALLED[one.key]}s {_plural(what)}"
+
+
+def _plural(what: str) -> str:
+    """Return what each number is or has, of several: "is twice the fit's" is "are twice the fit's"."""
+    return re.sub("^is ", "are ", re.sub("^has ", "have ", what))
 
 
 def _note(table: Table, reading: Reading, by_it: list[int], places: list[int]) -> str:
     """Return the sentence for the numbers that only a reading gives, of the ones that a column holds."""
     if reading.stated:
-        return f"{_each(table, by_it, reading.what)}, as the heading '{reading.stated}' {SAID}"
+        return f"{_each(table, by_it, places, reading.what)}, as the heading '{reading.stated}' {SAID}"
     numbers, one = table.numbers, table.numbers[by_it[0]]
     others = (max(one.tests, len(places)) if one.key == "p_value" else len(places)) - len(by_it)
     if reading.whole or not others:
-        return f"{reading.whole or _each(table, by_it, reading.what) + '.'} {CHECK}"
+        return f"{reading.whole or _each(table, by_it, places, reading.what) + '.'} {CHECK}"
     rows = _and([numbers[at].row for at in by_it]) if len(by_it) <= 3 else f"{len(by_it)} rows"
     many = len(by_it) > 1
     small = one.key == "p_value" and all(
@@ -696,8 +708,7 @@ def _mixed(cells: _Cells, notes: Mapping[int, str]) -> dict[int, str]:
     found = next((way for way in ways if all(_gives(table, way, at) for at in odd)), None)
     if found is None:
         return {}
-    many = re.sub("^is ", "are ", re.sub("^has ", "have ", found.what))
-    first = f"{len(odd)} of the {len(places)} {CALLED[cells.column.key]}s {many}"
+    first = f"{len(odd)} of the {len(places)} {CALLED[cells.column.key]}s {_plural(found.what)}"
     first = first if len(odd) > 1 else f"The {table.called(odd[0])} {found.what}"
     rest = "the other is" if len(right) == 1 else f"the other {len(right)} are"
     ours = "as the heading says" if any(notes[at].endswith(SAID) for at in right) else "the fit's"

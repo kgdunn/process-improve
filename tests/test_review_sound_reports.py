@@ -1199,6 +1199,10 @@ def test_a_table_headed_natural_units_is_judged_in_them(heading: str) -> None:
         wrong = reviewed(data, plain(changed(fitted(data), FAULTS["one coefficient times 1.5"]), 5, head))
         assert called_wrong(wrong) == ["Coefficient of Temp on y"]
         assert "do not compute" not in said_of(wrong)[1]
+        left = f"2 of the 3 coefficients are the fit's in the units of the table, as the heading '{heading}' says."
+        assert left in said_of(wrong)[1]
+        assert "Each of the 2" not in said_of(wrong)[1]
+        assert "Each of the 3 coefficients is the fit's in the units of the table" in said_of(right)[1]
         in_code = reviewed(data, plain(fitted(runs(seed)), 5, head))
         assert said_of(in_code)[0] == "cannot_tell"
         assert f"and not as the heading '{heading}' says. Check which one the report means." in said_of(in_code)[1]
