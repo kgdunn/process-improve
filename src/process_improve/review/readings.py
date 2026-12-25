@@ -522,7 +522,8 @@ def _others(cells: _Cells) -> list[Reading]:
     for way in CODINGS:
         found += cells.coded(way)
     numbers = cells.table.numbers
-    return [*found, cells.reading(lambda at, v: (_cut(v, numbers[at].cell),), CUT)]
+    given = cells.table.given
+    return [*found, cells.fixed({at: _cut(given[at], numbers[at].cell) for at in cells.places}, CUT)]
 
 
 # --------------------------------------------------------------------------- the notes of a table

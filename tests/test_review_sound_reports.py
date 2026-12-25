@@ -1308,6 +1308,16 @@ def test_half_the_p_value_of_the_rounded_coefficient_and_error_is_no_reading() -
     assert noted({"A": ("0.5", "0.2", "2.08", "0.028")}, {"A": [0.5, 0.24, 2.083, 0.0594]})["A"][3] == readings.BY_HAND
 
 
+def test_only_the_fit_s_own_number_can_be_cut_off() -> None:
+    """The p-value of a t ratio of 2.46 is 0.0300, and that of 2.5, as it is printed, 0.0279: 0.027 is neither's."""
+    exact = {"A": [2.46, 1.0, 2.46, 2 * stats.t.sf(2.46, 12)]}
+    wrong = noted({"A": ("2.46", "1.00", "2.5", "0.027")}, exact)
+    assert readings.is_wrong(wrong["A"][3])
+    exact = {"A": [2.5, 1.0, 2.5, 2 * stats.t.sf(2.5, 12)]}
+    cut = noted({"A": ("2.50", "1.00", "2.5", "0.027")}, exact)
+    assert cut["A"][3] == f"The p-value of A {readings.CUT}. {readings.CHECK}"
+
+
 def test_one_adjusted_p_value_that_agrees_accuses_no_other() -> None:
     """Adjusted for four tests of which the table shows two: twice 0.0003 and four times that both print 0.001."""
     fit = {"A": [4.0, 1.0, 4.0, 0.0003], "B": [2.5, 1.0, 2.5, 0.028]}
