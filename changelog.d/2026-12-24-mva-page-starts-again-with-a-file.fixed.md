@@ -7,5 +7,6 @@
   row id for the same file, but the ids also depend on how it is read and on a step that makes a column the row
   ids. A project that numbered the LDPE rows from 0 excluded batches 52 to 54; the example opened after it
   excluded batches 51 to 53. They are now kept only while the ids name the same rows: the same file, read in the
-  same way, under the same such step. Otherwise they are dropped, and a sentence above the table says how many
+  same way, under the same such step. Otherwise they are dropped, and a sentence above the table says how many. An
+  excluded row that a step dropped now comes back excluded when the step is undone; it came back in the model
   (#1976).

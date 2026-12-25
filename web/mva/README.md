@@ -148,7 +148,9 @@ intersection, difference. Every view subscribes. Changes are batched, so a lasso
 carry the same ids. `showTable` in `app.js` is the one way a table reaches the page. The exclusions and
 the saved sets stay only while the ids name the same rows, which `idsComeFrom` in `selection.js` decides:
 the same file (its SHA-256), of the same format, read with the same options, with the same steps up to
-the last one that makes a column the row ids. Dropping or filtering rows changes no id. The same bytes
+the last one that makes a column the row ids. Dropping or filtering rows changes no id: an excluded row
+that a step drops is out of the model with the rest, and undoing the step brings it back, still excluded,
+as it brings back the rows of a set. The same bytes
 read with the first column as ids and without it are two tables here. When the ids come from elsewhere,
 the exclusions, the sets and the charts go, and a sentence above the table says how many were not kept.
 When the file is another one, or read in another way, or a project is opened, the model's settings, the

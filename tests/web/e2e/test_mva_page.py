@@ -719,3 +719,19 @@ def test_the_data_table_opens_on_a_long_file(page, rows: int) -> None:
     )
     assert painted
     assert page.get_attribute("#table", "aria-rowcount") == str(rows + 1)
+
+
+def test_an_excluded_row_that_was_filtered_out_comes_back_excluded(page) -> None:
+    open_table(page, "one.csv", table_of(1).assign(number=range(25)))
+    page.evaluate("window.__mva.store.exclude(['0', '1', '2'])")
+    page.wait_for_function("window.__mva.state.fit.excluded.length === 3")
+    page.fill("#filter", "number > 0")
+    page.click("#add-filter")
+    page.wait_for_function("window.__mva.state.fit.rowIds.length === 24")
+    ready(page)
+    assert "22 rows fitted, 2 excluded" in page.text_content("#model-summary")
+    page.click("#undo")
+    page.wait_for_function("window.__mva.state.fit.rowIds.length === 25")
+    ready(page)
+    assert "22 rows fitted, 3 excluded" in page.text_content("#model-summary")
+    assert excluded_values(page, "number") == [0, 1, 2]

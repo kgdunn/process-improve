@@ -179,8 +179,6 @@ function showTable(reply, { project = false } = {}) {
   state.opened += 1;
   state.table = reply;
   state.recipe = reply.recipe;
-  const ids = new Set(reply.rowIds);
-  store.include([...store.excluded()].filter((id) => !ids.has(id)));
   store.clear();
   dataTable?.destroy();
   dataTable = new DataTable($("table"), {
@@ -217,7 +215,8 @@ function variant() {
     n_components: state.variant.n_components,
     x_columns: numeric.filter((c) => !y.includes(c) && !state.variant.left_out.includes(c)),
     y_columns: y,
-    excluded: [...store.excluded()],
+    // Those in the table: a step can have dropped an excluded row, which comes back excluded when it is undone.
+    excluded: state.table.rowIds.filter((id) => store.isExcluded(id)),
   };
 }
 
