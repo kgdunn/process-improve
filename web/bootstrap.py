@@ -14519,9 +14519,19 @@ class _Fitted(NamedTuple):
 
 
 def _taken_in(
-    coded: np.ndarray, shifts: np.ndarray, before: list[tuple[int, ...]], terms: list[tuple[int, ...]], line: float
+    coded: np.ndarray,
+    shifts: np.ndarray,
+    before: list[tuple[int, ...]],
+    terms: list[tuple[int, ...]],
+    line: float,
+    sure: Collection[tuple[int, ...]] = (),
 ) -> _Fitted:
-    """Take terms into a fit of the ones ``before``, one by one, where the others leave more than ``line`` of each."""
+    """Take terms into a fit of the ones ``before``, one by one, where the others leave more than ``line`` of each.
+
+    A term in ``sure`` is taken wherever anything is left of it: what is left is a fraction of the column's size, which
+    grows with the runs, so that one center run among 128 corners leaves a square less than ``line`` and yet says as
+    much of the curve as it does among 8.
+    """
     # Met to rounding, so that a column on the line falls on one side of it on every processor and in any units.
     line += relative_tolerance(1.0)
     alone = _terms_matrix(coded, before)
@@ -14530,7 +14540,7 @@ def _taken_in(
     for term in terms:
         column = coded[:, list(term)].prod(axis=1)
         left = _left_beside(alone, column)
-        if left <= line:
+        if left <= (0.0 if term in sure else line):
             (found.nearly if left else found.wholly).append(term)
             continue
         found.holds.append(term)
@@ -14609,11 +14619,12 @@ def _shift_model_at(coded: np.ndarray, blocks: np.ndarray, line: float) -> _Shif
     if k > MAX_INTERACTION_FACTORS:
         return _ShiftModel(mains)
     held = [*first.holds, *first.wholly]
-    squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k)], line)
-    known = [*squares.wholly, *((i, i) for i in _with_own_curve(coded))]
+    own = [(i, i) for i in _with_own_curve(coded)]
+    squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k)], line, own)
+    known = [*squares.wholly, *own]
     dropped = not {*squares.holds, *squares.nearly} <= set(known)
     if dropped:
-        squares = _taken_in(coded, shifts, held, sorted(known), line)
+        squares = _taken_in(coded, shifts, held, sorted(known), line, own)
     base = [*held, *squares.holds]
     base_left = _shift_left(_terms_matrix(coded, base), shifts)
     if squares.one_with_shifts and base_left <= fewest:

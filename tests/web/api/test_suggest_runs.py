@@ -673,6 +673,26 @@ def test_settings_scattered_by_a_tenth_of_the_range_leave_the_plan_s_model(api, 
     assert len(kept) >= 5
 
 
+@pytest.mark.parametrize(("factors", "blocks"), [(7, 2), (7, 4), (8, 2)])
+def test_one_center_run_among_many_corners_keeps_its_curve(bootstrap, factors, blocks):
+    """A full factorial of seven factors with one center run has its curve fitted, as one of three factors has.
+
+    What the other columns leave of a square is a fraction of the column's size, and one center run among 128 corners
+    leaves 1 part in 129 of it, less than the line for a column that is nearly a sum of the others. The run says as
+    much of the curve there as it does among 8 corners. Without the square its 20 units went to the block it was run
+    in: a shift of 15.3 where there was 15.
+    """
+    corners = np.array(list(itertools.product([-1.0, 1.0], repeat=factors)))
+    words = [corners[:, :-1].prod(axis=1), corners[:, 1:].prod(axis=1)][: blocks // 2]
+    x = np.vstack([corners, np.zeros(factors)])
+    block = np.append(1.0 + sum((word > 0) * 2**i for i, word in enumerate(words)), 1.0)
+    squares = {(i, i) for i in range(factors)}
+    assert squares <= set(bootstrap._shift_model(x, block).terms)
+    y = 50 + x @ np.arange(1.0, factors + 1) - 20 * (np.abs(x).max(axis=1) == 0) + 15 * (block == 2)
+    taken = y - bootstrap._without_block_shifts(x, y, block, np.full(len(y), True))
+    assert taken[block == 2][0] - taken[block == 1][0] == pytest.approx(15.0, abs=1e-9)
+
+
 def test_pairs_given_up_for_a_curve_are_said_to_be_that(api, bootstrap):
     """Two settings crossed half-way, so each square has a column of its own: 13 columns for 12 runs.
 
