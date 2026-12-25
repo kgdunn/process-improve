@@ -1807,7 +1807,9 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             msg = f"surrogate must be one of {known_surrogates}; got {surrogate!r}."
             raise ValueError(msg)
 
-        varies = np.ptp(X_arr, axis=0) > 0  # a constant column adds nothing to X's trace, nor to the null's
+        # A constant column adds nothing to X's trace, nor to the null's. This is read only where X was scaled, and a
+        # scaled column that varies has a range of sqrt(2) or more.
+        varies = np.ptp(X_arr, axis=0) > 0  # pragma: no mutate - > 1 is the same for a range of 0, or sqrt(2) or more
         rng = np.random.default_rng(random_state)
         null_eigs = np.zeros((n_simulations, observed.size))
         for i in range(n_simulations):
