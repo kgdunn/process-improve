@@ -876,9 +876,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # this is T = X @ W (P'W)^{-1}, the identity behind direct_weights_. It
         # also gives a zero-weight row, which NIPALS leaves at zero, its score.
         x_left, y_left = X_given, Y_given
-        lengths = np.sum(self.y_loadings_**2, axis=0)
+        y_loadings, y_scores = np.asarray(self.y_loadings_), np.asarray(self.y_scores_)  # the arrays themselves
+        lengths = np.sum(y_loadings**2, axis=0)
         for a in range(self.n_components_):
-            w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], self.y_loadings_[:, [a]]
+            w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], y_loadings[:, [a]]
             t_a = quick_regress(x_left, w_a, per="row")
             self._scores[:, a] = t_a.ravel()
             x_left = x_left - t_a @ p_a.T
@@ -886,7 +887,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             # A component along X alone (#913) has a Y-loading of exact zeros. Any other is rebuilt,
             # however small its Y-loading, so in any units of each column of Y (#1149).
             if lengths[a] > 0:
-                self.y_scores_[:, a] = quick_regress(y_left, c_a, per="row").ravel()
+                y_scores[:, a] = quick_regress(y_left, c_a, per="row").ravel()
             y_left = y_left - t_a @ c_a.T
 
     def _fit_imputed(

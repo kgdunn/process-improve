@@ -15,12 +15,15 @@ import warnings
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import pytest
 from scipy.stats import norm
 from scipy.stats import t as t_dist
 
 from process_improve.multivariate._plsda import _bayes_threshold
 from process_improve.multivariate.methods import (
+    MBPCA,
+    MBPLS,
     PCA,
     PLS,
     PLSDA,
@@ -469,3 +472,93 @@ def test_none_keeps_every_component_where_it_did(ldpe: tuple) -> None:
     gappy = pd.DataFrame(np.random.default_rng(1).normal(size=(6, 9)))
     gappy.iloc[1, 2] = gappy.iloc[3, 1] = np.nan
     assert PCA(n_components=None).fit(gappy - gappy.mean()).n_components_ == 6
+
+
+# --- MV2-22: a model of one component has its plots ----------------------------------------------
+
+
+def _shape_levels(fig: go.Figure, axis: str) -> list[float]:
+    """Return where the lines across the figure stand, on the axis they cross."""
+    return sorted(shape[f"{axis}0"] for shape in fig.layout.shapes if shape[f"{axis}0"] == shape[f"{axis}1"])
+
+
+@pytest.mark.parametrize("estimator", [PCA, PLS])
+def test_one_component_is_drawn_against_the_order_of_the_rows(ldpe: tuple, estimator: type) -> None:
+    """The default score plot has the row's place on one axis and its score on the other, and no ellipse."""
+    X, Y = ldpe
+    scaled = MCUVScaler().fit_transform(X)
+    model = PCA(n_components=1).fit(scaled) if estimator is PCA else PLS(n_components=1).fit(X, Y)
+    red = [X.index[9], X.index[4]]
+    fig = model.score_plot(items_to_highlight={RED: red}, sizes=model.spe_[1])
+    plain, highlighted = fig.data
+    assert list(highlighted.x) == [5, 10]
+    assert list(plain.x) == [i for i in range(1, len(X) + 1) if i not in {5, 10}]
+    for trace in fig.data:
+        np.testing.assert_array_equal(trace.y, model.scores_[1].iloc[np.asarray(trace.x) - 1])
+        assert list(trace.text) == [str(label) for label in X.index[np.asarray(trace.x) - 1]]
+    assert (fig.layout.xaxis.title.text, fig.layout.yaxis.title.text) == ("Order of the rows", "PC 1")
+    assert _shape_levels(fig, "y") == [0]
+    assert _shape_levels(fig, "x") == []
+
+
+def test_the_loadings_of_one_component_are_bars(ldpe: tuple) -> None:
+    """A bar per variable, at its loading; the Y-space loadings of "w*c" are bars of their own."""
+    X, Y = ldpe
+    model = PLS(n_components=1).fit(X, Y)
+    fig = model.loading_plot()
+    assert fig.layout.title.text == "Loadings plot [P] of component 1"
+    (bars,) = fig.data
+    assert bars.type == "bar"
+    assert list(bars.x) == list(X.columns)
+    np.testing.assert_array_equal(bars.y, model.x_loadings_[1])
+    x_bars, y_bars = model.loading_plot("w*c").data
+    np.testing.assert_array_equal(x_bars.y, model.direct_weights_[1])
+    assert list(y_bars.x) == list(Y.columns)
+    np.testing.assert_array_equal(y_bars.y, model.y_loadings_[1])
+
+
+def test_the_correlation_loadings_of_one_component_are_correlations(ldpe: tuple) -> None:
+    """Each bar is numpy.corrcoef of the variable with the score; a line stands at the root of each threshold."""
+    X, Y = ldpe
+    model = PLS(n_components=1).fit(X, Y)
+    fig = model.correlation_loadings_plot(variance_ellipses=(0.25, 1.0))
+    for trace, block in zip(fig.data, (X, Y), strict=True):
+        assert trace.type == "bar"
+        assert list(trace.x) == list(block.columns)
+        expected = [np.corrcoef(block[name], model.scores_[1])[0, 1] for name in block]
+        np.testing.assert_allclose(trace.y, expected, atol=1e-7)
+    assert _shape_levels(fig, "y") == [-1.0, -0.5, 0.0, 0.5, 1.0]
+    assert fig.layout.showlegend is True
+    pca = PCA(n_components=1).fit(MCUVScaler().fit_transform(X))
+    fig = pca.correlation_loadings_plot()
+    assert [trace.name for trace in fig.data] == ["X-variables"]
+    np.testing.assert_allclose(
+        fig.data[0].y, [np.corrcoef(X[name], pca.scores_[1])[0, 1] for name in X], rtol=1e-8, atol=1e-8
+    )
+
+
+@pytest.mark.parametrize("estimator", [MBPCA, MBPLS])
+def test_the_super_scores_of_one_component_are_drawn_by_row(ldpe: tuple, estimator: type) -> None:
+    """The multi-block models draw their one super-score as PCA and PLS draw their score."""
+    X, Y = ldpe
+    blocks = {"feed": X.iloc[:, :6], "reactor": X.iloc[:, 6:]}
+    model = MBPCA(n_components=1).fit(blocks) if estimator is MBPCA else MBPLS(n_components=1).fit(blocks, Y)
+    fig = model.super_score_plot()
+    assert list(fig.data[0].x) == list(range(1, len(X) + 1))
+    np.testing.assert_array_equal(fig.data[0].y, model.super_scores_[1])
+    assert fig.layout.xaxis.title.text == "Order of the rows"
+    with pytest.raises(ValueError, match=r"^pc_horiz and pc_vert must be in 1\.\.1\.$"):
+        model.super_score_plot(2, 1)
+
+
+@pytest.mark.parametrize("arguments", [{"pc_vert": 3}, {"pc_horiz": 2}, {"pc_vert": 1}, {"pc_depth": 1}])
+def test_one_component_is_all_there_is_to_ask_for(arguments: dict) -> None:
+    """A component the model does not have is still refused, in a plot of one component too."""
+    model = PCA(n_components=1).fit(_named_rows_model().scores_)
+    with pytest.raises(ValueError, match=r"^The model has 1 components\.|^Specify distinct"):
+        model.score_plot(**arguments)
+    if "pc_depth" not in arguments:
+        with pytest.raises(ValueError, match=r"^The model has 1 components\.|^Specify distinct"):
+            model.loading_plot(**arguments)
+        with pytest.raises(ValueError, match=r"is not a fitted component|must be different"):
+            model.correlation_loadings_plot(**arguments)
