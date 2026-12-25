@@ -290,9 +290,10 @@ class Model:
 
 #: The kinds of model, the richest first.
 RICHEST_FIRST = ("quadratic", "interactions", "linear", "main_effects", "")
-#: A square is a term only where at least this much of it is no other term's. Settings typed as they were measured give
-#: every factor of a two-level design a square that is the scatter of its settings, and nothing else.
-SQUARE_ALONE = 0.1
+#: A square or a product is a term only where at least this much of it is no other term's. Settings typed as they were
+#: measured tell apart the squares of a two-level design, and the products a fraction aliases, by their scatter alone.
+#: A run is judged by its residual only where the fit leaves it as much of its own error.
+OWN = 0.1
 #: The least that a square, or the sum of them, moves over the runs before it can show a curve, with each setting from
 #: -1 to +1: less is the scatter of settings that were typed as measured.
 LEAST_BEND = 0.5
@@ -354,7 +355,7 @@ def _factorial(runs: Runs, rows: list[int]) -> Model:
     straight = [ones, *main.values(), *crossed.values()]
     if squares and _estimable([*straight, *squares.values()]) and _stands_alone(straight, list(squares.values())):
         kind, terms = "quadratic", main | crossed | squares
-    elif _estimable(straight):
+    elif _estimable(straight) and _stands_alone([ones, *main.values()], list(crossed.values())):
         kind, terms = "interactions", main | crossed
     else:
         kind, terms = "main_effects", dict(main)
@@ -369,15 +370,15 @@ def _all_numbers(runs: Runs, names: Iterable[str]) -> bool:
     return all(runs.numeric(name) for name in names)
 
 
-def _stands_alone(others: list[np.ndarray], squares: list[np.ndarray]) -> bool:
-    """Whether each square is more than what the other terms, the other squares among them, already say."""
-    for at, square in enumerate(squares):
+def _stands_alone(others: list[np.ndarray], terms: list[np.ndarray]) -> bool:
+    """Whether each square or product is more than what the other terms, its like among them, already say."""
+    for at, term in enumerate(terms):
         # Four settings or more, all near the two ends of the range, are two that were typed as measured.
-        if len(np.unique(square)) > 3 and np.ptp(square) < LEAST_BEND:
+        if len(np.unique(term)) > 3 and np.ptp(term) < LEAST_BEND:
             return False
-        rest = np.hstack([*others, *squares[:at], *squares[at + 1 :]])
-        left = square - rest @ np.linalg.lstsq(rest, square, rcond=None)[0]
-        if np.linalg.norm(left) < SQUARE_ALONE * np.linalg.norm(square - square.mean()):
+        rest = np.hstack([*others, *terms[:at], *terms[at + 1 :]])
+        left = term - rest @ np.linalg.lstsq(rest, term, rcond=None)[0]
+        if np.any(np.linalg.norm(left, axis=0) < OWN * np.linalg.norm(term - term.mean(axis=0), axis=0)):
             return False
     return True
 

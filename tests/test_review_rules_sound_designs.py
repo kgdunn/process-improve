@@ -989,3 +989,13 @@ def test_settings_that_cannot_show_a_curve_are_not_said_to_show_none() -> None:
     assert "nothing tested whether the model lacks a curved term" in asked[-1]["said"]
     said, _ = answered(centred(factorial(3), 3))
     assert said == ("cannot_tell", rules.UNKNOWN.reason), "a test was asked for, and gave nothing"
+
+
+def test_products_that_only_the_scatter_of_the_settings_tells_apart_are_no_terms() -> None:
+    """A 2^(4-1): A x B is C x D at the nominal settings, and was given an effect in the thousands at the typed ones."""
+    quarter = centred(factorial(3, (0, 1, 2)), 3)
+    for seed in range(5):
+        _, typed = as_measured(quarter, np.random.default_rng(seed))
+        assert rules.model_for(rules.read(table_of(typed.tolist()))) == "main_effects"
+        _, typed = as_measured(centred(HALF, 3), np.random.default_rng(seed))
+        assert rules.model_for(rules.read(table_of(typed.tolist()))) == "interactions", "a 2^(5-1) has them all"

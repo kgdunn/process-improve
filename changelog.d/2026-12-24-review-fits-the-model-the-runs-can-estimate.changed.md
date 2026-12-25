@@ -10,3 +10,6 @@
   review said that the model does not fit, and one factor at three levels is no longer told to add axial runs.
   Where settings move together only because results are blank, the review says that the blanks are the cause; and where
   the blocks hide one of several blending terms that would do as well, it says that the one left out is a choice.
+  A product that a fraction aliases is no term either where only the scatter of measured settings tells it apart: a
+  2^(4-1) got effects in the thousands so. And a run that the fit goes through whatever its result has no residual to be
+  judged by, so it is not called out of line.
