@@ -675,8 +675,6 @@ def _mixed(cells: _Cells, notes: Mapping[int, str]) -> dict[int, str]:
     right = [at for at in places if not is_open(notes[at])]
     if not odd or not any(_tells(table.numbers[at]) for at in right):
         return {}
-    if not all(_comparable(table.numbers[at]) for at in odd):
-        return {}
     out = _Cells(table, odd, {})
     stands = out.reading(lambda _, v: (v,), STANDS, mixes=True)
     ways = [reading for reading in (stands, *_expected(out), *_others(out)) if reading.mixes]

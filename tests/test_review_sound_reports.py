@@ -1234,6 +1234,13 @@ def noted(rows: dict[str, tuple[str, str, str, str]], fit: dict[str, Row], p: st
     return {term: [notes[4 * at + n] for n in range(4)] for at, term in enumerate(rows)}
 
 
+def test_a_heading_in_units_that_the_fit_has_no_numbers_in_is_left_open() -> None:
+    column = readings.Column("coefficient", "Coefficient (natural)")
+    numbers = [readings.Printed("A", "A", "A", column, "4.0")]
+    notes = readings.judge(readings.Table(numbers, {0: 4.0}, {"A": 1.0}))
+    assert notes[0] == f"The fit has no numbers for the heading 'Coefficient (natural)', {readings.UNJUDGED}"
+
+
 def test_an_error_that_is_the_fit_s_by_its_rounding_does_not_settle_the_t_ratio_beside_it() -> None:
     """Robust errors of 0.27 and 0.41 where the fit's are 0.31 and 0.31, with one decimal."""
     fit = {"A": [4.0, 0.31, 12.903, 0.00001], "B": [2.0, 0.31, 6.452, 0.00003]}
