@@ -48,6 +48,7 @@ import pandas as pd
 from patsy import DesignInfo, NAAction, build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
+from process_improve._linalg import relative_tolerance
 from process_improve.experiments._analyses._shared import has_error_variance, with_percent_of_total
 from process_improve.experiments._analyses.ols_extractors import has_labels, inseparable_note, marginal_tests
 from process_improve.experiments.designs_utils import BLEND_SUM_TOLERANCE
@@ -112,11 +113,14 @@ def what_the_runs_hold(df: pd.DataFrame, factor_cols: list[str], *, scheffe_form
     weights, _, rank, _ = np.linalg.lstsq(values, np.ones(len(values)), rcond=None)
     parts = np.ptp(values * weights, axis=0)
     spread = np.ptp(values @ weights) / parts.max() if parts.max() > 0 else np.inf
-    if spread > _NEARLY_CONSTANT:
-        return {"mixture_components": []} if spread >= _FREE else {}
+    # A bound is met to rounding. Proportions to one decimal move their total by 0.2 of a part that runs from 0 to
+    # 1: the least squares put that a hair above or below the bound by the processor and by the units of the runs.
+    rounding = relative_tolerance(1.0)
+    if spread > _NEARLY_CONSTANT + rounding:
+        return {"mixture_components": []} if spread >= _FREE - rounding else {}
     exact = spread <= _CONSTANT
     tolerance = _CONSTANT if exact else _NEARLY_CONSTANT
-    held = np.flatnonzero(parts > tolerance * parts.max())
+    held = np.flatnonzero(parts > (tolerance + rounding) * parts.max())
     alike = bool(np.ptp(weights[held]) <= tolerance * np.abs(weights).max())
     # With no more runs than factors some weights always give a constant; equal ones are no accident.
     if not (alike and (exact or scheffe_form)) and not (exact and len(values) > rank):
