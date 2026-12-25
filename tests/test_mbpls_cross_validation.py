@@ -279,8 +279,12 @@ def test_the_curve_matches_one_model_per_fold_and_component_count_by_hand(select
     pd.testing.assert_series_equal(
         out.se_rmsecv, pd.Series(by_hand["se"], index=index, name="SE of RMSECV"), rtol=1e-12
     )
-    np.testing.assert_allclose(out.rmsecv_scaled, by_hand["rmsecv_scaled"], rtol=1e-12)
-    np.testing.assert_allclose(out.se_rmsecv_scaled, by_hand["se_scaled"], rtol=1e-12)
+    pd.testing.assert_series_equal(
+        out.rmsecv_scaled, pd.Series(by_hand["rmsecv_scaled"], index=index, name="RMSECV (scaled Y)"), rtol=1e-12
+    )
+    pd.testing.assert_series_equal(
+        out.se_rmsecv_scaled, pd.Series(by_hand["se_scaled"], index=index, name="SE of RMSECV (scaled Y)"), rtol=1e-12
+    )
     expected_folds = pd.DataFrame(by_hand["per_fold"], index=index, columns=["fold_1", "fold_2", "fold_3", "fold_4"])
     pd.testing.assert_frame_equal(out.per_fold_rmsecv, expected_folds, rtol=1e-12)
     pd.testing.assert_series_equal(
@@ -411,3 +415,42 @@ def test_a_numpy_integer_cv_is_a_number_of_shuffled_folds() -> None:
     numpy = MBPLS.select_n_components(blocks, y, cv=np.int64(5), **settings)
     plain = MBPLS.select_n_components(blocks, y, cv=5, **settings)
     np.testing.assert_array_equal(np.asarray(numpy.per_fold_rmsecv), np.asarray(plain.per_fold_rmsecv))
+
+
+def test_a_constant_target_is_not_counted_in_the_scaled_error() -> None:
+    """A target with no spread has no scale: the scaled error is that of the other targets, by hand, in any units."""
+    blocks, y = _small_two_blocks()
+    folds = KFold(3)
+    by_hand = _cross_validated_by_hand(blocks, y, list(folds.split(y)), 2)
+    for units in (1.0, 1000.0):  # standard deviations below and above 1
+        out = MBPLS.select_n_components(blocks, (y * units).assign(flat=3.0), max_components=2, cv=folds)
+        np.testing.assert_allclose(out.rmsecv_scaled, by_hand["rmsecv_scaled"], rtol=1e-10)
+        np.testing.assert_allclose(out.se_rmsecv_scaled, by_hand["se_scaled"], rtol=1e-10)
+
+
+class _SilentAtTwo(MBPLS):
+    """An MBPLS that predicts nothing for the first row it is asked about when it has two components."""
+
+    def predict(self, X: dict[str, pd.DataFrame]) -> pd.DataFrame:
+        predictions = super().predict(X)
+        if self.n_components == 2:
+            predictions.iloc[0] = np.nan
+        return predictions
+
+
+def test_each_count_is_judged_over_the_cells_it_predicted() -> None:
+    """The error at a count is over the cells that count predicted: with 3 rows unpredicted at 2, 9 rows there."""
+    blocks, y = _small_two_blocks()
+    y = y.fillna(0.0)
+    folds = KFold(3)
+    squared = np.full((3, *y.shape), np.nan)
+    for train, test in folds.split(y):
+        rows, held_out = ({name: block.iloc[part] for name, block in blocks.items()} for part in (train, test))
+        for a in range(3):
+            model = MBPLS(n_components=a + 1).fit(rows, y.iloc[train])
+            squared[a, test] = (y.iloc[test].to_numpy() - model.predict(held_out).to_numpy()) ** 2
+        squared[1, test[0]] = np.nan
+    out = _SilentAtTwo.select_n_components(blocks, y, max_components=3, cv=folds)
+    np.testing.assert_allclose(out.rmsecv, np.sqrt(np.nanmean(squared, axis=(1, 2))), rtol=1e-12)
+    in_sd = squared / y.var(ddof=1).to_numpy()
+    np.testing.assert_allclose(out.rmsecv_scaled, np.sqrt(np.nanmean(in_sd, axis=(1, 2))), rtol=1e-12)
