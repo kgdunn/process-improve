@@ -383,19 +383,65 @@ def test_y_target_as_mapping_matches_the_scalar(fitted: BatchPLS) -> None:
     pd.testing.assert_series_equal(as_float.mv, as_mapping.mv)
 
 
-def test_limits_on_a_tag_without_free_columns_are_ignored(fitted: BatchPLS) -> None:
-    """Bounds and rate limits on the response tag constrain nothing: the solution is the unconstrained one."""
+@pytest.mark.parametrize(
+    ("option", "match"),
+    [
+        ({"bounds": {"r": (-5.0, 5.0)}}, r"bounds has keys that are not tags of the free columns: \['r'\]"),
+        ({"rate_limits": {"U": 0.1}}, r"rate_limits has keys .*: \['U'\]\. It can have \['u'\]"),
+        ({"seam": {"U": 0.0}, "rate_limits": {"u": 0.1}}, r"seam has keys that are not tags of the model: \['U'\]"),
+        ({"weights": {"move": 0.1}}, r"weights has keys that are not terms of the objective: \['move'\]"),
+    ],
+)
+def test_an_option_that_would_not_be_used_is_refused(fitted: BatchPLS, option: dict, match: str) -> None:
+    """A limit on a response tag, or a mistyped key, would constrain nothing, so the call is refused (BAT-04)."""
     batches, _ = _synthetic_batches()
-    kwargs = {
-        "observed": _observed_series(fitted, batches["b0"], 5),
-        "free_columns": _free_columns(fitted, 5),
-        "y_target": 0.5,
-    }
-    plain = midcourse_correction(fitted, **kwargs)
-    limited = midcourse_correction(fitted, bounds={"r": (-5.0, 5.0)}, rate_limits={"r": 0.1}, **kwargs)
-    pd.testing.assert_series_equal(plain.mv, limited.mv)
-    assert limited.active_constraints["bounds"] == []
-    assert limited.active_constraints["rate"] == []
+    kwargs = {"observed": _observed_series(fitted, batches["b0"], 5), "free_columns": _free_columns(fitted, 5)}
+    with pytest.raises(ValueError, match=match):
+        midcourse_correction(fitted, y_target=0.5, **option, **kwargs)
+
+
+@pytest.mark.parametrize("n_knots", [None, 3])
+@pytest.mark.parametrize("group_by_batch", [False, True])
+def test_every_tag_keyed_option_holds_in_both_column_layouts(group_by_batch: bool, n_knots: int | None) -> None:
+    """The returned schedule is inside the box, the rate limit and the seam, whichever way the model unfolds (BAT-04).
+
+    The same data in the other column order is the same least-squares problem, so the two layouts
+    also give the same schedule and the same active limits.
+    """
+    batches, y = _synthetic_batches()
+    z = pd.DataFrame({"z0": np.random.default_rng(1).normal(size=len(batches))}, index=list(batches))
+    k = 5
+    solved = {}
+    for grouped in dict.fromkeys([False, group_by_batch]):
+
+        def label(tag: str, sample: object, grouped: bool = grouped) -> tuple:
+            return (sample, tag) if grouped else (tag, sample)
+
+        model = BatchPLS(n_components=3, group_by_batch=grouped).fit(batches, y, initial_conditions=z)
+        observed = {label(tag, s): float(batches["b0"].iloc[s][tag]) for s in range(k) for tag in ("u", "r")}
+        observed[label("z0", "")] = float(z.loc["b0", "z0"])
+        solved[grouped] = midcourse_correction(
+            model,
+            observed=pd.Series(observed),
+            free_columns=[label("u", s) for s in range(k, 10)],
+            y_target=3.0,
+            weights={"target": 10.0, "movement": 1e-3},
+            bounds={"u": (-0.12, 0.12)},
+            rate_limits={"u": 0.05},
+            seam={"u": 0.0},
+            n_knots=n_knots,
+        )
+    result = solved[group_by_batch]
+    mv = result.mv.to_numpy()
+    assert list(result.mv.index) == [(s, "u") if group_by_batch else ("u", s) for s in range(k, 10)]
+    assert mv.min() >= -0.12 - 1e-6
+    assert mv.max() <= 0.12 + 1e-6
+    assert np.abs(np.diff(np.r_[0.0, mv])).max() <= 0.05 + 1e-6
+    # The target is out of reach, so the schedule climbs at the rate limit from the seam to the upper bound.
+    np.testing.assert_allclose(mv[[0, -1]], [0.05, 0.12], atol=1e-6)
+    np.testing.assert_allclose(mv, solved[False].mv.to_numpy(), atol=1e-6)
+    assert len(result.active_constraints["rate"]) == len(solved[False].active_constraints["rate"]) > 0
+    assert len(result.active_constraints["bounds"]) == len(solved[False].active_constraints["bounds"]) > 0
 
 
 def test_rate_limits_without_seam_bind_only_between_free_samples(fitted: BatchPLS) -> None:
@@ -672,6 +718,15 @@ def test_corrector_rejects_bad_settings(fitted: BatchPLS, overrides: dict, exc: 
     kwargs = {"nominal_schedule": pd.DataFrame({"u": np.zeros(fitted.n_timesteps_)}), "y_target": 0.0}
     with pytest.raises(exc, match=match):
         MidCourseCorrector(fitted, mv_tags=["u"], **{**kwargs, **overrides})
+
+
+@pytest.mark.parametrize("name", ["bounds", "rate_limits"])
+def test_corrector_refuses_a_limit_on_a_tag_it_does_not_move(fitted: BatchPLS, name: str) -> None:
+    """The limit is refused when the corrector is built, not at the first decision point that corrects."""
+    nominal = pd.DataFrame({"u": np.zeros(fitted.n_timesteps_)})
+    limit = {"bounds": {"r": (-1.0, 1.0)}, "rate_limits": {"r": 0.1}}[name]
+    with pytest.raises(ValueError, match=rf"{name} has keys that are not in mv_tags: \['r'\]"):
+        MidCourseCorrector(fitted, nominal, mv_tags=["u"], y_target=0.0, **{name: limit})
 
 
 def test_corrector_requires_the_default_column_layout() -> None:
