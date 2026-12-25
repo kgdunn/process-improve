@@ -25,6 +25,7 @@ import {
   explanationTable,
   extent,
   fewerComponents,
+  fittedFrom,
   goneSentence,
   labelPositions,
   largestShift,
@@ -35,6 +36,7 @@ import {
   pointStyles,
   projectSentence,
   chartNote,
+  sameModel,
   scatterFigure,
   scoreFigure,
   sequenceFigure,
@@ -493,6 +495,35 @@ describe("which model the page shows", () => {
         "Opening the project replaced what was there.",
     );
     assert.equal(goneSentence({ excluded: 0, sets: [] }, [{ name: "R", rows: 0 }], true), "");
+  });
+
+  test("a model is another one when its kind, components, columns or fitted values are, and only then", () => {
+    const table = (a, ids = ["1", "2", "3"]) => ({
+      rowIds: ids,
+      columns: [
+        { id: "a", values: a },
+        { id: "y", values: [7, null, 9] },
+      ],
+    });
+    const fit = (changes = {}, kind = "PLS") => ({
+      excluded: ["3"],
+      scores: [[1, 2, 3]],
+      variables: ["a"],
+      variant: { kind, y_columns: ["y"], n_components: 1 },
+      ...changes,
+    });
+    const opened = fittedFrom(fit(), table([1, 2, 3]));
+    assert.deepEqual(opened.values, [
+      [1, 2],
+      [7, null],
+    ]);
+    const same = (f, t) => sameModel(fittedFrom(f, t), opened);
+    assert.ok(same(fit(), table([1, 2, 99])), "a value of an excluded row is not fitted");
+    assert.ok(same(fit({ variant: { kind: "PLS", y_columns: ["y"], n_components: 9 } }), table([1, 2, 3])));
+    assert.ok(!same(fit(), table([1, 2.5, 3])), "a step can change values under the same names");
+    assert.ok(!same(fit({ excluded: [] }), table([1, 2, 3])));
+    assert.ok(!same(fit({ scores: [[1], [2]] }), table([1, 2, 3])));
+    assert.ok(!same(fit({}, "PCA"), table([1, 2, 3])));
   });
 
   test("a file opened by itself says which models are not saved any more", () => {

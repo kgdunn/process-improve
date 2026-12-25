@@ -110,6 +110,26 @@ export const closedSentence = (others) =>
   `${others.map((v) => `"${v.name}"`).join(", ")}, any more.`;
 
 /**
+ * What a fit was made from, to tell whether another fit is the same model: its kind, the components it has, its
+ * columns, and their values in the rows it was fitted to. Settings and steps that change none of these change no model.
+ */
+export function fittedFrom(fit, table) {
+  const left = new Set(fit.excluded);
+  const rows = table.rowIds.flatMap((id, i) => (left.has(id) ? [] : [i]));
+  const y = fit.variant.kind === "PLS" ? fit.variant.y_columns : [];
+  const valuesOf = new Map(table.columns.map((c) => [c.id, c.values]));
+  return {
+    settings: JSON.stringify([fit.variant.kind, fit.scores.length, fit.variables, y]),
+    values: [...fit.variables, ...y].map((name) => rows.map((i) => valuesOf.get(name)[i])),
+  };
+}
+
+/** Whether two answers of fittedFrom are of one model. */
+export const sameModel = (a, b) =>
+  a.settings === b.settings &&
+  a.values.every((column, k) => column.length === b.values[k].length && column.every((v, i) => v === b.values[k][i]));
+
+/**
  * What a project's models have to do with the one on the page, written again at each fit. What was opened is said in
  * the past, which no later change makes false; `changed` says whether the fit shown is still the one that opened.
  * `stored` holds the project's models as its file has them. "" when its only model opened as it was stored.

@@ -384,8 +384,10 @@ def test_the_same_file_read_in_another_way_excludes_no_other_rows(page, then) ->
     ready(page)
     assert held(page) == {"excluded": [], "sets": {}}
     assert "54 rows fitted, 0 excluded" in page.text_content("#model-summary")
-    said = 'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table may name other rows.'
-    assert page.text_content("#rows-note") == said
+    assert page.text_content("#rows-note") == (
+        'Not kept from the table before: 3 excluded rows, the set "upset". '
+        "The row ids of this table may name other rows."
+    )
 
     # Read alike, the ids name the same batches: the example, then the file itself, keep them.
     page.evaluate("ids => window.__mva.store.exclude(ids)", UPSET)
@@ -895,3 +897,31 @@ def test_a_model_of_fewer_components_than_asked_for_says_how_many_it_has(page) -
     page.click("#explain")
     page.wait_for_selector("#explanation:not([hidden])")
     ready(page)
+
+
+def test_a_setting_that_changes_no_model_is_not_called_a_change(page) -> None:
+    """A filter that removes no row, an excluded row dropped, and fewer components asked for than X can give."""
+    models = (
+        Variant("PCA", 9, x_columns=("a", "b"), excluded=(3,), name="M1"),
+        Variant("PCA", 1, x_columns=("a", "b"), name="Q"),
+    )
+    open_project(page, project_of(table_of(1).assign(number=range(25)), *models))
+    assert CHANGED not in page.text_content("#project-note")
+    page.fill("#components", "2")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("window.__mva.state.fit.variant.n_components === 2")
+    ready(page)
+    assert CHANGED not in page.text_content("#project-note")
+    for step, (expression, rows, changed) in enumerate(
+        [("number > -1", 25, False), ("number != 3", 24, False), ("number != 4", 23, True)], start=1
+    ):
+        page.fill("#filter", expression)
+        page.click("#add-filter")
+        page.wait_for_function("n => document.querySelectorAll('#steps li').length === n", arg=step)
+        ready(page)
+        assert page.evaluate("window.__mva.state.fit.rowIds.length") == rows
+        assert (CHANGED in page.text_content("#project-note")) is changed, expression
+    page.click("#undo")
+    page.wait_for_function("window.__mva.state.fit.rowIds.length === 24")
+    ready(page)
+    assert CHANGED not in page.text_content("#project-note")

@@ -128,8 +128,9 @@ One zip file:
   added (Parquet would need pyarrow, a large download in the browser).
 - The page shows the project's first variant, on the X and Y columns it stores, and lists them under
   "The model uses ... columns". A numeric column the variant does not name stays out of the model until
-  the reader puts it back. A note names the variant that opened and the others, and says once the model on
-  the page is no longer the one that opened; it is written again at each fit. "Save project" writes the
+  the reader puts it back. A note names the variant that opened and the others, and says when the model on
+  the page is no longer the one that opened: when its kind, its number of components, its columns or their
+  values in the fitted rows differ (`fittedFrom`). It is written again at each fit. "Save project" writes the
   others again; one that the table can no longer be fitted to (its column was dropped) is left out, and the
   page says so. A plain file ends the project, even the project's own: the others are not written any more.
 - A saved set can name rows that a recipe step has dropped. The page keeps them in the set, so undoing the
