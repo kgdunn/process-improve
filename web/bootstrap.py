@@ -5782,10 +5782,9 @@ def _rounding(size: float | None, results: pd.Series | np.ndarray) -> bool:
 def _analyzed(frame: pd.DataFrame, y: pd.Series, model: str, analyses: list[str], names: list[str]) -> dict[str, Any]:
     """Fit a model as every fit of the page is made: by the library, and asked whether it leaves noise to judge by.
 
-    No standard error, interval, t or p of a least-squares fit reaches a reply but from here, through
-    :func:`_noise_judged`; a prediction's intervals are :class:`_FittedModel`'s, which reads the noise it left. Another
-    call of the library that estimates a noise asks :func:`_rounding` of it, as
-    ``tests/web/api/test_noise_sites.py`` lists them.
+    The noise is asked by :func:`_noise_judged`, and :class:`_FittedModel`, whose intervals are a prediction's, reads
+    what it left. ``tests/web/api/test_noise_sites.py`` lists the other calls that estimate a noise, and the fits the
+    page works out itself, each with what asks it; it fails on a call that is not listed.
     """
     out = doe.analyze_experiment(
         frame, y, model=model, analysis_type=analyses, coding="actual", significance_level=significance()
