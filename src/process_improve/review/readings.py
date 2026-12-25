@@ -113,6 +113,19 @@ _UNKNOWN = (
 _OTHER = {"p_value": "", "effects": rf"|{ADJUSTED}|{NATURAL}"}
 
 
+def without_name(heading: str, name: str) -> str:
+    """Return a heading without the name of a response, or its units, where that stands in it as a word.
+
+    A name that is also what a statistic is called, as t, p or SE, is the statistic's where the heading starts with it.
+    """
+    a_statistic = any(re.fullmatch(pattern, name.lower()) for _, pattern in _KINDS)
+
+    def kept(found: re.Match[str]) -> str:
+        return found.group() if a_statistic and not heading[: found.start()].strip() else " "
+
+    return re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", kept, heading, flags=re.IGNORECASE)
+
+
 def column_of(heading: str, named: Iterable[str] = (), beside: str = "") -> Column | None:
     """Return what a column prints, by its heading; None when it is none of the statistics known here.
 
@@ -120,7 +133,7 @@ def column_of(heading: str, named: Iterable[str] = (), beside: str = "") -> Colu
     the table, the response and its units, and ``beside`` the table's caption and footnote.
     """
     for name in sorted(filter(None, named), key=len, reverse=True):
-        heading = re.sub(re.escape(name), " ", heading, flags=re.IGNORECASE)
+        heading = without_name(heading, name)
     said = heading.lower().strip()
     low, high = (re.search(rf"\b{end}\b", said) for end in ("low", "high"))
     if _LIMIT.search(said) or bool(low) != bool(high):

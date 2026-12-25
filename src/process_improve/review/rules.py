@@ -1420,8 +1420,9 @@ def _term(cell: str, runs: Runs) -> str | None:
 
 def _of_response(header: list[str], runs: Runs, responses: list[str]) -> str:
     """Return the response a table is of, by its headings; none ("") when it does not say."""
-    said = " ".join(header)
-    named = [name for name in responses if re.search(re.escape(runs.heading(name)), said, re.IGNORECASE)]
+    named = [
+        name for name in responses if any(readings.without_name(cell, runs.heading(name)) != cell for cell in header)
+    ]
     chosen = named if len(named) == 1 else responses if len(responses) == 1 else []
     return chosen[0] if chosen else ""
 
@@ -1619,7 +1620,7 @@ def _candidates(call: str, fit: Fit, name: str, runs: Runs) -> list[Candidate]:
     response = runs.heading(name)
 
     def words(term: str) -> tuple[str, ...]:
-        return tuple(re.escape(runs.heading(part)) for part in term.split(":"))
+        return tuple(rf"(?<!\w){re.escape(runs.heading(part))}(?!\w)" for part in term.split(":"))
 
     for key, value in (fit.get("model_summary") or {}).items():
         if key in STATISTICS and isinstance(value, int | float):

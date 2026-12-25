@@ -621,10 +621,11 @@ def made(tool: str, given: str, call_id: str) -> dict[str, Any]:
     return calls.run(tool, json.loads(given), call_id)
 
 
-def reviewed(data: pd.DataFrame, report: str) -> dict[str, Any]:
+def reviewed(data: pd.DataFrame, report: str, response: str = "y") -> dict[str, Any]:
     """Return the review of the runs and the report, once the checker has taken it."""
     roles = {"y": "response", "Day": "block"}
-    columns = [{"name": name, "role": roles.get(name, "factor")} for name in data.columns]
+    names = {"y": response}
+    columns = [{"name": names.get(name, name), "role": roles.get(name, "factor")} for name in data.columns]
     table = {"columns": columns, "rows": data.to_numpy().tolist(), "in_run_order": True}
     trace: dict[str, dict[str, Any]] = {}
     while new := [each for each in rules.plan(rules.read(table), trace, report) if each["id"] not in trace]:
@@ -955,6 +956,55 @@ def test_numbers_worked_out_from_the_printed_ones_are_the_fit_s(decimals: int) -
         assert said_of(reviewed(data, printed(HEAD, rows)))[0] == "ok"
         halves = [[row[0], f"{2 * float(row[1]):.1f}", f"{round(2 * float(row[1]), 1) / 2:.2f}"] for row in rows]
         assert said_of(reviewed(data, printed(["Term", "Effect", "Coefficient"], halves)))[0] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("heading", "name", "left"),
+    [
+        ("Erreur type", "y", "Erreur type"),
+        ("Coefficient", "C", "Coefficient"),
+        ("Std error", "E", "Std error"),
+        ("Effect on y (MPa)", "y", "Effect on   (MPa)"),
+        ("Effect on Yield", "yield", "Effect on  "),
+        ("Effect on t", "t", "Effect on  "),
+        ("t", "t", "t"),
+        ("p-value", "p", "p-value"),
+        ("SE Coef", "SE", "SE Coef"),
+    ],
+)
+def test_a_response_s_name_is_taken_out_of_a_heading_as_a_word(heading: str, name: str, left: str) -> None:
+    assert readings.without_name(heading, name) == left
+
+
+@pytest.mark.slow
+def test_a_heading_that_holds_the_letter_y_is_not_read_as_a_t_ratio() -> None:
+    for seed in SEEDS:
+        data = runs(seed)
+        review = reviewed(data, plain(fitted(data), 3, ["Term", "Coefficient", "Erreur type", "t", "p"]))
+        assert said_of(review)[0] == "ok"
+        assert said_of(review)[1].endswith("9 are those these fits give. The column headed 'Erreur type' was not read.")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["C", "E", "Co", "t", "p", "SE"])
+def test_a_response_with_a_short_name_hides_no_column(name: str) -> None:
+    for seed in SEEDS:
+        data = runs(seed)
+        for fault in ("", "one coefficient times 1.5"):
+            rows = changed(fitted(data), FAULTS[fault]) if fault else fitted(data)
+            review = reviewed(data, plain(rows, 3, [*HEAD[:2], "SE Coef", *HEAD[3:]]), name)
+            assert called_wrong(review) == ([f"Coefficient of Temp on {name}"] if fault else [])
+            assert said_of(review)[0] == ("concern" if fault else "ok")
+            assert f" {11 if fault else 12} are those these fits give." in said_of(review)[1]
+
+
+def test_a_table_is_of_the_response_whose_name_is_a_word_of_its_headings() -> None:
+    table = {"columns": [{"name": "Temp", "role": "factor"}], "rows": [[x, x, x] for x in (1.0, 2.0, 3.0)]}
+    table["columns"] += [{"name": name, "role": "response"} for name in ("C", "t")]
+    read = rules.read(table)
+    responses = [response["name"] for response in read.responses]
+    assert rules._of_response(["Term", "Effect on C", "t"], read, responses) == responses[0]
+    assert rules._of_response(["Term", "Coefficient", "t"], read, responses) == ""
 
 
 # --------------------------------------------------------------------------- the words beside a table

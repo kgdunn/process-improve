@@ -591,6 +591,11 @@ def test_a_number_in_a_sentence_is_a_claim_only_when_the_sentence_names_what_it_
     assert all(c["status"] == "reproduced" for c in claims)
 
 
+def test_the_name_of_a_factor_is_a_word_of_the_sentence_that_gives_its_effect() -> None:
+    assert [c["quantity"] for c in fitted("The effect of A was 3.0.")] == ["Effect of A on y"]
+    assert fitted("The effect of Agitation was 3.0.") == []
+
+
 def test_a_power_is_not_read_as_its_base_or_its_exponent() -> None:
     assert rules.NUMBER.findall("10^4 mm^2, 1.5 x 10^-3 and 3.0, not 2^5") == ["1.5", "3.0"]
     assert rules.NUMBER.findall("p = 0.03^*, 0.04^† and 7.2^b") == ["0.03", "0.04"], "a mark on a number is no power"
