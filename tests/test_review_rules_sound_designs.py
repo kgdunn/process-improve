@@ -472,8 +472,9 @@ def test_a_fit_that_the_tool_refuses_is_said_to_be_refused_and_not_to_be_missing
     assert status(review, "balance")[0] == "cannot_tell", "the design was not evaluated either"
     assert review["not_checked"][-1] == "The tool did not fit y: No."
     crashed = {name: each | {"output": None} for name, each in made.items()}
-    assert rules.write(table, crashed)["not_checked"][-1] == "The tool did not fit y: it gave nothing"
-    assert rules.write(table, {})["reading"]["state"] == "plan_only", "no call was made"
+    after_a_crash, with_no_call = rules.write(table, crashed), rules.write(table, {})
+    assert after_a_crash["not_checked"][-1] == "The tool did not fit y: it gave nothing"
+    assert with_no_call["reading"]["state"] == "plan_only", "no call was made"
 
 
 # --------------------------------------------------------------------------- a report of a reduced model
@@ -891,7 +892,8 @@ def test_the_odd_number_of_a_row_is_an_error_also_where_the_other_rows_are_of_an
     )
     notes = {claim["quantity"]: claim["note"] for claim in made if claim["status"] == "differs"}
     said = "The fit that gives the coefficient, standard error and t ratio of this row gives another number here."
-    assert notes.pop("P value of A on y") == said
+    of_the_first_row = notes.pop("P value of A on y")
+    assert of_the_first_row == said
     assert set(notes.values()) == {readings.ANOTHER}, "the other rows agree with themselves"
 
 
