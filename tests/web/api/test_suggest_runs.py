@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.formula import api as smf
 
 from process_improve.experiments import Factor, suggest_next_runs
 from tests.web._support import FACTORS, coded, held_of, run_sheet
@@ -286,7 +287,7 @@ def test_the_curvature_of_the_response_is_not_taken_for_a_shift(api, bootstrap, 
     study = in_two_blocks(api, dome, 30, seed)
     y, block = np.array(study["responses"]), np.repeat([1, 2], 5)
     x = coded(run_sheet(study), SQUARE).to_numpy()
-    left = bootstrap._without_block_shifts(x, y, block, np.full(10, True), study["spec"])
+    left = bootstrap._without_block_shifts(x, y, block, np.full(10, True))
     taken = (y - left)[5] - (y - left)[0]
     assert taken == pytest.approx(30, abs=1.2)
     assert y[5:].mean() - y[:5].mean() == pytest.approx(34, abs=1), "the averages of the blocks alone"
@@ -335,7 +336,13 @@ def test_a_curve_that_is_one_with_the_shift_is_not_picked_in_silence(api, kind, 
     for seed in range(8):
         said = api.error("api_suggest_runs", {**study, "responses": results_with(study, done, shift, seed)})
         assert said.startswith("These runs cannot tell whether the response curves or the blocks differ")
-        assert "enter the results of the center runs that still wait" in said
+        # What settles it, of what this study has: results to come, every run again, or a new plan.
+        settles = {
+            "ccd 3": "Center runs in every block of the next study would settle it.",
+            "ccd 2": '"Make the 8 runs again", above, settles it: every run once more, in a block of its own.',
+            "axial round": "Enter the results still to come, those of the center runs among them, to settle it.",
+        }
+        assert said.endswith(settles[kind])
 
 
 @pytest.mark.slow
@@ -355,30 +362,117 @@ def test_with_the_center_runs_in_the_runs_suggested_lie_at_the_true_best(api, bo
         assert "The shifts between the blocks are taken out" in found["blocks"]
         at = coded(pd.DataFrame([found["runs"][0]["settings"]]), factors).to_numpy()
         assert peak(at)[0] > 60 - 0.5, "within half a unit of the most the dome gives, of a range of 30"
-        taken = np.array(y) - bootstrap._without_block_shifts(x, np.array(y), block, done, study["spec"])
+        taken = np.array(y) - bootstrap._without_block_shifts(x, np.array(y), block, done)
         assert taken[block == 2][0] - taken[block == 1][0] == pytest.approx(shift, abs=3 * error)
 
 
-def test_an_interaction_that_is_one_with_the_shift_is_not_picked_in_silence_either(api):
-    asked = {"design_type": "full_factorial", "factors": FACTORS, "n_blocks": 4, "n_center_points": 0, "response": "y"}
-    study = held_of(api.ok("api_make_design", {**asked, "response_info": {"goal": "maximize"}}))
-    said = api.error("api_suggest_runs", {**study, "responses": [50.0 + i for i in range(8)]})
-    assert said.startswith("These runs cannot tell whether two factors act together or the blocks differ")
+def textbook(api, design: str, factors: int, blocks: int, **more: object) -> dict:
+    """Return a two-level design in blocks, with no center runs, its factors 0 to 10."""
+    names = [{"name": name, "low": 0, "high": 10, "units": ""} for name in "ABDEG"[:factors]]
+    asked = {"design_type": design, "factors": names, "n_blocks": blocks, "n_center_points": 0, "response": "y"}
+    return held_of(api.ok("api_make_design", {**asked, "response_info": {"goal": "maximize"}, **more}))
 
 
-def test_interactions_the_runs_cannot_estimate_anyway_do_not_stand_in_for_the_shift(api):
-    """A half fraction of four factors aliases its interactions in pairs, blocks or no blocks: the main effects stay."""
-    factors = [{"name": name, "low": 0, "high": 10, "units": ""} for name in "ABDE"]
-    asked = {"design_type": "fractional_factorial", "factors": factors, "resolution": 4, "n_blocks": 2, "response": "y"}
-    asked |= {"n_center_points": 0, "response_info": {"goal": "maximize"}}
-    study = held_of(api.ok("api_make_design", asked))
+def leaning(study: dict, seed: int = 0) -> np.ndarray:
+    """Return 50 + 3 a + 2 b + ... in coded units, the second block 15 higher, with noise of 0.3."""
     sheet = run_sheet(study)
-    noise = np.random.default_rng(1).normal(0, 0.3, len(sheet))
-    y = 50 + sheet["A"] + sheet["B"] + sheet["D"] + sheet["E"] + noise
-    shifted = y + 30 * (sheet["Block"] == 2)
-    even, found = (api.ok("api_suggest_runs", {**study, "responses": one.tolist()}) for one in (y, shifted))
-    assert found["best"] == pytest.approx(even["best"] + 15, abs=1e-3), "the average block reads half the shift more"
-    assert "The shifts between the blocks are taken out" in found["blocks"]
+    x = coded(sheet, study["spec"]["factors"]).to_numpy()
+    noise = np.random.default_rng(seed).normal(0, 0.3, len(x))
+    return 50 + x @ np.array([3, 2, 1.5, 1, 0.7])[: x.shape[1]] + 15 * (sheet["Block"] == 2).to_numpy() + noise
+
+
+AGAIN = '"Make the {} runs again", above, settles it: every run once more, in a block of its own.'
+PLAN = "Center runs in every block of the next study would settle it."
+
+
+@pytest.mark.parametrize(
+    ("design", "pairs", "settles"),
+    [
+        (("full_factorial", 3, 4), "A and B, A and D or B and D", AGAIN.format(8)),
+        (("full_factorial", 4, 4), "B and D", PLAN),
+        (("full_factorial", 5, 8), "B and G or D and E", PLAN),
+        (("full_factorial", 2, 2, {"n_replicates": 2}), "A and B", PLAN),
+        (("fractional_factorial", 5, 2, {"resolution": 5}), "E and G", AGAIN.format(16)),
+        (("fractional_factorial", 4, 2, {"resolution": 4}), "A and B or D and E", PLAN),
+    ],
+    ids=["2^3 in 4", "2^4 in 4", "2^5 in 8", "2^2 twice in 2", "2^(5-1) in 2", "2^(4-1) in 2"],
+)
+def test_the_interactions_the_blocks_are_one_with_are_named_and_the_rest_answers(api, design, pairs, settles):
+    """The design's own blocking puts each block at one level of these interactions, as the correlation map lists."""
+    *shape, more = design if isinstance(design[-1], dict) else (*design, {})
+    study = textbook(api, *shape, **more)
+    found = api.ok("api_suggest_runs", {**study, "responses": leaning(study).tolist()})
+    assert found["unsure"] == (
+        f"Whether {pairs} act together cannot be told from the shift between the blocks in these runs: the suggestion "
+        f"takes it that they do not. {settles}"
+    )
+    listed = {tuple(pair["a"].split(":")) for pair in api.ok("api_correlations", study)["pairs"] if pair["blocks"]}
+    named = {tuple(pair.split(" and ")) for pair in pairs.replace(" or ", ", ").split(", ")}
+    assert listed <= named, "each term of the model that the map lists with the blocks"
+    assert found["runs"][0]["settings"]["A"] > 5, "toward the largest effect, which the blocks leave alone"
+
+
+def test_every_run_made_again_settles_which_interactions_there_are(api):
+    study = textbook(api, "full_factorial", 3, 4)
+    grown = held_of(api.ok("api_add_runs", {**study, "kind": "replicate"}))
+    found = api.ok("api_suggest_runs", {**grown, "responses": leaning(grown).tolist()})
+    assert found["unsure"] is None
+
+
+@pytest.mark.parametrize("scale", [1e-3, 1, 1e3])
+@pytest.mark.parametrize("shift", [0, 15])
+def test_no_model_the_runs_separate_from_the_shift_is_passed_over(api, bootstrap, shift, scale):
+    """A 2^2 in 2 blocks with a center run in each: the full model uses every run, and its shift is statsmodels' own.
+
+    Main effects and squares leave a run to spare, and took the interaction, -4 A B, for a shift of 5.
+    """
+    factors = [{"name": name, "low": 0, "high": 10 * scale, "units": ""} for name in "AB"]
+    asked = {"design_type": "full_factorial", "factors": factors, "n_blocks": 2, "n_center_points": 2, "response": "y"}
+    study = held_of(api.ok("api_make_design", {**asked, "response_info": {"goal": "maximize"}}))
+    x, block = coded(run_sheet(study), factors), run_sheet(study)["Block"].astype(float).to_numpy()
+    for seed in range(8):
+        noise = np.random.default_rng(seed).normal(0, 0.3, 6)
+        y = scale * (50 + 3 * x["A"] + 2 * x["B"] - 4 * x["A"] * x["B"] + shift * (block == 2) + noise).to_numpy()
+        own = smf.ols("y ~ A * B + Later", x.assign(y=y, Later=(block == 2) * 1.0)).fit().params["Later"]
+        taken = y - bootstrap._without_block_shifts(x.to_numpy(), y, block, np.full(6, True))
+        assert taken[block == 2][0] - taken[block == 1][0] == pytest.approx(own, abs=1e-6 * scale)
+        found = api.ok("api_suggest_runs", {**study, "responses": y.tolist()})
+        assert found["unsure"] is None
+        assert found["runs"][0]["settings"] == {"A": 10 * scale, "B": 0}, "the true best, 55"
+
+
+@pytest.mark.parametrize(
+    ("design", "early"), [("full_factorial", "Whether A and B act"), ("box_behnken", "Whether two factors act")]
+)
+def test_a_block_partly_typed_says_that_its_shift_may_hold_an_interaction(api, design, early):
+    """With two or three results of the second block in, an interaction can stand in for its shift: at four none can."""
+    study = textbook(
+        api, design, 3, 2, **({"n_center_points": 2} if design == "full_factorial" else {"n_center_points": 3})
+    )
+    y = leaning(study).tolist()
+    second = [i for i, block in enumerate(run_sheet(study)["Block"]) if block == 2]
+    for n in range(2, len(second) + 1):
+        results = [None if i in second[n:] else v for i, v in enumerate(y)]
+        said = api.ok("api_suggest_runs", {**study, "responses": results})["unsure"]
+        if n >= 4:
+            assert said is None
+            continue
+        assert "cannot be told from the shift between the blocks in these runs" in said
+        assert said.startswith("Enter the results still to come", said.rindex(". ") + 2)
+        assert n != 2 or said.startswith(early)
+
+
+def test_more_interactions_than_the_runs_can_hold_are_said_as_a_group(api):
+    """A Plackett-Burman design grown for main effects and squares: 17 runs hold no ten interactions and a shift."""
+    factors = [{"name": name, "low": 0, "high": 10, "units": ""} for name in "ABDEG"]
+    asked = {"design_type": "plackett_burman", "factors": factors, "n_center_points": 0, "aim": "main_quadratic"}
+    made = held_of(api.ok("api_make_design", {**asked, "response": "y", "response_info": {"goal": "maximize"}}))
+    grown = held_of(api.ok("api_add_runs", {**made, "kind": "optimal"}))
+    assert api.ok("api_suggest_runs", {**grown, "responses": leaning(grown).tolist()})["unsure"] == (
+        "Whether two factors act together cannot be told from the shift between the blocks in these runs, so the "
+        "shift may hold it: the suggestion takes it that they do not. More runs in the blocks of the "
+        "next study would settle it."
+    )
 
 
 def test_blocks_of_one_result_each_say_nothing_of_the_shifts(api):
@@ -459,5 +553,5 @@ def test_past_the_factors_with_interactions_the_shift_is_fitted_beside_the_main_
     x = np.random.default_rng(0).uniform(-1, 1, (20, k))
     block = np.repeat([1, 2], 10)
     y = x @ np.arange(k) + 7.0 * (block == 2)
-    left = bootstrap._without_block_shifts(x, y, block, np.full(20, True), {"factors": []})
+    left = bootstrap._without_block_shifts(x, y, block, np.full(20, True))
     assert left - x @ np.arange(k) == pytest.approx(np.full(20, 3.5))

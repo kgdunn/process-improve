@@ -1065,12 +1065,14 @@ Also:
     is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs to
     make before any result is read; another adds them to the run sheet as runs of the study.
     The limits on the settings are kept. In a study run in blocks, the shifts between the blocks
-    are taken out of the results first, fitted beside the largest model the runs leave a run to
-    spare for, so a day that read high is not taken for a better region; the best so far and the
-    predictions are then those of the average block, and the page says so. Where a curve, or two factors
-    that act together, would give the same results as a shift, as in a cube and its axial runs
-    before their center runs have results, the page says that these runs cannot tell the two
-    apart, and suggests none. When the model
+    are taken out of the results first, in one fit with the largest model that the runs tell
+    apart from them, so a day that read high is not taken for a better region; the best so far
+    and the predictions are then those of the average block, and the page says so. Where the
+    design or the results so far cannot tell an interaction from a shift, the page names the two
+    factors, takes it that they do not act together, and says what settles it: the results still
+    to come, every run made again, or center runs in the next study. Where a curve is one with
+    the shift, as in a cube and its axial runs before their center runs have results, it
+    suggests no run, and says what settles that. When the model
     expects less than 1% more, it says to confirm the best settings instead. A window typed in Learn for another response steers
     the runs toward it: each response held has a model of its own, the gain at a run is weighted
     by the chance that every model's mean is inside its window there, and each run shows that

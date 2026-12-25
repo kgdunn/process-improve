@@ -9506,7 +9506,7 @@ function suggestedPart(design) {
     const reply = await call("api_suggest_runs", { ...ask, n_runs: n });
     if (dropped(state.design !== design, asking)) return;
     if (!reply.ok) {
-      setStatus(reply.error, "error");
+      setStatus(reply.error, reply.todo ? "todo" : "error");
       return;
     }
     state.suggested = { design, n, key: suggestedKey(ask), windows: ask.windows, result: reply.result };
@@ -9538,6 +9538,7 @@ function suggestedPart(design) {
   part.append(
     table(["Run", ...factors.map((f) => f.name), "The model predicts", ...(held.length ? ["Inside the windows, by the models"] : []), "Why here"], rows),
     ...(found.blocks ? [said("hint", found.blocks)] : []),
+    ...(found.unsure ? [said("hint todo", found.unsure)] : []),
     ...(held.length ? [said("hint", windowsHeldWords(held))] : []),
     ...(found.best === null ? [said("hint", "By the models, no run so far is inside the windows, so the first run goes where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),

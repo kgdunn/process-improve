@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from tests.web.e2e._page import calls, generate, last_reply, practise, reveal, settled
+from tests.web.e2e._page import calls, generate, last_reply, practise, reveal, settled, status
 from tests.web.e2e.test_responses import three_responses
 from tests.web.e2e.test_specification import window
 
@@ -64,6 +64,25 @@ def test_in_a_study_run_in_blocks_the_page_says_their_shifts_are_taken_out(blank
     page.wait_for_selector(f"{PART} tbody tr")
     assert "The shifts between the blocks are taken out of the results first" in page.text_content(PART)
     assert "one run added is a block of its own" in page.text_content(PART)
+
+
+def test_what_the_reader_does_next_is_said_in_ochre(blank_page):
+    """An interaction one with the blocks is said with what settles it, and a refusal can be a step to take."""
+    page = blank_page
+    generate(page, design_type="full_factorial", n_center_points=0, n_blocks=4)
+    practise(page)
+    set_goal(page, "maximize")
+    page.click("#suggest-runs")
+    page.wait_for_selector(f"{PART} tbody tr")
+    said = page.locator(f"{PART} p.todo").text_content()
+    assert "act together cannot be told from the shift between the blocks in these runs" in said
+    assert "Make the 8 runs again" in said
+    for todo, state in ((True, "todo"), (False, "error")):
+        reply = {"ok": False, "error": "A model of every run needs more results.", "warnings": [], "todo": todo}
+        page.evaluate("(reply) => window.__pi.fake('api_suggest_runs', reply)", reply)
+        page.click("#suggest-runs")
+        page.wait_for_function("(state) => document.querySelector('#status').dataset.state === state", arg=state)
+        assert status(page) == ("A model of every run needs more results.", state)
 
 
 def set_goal(page, goal: str, target: object = None) -> None:

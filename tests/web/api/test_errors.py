@@ -1759,9 +1759,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda _: _cube_and_axial(),
         (
             "These runs cannot tell whether the response curves or the blocks differ: a curve over A, B and C and a "
-            "shift between the blocks give the same results, and each would send the next runs elsewhere. What settles "
-            "it is a run at the same settings in each block, such as at the center of the ranges: enter the results of "
-            "the center runs that still wait for one, and plan center runs in every block of the next study."
+            "shift between the blocks give the same results, and each would send the next runs elsewhere. Center runs "
+            "in every block of the next study would settle it."
         ),
     ),
     "suggested runs: a factor changed only between the blocks": (
@@ -2413,14 +2412,14 @@ def _pattern(node: ast.expr) -> re.Pattern:
 
 
 def refusals_in_bootstrap() -> dict[str, re.Pattern]:
-    """Every message ``web/bootstrap.py`` raises ``ValueError`` with: its source, and the pattern its text matches."""
+    """Every message ``web/bootstrap.py`` raises a refusal with: its source, and the pattern its text matches."""
     tree = ast.parse((WEB / "bootstrap.py").read_text(encoding="utf-8"))
     return {
         ast.unparse(message): _pattern(message)
         for node in ast.walk(tree)
         if isinstance(node, ast.Raise)
         and isinstance(node.exc, ast.Call)
-        and getattr(node.exc.func, "id", None) == "ValueError"
+        and getattr(node.exc.func, "id", None) in ("ValueError", "StepToTakeError")
         for message in _messages(node.exc.args[0])
     }
 
@@ -2442,3 +2441,22 @@ def test_every_refusal_bootstrap_can_make_has_a_case_here(api, bootstrap, exampl
     assert len(patterns) >= 25, "the reading of web/bootstrap.py found its refusals"
     untested = [text for text, p in patterns.items() if not any(p.fullmatch(message) for message in shown)]
     assert not untested, f"no case in REFUSALS makes the page show: {untested}"
+
+
+def test_a_refusal_that_is_a_step_for_the_reader_is_marked_so(api, example):
+    """Of the runs a model of every run suggests: what to choose, enter or widen is ochre, and the rest is red."""
+    marked = {}
+    for name, (fn, request, _) in REFUSALS.items():
+        if fn == "api_suggest_runs":
+            marked[name.removeprefix("suggested runs: ")] = api.reply(fn, request(example)).get("todo", False)
+    assert marked == {
+        "a goal of learning": True,
+        "a categorical factor": False,
+        "too many": False,
+        "too few results": True,
+        "too few results for a response held in its window": True,
+        "a window of one value": True,
+        "a response held in its window with one result in every run": False,
+        "a curve that is one with the shift between the blocks": True,
+        "a factor changed only between the blocks": True,
+    }

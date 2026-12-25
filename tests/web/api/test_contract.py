@@ -883,6 +883,7 @@ READS: dict[str, list[str]] = {
         "stop: str?",
         "repeated: int",
         "blocks: str?",
+        "unsure: str?",
     ],
     "runs suggested inside windows": [
         "runs[].settings.T: number",
