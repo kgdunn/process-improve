@@ -343,8 +343,12 @@ class TestBatchFeatureExtractor:
         assert table["hour_agemax"].tolist() == [3, 2]
         assert table["hour_mean"].tolist() == [1.5, 1.0]
         assert extractor.transform({"B": batches["B"]})["y_agemax"].tolist() == [1]
-        with pytest.warns(UserWarning, match="Pass age_col"):
-            BatchFeatureExtractor(features=("agemax",), tags=["y"]).fit(batches)
+        unnamed = BatchFeatureExtractor(features=("agemax", "agemin"), tags=["y"])
+        with pytest.warns(UserWarning, match="not an age within the batch.*Pass age_col") as caught:
+            labels = unnamed.fit_transform(batches)
+        assert len(caught) == 1  # one call, one warning, whatever the number of features
+        assert labels["y_agemax"].tolist() == [2, 5]
+        assert list(unnamed.get_feature_names_out()) == list(labels.columns)
         with pytest.raises(ValueError, match=r"needs the age_col 'hour' in every batch; not in: \['B'\]"):
             extractor.transform({**batches, "B": batches["B"].drop(columns="hour")})
 

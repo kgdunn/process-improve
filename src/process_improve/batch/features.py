@@ -24,6 +24,9 @@ from ..regression.methods import repeated_median_slope
 # General
 # ------------------------------------------
 
+#: The copy of the ``age_col`` values that :func:`_age_at` groups by the batch.
+_AGE = "__batch_age__"
+
 
 def _prepare_data(  # noqa: C901, PLR0912
     df: pd.DataFrame,
@@ -549,12 +552,25 @@ def f_max(
     return output.rename(columns=dict(zip(tags, f_names, strict=False)))
 
 
+def _warn_of_labels_that_run_on(labels: pd.Index, batch_ids: pd.Series) -> None:
+    """Warn that an index label is not an age, when the integer labels never repeat from one batch to the next."""
+    if pd.api.types.is_integer_dtype(labels) and labels.is_unique and len(batch_ids.unique()) > 1:
+        warnings.warn(
+            "agemin and agemax give the row's label in the whole frame, not an age within the batch: the integer "
+            "labels of this data never repeat from one batch to the next. Pass age_col, the column with the time or "
+            "the sample number within the batch, to get the age.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def _age_at(
     data: pd.DataFrame,
-    tags: list[str] | None,
-    batch_col: str | None,
-    phase_col: str | None,
-    age_col: str | None,
+    tags: list[str] | None = None,
+    batch_col: str | None = None,
+    phase_col: str | None = None,
+    age_col: str | None = None,
+    *,
     extreme: str,
 ) -> pd.DataFrame:
     """
@@ -565,25 +581,17 @@ def _age_at(
     pandas refuses such a group in ``idxmin`` and ``idxmax``, with a ValueError from 3.0 (#1184).
     A missing value among observed ones is skipped.
     """
-    if age_col is not None and age_col not in data and age_col not in data.index.names:
-        raise KeyError(f"The age_col {age_col!r} is neither a column nor the index of the dataframe.")
-    prepared, tags, _, prepared_data = _prepare_data(data, tags, batch_col, phase_col, age_col)
-    labels = prepared_data.index
-    if (
-        age_col is None
-        and pd.api.types.is_integer_dtype(labels)
-        and labels.is_unique
-        and batch_col in prepared_data
-        and len(prepared_data[batch_col].unique()) > 1
-    ):
-        warnings.warn(
-            "f_agemin and f_agemax return the index label, and the integer labels of this data never repeat from one "
-            "batch to the next, as when the rows of stacked batches are numbered straight through. Such a label "
-            "is a position in the data, not an age in the batch. Pass age_col, the column with the time or the "
-            "sample number within the batch, to get the age.",
-            UserWarning,
-            stacklevel=user_stacklevel(),
-        )
+    if age_col is not None:
+        if isinstance(data, pd.DataFrame) and age_col in data:
+            ages = data[age_col].array
+        elif age_col in data.index.names:
+            ages = data.index.get_level_values(age_col).array
+        else:
+            raise KeyError(f"The age_col {age_col!r} is neither a column nor a level of the index of the dataframe.")
+        # A copy under a name of its own, so the age column can be one of the tags as well.
+        data = (data if isinstance(data, pd.DataFrame) else data.to_frame()).assign(**{_AGE: ages})
+        age_col = _AGE
+    prepared, tags, _, _ = _prepare_data(data, tags, batch_col, phase_col, age_col)
 
     def label_at_extreme(values: pd.Series) -> object:
         return getattr(values, extreme)() if values.notna().any() else np.nan
@@ -606,16 +614,19 @@ def f_agemin(
     for each unique batch in the ``batch_col`` indicator column, and
     within each unique phase, per batch, of the ``phase_col`` column.
 
-    The age is the value in the ``age_col`` column at that sample. Without ``age_col`` it is
-    the index label, which is an age only if the index holds the time or the sample number of
-    each batch. When batches are stacked and the rows numbered straight through, the label
-    counts from the top of the data; a ``UserWarning`` says so.
+    The age is the value at that sample of ``age_col``, a column or a level of the index.
+    Without ``age_col`` it is the index label, which is an age only if the index holds the time
+    or the sample number of each batch. When integer labels never repeat from one batch to the
+    next, as when the rows of stacked batches are numbered straight through, the label is not
+    an age within the batch; a ``UserWarning`` says so.
 
     A batch in which a tag has no observed value gets NaN, as in `f_min` and `f_max`.
 
     See also: f_min, f_agemax
     """
-    return _age_at(data, tags, batch_col, phase_col, age_col, "idxmin")
+    if age_col is None and batch_col is not None and batch_col in data:
+        _warn_of_labels_that_run_on(data.index, data[batch_col])
+    return _age_at(data, tags, batch_col, phase_col, age_col, extreme="idxmin")
 
 
 def f_agemax(
@@ -632,16 +643,19 @@ def f_agemax(
     for each unique batch in the ``batch_col`` indicator column, and
     within each unique phase, per batch, of the ``phase_col`` column.
 
-    The age is the value in the ``age_col`` column at that sample. Without ``age_col`` it is
-    the index label, which is an age only if the index holds the time or the sample number of
-    each batch. When batches are stacked and the rows numbered straight through, the label
-    counts from the top of the data; a ``UserWarning`` says so.
+    The age is the value at that sample of ``age_col``, a column or a level of the index.
+    Without ``age_col`` it is the index label, which is an age only if the index holds the time
+    or the sample number of each batch. When integer labels never repeat from one batch to the
+    next, as when the rows of stacked batches are numbered straight through, the label is not
+    an age within the batch; a ``UserWarning`` says so.
 
     A batch in which a tag has no observed value gets NaN, as in `f_min` and `f_max`.
 
     See also: f_max, f_agemin
     """
-    return _age_at(data, tags, batch_col, phase_col, age_col, "idxmax")
+    if age_col is None and batch_col is not None and batch_col in data:
+        _warn_of_labels_that_run_on(data.index, data[batch_col])
+    return _age_at(data, tags, batch_col, phase_col, age_col, extreme="idxmax")
 
 
 def f_last(

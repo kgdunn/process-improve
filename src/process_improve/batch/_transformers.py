@@ -13,6 +13,7 @@ on them. The functions they wrap, :func:`~process_improve.batch.resample_to_refe
 
 from __future__ import annotations
 
+import functools
 import typing
 
 import numpy as np
@@ -21,8 +22,9 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.utils.validation import check_is_fitted
 
 from .features import (
-    f_agemax,
-    f_agemin,
+    _AGE,
+    _age_at,
+    _warn_of_labels_that_run_on,
     f_count,
     f_iqr,
     f_last,
@@ -367,8 +369,8 @@ _FEATURES: dict[str, Callable[..., pd.DataFrame]] = {
     "sum": f_sum,
     "min": f_min,
     "max": f_max,
-    "agemin": f_agemin,
-    "agemax": f_agemax,
+    "agemin": functools.partial(_age_at, extreme="idxmin"),
+    "agemax": functools.partial(_age_at, extreme="idxmax"),
     "last": f_last,
     "count": f_count,
 }
@@ -376,8 +378,6 @@ _FEATURES: dict[str, Callable[..., pd.DataFrame]] = {
 #: The column that tells the batches apart once they are stacked. It holds each batch's
 #: position in the dict, not its key, so a key of any type, a tuple among them, is safe.
 _POSITION = "__batch_position__"
-#: The copy of the ``age_col`` column that "agemin" and "agemax" read.
-_AGE = "__batch_age__"
 
 
 class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
@@ -494,14 +494,38 @@ class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
         -------
         self : BatchFeatureExtractor
         """
+        self._fit(X)
+        return self
+
+    def fit_transform(self, X: dict[Hashable, pd.DataFrame], y: object = None) -> pd.DataFrame:  # noqa: ARG002
+        """
+        Resolve the tags, and return one row of features per batch, computed once.
+
+        Parameters
+        ----------
+        X : dict[Hashable, pd.DataFrame]
+            Batch data, in the standard format: keyed by batch identifier, one row per sample.
+        y : ignored
+            Present for :class:`~sklearn.pipeline.Pipeline` compatibility.
+
+        Returns
+        -------
+        pd.DataFrame
+            The table of :meth:`transform`.
+        """
+        return self._fit(X)
+
+    def _fit(self, X: dict[Hashable, pd.DataFrame]) -> pd.DataFrame:
+        """Fit on ``X``, and return the table of its features."""
         self._validate_params()
         unknown = [name for name in self.features if name not in _FEATURES]
         if unknown or not self.features:
             raise ValueError(f"`features` must name at least one of {sorted(_FEATURES)}; got {list(self.features)!r}.")
         self.tags_ = self._checked_tags(X, self.tags, "BatchFeatureExtractor.fit")
         self.n_features_in_ = len(self.tags_)
-        self._feature_names_out = np.asarray(self._extract(X).columns, dtype=object)
-        return self
+        table = self._extract(X)
+        self._feature_names_out = np.asarray(table.columns, dtype=object)
+        return table
 
     def transform(self, X: dict[Hashable, pd.DataFrame]) -> pd.DataFrame:
         """
@@ -544,9 +568,12 @@ class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
                 for position, batch in enumerate(X.values())
             ]
         )
+        ages_asked = [name for name in self.features if name in ("agemin", "agemax")]
+        if ages_asked and self.age_col is None:
+            _warn_of_labels_that_run_on(stacked.index, stacked[_POSITION])  # once, for the two
         blocks = []
         for name in self.features:
-            age = {"age_col": _AGE} if self.age_col is not None and name in ("agemin", "agemax") else {}
+            age = {"age_col": _AGE} if self.age_col is not None and name in ages_asked else {}
             block = _FEATURES[name](stacked, tags=list(self.tags_), batch_col=_POSITION, **age)
             blocks.append(block.droplevel(1))  # the extractors also group by a phase; there is one
         table = pd.concat(blocks, axis=1).reindex(range(len(X)))

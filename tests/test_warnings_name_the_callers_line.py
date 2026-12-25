@@ -25,7 +25,14 @@ import pytest
 
 from process_improve import _warnings, tool_safety, tool_spec
 from process_improve._warnings import user_stacklevel
-from process_improve.batch import BatchScaler, DTWAligner, determine_scaling, f_agemax, smooth_trajectories
+from process_improve.batch import (
+    BatchFeatureExtractor,
+    BatchScaler,
+    DTWAligner,
+    determine_scaling,
+    f_agemax,
+    smooth_trajectories,
+)
 from process_improve.batch.preprocessing import batch_dtw
 from process_improve.experiments import (
     DesignRegion,
@@ -571,7 +578,13 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: f_agemax(
             pd.concat(_batches(), names=["batch", None]).reset_index("batch").reset_index(drop=True), ["temp"], "batch"
         ),
-        r"not an age in the batch",
+        r"not an age within the batch",
+    ),
+    "Batch: an age read from such row numbers, through BatchFeatureExtractor": (
+        lambda: BatchFeatureExtractor(features=("agemin", "agemax")).fit_transform(
+            {"B0": pd.DataFrame({"y": [1.0, 2.0]}), "B1": pd.DataFrame({"y": [3.0, 1.0]}, index=[2, 3])}
+        ),
+        r"not an age within the batch",
     ),
     "Batch: LOWESS's robustness weights collapse": (
         lambda: smooth_trajectories(_spiked_without_noise(), method="lowess", frac=0.2),

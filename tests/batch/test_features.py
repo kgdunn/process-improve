@@ -233,9 +233,25 @@ def test_f_agemax_without_age_col_says_when_the_label_is_not_an_age() -> None:
     assert ages["flow_agemax"].tolist() == [2, 1, 4]
 
 
+def test_age_col_can_be_a_level_of_the_index_and_a_tag() -> None:
+    """The level's value is the age, not the whole label, and a tag that is also the age is kept."""
+    stacked = _stacked_batches()
+    by_level = stacked.set_index(["batch", "hour"]).assign(bid=stacked["batch"].to_numpy())
+    highest = features.f_agemax(by_level, tags=["flow"], batch_col="bid", age_col="hour")
+    assert highest["flow_agemax"].tolist() == [1.0, 0.5, 2.0]
+
+    both = features.f_agemin(stacked, tags=["hour", "flow"], batch_col="batch", age_col="hour")
+    assert list(both.columns) == ["hour_agemin", "flow_agemin"]
+    assert both["hour_agemin"].tolist() == [0.0, 0.0, 0.0]
+    assert both["flow_agemin"].tolist() == [2.5, 1.0, 0.0]
+
+    series = pd.Series([1.0, 5.0, 2.0], index=pd.date_range("2026-01-01", periods=3, name="when"), name="flow")
+    assert features.f_agemax(series, age_col="when").iloc[0, 0] == series.index[1]
+
+
 def test_f_agemax_refuses_an_age_col_that_is_not_there() -> None:
     """A mistyped age_col would otherwise give the index label in silence."""
-    with pytest.raises(KeyError, match="age_col 'hours' is neither a column nor the index"):
+    with pytest.raises(KeyError, match="age_col 'hours' is neither a column nor a level of the index"):
         features.f_agemax(_stacked_batches(), tags=["flow"], batch_col="batch", age_col="hours")
 
 
