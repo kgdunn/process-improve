@@ -14471,6 +14471,9 @@ NEARLY_ONE_WITH_OTHERS = 1 / TANGLED_VIF
 
 #: How far from an end of its range a setting may be typed, in coded units, and still be a run at that end: two thirds,
 #: so that the middle third of the range is where a run is made to see a curve.
+#:
+#: shortcut: a factor planned at -1, -0.5, 0.5 and 1 alone loses its square once a setting is typed off its level; take
+#: the levels from the plan, and not from the settings typed, when such a plan comes in blocks.
 NEAR_AN_END = 2 / 3
 
 #: Two settings of one factor closer than this, in coded units, and not equal, are one level of the plan typed as it was
@@ -14498,7 +14501,7 @@ class _ShiftModel(NamedTuple):
 def _typed_off_levels(coded: np.ndarray) -> bool:
     """Say whether some runs' settings are off a level that others have, by less than a plan sets two levels apart."""
     apart = np.diff(np.sort(coded, axis=0), axis=0)
-    return bool(((apart > ALIAS_TOLERANCE) & (apart < ONE_LEVEL)).any())
+    return bool(((apart > ALIAS_TOLERANCE) & (apart < ONE_LEVEL - ALIAS_TOLERANCE)).any())
 
 
 def _left_beside(matrix: np.ndarray, column: np.ndarray) -> float:
@@ -14599,7 +14602,8 @@ def _shift_model_at(coded: np.ndarray, blocks: np.ndarray, line: float) -> _Shif
     held = [*first.holds, *first.wholly]
     squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k)], line)
     # A factor run at its two ends alone knows nothing of a curve, however far from them its settings were measured.
-    ends = [i for i in range(k) if (np.abs(np.abs(coded[:, i]) - 1) < NEAR_AN_END).all()]
+    near = NEAR_AN_END - ALIAS_TOLERANCE if line else 0.0  # with no line, the settings are the plan's own
+    ends = [i for i in range(k) if (np.abs(np.abs(coded[:, i]) - 1) < near).all()]
     if at_ends := [term for term in [*squares.holds, *squares.nearly] if term[0] in ends]:
         squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k) if (i, i) not in at_ends], line)
     if squares.one_with_shifts and squares.shift_left <= fewest:
