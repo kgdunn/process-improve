@@ -1418,7 +1418,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             R² of ``self.predict(X)`` w.r.t. *Y*, averaged over the Y columns with
             equal weights. A column with missing cells is judged over the cells it has.
         """
-        return score_observed(r2_score, Y, self.predict(X), sample_weight)
+        return float(score_observed(r2_score, Y, self.predict(X), sample_weight))
 
     def predict(self, X: DataMatrix) -> pd.DataFrame:
         """Predict Y for new observations.

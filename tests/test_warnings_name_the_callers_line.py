@@ -351,6 +351,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: PCA(n_components=5, algorithm="nipals").fit(X.iloc[:4] - X.iloc[:4].mean()),
         r"^The data have variance for 3 components only, so that many were fitted, not 4\.$",
     ),
+    "PLS: a score that no column of Y can give": (
+        lambda: PLS(n_components=1).fit(X, Y).score(X, Y * np.nan),
+        r"^The score is NaN: no column of Y has enough observed values",
+    ),
     "PCA: a column with nothing observed": (
         lambda: PCA(n_components=1, algorithm="nipals").fit(_with_an_empty_column(STANDARDISED)),
         r"Block X has columns with no observed values",

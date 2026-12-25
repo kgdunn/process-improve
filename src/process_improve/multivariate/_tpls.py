@@ -2187,7 +2187,8 @@ def make_tpls_scorer(
         result still obeys sklearn's "higher is better" contract. The named metrics carry
         their own sign and ignore this. Default is True.
     **metric_kwargs : object
-        Extra keyword arguments forwarded to ``metric`` on every call.
+        Extra keyword arguments forwarded to ``metric`` on every call. ``multioutput``
+        keeps its meaning where Y has missing cells.
 
     Returns
     -------
@@ -2219,7 +2220,7 @@ def make_tpls_scorer(
     array([-1.07, -0.98, -1.11, -1.02, -1.05])
     """
     if callable(metric):
-        score_func: Callable[..., float] = metric
+        score_func: Callable[..., typing.Any] = metric
         sign = 1 if greater_is_better else -1
         name = getattr(metric, "__name__", "metric")
     else:

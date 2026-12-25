@@ -19,9 +19,10 @@ from typing import Any, Literal, TypeAlias, cast
 import numpy as np
 import pandas as pd
 from scipy import sparse
+from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.model_selection import KFold, RepeatedKFold, RepeatedStratifiedKFold, StratifiedKFold
 from sklearn.utils import Bunch
-from sklearn.utils.validation import check_array, check_consistent_length
+from sklearn.utils.validation import check_array
 
 from process_improve._linalg import is_negligible
 from process_improve._warnings import user_stacklevel
@@ -477,52 +478,79 @@ def keep_components(model: object, names: Sequence[str], count: int) -> None:
 
 
 def score_observed(
-    metric: Callable[..., float], y: DataMatrix, y_hat: pd.DataFrame, sample_weight: np.ndarray | None = None, **kwargs
-) -> float:
+    metric: Callable[..., float | np.ndarray],
+    y: DataMatrix,
+    y_hat: pd.DataFrame,
+    sample_weight: np.ndarray | None = None,
+    *,
+    multioutput: str | Sequence[float] = "uniform_average",
+    **kwargs: object,
+) -> float | np.ndarray:
     """Return a scikit-learn regression metric over the cells of Y that are present (#1986).
 
     ``fit`` takes a Y with missing cells, and scikit-learn's metrics refuse one. A complete Y goes to
     the metric as it is. Otherwise each column is judged over its own observed cells, and the
-    columns are averaged with equal weights, as the metric averages them for a complete Y. A column
-    with no observed cell is left out.
+    columns are combined as ``multioutput`` says, as the metric combines them for a complete Y. A
+    column the metric cannot judge is left out: one with no observed cell and, for R², one with a
+    single cell. With no column left the score is NaN, with a warning.
 
     Parameters
     ----------
     metric : callable
-        ``metric(y_true, y_pred, sample_weight=...)``, averaging the columns with equal weights.
+        One of scikit-learn's regression metrics.
     y : array-like of shape (n_samples,) or (n_samples, n_targets)
         The observed values, NaN where one is missing.
     y_hat : pd.DataFrame of shape (n_samples, n_targets)
         The predictions.
     sample_weight : np.ndarray of shape (n_samples,), optional
         The weights of the rows.
+    multioutput : str or sequence of float
+        How ``metric`` combines the columns: ``"uniform_average"``, ``"raw_values"``, one weight
+        per column, or, for R², ``"variance_weighted"``.
     **kwargs
-        Passed to ``metric``. They can change how it averages the columns, so with them a Y with
-        missing cells is left for the metric to refuse.
+        Passed to ``metric``.
 
     Returns
     -------
-    float
-
-    Raises
-    ------
-    ValueError
-        If Y has no observed value.
+    float or np.ndarray
+        What ``metric`` returns: an array, of the columns judged, for ``"raw_values"``.
     """
     missing = pd.DataFrame(y).isna().to_numpy()
-    if kwargs or not missing.any():
-        return float(metric(y, y_hat, sample_weight=sample_weight, **kwargs))
-    if missing.all():
-        raise ValueError("Y has no observed value, so there is nothing to score the predictions against.")
+    if not missing.any():
+        return metric(y, y_hat, sample_weight=sample_weight, multioutput=multioutput, **kwargs)
     observed, predicted = pd.DataFrame(y).to_numpy(dtype=float, na_value=np.nan), np.asarray(y_hat, dtype=float)
-    check_consistent_length(observed, predicted, sample_weight)
-    weights = np.ones(len(observed)) if sample_weight is None else np.asarray(sample_weight)
-    per_column = [
-        metric(actual[seen], fitted[seen], sample_weight=weights[seen])
-        for actual, fitted, seen in zip(observed.T, predicted.T, ~missing.T, strict=True)
-        if seen.any()
-    ]
-    return float(np.mean(per_column))
+    weights = np.ones(len(observed)) if sample_weight is None else np.ravel(sample_weight)
+    values, spreads = np.full(observed.shape[1], np.nan), np.zeros(observed.shape[1])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UndefinedMetricWarning)  # NaN for one cell, which is left out below
+        # With 0 for each gap, for the metric to refuse what it refuses of a complete Y, in its own words: another
+        # number of rows or columns, an infinite value, a multioutput it does not know.
+        filled = [np.where(np.isnan(block), 0.0, block) for block in (observed, predicted)]
+        metric(*filled, sample_weight=sample_weight, multioutput=multioutput, **kwargs)
+        for m in range(observed.shape[1]):
+            seen = ~missing[:, m] & (weights != 0)
+            if seen.any():
+                actual, weight = observed[seen, m], weights[seen]
+                values[m] = metric(actual, predicted[seen, m], sample_weight=weight, **kwargs)
+                spreads[m] = weight @ (actual - np.average(actual, weights=weight)) ** 2
+    judged = ~np.isnan(values)
+    if isinstance(multioutput, str):
+        if multioutput == "raw_values" and judged.any():
+            return values[judged]
+        # Columns that do not vary have no spread to weigh them by: they count equally, as the metric counts them.
+        by_spread = multioutput == "variance_weighted" and spreads[judged].any()
+        column_weights = spreads if by_spread else np.ones_like(spreads)
+    else:
+        column_weights = np.asarray(multioutput, dtype=float)
+        judged &= column_weights != 0
+    if not judged.any():
+        warnings.warn(
+            "The score is NaN: no column of Y has enough observed values to judge its predictions by.",
+            UndefinedMetricWarning,
+            stacklevel=user_stacklevel(),
+        )
+        return float("nan")
+    return float(np.average(values[judged], weights=column_weights[judged]))
 
 
 def refuse_empty_block(block: DataMatrix, label: str) -> None:

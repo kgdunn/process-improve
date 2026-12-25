@@ -21,9 +21,11 @@ import pytest
 from scipy.stats import norm
 from scipy.stats import t as t_dist
 from sklearn.base import clone
+from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.metrics import mean_squared_error, r2_score
-from sklearn.model_selection import cross_val_score
+from sklearn.model_selection import KFold, cross_val_score
 
+from process_improve.multivariate._common import score_observed
 from process_improve.multivariate._plsda import _bayes_threshold
 from process_improve.multivariate.methods import (
     FPCA,
@@ -633,7 +635,7 @@ def test_a_score_reads_the_y_cells_that_are_present(ldpe: tuple, weighted: bool)
         alone = clone(model).fit(data, Y[["Conv"]])
         rows = alone.predict(data).loc[first.index]
         assert alone.score(data, Y[["Conv"]]) == pytest.approx(r2_score(first, rows), rel=1e-12)
-    folds = cross_val_score(PLS(n_components=2), X, Y, cv=3, error_score="raise")
+    folds = cross_val_score(PLS(n_components=2), X, Y, cv=KFold(3), error_score="raise")
     assert np.isfinite(folds).all()
 
 
@@ -646,16 +648,66 @@ def test_a_score_of_a_complete_y_is_that_of_sklearn(ldpe: tuple) -> None:
     assert model.score(X, Y.to_numpy()) == expected
 
 
-def test_a_score_with_nothing_to_judge_is_refused(ldpe: tuple) -> None:
-    """A response with no value is left out of the average; with no response left there is no score."""
+@pytest.mark.parametrize("cells", [0, 1])
+def test_a_column_with_too_few_cells_for_r2_is_left_out(ldpe: tuple, cells: int) -> None:
+    """A response with one value has no R2, as one with none has: the score is that of the others, silently."""
+    X, Y = ldpe
+    blocks = {"feed": X.iloc[:, :6], "reactor": X.iloc[:, 6:]}
+    sparse = Y.astype(float)
+    sparse.iloc[cells:, 1] = np.nan
+    for model, data in ((PLS(n_components=2).fit(X, Y), X), (MBPLS(n_components=2).fit(blocks, Y), blocks)):
+        others = [r2_score(Y[name], model.predict(data)[name]) for name in Y if name != "Mn"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert model.score(data, sparse) == pytest.approx(np.mean(others), rel=1e-12)
+
+
+def test_a_score_no_column_can_give_is_nan(ldpe: tuple) -> None:
+    """With one value in every column, or none, or the only rows measured at weight 0, there is no R2."""
     X, Y = ldpe
     model = PLS(n_components=2).fit(X, Y)
-    without = Y.astype(float)
-    without["Mn"] = np.nan
-    others = [r2_score(Y[name], model.predict(X)[name]) for name in Y if name != "Mn"]
-    assert model.score(X, without) == pytest.approx(np.mean(others), rel=1e-12)
-    with pytest.raises(ValueError, match=r"^Y has no observed value, so there is nothing to score the predictions"):
-        model.score(X, without * np.nan)
+    for cells in (0, 1):
+        sparse = Y.astype(float)
+        sparse.iloc[cells:] = np.nan
+        with pytest.warns(UndefinedMetricWarning, match=r"^The score is NaN: no column of Y has enough observed"):
+            assert np.isnan(model.score(X, sparse))
+    half = Y.astype(float)
+    half.iloc[:30] = np.nan
+    with pytest.warns(UndefinedMetricWarning, match=r"^The score is NaN"):
+        assert np.isnan(model.score(X, half, sample_weight=np.r_[np.ones(30), np.zeros(24)]))
+
+
+@pytest.mark.parametrize("gap", [False, True])
+def test_a_y_of_the_wrong_shape_is_refused_as_a_complete_one_is(ldpe: tuple, gap: bool) -> None:
+    """The message names the counts, with a gap and without; so do an infinite cell and a weight too few."""
+    X, Y = ldpe
+    model = PLS(n_components=2).fit(X, Y)
+    Y = Y.astype(float)
+    if gap:
+        Y.iloc[3, 0] = np.nan
+    with pytest.raises(ValueError, match=r"y_true and y_pred have different number of output \(4!=5\)"):
+        model.score(X, Y.iloc[:, :4])
+    with pytest.raises(ValueError, match=r"inconsistent numbers of samples: \[53, 54\]"):
+        model.score(X, Y.iloc[:53])
+    with pytest.raises(ValueError, match=r"inconsistent numbers of samples"):
+        model.score(X, Y, sample_weight=np.ones(53))
+    Y.iloc[5, 1] = np.inf
+    with pytest.raises(ValueError, match="infinity"):
+        model.score(X, Y)
+
+
+def _tpls(gap: bool) -> tuple[TPLS, DataFrameDict, pd.DataFrame, pd.DataFrame]:
+    """Return a fitted TPLS of two responses, its data, and the responses with their predictions."""
+    rng = np.random.default_rng(8)
+    properties = {"g": pd.DataFrame(rng.normal(size=(6, 4)))}
+    formulas = pd.DataFrame(rng.dirichlet(np.ones(6), size=25))
+    conditions = pd.DataFrame(rng.normal(size=(25, 2)))
+    Y = pd.DataFrame(rng.normal(size=(25, 2)) + formulas.to_numpy() @ properties["g"].to_numpy()[:, :2] * 3)
+    if gap:
+        Y.iloc[[1, 5], 0] = np.nan
+    data = DataFrameDict({"Z": {"z": conditions}, "F": {"g": formulas}, "Y": {"y": Y}})
+    model = TPLS(n_components=2, d_matrix=properties).fit(data)
+    return model, data, Y, model.diagnose(data).hat["y"]
 
 
 @pytest.mark.parametrize(
@@ -664,19 +716,79 @@ def test_a_score_with_nothing_to_judge_is_refused(ldpe: tuple) -> None:
 )
 def test_tpls_scores_the_y_cells_that_are_present(name: str, metric: Callable, sign: int) -> None:
     """TPLS.score, and the named metrics of make_tpls_scorer, read the observed cells of X["Y"]."""
-    rng = np.random.default_rng(8)
-    properties = {"g": pd.DataFrame(rng.normal(size=(6, 4)))}
-    formulas = pd.DataFrame(rng.dirichlet(np.ones(6), size=25))
-    conditions = pd.DataFrame(rng.normal(size=(25, 2)))
-    Y = pd.DataFrame(rng.normal(size=(25, 2)) + formulas.to_numpy() @ properties["g"].to_numpy()[:, :2] * 3)
-    Y.iloc[[1, 5], 0] = np.nan
-    data = DataFrameDict({"Z": {"z": conditions}, "F": {"g": formulas}, "Y": {"y": Y}})
-    model = TPLS(n_components=2, d_matrix=properties).fit(data)
-    y_hat = model.diagnose(data).hat["y"]
+    model, data, Y, y_hat = _tpls(gap=True)
+    seen, weights = Y[0].notna(), np.linspace(1, 3, 25)
+    for sample_weight in (None, weights):
+        first = None if sample_weight is None else sample_weight[seen]
+        expected = sign * np.mean(
+            [
+                metric(Y.loc[seen, 0], y_hat.loc[seen, 0], sample_weight=first),
+                metric(Y[1], y_hat[1], sample_weight=sample_weight),
+            ]
+        )
+        score = make_tpls_scorer(name)(model, data, sample_weight=sample_weight)
+        assert score == pytest.approx(expected, rel=1e-12)
+        if name == "r2":
+            assert model.score(data, sample_weight=sample_weight) == pytest.approx(expected, rel=1e-12)
+    with pytest.raises(ValueError, match="NaN"):  # a caller's own metric reads the block as it is
+        make_tpls_scorer(metric)(model, data)
+
+
+def test_tpls_leaves_out_a_response_with_one_value() -> None:
+    """The R2 of the response that has its values is the score; the squared error of one value is a number."""
+    model, data, Y, y_hat = _tpls(gap=False)
+    data["Y"]["y"].iloc[1:, 0] = np.nan
+    assert data["Y"]["y"][0].notna().sum() == 1
+    assert model.score(data) == pytest.approx(r2_score(Y[1], y_hat[1]), rel=1e-12)
+    first = (data["Y"]["y"].iloc[0, 0] - y_hat.iloc[0, 0]) ** 2
+    expected = -(first + mean_squared_error(Y[1], y_hat[1])) / 2
+    assert make_tpls_scorer("neg_mean_squared_error")(model, data) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("multioutput", ["raw_values", "uniform_average", "variance_weighted", [0.3, 0.7]])
+def test_a_tpls_scorer_combines_the_columns_as_multioutput_says(multioutput: str | list) -> None:
+    """On a complete Y the score is the mean of what r2_score returns, to the bit; with gaps, of the cells present."""
+    model, data, Y, y_hat = _tpls(gap=False)
+    scorer = make_tpls_scorer("r2", multioutput=multioutput)
+    assert scorer(model, data) == float(np.mean([r2_score(Y, y_hat, multioutput=multioutput)]))
+
+    model, data, Y, y_hat = _tpls(gap=True)
     seen = Y[0].notna()
-    expected = sign * np.mean([metric(Y.loc[seen, 0], y_hat.loc[seen, 0]), metric(Y[1], y_hat[1])])
-    assert make_tpls_scorer(name)(model, data) == pytest.approx(expected, rel=1e-12)
-    if name == "r2":
-        assert model.score(data) == pytest.approx(expected, rel=1e-12)
-        with pytest.raises(ValueError, match="NaN"):  # a caller's own metric reads the block as it is
-            make_tpls_scorer(r2_score)(model, data)
+    per_column = [r2_score(Y.loc[seen, 0], y_hat.loc[seen, 0]), r2_score(Y[1], y_hat[1])]
+    spread = [((Y[m] - Y[m].mean()) ** 2).sum() for m in Y]
+    combine = {"raw_values": None, "uniform_average": None, "variance_weighted": spread}
+    weights = combine[multioutput] if isinstance(multioutput, str) else multioutput
+    assert scorer(model, data) == pytest.approx(np.average(per_column, weights=weights), rel=1e-12)
+
+
+def test_a_tpls_scorer_takes_a_metric_that_returns_an_array() -> None:
+    """The caller's own metric is averaged over what it returns, as it was."""
+    model, data, Y, y_hat = _tpls(gap=False)
+
+    def errors(y_true: pd.DataFrame, y_pred: pd.DataFrame, sample_weight: np.ndarray | None = None) -> np.ndarray:
+        return np.abs(y_true - y_pred).to_numpy()
+
+    assert make_tpls_scorer(errors)(model, data) == float(np.mean([np.abs(Y - y_hat).to_numpy()]))
+
+
+def test_a_gap_combines_columns_as_the_metric_does_at_its_edges() -> None:
+    """score_observed against r2_score on the columns that are left, once some are left out or do not vary."""
+    y = pd.DataFrame({"a": [1.0, 2.0, 4.0, np.nan], "b": [1.0, 3.0, 2.0, 5.0], "one": [2.0, np.nan, np.nan, np.nan]})
+    y_hat = pd.DataFrame({"a": [1.5, 2.0, 3.0, 0.0], "b": [1.0, 2.0, 2.0, 6.0], "one": [1.0, 1.0, 1.0, 1.0]})
+    a, b = r2_score(y["a"][:3], y_hat["a"][:3]), r2_score(y["b"], y_hat["b"])
+    assert score_observed(r2_score, y, y_hat, multioutput=[0.2, 0.6, 5.0]) == pytest.approx((0.2 * a + 0.6 * b) / 0.8)
+    np.testing.assert_allclose(score_observed(r2_score, y, y_hat, multioutput="raw_values"), [a, b], rtol=1e-12)
+    with pytest.warns(UndefinedMetricWarning):  # the only column with a weight cannot be judged
+        assert np.isnan(score_observed(r2_score, y, y_hat, multioutput=[0.0, 0.0, 1.0]))
+    with pytest.warns(UndefinedMetricWarning):
+        assert np.isnan(score_observed(r2_score, y[["one"]], y_hat[["one"]], multioutput="raw_values"))
+    # Columns that do not vary: r2_score gives 1 for an exact fit and 0 for another, and averages them equally.
+    flat = pd.DataFrame({"a": [2.0, 2.0, np.nan], "b": [3.0, 3.0, 3.0]})
+    fitted = pd.DataFrame({"a": [2.0, 2.0, 0.0], "b": [3.0, 4.0, 3.0]})
+    complete = r2_score(flat[:2], fitted[:2], multioutput="variance_weighted")
+    assert score_observed(r2_score, flat, fitted, multioutput="variance_weighted") == complete == 0.5
+    # The keywords of the metric reach each column.
+    assert (
+        score_observed(r2_score, flat[["b", "a"]], fitted[["b", "a"]], force_finite=False, multioutput="raw_values")[0]
+        == -np.inf
+    )

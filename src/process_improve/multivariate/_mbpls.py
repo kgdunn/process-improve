@@ -1298,7 +1298,7 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             :meth:`PLS.score` gives it: a column with missing cells is judged over the
             cells it has.
         """
-        return score_observed(r2_score, y, self.predict(X), sample_weight)
+        return float(score_observed(r2_score, y, self.predict(X), sample_weight))
 
     @classmethod
     def select_n_components(  # noqa: PLR0915
