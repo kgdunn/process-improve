@@ -3983,6 +3983,7 @@ def _analysis(
         "not_estimable": [_level_words(_pretty(t), spec) for t in fit["not_estimable"]],
         "notes": notes,
         "lone_blocks": fit["lone_blocks"],
+        "left_to_centers": fit["left_to_centers"] and _level_words(fit["left_to_centers"], spec),
         "equation": _equation(
             _scale_words(_response_words(spec)[0], transform), [c for c in coefficients if not c["block"]]
         ),
@@ -5719,6 +5720,9 @@ def _fit_estimable(
         "saturated_notes": said,
         "vifs": vifs,
         "lone_blocks": _lone_blocks(coded[BLOCK]) if blocked else None,
+        "left_to_centers": (
+            _left_to_centers(coded, _model_terms(model, names, categorical), categorical) if blocked else None
+        ),
     }
 
 
@@ -5927,7 +5931,7 @@ def _first_formula(
         early.append(_inert_sentence(inert))
         terms = [t for t in terms if t not in inert]
     if blocked and (confounded := _confounded_with_blocks(coded, terms, categorical)):
-        early.append(_confounded_sentence(confounded))
+        early += _confounded_sentences(coded, confounded)
         terms = [t for t in terms if t not in confounded]
     if not terms and not blocked:
         raise ValueError("None of the model's terms can be estimated from this design.")
@@ -6098,6 +6102,40 @@ def _inert_sentence(terms: list[str]) -> str:
     return (
         f"{_listed([_pretty(t) for t in terms])} cannot be estimated: each is zero in every run, since no run "
         "sets all its factors away from their centers at once, and the model leaves them out."
+    )
+
+
+def _told_by_centers(coded: pd.DataFrame, confounded: list[str]) -> list[str]:
+    """List the terms confounded with the blocks but for the center runs, which tell them from the blocks."""
+    spread = {term: coded[term.split(":")].prod(axis=1).groupby(coded[BLOCK].to_numpy()) for term in confounded}
+    return [term for term, by_block in spread.items() if (by_block.max() - by_block.min()).max() > ALIAS_TOLERANCE]
+
+
+def _confounded_sentences(coded: pd.DataFrame, confounded: list[str]) -> list[str]:
+    """Say which terms the blocks absorb and why, apart for those that the center runs do tell from the blocks."""
+    told = _told_by_centers(coded, confounded)
+    said = [_confounded_sentence(rest)] if (rest := [term for term in confounded if term not in told]) else []
+    if told:
+        one = len(told) == 1
+        said.append(
+            f"{_listed([_pretty(t) for t in told])} {'is' if one else 'are'} confounded with the blocks but for the "
+            f"center runs: in the other runs {'it' if one else 'each'} takes one value in each block. So only the "
+            f"center runs tell {'its effect' if one else 'their effects'} from the differences between blocks, and "
+            f"the model leaves {'it' if one else 'them'} out."
+        )
+    return said
+
+
+def _left_to_centers(coded: pd.DataFrame, terms: list[str], categorical: tuple[str, ...]) -> str | None:
+    """Say, beside a prediction, which terms the model leaves out that the center runs show, else None."""
+    told = _told_by_centers(coded, _confounded_with_blocks(coded, terms, categorical))
+    if not told:
+        return None
+    each = "it is" if len(told) == 1 else "one of them is"
+    return (
+        f"The model leaves out {_listed([_pretty(t) for t in told])}, which only the center runs tell from the "
+        f"differences between blocks. If {each} real, a prediction here is off by what it adds or takes away, and the "
+        "best settings can be others."
     )
 
 

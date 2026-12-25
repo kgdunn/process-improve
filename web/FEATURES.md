@@ -580,7 +580,8 @@ Also:
 - **Days and batches are allowed for.** A difference between blocks is taken out before the
   factors are judged. [Show me](https://factori.al/?book=side-product&show=analysis)
   - *Details:* Blocks are fitted as a fixed effect. A term the blocks take is left out, with
-    a note.
+    a note. One that only the center runs tell from the blocks is left out too: the note says
+    so, and the predictions and the best settings have it beside them.
 - **Categories of three levels or more.** Each level is compared, and the factor is judged
   as a whole.
   - *Details:* Fitted as a contrast for each level and tested as one source. A factor nested

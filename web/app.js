@@ -7008,7 +7008,7 @@ function renderBest(reply) {
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(whereSentences(best, factors, words)),
-    ...loneBlocks(),
+    ...blockNotes(),
     ...noteList(cautions, "warnings"),
   );
   renderConfirmation(best, words);
@@ -8363,7 +8363,7 @@ function renderWhatIf() {
   const fitted = w.responses.some((r) => r.terms);
   $("#what-if-numbers").hidden = !fitted;
   $("#what-if-table").replaceChildren(...(fitted ? [table(whatIfColumns(), whatIfRows(responses), whatIfTerms())] : []));
-  $("#what-if-said").replaceChildren(...noteList(whatIfSentences(fitted ? responses : [], w.broken), "warnings"), ...(fitted ? loneBlocks() : []));
+  $("#what-if-said").replaceChildren(...noteList(whatIfSentences(fitted ? responses : [], w.broken), "warnings"), ...(fitted ? blockNotes() : []));
   drawGoals();
   const formulas = Object.fromEntries(w.responses.filter((r) => r.terms).map((r) => [r.name, r.formula]));
   const kept = state.scenarios.filter((s) => !keptProblem(w, s)).map((s) => ({ name: s.name, at: columnsAt(w.factors, s.settings) }));
@@ -9003,7 +9003,7 @@ function renderTargetFound() {
     ...[targetFraction(found, { blend, limits: Boolean(state.design.spec.constraints?.length) })].filter(Boolean).map((text) => said("hint", text)),
     said("hint", balanceLeverage(found)),
     ...noteList(blend ? (found.overlay ? [] : [NO_BLEND_OVERLAY]) : balanceWhere(found)),
-    ...loneBlocks(),
+    ...blockNotes(),
     ...noteList([blend ? blendExtrapolation(found) : extrapolationSentence(found)].filter(Boolean), "warnings"),
   );
   $("#target-confirm").hidden = confirmedAt(state.design, found.confirm_at); // runs there already: their results are what is wanted
@@ -9256,8 +9256,8 @@ async function findWindow() {
   renderWindow();
 }
 
-/** What a block of one run does to every prediction, in a list, under each panel that gives one; nothing without such a block. */
-const loneBlocks = () => noteList([state.analysis?.lone_blocks].filter(Boolean));
+/** What the blocks do to every prediction, in a list, under each panel that gives one: a block of one run, and a term left out that only the center runs tell from them. */
+const blockNotes = () => noteList([state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
 
 /** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {
@@ -9278,7 +9278,7 @@ function renderWindow() {
     ...more.map((text) => said("", text)),
     ...(levels ? [el("h4", "", "At each level"), table(levels.columns, levels.rows)] : []),
     ...noteList([levels?.note, blend && !found.overlay ? NO_BLEND_OVERLAY : null].filter(Boolean)),
-    ...loneBlocks(),
+    ...blockNotes(),
   );
   if (found.surest) $("#window-confirm").hidden = confirmedAt(state.design, found.surest.confirm_at);
   $("#window-confirm").textContent = `Add 3 confirmation runs at the surest ${blend ? "blend" : "settings"}`;

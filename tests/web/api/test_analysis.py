@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from statsmodels.formula import api as smf
 
 from tests.web._support import FACTORS, coded, factors_named, fill_workbook, held_of, quadratic, run_sheet, workbook_of
 
@@ -710,12 +711,72 @@ def test_the_blocks_absorb_a_shift_between_them(api):
 
 
 def test_an_interaction_confounded_with_the_blocks_is_left_out_with_a_note(api):
-    design = _blocked(api, FACTORS[:2], n_center_points=2)
+    design = _blocked(api, FACTORS[:2], n_center_points=0, n_replicates=2)
     responses = [float(i) ** 1.5 for i in range(design["n_runs"])]
     analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": responses, "model": "interactions"})
     assert [c["term"] for c in analysis["coefficients"]] == ["Intercept", "Block1", "T", "P"]
-    assert analysis["notes"][0].startswith("T·P is confounded with the blocks: it takes one value in each block")
+    assert analysis["notes"][0] == (
+        "T·P is confounded with the blocks: it takes one value in each block, so its effect cannot be told apart from "
+        "the differences between blocks, and the model leaves it out."
+    )
+    assert analysis["left_to_centers"] is None
     assert analysis["formula"] == "Block + T + P"
+
+
+#: Blocked designs with center runs, and the interactions that only those runs tell from the blocks.
+CENTERED = {
+    "2^2 in 2": ("full_factorial", 2, {"n_blocks": 2, "n_center_points": 2}, ["A:B"]),
+    "2^2 twice in 2": ("full_factorial", 2, {"n_blocks": 2, "n_center_points": 2, "n_replicates": 2}, ["A:B"]),
+    "2^3 in 4": ("full_factorial", 3, {"n_blocks": 4, "n_center_points": 4}, ["A:B", "A:D", "B:D"]),
+    "2^4 in 4": ("full_factorial", 4, {"n_blocks": 4, "n_center_points": 4}, ["B:D"]),
+    "2^(5-1) in 2": ("fractional_factorial", 5, {"n_blocks": 2, "n_center_points": 2, "resolution": 5}, ["E:G"]),
+}
+
+
+@pytest.mark.parametrize("layout", CENTERED)
+def test_an_interaction_only_the_center_runs_tell_from_the_blocks_is_said_to_be_that(api, layout):
+    """It was said to take one value in each block, where a center run makes two, and to be told from none.
+
+    statsmodels tells it, with an interval that leaves out zero. The model leaves it out all the same, so the best
+    corner it finds is the wrong one here: the page says beside it that this can be so.
+    """
+    kind, factors, more, pairs = CENTERED[layout]
+    names = "ABDEG"[:factors]  # a factor C would hide the C() of the formula
+    made = api.ok("api_make_design", {"design_type": kind, "factors": factors_named(*names), "response": "y", **more})
+    study = held_of(made)
+    sheet = run_sheet(study)
+    x, block = coded(sheet, study["spec"]["factors"]), sheet["Block"].astype(float)
+    noise = np.random.default_rng(1).normal(0, 0.3, len(x))
+    y = 50 + x.to_numpy() @ np.array([3, 2, 1.5, 1, 0.7])[:factors] + 15 * (block == 2) + noise
+    y -= 4 * x[list(pairs[0].split(":"))].prod(axis=1)
+    fit = smf.ols(f"y ~ {' + '.join([*names, *pairs])} + C(Run_block)", x.assign(y=y, Run_block=block)).fit()
+    low, high = fit.conf_int().loc[pairs[0]]
+    assert low < -4 < high < -2, "statsmodels tells it"
+    analysis = api.ok("api_analyze_runs", {**study, "responses": y.tolist()})
+    one = len(pairs) == 1
+    listed = pairs[0].replace(":", "·") if one else "A·B, A·D and B·D"
+    note = next(note for note in analysis["notes"] if "confounded with the blocks" in note)
+    assert note == (
+        f"{listed} {'is' if one else 'are'} confounded with the blocks but for the center runs: in the other runs "
+        f"{'it' if one else 'each'} takes one value in each block. So only the center runs tell "
+        f"{'its effect' if one else 'their effects'} from the differences between blocks, and the model leaves "
+        f"{'it' if one else 'them'} out."
+    )
+    assert not set(pairs) & {c["term"] for c in analysis["coefficients"]}
+    assert analysis["left_to_centers"] == (
+        f"The model leaves out {listed}, which only the center runs tell from the differences between blocks. If "
+        f"{'it is' if one else 'one of them is'} real, a prediction here is off by what it adds or takes away, and the "
+        "best settings can be others."
+    )
+
+
+def test_center_runs_with_no_result_yet_tell_nothing_from_the_blocks(api):
+    study = held_of(_blocked(api, FACTORS[:2], n_center_points=2))
+    x = coded(run_sheet(study), FACTORS[:2])
+    y = [None if at.abs().max() == 0 else 50 + 3 * at["T"] + i for i, at in x.iterrows()]
+    analysis = api.ok("api_analyze_runs", {**study, "responses": y, "model": "interactions"})
+    assert analysis["notes"][0].startswith("T·P is confounded with the blocks: it takes one value in each block")
+    assert analysis["left_to_centers"] is None
 
 
 def test_a_blocked_fraction_estimates_what_the_blocks_and_aliases_leave(api):
