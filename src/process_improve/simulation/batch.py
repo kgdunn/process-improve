@@ -1569,13 +1569,23 @@ def variance_decomposition(
 ) -> pd.DataFrame:
     """Split the replay-policy titer variance into its three sources.
 
-    Runs four replay campaigns with the same size and schedule: all channels
-    on (the total), then each channel alone. The initial-condition bucket is
+    Runs four replay campaigns with the same size, schedule and seed: all
+    channels on (the total), then each channel alone. Batch ``i`` meets the
+    same disturbances in all four, so the campaigns differ only in the
+    channels that are on. The initial-condition bucket is
     what pre-batch (feedforward) trajectory adaptation could remove; the
     within-batch bucket is what only mid-course (feedback) correction can
     reach; the noise bucket is the floor. Because the model is nonlinear the
     three buckets do not sum exactly to the total; the difference is reported
     as the interaction residual rather than hidden.
+
+    The four variances are estimates from ``n_batches`` batches, and the
+    residual, a difference between them, is the least certain row: it carries
+    the chance correlation between the channels as well as the interaction. Read
+    each row with ``pct_of_total_se``. On the default simulator the interaction
+    is about 15% of the total variance (40 campaigns of 150 batches together),
+    and one campaign of 150 batches gives it with a standard error of about 10
+    percentage points, which falls with the square root of ``n_batches``.
 
     Parameters
     ----------
@@ -1587,7 +1597,7 @@ def variance_decomposition(
     trajectory : pd.DataFrame, optional
         The replayed schedule; defaults to the simulator's nominal.
     random_state : int, np.random.Generator, or None
-        Seed or generator; each campaign draws its own child seed.
+        Seed or generator; the four campaigns share one seed drawn from it.
 
     Returns
     -------
@@ -1595,8 +1605,10 @@ def variance_decomposition(
         Rows ``["measured initial conditions", "within-batch disturbance",
         "control and measurement noise", "interaction residual", "total"]``
         with columns ``variance`` [g^2/L^2], ``sd`` [g/L], ``cv_pct`` (sd as
-        a percentage of the all-channels mean titer) and ``pct_of_total``
-        (fraction of the total variance; the residual's fraction can be negative).
+        a percentage of the all-channels mean titer), ``pct_of_total``
+        (fraction of the total variance; the residual's fraction can be negative)
+        and ``pct_of_total_se`` (the standard error of ``pct_of_total``, in
+        percentage points, from the spread of the batches).
     """
     if not isinstance(simulator, BioreactorSimulator):
         raise TypeError(f"simulator must be a BioreactorSimulator; got {type(simulator).__name__}.")
@@ -1613,17 +1625,26 @@ def variance_decomposition(
         "within-batch disturbance": dataclasses.replace(cfg, ic_scale=0.0, noise_scale=0.0),
         "control and measurement noise": dataclasses.replace(cfg, ic_scale=0.0, within_batch_scale=0.0),
     }
-    variances: dict[str, float] = {}
-    mean_total = float("nan")
+    # The same seed for the four campaigns: with independent draws the residual would be mostly the
+    # sampling error of four unrelated variances.
+    seed = int(rng.integers(2**31))
+    titers = {}
     for label, channel_config in channel_configs.items():
         campaign = BioreactorSimulator(channel_config).simulate_campaign(
-            int(n_batches), policy="replay", trajectory=trajectory, random_state=rng.spawn(1)[0]
+            int(n_batches), policy="replay", trajectory=trajectory, random_state=seed
         )
-        titer = campaign.quality["titer"]
-        variances[label] = float(titer.var(ddof=1))
-        if label == "total":
-            mean_total = float(titer.mean())
+        titers[label] = campaign.quality["titer"].to_numpy(dtype=float)
+    return _variance_sources(pd.DataFrame(titers))
 
+
+def _variance_sources(titers: pd.DataFrame) -> pd.DataFrame:
+    """Build the table of :func:`variance_decomposition` from the titers of the four campaigns, one row per batch.
+
+    The standard error of a percentage ``100 V / T`` is by the delta method: a batch moves the variance
+    ``V`` by its squared deviation from the mean, less the average one, and moves ``T`` likewise.
+    """
+    variances = {str(label): float(titer.var(ddof=1)) for label, titer in titers.items()}
+    mean_total = float(titers["total"].mean())
     residual = variances["total"] - sum(v for k, v in variances.items() if k != "total")
     order = [
         "measured initial conditions",
@@ -1642,5 +1663,9 @@ def variance_decomposition(
     )
     frame["cv_pct"] = 100.0 * frame["sd"] / mean_total
     frame["pct_of_total"] = 100.0 * frame["variance"] / values["total"]
+    squares = (titers - titers.mean()) ** 2
+    squares["interaction residual"] = 2.0 * squares["total"] - squares.sum(axis=1)
+    moves = 100.0 * squares[order] - np.outer(squares["total"], frame["pct_of_total"])
+    frame["pct_of_total_se"] = moves.std(ddof=1) / values["total"] / math.sqrt(len(titers))
     frame.attrs["mean_titer_g_L"] = mean_total
     return frame

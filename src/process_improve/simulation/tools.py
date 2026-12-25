@@ -587,7 +587,8 @@ class DecomposeBatchQualityVarianceInput(BaseModel):
     description=(
         "Split the batch-to-batch final-quality variance of a replayed (golden batch) schedule into its "
         "sources: measured initial conditions, an unmeasured within-batch disturbance, and control plus "
-        "measurement noise, with the interaction residual reported separately. This answers the question "
+        "measurement noise, with the interaction residual reported separately and the standard error of each "
+        "fraction. This answers the question "
         "'we replicate our best batch's recipe exactly, why do the outcomes still differ?'. The "
         "initial-condition fraction is the part that adapting the schedule before the batch could address; "
         "the within-batch fraction is observable only while the batch runs, so it is the part a mid-course "
@@ -633,6 +634,7 @@ def decompose_batch_quality_variance(spec: DecomposeBatchQualityVarianceInput) -
                         "sd_g_L": float(row["sd"]),
                         "cv_pct": float(row["cv_pct"]),
                         "pct_of_total": float(row["pct_of_total"]),
+                        "pct_of_total_se": float(row["pct_of_total_se"]),
                     }
                     for source, row in frame.iterrows()
                 ],
@@ -640,9 +642,11 @@ def decompose_batch_quality_variance(spec: DecomposeBatchQualityVarianceInput) -
                     "'measured initial conditions' is addressable before the batch starts (feedforward "
                     "adaptation of the schedule); 'within-batch disturbance' is observable only through the "
                     "trajectories while the batch runs, so only a mid-course correction can address it; "
-                    "'control and measurement noise' is the irreducible floor. The buckets need not sum to "
-                    "the total because the process model is nonlinear; the difference is the interaction "
-                    "residual."
+                    "'control and measurement noise' is the irreducible floor. 'pct_of_total_se' is the standard "
+                    "error of 'pct_of_total', in percentage points: give each fraction with it. The buckets need "
+                    "not sum to the total. The difference, the interaction residual, is the effect of the "
+                    "nonlinear process model plus the sampling error of the four variances, so a residual within "
+                    "two standard errors of zero does not show an interaction; more batches narrow it."
                 ),
             }
         )

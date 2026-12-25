@@ -83,7 +83,9 @@ _GOLDEN_BATCH_BASELINE = AnalysisRecipe(
             directive=(
                 "Decompose the variance: decompose_batch_quality_variance(random_state=0). Present the four "
                 "sources (measured initial conditions, within-batch disturbance, noise, interaction "
-                "residual) with their fractions, and state which intervention reaches which share: schedule "
+                "residual) with their fractions and the standard error of each (pct_of_total_se), and call the "
+                "residual an interaction only when it is more than two standard errors from zero. State which "
+                "intervention reaches which fraction: schedule "
                 "adaptation before the batch for the first, mid-course correction at decision points for "
                 "the second, neither for the floor."
             ),

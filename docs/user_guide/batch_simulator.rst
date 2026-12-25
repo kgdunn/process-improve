@@ -107,9 +107,11 @@ floor) arose during the batches:
     )
     same_z_campaign = same_z.simulate_campaign(50, policy="replay", random_state=0)
 
-And the decomposition, which runs the four campaigns and reports the
-interaction residual of the nonlinear model explicitly instead of forcing the
-buckets to sum:
+And the decomposition, which runs the four campaigns on the same batches and
+reports the interaction residual of the nonlinear model explicitly instead of
+forcing the buckets to sum. Each fraction is an estimate from ``n_batches``
+batches, so read it with its standard error, ``pct_of_total_se``; the residual
+is the least certain of them:
 
 .. code-block:: python
 
