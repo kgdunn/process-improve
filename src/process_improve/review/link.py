@@ -64,11 +64,11 @@ def load(path: Path) -> ModuleType:
 
 
 def main_fit(review: dict[str, Any], calls: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Return the fit to open: the analyze_experiment call the most claims cite, else the last one made."""
+    """Return the fit to open: the analyze_experiment call the most claims cite, else the last one of the most runs."""
     fits = [c for c in calls if c["tool"] == "analyze_experiment" and c["input"].get("response_column")]
     fits = [c for c in fits if c["input"].get("design_matrix") and c.get("outcome", "ok") == "ok"]
     cited = Counter(c["recomputed"]["call"] for c in review["claims"] if c.get("recomputed"))
-    return max(fits, key=lambda c: (cited[c["id"]], calls.index(c)), default=None)
+    return max(fits, key=lambda c: (cited[c["id"]], len(c["input"]["design_matrix"]), calls.index(c)), default=None)
 
 
 def number(text: object) -> float | None:

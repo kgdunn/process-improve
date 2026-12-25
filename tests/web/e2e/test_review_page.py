@@ -1938,13 +1938,15 @@ def test_a_table_of_runs_is_reviewed_by_fixed_rules_with_no_relay_and_no_model(p
     assert page.inner_text("#shown-title") == "Your table of runs"
     assert page.inner_text("#shown-kind").startswith("Your table of runs, as the rules read it. No language model")
     made = page.evaluate(ROWS)
-    assert [(row["id"], row["state"]) for row in made] == [("T1", "ok"), ("T2", "ok"), ("T3", "ok")]
+    assert [(row["id"], row["state"]) for row in made] == [(f"T{at}", "ok") for at in range(1, 5)], (
+        "T4 has the curvature"
+    )
     reasons = page.locator("#steps .steps__why").all_inner_texts()
-    assert len(reasons) == 3, "each row says why the rules ask for its calculation"
+    assert len(reasons) == 4, "each row says why the rules ask for its calculation"
     assert all(reason for reason in reasons)
     asked = [fn for fn in page.asked if fn != "api_tools"]
     assert asked[0] == "api_table"
-    assert asked.count("api_call") == 3
+    assert asked.count("api_call") == 4
     assert asked[-3:] == ["api_rules_review", "api_study", "api_report"]
     assert "api_answer" not in asked, "no language model asked for anything"
     assert to_relay == [], "and nothing was sent to the relay"

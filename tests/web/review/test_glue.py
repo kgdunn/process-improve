@@ -13,6 +13,7 @@ import io
 import json
 import re
 import sys
+import unicodedata
 import zipfile
 import zlib
 from pathlib import Path
@@ -269,6 +270,125 @@ def test_a_word_document_is_read_as_its_paragraphs_and_the_rows_of_its_tables(gl
     assert lines[4:8] == rows, "a table's row is one line: each run of line breaks in a cell is one space"
     assert lines[8] == "y = 21.4 + 3.2x", "an equation's text, and nothing that was struck out"
     assert report["shape"] == "pppprrrrp", "one character for each line: a paragraph, or a row of the table"
+
+
+def run(text: str, how: str = "", style: str = "") -> str:
+    """Return a run of a Word paragraph, ``how`` superscript or subscript, or so by the ``style`` of its characters."""
+    said = f'<w:vertAlign w:val="{how}"/>' if how else ""
+    said += f'<w:rStyle w:val="{style}"/>' if style else ""
+    return f'<w:r><w:rPr>{said}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def up(text: str) -> str:
+    return run(text, "superscript")
+
+
+def down(text: str) -> str:
+    return run(text, "subscript")
+
+
+def math(text: str) -> str:
+    return f"<m:r><m:t>{text}</m:t></m:r>"
+
+
+def laid(kind: str, properties: str = "", **parts: str) -> str:
+    """Return a part of a Word equation: ``f`` is a fraction, with its ``num`` and its ``den``."""
+    held = "".join(f"<m:{name}>{part}</m:{name}>" for name, part in parts.items())
+    return f"<m:{kind}><m:{kind}Pr>{properties}</m:{kind}Pr>{held}</m:{kind}>"
+
+
+def text_of_word(glue: ModuleType, *paragraphs: str, styles: str = "") -> str:
+    """Return what the page reads of a Word document with these paragraphs, after one that is long enough to review."""
+    space = "http://schemas.openxmlformats.org"
+    spaces = f'xmlns:w="{space}/wordprocessingml/2006/main" xmlns:m="{space}/officeDocument/2006/math"'
+    spaces += f' xmlns:mc="{space}/markup-compatibility/2006"'
+    held = "".join(part if part.startswith("<w:tbl>") else f"<w:p>{part}</w:p>" for part in paragraphs)
+    xml = f"<w:document {spaces}><w:body><w:p>{run(WORDS * 3)}</w:p>{held}</w:body></w:document>"
+    report = read(glue, "report.docx", word_document(xml, styles and f"<w:styles {spaces}>{styles}</w:styles>"))
+    assert report["ok"], report.get("error")
+    assert len(report["shape"]) == report["text"].count("\n") + 1
+    return report["text"].split("\n", 1)[1]
+
+
+HALVES = laid("f", num=math("3"), den=math("8"))
+
+
+@pytest.mark.parametrize(
+    ("paragraph", "read_as"),
+    [
+        # the powers and units of a result: 10-3, 104 mm2 and a 26-2 design, before
+        (run("p = 1.5 x 10") + up("-3") + run(" and"), "p = 1.5 x 10^-3 and"),
+        (run("10") + up("4") + run(" mm") + up("2") + run("."), "10^4 mm^2."),
+        (run("A 2") + up("6") + up("-2") + run(" design"), "A 2^(6-2) design"),
+        (run("10") + up("−3"), "10^−3"),  # noqa: RUF001 - a typeset minus sign
+        (run("x") + up("2") + run("y"), "x^(2)y"),
+        (run("N m") + up("-1 ") + run("s"), "N m^-1 s"),
+        (
+            run("x") + down("1") + run(" and x") + down("i,j") + run(", H") + down("0") + run(":"),
+            "x_1 and x_(i,j), H_0:",
+        ),
+        (run("s") + down("p") + up("2"), "s_p^2"),
+        (run("the 5") + up("th") + run(" run"), "the 5th run"),
+        (run("Yield") + up("*") + run(" 12") + up(" ") + run("kg"), "Yield^* 12 kg"),
+        (run("10") + run("5", style="Raised") + run(" x") + run("2", style="Plain"), "10^5 x2"),
+        (run("10") + run("5", "baseline", "Raised"), "105"),
+        (run("2") + "<w:r><w:noBreakHyphen/></w:r>" + run("3 bar"), "2-3 bar"),
+        # equations: 124, s=3852 and F=S1S2, before
+        (run("F = ") + f"<m:oMath>{laid('f', num=math('12'), den=math('4'))}</m:oMath>", "F = 12/4"),
+        (math("s=") + HALVES + laid("sSup", e=math("5"), sup=math("2")), "s=(3/8)5^2"),
+        (run("2") + HALVES + run(" in"), "2(3/8) in"),
+        (HALVES + HALVES, "(3/8)(3/8)"),
+        (math("1+") + HALVES + math("+2"), "1+3/8+2"),
+        (laid("f", num=math("a+b"), den=math("2")), "(a+b)/2"),
+        (laid("f", '<m:type m:val="noBar"/>', num=math("6"), den=math("2")), "(6 over 2)"),
+        (laid("sSup", e=HALVES, sup=math("n-1")), "(3/8)^(n-1)"),
+        (laid("sSup", e=laid("d", e=HALVES), sup=math("2")) + math("7"), "(3/8)^(2)7"),
+        (laid("sSub", e=math("t"), sub=math("0.025")), "t_0.025"),
+        (laid("sSubSup", e=math("x"), sub=math("1"), sup=math("2")), "x_1^2"),
+        (laid("sPre", sub=math("6"), sup=math("12"), e=math("C")), "_6^(12)C"),
+        (laid("rad", e=math("5")) + laid("rad", deg=math("3"), e=math("8")), "√(5)(8)^(1/3)"),
+        (laid("d", '<m:begChr m:val="["/><m:endChr m:val="]"/>', e=math("1,2")), "[1,2]"),
+        (laid("d", e=laid("d", e=math("a")) + math("+") + laid("d", e=math("b"))), "((a)+(b))"),
+        (laid("rad", e=laid("d", e=math("a")) + laid("d", e=math("b"))), "√((a)(b))"),
+        (laid("nary", '<m:chr m:val="∑"/>', sub=math("i=1"), sup=math("4"), e=math("y")), "∑_(i=1)^4 y"),
+        (laid("func", fName=math("ln"), e=math("2")) + math("3"), "ln(2)3"),
+        (laid("limLow", e=math("min"), lim=math("x")), "min_x"),
+        (laid("limUpp", e=math("y"), lim=math("2")), "y^2"),
+        (laid("bar", '<m:pos m:val="top"/>', e=math("y")) + math("=4"), "ȳ=4"),
+        (laid("bar", e=math("y")) + laid("acc", e=math("y")), "yŷ"),
+        ("<m:m><m:mr><m:e><m:r><m:t>1</m:t></m:r></m:e><m:e><m:r><m:t>2</m:t></m:r></m:e></m:mr></m:m>", "[1 2]"),
+        ("<m:eqArr><m:e><m:r><m:t>a=1</m:t></m:r></m:e><m:e><m:r><m:t>2b=3</m:t></m:r></m:e></m:eqArr>", "a=1; 2b=3"),
+        (laid("borderBox", e=math("F=9")), "F=9"),
+        (laid("rad", e="") + math("5"), "√()5"),  # a box of the equation that was never filled
+    ],
+)
+def test_the_numbers_of_a_word_document_are_the_ones_it_shows(glue: ModuleType, paragraph: str, read_as: str) -> None:
+    """The text of every run was joined with nothing between, so the review compared other numbers with the tools'."""
+    styles = "".join(
+        f'<w:style w:type="character" w:styleId="{name}"><w:name w:val="{name}"/><w:rPr>{how}</w:rPr></w:style>'
+        for name, how in (("Raised", '<w:vertAlign w:val="superscript"/>'), ("Plain", ""))
+    )
+    text = text_of_word(glue, paragraph, styles=styles)
+    assert unicodedata.normalize("NFC", text) == read_as
+
+
+def test_a_table_of_a_word_document_keeps_its_powers_and_a_text_box_is_read_once(glue: ModuleType) -> None:
+    cells = [run("Area (mm") + up("2") + run(")"), run("p"), run("10") + up("4"), run("2 x 10") + up("-4")]
+    row = "<w:tr><w:tc><w:p>{}</w:p></w:tc><w:tc><w:p>{}</w:p></w:tc></w:tr>"
+    table = f"<w:tbl>{row.format(*cells[:2])}{row.format(*cells[2:])}</w:tbl>"
+    box = f"<w:txbxContent><w:p>{run('s = 0.21')}</w:p><w:p>{run('n = 3')}</w:p></w:txbxContent>"
+    twice = (
+        "<w:r><mc:AlternateContent><mc:Choice>{}</mc:Choice><mc:Fallback>{}</mc:Fallback></mc:AlternateContent></w:r>"
+    )
+    text = text_of_word(
+        glue, table, run("See the box.") + twice.format(box, box) + run("4 runs"), twice.format("", box)
+    )
+    lines = [line for line in text.splitlines() if line]
+    assert lines[:2] == ["Area (mm^2) | p", "10^4 | 2 x 10^-4"]
+    assert lines[2:] == ["See the box.", "s = 0.21", "n = 3", "4 runs", "s = 0.21", "n = 3"], (
+        "the old form, for want of one"
+    )
+    assert schema._words("an area of 10^4 mm^2") in schema._words("It has an area of 10^4\nmm^2."), "it can be quoted"
 
 
 def styled_word_document(styles: bool = True, padding: int = 0) -> bytes:
@@ -704,7 +824,7 @@ def by_rule(glue: ModuleType, table: dict, report: str = "") -> tuple[dict, list
     """Review a table as the page does: ask for the plan, make its calls, and ask again until it holds no new call."""
     made: list[dict] = []
     while True:
-        plan = ask(glue, "api_rules_plan", {"table": table, "calls": made})
+        plan = ask(glue, "api_rules_plan", {"table": table, "calls": made, "report": report})
         assert plan["ok"], plan.get("error")
         new = [call for call in plan["calls"] if call["id"] not in {record["id"] for record in made}]
         if not new:
@@ -760,6 +880,7 @@ def test_a_report_given_with_a_table_has_its_numbers_compared_and_is_quoted(
         ("api_rules_plan", {"table": {}, "calls": [{}] * 201}, "at most 200 calls"),
         ("api_rules_plan", {"table": {"columns": [], "rows": []}}, "A table needs a factor"),
         ("api_rules_plan", {"calls": []}, "table"),
+        ("api_rules_plan", {"table": SMALL, "calls": [], "report": 7}, "A report is text"),
         ("api_rules_review", {"table": {}, "calls": {}}, "A review by rule takes a table"),
         ("api_rules_review", {"table": SMALL, "calls": [], "report": 7}, "A report is text"),
         ("api_rules_review", {"table": SMALL, "calls": [], "report": "x" * 200_001}, "at most 200000 characters"),
@@ -771,6 +892,17 @@ def test_what_the_page_sends_for_a_review_by_rule_is_checked(
     refused = ask(glue, fn, payload)
     assert not refused["ok"]
     assert reason in refused["error"]
+
+
+def test_a_report_of_a_smaller_model_asks_for_a_fit_of_its_terms(glue: ModuleType) -> None:
+    asked = [
+        {"table": SMALL, "calls": [], "report": text} for text in ("", "| Term | Effect |\n|---|---|\n| A | 1.4 |")
+    ]
+    alone, beside = (
+        [call["input"].get("model") for call in ask(glue, "api_rules_plan", each)["calls"]] for each in asked
+    )
+    assert "A" not in alone
+    assert beside == [*alone, "A"]
 
 
 def test_a_table_no_call_was_made_for_is_reviewed_as_far_as_the_rules_can_tell(glue: ModuleType) -> None:

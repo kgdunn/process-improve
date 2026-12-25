@@ -1550,12 +1550,38 @@ What a careful reader, or an organization, asks before using a tool.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,
     degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
+    The model fitted is the richest one whose terms the runs with a result can estimate, beside their
+    blocks: a term confounded with the blocks, and a setting that moves with another in every run,
+    are named and left out. The centre runs of a
+    two-level design are its check for curvature, one centre run included, and one that shows a
+    curve is not called a run out of line. With settings typed as they were measured, or with three
+    settings of some factors, curvature is tested by one term, the sum of the squared settings; where
+    the runs cannot tell it from other effects, the review says that no test was made. Factors that add up to one total in every run, as
+    fractions, percentages or amounts, are read as the parts of a mixture, beside any process
+    factors: a blending model is fitted, and their correlation is not called a fault. A factor of three
+    labels or more is fitted by its coefficients. A fit that the tools refuse is said to be
+    refused, with the reason, and is not taken for a table with no results.
     The spread of the residuals is judged against pure noise on the same runs, so runs made in
     duplicate do not raise a doubt by themselves. Where the runs cannot show whether the spread is
     even, as with every setting made twice and a term for each, the review does not call it even.
     Each calculation is a row of the table that says why it is made. A report on the same runs
-    is optional: each effect and coefficient it prints, in a table or a sentence, is compared
-    with what the tools compute. The review says that fixed rules wrote it, leaves the checks
+    is optional: each effect, coefficient, standard error, t ratio and p-value it prints in a
+    table, and each number of the fit in a sentence, is compared with what the tools compute. A
+    table that lists some terms of the model is compared with a fit of those terms, as a report
+    of a reduced model prints. The review counts three kinds apart. Numbers that are the fit's.
+    Numbers that are the fit's by one reading of their whole column. The column's own heading
+    can state it ("Effect", "p-value (one-sided)", "Coefficient (natural units)"), and the column
+    is judged by it. A reading that no heading states counts only when it gives every number of
+    the column: the review then says how the numbers stand to the fit's ("each is twice the
+    fit's"), and that it cannot tell. And numbers that are wrong: out of line with their column,
+    or with their row (a coefficient over its standard error is its t ratio, and the p-value
+    follows from that). In a column that holds effects in some rows and coefficients in others,
+    the rows that are not the fit's are named, and no other row is called wrong. A heading that
+    names what the rules do not compute, such as robust errors, keeps its column from being
+    judged; so does a caption or footnote of the table that says it of the statistic by name
+    ("p-values adjusted by ..."), which the review quotes. No other words of the report change
+    a mark, and none confirm a number. A column or a table that was not read is named, and so is
+    how many runs the check for runs out of line could not judge. The review says that fixed rules wrote it, leaves the checks
     that need a reader marked as not checked, and is checked and drawn as any other, with the
     Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
     review ends, the page asks the site for one small file, so that the site can count the
@@ -1567,7 +1593,8 @@ What a careful reader, or an organization, asks before using a tool.
     it to you with its headings, lists and tables drawn: a report written in Markdown, a Word
     document, a PDF page by page, a workbook sheet by sheet. Only that
     text is sent, after a code mailed to your email address confirms the
-    address. A language model reads it, and each calculation it asks for runs in your browser, as
+    address. In a Word document, a raised number is written after a ^ and a lowered one after a _
+    (10^-3, x_1), a fraction of an equation as 12/4, and a text box is read once. A language model reads it, and each calculation it asks for runs in your browser, as
     a row of a table added when the calculation starts. The page goes to that table when the review
     starts, keeps the line that says what is happening on the screen as rows are added, and brings
     the review to the screen when it is ready; if you scroll to another part of the page, it leaves
@@ -1597,7 +1624,12 @@ What a careful reader, or an organization, asks before using a tool.
     experiment in it, a production schedule for one, gets a short review headed "No designed
     experiment to review": no tool is run, and the table of calculations says so. The review's headline is drawn in
     the colour of its most serious finding: red when the conclusions or the plan do not hold, ochre when they hold with
-    limits, plain ink when only the document has errors to fix, and green when nothing was found. An address has one review a
+    limits, plain ink when only the document has errors to fix, and green when nothing was found. It
+    says no more than the review did. A conclusion marked not supported, or a check marked a
+    problem, counts as a finding does. A review that judged no conclusion, as every review by fixed
+    rules, does not say that the conclusions hold, and one with a check left unanswered does not say
+    that the design is sound: these are in plain ink. Numbers of a report that were not reproduced are
+    said so in the headline, in ochre. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
     that you can ask for a new code and send the report again. Nothing of the report is kept. A box, "Keep

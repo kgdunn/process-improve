@@ -40,12 +40,26 @@ import json
 import math
 import re
 from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-from . import calls
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, _mixture_components
+from process_improve.experiments.analysis import _looks_like_mixture
+from process_improve.experiments.designs_mixture_process import (
+    MixtureProcessModel,
+    mixture_process_model,
+    scheffe_terms,
+)
+
+from . import calls, readings
 from .schema import CHECKS, same
 
 #: Where each rule draws its lines: at or past the first number a concern, at or past the second a problem.
@@ -59,6 +73,7 @@ LIMITS = {
 P_VALUE = 0.05
 MOST_RESPONSES = 5
 MOST_CLAIMS = 120
+MOST_REDUCED = 5  # the tables of a report whose own model is fitted
 QUOTED_MOST = 300  # a quotation's longest length in a review
 #: The names the tools keep for themselves: the block of a run, and its place in the order the runs were made.
 KEPT_NAMES = {"Block", "RunOrder"}
@@ -85,6 +100,8 @@ class Runs:
     numbers: list[int]  # each run's row in the table, from 1
     ordered: bool  # the rows are in the order the runs were made
     left_out: int  # rows with no setting for some factor
+    parts: list[str]  # the factors that are the parts of a mixture; none of a table of independent factors
+    total: float  # what the parts of each run add up to
 
     @property
     def names(self) -> list[str]:
@@ -96,8 +113,10 @@ class Runs:
         return next((c["heading"] for c in self.factors + self.responses if c["name"] == name), name)
 
     def headed(self, term: str) -> str:
-        """Return a term of the model in the table's headings: ``A:B`` as ``A x B``."""
-        return " x ".join(self.heading(name) for name in term.split(":"))
+        """Return a term of the model in the table's headings: ``A:B`` as ``A x B``, and ``C[S.P]`` as ``C at P``."""
+        found = (re.fullmatch(r"(\w+)\[S\.(.*)\]", part) for part in re.split(r":(?![^\[]*\])", term))
+        parts = zip(re.split(r":(?![^\[]*\])", term), found, strict=True)
+        return " x ".join(f"{self.heading(at[1])} at {at[2]}" if at else self.heading(part) for part, at in parts)
 
     def worded(self, aliases: str) -> str:
         """Return a chain of aliases, ``A = B:C + D:E``, in the table's headings."""
@@ -112,25 +131,39 @@ class Runs:
         return tuple(row[name] for name in self.names)
 
     def coded(self) -> list[dict[str, Any]]:
-        """Return the factors' settings with each numeric factor from -1 at its lowest to +1 at its highest."""
+        """Return the factors' settings with each numeric factor from -1 at its lowest to +1 at its highest.
+
+        The parts of a mixture are fractions of its run's own total instead, so thirds printed as 0.33 add up to 1.
+        """
         ends = {n: (min(r[n] for r in self.rows), max(r[n] for r in self.rows)) for n in self.names if self.numeric(n)}
 
-        def code(name: str, value: Any) -> Any:  # noqa: ANN401 - a setting: a number, or a category's name
+        def code(name: str, row: dict[str, Any]) -> Any:  # noqa: ANN401 - a setting: a number, or a category's name
+            value = row[name]
+            if name in self.parts:
+                return value / sum(row[part] for part in self.parts)
             if name not in ends:
                 return value
             low, high = ends[name]
             return round(2 * (value - low) / (high - low) - 1, 6)
 
-        return [{name: code(name, row[name]) for name in self.names} for row in self.rows]
+        return [{name: code(name, row) for name in self.names} for row in self.rows]
 
     def centre(self) -> list[bool]:
         """Say of each run whether it is a centre run: every factor a number, at the middle of its range."""
-        if not all(self.numeric(name) for name in self.names):
+        if self.parts or not all(self.numeric(name) for name in self.names):
             return [False] * len(self.rows)
         return [not any(row.values()) for row in self.coded()]
 
+    def middle(self) -> list[bool]:
+        """Say of each run whether it is a centre run, or one as near to it as settings typed as measured are."""
+        if self.parts or not all(self.numeric(name) for name in self.names):
+            return [False] * len(self.rows)
+        return [all(abs(setting) < 1 - MIDDLE for setting in row.values()) for row in self.coded()]
+
     def two_level(self) -> bool:
-        """Whether every factor is at two settings, the centre runs aside."""
+        """Whether every factor is at two settings, the centre runs aside. The parts of a mixture have no levels."""
+        if self.parts:
+            return False
         corners = [row for row, centre in zip(self.rows, self.centre(), strict=True) if not centre]
         return all(len({row[name] for row in corners}) == 2 for name in self.names)
 
@@ -180,7 +213,44 @@ def read(table: dict[str, Any]) -> Runs:
         raise ValueError("A table needs three runs or more, and a factor with two settings or more.")
     title = str(table.get("title") or f"A table of {len(runs)} runs")[:120]
     numbers, ordered = [number for number, _ in kept], bool(orders) or table.get("in_run_order") is True
-    return Runs(title, factors, responses, bool(blocks), runs, numbers, ordered, len(rows) - len(kept))
+    left_out, blend = len(rows) - len(kept), _parts([c["name"] for c in factors], runs)
+    return Runs(title, factors, responses, bool(blocks), runs, numbers, ordered, left_out, *blend)
+
+
+def _parts(names: list[str], runs: list[dict[str, Any]]) -> tuple[list[str], float]:
+    """Return the factors that are the parts of a mixture, and what the parts of each run add up to; or none, and 1.
+
+    The library says what a mixture is, of fractions that add up to 1. A table can give the parts as percentages or
+    amounts, beside the settings of a process: so the parts are the factors that a least-squares fit needs to give 1
+    in every run, and the library is asked of their fractions. Two amounts with one sum are left as factors: nothing
+    tells them from two settings that were changed together.
+    """
+    numeric = [name for name in names if all(isinstance(run[name], int | float) for run in runs)]
+    settings = pd.DataFrame(runs)[names]
+    values = settings[numeric].to_numpy(dtype=float)
+    if len(numeric) < 2 or not np.isfinite(values).all():
+        return [], 1.0
+    weights = np.linalg.lstsq(values, np.ones(len(values)), rcond=None)[0]
+    parts = [name for name, weight in zip(numeric, weights, strict=True) if weight > weights.max() / 2]
+    sums = settings[parts].to_numpy(dtype=float).sum(axis=1)
+    total = float(np.median(sums))
+    if len(parts) < (2 if abs(total - 1) <= BLEND_SUM_TOLERANCE else 3) or sums.min() <= 0:
+        return [], 1.0
+    # Independent factors that hardly move add up to nearly one sum too, so the sum must move less than each part does:
+    # ten times less, or half as much where the rounding of the cells, half a unit of their last decimal, explains it.
+    cells = settings[parts].to_numpy(dtype=float).ravel().tolist()
+    decimals = max(0, *(-int(Decimal(repr(cell)).normalize().as_tuple().exponent) for cell in cells))
+    rounded = float(np.abs(sums - total).max()) <= len(parts) * 0.5000001 * 10.0**-decimals
+    moved = float(np.ptp(settings[parts].to_numpy(dtype=float), axis=0).min())
+    if float(np.ptp(sums)) > moved / (2 if rounded else 10):
+        return [], 1.0
+    others = [name for name in names if name not in parts]
+    blend = settings[parts].astype(float).div(sums, axis=0)  # so that thirds printed as 0.33 add up to 1
+    if not others:
+        return (parts, total) if _looks_like_mixture(blend, parts) else ([], 1.0)
+    # The process settings only have to be outside 0 to 1, where the library would take them for parts too.
+    beside = blend.assign(**{name: 2.0 + np.arange(len(blend)) for name in others})
+    return (parts, total) if _mixture_components(beside, names) else ([], 1.0)
 
 
 def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> list[tuple[int, list[Any]]]:
@@ -211,17 +281,215 @@ def _in_order(kept: list[tuple[int, list[Any]]], at: int, block: int | None) -> 
     return sorted(kept, key=key)
 
 
-def model_for(runs: Runs) -> str:
-    """Name the richest model the distinct settings can fit: quadratic, interactions, or main effects."""
-    levels = [len({row[name] for row in runs.rows}) for name in runs.names]
-    columns = [1 if runs.numeric(name) else count - 1 for name, count in zip(runs.names, levels, strict=True)]
-    main = 1 + sum(columns)
-    crossed = main + sum(a * b for a, b in combinations(columns, 2))
-    curved = crossed + len(columns)
-    points = len({runs.settings(row) for row in runs.rows})
-    if all(runs.numeric(name) for name in runs.names) and min(levels) >= 3 and points >= curved:
-        return "quadratic"
-    return "interactions" if points >= crossed else "main_effects"
+@dataclass(frozen=True)
+class Model:
+    """The model the rules fit to the runs that have a result, and what those runs cannot tell apart."""
+
+    kind: str  # quadratic, interactions or main_effects; of a mixture, quadratic, linear, or none that can be estimated
+    tool: str  # as the tools take it: a name they know, or a formula
+    terms: tuple[str, ...]
+    confounded: tuple[str, ...] = ()  # the terms left out because they cannot be told from the blocks
+    together: tuple[tuple[str, ...], ...] = ()  # a factor left out, and the ones it moves with in every run
+    choice: bool = False  # another term could be left out for the blocks in place of the one that is
+    missing: tuple[str, ...] = ()  # the blending terms left out because the results they need are blank
+
+
+#: The kinds of model, the richest first.
+RICHEST_FIRST = ("quadratic", "interactions", "linear", "main_effects", "")
+#: A square or a product is a term only where at least this much of it is no other term's. Settings typed as they were
+#: measured tell apart the squares of a two-level design, and the products a fraction aliases, by their scatter alone.
+#: A run is judged by its residual only where the fit leaves it as much of its own error.
+OWN = 0.1
+#: The least that a square, or the sum of them, moves over the runs before it can show a curve, with each setting from
+#: -1 to +1: less is the scatter of settings that were typed as measured.
+LEAST_BEND = 0.5
+#: A factor that follows from so many others is said to move with them; past it, the runs are too few for the factors.
+MOST_PARTNERS = 3
+
+
+def model_for(runs: Runs, response: str = "") -> str:
+    """Name the richest model whose terms can be estimated, as the tools take it: from the results of a response.
+
+    With no response named, it is the richest of the responses' models, or that of a plan's runs.
+    """
+    return _model_of(runs, response).tool
+
+
+def _model_of(runs: Runs, response: str = "") -> Model:
+    """Choose the model by the matrix that is fitted: the runs with a result, and their blocks beside the factors."""
+    if response:
+        rows = [at for at, row in enumerate(runs.rows) if row[response] is not None]
+        return (_blending if runs.parts else _factorial)(runs, rows)
+    measured = [c["name"] for c in runs.responses if sum(row[c["name"]] is not None for row in runs.rows) >= 3]
+    if not measured:
+        return (_blending if runs.parts else _factorial)(runs, list(range(len(runs.rows))))
+    return min((_model_of(runs, name) for name in measured), key=lambda model: RICHEST_FIRST.index(model.kind))
+
+
+def _factorial(runs: Runs, rows: list[int]) -> Model:
+    """Choose the model of independent factors: quadratic, with two-factor interactions, or main effects.
+
+    The number of distinct settings does not say it: the centre runs of a two-level design give each factor a third
+    setting, and one degree of freedom for all the squares together; and a fraction of resolution IV can hold more
+    settings than there are two-factor interactions, and alias them with one another. A term that cannot be told from
+    the blocks is left out and named, as is a factor that moves with others in every run.
+    """
+    coded = [runs.coded()[at] for at in rows]
+    ones, blocks = np.ones((len(rows), 1)), _blocks_of(runs, rows)
+    main: dict[str, np.ndarray] = {}
+    together = []
+    for name in runs.names:
+        column = _columns_of([row[name] for row in coded], runs.numeric(name))
+        if column.shape[1] and _estimable([ones, *main.values(), column]):
+            main[name] = column
+            continue
+        weights = np.linalg.lstsq(np.hstack([ones, *main.values()]), column, rcond=None)[0][1:]
+        owners = [other for other, columns in main.items() for _ in range(columns.shape[1])]
+        partners = tuple(dict.fromkeys(o for o, w in zip(owners, weights, strict=True) if np.abs(w).max() > 1e-6))
+        # Where the factors before it use up the settings, any column follows from them all: only a twin says anything.
+        spent = 1 + len(owners) >= len({runs.settings(runs.rows[at]) for at in rows})
+        if (
+            not 1 <= len(partners) <= (1 if spent else MOST_PARTNERS)
+        ):  # too few runs, or a factor that never moved in them
+            return Model("main_effects", "main_effects", tuple(runs.names))
+        together.append((name, *partners))
+    crossed = {
+        f"{a}:{b}": np.hstack([main[a][:, [i]] * main[b] for i in range(main[a].shape[1])])
+        for a, b in combinations(main, 2)
+    }
+    squares = {f"I({name} ** 2)": column**2 for name, column in main.items()} if _all_numbers(runs, main) else {}
+    straight = [ones, *main.values(), *crossed.values()]
+    if squares and _estimable([*straight, *squares.values()]) and _stands_alone(straight, list(squares.values())):
+        kind, terms = "quadratic", main | crossed | squares
+    elif _estimable(straight) and _stands_alone([ones, *main.values()], list(crossed.values())):
+        kind, terms = "interactions", main | crossed
+    else:
+        kind, terms = "main_effects", dict(main)
+    kept, confounded = _beside_blocks([ones, *blocks], terms, [name for name in terms if name in crossed])
+    if not kept:
+        return Model("main_effects", "main_effects", tuple(runs.names), confounded, tuple(together))
+    formula = " + ".join([*kept, *(["Block"] if runs.block else [])])
+    return Model(kind, formula if confounded or together else kind, kept, confounded, tuple(together))
+
+
+def _all_numbers(runs: Runs, names: Iterable[str]) -> bool:
+    return all(runs.numeric(name) for name in names)
+
+
+def _stands_alone(others: list[np.ndarray], terms: list[np.ndarray]) -> bool:
+    """Whether each square or product is more than what the other terms, its like among them, already say."""
+    for at, term in enumerate(terms):
+        # Four settings or more, all near the two ends of the range, are two that were typed as measured.
+        if len(np.unique(term)) > 3 and np.ptp(term) < LEAST_BEND:
+            return False
+        rest = np.hstack([*others, *terms[:at], *terms[at + 1 :]])
+        left = term - rest @ np.linalg.lstsq(rest, term, rcond=None)[0]
+        if np.any(np.linalg.norm(left, axis=0) < OWN * np.linalg.norm(term - term.mean(axis=0), axis=0)):
+            return False
+    return True
+
+
+def _blocks_of(runs: Runs, rows: list[int]) -> list[np.ndarray]:
+    """Return the columns the blocks of some runs take in a model: none for one block."""
+    columns = [_columns_of([runs.rows[at]["Block"] for at in rows], numeric=False)] if runs.block else []
+    return [block for block in columns if block.shape[1]]
+
+
+def _beside_blocks(
+    held: list[np.ndarray], terms: dict[str, np.ndarray], products: Sequence[str] = ()
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Split the terms of a model into the ones the runs can tell from the blocks, and the ones they cannot.
+
+    Without a factor, its products and its square mean nothing: they are left out with it. A product of ``products``
+    that is told from the blocks by the scatter of measured settings alone is not told from them.
+    """
+    others = {name: [*held, *(columns for other, columns in terms.items() if other != name)] for name in products}
+    alone = {name for name in products if not _stands_alone(others[name], [terms[name]])}
+    if _estimable([*held, *terms.values()]) and not alone:
+        return tuple(terms), ()
+    kept: dict[str, np.ndarray] = {}
+    lost: list[str] = []
+    for term, columns in terms.items():
+        whole = not any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", term) for name in lost)
+        rest = [*held, *kept.values()]
+        if whole and _estimable([*rest, columns]) and (term not in products or _stands_alone(rest, [columns])):
+            kept[term] = columns
+        else:
+            lost.append(term)
+    return tuple(kept), tuple(lost)
+
+
+def _could_be_another(
+    held: list[np.ndarray], terms: dict[str, np.ndarray], kept: tuple[str, ...], lost: tuple[str, ...]
+) -> bool:
+    """Whether leaving out another product in place of a lost one would do as well: the blocks hide a sum of them."""
+    return any(
+        _estimable([*held, *(terms[term] for term in kept if term != other), *(terms[term] for term in lost)])
+        for other in kept
+        if ":" in other and len(lost) == 1
+    )
+
+
+def _blending(runs: Runs, rows: list[int]) -> Model:
+    """Choose the blending model of a mixture: the quadratic or the linear one of Scheffe, with any process factors.
+
+    With process factors the quadratic model lets each of them change the linear blending, or else shift the response.
+    The tools leave the blocks out of a mixture model they know by name, so with blocks it goes to them as a formula.
+    """
+    coded = {name: np.array([runs.coded()[at][name] for at in rows]) for name in runs.names}
+    process = [name for name in runs.names if name not in runs.parts]
+    labels = {name: sorted({str(value) for value in coded[name]}) for name in process if not runs.numeric(name)}
+    beside = (
+        ("quadratic", "interactions"),
+        ("quadratic", "scheffe_quadratic + main_effects"),
+        ("linear", "main_effects"),
+    )
+    alone = (("quadratic", "scheffe_quadratic"), ("linear", "scheffe_linear"))
+    blocks = _blocks_of(runs, rows)
+
+    def built(name: str) -> tuple[MixtureProcessModel, dict[str, np.ndarray]]:
+        model = (
+            mixture_process_model(runs.parts, process, name, labels)
+            if process
+            else MixtureProcessModel(name, tuple(scheffe_terms(runs.parts, name)))
+        )
+        codes = [":".join(atom.code for atom in term) for term in model.terms]
+        columns = [MixtureProcessModel(name, (term,)).matrix(coded) for term in model.terms]
+        return model, dict(zip(codes, columns, strict=True))
+
+    beside_it = " + Block" if runs.block else ""
+    blanks = len(rows) < len(runs.rows)
+    known = beside if process else alone
+    for rich, name in known:
+        model, terms = built(name)
+        if _estimable([*blocks, *terms.values()]):
+            tool = model.formula_rhs() + beside_it if process or beside_it else name
+            return Model(rich, tool, tuple(terms))
+        # A model that the blocks or the blank results spoil is fitted without the terms they cost, and no others.
+        hidden = _estimable(list(terms.values()))
+        if hidden or (blanks and _blending(runs, list(range(len(runs.rows)))).terms == tuple(terms)):
+            kept, lost = _beside_blocks(blocks, terms)
+            if len(rows) > sum(columns.shape[1] for columns in [*blocks, *(terms[term] for term in kept)]):
+                tool = " + ".join(["-1", *kept]) + beside_it
+                if hidden:
+                    return Model(rich, tool, kept, lost, choice=_could_be_another(blocks, terms, kept, lost))
+                return Model(rich, tool, kept, missing=lost)
+    model, terms = built(known[-1][1])  # asked for all the same: the fit then says it fails
+    return Model("", model.formula_rhs() + beside_it if process or beside_it else known[-1][1], tuple(terms))
+
+
+def _columns_of(settings: list[Any], numeric: bool) -> np.ndarray:
+    """Return a factor's columns in a model: its coded settings, or one for each label but the first."""
+    if numeric:
+        return np.array(settings, dtype=float)[:, None]
+    labels = list(dict.fromkeys(settings))
+    return np.array([[float(value == label) for label in labels[1:]] for value in settings])
+
+
+def _estimable(columns: list[np.ndarray]) -> bool:
+    """Whether the runs can estimate every column of a model: none is a sum of the others."""
+    matrix = np.hstack(columns)
+    return matrix.shape[1] <= len(matrix) and int(np.linalg.matrix_rank(matrix)) == matrix.shape[1]
 
 
 # --------------------------------------------------------------------------- the calls a rule asks for
@@ -235,45 +503,60 @@ class Ask:
     response: str = ""  # the response a fit is of, by the name the tools know; none for a call on the design
     without: int = 0  # the row of the table that a second fit leaves out; 0 for a first fit
     id: str = ""
+    model: Model | None = None  # what the rules chose to fit, of a first fit
+    curved: bool = False  # the fit has a term for the curvature that the centre runs can show
+    terms: tuple[str, ...] = ()  # the fit is of the terms a report's table lists, and no others
 
 
-def plan(runs: Runs, trace: Trace | None = None) -> list[dict[str, Any]]:
+def plan(runs: Runs, trace: Trace | None = None, report: str = "") -> list[dict[str, Any]]:
     """List the calls the rules need, each with the reason the page shows: {"id", "tool", "input", "why"}.
 
     ``trace`` holds the records of the calls made so far, by id. With it the list grows by the calls their
     results ask for, as a reviewer would ask: a fit again without the run that stands furthest out of line. So
-    the caller makes the calls it has not made yet, and asks again, until the list stops growing.
+    the caller makes the calls it has not made yet, and asks again, until the list stops growing. ``report`` is the
+    text of a report on the same runs: a table of it that lists some terms of the model asks for a fit of those.
     """
-    return [{"id": ask.id, "tool": ask.tool, "input": ask.input, "why": ask.why} for ask in _asked(runs, trace or {})]
+    return [
+        {"id": ask.id, "tool": ask.tool, "input": ask.input, "why": ask.why}
+        for ask in _asked(runs, trace or {}, report)
+    ]
 
 
-def _asked(runs: Runs, trace: Trace) -> list[Ask]:
+def _asked(runs: Runs, trace: Trace, report: str = "") -> list[Ask]:
     """List the calls as the rules keep them: the first ones, then a second fit for each run far out of line."""
-    asked = _first(runs)
+    asked = [*_first(runs)]
+    asked += _reduced(runs, asked, report)
     for at, ask in enumerate(asked, 1):
         ask.id = f"T{at}"
-    for ask in [ask for ask in asked if ask.response]:
+    curved = {ask.response: ask for ask in asked if ask.curved}
+    for first in [ask for ask in asked if ask.model]:
+        ask = curved.get(first.response, first)  # with a term for it, the curvature is no fault of a centre run
         worst, table = _worst(_ok(trace.get(ask.id))), ask.input["design_matrix"]
         if worst is None or worst[0] < LIMITS["studentized"][0] or len(table) < 5:
+            continue
+        if runs.parts and "effects" not in ask.input["analysis_type"]:  # no effect to compare the two fits by
             continue
         fewer = table[: worst[1]] + table[worst[1] + 1 :]
         row, heading = _rows_of(runs, ask.response)[worst[1]], runs.heading(ask.response)
         why = f"The fit of {heading} again, without row {row} of the table: whether that one run decides the result."
-        again = dict(ask.input, design_matrix=fewer, analysis_type=["effects", "coefficients"])
+        kinds = [kind for kind in ask.input["analysis_type"] if kind in ("effects", "coefficients")]
+        again = dict(ask.input, design_matrix=fewer, analysis_type=kinds)
         asked.append(Ask("analyze_experiment", again, why, ask.response, row, f"T{len(asked) + 1}"))
     return asked
 
 
 def _first(runs: Runs) -> list[Ask]:
     """List the calls every table gets: the design, its run order, and a fit of each response."""
-    model, coded, centre = model_for(runs), runs.coded(), runs.centre()
+    chosen, coded, centre = _model_of(runs), runs.coded(), runs.centre()
     blocked = (
         [dict(row, Block=run["Block"]) for row, run in zip(coded, runs.rows, strict=True)] if runs.block else coded
     )
     measures = ["degrees_of_freedom", "vif", "power", "resolution", "alias_structure", "column_correlation"]
-    design = {"design_matrix": blocked, "model": model, "metric": measures, "effect_size": 1.0, "sigma": 1.0}
-    if model == "main_effects":
+    design = {"design_matrix": blocked, "model": chosen.tool, "metric": measures, "effect_size": 1.0, "sigma": 1.0}
+    if chosen.tool == "main_effects":
         design["alias_terms"] = "interactions"
+    if runs.parts:  # what its other measures say of a mixture, no rule reads
+        design["metric"] = ["degrees_of_freedom", "column_correlation"]
     asked = [
         Ask("evaluate_design", design, "What the runs can estimate: balance, aliasing, degrees of freedom and power.")
     ]
@@ -289,11 +572,16 @@ def _first(runs: Runs) -> list[Ask]:
         asked.append(
             Ask("evaluate_design", trend, "Whether a factor's settings follow the order the runs were made in.")
         )
-    kinds = ["anova", "effects", "coefficients", "residual_diagnostics"]
-    kinds += ["curvature_test"] if any(centre) and runs.two_level() else []
+    # Beside the parts of a mixture, a process factor and a block leave the tool no effect of a part to give. Three
+    # labels have no one effect either, and the tool refuses the whole call that asks for it.
+    several = any(len({row[name] for row in runs.rows}) > 2 for name in runs.names if not runs.numeric(name))
+    no_effect = several or (runs.parts and (runs.block or len(runs.parts) < len(runs.names)))
+    kinds = ["anova", *([] if no_effect else ["effects"]), "coefficients", "residual_diagnostics"]
     for response in runs.responses:
         name = response["name"]
-        measured = [(place, row) for place, row in enumerate(runs.rows, 1) if row[name] is not None]
+        # The tools take a mixture as fractions of its total, and any other factor in the units of the table.
+        given = [row | settings for row, settings in zip(runs.rows, coded, strict=True)] if runs.parts else runs.rows
+        measured = [(place, row) for place, row in enumerate(given, 1) if row[name] is not None]
         if len(measured) < 3:
             continue
         keep = [*runs.names, name, *(["Block"] if runs.block else [])]
@@ -301,11 +589,129 @@ def _first(runs: Runs) -> list[Ask]:
             {key: row[key] for key in keep} | ({"RunOrder": place} if runs.ordered else {}) for place, row in measured
         ]
         replicated = len({runs.settings(row) for _, row in measured}) < len(measured)
-        fit = {"design_matrix": table, "response_column": name, "model": model}
-        fit["analysis_type"] = kinds + (["lack_of_fit"] if replicated else [])
+        model = _model_of(runs, name)
+        square = _square(runs, name)
+        exact = bool(square) and runs.two_level()
+        fit = {"design_matrix": table, "response_column": name, "model": model.tool}
+        fit["analysis_type"] = [
+            *kinds,
+            *(["curvature_test"] if exact else []),
+            *(["lack_of_fit"] if replicated else []),
+        ]
         why = f"The fit of {response['heading']}: its effects, its residuals, and each run against the others."
-        asked.append(Ask("analyze_experiment", fit, why, name))
+        plain = Ask("analyze_experiment", fit, why, name, model=model)
+        bent = [_curved(runs, response, fit, model, square)] if square else []
+        # A link opens the last fit of all the runs, and its settings are to be those of the table, not coded ones.
+        asked += [plain, *bent] if exact else [*bent, plain]
     return asked
+
+
+def _curved(runs: Runs, response: dict[str, Any], fit: dict[str, Any], model: Model, square: str) -> Ask:
+    """Ask for a fit again with a term for the curvature: one square, or a sum of them, which stands for them all.
+
+    The centre runs of a two-level design see the squares together and no one of them apart. Without the term, the
+    curvature is in the residuals of the centre runs, and a single centre run then looks like a fault.
+    """
+    terms = [*model.terms, square, *(["Block"] if runs.block else [])]
+    kinds = [kind for kind in fit["analysis_type"] if kind in ("effects", "coefficients", "residual_diagnostics")]
+    again = dict(fit, model=" + ".join(terms), analysis_type=kinds)
+    if not runs.two_level():  # a sum of squares is of the coded settings, where each factor counts alike
+        again["design_matrix"] = _coded_rows(runs, response, fit)
+    why = f"The fit of {response['heading']} with a term for curvature, so that a centre run is not taken for a fault."
+    return Ask("analyze_experiment", again, why, response["name"], curved=True)
+
+
+def _coded_rows(runs: Runs, response: dict[str, Any], fit: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the rows of a fit with each factor in coded units."""
+    coded = [row for row, run in zip(runs.coded(), runs.rows, strict=True) if run[response["name"]] is not None]
+    return [row | settings for row, settings in zip(fit["design_matrix"], coded, strict=True)]
+
+
+def _reduced(runs: Runs, asked: list[Ask], report: str) -> list[Ask]:
+    """Ask for a fit of the terms each table of a report lists, where they are not all the terms of the rules' model.
+
+    To report the model without the terms that are not significant is the usual practice. Its standard errors, t ratios
+    and p-values are not those of the richest model, and they are right.
+    """
+    first = {ask.response: ask for ask in asked if ask.model}
+    found: dict[tuple[str, tuple[str, ...]], Ask] = {}
+    for response, numbers in _printed(report, runs, list(first)) if report and not runs.parts else []:
+        terms = tuple(dict.fromkeys(number.term for number in numbers))
+        fit = first[response].input
+        chosen = first[response].model
+        if (chosen and set(terms) == set(chosen.terms)) or (response, terms) in found or len(found) == MOST_REDUCED:
+            continue
+        table, mains = fit["design_matrix"], set(terms)
+        if not all(set(term.split(":")) <= mains for term in terms if not term.startswith("I(")):
+            # A product without its factors means something else in other units, and a report's is in coded units.
+            coded = [row for row, run in zip(runs.coded(), runs.rows, strict=True) if run[response] is not None]
+            table = [row | settings for row, settings in zip(table, coded, strict=True)]
+        again = dict(fit, design_matrix=table, model=" + ".join([*terms, *(["Block"] if runs.block else [])]))
+        again["analysis_type"] = [kind for kind in fit["analysis_type"] if kind in ("effects", "coefficients")]
+        listed = ", ".join(map(runs.headed, terms))[:300]
+        why = f"The fit of {runs.heading(response)} with the terms that a table of the report lists: {listed}."
+        found[response, terms] = Ask("analyze_experiment", again, why, response, terms=terms)
+    return list(found.values())
+
+
+#: The most that the sum may go with a product of two factors that the model leaves out.
+MOST_SHARED = 0.2
+
+
+def _square(runs: Runs, response: str) -> str:
+    """Name the term that can show curvature in a fit that has none: the sum of the squared settings, coded.
+
+    At the centre and the corners of a two-level design every square is the same, so one of them stands for the sum,
+    and its t test is that of the centre runs. With settings typed as they were measured no two squares are the same,
+    and the test of their sum is that test as nearly as the settings are the nominal ones. None ("") where the model
+    holds its squares, where no run is off the corners, and where the sum goes with a term the model leaves out.
+    """
+    model = _model_of(runs, response)
+    if runs.parts or model.kind == "quadratic":
+        return ""
+    if runs.two_level():
+        named = next((name for name in runs.names if name != "I"), runs.names[0])
+        return f"I({named} ** 2)" if any(_at_centre(runs, response)) else ""
+    rows = [settings for settings, run in zip(runs.coded(), runs.rows, strict=True) if run[response] is not None]
+    names = [name for name in model.terms if name in runs.names and name != "I" and runs.numeric(name)]
+    names = [name for name in names if len({row[name] for row in rows}) > 2]
+    if not names:
+        return ""
+    bend = np.sum([_columns_of([row[name] for row in rows], numeric=True) ** 2 for name in names], axis=0)
+    held = [
+        np.ones((len(rows), 1)),
+        *_blocks_of(runs, [n for n, run in enumerate(runs.rows) if run[response] is not None]),
+    ]
+    held += [_product(runs, rows, term.split(":")) for term in model.terms]
+    if np.ptp(bend) < LEAST_BEND or not _estimable([*held, bend]) or not _stands_alone(held, [bend]):
+        return ""
+    products = [pair for pair in combinations(runs.names, 2) if ":".join(pair) not in model.terms]
+    if any(_goes_with(bend, _product(runs, rows, pair), held) for pair in products):
+        return ""
+    return f"I({' + '.join(f'{name} ** 2' for name in names)})"
+
+
+def _at_centre(runs: Runs, response: str) -> list[bool]:
+    """Say of each run with a result whether it is a centre run."""
+    return [centre for centre, run in zip(runs.centre(), runs.rows, strict=True) if run[response] is not None]
+
+
+def _product(runs: Runs, rows: list[dict[str, Any]], names: Iterable[str]) -> np.ndarray:
+    """Return the columns of a term: the products of those of its factors."""
+    columns = np.ones((len(rows), 1))
+    for name in names:
+        factor = _columns_of([row[name] for row in rows], runs.numeric(name))
+        columns = np.hstack([columns[:, [at]] * factor for at in range(columns.shape[1])])
+    return columns
+
+
+def _goes_with(bend: np.ndarray, product: np.ndarray, held: list[np.ndarray]) -> bool:
+    """Whether a column goes with a product of factors, past the model's own terms, so that it looks like it."""
+    model = np.hstack(held)
+    left, other = (x - model @ np.linalg.lstsq(model, x, rcond=None)[0] for x in (bend, product))
+    sizes = np.linalg.norm(left) * np.linalg.norm(other, axis=0)
+    real = np.linalg.norm(other, axis=0) > 1e-9 * max(1.0, float(np.linalg.norm(product)))
+    return bool(np.any(np.abs(left.T @ other)[0][real] > MOST_SHARED * sizes[real]))
 
 
 def _places(runs: Runs) -> list[int]:
@@ -329,9 +735,19 @@ def _rows_of(runs: Runs, response: str) -> list[int]:
 
 def _worst(fit: Fit) -> tuple[float, int] | None:
     """Return the largest externally studentized residual of a fit, in size, and which of its runs has it."""
-    residuals = (fit.get("residual_diagnostics") or {}).get("externally_studentized_residuals") or []
-    sized = [(abs(v), at) for at, v in enumerate(residuals) if isinstance(v, int | float) and abs(v) < float("inf")]
-    return max(sized, default=None)
+    residuals = _judged(fit, "externally_studentized_residuals")
+    return max(((abs(v), at) for v, at in residuals if abs(v) < math.inf), default=None)
+
+
+def _judged(fit: Fit, measure: str) -> list[tuple[float, int]]:
+    """Return a measure of each run whose residual says something: a run of leverage 1 is fitted whatever it gave."""
+    diagnostics = fit.get("residual_diagnostics") or {}
+    values, leverage = diagnostics.get(measure) or [], diagnostics.get("leverage") or []
+    return [
+        (value, at)
+        for at, value in enumerate(values)
+        if isinstance(value, int | float) and not (at < len(leverage) and 1 - leverage[at] < OWN**2)
+    ]
 
 
 # --------------------------------------------------------------------------- an answer, and what it rests on
@@ -342,6 +758,7 @@ class Answer:
     status: str
     reason: str
     evidence: tuple[dict[str, Any], ...] = ()
+    means: str = ""  # the entry of ``MEANS`` its finding takes, where that is not the check's own
 
 
 UNKNOWN = Answer("cannot_tell", "The call this check rests on gave nothing.")
@@ -412,19 +829,21 @@ def _complete(runs: Runs) -> Answer:
     """Say whether each setting was run as often as the others: the centre runs aside, which are often repeated."""
     corners = [runs.settings(row) for row, centre in zip(runs.rows, runs.centre(), strict=True) if not centre]
     times = Counter(corners)
-    usual = Counter(times.values()).most_common(1)[0][0]
+    # In a mixture some blends are repeated on purpose, such as the pure ones and the centroid.
+    usual = 1 if runs.parts else Counter(times.values()).most_common(1)[0][0]
     odd = [f"{', '.join(map(_shown, point))} ({_times(count)})" for point, count in times.items() if count != usual]
     words = (
         f"The table holds {len(runs.rows)} runs at {len({runs.settings(row) for row in runs.rows})} different settings."
     )
     if odd:
         more = "; ..." if len(odd) > 3 else ""
-        words += f" Most settings were run {_times(usual)}, but not: {'; '.join(odd[:3])}{more}."
-        words += " A run may be missing, or a setting mistyped."
+        said = "These were run again" if runs.parts else f"Most settings were run {_times(usual)}, but not"
+        words += f" {said}: {'; '.join(odd[:3])}{more}."
+        words += "" if runs.parts else " A run may be missing, or a setting mistyped."
     if runs.left_out:
         words += f" {runs.left_out} row(s) with no setting for some factor were left out."
     words += " No rule knows which runs were planned, so it cannot say whether one is missing."
-    return Answer("concern" if odd or runs.left_out else "cannot_tell", words)
+    return Answer("concern" if (odd and not runs.parts) or runs.left_out else "cannot_tell", words)
 
 
 BALANCE = {
@@ -465,20 +884,50 @@ def _aliasing(runs: Runs, design: dict[str, Any]) -> Answer | None:
     if "full factorial" in str(design["notes"]["resolution"]):  # the tool's own word for it, centre runs or not
         return Answer("ok", "The runs are a full two-level factorial: no effect is aliased with another.")
     words = "The runs are no regular fraction of a two-level factorial. "
-    if model_for(runs) == "main_effects":
+    chosen = _model_of(runs)
+    if chosen.kind == "main_effects":
         return Answer(
             "cannot_tell",
             words + "They cannot fit every two-factor interaction, and no rule lists which effects then go together.",
         )
-    return Answer("ok", words + "They can fit every main effect and two-factor interaction.")
+    aside = ", the terms the blocks hide aside" if chosen.confounded else ""
+    return Answer("ok", f"{words}They can fit every main effect and two-factor interaction{aside}.")
+
+
+def _together(runs: Runs) -> dict[str, Answer]:
+    """Say which settings move together in every run: whatever the model, the runs cannot tell their effects apart."""
+    found = _model_of(runs).together
+    if not found:
+        return {}
+    # The settings of the runs with no result can tell them apart: then it is the blanks that cost the effect.
+    blanks = set(found) - set(_in_full(runs).together)
+    where = "in every run with a result" if blanks else "in every run"
+    said = [
+        f"{runs.heading(name)} moves with {' and '.join(map(runs.heading, others))} {where}" for name, *others in found
+    ]
+    left = ", ".join(runs.heading(name) for name, *_ in found)
+    words = f"{'; '.join(said)}, so the runs cannot tell their effects apart. The fits leave out {left}."
+    words += " The runs with a blank result would tell them apart." if blanks else ""
+    return {
+        "balance": Answer("problem", words, means="together"),
+        "aliasing": Answer("concern", words),
+    }
 
 
 def _blocking(runs: Runs) -> Answer:
     if not runs.block:
         return Answer("not_applicable", "The table names no blocks.")
-    return Answer(
-        "ok", f"The table names blocks, and the fits hold them: {len({row['Block'] for row in runs.rows})} blocks."
-    )
+    words = f"The table names blocks, and the fits hold them: {len({row['Block'] for row in runs.rows})} blocks."
+    chosen = _model_of(runs)
+    if hidden := chosen.confounded:
+        if chosen.choice:
+            words += " One blending term cannot be told from the blocks: the fits leave out "
+            words += f"{runs.headed(hidden[0])}, and leaving out another would do as well."
+            return Answer("concern", words)
+        out = "" if set(hidden) >= set(chosen.terms) else ", and left out of the fits"
+        words += f" Confounded with the blocks{out}: {', '.join(map(runs.headed, hidden))}."
+        return Answer("concern", words + " A difference between the blocks and such an effect look the same.")
+    return Answer("ok", words)
 
 
 def _error(design: dict[str, Any]) -> Answer | None:
@@ -542,13 +991,50 @@ def _design_checks(runs: Runs, design: dict[str, Any], trend: dict[str, Any], tr
         "error_estimate": _error(design),
         "power": _power(design),
     }
-    return {check: answer for check, answer in answers.items() if answer}
+    given = {check: answer for check, answer in answers.items() if answer}
+    return given | (_of_a_mixture(runs) if runs.parts else _together(runs))
+
+
+def _of_a_mixture(runs: Runs) -> dict[str, Answer]:
+    """Answer the checks of the design that a mixture turns round: its parts cannot be balanced against one another."""
+    parts = f"{', '.join(map(runs.heading, runs.parts))} are the parts of a mixture: they add up to {_said(runs.total)}"
+    chosen = _model_of(runs)
+    lost = ", ".join(map(runs.headed, [*chosen.confounded, *chosen.missing]))
+    every = f"The runs can estimate a quadratic blending model without {lost}" if lost else ""
+    every += ", or without another blending term in its place" if chosen.choice else ""
+    blending = {
+        "quadratic": Answer(
+            "concern" if lost else "ok",
+            f"{parts}. {every or 'The runs can estimate every term of a quadratic blending model'}.",
+        ),
+        "linear": Answer(
+            "cannot_tell",
+            f"{parts}. The runs can estimate a linear blending model only, and no rule lists which of the terms it "
+            "leaves out go together.",
+        ),
+        "": Answer("cannot_tell", f"{parts}. The runs cannot estimate any of the blending models these rules know."),
+    }
+    return {
+        "balance": Answer(
+            "not_applicable",
+            f"{parts}, so more of one is less of the others. Every such design has them correlated: that is no fault.",
+        ),
+        "aliasing": blending[chosen.kind],
+        "power": Answer(
+            "cannot_tell",
+            f"{parts}. No part changes alone, so no rule says what effect of one would matter or how often it shows.",
+        ),
+    }
 
 
 # --------------------------------------------------------------------------- the checks of one response's fit
-def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
+def _curvature(name: str, fit: Fit, call: str, curved: Answer | None = None) -> Answer | None:
+    if "curvature_test" not in fit:  # not asked: the settings are not those of two levels and their centre
+        return curved
     curve = fit.get("curvature_test") or {}
     if isinstance(curve.get("error"), str):  # asked only of runs with centre runs, so they are not missing
+        if curved:
+            return curved
         return Answer("cannot_tell", f"{name}: the centre runs cannot show curvature. {curve['error']}")
     difference, p_value = curve.get("difference"), curve.get("p_value")
     if not isinstance(difference, int | float) or not isinstance(p_value, int | float):
@@ -566,6 +1052,73 @@ def _curvature(name: str, fit: Fit, call: str) -> Answer | None:
     return Answer("ok", words + ", which the noise explains: no sign of curvature.", cited)
 
 
+def _by_the_residual(runs: Runs, response: str, fit: Fit, call: str) -> Answer | None:
+    """Judge the curvature by the fit that has a term for it, where no setting was repeated to give pure error."""
+    if (fit.get("model_summary") or {}).get("rank_deficient") is not False:  # the blocks hide the curvature, or no fit
+        return None
+    square = _square(runs, response)
+    rows = [(at, row) for at, row in enumerate(fit.get("coefficients") or []) if row.get("term") == square]
+    if not rows or not isinstance(rows[0][1].get("coefficient"), int | float):
+        return None
+    (at, row), name = rows[0], runs.heading(response)
+    difference, p_value = row["coefficient"], row.get("p_value")
+    side = "more" if difference < 0 else "less"
+    one = sum(_at_centre(runs, response)) == 1
+    if runs.two_level():
+        average = "run is" if one else "runs average"
+        words = f"{name}: the centre {average} {_said(abs(difference))} {side} than the average of the other runs"
+    else:
+        words = (
+            f"{name}: with each factor from -1 to +1, the result falls " if difference < 0 else f"{name}: with each "
+        )
+        words += "" if difference < 0 else "factor from -1 to +1, the result rises "
+        words += f"by {_said(abs(difference))} for each unit that the sum of the squared settings grows"
+    cited: tuple[dict[str, Any], ...] = (_cited(difference, call, "coefficients", at, "coefficient"),)
+    if not isinstance(p_value, int | float):
+        words += ". No setting was repeated and the model leaves nothing to estimate the noise from, so no rule can "
+        return Answer("cannot_tell", words + "say whether the response is curved. Repeat a run at the centre.", cited)
+    cited = (*cited, _cited(p_value, call, "coefficients", at, "p_value"))
+    if p_value < P_VALUE:
+        words += ", more than the noise the model leaves explains: the response is curved, and the model has no term "
+        words += "for it." + (" One centre run cannot tell a curve from a fault of that run: repeat it." if one else "")
+        return Answer("problem", words, cited)
+    words += ", which the noise the model leaves explains: no sign of curvature."
+    return Answer("ok", words + (" One centre run shows only a large curvature." if one else ""), cited)
+
+
+def _seen(runs: Runs) -> Answer:
+    """Say whether the settings can show curvature, where no fit tested it."""
+    if runs.parts:
+        if _model_of(runs).kind == "quadratic":
+            words = "The model has terms for the pairs of the mixture's parts, so it can follow a curved response."
+            return Answer("ok", words)
+        words = "The runs are too few for a term for each pair of the mixture's parts, so the model cannot follow a "
+        return Answer("concern", words + "blend that does better or worse than its parts alone give.")
+    numeric = [name for name in runs.names if runs.numeric(name)]
+    if not numeric:
+        return Answer("not_applicable", "No factor is a number: the response has no curve between labels.")
+    if _model_of(runs).kind == "quadratic":
+        return Answer("ok", "Some factor has three settings or more, so the runs can see curvature in it.")
+    asked = any(_square(runs, response["name"]) for response in runs.responses)  # a test was, and it gave nothing
+    return UNKNOWN if asked else _unseen(runs, numeric)
+
+
+def _unseen(runs: Runs, numeric: list[str]) -> Answer:
+    """Say why the settings of a model with no square show no curvature: a count of the settings does not tell."""
+    if any(len({row[name] for row in runs.rows}) > 2 for name in numeric):
+        # Settings typed as they were measured are many, and near the two ends of the range all the same.
+        if all(abs(row[name]) > MIDDLE for row in runs.coded() for name in numeric):
+            words = "The settings lie near the two ends of each range and none near the middle, so the runs cannot see "
+            return Answer("concern", words + "curvature: the model is a straight line between the ends.")
+        words = "Some factor has three settings or more, but the runs cannot tell its curve from the other effects, so "
+        return Answer("cannot_tell", words + "no test of curvature was made.")
+    each = "Each factor" if len(numeric) == len(runs.names) else "Each factor that is a number"
+    words = f"{each} has two settings and there are no centre runs, so the runs cannot see curvature: "
+    return Answer("concern", words + "the model is a straight line between the two settings of each factor.")
+
+
+MIDDLE = 0.7  # a coded setting that is no further from 0 is on the way to the middle of its range
+UNTESTED = "nothing tested whether the model lacks a curved term"
 EXACT = "the model uses every run, so it fits the results exactly"
 
 
@@ -574,10 +1127,39 @@ def _exact(fit: Fit) -> bool:
     return (fit.get("model_summary") or {}).get("df_residual") == 0
 
 
-def _model(name: str, fit: Fit, call: str) -> Answer | None:
+def _too_few(runs: Runs, response: str) -> str:
+    """Say that the results of one response estimate less than those of another can, or the runs with no blank."""
+    model, all_runs = _model_of(runs, response), _in_full(runs)
+    if model.missing:
+        lost = ", ".join(map(runs.headed, model.missing))
+        return f" Its blank results leave {lost} out of the model."
+    if RICHEST_FIRST.index(model.kind) <= RICHEST_FIRST.index(all_runs.kind) or not model.kind:
+        return ""
+    count = sum(row[response] is not None for row in runs.rows)
+    words = {"interactions": "main effects and two-factor interactions", "linear": "linear blending"}
+    said = f" Its {count} results can estimate {words.get(model.kind, 'main effects')} only"
+    return f"{said}, where the {len(runs.rows)} runs could estimate more."
+
+
+def _in_full(runs: Runs) -> Model:
+    return (_blending if runs.parts else _factorial)(runs, list(range(len(runs.rows))))
+
+
+def _not_estimated(name: str, blend: bool, hidden: bool) -> Answer:
+    """Say why no model the rules know can be estimated: of a mixture, beside the blocks, or for want of results."""
+    if blend:
+        return Answer("cannot_tell", f"{name}: the runs cannot estimate any of the blending models these rules know.")
+    if hidden:
+        words = f"{name}: every factor is confounded with the blocks, so no model tells an effect from a difference "
+        return Answer("cannot_tell", words + "between the blocks.")
+    words = f"{name}: the runs with a result are too few to estimate an effect for each factor."
+    return Answer("problem", words, means="too_few")
+
+
+def _model(name: str, fit: Fit, call: str, blend: bool = False, hidden: bool = False) -> Answer | None:
     summary, lack = fit.get("model_summary") or {}, (fit.get("lack_of_fit") or {}).get("p_value")
     if summary.get("rank_deficient"):
-        return Answer("problem", f"{name}: the runs cannot estimate every term of the model.")
+        return _not_estimated(name, blend, hidden)
     if _exact(fit):
         return Answer("cannot_tell", f"{name}: {EXACT}. Nothing is left to show whether it lacks a term.")
     if isinstance(lack, int | float) and lack < P_VALUE:
@@ -635,55 +1217,123 @@ def _effect_key(fit: Fit, term: str) -> list[str | int]:
     return ["coefficients", next(at for at, row in enumerate(rows) if str(row.get("term")) == term), "coefficient"]
 
 
-def _outliers(runs: Runs, response: str, fit: Fit, call: str, second: tuple[str, Fit, int] | None) -> Answer | None:
-    """Say whether a run is out of line, and what the fit gives without it: ``second`` is that fit, and its call."""
+@dataclass
+class Furthest:
+    """The run of a fit that stands furthest out of line, how far, and the grade that gives."""
+
+    status: str
+    at: int  # the run that sets the status
+    residual: int  # the run with the largest externally studentized residual
+    distance: tuple[float, str | int | None]  # the largest Cook's distance, and its run
+
+
+def _furthest(fit: Fit, centre: list[bool]) -> Furthest | None:
+    """Grade the run of a fit that stands furthest out of line. ``centre`` says of each run whether it is a centre run.
+
+    A few centre runs leave few degrees of freedom to judge one of them by, and with one degree a residual of 4 is
+    common. So a centre run is called out of line only where a t test of the largest of all the residuals says so.
+    """
     worst = _worst(fit)
     if worst is None:
         return None
     size, at = worst
+    far, where = max(_judged(fit, "cooks_distance"), default=(0.0, None))
+    grades = [(_level(size, LIMITS["studentized"]), at), (_level(far, LIMITS["cooks_distance"]), where)]
+    status, run = min(grades, key=lambda grade: WORST_FIRST.index(grade[0]))
+    run = at if run is None else int(run)
+    freedom = (fit.get("model_summary") or {}).get("df_residual")
+    if status == "problem" and any(centre) and centre[run] and isinstance(freedom, int) and freedom > 1:
+        by_chance = 2 * len(centre) * stats.t.sf(size if run == at else 0.0, freedom - 1)
+        status = "problem" if by_chance < P_VALUE else "concern"
+    return Furthest(status, run, at, (far, where))
+
+
+def _outliers(
+    runs: Runs,
+    response: str,
+    first: tuple[str, Fit],
+    second: tuple[str, Fit, int] | None,
+    curved: tuple[str, Fit] | None,
+) -> Answer | None:
+    """Say whether a run is out of line, and what the fit gives without it: ``second`` is that fit, and its call.
+
+    Where centre runs can show curvature, a run is out of line only when it is with a term for the curvature and
+    without: the milder answer of the two fits is the one given.
+    """
+    centre = [at for at, row in zip(runs.middle(), runs.rows, strict=True) if row[response] is not None]
+    call, fit = first
+    found = _furthest(fit, centre)
+    if curved:
+        with_term = _furthest(curved[1], centre)
+        if with_term is None or found is None:
+            words = f"{runs.heading(response)}: with a term for the curvature that the runs can show, the model "
+            return Answer("cannot_tell", words + "leaves too little to judge one run against the others.")
+        if WORST_FIRST.index(with_term.status) >= WORST_FIRST.index(found.status):
+            (call, fit), found = curved, with_term
+    if found is None:
+        return None
     here = "residual_diagnostics"
-    residual = fit[here]["externally_studentized_residuals"][at]
-    far, where = max(_numbers(fit[here].get("cooks_distance")), default=(0.0, None))
-    grades = (_level(size, LIMITS["studentized"]), _level(far, LIMITS["cooks_distance"]))
-    status = min(grades, key=WORST_FIRST.index)
-    row = _rows_of(runs, response)[at]
+    residual, (far, where) = fit[here]["externally_studentized_residuals"][found.residual], found.distance
+    row = _rows_of(runs, response)[found.at]
     words = {
         "ok": "No run is out of line",
         "concern": f"Row {row} of the table stands apart from the others",
         "problem": f"Row {row} of the table is out of line with the others",
-    }[status]
+    }[found.status]
     words = f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_said(residual)}"
-    cited = [_cited(residual, call, here, "externally_studentized_residuals", at)]
+    cited = [_cited(residual, call, here, "externally_studentized_residuals", found.residual)]
     if where is not None:  # the tool gave a Cook's distance
         words += f", and the largest Cook's distance {_said(far)}"
         cited.append(_cited(far, call, here, "cooks_distance", where))
     words += "."
-    with_it, less = _effects(fit), _effects(second[1]) if second else {}
+    leverage = fit[here].get("leverage") or []
+    if beyond := len(leverage) - len(_judged(fit, "leverage")):
+        each = "each" if beyond > 1 else "it"
+        words += f" {beyond} of the {len(leverage)} runs could not be judged: "
+        words += f"the fit goes through {each} whatever its result."
+    with_it, less = _effects(fit), _effects(second[1]) if second and found.status != "ok" else {}
+    with_it = {term: value for term, value in with_it.items() if not curved or term != _square(runs, response)}
+    if runs.parts and not fit.get("effects"):  # a blending coefficient is the response of a pure part, and no effect
+        with_it = {}
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
     if second and term in less:
         was, now = with_it[term], less[term]
-        words += f" Without row {second[2]} the largest effect, of {runs.headed(term)}, is {_said(now)}; "
+        kind = "effect" if fit.get("effects") else "coefficient"
+        words += f" Without row {second[2]} the largest {kind}, of {runs.headed(term)}, is {_said(now)}; "
         words += f"with it, {_said(was)}." + (" Its sign changes." if was * now < 0 else "")
         cited += [_cited(now, second[0], *_effect_key(second[1], term)), _cited(was, call, *_effect_key(fit, term))]
-    return Answer(status, words, tuple(cited))
+    return Answer(found.status, words, tuple(cited))
 
 
 def _fit_checks(
-    runs: Runs, fits: dict[str, tuple[str, Fit]], second: dict[str, tuple[str, Fit, int]]
+    runs: Runs,
+    fits: dict[str, tuple[str, Fit]],
+    second: dict[str, tuple[str, Fit, int]],
+    curved: dict[str, tuple[str, Fit]],
 ) -> dict[str, Answer]:
     """Answer the checks of the analysis, from each response's fit: the worst response sets the status.
 
     ``second`` holds, for a response with a run far out of line, the fit without that run: its call, what the
-    call gave, and the row of the table that was left out.
+    call gave, and the row of the table that was left out. ``curved`` holds, for a two-level design with centre
+    runs, the fit with a term for the curvature.
     """
     said: dict[str, list[Answer]] = {"curvature": [], "model": [], "residuals": [], "outliers": []}
     for response, (call, fit) in fits.items():
         name = runs.heading(response)
+        bent = curved.get(response)
+        curvature = _curvature(name, fit, call, _by_the_residual(runs, response, bent[1], bent[0]) if bent else None)
+        model = _model(name, fit, call, bool(runs.parts), bool(_model_of(runs, response).confounded))
+        if model:
+            model.reason += _too_few(runs, response)
+        if curvature and curvature.status == "problem" and model and model.status == "ok":
+            model = Answer("problem", f"{name}: the model has no term for the curvature that the runs show.")
+        if model and model.status == "ok" and curvature is None and _seen(runs).status == "cannot_tell":
+            model.reason = model.reason.replace("no sign that the model lacks a term", UNTESTED)
         of_this = {
-            "curvature": _curvature(name, fit, call),
-            "model": _model(name, fit, call),
+            "curvature": curvature,
+            "model": model,
             "residuals": _residuals(name, fit, call),
-            "outliers": _outliers(runs, response, fit, call, second.get(response)),
+            "outliers": _outliers(runs, response, (call, fit), second.get(response), bent),
         }
         for check, answer in of_this.items():
             said[check] += [answer] if answer else []
@@ -692,25 +1342,21 @@ def _fit_checks(
         if answers:
             status = min((answer.status for answer in answers), key=WORST_FIRST.index)
             cited = tuple(each for answer in answers for each in answer.evidence)[:12]
-            found[check] = Answer(status, " ".join(answer.reason for answer in answers), cited)
+            means = next((answer.means for answer in answers if answer.status == status), "")
+            found[check] = Answer(status, " ".join(answer.reason for answer in answers), cited, means)
     if "problem" in (found.get("curvature", UNKNOWN).status, found.get("model", UNKNOWN).status):
         found |= {
             check: MISFIT for check in ("residuals", "outliers") if check in found and found[check].status != "ok"
         }
-    if "curvature" not in found and not runs.two_level():
-        found["curvature"] = Answer(
-            "ok", "Some factor has three settings or more, so the runs can see curvature in it."
-        )
-    elif "curvature" not in found:
-        words = "Each factor has two settings and there are no centre runs, so the runs cannot see curvature: "
-        found["curvature"] = Answer(
-            "concern", words + "the model is a straight line between the two settings of each factor."
-        )
+    if "curvature" not in found:
+        found["curvature"] = _seen(runs)
     return found
 
 
 # --------------------------------------------------------------------------- a document's numbers
-NUMBER = re.compile(r"(?<![\w.])[-+−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w]|\.\d)")  # noqa: RUF001 - a typeset minus
+#: A number as a document prints it. Neither part of a power is one: 10^-3 is not 10, and not -3. A star or a dagger
+#: raised after a number is a mark on it, as in 0.03^*.
+NUMBER = re.compile(r"(?<![\w.^])(?<!\^[-+−])[-+−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\w|\^(?![*†‡])|\.\d)")  # noqa: RUF001
 SENTENCE = re.compile(r"[^.!?\n]*(?:\.\d[^.!?\n]*)*[.!?]?")
 #: The words a document uses for each statistic of a fit, and the kind of number it is.
 STATISTICS = {
@@ -725,119 +1371,244 @@ STATISTICS = {
     "std_error": (r"standard\s+error|std\.?\s*err", "standard_error"),
     "t_value": (r"\bt\b|t[- ]?(?:ratio|value|statistic)", "t_ratio"),
 }
-#: What a table of a document prints in a column, by the words of the column's heading: the first that fits.
-COLUMNS = ("std_error", "t_value", "p_value", "coefficient", "effects")
-#: A printed number that is the tool's number by another convention: the tool's number times this, and what to say.
-CONVENTIONS = {
-    "effects": (0.5, "The document prints half the effect: the coefficient, with each factor from -1 to +1."),
-    "coefficient": (
-        2.0,
-        "The document prints twice the coefficient: the effect, from a factor's low setting to its high.",
-    ),
-}
-ANOTHER = (
-    "The tools give another number from the table, with the model these rules chose. A fit with other terms, "
-    "or other units, can give the printed one."
-)
-
-
-def _number(printed: str) -> float:
-    return float(printed.replace("−", "-"))  # noqa: RUF001 - a typeset minus sign
 
 
 def _cells_of(line: str) -> list[str]:
     """Return the cells of a line that is a row of a table: a bar or a tab between them. No cell if it is none."""
-    if "|" not in line and "\t" not in line:
-        return []
-    return [cell.strip() for cell in re.split(r"\||\t", line.strip().strip("|"))]
+    if "\t" in line:  # a bar is then of a heading, such as Pr(>|t|), and the first cell can be empty
+        return [cell.strip() for cell in line.split("\t")]
+    return [cell.strip() for cell in line.strip().strip("|").split("|")] if "|" in line else []
 
 
-def _tables(document: str) -> list[tuple[list[str], list[tuple[str, list[str]]]]]:
-    """Return each table of a document: the cells of its first row, and each later row as its line and its cells."""
-    found: list[tuple[list[str], list[tuple[str, list[str]]]]] = []
+Tables = list[tuple[list[str], list[tuple[str, list[str]]], str]]
+#: A line that is of the table it touches: its caption, or a footnote.
+BESIDE = re.compile(r"(?i)^[\W_]*(?:table|tab\.|notes?)\b|^[*†‡]")
+
+
+def _tables(document: str) -> Tables:
+    """Return each table of a document: the cells of its first row; each later row, as its line and its cells; and the
+    caption and the footnote that touch it.
+    """
+    found: Tables = []
     block: list[tuple[str, list[str]]] = []
+    above = before = ""
     for line in [*document.splitlines(), ""]:
         cells = _cells_of(line)
         if block and len(cells) != len(block[0][1]):  # the table ends here
-            found += [(block[0][1], block[1:])] if len(block) > 1 else []
+            beside = " ".join(each for each in (above, line) if BESIDE.search(each))
+            found += [(block[0][1], block[1:], beside)] if len(block) > 1 else []
             block = []
         if len(cells) > 1 and not all(re.fullmatch(r":?-{2,}:?", cell) for cell in cells):  # not Markdown's rule
+            above = above if block else before
             block.append((line.strip().strip("|").strip(), cells))
+        before = line
     return found
 
 
-def _term(cell: str, runs: Runs) -> frozenset[str] | None:
-    """Return the factors a cell names, by the names the tools know: ``A x B`` is the interaction of A and B."""
+def _term(cell: str, runs: Runs) -> str | None:
+    """Return the term a cell names, as the tools name it: ``B x A`` is ``A:B``, and ``A²`` is ``I(A ** 2)``."""
     known = {str(c[key]).lower(): c["name"] for c in runs.factors for key in ("heading", "name")}
-    parts = [part.strip().lower() for part in re.split(r"\s+x\s+|[×*:]", cell)]  # noqa: RUF001
-    return frozenset(known[part] for part in parts) if all(part in known for part in parts) else None
+    squared = re.fullmatch(r"(.+?)\s*(?:²|\^\s*2|\*\*\s*2)", cell.strip())
+    parts = [squared[1]] * 2 if squared else re.split(r"\s+x\s+|[×*:]", cell)  # noqa: RUF001
+    names = [known.get(part.strip().lower()) for part in parts]
+    if None in names:
+        return None
+    if len(names) == 2 and names[0] == names[1]:
+        return f"I({names[0]} ** 2)"
+    return ":".join(sorted({name for name in names if name}, key=runs.names.index))
 
 
-def _of_term(fit: Fit, key: str, term: frozenset[str]) -> tuple[float, list[str | int]] | None:
+def _of_response(header: list[str], runs: Runs, responses: list[str]) -> str:
+    """Return the response a table is of, by its headings; none ("") when it does not say."""
+    named = [
+        name for name in responses if any(readings.without_name(cell, runs.heading(name)) != cell for cell in header)
+    ]
+    chosen = named if len(named) == 1 else responses if len(responses) == 1 else []
+    return chosen[0] if chosen else ""
+
+
+def _columns(runs: Runs, response: str, header: list[str], beside: str = "") -> list[readings.Column | None]:
+    """Return what each column of a table holds, by its heading; none for the terms, and for one that is not read."""
+    units = next((column.get("units") for column in runs.responses if column["name"] == response), None)
+    named = [runs.heading(response), str(units or "")]
+    return [None, *readings.columns_of(header[1:], named, beside)]
+
+
+def _printed(document: str, runs: Runs, responses: list[str]) -> list[tuple[str, list[readings.Printed]]]:
+    """Return the numbers of each table of effects of a document, with the response the table is of."""
+    found = []
+    for header, rows, beside in _tables(document):
+        response = _of_response(header, runs, responses)
+        numbers = _placed(runs, rows, _columns(runs, response, header, beside)) if response else []
+        found += [(response, numbers)] if numbers else []
+    return found
+
+
+def _placed(
+    runs: Runs, rows: list[tuple[str, list[str]]], columns: list[readings.Column | None]
+) -> list[readings.Printed]:
+    """Return the numbers of one table that the rules can place, by what its columns hold."""
+    freedom = next((at for at, column in enumerate(columns) if column and column.key == "freedom"), None)
+    given = {
+        cells[0]: float(cells[freedom])
+        for _, cells in rows
+        if freedom is not None and _term(cells[0], runs) and re.fullmatch(r"\d+(?:\.\d+)?", cells[freedom])
+    }
+    # A column of ones holds the degrees of freedom of the terms, and not those of the error they are tested against.
+    given = {} if set(given.values()) <= {1.0} else given
+    said = [[cells[at] for _, cells in rows if _term(cells[0], runs)] for at in range(len(columns))]
+    held = [[cell for cell in each if cell.strip("-–. ").lower() not in ("", "n/a")] for each in said]  # noqa: RUF001
+    tests = [(len(each), sum("<" in cell for cell in each)) for each in held]
+    return [
+        readings.Printed(line, cells[0], term, column, cells[at], place, given.get(cells[0]), *tests[at])
+        for place, (line, cells) in enumerate(rows)
+        if (term := _term(cells[0], runs))
+        for at, column in enumerate(columns)
+        if column and column.key in readings.CALLED and NUMBER.fullmatch(cells[at])
+    ]
+
+
+def _unread(document: str, runs: Runs, responses: list[str], made: list[dict[str, Any]]) -> tuple[str, bool]:
+    """Say what of the tables of effects was not read, and whether numbers that a fit gives can then be wrong unseen.
+
+    They can where a table has no value of a term that was read, and where it has no headings. A table whose headings
+    name no statistic at all, such as one of the factors' levels, says nothing of a fit, but where it lists products of
+    factors and no other table gives their numbers; nor does the F ratio of an analysis of variance count as such a
+    value, whose p-value is read.
+    """
+    said: dict[str, None] = {}
+    no_value = False
+    headings: dict[str, None] = {}
+    placed = any(claim["kind"] in ("effect", "coefficient") for claim in made)
+    for header, rows, beside in _tables(document):
+        response = _of_response(header, runs, responses)
+        cells = [row for _, row in rows if _term(row[0], runs)] if response else []
+        columns = _columns(runs, response, header, beside) if cells else []
+        kinds = {column.key for column in columns if column}
+        numbers = [at for at in range(1, len(columns)) if any(NUMBER.fullmatch(row[at]) for row in cells)]
+        if numbers and not kinds:
+            bare = _term(header[0], runs) is not None and all(NUMBER.fullmatch(header[at]) for at in numbers)
+            named = f"its headings ({', '.join(header)}) name no statistic these rules know"
+            said[" A table with no headings was not read." if bare else f" A table was not read: {named}."] = None
+            crossed = any(len(readings.names_of(_term(row[0], runs) or "")) > 1 for row in cells)
+            no_value |= bare or (crossed and not placed)  # a table of levels has no row for a product of factors
+            continue
+        blank = [at for at in numbers if not columns[at]]
+        headings |= dict.fromkeys(header[at] for at in numbers if not (known := columns[at]) or known.key == "variance")
+        no_value |= bool(blank) and not kinds & {*readings.VALUES, "variance"}
+    if headings:
+        named = ", ".join(f"'{heading}'" for heading in headings)
+        said[f" The column{'s' if len(headings) > 1 else ''} headed {named} {_was(len(headings))} not read."] = None
+    if not placed and any(_gives_an_effect(sentence, runs) for sentence in SENTENCE.findall(document)):
+        said[" An effect given in a sentence was not read: the rules read a table of effects."] = None
+        no_value = True
+    return "".join(said), no_value
+
+
+def _was(count: int) -> str:
+    return "were" if count > 1 else "was"
+
+
+def _gives_an_effect(sentence: str, runs: Runs) -> bool:
+    """Whether a sentence gives a number for the effect of a term: "the effect of A was 3.2", or its like."""
+    one = "|".join(re.escape(factor["heading"]) for factor in runs.factors)
+    term = rf"(?:the\s+)?(?:{one})(?:\s*(?:,|and|x|×|\*|:|by)\s*(?:the\s+)?(?:{one}))*"  # noqa: RUF001
+    value = rf"(?:about\s+|only\s+|approximately\s+)?{NUMBER.pattern}"
+    ties = (
+        rf"\beffects?\s+(?:of|for)\s+{term}(?:\s+on\s+(?:the\s+)?\w+)?\s*(?:was|were|is|are|=|:|\()\s*{value}",
+        rf"(?<!\w){term}\s+(?:had|has|have|gave|showed)\s+(?:an?\s+)?(?:\w+\s+)?effects?\s+of\s+{value}",
+        rf"(?<!\w){term}\s+effect\s*(?:was|is|=|:|of)\s*{value}",
+    )
+    return any(re.search(tie, sentence, re.IGNORECASE) for tie in ties)
+
+
+def _of_term(fit: Fit, key: str, term: str) -> tuple[float, list[str | int]] | None:
     """Return a fit's number for a term, and its place in the fit. None if the fit has none.
 
     The number is the term's effect, or a statistic of its coefficient.
     """
     found: list[tuple[Any, list[str | int]]]
     if key == "effects":
-        held = (fit.get("effects") or {}).items()
-        found = [(value, ["effects", name]) for name, value in held if frozenset(name.split(":")) == term]
+        found = [(value, ["effects", name]) for name, value in (fit.get("effects") or {}).items() if name == term]
     else:
         rows = enumerate(fit.get("coefficients") or [])
-        found = [
-            (row.get(key), ["coefficients", at, key])
-            for at, row in rows
-            if frozenset(str(row.get("term")).split(":")) == term
-        ]
+        found = [(row.get(key), ["coefficients", at, key]) for at, row in rows if row.get("term") == term]
     return found[0] if len(found) == 1 and isinstance(found[0][0], int | float) else None
 
 
-def _table_claims(document: str, fits: dict[str, tuple[str, Fit]], runs: Runs) -> list[dict[str, Any]]:
+def _table_claims(document: str, fits: dict[str, list[tuple[str, Fit]]], runs: Runs) -> list[dict[str, Any]]:
     """Compare the numbers of a document's tables of effects with the fit's: reproduced, or not the same.
 
     A number is such a claim when its row starts with a term of the model, by the factors' headings, and its
-    column is headed by the word for a statistic of a term. So the rule knows what the number is of, and can say
-    that it differs: by a convention it knows (a coefficient for an effect), or with no cause it can name.
+    column is headed by the word for a statistic of a term. So the rule knows what the number is of, and
+    :mod:`~process_improve.review.readings` says what it is to the fit's.
+
+    A table does not say which model it is of. So of the fits of its response, the table is compared with the one that
+    gives the most of its numbers as they are, and then by a reading.
     """
-    made = []
-    for header, rows in _tables(document):
-        named = [name for name in fits if re.search(re.escape(runs.heading(name)), " ".join(header), re.IGNORECASE)]
-        chosen = named if len(named) == 1 else list(fits) if len(fits) == 1 else []
-        if not chosen:  # the table does not say which response it is of
-            continue
-        call, fit = fits[chosen[0]]
-        columns = [
-            next((key for key in COLUMNS if re.search(STATISTICS[key][0], cell, re.IGNORECASE)), None)
-            for cell in header
-        ]
-        for line, cells in rows:
-            term = _term(cells[0], runs)
-            for key, cell in list(zip(columns, cells, strict=True))[1:]:
-                if not term or not key or not NUMBER.fullmatch(cell):
-                    continue
-                given = _of_term(fit, key, term)
-                if given is None:  # the fit has no such term
-                    continue
-                statistic = "Effect" if key == "effects" else key.replace("_", " ").capitalize()
-                quantity = f"{statistic} of {cells[0]} on {runs.heading(chosen[0])}"[:120]
-                claim = {"quantity": quantity, "kind": STATISTICS[key][1], "stated": {"text": line[:QUOTED_MOST]}}
-                made.append(claim | _compared(given, _number(cell), key, call))  # given: the number, and its place
+    made: list[dict[str, Any]] = []
+    for response, numbers in _printed(document, runs, list(fits)):
+        tried = [_against(numbers, call, fit, runs, response) for call, fit in fits[response]]
+        made += max(tried, key=_agreed)
     return made
 
 
-def _compared(held: tuple[float, list[str | int]], printed: float, key: str, call: str) -> dict[str, Any]:
-    """Return how a printed number stands against the tool's: the same, the same by another convention, or not.
+def _agreed(made: list[dict[str, Any]]) -> tuple[int, int]:
+    """Count the claims of a table that are a fit's as they stand or are rounded, and those that are by a reading."""
+    causes = Counter(claim.get("cause") for claim in made)
+    return causes[None] + causes["source_rounding"], causes["method"]
 
-    ``held`` is the tool's number and its place in the call's output.
-    """
-    given, place = held
-    if same(given, printed):
-        return {"recomputed": {"value": printed, "call": call, "key": place, "data": "D1"}, "status": "reproduced"}
-    times, convention = CONVENTIONS.get(key, (None, ""))
-    known = times is not None and same(given * times, printed)
-    recomputed = {"value": _figures(given, 6), "call": call, "key": place, "data": "D1"}
-    cause, note = ("method", convention) if known else ("unexplained", ANOTHER)
-    return {"recomputed": recomputed, "status": "differs", "cause": cause, "note": note}
+
+def _against(numbers: list[readings.Printed], call: str, fit: Fit, runs: Runs, response: str) -> list[dict[str, Any]]:
+    """Return the claims a fit makes of a table's numbers; none for a term the fit lacks."""
+    held = {at: _of_term(fit, printed.key, printed.term) for at, printed in enumerate(numbers)}
+    given = {at: found for at, found in held.items() if found}
+    ratios = {printed.term: _of_term(fit, "t_value", printed.term) for printed in numbers}
+    labels = {name: len({row[name] for row in runs.rows}) for name in runs.names if not runs.numeric(name)}
+    table = readings.Table(
+        numbers,
+        {at: value for at, (value, _) in given.items()},
+        {printed.term: found[0] if (found := ratios[printed.term]) else math.nan for printed in numbers},
+        _in_other_units(fit),
+        frozenset(name for name, count in labels.items() if count == 2),
+        (fit.get("model_summary") or {}).get("df_residual"),
+        {factor["name"]: factor["heading"] for factor in runs.factors},
+    )
+    notes = readings.judge(table)
+    made = []
+    for at, (value, place) in given.items():
+        printed = numbers[at]
+        statistic = "Effect" if printed.key == "effects" else printed.key.replace("_", " ").capitalize()
+        claim: dict[str, Any] = {"quantity": f"{statistic} of {printed.row} on {runs.heading(response)}"[:120]}
+        claim |= {"kind": STATISTICS[printed.key][1], "stated": {"text": printed.line[:QUOTED_MOST]}}
+        given_as = {"call": call, "key": place, "data": "D1"}
+        note = notes[at]
+        exact = readings.number(printed.cell)
+        if readings.rounds_to(value, printed.cell):  # the checker does not see the zeros that a cell ends with
+            claim |= {"recomputed": {"value": exact if same(value, exact) else _figures(value, 6)} | given_as}
+            made.append(claim | {"status": "reproduced"} | ({"note": note} if note else {}))
+            continue
+        cause = "unexplained" if readings.is_open(note) or readings.is_wrong(note) else "method"
+        cause = "source_rounding" if note == readings.BY_HAND else cause
+        claim |= {"recomputed": {"value": _figures(value, 6)} | given_as, "status": "differs"}
+        made.append(claim | {"cause": cause, "note": note})
+    return made
+
+
+def _in_other_units(fit: Fit) -> dict[str, dict[str, readings.Row]]:
+    """Return a fit with its factors in the units of the table, and from 0 to 1."""
+    rows = {str(row["term"]): row for row in fit.get("coefficients") or [] if row.get("term") != "Intercept"}
+    freedom = (fit.get("model_summary") or {}).get("df_residual")
+    ranges = {name: (ends.get("low"), ends.get("high")) for name, ends in (fit.get("factor_coding") or {}).items()}
+    ranges = {name: ends for name, ends in ranges.items() if all(isinstance(end, int | float) for end in ends)}
+    if not rows or not freedom or not all(isinstance(row.get("std_error"), float) for row in rows.values()):
+        return {}
+    units = {
+        "natural": {name: ((low + high) / 2, (high - low) / 2) for name, (low, high) in ranges.items()},
+        "from 0 to 1": dict.fromkeys({name for term in rows for name in readings.names_of(term)}, (0.5, 0.5)),
+    }
+    held = fit.get("estimate_correlations") or {}
+    return {way: readings.recoded(rows, held, each, freedom) for way, each in units.items() if each}
 
 
 Candidate = tuple[float, dict[str, Any], str, str, tuple[str, ...]]
@@ -849,7 +1620,7 @@ def _candidates(call: str, fit: Fit, name: str, runs: Runs) -> list[Candidate]:
     response = runs.heading(name)
 
     def words(term: str) -> tuple[str, ...]:
-        return tuple(re.escape(runs.heading(part)) for part in term.split(":"))
+        return tuple(rf"(?<!\w){re.escape(runs.heading(part))}(?!\w)" for part in term.split(":"))
 
     for key, value in (fit.get("model_summary") or {}).items():
         if key in STATISTICS and isinstance(value, int | float):
@@ -863,23 +1634,24 @@ def _candidates(call: str, fit: Fit, name: str, runs: Runs) -> list[Candidate]:
     return found
 
 
-def claims(document: str, fits: dict[str, tuple[str, Fit]], runs: Runs) -> list[dict[str, Any]]:
+def claims(document: str, fits: dict[str, list[tuple[str, Fit]]], runs: Runs) -> list[dict[str, Any]]:
     """Compare a document's numbers with the fits' numbers: a claim for each number the rules can place.
 
     A number in a table of effects is placed by its row and its column (``_table_claims``). A number in a
     sentence is placed when a fit gave the same number, to the decimals the document prints, and the sentence
     holds the words for it: the statistic's name, and the factors' for an effect. Nothing else in the document is
-    a claim: a rule cannot tell a result from a setting or a page number.
+    a claim: a rule cannot tell a result from a setting or a page number. ``fits`` holds each response's fits: that of
+    the rules' own model, then those of the terms a table of the document lists.
     """
-    pool = [each for name, (call, fit) in fits.items() for each in _candidates(call, fit, name, runs)]
+    pool = [each for name, made in fits.items() for call, fit in made for each in _candidates(call, fit, name, runs)]
     made = _table_claims(document, fits, runs)
     used: set[tuple[str, str]] = set()
     prose = "\n".join(line for line in document.splitlines() if len(_cells_of(line)) < 2)
     for sentence in filter(None, (found.group().strip() for found in SENTENCE.finditer(prose))):
         for printed in NUMBER.findall(sentence):
-            value = _number(printed)
+            value = readings.number(printed)
             hits = [c for c in pool if same(c[0], value) and all(re.search(w, sentence, re.IGNORECASE) for w in c[4])]
-            if len(hits) != 1 or (hits[0][2], printed) in used:
+            if len({hit[2] for hit in hits}) != 1 or (hits[0][2], printed) in used:  # two fits can give one number
                 continue
             _, where, what, kind, _ = hits[0]
             used.add((what, printed))
@@ -903,6 +1675,16 @@ MEANS = {
         "The factors are correlated",
         "Effects of correlated terms are known less precisely, and one can pass for another.",
         "Check the settings of each run against the plan; add runs that break the correlation.",
+    ),
+    "together": (
+        "Some settings move together",
+        "A change in one is always a change in another, so an effect found for one may be the other's.",
+        "Add runs that change one and not the others. If that cannot be, as with the two parts of a blend, study one.",
+    ),
+    "too_few": (
+        "The results are too few for the factors",
+        "The effects of the factors cannot all be told apart.",
+        "Add runs, or study fewer factors.",
     ),
     "aliasing": (
         "Effects are aliased",
@@ -1016,7 +1798,11 @@ def _units(column: dict[str, Any]) -> dict[str, str]:
 def _design_found(runs: Runs, design: dict[str, Any]) -> str:
     centre, points = sum(runs.centre()), len({runs.settings(row) for row in runs.rows})
     what = f"A design in {len(runs.names)} factors at {points} settings"
-    if runs.two_level():
+    if runs.parts:
+        beside = len(runs.names) - len(runs.parts)
+        what = f"A mixture of {len(runs.parts)} parts" + (f" and {beside} other factor(s)" if beside else "")
+        what += f" at {points} settings"
+    if runs.two_level() and _model_of(runs).kind != "quadratic":
         corners = points - bool(centre)
         fraction = f"fractional factorial of resolution {design['roman']}" if design.get("roman") else "design"
         kind = "full factorial" if corners == 2 ** len(runs.names) else fraction
@@ -1025,73 +1811,129 @@ def _design_found(runs: Runs, design: dict[str, Any]) -> str:
 
 
 def _findings(
-    checks: list[dict[str, Any]], differ: list[dict[str, Any]]
+    checks: list[dict[str, Any]], wrong: list[dict[str, Any]], means: dict[str, str]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Write a finding for each check that found a problem, and one for printed numbers that differ; and what to do."""
-    failed = [check for check in checks if check["status"] == "problem" and check["id"] in MEANS]
+    """Write a finding for each check that found a problem, and one for the printed numbers that are wrong."""
+    failed = [check for check in checks if check["status"] == "problem" and means[check["id"]] in MEANS]
     if {"curvature", "model"} <= {check["id"] for check in failed}:  # one cause: the model lacks the curved terms
         failed = [check for check in failed if check["id"] != "model"]
     findings = []
     for check in failed:
-        title, consequence, action = MEANS[check["id"]]
+        title, consequence, action = MEANS[means[check["id"]]]
         found = {"severity": "limits_conclusion", "title": title, "detail": check["reason"], "evidence": [check["id"]]}
         findings.append(found | {"consequence": consequence, "action": action})
-    if differ:  # the least serious kind of finding, so it comes last
+    if wrong:  # the least serious kind of finding, so it comes last
         printed = [
             f'{c["quantity"]}: the document prints "{c["stated"]["text"]}", the tools give {c["recomputed"]["value"]:g}'
-            for c in differ[:3]
+            for c in wrong[:3]
         ]
         found = {"severity": "presentation", "title": "A printed number is not the one the table gives"}
-        found |= {"detail": "; ".join(printed) + ".", "evidence": [c["id"] for c in differ[:12]]}
+        odd = dict.fromkeys(c["note"] for c in wrong if not c["note"].endswith(readings.MISPRINT))
+        found |= {"detail": " ".join(["; ".join(printed) + ".", *odd]), "evidence": [c["id"] for c in wrong[:12]]}
         found |= {"consequence": "A reader who relies on the printed number is misled."}
         findings.append(
             found | {"action": "Check each such number against the data, and say which model it was computed with."}
         )
-    steps = [{"action": MEANS[check["id"]][2], "reason": MEANS[check["id"]][1]} for check in failed]
+    steps = [{"action": MEANS[means[each["id"]]][2], "reason": MEANS[means[each["id"]]][1]} for each in failed]
     return [{"id": f"F{at}"} | found for at, found in enumerate(findings, 1)], steps[:12]
+
+
+def _as_analyzed(made: list[dict[str, Any]], unread: str, no_value: bool) -> Answer:
+    """Say how many of a document's numbers the fits give, how many they give by a reading, and which are wrong.
+
+    The three are counted apart. A reading that no heading states is an assumption, and so are numbers that no reading
+    gives: neither is an answer that all is well.
+    """
+    plain = sum(claim["status"] == "reproduced" for claim in made)
+    words = f"Of the document's numbers that the rules could place, {plain} {_are(plain)} those these fits give."
+    noted = [claim for claim in made if claim.get("note")]
+    wrong = [claim for claim in noted if readings.is_wrong(claim["note"])]
+    still = [claim for claim in noted if readings.is_open(claim["note"])]
+    notes = list(dict.fromkeys(claim["note"] for claim in noted if claim not in still and claim not in wrong))
+    words += "".join(f" {note}" for note in notes)
+    differ = [claim for claim in still if claim["status"] == "differs"]
+    for claims_, said in ((wrong, "wrong"), (differ, "not given by any fit here")):
+        if claims_:
+            listed = "; ".join(claim["quantity"] for claim in claims_[:3]) + ("; ..." if len(claims_) > 3 else "")
+            words += f" {len(claims_)} {_are(len(claims_))} {said}: {listed}."
+    mixed = [claim["note"] for claim in wrong if claim["note"].endswith(readings.MIXED)]
+    words += "".join(f" {note}" for note in dict.fromkeys([*mixed, *(claim["note"] for claim in still)])) + unread
+    if wrong:
+        return Answer("concern", words)
+    sure = all(readings.is_stated(note) for note in notes)
+    return Answer("ok" if sure and not still and not no_value else "cannot_tell", words)
+
+
+def _are(count: int) -> str:
+    return "is" if count == 1 else "are"
+
+
+def _refused(runs: Runs, asked: list[Ask], trace: Trace) -> list[str]:
+    """Say of each response whose fit was made and gave nothing that the fit failed, with the tool's own reason."""
+    first = [ask for ask in asked if ask.model]
+    said = []
+    for ask in first:
+        record = trace.get(ask.id)
+        if record and not _ok(record):
+            output = record.get("output")
+            reason = output.get("error") if isinstance(output, dict) else None
+            said.append(f"The tool did not fit {runs.heading(ask.response)}: {reason or 'it gave nothing'}"[:1500])
+    return said
 
 
 def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, Any]:
     """Write the review of a table from what its calls gave. ``report`` is a report whose numbers to compare."""
     runs = read(table)
     document = document_of(table, report) if report else ""
-    asked = _asked(runs, trace)
+    asked = _asked(runs, trace, report)
     design = _ok(trace.get("T1"))
     order = next((ask.id for ask in asked[1:] if ask.tool == "evaluate_design"), "")
     gave = [(ask, _ok(trace.get(ask.id))) for ask in asked if ask.response]
-    fits = {ask.response: (ask.id, fit) for ask, fit in gave if fit and not ask.without}  # by the response's name
+    fits = {ask.response: (ask.id, fit) for ask, fit in gave if fit and ask.model}
+    curved = {ask.response: (ask.id, fit) for ask, fit in gave if fit and ask.curved}  # each by the response's name
     second = {ask.response: (ask.id, fit, ask.without) for ask, fit in gave if fit and ask.without}
     answers = {"design_as_stated": NO_READER} | _design_checks(runs, design, _ok(trace.get(order)), order)
-    answers |= _fit_checks(runs, fits, second) if fits else {}
-    made = claims(document, fits, runs) if document else []
-    differ = [claim for claim in made if claim.get("cause") == "unexplained"]
+    answers |= _fit_checks(runs, fits, second, curved) if fits else {}
+    reduced = [
+        (ask.response, (ask.id, fit))
+        for ask, fit in gave
+        if ask.terms and fit and not (fit.get("model_summary") or {}).get("rank_deficient")
+    ]
+    tried = {name: [fit, *(each for response, each in reduced if response == name)] for name, fit in fits.items()}
+    made = claims(document, tried, runs) if document else []
+    unread, no_value = _unread(document, runs, list(fits), made) if document else ("", False)
+    wrong = [claim for claim in made if readings.is_wrong(claim.get("note", ""))]
     if made:
-        words = (
-            f"Of the document's numbers that the rules could place, {len(made) - len(differ)} are those these fits give"
-        )
-        words += f", and {len(differ)} are not: {'; '.join(c['quantity'] for c in differ[:3])}." if differ else "."
-        answers["data_as_analyzed"] = Answer("concern" if differ else "ok", words)
+        answers["data_as_analyzed"] = _as_analyzed(made, unread, no_value)
     elif document and fits:
-        answers["data_as_analyzed"] = Answer(
-            "cannot_tell", "No number of the document was placed among the numbers of these fits."
-        )
-    absent = Answer(
-        "not_applicable", "No document was given beside the table." if fits else "The table holds no result to fit."
-    )
+        words = "No number of the document was placed among the numbers of these fits."
+        answers["data_as_analyzed"] = Answer("cannot_tell", words + unread)
+    refused = _refused(runs, asked, trace)
+    absent = Answer("not_applicable", "The table holds no result to fit.")
+    if refused and not fits:
+        absent = Answer("cannot_tell", " ".join(refused))
+    elif fits:
+        absent = Answer("not_applicable", "No document was given beside the table.")
     checks = []
+    means: dict[str, str] = {}  # the entry of ``MEANS`` that each check's finding takes
     for check in CHECKS:
-        answer = answers.get(check) or (absent if not fits or check == "data_as_analyzed" else UNKNOWN)
+        of_a_fit = check in ("curvature", "model", "residuals", "outliers") and not fits
+        answer = answers.get(check) or (absent if of_a_fit or check == "data_as_analyzed" else UNKNOWN)
+        means[check] = answer.means or check
         checks.append(
             {"id": check, "status": answer.status, "reason": answer.reason[:1500], "evidence": list(answer.evidence)}
         )
-    findings, steps = _findings(checks, differ)
+    findings, steps = _findings(checks, wrong, means)
     count = Counter(check["status"] for check in checks)
     summary = "Written by fixed rules from what the tools computed: no language model read this. "
     summary += f"Of the {len(checks)} checks: nothing wrong in {count['ok']}, a concern in {count['concern']}, "
     summary += f"a problem in {count['problem']}, {count['cannot_tell']} left to a reader, "
     summary += f"{count['not_applicable']} not applicable."
-    summary += f" {len(made) - len(differ)} number(s) of the document were reproduced." if document else ""
-    state = "analysis_done" if made else "data_no_analysis" if fits else "plan_only"
+    causes = Counter(claim.get("cause") for claim in made)
+    summary += f" {causes[None]} number(s) of the document were reproduced" if document else ""
+    summary += f", and {causes['method']} more by a reading of the table" if causes["method"] else ""
+    summary += "." if document else ""
+    state = "analysis_done" if made or no_value else "data_no_analysis" if fits or refused else "plan_only"
     return {
         "schema_version": "0.2",
         "title": runs.title,
@@ -1102,7 +1944,7 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
         "claims": made,
         "conclusions": [],
         "next_steps": steps,
-        "not_checked": NOT_CHECKED,
+        "not_checked": [*NOT_CHECKED, *refused],
     }
 
 
@@ -1110,7 +1952,9 @@ def by_rule(table: dict[str, Any], report: str = "") -> tuple[dict[str, Any], li
     """Make every call the rules ask for, and write the review: (review, the trace's lines)."""
     runs = read(table)
     trace: Trace = {}
-    while new := [each for each in plan(runs, trace) if each["id"] not in trace]:  # a result can ask for another call
+    while new := [
+        each for each in plan(runs, trace, report) if each["id"] not in trace
+    ]:  # a result can ask for another call
         trace |= {each["id"]: calls.run(each["tool"], each["input"], each["id"]) for each in new}
     return write(table, trace, report), list(trace.values())
 
