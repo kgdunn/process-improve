@@ -878,17 +878,15 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # also gives a zero-weight row, which NIPALS leaves at zero, its score.
         x_left, y_left = X_given, Y_given
         y_loadings, y_scores = np.asarray(self.y_loadings_), np.asarray(self.y_scores_)  # the arrays themselves
-        lengths = np.sum(y_loadings**2, axis=0)
         for a in range(self.n_components_):
             w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], y_loadings[:, [a]]
             t_a = quick_regress(x_left, w_a, per="row")
             self._scores[:, a] = t_a.ravel()
             x_left = x_left - t_a @ p_a.T
             # y_scores are diagnostic only: u_a = Y_a c_a / (c_a' c_a) on the unweighted, deflated Y.
-            # A component along X alone (#913) has a Y-loading of exact zeros. Any other is rebuilt,
-            # however small its Y-loading, so in any units of each column of Y (#1149).
-            if lengths[a] > 0:
-                y_scores[:, a] = quick_regress(y_left, c_a, per="row").ravel()
+            # A component along X alone (#913) has a Y-loading of exact zeros, for which the regression gives 0.
+            # Any other is rebuilt, however small its Y-loading, so in any units of each column of Y (#1149).
+            y_scores[:, a] = quick_regress(y_left, c_a, per="row").ravel()
             y_left = y_left - t_a @ c_a.T
 
     def _fit_imputed(
@@ -3252,7 +3250,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # The fitted residuals are 0, or nearly, where nothing is left to estimate their size from. Taken as one
         # degree of freedom they gave an interval of no width, which missed every new row (#1986).
         df = n_samples - n_components - 1
-        if df < 1 - DEFAULT_RTOL:
+        if df < 1 - DEFAULT_RTOL:  # pragma: no mutate - differs from <= only at exact equality
             raise ValueError(
                 f"There is no prediction interval: {n_components} components of {n_samples:.4g} rows leave {df:.3g} "
                 "degrees of freedom (rows - components - 1) to estimate the prediction error, and it needs 1 or "

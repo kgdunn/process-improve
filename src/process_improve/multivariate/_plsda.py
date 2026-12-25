@@ -117,7 +117,7 @@ def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: floa
         return midpoint if abs(lin) <= epsqrt else float(-const / lin)
 
     discriminant = lin**2 - 4.0 * quad * const
-    if discriminant < 0:  # the densities never cross
+    if discriminant < 0:  # pragma: no mutate - never cross; differs from <= only where they touch, at exactly 0
         return midpoint
     root = np.sqrt(discriminant)
     candidates = [(-lin + root) / (2.0 * quad), (-lin - root) / (2.0 * quad)]

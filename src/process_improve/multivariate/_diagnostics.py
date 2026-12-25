@@ -1699,7 +1699,8 @@ def project_variables(model: BaseEstimator, supplementary_data: DataMatrix) -> p
         if pattern.sum() < 2:  # one value or none says nothing of a correlation: NaN, not 0
             continue
         columns = np.flatnonzero((observed == pattern[:, np.newaxis]).all(axis=0))
-        rows = slice(None) if pattern.all() else pattern
+        # The same rows either way. As a slice they keep their layout in memory, and the sums their last digit.
+        rows = slice(None) if pattern.all() else pattern  # pragma: no mutate - the numbers are the same to rounding
         correlations[columns] = _correlations(xs[rows][:, columns], t[rows], None if weights is None else weights[rows])
 
     return pd.DataFrame(correlations, index=supplementary_data.columns, columns=scores.columns)

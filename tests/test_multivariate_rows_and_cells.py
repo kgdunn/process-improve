@@ -28,7 +28,7 @@ from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.model_selection import KFold, cross_val_score
 
 from process_improve.multivariate._common import score_observed
-from process_improve.multivariate._plsda import _bayes_threshold
+from process_improve.multivariate._plsda import _bayes_threshold, _one_column
 from process_improve.multivariate.methods import (
     FPCA,
     MBPCA,
@@ -222,6 +222,16 @@ def test_a_robust_fit_scores_a_gap_as_by_the_fit_to_the_rows_of_weight_one() -> 
     np.testing.assert_allclose(weighted.transform(new), subset.transform(new), rtol=1e-6)
 
 
+def test_a_weighted_fit_of_square_blocks_scores_its_rows() -> None:
+    """As many rows as columns of X and of Y: the scores rebuilt from equal weights are the unweighted fit's."""
+    rng = np.random.default_rng(5)
+    X, Y = rng.normal(size=(5, 5)), rng.normal(size=(5, 5))
+    weighted = PLS(n_components=2).fit(X, Y, sample_weight=np.full(5, 3.0))
+    unweighted = PLS(n_components=2).fit(X, Y)
+    np.testing.assert_allclose(weighted.scores_, unweighted.scores_, rtol=1e-7)
+    np.testing.assert_allclose(weighted.y_scores_, unweighted.y_scores_, rtol=1e-7)
+
+
 # --- MV1-05: the prediction interval counts the rows the fit used --------------------------------
 
 
@@ -301,10 +311,17 @@ def test_a_supplementary_variable_that_says_nothing_of_a_correlation() -> None:
     """One that does not vary keeps its 0; one with a single value, or none, has no correlation: NaN."""
     X = pd.DataFrame(np.random.default_rng(0).normal(size=(12, 3)))
     model = PCA(n_components=2).fit(X - X.mean())
-    passive = pd.DataFrame({"constant": [0.1] * 11 + [np.nan], "one": [1.0] + [np.nan] * 11, "none": np.nan})
+    # The mean of twelve 0.1 rounds, so without a rule of its own the constant correlates its rounding error.
+    passive = pd.DataFrame({"constant": [0.1] * 12, "present": [0.0, 1.0] * 6, "one": [1.0] + [np.nan] * 11})
+    passive["none"], passive["two"] = np.nan, [1.0, 3.0] + [np.nan] * 10
+    assert (passive["constant"] - passive["constant"].mean()).any()
     projected = model.project_variables(passive)
     assert (projected.loc["constant"] == 0).all()
     assert projected.loc[["one", "none"]].isna().to_numpy().all()
+    expected = [np.corrcoef(passive["present"], model.scores_[a])[0, 1] for a in (1, 2)]
+    np.testing.assert_allclose(projected.loc["present"], expected, rtol=1e-12)
+    # Two values lie on a line, up or down it as the score goes between the two rows.
+    np.testing.assert_allclose(projected.loc["two"], np.sign(model.scores_.iloc[1] - model.scores_.iloc[0]), rtol=1e-12)
 
 
 def test_a_supplementary_variable_is_correlated_in_the_weights_of_the_fit(ldpe: tuple) -> None:
@@ -320,6 +337,8 @@ def test_a_supplementary_variable_is_correlated_in_the_weights_of_the_fit(ldpe: 
     weighted = PLS(n_components=2).fit(X, Y, sample_weight=weights).project_variables(passive)
     subset = PLS(n_components=2).fit(X[kept], Y[kept]).project_variables(passive[kept])
     pd.testing.assert_frame_equal(weighted, subset, rtol=1e-8)
+    aside = pd.DataFrame({"only there": np.where(kept, np.nan, np.arange(len(X)))})
+    assert PLS(n_components=2).fit(X, Y, sample_weight=weights).project_variables(aside).isna().all(axis=None)
 
     weights = np.random.default_rng(2).uniform(0, 2, size=len(X))
     model = PLS(n_components=2).fit(X, Y, sample_weight=weights)
@@ -383,6 +402,7 @@ def test_the_two_class_rule_changes_class_at_the_reported_thresholds(ldpe: tuple
         (0.46, 0.17, 0.19, 0.21, 0.26),  # the crossing is past the mean of the class
         (0.19, 0.21, 0.46, 0.17, 0.74),  # the same two groups, read from the other class
         (1.0, 0.5, 0.0, 0.4, 0.95),  # past the mean of the others
+        (46.0, 17.0, 19.0, 21.0, 0.26),  # the first, in units a hundred times smaller
     ],
 )
 def test_a_threshold_past_a_mean_is_still_where_the_densities_cross(
@@ -414,6 +434,7 @@ def _assert_one_model(actual: PCA | PLS, expected: PCA | PLS) -> None:
         np.testing.assert_array_equal(getattr(actual, name), getattr(expected, name), err_msg=name)
     np.testing.assert_array_equal(actual.fitting_info_["iterations"], expected.fitting_info_["iterations"])
     assert actual.n_components_ == expected.n_components_
+    assert actual.fitting_info_["timing"].shape == (actual.n_components_,)
 
 
 @pytest.mark.parametrize("rows", [6, 14])
@@ -450,6 +471,8 @@ def test_none_fits_the_rank_when_columns_repeat_or_rows_have_no_weight() -> None
     assert weighted.n_components_ == subset.n_components_ == 4
     np.testing.assert_allclose(weighted.predict(X), subset.predict(X), rtol=1e-8)
     assert weighted.scores_.shape == weighted.y_scores_.shape == (20, 4)
+    np.testing.assert_allclose(weighted.scores_[15:], subset.scores_, rtol=1e-6, atol=1e-9)
+    np.testing.assert_allclose(weighted.scores_[:15], weighted.transform(X[:15]), rtol=1e-6, atol=1e-9)
 
     # Columns that are uncorrelated and of one length: the first component fits a combination of them exactly.
     even = np.linalg.qr(X - X.mean())[0][:, :4]
@@ -868,6 +891,11 @@ def _predicted_at(model: PLSDA, X: pd.DataFrame, name: str, wanted: list[float])
     rows = pd.DataFrame([low + f * (high - low) for f in along])
     np.testing.assert_allclose(model.decision_function(rows)[name], wanted, atol=1e-9)
     return model.predict(rows).tolist()
+
+
+def test_the_one_column_of_two_classes_is_the_mean_of_what_each_says() -> None:
+    """The first indicator, and 1 less the second: 0.7 where they agree on it, 0.75 for 0.7 and 0.8."""
+    np.testing.assert_allclose(_one_column(np.array([[0.7, 0.3], [0.7, 0.2], [-0.5, 1.0]])), [0.7, 0.75, -0.25])
 
 
 def test_a_threshold_with_no_crossing_is_the_midpoint_and_changes_no_class(ldpe: tuple) -> None:
