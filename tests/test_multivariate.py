@@ -11649,17 +11649,25 @@ def test_pls_prediction_interval_by_hand() -> None:
     )
 
 
-@pytest.mark.parametrize(("components", "scale"), [(2, True), (3, False)])
-def test_pls_prediction_interval_keeps_at_least_one_degree_of_freedom(components: int, scale: bool) -> None:
-    """With ``N - A - 1`` at 1, or at 0 (four rows left uncentered), the interval uses 1 degree of freedom."""
+def test_pls_prediction_interval_needs_one_degree_of_freedom() -> None:
+    """``N - A - 1`` at 1 is the smallest fit with an interval; at 0 it is refused, residuals or not (#1986).
+
+    Four rows left uncentered and fitted with three components have residuals, and the interval took 1 for the 0
+    degrees of freedom they leave.
+    """
     X, Y = _pls_block(n=4)
-    pls = PLS(n_components=components, scale=scale, warn_on_uncentered=False).fit(X, Y[["y0"]])
+    pls = PLS(n_components=2).fit(X, Y[["y0"]])
     interval = pls.prediction_interval(X, conf_level=0.9)
     rmse = pls.rmse_.iloc[:, -1].to_numpy()
     assert rmse > 1e-3
     t2 = pls.diagnose(X).cumulative_hotellings_t2.iloc[:, -1].to_numpy()
     half = t_dist.ppf(0.95, 1) * np.sqrt(1 + 1 / 4 + t2 / 3) * rmse * np.sqrt(4 / 1)
     np.testing.assert_allclose((interval.upper - interval.y_hat).to_numpy().ravel(), half, rtol=1e-10)
+
+    uncentered = PLS(n_components=3, scale=False, warn_on_uncentered=False).fit(X, Y[["y0"]])
+    assert uncentered.rmse_.iloc[0, -1] > 1e-3
+    with pytest.raises(ValueError, match=r"^There is no prediction interval: 3 components of 4 rows leave 0 degrees"):
+        uncentered.prediction_interval(X)
 
 
 def test_pls_prediction_interval_refuses_a_level_outside_0_5_to_1_in_full() -> None:

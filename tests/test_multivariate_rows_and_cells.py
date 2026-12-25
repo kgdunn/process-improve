@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import warnings
@@ -792,3 +793,53 @@ def test_a_gap_combines_columns_as_the_metric_does_at_its_edges() -> None:
         score_observed(r2_score, flat[["b", "a"]], fitted[["b", "a"]], force_finite=False, multioutput="raw_values")[0]
         == -np.inf
     )
+
+
+# --- MV1-09, MV1-05: an interval needs a residual -----------------------------------------------
+
+
+@pytest.mark.parametrize("count", [None, 5])
+def test_a_fit_with_no_degrees_of_freedom_has_no_prediction_interval(count: int | None) -> None:
+    """5 components of 6 rows of 20 columns leave 6 - 5 - 1 = 0: the interval had no width, and missed every row."""
+    rng = np.random.default_rng(1)
+    X, y = rng.normal(size=(6, 20)), rng.normal(size=6)
+    model = PLS(n_components=count).fit(X, y)
+    message = (
+        "There is no prediction interval: 5 components of 6 rows leave 0 degrees of freedom (rows - components - 1) to "
+        "estimate the prediction error, and it needs 1 or more. Fit fewer components, or more rows. predict() gives "
+        "the predictions without an interval."
+    )
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        model.prediction_interval(X)
+    cv = PLS(n_components=2).fit(X, y).cross_validate(X, y, cv=3, random_state=0, show_progress=False)
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        model.prediction_interval(X, cv_result=cv)
+    assert np.isfinite(model.predict(X)).all(axis=None)
+
+
+def test_a_weighted_fit_counts_its_rows_for_the_degrees_of_freedom() -> None:
+    """20 rows of which 4 have weight 1 leave none beside 3 components, and one beside 2: the subset's interval."""
+    rng = np.random.default_rng(2)
+    X, y = rng.normal(size=(20, 3)), rng.normal(size=20)
+    weights = np.r_[np.ones(4), np.zeros(16)] * 0.1  # sums that round
+    with pytest.raises(ValueError, match=r"3 components of 4 rows leave 0 degrees of freedom"):
+        PLS(n_components=3).fit(X, y, sample_weight=weights).prediction_interval(X)
+    weighted = PLS(n_components=2).fit(X, y, sample_weight=weights)
+    subset = PLS(n_components=2).fit(X[:4], y[:4])
+    np.testing.assert_allclose(_half_width(weighted, X), _half_width(subset, X), rtol=1e-6)
+    uneven = np.r_[1.0, 1.0, 1.0, 0.4, np.zeros(16)]  # 3.4**2 / 3.16 = 3.66 rows: 0.66 of a degree of freedom
+    with pytest.raises(ValueError, match=r"2 components of 3\.658 rows leave 0\.658 degrees of freedom"):
+        PLS(n_components=2).fit(X, y, sample_weight=uneven).prediction_interval(X)
+
+
+@pytest.mark.slow
+def test_the_interval_on_one_degree_of_freedom_covers_at_its_level() -> None:
+    """4 rows and both components of 2 columns: least squares' exact interval, on the one degree that is left."""
+
+    def misses(rng: np.random.Generator) -> bool:
+        X = rng.normal(size=(5, 2))
+        y = X @ [1.0, -0.5] + rng.normal(size=5)
+        interval = PLS(n_components=2).fit(X[:4], y[:4]).prediction_interval(X[4:])
+        return not interval.lower.iloc[0, 0] <= y[4] <= interval.upper.iloc[0, 0]
+
+    assert_rate(misses, 0.05, draws=1000)

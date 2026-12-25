@@ -25,7 +25,7 @@ from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted, validate_data
 from tqdm import tqdm
 
-from .._linalg import safe_inverse
+from .._linalg import DEFAULT_RTOL, safe_inverse
 from .._random import sklearn_random_state
 from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
@@ -3213,6 +3213,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         ``N - A - 1`` degrees of freedom. For a fit with ``sample_weight``,
         and for :class:`PRM`, ``N`` is the effective number of rows,
         ``(sum w)**2 / sum(w**2)``: the count of ones for weights of 0 and 1.
+        A fit that leaves less than one degree of freedom, as 5 components of 6
+        rows do, has no residual to judge a new row by, so it has no interval.
 
         Parameters
         ----------
@@ -3233,23 +3235,37 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             With keys ``y_hat`` (point predictions), ``lower`` and ``upper``
             (prediction-interval bounds) - each a DataFrame of shape
             (n_new, n_targets) - and ``conf_level``.
+
+        Raises
+        ------
+        ValueError
+            If ``conf_level`` is out of range, ``cv_result`` has no ``rmse_cv``, or the
+            fit leaves less than one degree of freedom, with a ``cv_result`` too.
         """
         check_is_fitted(self, "beta_coefficients_")
         if not (0.5 < conf_level < 1.0):
             raise ValueError(f"conf_level must be between 0.5 and 1.0, got {conf_level}.")
 
+        # the rows the fit used, each by its weight, as rmse_ and T2 are measured over them (#1986)
+        n_samples = fitted_rows(self, self.n_samples_)
+        n_components = int(self.n_components_)
+        # The fitted residuals are 0, or nearly, where nothing is left to estimate their size from. Taken as one
+        # degree of freedom they gave an interval of no width, which missed every new row (#1986).
+        df = n_samples - n_components - 1
+        if df < 1 - DEFAULT_RTOL:
+            raise ValueError(
+                f"There is no prediction interval: {n_components} components of {n_samples:.4g} rows leave {df:.3g} "
+                "degrees of freedom (rows - components - 1) to estimate the prediction error, and it needs 1 or "
+                "more. Fit fewer components, or more rows. predict() gives the predictions without an interval."
+            )
+
         diagnostics = self.diagnose(X)
         y_hat = diagnostics.y_hat
         t2_new = diagnostics.cumulative_hotellings_t2.iloc[:, -1].to_numpy()
 
-        # the rows the fit used, each by its weight, as rmse_ and T2 are measured over them (#1986)
-        n_samples = fitted_rows(self, self.n_samples_)
-        n_components = int(self.n_components_)
-
         # Residual error std per Y variable: prefer the cross-validated RMSE
         # when a cross_validate() result is supplied (calibration RMSE is
         # optimistic for genuinely new observations).
-        df = max(n_samples - n_components - 1, 1)
         if cv_result is not None:
             if cv_result.get("rmse_cv") is None:
                 raise ValueError(
