@@ -132,6 +132,7 @@ function plotly() {
  * rows. Only showTable calls this and startOver, and every table passes through showTable.
  */
 function forgetRows() {
+  state.variant.forgotten = (state.variant.forgotten ?? 0) + store.excluded().size;
   store.forget();
   state.others = state.others.map((other) => ({
     ...other,
@@ -543,7 +544,9 @@ async function saveProject() {
   const sets = store.setsIn(state.table.rowIds);
   for (const { name, gone } of sets) without(gone, (n) => `${n} ${n === 1 ? "row" : "rows"} of the set "${name}"`);
   const shown = { ...variant(), name: state.variant.name };
+  const idsMoved = "because the row ids may now name other rows";
   without(store.excluded().size - shown.excluded.length, excludedOf(shown.name));
+  without(state.variant.forgotten, excludedOf(shown.name), idsMoved);
   // The project's other models go back in as they came. One the table can no longer fit (a recipe step dropped its
   // column) would stop the whole project from being written, so it is left out.
   const others = [];
@@ -557,7 +560,7 @@ async function saveProject() {
     }
     others.push(kept);
     without(other.excluded.length - kept.excluded.length, excludedOf(other.name));
-    without(forgotten, excludedOf(other.name), "because the row ids may now name other rows");
+    without(forgotten, excludedOf(other.name), idsMoved);
   }
   const reply = await call("api_save", {
     recipe,

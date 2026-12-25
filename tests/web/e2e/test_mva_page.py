@@ -785,8 +785,10 @@ def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None
         ready(page)
     saved = save_project(page, tmp_path / "undone.mvproj")
     assert [v.excluded for v in saved.variants] == [(), ()]
-    said = 'Saved without 3 excluded rows of the model "Q", because the row ids may now name other rows.'
-    assert page.text_content("#status") == said
+    assert page.text_content("#status") == (
+        'Saved without 2 excluded rows of the model "M", because the row ids may now name other rows. '
+        'Saved without 3 excluded rows of the model "Q", because the row ids may now name other rows.'
+    )
 
 
 # ---------------------------------------------------------------------------
