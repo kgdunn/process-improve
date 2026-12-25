@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.multivariate import PCA, PLS, MCUVScaler
+from process_improve.multivariate import PCA, PLS, MCUVScaler, SpecificationWarning
 from process_improve.workbench import Recipe, SourceFile
 from process_improve.workbench.variant import Variant
 
@@ -229,6 +229,34 @@ def test_missing_cells_still_give_every_variable_a_contribution() -> None:
     assert np.isfinite(explanation.contributions.to_numpy()).all()
 
 
+def test_a_group_is_explained_from_a_model_of_one_component() -> None:
+    """WEB3B-10: contributions are the group's mean shift times the loadings, here from numpy's SVD."""
+    table = synthetic()
+    group, rest = [1, 2, 3], list(range(4, 41))
+    explanation = Variant("PCA", 1, y_columns=("y",)).fit(table).explain_group(group)
+    x = table.drop(columns="y")
+    x = (x - x.mean()) / x.std(ddof=1)
+    p1 = np.linalg.svd(x.to_numpy(), full_matrices=False)[2][0]
+    by_hand = ((x.loc[group].mean() - x.loc[rest].mean()) * p1).abs()
+    assert list(explanation.contributions.columns) == ["PC1"]
+    np.testing.assert_allclose(
+        explanation.contributions["PC1"].abs().reindex(by_hand.index).to_numpy(), by_hand.to_numpy(), rtol=1e-6
+    )
+    assert explanation.top[0] == by_hand.idxmax()
+
+
+@pytest.mark.parametrize("shut", [0.0, 0.1])
+def test_a_variable_that_does_not_change_in_the_reference_has_no_difference_in_its_spreads(shut: float) -> None:
+    """WEB3B-05: twenty copies of 0.1 have a standard deviation of 1e-17, which made the difference 6e16 of them."""
+    table = synthetic(n=25).assign(valve=[shut] * 20 + [1.0] * 5)
+    summary = Variant("PCA", 2, y_columns=("y",)).fit(table).explain_group(list(table.index[20:])).summary
+    assert summary.loc["valve", "difference"] == pytest.approx(1.0 - shut)
+    assert np.isnan(summary.loc["valve", "difference in reference SDs"])
+    rest, group = table["x0"].iloc[:20], table["x0"].iloc[20:]
+    by_hand = (group.mean() - rest.mean()) / rest.std(ddof=1)
+    assert summary.loc["x0", "difference in reference SDs"] == pytest.approx(by_hand)
+
+
 @pytest.mark.parametrize(
     ("group", "reference", "message"),
     [
@@ -317,3 +345,16 @@ def test_a_group_of_every_fitted_row_has_nothing_to_compare_against() -> None:
     fit = Variant("PCA", 2, y_columns=("y",)).fit(synthetic())
     with pytest.raises(ValueError, match="nothing to compare the group against"):
         fit.explain_group(list(synthetic().index))
+
+
+@pytest.mark.parametrize("kind", ["PCA", "PLS"])
+@pytest.mark.parametrize("columns", [("x0",), ("x0", "x1")])
+def test_a_variant_that_asks_for_more_components_than_x_has_columns_gets_as_many_as_it_has(kind: str, columns) -> None:
+    table = synthetic()
+    table.loc[5, "x0"] = np.nan if len(columns) > 1 else table.loc[5, "x0"]
+    with pytest.warns(SpecificationWarning, match="more than can be computed"):
+        fit = Variant(kind, 3, x_columns=columns, y_columns=("y",), excluded=(1,)).fit(table)
+    assert fit.n_components == len(columns)
+    explanation = fit.explain_group([2, 3, 5])
+    assert list(explanation.contributions.columns) == [f"PC{a}" for a in range(1, len(columns) + 1)]
+    assert np.isfinite(explanation.contributions.to_numpy()).all()

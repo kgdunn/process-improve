@@ -72,6 +72,16 @@ describe("a column's header", () => {
     assert.equal(profile.histogram[Math.floor(BINS / 2)], 3);
   });
 
+  test("a column of 200,000 numbers is profiled, more than a call takes as arguments", () => {
+    const values = Array.from({ length: 200_000 }, (_, i) => (i * 7919) % 200_000);
+    const profile = columnProfile(values);
+    assert.deepEqual([profile.min, profile.max], [0, 199_999]);
+    assert.equal(
+      profile.histogram.reduce((a, b) => a + b, 0),
+      200_000,
+    );
+  });
+
   test("a text column shows its commonest categories, and text among numbers is flagged", () => {
     const grades = columnProfile(["A", "B", "A", "C", "A", "B", "D", "E", "F", "G"]);
     assert.equal(grades.kind, "text");

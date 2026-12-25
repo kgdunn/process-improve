@@ -63,18 +63,195 @@ export function componentTitle(prefix, component, r2) {
   return `${prefix}${component}${percent}`;
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** That the model has fewer components than the box beside it asks for, and why; "" when it has as many. */
+export function fewerComponents({ scores, variables, variant }) {
+  if (scores.length >= variant.n_components) return "";
+  return (
+    `The model has ${plural(scores.length, "component")}, not the ${variant.n_components} asked for: ` +
+    `a model has no more components than X has columns, and X has ${variables.length}.`
+  );
+}
+
+/** How many columns the fitted model uses, the heading of their list; `fit` is the page's fit, with its variant. */
+export function columnsTitle({ variables, variant, leftOut }) {
+  const all = variables.length + variant.y_columns.length + leftOut.length;
+  const y = variant.kind === "PLS" ? ` and ${variant.y_columns.length} as Y` : "";
+  return `The model uses ${variables.length} of ${plural(all, "column")} of numbers as X${y}`;
+}
+
+/** Which columns those are, and which are not in the model. */
+export function columnsSentence({ variables, variant, leftOut }) {
+  const parts = [`X: ${variables.join(", ")}.`];
+  const y = variant.y_columns;
+  if (y.length) parts.push(`${variant.kind === "PLS" ? "Y" : "Chosen as Y, which PCA does not use"}: ${y.join(", ")}.`);
+  if (leftOut.length) parts.push(`Left out of the model: ${leftOut.join(", ")}.`);
+  return parts.join(" ");
+}
+
+/**
+ * What was on the page before a table was shown and is not there now, and why; "" when nothing is gone. `gone` is
+ * goneFrom's count, `others` the project's other models with the count of exclusions each has lost.
+ */
+export function goneSentence({ excluded, sets }, others, project) {
+  const parts = [];
+  if (excluded) parts.push(plural(excluded, "excluded row"));
+  for (const { name, whole, rows } of sets) parts.push(whole ? `the set "${name}"` : `${plural(rows, "row")} of the set "${name}"`);
+  for (const { name, rows } of others) if (rows) parts.push(`${plural(rows, "excluded row")} of the model "${name}"`);
+  if (!parts.length) return "";
+  const why = project ? "Opening the project replaced what was there" : "The row ids of this table may name other rows";
+  return `Not kept from the table before: ${parts.join(", ")}. ${why}.`;
+}
+
+/** That a file opened by itself is not the project: its other models are not saved with the page's work any more. */
+export const closedSentence = (others) =>
+  `The project was closed: "Save project" does not write its other ${others.length === 1 ? "model" : "models"}, ` +
+  `${others.map((v) => `"${v.name}"`).join(", ")}, any more.`;
+
+/**
+ * What a fit was made from, to tell whether another fit is the same model: its kind, the components it has, its
+ * columns, and their values in the rows it was fitted to. Settings and steps that change none of these change no model.
+ */
+export function fittedFrom(fit, table) {
+  const left = new Set(fit.excluded);
+  const rows = table.rowIds.flatMap((id, i) => (left.has(id) ? [] : [i]));
+  const y = fit.variant.kind === "PLS" ? fit.variant.y_columns : [];
+  const valuesOf = new Map(table.columns.map((c) => [c.id, c.values]));
+  return {
+    settings: JSON.stringify([fit.variant.kind, fit.scores.length, fit.variables, y]),
+    values: [...fit.variables, ...y].map((name) => rows.map((i) => valuesOf.get(name)[i])),
+  };
+}
+
+/** Whether two answers of fittedFrom are of one model. */
+export const sameModel = (a, b) =>
+  a.settings === b.settings &&
+  a.values.every((column, k) => column.length === b.values[k].length && column.every((v, i) => v === b.values[k][i]));
+
+/**
+ * What a project's models have to do with the one on the page, written again at each fit. What was opened is said in
+ * the past, which no later change makes false; `changed` says whether the fit shown is still the one that opened.
+ * `stored` holds the project's models as its file has them. "" when its only model opened as it was stored.
+ */
+export function projectSentence(stored, changed) {
+  const named = (v) => `"${v.name}" (${v.kind}, ${plural(v.n_components, "component")})`;
+  const [first, ...others] = stored;
+  const parts = [];
+  if (others.length) parts.push(`The project held ${stored.length} models and opened with the first, ${named(first)}.`);
+  const both = first.x_columns.filter((c) => first.y_columns.includes(c)).join(", ");
+  if (both)
+    parts.push(
+      `The model ${named(first)} was stored with ${both} both as X and as Y. The page cannot fit that, so it opened ` +
+        `without ${both} in X, and with other numbers than the stored ones.`,
+    );
+  if (parts.length && changed) parts.push("The model on the page has been changed since.");
+  if (others.length)
+    parts.push(
+      `"Save project" also writes the others, ${others.map(named).join(", ")}, and says what it could not keep of them.`,
+    );
+  return parts.join(" ");
+}
+
+/** A number to three significant figures, or "not defined" for one the reply marks as not defined (null). */
+export const significant = (value, digits = 3) =>
+  Number.isFinite(value) ? String(Number(value.toPrecision(digits))) : "not defined";
+
+/** Fractions as percents: "64.8 + 33.0%". A model of columns that do not change has no variance to explain. */
+export const percents = (fractions) =>
+  fractions.every(Number.isFinite)
+    ? `${fractions.map((r) => (100 * r).toFixed(1)).join(" + ")}%`
+    : "not defined: the columns of X do not change";
+
+const LEVELS = [
+  ["0.95", "95%"],
+  ["0.99", "99%"],
+];
+
+/**
+ * The T² lines, each for the kind of row it judges: a row the model was fitted to pulls the model towards itself,
+ * so its T² has a lower limit than that of a row the model left out. With no row left out there is one kind.
+ */
+export function t2Limits(fit) {
+  const lines = (name, words, look) =>
+    LEVELS.map(([level, label]) => ({ value: fit.limits[level][name], label: label + words, ...look })).filter(
+      (limit) => limit.value !== null,
+    );
+  if (!fit.excluded.length) return lines("T2", "", {});
+  return [
+    ...lines("T2", ", fitted rows", {}),
+    ...lines("T2 new rows", ", excluded rows (hollow)", { dash: "dot", side: "left" }),
+  ];
+}
+
+/** The SPE lines; a model with every component leaves no residual, so its SPE has no limit (null) and no line. */
+export const speLimits = (fit) =>
+  LEVELS.map(([level, label]) => ({ value: fit.limits[level].SPE, label })).filter((limit) => limit.value !== null);
+
+/** The score plot's T² ellipses, one for each kind of row on it, as t2Limits. */
+export function t2Ellipses(fit) {
+  if (!fit.ellipse.x) return [];
+  if (!fit.excluded.length) return [{ ...fit.ellipse, name: "T² limit, 95%" }];
+  return [
+    { ...fit.ellipse, name: "T² limit, 95%, fitted rows" },
+    { ...fit["ellipse new rows"], name: "T² limit, 95%, excluded rows (hollow)", dash: "dot" },
+  ];
+}
+
+/**
+ * What a chart ("scores", "spe" or "t2") needs said: which line, or ellipse, belongs to which point, and what the
+ * score plot shows of one component. It stands under the chart and is read out with it; "" for nothing to say.
+ */
+export function chartNote(fit, chart) {
+  const parts = [];
+  if (chart === "scores" && fit.scores.length === 1)
+    parts.push("The model has one component, so its scores are drawn against the order of the rows in the table.");
+  if (fit.excluded.length) parts.push(rowKindsNote(fit, chart));
+  return parts.filter(Boolean).join(" ");
+}
+
+function rowKindsNote(fit, chart) {
+  const filled = "Filled points are the rows the model was fitted to";
+  const hollow = "Hollow points are the rows left out of it";
+  if (chart === "spe")
+    return speLimits(fit).length ? `${filled}, and both lines are computed from those rows. ${hollow}.` : "";
+  if (chart === "scores")
+    return fit.ellipse.x
+      ? `${filled}: compare them with the dashed ellipse. ${hollow}: compare them with the dotted ellipse.`
+      : `${filled}. ${hollow}.`;
+  const values = (name) => LEVELS.map(([level, label]) => `${significant(fit.limits[level][name])} (${label})`);
+  return (
+    `${filled}: compare them with the dashed lines, ${values("T2").join(" and ")}. ` +
+    `${hollow}: compare them with the dotted lines, ${values("T2 new rows").join(" and ")}. ` +
+    "A row the model was fitted to pulls the model towards itself, so its limit is the lower one."
+  );
+}
+
 /** How a list of values encodes: "number" when every value present is a finite number, else "category". */
 export function encodingKind(values) {
   const present = values.filter((v) => v !== null && v !== undefined && v !== "");
   return present.length && present.every((v) => typeof v === "number" && Number.isFinite(v)) ? "number" : "category";
 }
 
+/**
+ * The smallest and the largest of a list of numbers. One pass, never Math.min(...values): each value would be an
+ * argument of the call, and a browser refuses a call with some 120,000 of them.
+ */
+export function extent(values) {
+  let [low, high] = [Infinity, -Infinity];
+  for (const v of values) {
+    if (v < low) low = v;
+    if (v > high) high = v;
+  }
+  return [low, high];
+}
+
 /** Marker diameters with the area in proportion to each value: MARKER.min at the smallest, MARKER.max at the largest. */
 export function markerSizes(values, { min = MARKER.min, max = MARKER.max } = {}) {
   const finite = values.filter((v) => Number.isFinite(v));
   if (!finite.length) return values.map(() => MARKER.size);
-  const lo = Math.min(...finite);
-  const span = Math.max(...finite) - lo;
+  const [lo, high] = extent(finite);
+  const span = high - lo;
   return values.map((v) => {
     if (!Number.isFinite(v)) return min;
     const fraction = span > 0 ? (v - lo) / span : 0.5;
@@ -202,8 +379,8 @@ function colourScale(values, kind, colours) {
   }
   if (kind !== "number") return () => colours.accent;
   const finite = values.filter(Number.isFinite);
-  const lo = Math.min(...finite);
-  const span = Math.max(...finite) - lo || 1;
+  const [lo, high] = extent(finite);
+  const span = high - lo || 1;
   return (v) => (Number.isFinite(v) ? viridis((v - lo) / span) : colours.muted);
 }
 
@@ -220,6 +397,79 @@ export function viridis(t) {
 
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
 
+/** The component on which the group sits furthest from the rest: { PC1: -1.2, PC2: 0.3 } gives "PC1". */
+export const largestShift = (scoreDifference) =>
+  Object.entries(scoreDifference).reduce((a, b) => (Math.abs(b[1]) > Math.abs(a[1]) ? b : a))[0];
+
+/** The bars of an explanation: each variable's contribution to the shift on the component it is about. */
+export const contributionItems = (reply) =>
+  reply.variables.map((id, k) => ({ id, value: reply.contributions[reply.component][k] }));
+
+/** One variable's row of an explanation's summary; `values` counts its values in the rows compared against. */
+function summaryOf(reply, name) {
+  const k = reply.variables.indexOf(name);
+  const reference = new Set(reply.reference);
+  const { values } = reply.evidence.series.find((s) => s.name === name);
+  return {
+    group: reply.summary["group mean"][k],
+    rest: reply.summary["reference mean"][k],
+    difference: reply.summary.difference[k],
+    sds: reply.summary["difference in reference SDs"][k],
+    values: reply.evidence.rowIds.filter((id, i) => reference.has(id) && Number.isFinite(values[i])).length,
+  };
+}
+
+/**
+ * What an explanation says, in words. A value the reply marks as not defined (null) is said to be so, with the
+ * reason: a variable that does not change in the other rows has no standard deviation there to compare with, and
+ * it can still be the plainest difference there is (a valve that was open in the group only).
+ */
+export function explanationSentence(reply, n) {
+  const moves = Object.entries(reply.scoreDifference).map(([pc, d]) => {
+    const t = pc.replace("PC", "t");
+    return Number.isFinite(d)
+      ? `${Math.abs(d).toFixed(2)} ${d < 0 ? "lower" : "higher"} on ${t}`
+      : `at a distance that is not defined on ${t}`;
+  });
+  const drawn = reply.component.replace("PC", "t");
+  const about =
+    moves.length > 1
+      ? `The shift is largest on ${drawn}, so the bars, the table and the charts below are about ${drawn}. `
+      : "";
+  const [name] = reply.top;
+  return (
+    `The ${plural(n, "selected row")} ${n === 1 ? "sits" : "sit"} ${moves.join(" and ")} than the other ` +
+    `${plural(reply.reference.length, "fitted row")}, on average. ${about}` +
+    `${name} contributes most: ${averageOf(name, summaryOf(reply, name))}`
+  );
+}
+
+function averageOf(name, { group, rest, difference, sds, values }) {
+  if (!Number.isFinite(group)) return "its average is not defined, because the selected rows have no value of it.";
+  if (!Number.isFinite(rest)) return "the rest's average is not defined, because the other rows have no value of it.";
+  if (Number.isFinite(sds))
+    return `its average is ${Math.abs(sds).toFixed(1)} standard deviations ${sds < 0 ? "below" : "above"} the rest's.`;
+  const why = values > 1 ? `${name} does not change in the other rows` : `the other rows have one value of ${name}`;
+  return (
+    `its average is ${significant(Math.abs(difference))} ${difference < 0 ? "below" : "above"} the rest's, ` +
+    `in its own units. That difference in standard deviations is not defined, because ${why}.`
+  );
+}
+
+/** The table under the bars, a header and a row for each top variable, as text. */
+export function explanationTable(reply) {
+  const cell = (value) => (Number.isFinite(value) ? value.toPrecision(4) : "not defined");
+  return [
+    ["Variable", "Group mean", "Rest mean", "Difference", "Difference, in SDs of the rest"],
+    ...reply.top.map((name) => {
+      const { group, rest, difference, sds, values } = summaryOf(reply, name);
+      const why = values > 1 ? ": no change in the rest" : ": too few values in the rest";
+      const known = Number.isFinite(sds) || !Number.isFinite(difference);
+      return [name, cell(group), cell(rest), cell(difference), cell(sds) + (known ? "" : why)];
+    }),
+  ];
+}
+
 /** Text safe to put in a Plotly label or hover, which Plotly reads as a little HTML. */
 export const plain = (text) =>
   String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -231,8 +481,8 @@ export const plain = (text) =>
  *   xTitle, yTitle,            the axis titles (componentTitle writes a score plot's)
  *   colourTitle, sizeTitle,    what the color and size encode, for the legend and the color bar
  *   labels: "auto" | "all" | "none", maxLabels,
- *   ellipse: { x: [], y: [], name },   the T² ellipse, or any closed curve
- *   origin: true,              dashed lines through zero
+ *   ellipses: [{ x: [], y: [], name, dash }],   the T² ellipses, or any closed curves
+ *   origin: true,              dotted lines through zero; "y" for the one at y = 0 only
  *   annotations: [{ id, text }],       an arrow at a point, with its text
  *   height, colors
  * }
@@ -292,18 +542,19 @@ export function scatterFigure(points, state, options = {}) {
         type,
       ),
     );
-  if (options.ellipse) {
+  for (const { name, x, y, dash = "dash" } of options.ellipses ?? []) {
     data.push({
       type: "scatter",
       mode: "lines",
-      name: options.ellipse.name ?? "T² limit",
-      x: options.ellipse.x,
-      y: options.ellipse.y,
-      line: { color: colours.muted, dash: "dash", width: 1 },
+      name,
+      x,
+      y,
+      line: { color: colours.muted, dash, width: 1 },
       hoverinfo: "skip",
     });
   }
-  const shapes = options.origin === false ? [] : originLines(colours);
+  const [vertical, horizontal] = originLines(colours);
+  const shapes = options.origin === false ? [] : options.origin === "y" ? [horizontal] : [vertical, horizontal];
   return {
     data,
     layout: {
@@ -322,6 +573,43 @@ export function scatterFigure(points, state, options = {}) {
       selections: [],
     },
   };
+}
+
+/**
+ * The score plot: t1 against t2, each kind of row with its T² ellipse. A model of one component has no t2 to
+ * draw, so its t1 stands against the order of the rows in the table.
+ */
+export function scoreFigure(fit, state) {
+  const [t1, t2] = fit.scores;
+  const title = (a) => componentTitle("t", a, fit.r2x[a - 1]);
+  if (!t2)
+    return scatterFigure(
+      fit.rowIds.map((id, i) => ({ id, x: i + 1, y: t1[i], label: id })),
+      state,
+      { xTitle: "Order of the rows in the table", yTitle: title(1), origin: "y" },
+    );
+  return scatterFigure(
+    fit.rowIds.map((id, i) => ({ id, x: t1[i], y: t2[i], label: id })),
+    state,
+    { xTitle: title(1), yTitle: title(2), ellipses: t2Ellipses(fit) },
+  );
+}
+
+/** The loading plot: p1 against p2, or a bar of p1 for each variable of a model of one component. */
+export function loadingFigure(fit, state) {
+  const [p1, p2] = fit.loadings;
+  const title = (a) => componentTitle("p", a, fit.r2x[a - 1]);
+  if (!p2)
+    return barFigure(
+      fit.variables.map((id, k) => ({ id, value: p1[k] })),
+      state,
+      { yTitle: title(1), height: 420 },
+    );
+  return scatterFigure(
+    fit.variables.map((id, k) => ({ id, x: p1[k], y: p2[k] })),
+    state,
+    { xTitle: title(1), yTitle: title(2), labels: "all" },
+  );
 }
 
 /** Legend entries for the color categories: one empty trace each, so the legend shows what each color is. */
@@ -424,7 +712,7 @@ export function barFigure(items, state, options = {}) {
       font: { color: colours.fg },
       xaxis: { tickangle: -45, automargin: true },
       yaxis: { title: { text: options.yTitle ?? "" }, gridcolor: colours.line, zerolinecolor: colours.muted },
-      shapes: (options.limits ?? []).map((limit) => limitLine(limit.value, colours)),
+      shapes: (options.limits ?? []).map((limit) => limitLine(limit, colours)),
       annotations: (options.limits ?? []).map((limit) => limitLabel(limit, colours)),
       dragmode: "select",
       selections: [],
@@ -435,9 +723,10 @@ export function barFigure(items, state, options = {}) {
 
 /**
  * A line per series in run order, with the rows of a group marked: the raw data behind a contribution bar, or a
- * T² or SPE chart against its limits. Rows are linked by id; an excluded row is hollow.
+ * T² or SPE chart against its limits. Rows are linked by id; an excluded row is hollow, in the group or not.
  *
- * series: [{ name, ids: [], y: [] }]; options: { group: Set of ids, limits: [{ value, label }], yTitle, colors }
+ * series: [{ name, ids: [], y: [] }]; options: { group: Set of ids, yTitle, colors,
+ *   limits: [{ value, label, dash: "dash" | "dot", side: "right" | "left" }] }, side being its label's
  */
 export function sequenceFigure(series, state, options = {}) {
   const colours = options.colours ?? LIGHT;
@@ -473,7 +762,12 @@ export function sequenceFigure(series, state, options = {}) {
         customdata: marked.map((i) => s.ids[i]),
         hoverinfo: "skip",
         // Solid and outlined, as a selected point is on a scatter: hollow means excluded, and only that.
-        marker: { color: colour, size: 9, line: { color: colours.fg, width: 1.5 } },
+        marker: {
+          color: colour,
+          size: 9,
+          symbol: marked.map((i) => (state.excluded.has(s.ids[i]) ? "circle-open" : "circle")),
+          line: { color: colours.fg, width: 1.5 },
+        },
         showlegend: false,
       },
     ];
@@ -492,7 +786,7 @@ export function sequenceFigure(series, state, options = {}) {
         dtick: series[0]?.ids.length > 40 ? undefined : 5,
       },
       yaxis: { title: { text: options.yTitle ?? "" }, gridcolor: colours.line },
-      shapes: (options.limits ?? []).map((limit) => limitLine(limit.value, colours)),
+      shapes: (options.limits ?? []).map((limit) => limitLine(limit, colours)),
       annotations: (options.limits ?? []).map((limit) => limitLabel(limit, colours)),
       legend: { orientation: "h", x: 0, y: 1.02, yanchor: "bottom" },
       dragmode: "select",
@@ -588,7 +882,7 @@ export function componentsSentence(cv, current) {
   );
 }
 
-const limitLine = (value, colours) => ({
+const limitLine = ({ value, dash = "dash" }, colours) => ({
   type: "line",
   xref: "paper",
   yref: "y",
@@ -596,15 +890,15 @@ const limitLine = (value, colours) => ({
   x1: 1,
   y0: value,
   y1: value,
-  line: { color: colours.muted, dash: "dash", width: 1 },
+  line: { color: colours.muted, dash, width: 1 },
 });
 
 const limitLabel = (limit, colours) => ({
   xref: "paper",
   yref: "y",
-  x: 1,
+  x: limit.side === "left" ? 0 : 1,
   y: limit.value,
-  xanchor: "right",
+  xanchor: limit.side ?? "right",
   yanchor: "bottom",
   text: plain(limit.label ?? ""),
   showarrow: false,

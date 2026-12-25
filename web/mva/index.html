@@ -37,6 +37,7 @@
         <button type="button" id="use-y" disabled>Use selected columns as Y</button>
       </div>
       <div class="sets" id="sets" aria-label="Saved sets"></div>
+      <p class="hint" id="rows-note" role="status" hidden></p>
       <div id="table"></div>
       <p class="hint">Click, Shift-click or drag over rows to select them; click a header to select a column. Arrow keys move the active cell and Space selects its row.</p>
     </section>
@@ -45,11 +46,19 @@
       <h2 id="model-title">Model</h2>
       <div class="toolbar">
         <label>Model <select id="kind"><option>PCA</option><option>PLS</option></select></label>
-        <label>Components <input type="number" id="components" min="1" max="20" value="3" style="width: 4.5em"></label>
+        <label>Components <input type="number" id="components" min="1" max="20" value="3" aria-describedby="components-note" style="width: 4.5em"></label>
         <button type="button" id="cross-validate" disabled>Cross-validate</button>
         <span class="count" id="model-summary"></span>
       </div>
-      <div id="scores" role="img" aria-label="Score plot"></div>
+      <p class="hint" id="components-note" role="status" hidden></p>
+      <p class="hint" id="project-note" role="status" hidden></p>
+      <details id="model-columns" hidden>
+        <summary id="model-columns-title"></summary>
+        <p class="hint" id="model-columns-list"></p>
+      </details>
+      <button type="button" id="use-all-columns" hidden>Put the columns left out into X</button>
+      <div id="scores" role="img" aria-label="Score plot" aria-describedby="scores-note"></div>
+      <p class="hint" id="scores-note" hidden></p>
     </section>
 
     <section class="panel" aria-labelledby="loadings-title">
@@ -59,12 +68,14 @@
 
     <section class="panel" aria-labelledby="spe-title">
       <h2 id="spe-title">SPE, in run order</h2>
-      <div id="spe" role="img" aria-label="SPE chart"></div>
+      <div id="spe" role="img" aria-label="SPE chart" aria-describedby="spe-note"></div>
+      <p class="hint" id="spe-note" hidden></p>
     </section>
 
     <section class="panel" aria-labelledby="t2-title">
       <h2 id="t2-title">Hotelling's T², in run order</h2>
-      <div id="t2" role="img" aria-label="Hotelling's T-squared chart"></div>
+      <div id="t2" role="img" aria-label="Hotelling's T-squared chart" aria-describedby="t2-note"></div>
+      <p class="hint" id="t2-note" hidden></p>
     </section>
 
     <section class="panel wide" id="cv-panel" aria-labelledby="cv-title" hidden>

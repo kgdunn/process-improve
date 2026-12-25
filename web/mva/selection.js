@@ -34,6 +34,39 @@ export function combine(a, operation, b) {
   }
 }
 
+/** How a recipe reads its file: the same bytes read in another way can give the rows other ids, or be other rows. */
+export const readingOf = ({ source }) =>
+  JSON.stringify([source.sha256, source.format, Object.entries(source.options ?? {}).sort()]);
+
+/**
+ * What the row ids of a recipe's table come from, as text: the reading of its file and, when a step makes a column
+ * the row ids, the steps up to the last such one. Two tables with the same text give the same id to the same row
+ * (dropping or filtering rows changes no id); with another text, an id can name another row.
+ */
+export function idsComeFrom(recipe) {
+  const last = recipe.steps.map((step) => step.kind).lastIndexOf("set_index");
+  return JSON.stringify([readingOf(recipe), recipe.steps.slice(0, last + 1)]);
+}
+
+/**
+ * What a store held ({ excluded, sets }, as excluded() and sets() gave them) and does not hold any more: the count of
+ * excluded rows, and each set with the count of its rows, `whole` when the set itself is gone. An id is the same row
+ * only where `sameIds` says so; elsewhere nothing held before is known to be there.
+ */
+export function goneFrom(held, store, sameIds) {
+  const now = new Map(store.sets().map(({ name, rows }) => [name, rows]));
+  const missing = (rows, there) => (sameIds ? [...rows].filter((id) => !there.has(id)).length : rows.size);
+  return {
+    excluded: missing(held.excluded, store.excluded()),
+    sets: held.sets
+      .map(({ name, rows }) => {
+        const whole = !sameIds || !now.has(name);
+        return { name, whole, rows: whole ? rows.size : missing(rows, now.get(name)) };
+      })
+      .filter(({ whole, rows }) => whole || rows),
+  };
+}
+
 const checkDimension = (dim) => {
   if (!DIMENSIONS.includes(dim)) throw new Error(`Unknown dimension ${JSON.stringify(dim)}: use "rows" or "cols".`);
 };
@@ -171,6 +204,19 @@ export class Selection {
     return [...this.#sets].map(([name, { rows, colour }]) => ({ name, rows: new Set(rows), colour }));
   }
 
+  /**
+   * The saved sets as a table of these row ids shows them: [{ name, rows, gone, color }], `rows` the set's rows in
+   * the table and `gone` how many a recipe step took out of it. The set keeps those, so undoing the step brings
+   * them back.
+   */
+  setsIn(rowIds) {
+    const ids = new Set(rowIds);
+    return this.sets().map(({ name, rows, colour }) => {
+      const here = combine(rows, "intersection", ids);
+      return { name, rows: here, gone: rows.size - here.size, colour };
+    });
+  }
+
   /** The rows of a saved set, as a new set. */
   setRows(name) {
     const found = this.#sets.get(String(name));
@@ -182,6 +228,17 @@ export class Selection {
   selectSet(name, { operation = null, other = null, mode = "replace" } = {}) {
     const rows = operation ? combine(this.setRows(name), operation, this.setRows(other)) : this.setRows(name);
     this.select("rows", rows, mode);
+  }
+
+  /**
+   * Forget everything held about the rows and columns: the selection, the hover, the exclusions and the saved
+   * sets. Where the ids come from elsewhere (idsComeFrom) they can name other rows, so nothing said of these stays.
+   */
+  forget() {
+    this.clear();
+    for (const dim of DIMENSIONS) this.hover(dim, null);
+    this.include(this.#excluded);
+    for (const name of [...this.#sets.keys()]) this.deleteSet(name);
   }
 
   /** What a project file keeps of the store: the saved sets, by name, and the excluded rows. */
