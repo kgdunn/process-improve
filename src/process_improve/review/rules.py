@@ -154,6 +154,12 @@ class Runs:
             return [False] * len(self.rows)
         return [not any(row.values()) for row in self.coded()]
 
+    def middle(self) -> list[bool]:
+        """Say of each run whether it is a centre run, or one as near to it as settings typed as measured are."""
+        if self.parts or not all(self.numeric(name) for name in self.names):
+            return [False] * len(self.rows)
+        return [all(abs(setting) < 1 - MIDDLE for setting in row.values()) for row in self.coded()]
+
     def two_level(self) -> bool:
         """Whether every factor is at two settings, the centre runs aside. The parts of a mixture have no levels."""
         if self.parts:
@@ -723,9 +729,19 @@ def _rows_of(runs: Runs, response: str) -> list[int]:
 
 def _worst(fit: Fit) -> tuple[float, int] | None:
     """Return the largest externally studentized residual of a fit, in size, and which of its runs has it."""
-    residuals = (fit.get("residual_diagnostics") or {}).get("externally_studentized_residuals") or []
-    sized = [(abs(v), at) for at, v in enumerate(residuals) if isinstance(v, int | float) and abs(v) < float("inf")]
-    return max(sized, default=None)
+    residuals = _judged(fit, "externally_studentized_residuals")
+    return max(((abs(v), at) for v, at in residuals if abs(v) < math.inf), default=None)
+
+
+def _judged(fit: Fit, measure: str) -> list[tuple[float, int]]:
+    """Return a measure of each run whose residual says something: a run of leverage 1 is fitted whatever it gave."""
+    diagnostics = fit.get("residual_diagnostics") or {}
+    values, leverage = diagnostics.get(measure) or [], diagnostics.get("leverage") or []
+    return [
+        (value, at)
+        for at, value in enumerate(values)
+        if isinstance(value, int | float) and not (at < len(leverage) and 1 - leverage[at] < OWN**2)
+    ]
 
 
 # --------------------------------------------------------------------------- an answer, and what it rests on
@@ -1215,7 +1231,7 @@ def _furthest(fit: Fit, centre: list[bool]) -> Furthest | None:
     if worst is None:
         return None
     size, at = worst
-    far, where = max(_numbers(fit["residual_diagnostics"].get("cooks_distance")), default=(0.0, None))
+    far, where = max(_judged(fit, "cooks_distance"), default=(0.0, None))
     grades = [(_level(size, LIMITS["studentized"]), at), (_level(far, LIMITS["cooks_distance"]), where)]
     status, run = min(grades, key=lambda grade: WORST_FIRST.index(grade[0]))
     run = at if run is None else int(run)
@@ -1238,7 +1254,7 @@ def _outliers(
     Where centre runs can show curvature, a run is out of line only when it is with a term for the curvature and
     without: the milder answer of the two fits is the one given.
     """
-    centre = [at for at, row in zip(runs.centre(), runs.rows, strict=True) if row[response] is not None]
+    centre = [at for at, row in zip(runs.middle(), runs.rows, strict=True) if row[response] is not None]
     call, fit = first
     found = _furthest(fit, centre)
     if curved:

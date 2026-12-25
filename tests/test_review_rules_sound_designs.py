@@ -999,3 +999,17 @@ def test_products_that_only_the_scatter_of_the_settings_tells_apart_are_no_terms
         assert rules.model_for(rules.read(table_of(typed.tolist()))) == "main_effects"
         _, typed = as_measured(centred(HALF, 3), np.random.default_rng(seed))
         assert rules.model_for(rules.read(table_of(typed.tolist()))) == "interactions", "a 2^(5-1) has them all"
+
+
+@pytest.mark.slow
+def test_a_corner_that_the_fit_goes_through_is_not_called_out_of_line() -> None:
+    """Main effects and interactions use every corner of a 2^(5-1): a Cook's distance of 131430 was that of rounding."""
+    accused = 0
+    for seed in range(12):
+        rng = np.random.default_rng(seed)
+        nominal, typed = as_measured(centred(HALF, 3), rng)
+        review = reviewed(table_of(typed.tolist(), 50 + 3 * nominal[:, 0] + rng.standard_normal(19)))
+        accused += "A run is out of line" in titles(review)
+        measured = re.search(r"largest Cook's distance (\d+\.?\d*)", review["by_id"]["outliers"]["reason"])
+        assert measured is None or float(measured[1]) < 10
+    assert accused <= 1
