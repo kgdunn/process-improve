@@ -1689,6 +1689,24 @@ def test_effects_doubled_but_for_a_square_are_one_reading() -> None:
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize(("heading", "column"), [("Coefficient (effect)", "b"), ("Effect", "s")])
+def test_a_heading_of_effects_states_that_all_but_the_square_are_doubled(heading: str, column: str) -> None:
+    """Without the reading of its own, the doubled numbers beside a square would be left to the reader."""
+    for seed in SEEDS:
+        data, rows = bent(seed)
+        twice = np.where(rows.index == "I(Temp ** 2)", 1, 2)
+        rows = rows.assign(b=twice * rows["b"], s=twice * rows["s"]).rename(index={"I(Temp ** 2)": "Temp²"})
+        cells = [[t.replace(":", " x "), f"{r.b:.3f}", f"{r.s:.3f}"] for t, r in rows.iterrows()]
+        width = 2 if column == "b" else 3
+        table = printed(["Term", heading, "Std error"][:width], [row[:width] for row in cells])
+        status, reason = said_of(reviewed(data, table))
+        assert status == "ok"
+        kind = "coefficients" if column == "b" else "standard errors"
+        said = f"3 of the 4 {kind} are twice the fit's, but for a square, as the heading '{heading}' says."
+        assert said in reason
+
+
+@pytest.mark.slow
 def test_the_coefficient_of_a_square_beside_its_effect_is_the_same_number() -> None:
     for seed in SEEDS:
         data, rows = bent(seed)
