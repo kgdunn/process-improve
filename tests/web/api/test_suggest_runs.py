@@ -366,6 +366,21 @@ def test_an_interaction_that_is_one_with_the_shift_is_not_picked_in_silence_eith
     assert said.startswith("These runs cannot tell whether two factors act together or the blocks differ")
 
 
+def test_interactions_the_runs_cannot_estimate_anyway_do_not_stand_in_for_the_shift(api):
+    """A half fraction of four factors aliases its interactions in pairs, blocks or no blocks: the main effects stay."""
+    factors = [{"name": name, "low": 0, "high": 10, "units": ""} for name in "ABDE"]
+    asked = {"design_type": "fractional_factorial", "factors": factors, "resolution": 4, "n_blocks": 2, "response": "y"}
+    asked |= {"n_center_points": 0, "response_info": {"goal": "maximize"}}
+    study = held_of(api.ok("api_make_design", asked))
+    sheet = run_sheet(study)
+    noise = np.random.default_rng(1).normal(0, 0.3, len(sheet))
+    y = 50 + sheet["A"] + sheet["B"] + sheet["D"] + sheet["E"] + noise
+    shifted = y + 30 * (sheet["Block"] == 2)
+    even, found = (api.ok("api_suggest_runs", {**study, "responses": one.tolist()}) for one in (y, shifted))
+    assert found["best"] == pytest.approx(even["best"] + 15, abs=1e-3), "the average block reads half the shift more"
+    assert "The shifts between the blocks are taken out" in found["blocks"]
+
+
 def test_blocks_of_one_result_each_say_nothing_of_the_shifts(api):
     study = in_two_blocks(api, plane, 0, 0)
     rows = [
