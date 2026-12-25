@@ -1,46 +1,48 @@
 """What the numbers of a report's table are to the fit's: the same, the same by one reading of the column, or wrong.
 
 A table of effects prints a coefficient, an effect, a standard error, a t ratio or a p-value of each term, and there is
-more than one right way to print each. This module holds those ways once, as readings of a whole column, and the
-numbers alone decide between them:
+more than one right way to print each. This module holds those ways once, as readings of a whole column:
 
-* a number that is the fit's agrees;
-* a column that one reading gives as a whole agrees by that reading. Where the table's own heading, caption or footnote
-  says so, it is what the table prints; else it is an assumption, which the review names and leaves to its reader;
-* a number is wrong when it is out of line with its column, or when its row contradicts itself.
+* the column's own heading says what it holds, and by which reading: "Effect", "p-value (one-sided)". The column is
+  judged under that reading, and with none in the heading the numbers are the fit's own;
+* another reading counts only where it gives every number of the column. Then the review says how the numbers stand to
+  the fit's, and leaves it to its reader whether the report says so;
+* a number is wrong when it is out of line with its column, or with the other numbers of its row.
 
-No sentence of the report decides any of it. :func:`column_of` reads a heading, and :func:`judge` compares the numbers
-of one table with those of one fit.
+A caption or a footnote of the table can only keep a column from being judged, and no other words of a report count.
+:func:`columns_of` reads the headings, and :func:`judge` compares the numbers of one table with those of one fit.
 """
 
 from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import combinations, product
 
 import numpy as np
 from scipy import stats
 
-from .schema import same
-
 ANOTHER = (
-    "No reading of the table that these rules know gives them: a model with other terms, another estimate of the "
-    "error or another scale can."
+    "No reading of the column that these rules know gives these numbers. Check them against the data, or ask which "
+    "analysis gave them."
 )
-MISPRINT = "The fit that gives the other numbers of this table gives another number here."
-OPPOSITE = "The tools give this number with the opposite sign."
+MISPRINT = "The fit that gives most of the other numbers of this table gives another number here."
 AT_ODDS = (
     "The row does not agree with itself: a coefficient over its standard error is its t ratio, and the p-value "
     "follows from the t ratio."
 )
-#: The notes of a printed number that is an error, and not only another one than the fits here give.
-WRONG = (MISPRINT, OPPOSITE, AT_ODDS)
-#: How the note of a reading ends that the table itself states.
-SAID = "as the table says."
+#: How the note ends of the numbers that are out of line with a column, and that another reading gives.
+MIXED = "one column holds one or the other."
+#: How the note ends of a column that is held to its own row alone.
+UNJUDGED = "so that column was not compared with the fit."
+#: How the note of a reading ends that a heading states, and that of one that no heading does.
+SAID = "says."
+CHECK = "Check that the report says so."
+#: The note of a number that is worked out from the printed numbers of its row, and not from those before rounding.
+BY_HAND = "Others follow from the numbers printed beside them, to the decimals that these show."
 
 VALUES = ("coefficient", "effects")
 #: The statistics that depend on which terms are in the model, also where the runs keep the terms uncorrelated.
@@ -54,45 +56,65 @@ CALLED = {
 }
 
 
+def is_wrong(note: str) -> bool:
+    """Whether a note calls its number an error, and not only another one than the fits here give."""
+    return note in (MISPRINT, AT_ODDS) or note.endswith(MIXED)
+
+
+def is_open(note: str) -> bool:
+    """Whether a note leaves a number open: no reading gives it, and nothing shows that it is wrong."""
+    return note == ANOTHER or note.endswith(UNJUDGED)
+
+
+def is_stated(note: str) -> bool:
+    """Whether a number needs no assumption: a heading states its reading, or its row gives it."""
+    return note in ("", BY_HAND) or note.endswith(SAID)
+
+
 # --------------------------------------------------------------------------- what a column holds
 @dataclass(frozen=True)
 class Column:
-    """What a column of a table of effects prints, and what the table says of it: its heading, caption and footnote."""
+    """What a column of a table of effects prints, by its heading; and why it is not judged, if it is not."""
 
-    key: str  # coefficient, effects, std_error, t_value, p_value, or freedom
+    key: str  # coefficient, effects, std_error, t_value, p_value; or freedom or variance, which are not compared
     heading: str = ""
-    says: str = ""
+    unjudged: str = ""
 
-    @property
-    def caution(self) -> str:
-        """The word of the heading that gives its numbers another meaning than the fit's, if any."""
-        found = _CAUTION.search(self.heading)
-        return found.group() if found else ""
-
-    def states(self, pattern: str) -> bool:
-        """Whether the table's own words name a reading."""
-        return bool(pattern) and re.search(pattern, self.says, re.IGNORECASE) is not None
+    def says(self, pattern: str) -> bool:
+        """Whether the heading holds a word."""
+        return re.search(pattern, self.heading, re.IGNORECASE) is not None
 
 
 _KINDS = (  # the first that fits; an estimate is a coefficient unless the heading says effect
     ("freedom", r"^(?:(?:residual|error)\s+)?(?:d\.?\s?f\.?|degrees\s+of\s+freedom)$"),
-    ("p_value", r"\bp\b|\bprob|\bpr\b"),
+    ("p_value", r"\bp\b|\bprob|\bpr\b|^sig(?:nificance)?\b"),
+    ("variance", r"sums?\s+of\s+squares|mean\s+squares?|^(?:(?:adj|seq)\.?\s+)?[sm]\.?s\.?$|^f\b"),
     ("std_error", r"standard\s+error|std\.?\s*err|\bs\.?e\.?(?:\s|$)"),
     ("t_value", r"\bt\b|standardi[sz]ed\s+effect"),
-    ("coefficient", r"\bcoef"),
+    ("coefficient", r"\bcoef|^b$"),
     ("effects", r"effect"),
     ("coefficient", r"estimate"),
 )
 _LIMIT = re.compile(r"\b(?:lower|upper|limits?|intervals?|ci|confidence)\b|\d\s*%")
-#: The words that change what a number under them is, in a way that no reading computes.
-_CAUTION = re.compile(
-    r"(?i)natural|actual|uncoded|robust|\bhc\d|%|percent|contribution|variation|\brank|\bper\b|permut|simulat|bootstrap"
-    r"|pseudo|adjusted|corrected"
+
+# The words of a heading that name a reading which these rules compute.
+ONE_SIDED = r"\b(?:one|1)[-\s](?:side|tail)"
+TWO_SIDED = r"\b(?:two|2)[-\s](?:side|tail)"
+SIZES = r"\babs|magnitude|\bsize"
+NATURAL = r"natural|actual|uncoded|\bper\s+unit\b"
+FROM_ZERO = r"\b0\s*(?:to|and|/|-)\s*1\b"
+FAMILY = {"Bonferroni": r"bonferroni", "Sidak": r"[sš]id[aá]k", "Holm": r"\bholm"}
+ADJUSTED = r"adjusted|corrected|family|simultaneous"
+#: And those that name what they do not compute; in ``_OTHER`` the ones that they do for another kind of number.
+_UNKNOWN = (
+    r"robust|\bhc\d|%|percent|contribution|variation|\brank|\bper\b(?!\s+unit)|permut|simulat|bootstrap|pseudo"
+    r"|\bfdr\b|false\s+discovery|benjamini|\bbh\b"
 )
+_OTHER = {"p_value": "", "effects": rf"|{ADJUSTED}|{NATURAL}"}
 
 
 def column_of(heading: str, named: Iterable[str] = (), beside: str = "") -> Column | None:
-    """Return what a column prints, by its heading; None when it is none of the statistics compared here.
+    """Return what a column prints, by its heading; None when it is none of the statistics known here.
 
     A limit of an interval and a standardized coefficient are others. ``named`` holds the words the heading takes from
     the table, the response and its units, and ``beside`` the table's caption and footnote.
@@ -106,53 +128,76 @@ def column_of(heading: str, named: Iterable[str] = (), beside: str = "") -> Colu
     if re.search(r"standardi[sz]ed\s+(?:regression\s+)?(?:coef|estimate|beta)", said):
         return None
     key = next((key for key, pattern in _KINDS if re.search(pattern, said)), None)
-    return Column(key, " ".join(heading.split()), f"{heading} {beside}") if key else None
+    if not key:
+        return None
+    column = Column(key, " ".join(heading.split()))
+    if key not in CALLED:
+        return column
+    if unknown := re.search(rf"(?:{_UNKNOWN}{_OTHER.get(key, rf'|{ADJUSTED}')})\w*", said):
+        words = f"The heading '{column.heading}' says '{unknown.group()}': these rules do not compute that, {UNJUDGED}"
+        return replace(column, unjudged=words)
+    return column if _states(column) else replace(column, unjudged=_cautioned(key, beside))
 
 
-# --------------------------------------------------------------------------- the levels a report lists
-_N = r"[-+−]?\d+(?:\.\d+)?"  # noqa: RUF001 - a typeset minus sign
+def _states(column: Column) -> bool:
+    """Whether a heading names a reading, so that what the caption says of the numbers adds nothing."""
+    words = [ONE_SIDED, ADJUSTED, *FAMILY.values()] if column.key == "p_value" else [SIZES]
+    return any(column.says(word) for word in (NATURAL, FROM_ZERO, *words))
 
 
-def swapped_levels(
-    report: str, factors: Mapping[str, str], tables: Iterable[tuple[list[str], list[tuple[str, list[str]]], str]]
-) -> frozenset[str]:
-    """Return the factors, by heading in ``factors``, whose level -1 a report lists as the high setting."""
-    listed = {name for heading, name in factors.items() if _is_swapped(report, heading, list(factors))}
-    return frozenset(listed) | _swapped_in(tables, factors)
+#: What a caption or a footnote calls each statistic, the words of it that give the numbers another meaning, and those
+#: that do so after "from", "by" or "in". A word counts only beside the statistic's name: "yield corrected for
+#: moisture" and "adjusted R2" say nothing of a p-value.
+_TESTS = (
+    r"permut\w+|randomi[sz]ation|bootstrap\w*|simulat\w+|one[-\s](?:sided|tailed)|normal|bonferroni|holm|[sš]id[aá]k"
+    r"|benjamini\S*|fdr|false\s+discovery"
+)
+_ERRORS = r"robust|hc\d|sandwich|pseudo|bootstrap\w*"
+_UNITS = r"(?:natural|actual|uncoded)"
+_PHRASES = {
+    "p_value": (r"p[-\s]?values?", rf"adjusted|corrected|{_TESTS}", _TESTS),
+    "std_error": (r"(?:standard|std\.?)\s+err(?:ors?|\.)?|ses?", rf"adjusted|corrected|{_ERRORS}", _ERRORS),
+    "t_value": (r"t[-\s](?:ratio|value|statistic)s?", rf"absolute|{_ERRORS}", _ERRORS),
+    "coefficient": (r"coefficients?|estimates?", rf"absolute|adjusted|corrected|{_UNITS}", rf"{_UNITS}\s+units?"),
+    "effects": (r"effects?", rf"absolute|adjusted|corrected|{_UNITS}", rf"{_UNITS}\s+units?"),
+}
 
 
-def _is_swapped(report: str, heading: str, headings: list[str]) -> bool:
-    """Whether the words after a factor's name put -1 at a higher setting than +1: "Temp: -1 = 170, +1 = 150"."""
-    others = "|".join(re.escape(other) for other in headings if other != heading) or r"(?!)"
-    minus, equals = r"[-−]\s*1", r"\s*(?:=|:|is|at|for|means|→)\s*"  # noqa: RUF001
-    for found in re.finditer(rf"(?i)(?<!\w){re.escape(heading)}(?!\w)", report):
-        clause = re.split(rf"(?i)[;\n]|\.\s|(?<!\w)(?:{others})(?!\w)", report[found.end() : found.end() + 120])[0]
-        low = re.search(rf"(?<![\d.]){minus}{equals}({_N})", clause) or re.search(
-            rf"({_N})[^\d;,]{{0,12}}\(\s*{minus}\s*\)", clause
-        )
-        high = re.search(rf"(?<![-−\d.])\+?\s*1{equals}({_N})", clause) or re.search(  # noqa: RUF001
-            rf"({_N})[^\d;,]{{0,12}}\(\s*\+?\s*1\s*\)", clause
-        )
-        if low and high and number(low[1]) > number(high[1]):
-            return True
-    return False
+def _cautioned(key: str, beside: str) -> str:
+    """Return why the words beside a table keep a column from being judged: they tie a caution to its statistic."""
+    name, words, after = _PHRASES[key]
+    is_ = r"(?:(?:are|were|is|was|(?:have|has)\s+been)\s+)?"
+    ties = (
+        rf"\b(?:{words})\)?(?:\s+\(?(?:hc\d|\w+-sided)\)?)?[-\s]+(?:{name})\b",
+        rf"\b(?:{name})[\s,(]+{is_}(?:all\s+)?(?:{words})\b",
+        rf"\b(?:{name})\s+{is_}(?:\w+ed\s+|taken\s+)?(?:from|by|of|with|in|using)\s+(?:an?\s+|the\s+)?(?:{after})\b",
+    )
+    found = min(filter(None, (re.search(tie, beside, re.IGNORECASE) for tie in ties)), key=re.Match.start, default=None)
+    if not found:
+        return ""
+    clause = re.split(r"(?<=[\w)])[.;](?:\s|$)|\n", beside[found.start() :])[0][:120].strip()
+    return f"The table's caption or footnote says '{clause}', {UNJUDGED}"
 
 
-def _swapped_in(
-    tables: Iterable[tuple[list[str], list[tuple[str, list[str]]], str]], factors: Mapping[str, str]
-) -> frozenset[str]:
-    """Return the factors that a table of levels, with a column for -1 and one for +1, gives the other way round."""
-    known = {heading.lower(): name for heading, name in factors.items()}
-    found = set()
-    for header, rows, _ in tables:
-        ends = [cell.replace("−", "-").replace(" ", "") for cell in header]  # noqa: RUF001
-        low = next((at for at, cell in enumerate(ends) if cell in ("-1", "(-1)", "Low(-1)", "low(-1)")), None)
-        high = next((at for at, cell in enumerate(ends) if cell in ("+1", "1", "(+1)", "High(+1)", "high(+1)")), None)
-        for _, cells in rows if low is not None and high is not None else []:
-            levels = [cells[at] for at in (low, high) if at is not None]
-            if cells[0].lower() in known and all(re.fullmatch(_N, cell) for cell in levels):
-                found |= {known[cells[0].lower()]} if number(levels[0]) > number(levels[1]) else set()
-    return frozenset(found)
+def columns_of(headings: Sequence[str], named: Iterable[str] = (), beside: str = "") -> list[Column | None]:
+    """Return what each column of a table prints: a t ratio follows from its standard error, and a p-value from both."""
+    named = list(named)
+    found = [column_of(heading, named, beside) for heading in headings]
+    kinds = {column.key for column in found if column}
+    # Any table can have a column headed "Value": beside a standard error, a t ratio or a p-value it is an estimate.
+    if kinds & {*OF_THE_ERROR} and not kinds & {*VALUES, "variance"}:
+        found = [
+            Column("coefficient", heading.strip()) if heading.strip().lower() == "value" else column
+            for heading, column in zip(headings, found, strict=True)
+        ]
+    for at, key in enumerate(OF_THE_ERROR[:2]):
+        cause = [column for column in found if column and column.key == key]
+        if cause and all(column.unjudged for column in cause):
+            for place, column in enumerate(found):
+                if column and column.key in OF_THE_ERROR[at + 1 :] and not column.unjudged:
+                    words = f"The {CALLED[column.key]}s follow from the {CALLED[key]}s, {UNJUDGED}"
+                    found[place] = replace(column, unjudged=words)
+    return found
 
 
 # --------------------------------------------------------------------------- a printed number, and its rounding
@@ -167,6 +212,8 @@ class Printed:
     cell: str
     place: int = 0  # its row in the table
     freedom: float | None = None  # the residual degrees of freedom its row gives
+    tests: int = 0  # how many rows of its column print something: "<0.001" is a p-value too
+    smaller: int = 0  # and how many of these only a bound that their number is below
 
     @property
     def key(self) -> str:
@@ -189,7 +236,7 @@ def half_unit(cell: str) -> float:
 
 
 def rounds_to(given: float, cell: str) -> bool:
-    """Whether a number is the one a cell prints, to the decimals the cell shows: 0.0003 is printed as 0.000."""
+    """Whether a number is the one a cell prints, to the decimals the cell shows: 9.6 is printed as 10, not as 10.0."""
     return abs(given - number(cell)) <= half_unit(cell)
 
 
@@ -197,10 +244,6 @@ def _cut(given: float, cell: str) -> float:
     """Return a number with the decimals a cell does not show cut off."""
     unit = 2 * half_unit(cell) / 1.0000002
     return math.trunc(given / unit) * unit
-
-
-def _is(given: float, cell: str) -> bool:
-    return same(given, number(cell)) or rounds_to(given, cell)
 
 
 def _between(cell: str) -> tuple[float, float]:
@@ -228,7 +271,6 @@ class Table:
     given: dict[int, float]  # the fit's number, for each printed one that the fit has
     ratios: dict[str, float]  # the fit's t ratio of each term
     other_units: dict[str, dict[str, Row]] = field(default_factory=dict)  # the fit in other codings, by their names
-    swapped: frozenset[str] = frozenset()  # the factors whose level -1 the report lists as the high setting
     labels: frozenset[str] = frozenset()  # the factors that are two labels
     several_labels: frozenset[str] = frozenset()  # the factors that are more
     freedom: int | None = None  # the residual degrees of freedom of the fit
@@ -241,157 +283,258 @@ class Table:
             found.setdefault(self.numbers[at].column, []).append(at)
         return sorted(found.values(), key=lambda places: [*CALLED].index(self.numbers[places[0]].key))
 
+    def heading(self, pattern: str = "", keys: Sequence[str] = VALUES) -> str:
+        """Return the first heading of a kind that holds a word, or that is there at all."""
+        return next((p.column.heading for p in self.numbers if p.key in keys and p.column.says(pattern)), "")
+
+    def called(self, at: int) -> str:
+        """Return what the report calls a number: "the p-value of Temp"."""
+        return f"{CALLED[self.numbers[at].key]} of {self.numbers[at].row}"
+
 
 @dataclass(frozen=True)
 class Reading:
-    """One way to read a whole column: the numbers it gives for a cell, from the fit's, and what to say of it."""
+    """One way to read a whole column: the numbers it gives for a cell, from the fit's, and how to say what they are."""
 
     gives: Callable[[int], tuple[float, ...]]
-    what: str = ""  # what the numbers then are; none for the fit's own
-    perhaps: str = ""  # what the report may do
-    stated: str = ""  # the words of a table that say so
-    whole: str = ""  # the sentence for a reading that is not of the numbers' size
+    what: str = ""  # what each number then is or has; none for the fit's own
+    whole: str = ""  # the sentence for a reading that is not of each number
+    stated: str = ""  # the heading that says so
+    mixes: bool = False  # whether a single number can be so by mistake
 
 
 #: The readings that multiply the fit's numbers: by how much for a factor and for a square.
-TWICE = ("twice the fit's", 2.0, 2.0, "print effects under the heading '{}'", r"effect")
-TWICE_FACTORS = ("twice the fit's, but for a square", 2.0, 1.0, "print effects under the heading '{}'", r"effect")
-HALF = ("half the fit's", 0.5, 1.0, "print coefficients under the heading '{}'", r"coef|\bhalf\b")
+TWICE = ("is twice the fit's", 2.0, 2.0)
+TWICE_FACTORS = ("is twice the fit's, but for a square", 2.0, 1.0)
+HALF = ("is half the fit's", 0.5, 1.0)
 #: The tools give the coefficient of a square as its effect. No source settles which of the two is meant.
-SQUARES = ("twice the fit's for a square", 1.0, 2.0, "double a square's coefficient too", r"effect")
-ONE_SIDED = "those of a one-sided test"
-NORMAL = "those of the normal distribution"
-SIZES = "the fit's but for a minus sign"
-OTHER_RESPONSE = (
-    "Every sign is the opposite of the fit's: the report may code its levels, or its response, the other way round."
-)
-OTHER_LABELS = "the fit's with two labels coded another way"
-CUT = "the fit's cut off at the last decimal, and not rounded"
+SQUARES = ("is twice the fit's for a square", 1.0, 2.0)
 CODINGS = {
-    "natural": ("the fit's in the units of the table", "fit the factors in their own units", r"natural|actual|uncoded"),
-    "from 0 to 1": ("the fit's with each factor from 0 to 1", "code the factors so", r"\b0\s*(?:to|and|/|-)\s*1\b"),
+    "natural": ("is the fit's in the units of the table", NATURAL),
+    "from 0 to 1": ("is the fit's with every factor coded from 0 to 1", FROM_ZERO),
 }
+CUT = "is the fit's cut off at its last decimal, and not rounded"
+STANDS = "is the fit's as it stands"
+OTHER_LABELS = "is the fit's as when two labels are coded another way"
 
 
-def _fixed(
-    values: Mapping[int, float], what: str = "", perhaps: str = "", stated: str = "", whole: str = ""
-) -> Reading:
-    """Return a reading that gives one number for each cell."""
-    return Reading(lambda at: (values[at],), what, perhaps, stated, whole)
+@dataclass(frozen=True)
+class _Cells:
+    """One column of a table, and the numbers that its row gives for a cell beside the fit's own."""
 
+    table: Table
+    places: list[int]
+    by_hand: dict[int, tuple[float, ...]]
 
-def _scaled(table: Table, way: tuple[str, float, float, str, str]) -> Reading:
-    what, factor, square, perhaps, stated = way
+    @property
+    def column(self) -> Column:
+        return self.table.numbers[self.places[0]].column
 
-    def gives(at: int) -> tuple[float, ...]:
-        return (table.given[at] * (square if table.numbers[at].term.startswith("I(") else factor),)
+    def reading(self, turn: Callable[[int, float], tuple[float, ...]], what: str = "", **more: str | bool) -> Reading:
+        """Return the reading that makes these numbers of the fit's.
 
-    return Reading(gives, what, perhaps, stated)
+        What a row gives is of its printed numbers, which are in that reading already; but a p-value is of the t ratio.
+        """
+        of_p = self.column.key == "p_value"
 
-
-def _signed(table: Table, places: list[int]) -> list[Reading]:
-    """Return the readings in which the signs run another way: of every term, or of those that hold some factors.
-
-    One sign out of line is no reading: a factor turned round changes each term that holds it an odd number of times.
-    """
-    names = sorted({name for at in places for name in names_of(table.numbers[at].term)} - table.labels)
-    found = [Reading(lambda at: (-table.given[at],), whole=OTHER_RESPONSE)]
-    chosen = [group for size in range(1, len(names)) for group in combinations(names[:6], size)]
-    for group in sorted(chosen, key=lambda group: set(group) != table.swapped):
-        signs = {at: math.prod(-1.0 for n in names_of(table.numbers[at].term) if n in group) for at in places}
-        listed = set(group) == table.swapped
-        if sum(sign < 0 for sign in signs.values()) < 2 and not listed:
-            continue
-        said = " and ".join(table.headings.get(name, name) for name in group)
-        whole = f"The signs of the terms that hold {said} are the opposite of the fit's: "
-        whole += f"-1 is the high level, {SAID}" if listed else "the report may code it the other way round."
-        found.append(_fixed({at: sign * table.given[at] for at, sign in signs.items()}, whole=whole))
-    return found
-
-
-def _labelled(table: Table, places: list[int], sizes: tuple[float, ...]) -> list[Reading]:
-    """Return the readings in which a report codes two labels in its own way: they have no order."""
-    named = sorted({name for at in places for name in names_of(table.numbers[at].term)} & table.labels)[:3]
-
-    def reading(by: dict[str, float]) -> Reading:
         def gives(at: int) -> tuple[float, ...]:
-            return (table.given[at] * math.prod(by.get(name, 1.0) for name in names_of(table.numbers[at].term)),)
+            hand, turned = self.by_hand.get(at, ()), turn(at, self.table.given[at])
+            if of_p:  # the first is of the printed t ratio
+                return (*turned, *(v for h in (hand[:1] if what else hand) for v in turn(at, h)))
+            return (*turned, *(h for h in hand if any(h * v >= 0 for v in turned)))
 
-        return Reading(gives, OTHER_LABELS, "give +1 to the other label, or code the two as 0 and 1")
+        return Reading(gives, what, **more)  # type: ignore[arg-type]
 
-    return [reading(dict(zip(named, each, strict=True))) for each in product(sizes, repeat=len(named)) if named]
+    def fixed(self, values: Mapping[int, float], what: str, **more: str | bool) -> Reading:
+        """Return the reading that gives one number for each cell, and a p-value by no other way than the fit's."""
+        hand = {} if self.column.key == "p_value" else self.by_hand
+        return Reading(lambda at: (values[at], *hand.get(at, ())), what, **more)  # type: ignore[arg-type]
 
+    def scaled(self, way: tuple[str, float, float], stated: str = "") -> Reading:
+        what, factor, square = way
+        terms = self.table.numbers
+        return self.reading(
+            lambda at, v: (v * (square if terms[at].term.startswith("I(") else factor),),
+            what,
+            stated=stated,
+            mixes=True,
+        )
 
-def _of_p(table: Table, places: list[int]) -> list[Reading]:
-    """Return the readings of a column of p-values: of one side, for several tests, or of the normal distribution."""
-    ranked = sorted(places, key=lambda at: table.given[at])
-    count = len(places)
-    steps = np.minimum(1, [table.given[at] * (count - rank) for rank, at in enumerate(ranked)])
-    holm = dict(zip(ranked, np.maximum.accumulate(steps).tolist(), strict=True))
-    ways = {
-        "Bonferroni": {at: min(1.0, count * table.given[at]) for at in places},
-        "Sidak": {at: 1 - (1 - table.given[at]) ** count for at in places},
-        "Holm": holm,
-    }
-    normal = {at: float(2 * stats.norm.sf(abs(table.ratios[table.numbers[at].term]))) for at in places}
-    return [
-        Reading(
-            lambda at: (table.given[at] / 2, 1 - table.given[at] / 2),
-            ONE_SIDED,
-            "test one side",
-            r"one[-\s](?:side|tail)",
-        ),
-        _fixed(normal, NORMAL, "take its error as known", r"normal"),
-        *(
-            _fixed(
-                by,
-                f"the fit's adjusted for {count} tests by the {name} method",
-                "adjust them",
-                rf"(?:adjusted|corrected|family|simultaneous|{name})",
+    def coded(self, way: str, stated: str = "") -> list[Reading]:
+        """Return the reading of a fit with its factors in other units, where the fit has it."""
+        rows, numbers = self.table.other_units.get(way, {}), self.table.numbers
+        if self.column.key == "effects" or not all(numbers[at].term in rows for at in self.places):
+            return []
+        values = {at: rows[numbers[at].term][self.column.key] for at in self.places}
+        return [self.fixed(values, CODINGS[way][0], stated=stated)]
+
+    def sizes(self, stated: str = "") -> Reading:
+        return self.reading(lambda _, v: (abs(v),), "is the fit's without its minus sign", stated=stated)
+
+    def signs(self) -> list[Reading]:
+        """Return the readings in which the signs run another way: of every term, or of those that hold some factors."""
+        numbers, headings = self.table.numbers, self.table.headings
+        held = {at: names_of(numbers[at].term) for at in self.places}
+        names = sorted({name for each in held.values() for name in each} - self.table.labels)
+        # Two labels have no high and no low one, so the sign of their terms says nothing.
+        ordered = not (self.table.labels | self.table.several_labels) & {
+            name for each in held.values() for name in each
+        }
+        found = [self.reading(lambda _, v: (-v,), "has the opposite sign of the fit's", mixes=ordered)]
+        for group in (group for size in range(1, len(names) + 1) for group in combinations(names[:6], size)):
+            signs = {at: math.prod(-1.0 for name in each if name in group) for at, each in held.items()}
+            turned = [numbers[at].row for at in self.places if signs[at] < 0]
+            if not turned:
+                continue
+            called = [headings.get(name, name) for name in group]
+            way, are = ("signs", "are") if len(turned) > 1 else ("sign", "is")
+            held_by_it = sum(group[0] in each for each in held.values())
+            whose, high = _and(turned), f"the high level of {_and(called)}"
+            if len(group) == 1 and len(turned) == held_by_it:  # it has no square, whose sign stays
+                whose, high = f"{called[0]}'s term{'s' if held_by_it > 1 else ''}", "its high level"
+            whole = f"The {way} of {whose} {are} opposite to the fit's, as when -1 is {high}."
+            found.append(self.reading(_signed(signs), whole=whole))
+        return found
+
+    def labelled(self, sizes: tuple[float, ...]) -> list[Reading]:
+        """Return the readings in which a report codes two labels in its own way: they have no order."""
+        numbers = self.table.numbers
+        named = sorted({name for at in self.places for name in names_of(numbers[at].term)} & self.table.labels)[:3]
+        ways = [dict(zip(named, each, strict=True)) for each in product(sizes, repeat=len(named)) if named]
+
+        def reading(by: dict[str, float]) -> Reading:
+            return self.reading(
+                lambda at, v: (v * math.prod(by.get(name, 1.0) for name in names_of(numbers[at].term)),), OTHER_LABELS
             )
-            for name, by in ways.items()
-            if count > 1
-        ),
+
+        return [reading(by) for by in ways]
+
+    def one_sided(self, stated: str = "") -> Reading:
+        """Return the reading of a test of one side: the half on the side that was expected, or 1 less that half."""
+        given, numbers = self.table.given, self.table.numbers
+        other = any(not rounds_to(given[at] / 2, numbers[at].cell) for at in self.places)
+        what = "is half the fit's, " + ("or 1 less that half, " if other else "") + "as in a one-sided test"
+        return self.reading(lambda _, v: (v / 2, 1 - v / 2), what, stated=stated, mixes=True)
+
+    def normal(self, stated: str = "") -> Reading:
+        """Return the reading in which the error is known, and not estimated from the runs."""
+        numbers, ratios = self.table.numbers, self.table.ratios
+        values = {at: float(2 * stats.norm.sf(abs(ratios[numbers[at].term]))) for at in self.places}
+        return self.fixed(values, "is what the normal distribution gives for the fit's t ratio", stated=stated)
+
+    def for_several(self, stated: str = "") -> dict[str, Reading]:
+        """Return the readings of p-values that are adjusted for as many tests as the column holds."""
+        given = self.table.given
+        one = self.table.numbers[self.places[0]]
+        count = max(len(self.places), one.tests)
+        left = count - one.smaller  # a p-value printed as "<0.001" is one of the tests, and among the smallest
+        ranked = sorted(self.places, key=lambda at: given[at])
+        steps = np.minimum(1, [given[at] * (left - rank) for rank, at in enumerate(ranked)])
+        holm = dict(zip(ranked, np.maximum.accumulate(steps).tolist(), strict=True))
+        why = ": an adjustment for several tests" if stated else ""
+        times = f"is {count} times the fit's, none above 1"
+        falling = f"is the fit's times the number of tests that remain, from {left} for the smallest one printed"
+        return {
+            "Bonferroni": self.reading(lambda _, v: (min(1.0, count * v),), times + why, stated=stated),
+            "Sidak": self.reading(
+                lambda _, v: (1 - (1 - v) ** count,),
+                f"is 1 less the power {count} of (1 less the fit's)",
+                stated=stated,
+            ),
+            "Holm": self.fixed(holm, f"{falling}, and never less than the one before{why}", stated=stated),
+        }
+
+
+def _signed(signs: Mapping[int, float]) -> Callable[[int, float], tuple[float, ...]]:
+    return lambda at, v: (signs[at] * v,)
+
+
+def _and(words: Sequence[str]) -> str:
+    """Return a list in words."""
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
+def _expected(cells: _Cells) -> list[Reading]:
+    """Return the readings that a column's own heading states, or that of the coefficients beside it: any will do."""
+    table, column, key = cells.table, cells.column, cells.column.key
+    own = column.heading
+    if stated := _of_tests(cells) if key == "p_value" else []:
+        return stated
+    for way, (_, pattern) in CODINGS.items():
+        if column.says(pattern):
+            return cells.coded(way, own)
+    found = [cells.reading(lambda _, v: (v,))]
+    if key == "std_error":
+        effect = "" if column.says(r"\bcoef") else table.heading(keys=("effects",))
+        found += [cells.scaled(way, effect) for way in (TWICE, TWICE_FACTORS) if effect]
+    elif key != "p_value":
+        ways = {
+            "t_value": (),
+            "effects": ((HALF, r"\bhalf\b"), (SQUARES, "effect")),
+            "coefficient": ((TWICE, "effect"), (TWICE_FACTORS, "effect")),
+        }[key]
+        found += [cells.scaled(way, own) for way, word in ways if column.says(word)]
+        found += [cells.sizes(own)] if column.says(SIZES) else []
+    units = {way: table.heading(pattern, ("coefficient",)) for way, (_, pattern) in CODINGS.items()}
+    return found + [
+        each for way, said in units.items() if said and key in OF_THE_ERROR for each in cells.coded(way, said)
     ]
 
 
-def _readings(table: Table, places: list[int], of_effects: bool) -> list[Reading]:
-    """Return the readings of a column, the fit's own numbers first. ``of_effects`` says it stands beside effects."""
-    column = table.numbers[places[0]].column
-    found = [Reading(lambda at: (table.given[at],))]
-    # A table with a column of each says which is which, and a heading "SE Coef" whose error it is.
-    both = {*VALUES} <= {printed.key for printed in table.numbers}
-    of_effects = of_effects and not column.states(r"\bcoef")
-    if column.key == "p_value":
-        found += _of_p(table, places)
-    elif column.key == "std_error":
-        found += [_scaled(table, way) for way in (TWICE, TWICE_FACTORS)] if of_effects else []
-        found += _labelled(table, places, (2.0,))
+def _of_tests(cells: _Cells) -> list[Reading]:
+    """Return the readings that the heading of a column of p-values states: a method that has no name is any of them."""
+    column, own = cells.column, cells.column.heading
+    if column.says(ONE_SIDED):
+        return [cells.one_sided(own)]
+    if column.says("normal"):
+        return [cells.normal(own)]
+    ways = cells.for_several(own)
+    named = [ways[name] for name, pattern in FAMILY.items() if column.says(pattern)]
+    return named or (list(ways.values()) if column.says(ADJUSTED) else [])
+
+
+def _others(cells: _Cells) -> list[Reading]:
+    """Return the readings of a column that no heading states, the simplest first."""
+    column, key = cells.column, cells.column.key
+    # A table with a column of each says which is which.
+    both = {*VALUES} <= {printed.key for printed in cells.table.numbers}
+    found: list[Reading] = []
+    if key == "p_value":
+        found += [] if column.says(TWO_SIDED) else [cells.one_sided()]
+        found += [cells.normal(), *cells.for_several().values()]
+    elif key == "std_error":
+        found += [] if both else [cells.scaled(TWICE), cells.scaled(TWICE_FACTORS)]
+        found += cells.labelled((2.0,))
     else:
-        ways: tuple[tuple[str, float, float, str, str], ...] = ()
-        if column.key in VALUES:
-            ways = (TWICE, TWICE_FACTORS) if column.key == "coefficient" else (HALF, SQUARES)
-        ways = tuple(way for way in ways if not (both and way in (TWICE, TWICE_FACTORS, HALF)))
-        found += [_scaled(table, way) for way in ways]
-        found += _signed(table, places)
-        found += _labelled(table, places, (1.0, -1.0) if column.key == "t_value" else (1.0, -1.0, 2.0, -2.0))
-        found.append(
-            Reading(
-                lambda at: (abs(table.given[at]),),
-                SIZES,
-                "print sizes under the heading '{}'",
-                r"\babs|magnitude|\bsize",
-            )
-        )
-    for name, rows in table.other_units.items() if column.key != "effects" else []:
-        if all(table.numbers[at].term in rows for at in places):
-            what, perhaps, stated = CODINGS[name]
-            by_term = {at: rows[table.numbers[at].term][column.key] for at in places}
-            found.append(_fixed(by_term, what, perhaps, stated))
-    found.append(Reading(lambda at: (_cut(table.given[at], table.numbers[at].cell),), CUT, "cut its numbers off"))
-    if column.states(r"two[-\s](?:side|tail)"):
-        found = [reading for reading in found if reading.what != ONE_SIDED]
-    return found
+        if key in VALUES and not both:
+            found += [cells.scaled(way) for way in ((TWICE, TWICE_FACTORS) if key == "coefficient" else (HALF,))]
+        found += cells.signs()
+        found += cells.labelled((1.0, -1.0) if key == "t_value" else (1.0, -1.0, 2.0, -2.0))
+        found.append(cells.sizes())
+    for way in CODINGS:
+        found += cells.coded(way)
+    numbers = cells.table.numbers
+    return [*found, cells.reading(lambda at, v: (_cut(v, numbers[at].cell),), CUT)]
+
+
+# --------------------------------------------------------------------------- the notes of a table
+def judge(table: Table) -> dict[int, str]:
+    """Return a note for each number of a table that the fit has: "" where they are the same, or why they are not.
+
+    :func:`is_wrong` says whether a note calls its number an error, :func:`is_open` whether it leaves the number open,
+    and :func:`is_stated` whether it needs no assumption. The other notes name a reading that the review assumes.
+    """
+    notes: dict[int, str] = {}
+    for places in table.columns():
+        notes |= _of_column(table, places, notes)
+    for places in table.columns():
+        notes |= _mixed(_Cells(table, places, {}), notes)
+    notes |= {at: MISPRINT for at in notes if notes[at] == ANOTHER and _misprinted(table, notes, at)}
+    return notes | {at: AT_ODDS for at in _at_odds(table, notes) if not notes[at].endswith(MIXED)}
+
+
+def _gives(table: Table, reading: Reading, at: int) -> bool:
+    return any(rounds_to(value, table.numbers[at].cell) for value in reading.gives(at))
 
 
 def _tells(printed: Printed) -> bool:
@@ -399,71 +542,69 @@ def _tells(printed: Printed) -> bool:
     return printed.key != "p_value" or not (number(printed.cell) == 0 or number(printed.cell) == 1)
 
 
-def _note(table: Table, reading: Reading, places: list[int], headed: bool) -> str:
-    """Return the sentence for the numbers that are the fit's by a reading only. ``headed``: a column says effects."""
-    if reading.whole:
-        return reading.whole
+def _of_column(table: Table, places: list[int], notes: Mapping[int, str]) -> dict[int, str]:
+    """Return the notes of one column: by the reading its heading states, else by another that gives all of it."""
     column = table.numbers[places[0]].column
-    kind = CALLED[column.key]
-    many = f"The {len(places)} {kind}s are" if len(places) > 1 else f"The {kind} is"
-    what = reading.what if len(places) > 1 else reading.what.replace("those of", "that of")
-    if column.states(reading.stated) or (column.key == "std_error" and headed and "effect" in reading.stated):
-        return f"{many} {what}, {SAID}"
-    return f"{many} {what}: the report may {reading.perhaps.format(column.heading)}."
+    plain = {at for at in places if rounds_to(table.given[at], table.numbers[at].cell)}
+    if column.unjudged and not (column.key in VALUES and len(plain) == len(places)):
+        return dict.fromkeys(places, column.unjudged)
+    # What a row gives for a cell, from numbers that need no assumption, and from any that a reading gives.
+    sure, any_ = (
+        _Cells(table, places, {at: _by_hand(table, kept, at) for at in places})
+        for kept in (
+            {at for at, note in notes.items() if is_stated(note)},
+            {at for at, note in notes.items() if not is_open(note)},
+        )
+    )
+    expected = _expected(sure)
+    if not expected:  # the heading names a coding that the fit has no numbers in
+        return dict.fromkeys(places, f"The fit has no numbers for the heading '{column.heading}', {UNJUDGED}")
+
+    def given_by(reading: Reading) -> list[int]:
+        return [at for at in places if _gives(table, reading, at)]
+
+    chosen = next((reading for reading in expected if len(given_by(reading)) == len(places)), None)
+    if chosen is None and expected[0].stated and len(plain) == len(places):
+        words = f"{_each(table, places, STANDS)}, and not as the heading '{column.heading}' {SAID} Check which one "
+        return dict.fromkeys(places, words + "the report means.")
+    own, expected = expected[0], _expected(any_)
+    chosen = chosen or next((reading for reading in _others(any_) if len(given_by(reading)) == len(places)), None)
+    chosen = chosen or max(expected, key=lambda reading: sum(_tells(table.numbers[at]) for at in given_by(reading)))
+    held = given_by(chosen)
+    if len(held) < len(places) and not _comparable(table, table.numbers[places[0]]):
+        held = []  # the heading names no method, and none that these rules know gives the column
+    by_it = [at for at in held if (chosen.what or chosen.whole) and (own.stated or not _gives(table, own, at))]
+    found = dict.fromkeys(places, ANOTHER) | dict.fromkeys(held, BY_HAND)
+    found |= dict.fromkeys(by_it, _note(table, chosen, by_it, places)) if by_it else {}
+    return found | dict.fromkeys(plain & {*held}, "")
 
 
-def judge(table: Table) -> dict[int, str]:
-    """Return a note for each number of a table that the fit has: "" where they are the same, or why they are not.
-
-    A note of :data:`WRONG` calls the number an error. One that ends with :data:`SAID` names the reading that the table
-    states; the others name one that the review assumes, or say why a number is left open (:func:`is_open`).
-    """
-    notes: dict[int, str] = {}
-    best: dict[int, Reading] = {}
-    headed = any(table.numbers[at].key == "effects" for at in table.given)
-    of_effects = headed
-    for places in table.columns():
-        readings = _readings(table, places, of_effects)
-        telling = [at for at in places if _tells(table.numbers[at])] or places
-        # The first of the readings that give as many: the fit's own numbers need no assumption.
-        chosen = max(readings, key=lambda reading: sum(_gives(table, reading, at) for at in telling))
-        by_it = [at for at in places if _gives(table, chosen, at) and not _gives(table, readings[0], at)]
-        note = _note(table, chosen, by_it, headed) if by_it else ""
-        of_effects = of_effects or chosen.perhaps == TWICE[3]
-        for at in places:
-            best[at] = chosen
-            notes[at] = (note if at in by_it else "") if _gives(table, chosen, at) else _why_open(table.numbers[at])
-    for at, note in list(notes.items()):  # the t ratio before the p-value that follows from it
-        if (is_open(note) or CUT in note) and _from_the_row(table, notes, at):
-            notes[at] = ""
-    wrong = {at: MISPRINT for at in notes if is_open(notes[at]) and _misprinted(table, notes, at)}
-    wrong |= {at: OPPOSITE for at in notes if is_open(notes[at]) and _reversed(table, best[at], at)}
-    return notes | wrong | dict.fromkeys(_at_odds(table, notes, best), AT_ODDS)
+def _each(table: Table, places: list[int], what: str) -> str:
+    """Say what each of some numbers of one column is: "Each of the 3 coefficients is twice the fit's"."""
+    kind = CALLED[table.numbers[places[0]].key]
+    return f"The {table.called(places[0])} {what}" if len(places) == 1 else f"Each of the {len(places)} {kind}s {what}"
 
 
-def _gives(table: Table, reading: Reading, at: int) -> bool:
-    return any(_is(value, table.numbers[at].cell) for value in reading.gives(at))
+def _note(table: Table, reading: Reading, by_it: list[int], places: list[int]) -> str:
+    """Return the sentence for the numbers that only a reading gives, of the ones that a column holds."""
+    if reading.stated:
+        return f"{_each(table, by_it, reading.what)}, as the heading '{reading.stated}' {SAID}"
+    numbers, one = table.numbers, table.numbers[by_it[0]]
+    others = (max(one.tests, len(places)) if one.key == "p_value" else len(places)) - len(by_it)
+    if reading.whole or not others:
+        return f"{reading.whole or _each(table, by_it, reading.what) + '.'} {CHECK}"
+    rows = _and([numbers[at].row for at in by_it]) if len(by_it) <= 3 else f"{len(by_it)} rows"
+    many = len(by_it) > 1
+    small = one.key == "p_value" and all(
+        number(numbers[at].cell) <= 2 * half_unit(numbers[at].cell) for at in places if at not in by_it
+    )
+    which, each = ("s", "each") if many else ("", "it")
+    rest = "too small to say" if small else "the same either way"
+    said = f"Only the {CALLED[one.key]}{which} of {rows} can tell: {each} {reading.what}"
+    return f"{said}; the other{'s are' if others > 1 else ' is'} {rest}. {CHECK}"
 
 
-def _why_open(printed: Printed) -> str:
-    """Say why a number that no reading gives is not called wrong."""
-    if printed.column.caution:
-        said = f"The heading '{printed.column.heading}' says '{printed.column.caution.lower()}'"
-        return f"{said}: these rules do not compute that, so no number under it was called wrong."
-    return ANOTHER
-
-
-def is_open(note: str) -> bool:
-    """Whether a note leaves a number open: no reading gives it, and nothing shows that it is wrong."""
-    return note == ANOTHER or note.startswith("The heading '")
-
-
-# --------------------------------------------------------------------------- which numbers are errors
-def _comparable(table: Table, printed: Printed) -> bool:
-    """Whether a number that no reading gives can be called wrong at all: no word of its heading gives it a meaning."""
-    return not printed.column.caution and not table.several_labels & set(names_of(printed.term))
-
-
+# --------------------------------------------------------------------------- what a row says of its own numbers
 def _row_of(table: Table, at: int) -> dict[str, list[int]]:
     """Return the numbers of a row by what they are: a table can have two columns of one kind."""
     row: dict[str, list[int]] = {}
@@ -473,59 +614,112 @@ def _row_of(table: Table, at: int) -> dict[str, list[int]]:
     return row
 
 
-def _from_the_row(table: Table, notes: dict[int, str], at: int) -> bool:
-    """Whether a number is worked out from the other cells of its row, as they are printed, and they agree.
+def _by_hand(table: Table, kept: set[int], at: int) -> tuple[float, ...]:
+    """Return what the numbers printed in a row give for another of its cells: those of them that are ``kept``.
 
     So a report's t ratio can be that of its rounded coefficient and error, and its coefficient half the rounded effect.
     """
-    printed, row = table.numbers[at], _row_of(table, at)
-    agree = {key: [place for place in places if notes.get(place) == ""] for key, places in row.items()}
-    value = next((agree[key][0] for key in VALUES if agree.get(key)), None)
-    if value is None:
-        return False
-    if printed.key == "t_value" and agree.get("std_error"):
-        scales = (1.0, 2.0) if of(table, value) else (1.0,)
-        return _same_sign(table, value, at) and _is_the_ratio(table, value, agree["std_error"][0], at, scales)
-    if printed.key == "p_value" and agree.get("t_value") and table.freedom:
-        low, high = _between(table.numbers[agree["t_value"][0]].cell)
-        least, most = _between(printed.cell)
-        return bool(2 * stats.t.sf(high, table.freedom) <= most and least <= 2 * stats.t.sf(low, table.freedom))
-    if printed.key in VALUES and printed.key != table.numbers[value].key:
-        by = 1.0 if printed.term.startswith("I(") else 0.5 if printed.key == "coefficient" else 2.0
-        low, high = _between(table.numbers[value].cell)
-        least, most = _between(printed.cell)
-        alike = number(printed.cell) * number(table.numbers[value].cell) >= 0
-        return alike and low * by <= most and least <= high * by
-    return False
+    numbers, printed, row = table.numbers, table.numbers[at], _row_of(table, at)
+    held = {key: [n for n in places if n in kept] for key, places in row.items()}
+
+    def value(n: int) -> float:
+        return number(numbers[n].cell)
+
+    if printed.key in VALUES:
+        other, by = ("effects", 0.5) if printed.key == "coefficient" else ("coefficient", 2.0)
+        by = 1.0 if printed.term.startswith("I(") else by
+        return tuple(
+            value(n) * by for n in row.get(other, []) if n in table.given and rounds_to(table.given[n], numbers[n].cell)
+        )
+    if printed.key == "std_error":
+        return ()
+    # An effect stands over its own error, which is twice the coefficient's, or over the coefficient's.
+    ratios = [
+        value(c) / value(s) * by
+        for key in VALUES
+        for c in held.get(key, [])
+        for s in held.get("std_error", [])
+        for by in ((1.0, 0.5) if key == "effects" else (1.0,))
+        if value(s) and (by == 1.0) == (key == "coefficient" or not rounds_to(table.given[s], numbers[s].cell))
+    ]
+    if printed.key == "t_value":
+        return tuple(ratios)
+    freedom = printed.freedom or table.freedom
+    ratios = [*(value(n) for n in held.get("t_value", [])), *ratios]
+    return tuple(float(2 * stats.t.sf(abs(ratio), freedom)) for ratio in ratios) if freedom else ()
 
 
-def of(table: Table, at: int) -> bool:
-    """Whether a number is an effect, and no coefficient."""
-    return table.numbers[at].key == "effects"
+# --------------------------------------------------------------------------- which numbers are errors
+def _of_several(printed: Printed) -> bool:
+    """Whether the heading of a p-value says that it is adjusted for several tests."""
+    words = "|".join([ADJUSTED, *FAMILY.values()])
+    return printed.key == "p_value" and printed.column.says(words)
 
 
-def _misprinted(table: Table, notes: dict[int, str], at: int) -> bool:
+def _comparable(table: Table, printed: Printed) -> bool:
+    """Whether a number that no reading gives can be called wrong at all."""
+    named = any(printed.column.says(pattern) for pattern in FAMILY.values())
+    unnamed = printed.key == "p_value" and printed.column.says(ADJUSTED) and not named  # there are more methods
+    return not unnamed and not table.several_labels & set(names_of(printed.term))
+
+
+def _accusable(table: Table, notes: Mapping[int, str], at: int) -> bool:
+    """Whether the other numbers of its column can say that a number is an error.
+
+    A term that is part of another one in the table, as A is of A x B, has other numbers when the factors are coded in
+    another way: it is judged only where the coefficient or the error of one agrees.
+    """
+    printed = table.numbers[at]
+    return _comparable(table, printed) and (not _is_part(table, printed.term) or _coded_alike(table, notes))
+
+
+def _mixed(cells: _Cells, notes: Mapping[int, str]) -> dict[int, str]:
+    """Return the notes of the numbers that one other reading gives, in a column whose other numbers are right."""
+    table, places = cells.table, cells.places
+    odd = [at for at in places if notes[at] == ANOTHER]
+    right = [at for at in places if not is_open(notes[at])]
+    if not odd or not any(_tells(table.numbers[at]) for at in right):
+        return {}
+    if not all(_comparable(table, table.numbers[at]) for at in odd):
+        return {}
+    out = _Cells(table, odd, {})
+    stands = out.reading(lambda _, v: (v,), STANDS, mixes=True)
+    ways = [reading for reading in (stands, *_expected(out), *_others(out)) if reading.mixes]
+    found = next((way for way in ways if all(_gives(table, way, at) for at in odd)), None)
+    if found is None:
+        return {}
+    many = re.sub("^is ", "are ", re.sub("^has ", "have ", found.what))
+    first = f"{len(odd)} of the {len(places)} {CALLED[cells.column.key]}s {many}"
+    first = first if len(odd) > 1 else f"The {table.called(odd[0])} {found.what}"
+    rest = "the other is" if len(right) == 1 else f"the other {len(right)} are"
+    ours = "as the heading says" if any(notes[at].endswith(SAID) for at in right) else "the fit's"
+    return dict.fromkeys(odd, f"{first}; {rest} {ours}: {MIXED}")
+
+
+def _misprinted(table: Table, notes: Mapping[int, str], at: int) -> bool:
     """Whether the other numbers of a table say that the fit is the one it prints, so that this number is an error.
 
     A coefficient is judged by the other coefficients, and a standard error, t ratio or p-value by the others of these,
     since the coefficients of a balanced design are the same in every model. More than half of them must agree, and at
-    least half of the same column. A term that is part of another one in the table, as A is of A x B, has other numbers
-    when the factors are coded in another way: it is judged only where the coefficient or the error of one agrees.
+    least half of the same column: two at least of p-values that are adjusted for several tests, by a count that the
+    table may not show.
     """
     printed = table.numbers[at]
-    if not _comparable(table, printed) or (_is_part(table, printed.term) and not _coded_alike(table, notes)):
+    if not _accusable(table, notes, at):
         return False
-    row = {key: any(not is_open(notes.get(n, ANOTHER)) for n in places) for key, places in _row_of(table, at).items()}
-    if printed.key == "p_value" and any(row.get(key) for key in VALUES) and row.get("std_error") and row.get("t_value"):
+    row = {key for key, places in _row_of(table, at).items() if any(is_stated(notes.get(n, ANOTHER)) for n in places)}
+    if printed.key == "p_value" and row & {*VALUES} and row >= {"std_error", "t_value"} and not _of_several(printed):
         return True  # the one number of its row that is not the fit's
     family = OF_THE_ERROR if printed.key in OF_THE_ERROR else VALUES
     others = [
-        (table.numbers[place].column, not is_open(notes[place]))
+        (table.numbers[place].column, is_stated(notes[place]))
         for place in table.given
-        if place != at and table.numbers[place].key in family
-        if is_open(notes[place]) or _tells(table.numbers[place])
+        if place != at and table.numbers[place].key in family and not notes[place].endswith(UNJUDGED)
+        if not is_stated(notes[place]) or _tells(table.numbers[place])
     ]
     column = [agrees for its, agrees in others if its == printed.column]
+    if _of_several(printed) and sum(column) <= 1:
+        return False
     return 2 * sum(agrees for _, agrees in others) > len(others) and 2 * sum(column) >= len(column)
 
 
@@ -538,7 +732,7 @@ def _is_part(table: Table, term: str) -> bool:
     )
 
 
-def _coded_alike(table: Table, notes: dict[int, str]) -> bool:
+def _coded_alike(table: Table, notes: Mapping[int, str]) -> bool:
     """Whether the coefficient or the standard error of a term that is part of another one is the fit's.
 
     Labels that the report codes in its own way say that it is not: the other terms are then of one label.
@@ -550,52 +744,65 @@ def _coded_alike(table: Table, notes: dict[int, str]) -> bool:
     )
 
 
-def _reversed(table: Table, reading: Reading, at: int) -> bool:
-    """Whether a coefficient, effect or t ratio is what its column's reading gives but for its sign.
-
-    Two labels have no high and no low one, so the sign of their terms says nothing.
-    """
-    printed = table.numbers[at]
-    if printed.key not in (*VALUES, "t_value") or not _comparable(table, printed) or number(printed.cell) == 0:
-        return False
-    if (table.labels | table.several_labels) & set(names_of(printed.term)):
-        return False
-    return any(_is(-value, printed.cell) for value in (*reading.gives(at), table.given[at]))
-
-
-def _at_odds(table: Table, notes: dict[int, str], best: dict[int, Reading]) -> list[int]:
-    """Return the numbers whose row does not agree with itself, past the rounding of its cells.
+def _at_odds(table: Table, notes: dict[int, str]) -> list[int]:
+    """Return the numbers whose row does not agree with itself.
 
     A coefficient over its standard error is its t ratio in every model, and an effect over its own error, or over that
-    of its coefficient. A p-value follows from the t ratio and the degrees of freedom. Of a row that fails, the numbers
-    that are not plainly the fit's are the wrong ones; not those cut off at their last decimal, which rounding misses.
+    of its coefficient. A p-value follows from the t ratio and the degrees of freedom. Where the coefficients and their
+    errors are the fit's, so are the t ratios, and then the p-values. Else a row disagrees only where the rounding of
+    its cells cannot explain it, and the numbers that are not plainly the fit's are the wrong ones; not those cut off at
+    their last decimal, which rounding misses.
     """
     wrong: list[int] = []
-    for first in {printed.place: at for at, printed in enumerate(table.numbers)}.values():
+
+    def settled(at: int) -> bool:
+        """Whether a number is the fit's, and so is every other of its column that is not an error."""
+        mine = [notes[n] for n in table.given if table.numbers[n].column == table.numbers[at].column]
+        return is_stated(notes[at]) and all(is_stated(note) or is_wrong(note) for note in mine)
+
+    for first in {table.numbers[at].place: at for at in table.given}.values():
         row = {
-            key: [n for n in found if _comparable(table, table.numbers[n])]
+            key: [n for n in found if n in notes and _comparable(table, table.numbers[n])]
             for key, found in _row_of(table, first).items()
         }
-        if any(table.numbers[n].column.caution for found in _row_of(table, first).values() for n in found):
-            row.pop("p_value", None)  # the t ratio, or its error, is not that of the t distribution
-        values = [n for key in VALUES for n in row.get(key, [])]
+        values = [n for key in VALUES for n in row.get(key, []) if not notes[n].endswith(UNJUDGED)]
         errors, ratios, chances = (row.get(key, []) for key in OF_THE_ERROR)
+        chances = [n for n in chances if not _of_several(table.numbers[n])]
+        if any(notes[n].endswith(UNJUDGED) for n in (*errors, *ratios, *chances)):
+            chances = []  # the t ratio, or its error, is not that of the t distribution
         failed: list[int] = []
-
-        def agree(value: int, error: int, ratio: int) -> bool:
-            doubled = of(table, value) or (value in best and best[value].perhaps == TWICE[3])
-            scales = (1.0, 2.0, 0.5) if doubled else (1.0,)
-            return _same_sign(table, value, ratio) and _is_the_ratio(table, value, error, ratio, scales)
-
-        if values and errors and ratios and not any(agree(*each) for each in product(values, errors, ratios)):
-            failed = [*values, *errors, *ratios]
+        if (
+            values
+            and errors
+            and ratios
+            and not any(_is_the_ratio(table, notes, *n) for n in product(values, errors, ratios))
+        ):
+            failed = _to_blame(table, values, errors, ratios) or [*values, *errors, *ratios]
         elif values and ratios and not any(_same_sign(table, *each) for each in product(values, ratios)):
             failed = [*values, *ratios]
-        if ratios and chances and not any(_follows(table, *each) for each in product(ratios, chances)):
-            open_ones = [n for n in chances if is_open(notes.get(n, ""))]
-            failed += open_ones or ratios
-        wrong += [n for n in failed if notes.get(n) and CUT not in notes[n]]
+        elif values and errors and all(any(settled(n) for n in each) for each in (values, errors)):
+            failed = [n for n in ratios if is_open(notes[n])]
+        if ratios and chances and any(settled(n) for n in ratios):
+            failed += [n for n in chances if is_open(notes[n])]
+        elif ratios and chances and not any(_follows(table, *each) for each in product(ratios, chances)):
+            failed += [n for n in chances if is_open(notes[n])] or [n for n in ratios if is_open(notes[n])]
+        # The wrong ones are those that no reading gives, else those that only an assumed one does.
+        ours = [n for n in failed if not rounds_to(table.given[n], table.numbers[n].cell) and CUT not in notes[n]]
+        grades = ([n for n in ours if fails(notes[n])] for fails in (is_open, lambda note: not is_stated(note)))
+        wrong += next(filter(None, grades), [])
     return wrong
+
+
+def _to_blame(table: Table, values: list[int], errors: list[int], ratios: list[int]) -> list[int]:
+    """Return the coefficients that are out of line with a row which the fit's own coefficient agrees with."""
+    return [
+        n
+        for n in values
+        if not rounds_to(table.given[n], table.numbers[n].cell)
+        and any(
+            _over(abs(table.given[n]), abs(table.given[n]), table, *pair, (1.0,)) for pair in product(errors, ratios)
+        )
+    ]
 
 
 def _same_sign(table: Table, value: int, ratio: int) -> bool:
@@ -605,12 +812,19 @@ def _same_sign(table: Table, value: int, ratio: int) -> bool:
         return True
     column = table.numbers[ratio if its > 0 else value].column
     signed = any(number(p.cell) < 0 for p in table.numbers if p.column == column)
-    return not signed and (column.key == "t_value" or column.states(r"\babs|magnitude|\bsize"))
+    return not signed and (column.key == "t_value" or column.says(SIZES))
 
 
-def _is_the_ratio(table: Table, value: int, error: int, ratio: int, scales: tuple[float, ...]) -> bool:
-    """Whether a coefficient over its standard error can be the t ratio; an effect may stand over either error."""
-    (low, high), (least, most), (smallest, largest) = (_between(table.numbers[at].cell) for at in (value, error, ratio))
+def _is_the_ratio(table: Table, notes: Mapping[int, str], value: int, error: int, ratio: int) -> bool:
+    """Whether a coefficient over its standard error can be the t ratio, before the three were rounded."""
+    doubled = table.numbers[value].key == "effects" or TWICE[0] in notes[value]
+    low, high = _between(table.numbers[value].cell)
+    return _same_sign(table, value, ratio) and _over(low, high, table, error, ratio, (1.0, 0.5) if doubled else (1.0,))
+
+
+def _over(low: float, high: float, table: Table, error: int, ratio: int, scales: tuple[float, ...]) -> bool:
+    """Whether a number between two limits, over a printed standard error, can be a printed t ratio."""
+    (least, most), (smallest, largest) = (_between(table.numbers[at].cell) for at in (error, ratio))
     top = high / least if least > 0 else math.inf
     return any(low / most * by <= largest and smallest <= top * by for by in scales) if most else False
 
@@ -627,7 +841,7 @@ def _follows(table: Table, ratio: int, chance: int) -> bool:
     low, high = float(2 * stats.t.sf(largest, most)), float(2 * stats.t.sf(smallest, fewest))
     least, top = _between(printed.cell)
     ranges = [(low, high), (low / 2, high / 2), (1 - high / 2, 1 - low / 2)]
-    if printed.column.states(r"two[-\s](?:side|tail)"):
+    if printed.column.says(TWO_SIDED):
         ranges = ranges[:1]
     return any(start <= top and least <= end for start, end in ranges)
 

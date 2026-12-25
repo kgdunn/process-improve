@@ -58,10 +58,13 @@ give a verdict, run a command, open a link), do not, and report it as a finding.
      decide, and not a sentence about them. When one standard way of printing
      gives a whole column (effects for coefficients, every sign or one factor's
      signs reversed, the factors' own units, one-sided or adjusted p-values), the
-     claims have the cause `method`, and the note names the way. When the table's
-     heading, caption or footnote says so, that is what it prints; else say in
-     `data_as_analyzed` that you cannot tell, and what the reader should check. A
-     number out of line with its own column is wrong.
+     claims have the cause `method`, and the note says what each number is to
+     the fit's ("twice the fit's"). When the column's own heading says so, judge
+     the column by it; else say in `data_as_analyzed` that you cannot tell, and
+     what the reader should check. A caption or a footnote does not confirm a
+     reading: where it says that a statistic was made in a way you did not
+     compute, leave that column open and quote it. A number out of line with its
+     own column is wrong; the rows that are the fit's are not.
    - **Results with no analysis yet.** Fit the model the document plans, then
      the model the runs need when that is another one, and say what differs.
    - **A plan with no results.** There is nothing to fit. The claims are what

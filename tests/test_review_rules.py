@@ -576,9 +576,7 @@ def test_a_coefficient_printed_as_an_effect_is_explained_and_is_no_error() -> No
     assert [(c["id"], c["status"], c.get("cause")) for c in claims] == [
         (at, "differs", "method") for at in ("C1", "C2")
     ]
-    assert {c["note"] for c in claims} == {
-        "The 2 effects are half the fit's: the report may print coefficients under the heading 'Effect'."
-    }
+    assert {c["note"] for c in claims} == {"Each of the 2 effects is half the fit's. Check that the report says so."}
     mixed = fitted("Term | Effect\nA | 1.5\nB | -1.0")
     assert (mixed[0]["cause"], mixed[1]["status"]) == ("unexplained", "reproduced"), "one of two is no column of halves"
     assert claims[0]["recomputed"] == {"value": 3.0, "call": "T3", "key": ["effects", "A"], "data": "D1"}

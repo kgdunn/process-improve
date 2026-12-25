@@ -1567,13 +1567,19 @@ What a careful reader, or an organization, asks before using a tool.
     table, and each number of the fit in a sentence, is compared with what the tools compute. A
     table that lists some terms of the model is compared with a fit of those terms, as a report
     of a reduced model prints. The review counts three kinds apart. Numbers that are the fit's.
-    Numbers that are the fit's by one way of reading their whole column, which it names: effects
-    under "Coefficient", every sign reversed, one side, several tests, other units. When the
-    heading, the caption or a footnote of the table says so, that is fine; else the review says
-    that it cannot tell, and what the report may do. And numbers that are wrong: out of line with
-    their column, or in a row that contradicts itself (a coefficient over its standard error is
-    its t ratio, and the p-value follows from that). No sentence of the report changes this. A
-    column that was not read is named. The review says that fixed rules wrote it, leaves the checks
+    Numbers that are the fit's by one reading of their whole column. The column's own heading
+    can state it ("Effect", "p-value (one-sided)", "Coefficient (natural units)"), and the column
+    is judged by it. A reading that no heading states counts only when it gives every number of
+    the column: the review then says how the numbers stand to the fit's ("each is twice the
+    fit's"), and that it cannot tell. And numbers that are wrong: out of line with their column,
+    or with their row (a coefficient over its standard error is its t ratio, and the p-value
+    follows from that). In a column that holds effects in some rows and coefficients in others,
+    the rows that are not the fit's are named, and no other row is called wrong. A heading that
+    names what the rules do not compute, such as robust errors, keeps its column from being
+    compared; so does a caption or footnote of the table that says it of the statistic by name
+    ("p-values adjusted by ..."), which the review quotes. No other words of the report change
+    a mark, and none confirm a number. A column or a table that was not read is named, and so is
+    how many runs the check for runs out of line could not judge. The review says that fixed rules wrote it, leaves the checks
     that need a reader marked as not checked, and is checked and drawn as any other, with the
     Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
     review ends, the page asks the site for one small file, so that the site can count the
