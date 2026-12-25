@@ -97,21 +97,31 @@ export function forgottenSentence({ excluded, sets, others }, { project, readAli
   return `Not kept from the table before: ${parts.join(", ")}. ${why}.`;
 }
 
-/** What the page did with the models of a project it opened: "" when the only one is shown as it was stored. */
-export function projectSentence(variants) {
+/** That a file opened by itself is not the project: its other models are not saved with the page's work any more. */
+export const closedSentence = (others) =>
+  `The project was closed: "Save project" does not write its other ${others.length === 1 ? "model" : "models"}, ` +
+  `${others.map((v) => `"${v.name}"`).join(", ")}, any more.`;
+
+/**
+ * What a project's models have to do with the one on the page, written again at each fit. What was opened is said in
+ * the past, which no later change makes false; `changed` says whether the fit shown is still the one that opened.
+ * `stored` holds the project's models as its file has them. "" when its only model opened as it was stored.
+ */
+export function projectSentence(stored, changed) {
   const named = (v) => `"${v.name}" (${v.kind}, ${plural(v.n_components, "component")})`;
-  const [first, ...others] = variants;
+  const [first, ...others] = stored;
   const parts = [];
+  if (others.length) parts.push(`The project held ${stored.length} models and opened with the first, ${named(first)}.`);
+  const both = first.x_columns.filter((c) => first.y_columns.includes(c)).join(", ");
+  if (both)
+    parts.push(
+      `The model ${named(first)} was stored with ${both} both as X and as Y. The page cannot fit that, so it opened ` +
+        `without ${both} in X, and with other numbers than the stored ones.`,
+    );
+  if (parts.length && changed) parts.push("The model on the page has been changed since.");
   if (others.length)
     parts.push(
-      `This project holds ${variants.length} models. The page shows the first, ${named(first)}. ` +
-        `"Save project" keeps the rest as they were: ${others.map(named).join(", ")}.`,
-    );
-  const both = first.x_columns.filter((c) => first.y_columns.includes(c));
-  if (both.length)
-    parts.push(
-      `The stored model also uses ${both.join(", ")}, a Y column, as X. The page cannot fit that: ` +
-        `it shows the model without ${both.join(", ")} in X, so its numbers differ from the stored ones.`,
+      `"Save project" also writes the others, ${others.map(named).join(", ")}, and says what it could not keep of them.`,
     );
   return parts.join(" ");
 }

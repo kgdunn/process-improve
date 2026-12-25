@@ -499,7 +499,7 @@ def test_a_project_of_two_models_says_which_is_shown_and_saves_both(page, tmp_pa
     )
     open_project(page, project_of(table_of(3), *models))
     note = page.text_content("#project-note")
-    assert note.startswith('This project holds 2 models. The page shows the first, "Three columns" (PCA, 2 comp')
+    assert note.startswith('The project held 2 models and opened with the first, "Three columns" (PCA, 2 components).')
     assert '"Quality" (PLS, 1 component)' in note
     assert save_project(page, tmp_path / "both.mvproj").variants == models
     assert page.text_content("#status") == "Ready"
@@ -763,3 +763,69 @@ def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None
     assert [v.excluded for v in saved.variants] == [(), ()]
     said = 'Saved without 3 excluded rows of the model "Q", because the row ids now name other rows.'
     assert page.text_content("#status") == said
+
+
+# ---------------------------------------------------------------------------
+# The project's note is true of the page as it is now
+# ---------------------------------------------------------------------------
+
+CHANGED = "The model on the page has been changed since."
+
+
+def use_as_y(page: Any, column: str) -> None:  # noqa: ANN401
+    page.evaluate("name => window.__mva.store.select('cols', [name])", column)
+    page.click("#use-y")
+    page.wait_for_function("name => window.__mva.state.fit.variant.y_columns.join() === name", arg=column)
+    ready(page)
+
+
+def test_the_project_s_note_follows_each_change_of_the_model(page) -> None:
+    models = (
+        Variant("PCA", 2, x_columns=("a", "b", "c"), name="M1"),
+        Variant("PLS", 1, x_columns=("a", "b"), y_columns=("d",), name="Q"),
+    )
+    open_project(page, project_of(table_of(1), *models))
+    opened = page.text_content("#project-note")
+    assert 'opened with the first, "M1" (PCA, 2 components).' in opened
+    assert CHANGED not in opened
+    page.fill("#components", "3")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("window.__mva.state.fit.scores.length === 3")
+    ready(page)
+    assert CHANGED in page.text_content("#project-note")
+    page.fill("#components", "2")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("window.__mva.state.fit.scores.length === 2")
+    ready(page)
+    assert page.text_content("#project-note") == opened, "the model is the stored one again"
+    use_as_y(page, "e")
+    page.select_option("#kind", "PLS")
+    page.wait_for_function("window.__mva.state.fit.variant.kind === 'PLS'")
+    ready(page)
+    page.click("#use-all-columns")
+    page.wait_for_function("window.__mva.state.fit.variables.length === 4")
+    ready(page)
+    assert CHANGED in page.text_content("#project-note")
+
+    # The project's own CSV as a plain file: the model stays, the project does not.
+    content = table_of(1).to_csv(index=False).encode()
+    page.set_input_files("#open-file", {"name": "plain.csv", "mimeType": "text/csv", "buffer": content})
+    page.wait_for_function("window.__mva.state.recipe.source.name === 'plain.csv'")
+    ready(page)
+    assert page.text_content("#project-note") == ""
+    assert page.is_hidden("#project-note")
+    said = 'The project was closed: "Save project" does not write its other model, "Q", any more.'
+    assert page.text_content("#rows-note") == said
+
+
+def test_a_column_stored_both_as_x_and_as_y_is_said_of_what_opened(page) -> None:
+    open_project(
+        page, project_of(table_of(1), Variant("PLS", 2, x_columns=("a", "b", "c"), y_columns=("c",), name="M1"))
+    )
+    opened = 'The model "M1" (PLS, 2 components) was stored with c both as X and as Y.'
+    assert page.text_content("#project-note").startswith(opened)
+    assert page.evaluate("window.__mva.state.fit.variables") == ["a", "b"]
+    use_as_y(page, "e")
+    assert page.evaluate("window.__mva.state.fit.variables") == ["a", "b", "c"]
+    assert page.text_content("#project-note").startswith(opened)
+    assert page.text_content("#project-note").endswith(CHANGED)

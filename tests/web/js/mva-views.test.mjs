@@ -13,6 +13,7 @@ import {
   WEBGL_ABOVE,
   barFigure,
   chooseLabels,
+  closedSentence,
   columnsSentence,
   columnsTitle,
   componentTitle,
@@ -482,11 +483,29 @@ describe("which model the page shows", () => {
     assert.equal(forgottenSentence({ excluded: 0, sets: [], others: held.others }, { readAlike: false }), "");
   });
 
-  test("a stored model the page cannot fit is said, and one it shows as stored needs no words", () => {
+  test("a file opened by itself says which models are not saved any more", () => {
+    assert.equal(
+      closedSentence([{ name: "Q" }]),
+      'The project was closed: "Save project" does not write its other model, "Q", any more.',
+    );
+    assert.match(closedSentence([{ name: "Q" }, { name: "R" }]), /other models, "Q", "R", any/);
+  });
+
+  test("a project's note says what opened, in the past, and whether the page still shows it", () => {
     const one = { name: "M", kind: "PLS", n_components: 1, x_columns: ["a", "b"], y_columns: ["y"] };
-    assert.equal(projectSentence([one]), "");
-    assert.match(projectSentence([{ ...one, x_columns: ["a", "y"] }]), /also uses y, a Y column, as X\. The page cannot/);
-    assert.match(projectSentence([one, { ...one, name: "N", n_components: 2 }]), /"N" \(PLS, 2 components\)\.$/);
+    assert.equal(projectSentence([one], false), "");
+    assert.equal(projectSentence([one], true), "", "a project of one model opened as stored needs no words");
+    const overlap = { ...one, x_columns: ["a", "y"] };
+    assert.match(projectSentence([overlap], false), /stored with y both as X and as Y\. .* opened without y in X.*ones\.$/);
+    assert.match(projectSentence([overlap], true), /The model on the page has been changed since\.$/);
+    const two = [one, { ...one, name: "N", n_components: 2 }];
+    assert.equal(
+      projectSentence(two, true),
+      'The project held 2 models and opened with the first, "M" (PLS, 1 component). The model on the page has been ' +
+        'changed since. "Save project" also writes the others, "N" (PLS, 2 components), and says what it could not ' +
+        "keep of them.",
+    );
+    assert.doesNotMatch(projectSentence(two, false), /changed since/);
   });
 });
 

@@ -10,6 +10,7 @@ import { Selection, idsComeFrom, readingOf } from "./selection.js";
 import { DataTable } from "./table.js";
 import {
   barFigure,
+  closedSentence,
   columnsSentence,
   columnsTitle,
   componentsFigure,
@@ -42,6 +43,7 @@ const state = {
   opened: 0, // counts the tables shown, so an answer about an earlier one is known for what it is
   variant: firstVariant(),
   others: [], // the project's other models, which the page keeps for "Save project" and does not show
+  project: null, // the project's models as stored, and the key of the model it opened with; null for a plain file
   fit: null,
   modelKey: null, // the model last asked for; the fit on the page is that one, unless it could not be fitted
   views: [],
@@ -143,12 +145,17 @@ function forgetRows() {
 function startOver() {
   store.forget();
   state.variant = firstVariant();
-  state.others = [];
+  leaveProject();
   showVariant();
-  sayBeside("project-note", "");
   forgetFit();
   forgetExplanation();
   forgetCrossValidation();
+}
+
+/** The table on the page is not the project's any more: nothing says it is, and saving writes the shown model only. */
+function leaveProject() {
+  state.others = [];
+  state.project = null;
 }
 
 /** Put the model's choices in their controls. */
@@ -166,16 +173,26 @@ function sayBeside(id, text) {
 /**
  * Show a table. The reader's exclusions and sets stay only while the row ids come from where they did (a recipe step,
  * or the same file read in the same way), so that they name the same rows. The model stays while the file is read
- * in the same way. A `project` brings its own of each. What is not kept is said beside the table.
+ * in the same way. A `project` brings its own of each, and a `file` opened by itself ends the project before it.
+ * What is not kept is said beside the table.
  */
-function showTable(reply, { project = false } = {}) {
+function showTable(reply, { project = false, file = false } = {}) {
   const before = state.recipe;
   const held = { excluded: store.excluded().size, sets: store.sets(), others: state.others };
   const readAlike = !before || (!project && readingOf(before) === readingOf(reply.recipe));
   const sameIds = !before || (readAlike && idsComeFrom(before) === idsComeFrom(reply.recipe));
   if (!readAlike) startOver();
   else if (!sameIds) forgetRows();
-  sayBeside("rows-note", sameIds ? "" : forgottenSentence(held, { project, readAlike }));
+  if (file) leaveProject();
+  sayBeside(
+    "rows-note",
+    [
+      sameIds ? "" : forgottenSentence(held, { project, readAlike }),
+      file && held.others.length ? closedSentence(held.others) : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
   state.opened += 1;
   state.table = reply;
   state.recipe = reply.recipe;
@@ -245,7 +262,7 @@ async function refit() {
     throw err;
   }
   if (asked !== state.modelKey) return; // the reader changed the model while this one was fitted
-  state.fit = { ...reply, variant: asks, leftOut };
+  state.fit = { ...reply, variant: asks, leftOut, key: asked };
   $("code").textContent = reply.code + (state.cv && !cvStale() ? `\n${state.cv.code}` : "");
   $("cross-validate").disabled = false;
   describeModel();
@@ -265,6 +282,10 @@ function describeModel(before = "") {
   for (const chart of ["scores", "spe", "t2"]) {
     sayBeside(`${chart}-note`, fit ? chartNote(fit, chart) : "");
   }
+  sayBeside(
+    "project-note",
+    state.project ? projectSentence(state.project.stored, fit !== null && fit.key !== state.project.opened) : "",
+  );
   $("model-columns").hidden = !fit;
   if (!fit) return;
   $("model-columns-title").textContent = columnsTitle(fit);
@@ -484,7 +505,7 @@ async function openFile(file) {
     if (/^\s*[,;\t]/.test(first)) options.index_col = 0;
     if (first.split(";").length > first.split(",").length) options.sep = ";";
   }
-  showTable(await call("api_open", { name: file.name, content: base64Of(buffer), options }));
+  showTable(await call("api_open", { name: file.name, content: base64Of(buffer), options }), { file: true });
   await refit();
 }
 
@@ -549,7 +570,7 @@ async function openProject(file) {
     state.others = others;
     showVariant();
     store.exclude(first.excluded);
-    sayBeside("project-note", projectSentence(reply.variants));
+    state.project = { stored: reply.variants, opened: modelKey() };
   }
   for (const [name, rows] of Object.entries(reply.selections)) store.saveSet(name, rows);
   await refit();
@@ -603,7 +624,7 @@ function drawSets() {
 
 $("open-example").addEventListener("click", () =>
   act("Opening the LDPE example", async () => {
-    showTable(await call("api_open", { example: "ldpe" }));
+    showTable(await call("api_open", { example: "ldpe" }), { file: true });
     await refit();
   }),
 );
