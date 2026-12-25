@@ -13132,3 +13132,54 @@ def test_pls_component_along_x_takes_x_leading_direction_not_what_y_still_reache
     leading = np.linalg.svd(deflated)[2][0]
     assert abs(leading @ reach) / np.linalg.norm(reach) < 1e-6  # X'r is orthogonal to the leading direction
     np.testing.assert_allclose(np.abs(pls.x_weights_.to_numpy()[:, 1]), np.abs(leading), atol=1e-9)
+
+
+def test_parallel_analysis_of_two_rows_and_a_constant_column_has_a_closed_form() -> None:
+    """Two rows of scaled columns have one eigenvalue, the count of the columns that vary, in X and in every null.
+
+    A constant column adds to neither.
+    """
+    two = np.array([[1.0, 2.0, 7.0, 0.1], [3.0, -1.0, 7.0, 0.4]])
+    result = PCA.parallel_analysis(two, n_simulations=5, random_state=0)
+    np.testing.assert_allclose(result.observed_eigenvalues, [3.0, 0.0], atol=1e-12)
+    np.testing.assert_allclose(result.null_threshold, [3.0, 0.0], atol=1e-12)
+
+
+def test_pls_select_n_components_leaves_a_constant_response_out_of_the_scaled_error() -> None:
+    """A response with no spread has no scale: the scaled error is that of the other responses, by hand."""
+    X, Y = _pls_block(n=12)
+    splitter = KFold(n_splits=3)
+    hand = _select_by_hand(X, Y, list(splitter.split(X)), 2, 3)
+    result = PLS.select_n_components(X, Y.assign(flat=3.0), cv=splitter, max_components=2)
+    _assert_near(result.rmsecv_scaled, hand["rmsecv_scaled"], rtol=1e-6)
+    _assert_near(result.se_rmsecv_scaled, hand["se_scaled"], rtol=1e-6)
+
+
+def test_pls_select_n_components_of_an_unscaled_model_reads_the_q2_of_y_as_given() -> None:
+    """With no scaling the Q2 rule reads the "total" curve, which weighs the responses as they are recorded.
+
+    The first X column makes the large response and the second the small one. The second component lifts the
+    total by less than 0.05, so it stops at 1; the mean over the responses, about 0.5 at 1, would take it.
+    """
+    rng = np.random.default_rng(3)
+    X = pd.DataFrame(rng.standard_normal((15, 3)) * [3.0, 2.0, 1.0])
+    Y = pd.DataFrame({"large": 100 * (X[0] + 0.3 * rng.standard_normal(15)), "small": X[1] + rng.normal(0, 0.3, 15)})
+    X, Y = X - X.mean(), Y - Y.mean()
+    splitter = KFold(n_splits=3)
+    total, by_response = _select_by_hand(X, Y, list(splitter.split(X)), 2, 3, centred=False)["r2y"].T[2:]
+    assert total[0] > 0.9
+    assert np.diff(total) < 0.01
+    assert np.diff(by_response) > 0.3
+    with pytest.warns(SpecificationWarning, match="scale_inside_folds=False"):
+        result = PLS.select_n_components(
+            X,
+            Y,
+            cv=splitter,
+            max_components=2,
+            scale=False,
+            scale_inside_folds=False,
+            selection_rule="q2_increment",
+            warn_on_uncentered=False,
+            min_q2_increase=0.05,
+        )
+    assert result.n_components == 1

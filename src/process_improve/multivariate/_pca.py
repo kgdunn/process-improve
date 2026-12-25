@@ -1807,13 +1807,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             msg = f"surrogate must be one of {known_surrogates}; got {surrogate!r}."
             raise ValueError(msg)
 
-        varies = np.ptp(X_arr, axis=0) > 0  # a constant column adds nothing to X's trace, nor to the null's
+        varies = X_arr.any(axis=0)  # once scaled, a constant column is all 0: it adds nothing to either trace
         rng = np.random.default_rng(random_state)
         null_eigs = np.zeros((n_simulations, observed.size))
         for i in range(n_simulations):
             if surrogate == "normal":
                 R = rng.standard_normal((n, p))
-                if scale and n > 1:  # as X was: the trace is then the same in every draw, and in X
+                if scale:  # as X was: the trace is then the same in every draw, and in X
                     R = R * varies / R.std(axis=0, ddof=1)
             else:
                 # Permute each column on its own. Shuffling whole rows would leave the
