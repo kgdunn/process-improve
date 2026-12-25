@@ -444,10 +444,15 @@ of(
     terms=SIX,
 )
 of("every two-factor interaction", plain, terms=SIX)
-of(
-    "headings with a bar, by tabs",
-    lambda rows: plain(rows).replace("|---", "").replace(" | ", "\t").replace("p-value", "Pr(>|t|)"),
-)
+
+
+def by_tabs(rows: pd.DataFrame, head: Sequence[str]) -> str:
+    """Return the table as an analysis prints it: tabs between the cells, and no name over the terms."""
+    lines = [line.strip("| ").replace(" | ", "\t") for line in plain(rows).splitlines()[2:]]
+    return "\n".join(["\t".join(["", *head]), *lines])
+
+
+of("headings with a bar, by tabs", lambda rows: by_tabs(rows, ["Estimate", "Std. Error", "t value", "Pr(>|t|)"]))
 
 
 @sound("the full model and the pooled one in one report")
@@ -688,6 +693,7 @@ NAMED = {
         "cannot_tell",
         readings.OTHER_RESPONSE,
     ),
+    "headings with a bar, by tabs": ("ok", "12 are those these fits give."),
     "an analysis of variance": ("cannot_tell", "The column headed 'F' was not read."),
 }
 
@@ -870,6 +876,9 @@ def test_a_column_of_values_that_was_not_read_is_said_to_be_not_read(heading: st
     assert f" The column headed '{heading}' was not read." in said_of(review)[1]
     assert not headline(review).startswith(CLEAN)
     alone = reviewed(data, printed(["Term", heading], [[t, f"{r.b:.3f}"] for t, r in fitted(data).iterrows()]))
+    bare = reviewed(data, "\n".join(plain(fitted(data)).splitlines()[2:]))
+    assert said_of(bare)[1].endswith(" A table with no headings was not read.")
+    assert not headline(bare).startswith(CLEAN)
     assert not headline(alone).startswith(CLEAN)
 
 

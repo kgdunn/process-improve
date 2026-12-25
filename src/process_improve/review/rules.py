@@ -1364,9 +1364,9 @@ STATISTICS = {
 
 def _cells_of(line: str) -> list[str]:
     """Return the cells of a line that is a row of a table: a bar or a tab between them. No cell if it is none."""
-    if "|" not in line and "\t" not in line:
-        return []
-    return [cell.strip() for cell in re.split(r"\||\t", line.strip().strip("|"))]
+    if "\t" in line:  # a bar is then of a heading, such as Pr(>|t|), and the first cell can be empty
+        return [cell.strip() for cell in line.split("\t")]
+    return [cell.strip() for cell in line.strip().strip("|").split("|")] if "|" in line else []
 
 
 Tables = list[tuple[list[str], list[tuple[str, list[str]]], str]]
@@ -1468,6 +1468,8 @@ def _unread(document: str, runs: Runs, responses: list[str], made: list[dict[str
         ]
         headings |= dict.fromkeys(header[at] for at in blank)
         no_value |= bool(blank) and not any(column and column.key in readings.VALUES for column in columns)
+    if headings and all(NUMBER.fullmatch(heading) for heading in headings):
+        return " A table with no headings was not read.", no_value
     if headings:
         named = ", ".join(f"'{heading}'" for heading in headings)
         many = "The columns headed" if len(headings) > 1 else "The column headed"
