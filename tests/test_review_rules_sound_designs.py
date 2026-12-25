@@ -1018,6 +1018,15 @@ def test_a_product_that_only_the_scatter_of_the_settings_tells_from_the_blocks_i
             assert len(model.terms) == factors + factors * (factors - 1) // 2 - len(hidden)
 
 
+def test_the_check_says_how_many_runs_the_fit_goes_through_and_so_cannot_judge() -> None:
+    results = 50 + 3 * np.array(centred(HALF, 3))[:, 0] + np.random.default_rng(3).standard_normal(19)
+    review = reviewed(table_of(centred(HALF, 3), results))
+    said = "16 of the 19 runs could not be judged: the fit goes through each whatever its result."
+    assert said in review["by_id"]["outliers"]["reason"]
+    whole = reviewed(table_of(factorial(3) * 2, drawn(factorial(3) * 2, np.random.default_rng(3))))
+    assert "could not be judged" not in whole["by_id"]["outliers"]["reason"]
+
+
 @pytest.mark.slow
 def test_a_corner_that_the_fit_goes_through_is_not_called_out_of_line() -> None:
     """Main effects and interactions use every corner of a 2^(5-1): a Cook's distance of 131430 was that of rounding."""

@@ -1286,6 +1286,11 @@ def _outliers(
         words += f", and the largest Cook's distance {_said(far)}"
         cited.append(_cited(far, call, here, "cooks_distance", where))
     words += "."
+    leverage = fit[here].get("leverage") or []
+    if beyond := len(leverage) - len(_judged(fit, "leverage")):
+        each = "each" if beyond > 1 else "it"
+        words += f" {beyond} of the {len(leverage)} runs could not be judged: "
+        words += f"the fit goes through {each} whatever its result."
     with_it, less = _effects(fit), _effects(second[1]) if second and found.status != "ok" else {}
     with_it = {term: value for term, value in with_it.items() if not curved or term != _square(runs, response)}
     if runs.parts and not fit.get("effects"):  # a blending coefficient is the response of a pure part, and no effect
