@@ -563,6 +563,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: smooth_trajectories(_batches(lengths=(40, 7)), window=21),
         r"shorter than window=21",
     ),
+    "Batch: a run between two gaps shorter than the smoothing window": (
+        lambda: smooth_trajectories({"B": pd.DataFrame({"y": [*range(12), np.nan, *range(5)]})}, window=11),
+        r"a run of observed samples shorter than window=11",
+    ),
     "Batch: LOWESS's robustness weights collapse": (
         lambda: smooth_trajectories(_spiked_without_noise(), method="lowess", frac=0.2),
         r"robustness weights collapsed",
