@@ -295,7 +295,7 @@ def robust(seed: int, kind: str, t: bool, heading: str = HEAD[2]) -> Case:
 
 SOUND["robust errors HC3"] = lambda seed: robust(seed, "HC3", t=True)
 SOUND["robust errors HC1, with normal p-values"] = lambda seed: robust(seed, "HC1", t=False)
-SOUND["robust errors, said in the heading"] = lambda seed: robust(seed, "HC1", False, "Robust standard error")
+SOUND["robust errors, said in the heading"] = lambda seed: robust(seed, "HC3", True, "Robust standard error")
 
 
 @sound("weighted least squares")
@@ -490,6 +490,30 @@ def both_units(seed: int) -> Case:
     )
 
 
+@sound("a coded report, from 0 to 1")
+def from_zero(seed: int) -> Case:
+    data = runs(seed)
+    return data, plain(fitted(((data.iloc[:, :3] + 1) / 2).assign(y=data["y"])))
+
+
+@sound("numbers cut off")
+def cut_off(seed: int) -> Case:
+    data = runs(seed)
+    rows = fitted(data)
+    return data, plain(
+        rows.assign(
+            **{key: np.trunc(rows[key] * 1000) / 1000 for key in ("b", "s", "p")}, t=np.trunc(rows["t"] * 100) / 100
+        )
+    )
+
+
+@sound("a family of tests, with no method named")
+def family_wise(seed: int) -> Case:
+    data = runs(seed)
+    rows = fitted(data)
+    return data, "Family-wise p-values (three tests).\n" + plain(rows.assign(p=1 - (1 - rows["p"]) ** 3))
+
+
 for words in (
     "The coded levels are Temp: -1 = 170, +1 = 150; Time: -1 = 25, +1 = 35.",
     "Temp was coded with 170 (-1) and 150 (+1).",
@@ -620,24 +644,68 @@ def test_a_correct_report_has_no_number_called_wrong(name: str) -> None:
         assert called_wrong(reviewed(data, report)) == [], report
 
 
+def said_of(review: dict[str, Any]) -> tuple[str, str]:
+    """Return the check on the document's numbers: its status and its reason."""
+    return next((each["status"], each["reason"]) for each in review["checks"] if each["id"] == "data_as_analyzed")
+
+
+def headline(review: dict[str, Any]) -> str:
+    return schema.rating(schema.Review.model_validate(review))
+
+
+CLEAN = "No check found a problem"
+MAY = "the report may "
+#: Whether the check is sure of a correct report, and words of its reason: a reading that the table itself states is
+#: what it prints, and one that it does not state is left to the reader, whatever the text says.
 NAMED = {
-    "one-sided p-values, not said": readings.ONE_SIDED,
-    "robust errors HC1, with normal p-values": readings.NORMAL,
-    "absolute effects": readings.SIZES,
-    "one estimated effect": readings.ERROR_TWICE,
-    "levels the other way round: Temp was coded with 170 (-1) and 150 (+1)."[:68]: readings.OTHER_LEVELS,
-    "a response the other way round: The model is of the loss, which is 100 - y.": readings.OTHER_RESPONSE,
-    "two labels coded (0.5, 0.5), crossed False": readings.OTHER_LABELS,
+    "3 decimals": ("ok", "12 are those these fits give."),
+    "one-sided p-values, said in the heading": ("ok", "of a one-sided test, as the table says."),
+    "one term, with a one-sided p-value": ("cannot_tell", "that of a one-sided test: " + MAY + "test one side."),
+    "Holm, in a column headed adjusted": ("ok", "adjusted for 6 tests by the Holm method, as the table says."),
+    "Bonferroni, said in the text alone": ("cannot_tell", "by the Bonferroni method: " + MAY + "adjust them."),
+    "robust errors HC1, with normal p-values": ("cannot_tell", "those of the normal distribution: "),
+    "robust errors, said in the heading": ("cannot_tell", "The heading 'Robust standard error' says 'robust'"),
+    "absolute effects": ("ok", "is the fit's but for a minus sign, as the table says."),
+    "effects with no sign": ("cannot_tell", "but for a minus sign: " + MAY + "print sizes under the heading 'Effect'."),
+    "one estimated effect": ("ok", "The standard error is twice the fit's, as the table says."),
+    "twice the coefficient, headed coefficient": ("cannot_tell", "The 3 standard errors are twice the fit's"),
+    "natural units, with a product": (
+        "cannot_tell",
+        "in the units of the table: " + MAY + "fit the factors in their own",
+    ),
+    "coefficients in both units, in two columns": (
+        "ok",
+        "The 3 coefficients are the fit's in the units of the table, as",
+    ),
+    "a coded report, from 0 to 1": ("cannot_tell", "the fit's with each factor from 0 to 1: "),
+    "numbers cut off": ("cannot_tell", "cut off at the last decimal, and not rounded: "),
+    "two labels coded (0.5, 0.5), crossed False": ("cannot_tell", "with two labels coded another way: "),
+    "levels the other way round: Temp was coded with 170 (-1) and 150 (+1)": (
+        "ok",
+        "-1 is the high level, as the table",
+    ),
+    "a response the other way round: The model is of the loss, which is 100 - y.": (
+        "cannot_tell",
+        readings.OTHER_RESPONSE,
+    ),
+    "an analysis of variance": ("cannot_tell", "The column headed 'F' was not read."),
 }
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", NAMED)
-def test_the_convention_of_a_report_is_named(name: str) -> None:
-    build = SOUND.get(name) or next(build for kind, build in SOUND.items() if kind.startswith(name[:55]))
-    claims = [claim for seed in SEEDS for claim in reviewed(*build(seed))["claims"]]
-    assert NAMED[name] in " ".join(claim.get("note") or "" for claim in claims)
-    assert {claim.get("cause") for claim in claims} <= {None, "method", "unexplained"}
+def test_a_reading_is_counted_apart_and_left_to_the_reader_unless_the_table_states_it(name: str) -> None:
+    build = SOUND.get(name) or next(build for kind, build in SOUND.items() if kind.startswith(name[:66]))
+    status, words = NAMED[name]
+    found = [reviewed(*build(seed)) for seed in SEEDS]
+    review = next((each for each in found if words in said_of(each)[1]), found[0])
+    assert words in said_of(review)[1]
+    assert said_of(review)[0] == status
+    if not review["findings"]:
+        assert headline(review).startswith(CLEAN) == (status == "ok")
+    plain = sum(claim["status"] == "reproduced" for claim in review["claims"])
+    assert f"could place, {plain} are those these fits give." in said_of(review)[1]
+    assert f" {plain} number(s) of the document were reproduced" in review["summary"]
 
 
 # --------------------------------------------------------------------------- the reports that are wrong
@@ -654,7 +722,6 @@ def _change(at: int, column: int, by: Callable[[float], float]) -> Callable[[lis
 FAULTS: dict[str, Callable[[list[Row]], list[Row]]] = {
     "every number times 1.2": lambda rows: [[1.2 * x for x in row] for row in rows],
     "invented": lambda _: [[1.7, 0.4, -2.9, 0.61], [-0.9, 1.3, 3.3, 0.02], [2.2, 0.8, 0.4, 0.33]],
-    "every sign reversed, and no word on why": lambda rows: [[-b, s, -t, p] for b, s, t, p in rows],
     "one coefficient times 1.5": _change(0, 0, lambda b: 1.5 * b),
     "two coefficients of three": lambda rows: [
         [1.3 * row[0], *row[1:]] if at < 2 else row for at, row in enumerate(rows)
@@ -676,71 +743,213 @@ def test_a_wrong_report_is_still_found(fault: str) -> None:
         wrong = FAULTS[fault](rows[["b", "s", "t", "p"]].to_numpy().tolist())
         review = reviewed(data, plain(pd.DataFrame(wrong, columns=["b", "s", "t", "p"], index=rows.index)))
         assert called_wrong(review), (seed, design)
+        assert said_of(review)[0] == "concern"
+
+
+# --------------------------------------------------------------------------- numbers that only a reading gives
+ASSUMED: dict[str, tuple[Callable[[list[Row]], list[Row]], str]] = {
+    "every sign reversed": (lambda rows: [[-b, s, -t, p] for b, s, t, p in rows], readings.OTHER_RESPONSE),
+    "every sign lost": (
+        lambda rows: [[abs(b), s, abs(t), p] for b, s, t, p in rows],
+        "may print sizes under the heading 't'",
+    ),
+    "every coefficient doubled": (
+        lambda rows: [[2 * b, s, t, p] for b, s, t, p in rows],
+        "The 3 coefficients are twice the fit's: the report may print effects under the heading 'Coefficient'.",
+    ),
+    "every coefficient and error doubled": (
+        lambda rows: [[2 * b, 2 * s, t, p] for b, s, t, p in rows],
+        "The 3 standard errors are twice the fit's: the report may print effects",
+    ),
+    "every p-value halved": (lambda rows: [[b, s, t, p / 2] for b, s, t, p in rows], "those of a one-sided test: "),
+    "the signs of the terms that hold Temp": (
+        lambda rows: [[b * way, s, t * way, p] for (b, s, t, p), way in zip(rows, (-1, 1, -1), strict=True)],
+        "The signs of the terms that hold Temp are the opposite of the fit's: the report may code it the other way",
+    ),
+}
+#: Sentences that say nothing of the table, and hold words that once decided what its numbers mean.
+IDLE = (
+    "",
+    "There was no loss of material during the trial.",
+    "The temperature was lowered from its high to its low setting between runs.",
+    "The low setting costs less than the high setting. The signs of wear did not change.",
+    "The pH was adjusted by adding acid. A process simulator chose the ranges.",
+    "Tukey's box plot shows the results.",
+)
+HEADINGS = {
+    "Fitted coefficient": ["Term", "Fitted coefficient", "Std error", "Observed t", "p-value"],
+    "Linear coefficient": ["Term", "Linear coefficient", "SE Coef", "t ratio", "Prob > t"],
+}
+
+
+def faint(seed: int) -> pd.DataFrame:
+    """Return runs whose effects are small enough for each p-value to be printed."""
+    data = runs(seed)
+    noise = np.random.default_rng(seed + 50).standard_normal(16)
+    return data.assign(y=60 + 0.7 * data["Temp"] - 0.6 * data["Time"] + 0.5 * data["Temp"] * data["Time"] + noise)
+
+
+def changed(rows: pd.DataFrame, by: Callable[[list[Row]], list[Row]]) -> pd.DataFrame:
+    numbers = by(rows[["b", "s", "t", "p"]].to_numpy().tolist())
+    return pd.DataFrame(numbers, columns=["b", "s", "t", "p"], index=rows.index)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("said", ["The model is of the loss, which is 100 - y.", "The p-values are one-sided."])
-def test_one_number_out_of_line_with_the_convention_a_report_states_is_found(said: str) -> None:
+@pytest.mark.parametrize("sentence", IDLE)
+@pytest.mark.parametrize("kind", ASSUMED)
+def test_a_reading_the_table_does_not_state_is_no_confirmation_and_no_sentence_makes_it_one(
+    kind: str, sentence: str
+) -> None:
+    by, words = ASSUMED[kind]
+    for seed in SEEDS:
+        data = faint(seed)
+        review = reviewed(data, f"{sentence}\n{plain(changed(fitted(data), by), 4)}")
+        status, reason = said_of(review)
+        assert called_wrong(review) == []
+        assert (status, words in reason) == ("cannot_tell", True), reason
+        apart = sum(claim.get("cause") == "method" for claim in review["claims"])
+        assert 0 < apart <= 12
+        assert (
+            f" {12 - apart} number(s) of the document were reproduced, and {apart} more by a reading"
+            in review["summary"]
+        )
+        assert not headline(review).startswith(CLEAN)
+        assert "The document says" not in reason
+
+
+@pytest.mark.slow
+def test_a_p_value_headed_two_sided_is_not_read_as_one_sided() -> None:
+    for seed in SEEDS:
+        data = faint(seed)
+        halved = changed(fitted(data), ASSUMED["every p-value halved"][0])
+        review = reviewed(data, plain(halved, 4, [*HEAD[:4], "p-value (two-sided)"]))
+        assert len(called_wrong(review)) == 3
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("before", [*IDLE, *HEADINGS])
+@pytest.mark.parametrize("fault", FAULTS)
+def test_no_sentence_and_no_idle_word_of_a_heading_hides_a_wrong_number(fault: str, before: str) -> None:
+    for seed in SEEDS[:2]:
+        data = faint(seed)
+        wrong = plain(changed(fitted(data), FAULTS[fault]), 4, HEADINGS.get(before, HEAD))
+        review = reviewed(data, wrong if before in HEADINGS else f"{before}\n{wrong}")
+        assert called_wrong(review), wrong
+        assert " are wrong: " in said_of(review)[1]
+
+
+@pytest.mark.slow
+def test_coefficients_without_their_signs_beside_signed_t_ratios_are_wrong() -> None:
+    data = faint(1)
+    review = reviewed(data, plain(changed(fitted(data), lambda rows: [[abs(b), s, t, p] for b, s, t, p in rows]), 4))
+    assert called_wrong(review) == ["Coefficient of Time on y"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("heading", ["b", "Value", "Koeffizient"])
+def test_a_column_of_values_that_was_not_read_is_said_to_be_not_read(heading: str) -> None:
+    data = faint(1)
+    review = reviewed(data, plain(fitted(data), 4, ["Term", heading, *HEAD[2:]]))
+    assert said_of(review)[0] == "cannot_tell"
+    assert f" The column headed '{heading}' was not read." in said_of(review)[1]
+    assert not headline(review).startswith(CLEAN)
+    alone = reviewed(data, printed(["Term", heading], [[t, f"{r.b:.3f}"] for t, r in fitted(data).iterrows()]))
+    assert not headline(alone).startswith(CLEAN)
+
+
+@pytest.mark.slow
+def test_a_wrong_effect_given_in_a_sentence_alone_is_said_to_be_not_read() -> None:
     data = runs(1)
-    rows = fitted(data)
-    if "loss" in said:
-        rows = rows.assign(b=-rows["b"], t=-rows["t"])
-        rows.loc["Time", ["b", "t"]] *= -1
-    else:
-        rows = tail(rows)
-        rows.loc["Time", "p"] = 0.4
-    wrong = called_wrong(reviewed(data, f"{said}\n{plain(rows, 4)}"))
-    assert wrong
-    assert all(quantity.endswith("of Time on y") for quantity in wrong)
+    b = fitted(data).loc["Temp", "b"]
+    review = reviewed(data, f"The effect of Temp was {3 * b:.3f}, and the R-squared was high.")
+    assert "An effect given in a sentence was not read" in said_of(review)[1]
+    assert not headline(review).startswith(CLEAN)
+
+
+STATEMENTS = (
+    "| Factor | Low | High |\n|---|---|---|\n| Temp | 170 | 150 |\n| Time | 25 | 35 |\n",
+    "Low level of Temp: 170. High level of Temp: 150.",
+    "Temp ran from 170 (low, -1) to 150 (high, +1).",
+    "x1 = (160 - Temp)/10 and x2 = (Time - 30)/5",
+    "Temp (-1: 170, +1: 150)",
+    "The model is of -y, so that a lower value is better.",
+    "A negative coefficient means that y rises.",
+    "We minimised the defect rate, which is 1 less the y.",
+    "The response modelled is the scrap, 100 % minus y.",
+)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("statement", STATEMENTS)
+def test_a_correct_report_that_states_its_signs_in_any_words_is_not_wrong(statement: str) -> None:
+    for seed in SEEDS:
+        data = runs(seed)
+        turned = data.assign(Temp=-data["Temp"]) if "Temp" in statement else data.assign(y=100 - data["y"])
+        review = reviewed(in_units(data), f"{statement}\n\n{plain(fitted(turned))}")
+        assert called_wrong(review) == []
+        listed = statement.startswith("Temp (-1")
+        assert (said_of(review)[0] == "ok") == listed
+        assert ("opposite of the fit's: " in said_of(review)[1]) != (
+            listed and "as the table" not in said_of(review)[1]
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("decimals", [2, 3])
+def test_numbers_worked_out_from_the_printed_ones_are_the_fit_s(decimals: int) -> None:
+    for seed in range(1, 7):
+        data = runs(seed)
+        rows = []
+        for term, r in fitted(data).iterrows():
+            b, s = round(r.b, decimals), round(r.s, decimals)
+            p = 2 * stats.t.sf(abs(b / s), 12)
+            rows.append(
+                [str(term).replace(":", " x "), f"{b:.{decimals}f}", f"{s:.{decimals}f}", f"{b / s:.2f}", f"{p:.4f}"]
+            )
+        assert said_of(reviewed(data, printed(HEAD, rows)))[0] == "ok"
+        halves = [[row[0], f"{2 * float(row[1]):.1f}", f"{round(2 * float(row[1]), 1) / 2:.2f}"] for row in rows]
+        assert said_of(reviewed(data, printed(["Term", "Effect", "Coefficient"], halves)))[0] == "ok"
 
 
 # --------------------------------------------------------------------------- one reading at a time
 @pytest.mark.parametrize(
-    ("heading", "key", "sure"),
+    ("heading", "key", "caution"),
     [
-        ("Coefficient", "coefficient", True),
-        ("Estimate", "coefficient", True),
-        ("Coefficient (natural)", "coefficient", False),
-        ("Effect on Strength (MPa)", "effects", True),
-        ("Effect (N)", "effects", True),
-        ("Effect (%)", "effects", False),
-        ("Rank of the effect", "effects", False),
-        ("Effect, low to high", "effects", True),
-        ("Effect low", None, False),
-        ("Std. Err.", "std_error", True),
-        ("SE", "std_error", True),
-        ("Robust standard error", "std_error", False),
-        ("Standardized effect", "t_value", True),
-        ("Standardized coefficient", None, False),
-        ("t ratio", "t_value", True),
-        ("Prob > t", "p_value", True),
-        ("p-value (permutation)", "p_value", False),
-        ("q-value", None, False),
-        ("Adjusted p", None, False),
-        ("df", "freedom", True),
-        ("Comment", None, False),
+        ("Coefficient", "coefficient", ""),
+        ("Estimate", "coefficient", ""),
+        ("Average effect", "effects", ""),
+        ("Coefficient (natural)", "coefficient", "natural"),
+        ("Effect on Strength (MPa)", "effects", ""),
+        ("Effect (%)", "effects", "%"),
+        ("Rank of the effect", "effects", "Rank"),
+        ("Effect, low to high", "effects", ""),
+        ("Effect low", None, ""),
+        ("Std. Err.", "std_error", ""),
+        ("Robust standard error", "std_error", "Robust"),
+        ("Standardized effect", "t_value", ""),
+        ("Standardized coefficient", None, ""),
+        ("Prob > t", "p_value", ""),
+        ("p-value (permutation)", "p_value", "permut"),
+        ("Adjusted p", "p_value", "Adjusted"),
+        ("df", "freedom", ""),
+        ("Comment", None, ""),
     ],
 )
-def test_a_heading_says_what_its_column_holds_and_whether_that_is_sure(
-    heading: str, key: str | None, sure: bool
+def test_a_heading_says_what_its_column_holds_and_what_gives_it_another_meaning(
+    heading: str, key: str | None, caution: str
 ) -> None:
     column = readings.column_of(heading, ["Strength", "MPa"])
-    assert (column.key if column else None, bool(column and column.sure)) == (key, sure)
+    assert (column.key if column else None, column.caution if column else "") == (key, caution)
 
 
-@pytest.mark.parametrize(
-    ("said", "freedom"),
-    [
-        ("With 12 residual degrees of freedom.", 12),
-        ("Residual df: 12", 12),
-        ("Pure error degrees of freedom: 2", None),
-        ("Residual df = 12, error df = 9", None),
-        ("There are 8 pure error degrees of freedom.", None),
-        ("No word of it.", None),
-    ],
-)
-def test_only_the_one_residual_a_report_states_gives_its_degrees_of_freedom(said: str, freedom: int | None) -> None:
-    assert readings.words_of(said, "y", {}).freedom == freedom
+def test_the_caption_and_the_footnote_that_touch_a_table_are_its_words_and_no_other_line() -> None:
+    table = "| Term | p |\n|---|---|\n| A | 0.1 |"
+    for text, beside in (
+        (f"Table 2. One-sided tests\n{table}\n* p < 0.05", "Table 2. One-sided tests * p < 0.05"),
+        (f"The tests are one-sided.\n{table}\nThey are adjusted.", ""),
+        (f"Table 2. One-sided tests\n\n{table}", ""),
+    ):
+        assert [found[2] for found in rules._tables(text)] == [beside]
 
 
 @pytest.mark.parametrize(
@@ -751,24 +960,35 @@ def test_the_zeros_that_end_a_whole_number_may_be_its_rounding(cell: str, half: 
     assert readings.half_unit(cell) == pytest.approx(half, rel=1e-6)
 
 
-def row_of(p: str, freedom: float | None = None, stated: int | None = None) -> dict[int, str]:
-    """Judge one row in units of its own, whose t ratio is 2.50, beside a fit that leaves 12 degrees of freedom."""
-    cells = (("coefficient", "5.00"), ("std_error", "2.00"), ("t_value", "2.50"), ("p_value", p))
-    numbers = [readings.Printed("A", "A", "A", key, cell, freedom=freedom) for key, cell in cells]
-    given = {0: 1.0, 1: 0.1, 2: 10.0, 3: 0.0001}
-    return readings.judge(readings.Table(numbers, given, {"A": 10.0}, readings.Words(freedom=stated), freedom=12))
+@pytest.mark.parametrize(
+    ("p", "freedom", "wrong"),
+    [
+        (2 * stats.t.sf(2.5, 12), 12, False),
+        (2 * stats.t.sf(2.5, 3), 12, True),
+        (2 * stats.t.sf(2.5, 3), None, False),  # some model leaves 3
+        (2 * stats.norm.sf(2.5), None, False),  # the error is known
+        (1 - stats.t.sf(2.5, 12), 12, False),  # one-sided, the other way
+        (0.6, None, True),
+    ],
+)
+def test_a_p_value_is_held_to_the_degrees_of_freedom_of_its_row(p: float, freedom: float | None, wrong: bool) -> None:
+    """One row in units of its own, whose t ratio is 2.50, beside a fit that gives none of it."""
+    cells = (("coefficient", "5.00"), ("std_error", "2.00"), ("t_value", "2.50"), ("p_value", f"{p:.4f}"))
+    numbers = [readings.Printed("A", "A", "A", readings.Column(key, key), cell, 0, freedom) for key, cell in cells]
+    notes = readings.judge(readings.Table(numbers, {0: 1.0, 1: 0.1, 2: 10.0, 3: 0.0001}, {"A": 10.0}, freedom=12))
+    assert (notes[3] == readings.AT_ODDS) == wrong
 
 
-def test_a_p_value_is_held_to_the_degrees_of_freedom_that_are_known() -> None:
-    chance = {df: f"{2 * stats.t.sf(2.5, df):.4f}" for df in (3, 12)}
-    for p, freedom, stated, wrong in (
-        (chance[12], 12, None, False),
-        (chance[3], 12, None, True),
-        (chance[3], None, None, False),  # some model leaves 3
-        (chance[3], None, 12, True),
-        (chance[3], None, 8, False),  # the 8 stated are not those of this table's model
-        (f"{stats.norm.sf(2.5) * 2:.4f}", None, 12, False),  # the error is known
-        (f"{1 - stats.t.sf(2.5, 12):.4f}", 12, None, False),  # one-sided, the other way
-        ("0.6000", None, None, True),
-    ):
-        assert (row_of(p, freedom, stated)[3] == readings.AT_ODDS) == wrong, (p, freedom, stated)
+@pytest.mark.parametrize("terms", [["Temp", "Time", "Temp:Time"], ["Temp", "Time", "Temp:Time", "I(Temp ** 2)"]])
+def test_a_fit_in_other_units_is_the_one_statsmodels_makes_in_them(terms: list[str]) -> None:
+    data = runs(1, "face-centred")
+    given = smf.ols(f"y ~ {' + '.join(terms)}", data).fit()
+    names = given.params.index[1:]
+    rows = {term: {"coefficient": given.params[term], "std_error": given.bse[term]} for term in names}
+    covariance = given.cov_params()
+    held = {a: {b: covariance.loc[a, b] / given.bse[a] / given.bse[b] for b in names} for a in names}
+    found = readings.recoded(rows, held, {"Temp": (160.0, 10.0), "Time": (30.0, 5.0)}, given.df_resid)
+    own = fitted(in_units(data), terms)
+    for term in terms:
+        assert list(found[term].values()) == pytest.approx(own.loc[term, ["b", "s", "t", "p"]].tolist(), rel=1e-6)
+    assert readings.recoded({"Temp:Time": rows["Temp:Time"]}, held, {"Temp": (160.0, 10.0)}, 5.0) == {}

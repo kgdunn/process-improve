@@ -305,7 +305,7 @@ def rating(review: Review) -> str:
     if review.reading.state == "analysis_done":
         reproduced = [claim.status == "reproduced" for claim in review.claims]
         compared = next((c.status for c in review.checks if c.id == "data_as_analyzed"), "")
-        if worst is None and compared == "cannot_tell" and not (reproduced and all(reproduced)):
+        if worst is None and compared == "cannot_tell":
             return UNREPRODUCED[any(reproduced)]
         return RATINGS[worst][0 if verdicts else 1]
     return UNANSWERED if worst is None and "cannot_tell" in statuses else RATINGS[worst][2]

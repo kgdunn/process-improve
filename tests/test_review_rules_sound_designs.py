@@ -557,7 +557,7 @@ def test_a_report_of_a_model_that_no_fit_here_is_of_is_not_told_that_its_numbers
     assert "A printed number is not the one the table gives" not in titles(review)
     compared = review["by_id"]["data_as_analyzed"]
     assert compared["status"] == "cannot_tell"
-    assert compared["reason"].endswith("A model with other terms, or other units, can give them.")
+    assert compared["reason"].endswith(readings.ANOTHER)
 
 
 def test_a_fit_of_a_report_s_terms_is_asked_for_once_and_not_when_they_are_the_model_s_own() -> None:
@@ -810,7 +810,6 @@ WRONG_REPORTS = {
     "invented": lambda rows: dict(
         zip(rows, [[1.7, 0.4, -2.9, 0.61], [-0.9, 1.3, 3.3, 0.02], [2.2, 0.8, 0.4, 0.33]], strict=True)
     ),
-    "signs reversed": lambda rows: {term: [-b, s, -t, p] for term, (b, s, t, p) in rows.items()},
     "one term, its coefficient times 1.5": lambda rows: {"A": [1.5 * rows["A"][0], *rows["A"][1:]]},
     "two coefficients of three": lambda rows: (
         rows | {term: [1.3 * rows[term][0], *rows[term][1:]] for term in ("A", "B")}
@@ -847,7 +846,7 @@ def test_the_ways_an_effect_and_its_statistics_are_printed_are_no_errors(way: st
     }
     review = reviewed(table, printed_report(printed, "Effect"))
     assert review["findings"] == []
-    assert review["by_id"]["data_as_analyzed"]["status"] == "ok"
+    assert review["by_id"]["data_as_analyzed"]["status"] == ("cannot_tell" if way == "size of t" else "ok")
 
 
 @pytest.mark.slow

@@ -1566,13 +1566,14 @@ What a careful reader, or an organization, asks before using a tool.
     is optional: each effect, coefficient, standard error, t ratio and p-value it prints in a
     table, and each number of the fit in a sentence, is compared with what the tools compute. A
     table that lists some terms of the model is compared with a fit of those terms, as a report
-    of a reduced model prints. A number is called wrong when the other numbers of its table are
-    those of the same fit, when its row does not agree with itself (a coefficient over its
-    standard error is its t ratio, and the p-value follows from that), or when only its sign
-    differs. It is called so only when no standard way of printing it gives it: an effect or a
-    coefficient, one tail or two, a normal p-value, sizes with no sign, levels, labels or a
-    response that the report says run the other way. The review names the way it found. A p-value
-    adjusted for several tests or taken from a simulation is not compared; otherwise the review says that another model can give it. The review says that fixed rules wrote it, leaves the checks
+    of a reduced model prints. The review counts three kinds apart. Numbers that are the fit's.
+    Numbers that are the fit's by one way of reading their whole column, which it names: effects
+    under "Coefficient", every sign reversed, one side, several tests, other units. When the
+    heading, the caption or a footnote of the table says so, that is fine; else the review says
+    that it cannot tell, and what the report may do. And numbers that are wrong: out of line with
+    their column, or in a row that contradicts itself (a coefficient over its standard error is
+    its t ratio, and the p-value follows from that). No sentence of the report changes this. A
+    column that was not read is named. The review says that fixed rules wrote it, leaves the checks
     that need a reader marked as not checked, and is checked and drawn as any other, with the
     Python code and the button that opens the runs in Factorial. The table is sent nowhere. As a
     review ends, the page asks the site for one small file, so that the site can count the

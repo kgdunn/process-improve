@@ -555,7 +555,7 @@ def test_a_document_with_no_number_of_the_fits_is_told_that_none_was_placed() ->
 def test_a_table_of_a_document_is_read_from_markdown_from_a_word_file_and_from_a_sheet() -> None:
     document = "| Term | Effect |\n|---|---:|\n| A | 1.5 |\n\nTerm | Effect\nA | 1.5\nB | 2\n\nx\ty\n1\t2"
     tables = rules._tables(document)
-    assert [header for header, _ in tables] == [["Term", "Effect"], ["Term", "Effect"], ["x", "y"]]
+    assert [header for header, _, _ in tables] == [["Term", "Effect"], ["Term", "Effect"], ["x", "y"]]
     assert tables[0][1] == [("A | 1.5", ["A", "1.5"])], "a row as the review quotes it, and its cells"
     assert [cells for _, cells in tables[1][1]] == [["A", "1.5"], ["B", "2"]]
     assert rules._tables("One line | with a bar\n\nNo table.") == []
@@ -572,12 +572,15 @@ def fitted(document: str) -> list[dict[str, Any]]:
 
 
 def test_a_coefficient_printed_as_an_effect_is_explained_and_is_no_error() -> None:
-    claims = fitted("Term | Effect\nA | 1.5\nB | -1.0\nC | 7\nA | n/a")
+    claims = fitted("Term | Effect\nA | 1.5\nB | -0.5\nC | 7\nA | n/a")
     assert [(c["id"], c["status"], c.get("cause")) for c in claims] == [
-        ("C1", "differs", "method"),
-        ("C2", "reproduced", None),
+        (at, "differs", "method") for at in ("C1", "C2")
     ]
-    assert claims[0]["note"].startswith("The document prints half the effect")
+    assert {c["note"] for c in claims} == {
+        "The 2 effects are half the fit's: the report may print coefficients under the heading 'Effect'."
+    }
+    mixed = fitted("Term | Effect\nA | 1.5\nB | -1.0")
+    assert (mixed[0]["cause"], mixed[1]["status"]) == ("unexplained", "reproduced"), "one of two is no column of halves"
     assert claims[0]["recomputed"] == {"value": 3.0, "call": "T3", "key": ["effects", "A"], "data": "D1"}
 
 

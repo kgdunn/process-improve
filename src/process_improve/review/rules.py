@@ -1352,17 +1352,28 @@ def _cells_of(line: str) -> list[str]:
     return [cell.strip() for cell in re.split(r"\||\t", line.strip().strip("|"))]
 
 
-def _tables(document: str) -> list[tuple[list[str], list[tuple[str, list[str]]]]]:
-    """Return each table of a document: the cells of its first row, and each later row as its line and its cells."""
-    found: list[tuple[list[str], list[tuple[str, list[str]]]]] = []
+Tables = list[tuple[list[str], list[tuple[str, list[str]]], str]]
+#: A line that is of the table it touches: its caption, or a footnote.
+BESIDE = re.compile(r"(?i)^[\W_]*(?:table|tab\.|notes?)\b|^[*†‡]")
+
+
+def _tables(document: str) -> Tables:
+    """Return each table of a document: the cells of its first row; each later row, as its line and its cells; and the
+    caption and the footnote that touch it.
+    """
+    found: Tables = []
     block: list[tuple[str, list[str]]] = []
+    above = before = ""
     for line in [*document.splitlines(), ""]:
         cells = _cells_of(line)
         if block and len(cells) != len(block[0][1]):  # the table ends here
-            found += [(block[0][1], block[1:])] if len(block) > 1 else []
+            beside = " ".join(each for each in (above, line) if BESIDE.search(each))
+            found += [(block[0][1], block[1:], beside)] if len(block) > 1 else []
             block = []
         if len(cells) > 1 and not all(re.fullmatch(r":?-{2,}:?", cell) for cell in cells):  # not Markdown's rule
+            above = above if block else before
             block.append((line.strip().strip("|").strip(), cells))
+        before = line
     return found
 
 
@@ -1379,28 +1390,35 @@ def _term(cell: str, runs: Runs) -> str | None:
     return ":".join(sorted({name for name in names if name}, key=runs.names.index))
 
 
+def _of_response(header: list[str], runs: Runs, responses: list[str]) -> str:
+    """Return the response a table is of, by its headings; none ("") when it does not say."""
+    said = " ".join(header)
+    named = [name for name in responses if re.search(re.escape(runs.heading(name)), said, re.IGNORECASE)]
+    chosen = named if len(named) == 1 else responses if len(responses) == 1 else []
+    return chosen[0] if chosen else ""
+
+
+def _columns(runs: Runs, response: str, header: list[str], beside: str = "") -> list[readings.Column | None]:
+    """Return what each column of a table holds, by its heading; none for the terms, and for one that is not read."""
+    units = next((column.get("units") for column in runs.responses if column["name"] == response), None)
+    named = [runs.heading(response), str(units or "")]
+    return [None, *(readings.column_of(heading, named, beside) for heading in header[1:])]
+
+
 def _printed(document: str, runs: Runs, responses: list[str]) -> list[tuple[str, list[readings.Printed]]]:
     """Return the numbers of each table of effects of a document, with the response the table is of."""
     found = []
-    for header, rows in _tables(document):
-        named = [
-            name for name in responses if re.search(re.escape(runs.heading(name)), " ".join(header), re.IGNORECASE)
-        ]
-        chosen = named if len(named) == 1 else responses if len(responses) == 1 else []
-        if not chosen:  # the table does not say which response it is of
-            continue
-        numbers = _placed(runs, chosen[0], header, rows)
-        found += [(chosen[0], numbers)] if numbers else []
+    for header, rows, beside in _tables(document):
+        response = _of_response(header, runs, responses)
+        numbers = _placed(runs, rows, _columns(runs, response, header, beside)) if response else []
+        found += [(response, numbers)] if numbers else []
     return found
 
 
-def _placed(runs: Runs, response: str, header: list[str], rows: list[tuple[str, list[str]]]) -> list[readings.Printed]:
-    """Return the numbers of one table that the rules can place, by what its headings say of its columns."""
-    of = next((column for column in runs.responses if column["name"] == response), {})
-    named = [runs.heading(response), str(of.get("units") or "")]
-    columns = [None, *(readings.column_of(heading, named) for heading in header[1:])]
-    kinds = Counter(column.key for column in columns if column)
-    held = [(at, column) for at, column in enumerate(columns) if column and column.key != "freedom"]
+def _placed(
+    runs: Runs, rows: list[tuple[str, list[str]]], columns: list[readings.Column | None]
+) -> list[readings.Printed]:
+    """Return the numbers of one table that the rules can place, by what its columns hold."""
     freedom = next((at for at, column in enumerate(columns) if column and column.key == "freedom"), None)
     given = {
         cells[0]: float(cells[freedom])
@@ -1410,22 +1428,43 @@ def _placed(runs: Runs, response: str, header: list[str], rows: list[tuple[str, 
     # A column of ones holds the degrees of freedom of the terms, and not those of the error they are tested against.
     given = {} if set(given.values()) <= {1.0} else given
     return [
-        readings.Printed(
-            line,
-            cells[0],
-            term,
-            column.key,
-            cells[at],
-            column.sure and kinds[column.key] == 1,
-            column.sizes,
-            place,
-            given.get(cells[0]),
-        )
+        readings.Printed(line, cells[0], term, column, cells[at], place, given.get(cells[0]))
         for place, (line, cells) in enumerate(rows)
         if (term := _term(cells[0], runs))
-        for at, column in held
-        if NUMBER.fullmatch(cells[at])
+        for at, column in enumerate(columns)
+        if column and column.key != "freedom" and NUMBER.fullmatch(cells[at])
     ]
+
+
+def _unread(document: str, runs: Runs, responses: list[str], made: list[dict[str, Any]]) -> tuple[str, bool]:
+    """Say which columns of the tables of effects were not read, and whether a table then has no value that was."""
+    headings: dict[str, None] = {}
+    no_value = False
+    for header, rows, beside in _tables(document):
+        response = _of_response(header, runs, responses)
+        cells = [row for _, row in rows if _term(row[0], runs)] if response else []
+        columns = _columns(runs, response, header, beside) if cells else []
+        blank = [
+            at
+            for at, column in enumerate(columns)
+            if at and not column and any(NUMBER.fullmatch(row[at]) for row in cells)
+        ]
+        headings |= dict.fromkeys(header[at] for at in blank)
+        no_value |= bool(blank) and not any(column and column.key in readings.VALUES for column in columns)
+    if headings:
+        named = ", ".join(f"'{heading}'" for heading in headings)
+        many = "The columns headed" if len(headings) > 1 else "The column headed"
+        return f" {many} {named} {'were' if len(headings) > 1 else 'was'} not read.", no_value
+    in_words = "effect" in document.lower() and not any(claim["kind"] in ("effect", "coefficient") for claim in made)
+    if in_words and any(_names_an_effect(sentence, runs) for sentence in SENTENCE.findall(document)):
+        return " An effect given in a sentence was not read: the rules read a table of effects.", True
+    return "", False
+
+
+def _names_an_effect(sentence: str, runs: Runs) -> bool:
+    """Whether a sentence gives a number for the effect of a factor."""
+    named = any(re.search(rf"(?i)(?<!\w){re.escape(factor['heading'])}(?!\w)", sentence) for factor in runs.factors)
+    return named and "effect" in sentence.lower() and NUMBER.search(sentence) is not None
 
 
 def _of_term(fit: Fit, key: str, term: str) -> tuple[float, list[str | int]] | None:
@@ -1446,40 +1485,29 @@ def _table_claims(document: str, fits: dict[str, list[tuple[str, Fit]]], runs: R
     """Compare the numbers of a document's tables of effects with the fit's: reproduced, or not the same.
 
     A number is such a claim when its row starts with a term of the model, by the factors' headings, and its
-    column is headed by the word for a statistic of a term. So the rule knows what the number is of, and can say
-    that it differs: by a convention it knows (a coefficient for an effect), or with no cause it can name.
+    column is headed by the word for a statistic of a term. So the rule knows what the number is of, and
+    :mod:`~process_improve.review.readings` says what it is to the fit's.
 
     A table does not say which model it is of. So of the fits of its response, the table is compared with the one that
-    gives the most of its numbers, and a number that differs is called a misprint only where that fit is the table's.
+    gives the most of its numbers as they are, and then by a reading.
     """
     made: list[dict[str, Any]] = []
-    tables = _tables(document)
+    factors = {factor["heading"]: factor["name"] for factor in runs.factors}
+    swapped = readings.swapped_levels(document, factors, _tables(document))
     for response, numbers in _printed(document, runs, list(fits)):
-        factors = {factor["heading"]: factor["name"] for factor in runs.factors}
-        words = readings.words_of(document, runs.heading(response), factors, tables)
-        listed = {printed.term for printed in numbers}
-        own = next((fit for _, fit in fits[response] if _listed(fit) == listed), {})
-        freedom = (own.get("model_summary") or {}).get("df_residual")
-        tried = [_against(numbers, call, fit, runs, response, words, freedom) for call, fit in fits[response]]
-        best = max(tried, key=lambda claims: sum(claim.get("cause") != "unexplained" for claim in claims))
-        made += best
+        tried = [_against(numbers, call, fit, runs, response, swapped) for call, fit in fits[response]]
+        made += max(tried, key=_agreed)
     return made
 
 
-def _listed(fit: Fit) -> set[str]:
-    """Return the terms of a fit, as a report's table of it lists them."""
-    terms = {str(row.get("term")) for row in fit.get("coefficients") or []}
-    return {term for term in terms if term != "Intercept" and not re.fullmatch(r"Block\d+_*", term)}
+def _agreed(made: list[dict[str, Any]]) -> tuple[int, int]:
+    """Count the claims of a table that are a fit's as they stand, and those that are by a reading."""
+    causes = Counter(claim.get("cause") for claim in made)
+    return causes[None], causes["method"]
 
 
 def _against(
-    numbers: list[readings.Printed],
-    call: str,
-    fit: Fit,
-    runs: Runs,
-    response: str,
-    words: readings.Words,
-    freedom: int | None,
+    numbers: list[readings.Printed], call: str, fit: Fit, runs: Runs, response: str, swapped: frozenset[str]
 ) -> list[dict[str, Any]]:
     """Return the claims a fit makes of a table's numbers; none for a term the fit lacks."""
     held = {at: _of_term(fit, printed.key, printed.term) for at, printed in enumerate(numbers)}
@@ -1489,11 +1517,13 @@ def _against(
     table = readings.Table(
         numbers,
         {at: value for at, (value, _) in given.items()},
-        {term: found[0] for term, found in ratios.items() if found},
-        words,
+        {printed.term: found[0] if (found := ratios[printed.term]) else math.nan for printed in numbers},
+        _in_other_units(fit),
+        swapped,
         frozenset(name for name, count in labels.items() if count == 2),
         frozenset(name for name, count in labels.items() if count > 2),
-        freedom,
+        (fit.get("model_summary") or {}).get("df_residual"),
+        {factor["name"]: factor["heading"] for factor in runs.factors},
     )
     notes = readings.judge(table)
     made = []
@@ -1504,7 +1534,7 @@ def _against(
         claim |= {"kind": STATISTICS[printed.key][1], "stated": {"text": printed.line[:QUOTED_MOST]}}
         given_as = {"call": call, "key": place, "data": "D1"}
         if note := notes[at]:
-            cause = "unexplained" if note == readings.ANOTHER or note in readings.WRONG else "method"
+            cause = "unexplained" if readings.is_open(note) or note in readings.WRONG else "method"
             claim |= {"recomputed": {"value": _figures(value, 6)} | given_as, "status": "differs"}
             made.append(claim | {"cause": cause, "note": note})
         else:  # the checker does not see the zeros that a cell ends with
@@ -1512,6 +1542,22 @@ def _against(
             shown = exact if same(value, exact) else _figures(value, 6)
             made.append(claim | {"recomputed": {"value": shown} | given_as, "status": "reproduced"})
     return made
+
+
+def _in_other_units(fit: Fit) -> dict[str, dict[str, readings.Row]]:
+    """Return a fit with its factors in the units of the table, and from 0 to 1."""
+    rows = {str(row["term"]): row for row in fit.get("coefficients") or [] if row.get("term") != "Intercept"}
+    freedom = (fit.get("model_summary") or {}).get("df_residual")
+    ranges = {name: (ends.get("low"), ends.get("high")) for name, ends in (fit.get("factor_coding") or {}).items()}
+    ranges = {name: ends for name, ends in ranges.items() if all(isinstance(end, int | float) for end in ends)}
+    if not rows or not freedom or not all(isinstance(row.get("std_error"), float) for row in rows.values()):
+        return {}
+    units = {
+        "natural": {name: ((low + high) / 2, (high - low) / 2) for name, (low, high) in ranges.items()},
+        "from 0 to 1": dict.fromkeys({name for term in rows for name in readings.names_of(term)}, (0.5, 0.5)),
+    }
+    held = fit.get("estimate_correlations") or {}
+    return {way: readings.recoded(rows, held, each, freedom) for way, each in units.items() if each}
 
 
 Candidate = tuple[float, dict[str, Any], str, str, tuple[str, ...]]
@@ -1741,15 +1787,28 @@ def _findings(
     return [{"id": f"F{at}"} | found for at, found in enumerate(findings, 1)], steps[:12]
 
 
-def _as_analyzed(made: list[dict[str, Any]], differ: list[dict[str, Any]], wrong: list[dict[str, Any]]) -> Answer:
-    """Say how many of a document's numbers the fits give, and whether the others are errors."""
-    words = f"Of the document's numbers that the rules could place, {len(made) - len(differ)} are those these fits give"
-    if not differ:
-        return Answer("ok", words + ".")
-    words += f", and {len(differ)} are not: {'; '.join(c['quantity'] for c in (wrong or differ)[:3])}."
+def _as_analyzed(made: list[dict[str, Any]], unread: str, no_value: bool) -> Answer:
+    """Say how many of a document's numbers the fits give, how many they give by a reading, and which are wrong.
+
+    The three are counted apart. A reading that the table does not state is an assumption, and so are numbers that no
+    reading gives: neither is an answer that all is well.
+    """
+    plain = sum(claim["status"] == "reproduced" for claim in made)
+    words = f"Of the document's numbers that the rules could place, {plain} are those these fits give."
+    by_reading = list(dict.fromkeys(claim["note"] for claim in made if claim.get("cause") == "method"))
+    words += "".join(f" {note}" for note in by_reading)
+    left = [claim for claim in made if claim.get("cause") == "unexplained"]
+    wrong = [claim for claim in left if claim["note"] in readings.WRONG]
+    still = [claim for claim in left if claim["note"] not in readings.WRONG]
+    for claims_, said in ((wrong, "wrong"), (still, "not given by any fit here")):
+        if claims_:
+            listed = "; ".join(claim["quantity"] for claim in claims_[:3]) + ("; ..." if len(claims_) > 3 else "")
+            words += f" {len(claims_)} are {said}: {listed}."
+    words += "".join(f" {note}" for note in dict.fromkeys(claim["note"] for claim in still)) + unread
     if wrong:
         return Answer("concern", words)
-    return Answer("cannot_tell", words + " A model with other terms, or other units, can give them.")
+    sure = all(note.endswith(readings.SAID) for note in by_reading)
+    return Answer("ok" if sure and not still and not no_value else "cannot_tell", words)
 
 
 def _refused(runs: Runs, asked: list[Ask], trace: Trace) -> list[str]:
@@ -1785,14 +1844,13 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
     ]
     tried = {name: [fit, *(each for response, each in reduced if response == name)] for name, fit in fits.items()}
     made = claims(document, tried, runs) if document else []
-    differ = [claim for claim in made if claim.get("cause") == "unexplained"]
-    wrong = [claim for claim in differ if claim["note"] in readings.WRONG]
+    unread, no_value = _unread(document, runs, list(fits), made) if document else ("", False)
+    wrong = [claim for claim in made if claim.get("note") in readings.WRONG]
     if made:
-        answers["data_as_analyzed"] = _as_analyzed(made, differ, wrong)
+        answers["data_as_analyzed"] = _as_analyzed(made, unread, no_value)
     elif document and fits:
-        answers["data_as_analyzed"] = Answer(
-            "cannot_tell", "No number of the document was placed among the numbers of these fits."
-        )
+        words = "No number of the document was placed among the numbers of these fits."
+        answers["data_as_analyzed"] = Answer("cannot_tell", words + unread)
     refused = _refused(runs, asked, trace)
     absent = Answer("not_applicable", "The table holds no result to fit.")
     if refused and not fits:
@@ -1814,8 +1872,11 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
     summary += f"Of the {len(checks)} checks: nothing wrong in {count['ok']}, a concern in {count['concern']}, "
     summary += f"a problem in {count['problem']}, {count['cannot_tell']} left to a reader, "
     summary += f"{count['not_applicable']} not applicable."
-    summary += f" {len(made) - len(differ)} number(s) of the document were reproduced." if document else ""
-    state = "analysis_done" if made else "data_no_analysis" if fits or refused else "plan_only"
+    causes = Counter(claim.get("cause") for claim in made)
+    summary += f" {causes[None]} number(s) of the document were reproduced" if document else ""
+    summary += f", and {causes['method']} more by a reading of the table" if causes["method"] else ""
+    summary += "." if document else ""
+    state = "analysis_done" if made or no_value else "data_no_analysis" if fits or refused else "plan_only"
     return {
         "schema_version": "0.2",
         "title": runs.title,

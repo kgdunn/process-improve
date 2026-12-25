@@ -238,8 +238,8 @@ def test_numbers_that_were_not_reproduced_are_no_clean_bill(review: dict, verdic
         review["claims"] = claims
         said.append(schema.rating(schema.Review.model_validate(review)))
     assert said[:2] == list(schema.UNREPRODUCED)
-    assert said[2] == schema.RATINGS[None][0 if verdicts else 1], "each number was reproduced"
-    assert {render.HEADLINE_TONE[each] for each in said[:2]} == {"warn"}
+    assert said[2] == schema.UNREPRODUCED[1], "each number that was read was reproduced, and the check has a doubt"
+    assert {render.HEADLINE_TONE[each] for each in said} == {"warn"}
 
 
 def test_a_conclusion_nobody_could_judge_limits_the_headline(review: dict) -> None:

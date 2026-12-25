@@ -8,7 +8,10 @@
   A number is also called wrong where its row does not agree with itself, whatever the model: a coefficient over its
   standard error is its t ratio, and the p-value follows from that; and where it is the fit's with the opposite sign.
   The effect of a square is right as its coefficient or as twice that, since no source settles which is meant.
-  No number is called wrong that a standard way of printing it gives, and the review names the way: one tail or two,
-  a p-value of the normal distribution, sizes with no sign, the error of an effect, two labels coded either way, and
-  levels or a response that the report says run the other way round. A p-value adjusted for several tests or taken from
-  a simulation, the limits of an interval, and a column with a heading that is not known are not held against the fit.
+  The numbers alone decide, and they are counted in three kinds. Those that are the fit's agree. Those of a column that
+  one reading gives as a whole are counted apart, and the reading is named: twice or half the fit's, every sign
+  reversed, those of one factor, sizes with no sign, the units of the table or 0 to 1, one side, several tests, the
+  normal distribution. Where the table's own heading, caption or footnote states the reading the check is fine with it;
+  else the check says that it cannot tell, and what the report may do. A number out of line with its column, or a row
+  that contradicts itself, is wrong. No sentence of the report changes any of this, and a column that was not read is
+  said to be not read.
