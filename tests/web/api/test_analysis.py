@@ -596,7 +596,10 @@ def test_a_saturated_fit_has_no_predicted_r_squared(api):
 def test_lenth_margins_are_not_called_wide_with_seven_effects(api):
     spec = {"design_type": "plackett_burman", "factors": factors_named(*"ABCDEFG"), "n_center_points": 0}
     design = api.ok("api_make_design", spec)
-    workbook = fill_workbook(workbook_of(api, design), lambda runs: (10 + 3 * runs["A"] - 2 * runs["C"]).to_numpy())
+    noise = np.random.default_rng(1).normal(0, 0.1, 8)  # the small effects that the margins are worked out from
+    workbook = fill_workbook(
+        workbook_of(api, design), lambda runs: (10 + 3 * runs["A"] - 2 * runs["C"]).to_numpy() + noise
+    )
     result = api.ok("api_analyze", {"xlsx_base64": workbook, "model": "main_effects"})
     assert len(result["lenth"]["effects"]) == 7
     assert not any("margins are wide" in note for note in result["notes"])
