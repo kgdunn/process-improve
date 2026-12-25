@@ -10,6 +10,7 @@ from functools import partial
 from typing import Any, cast
 
 import numpy as np
+import pandas as pd
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 # Plotting settings -- ENG-13 (#295): live in the optional ``[plotting]``
@@ -158,7 +159,8 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
     tag_y2 : str, optional
         Which tag to plot? [on the y2 (right) axis]
         Tag will be plotted with different scaling on the secondary axis, to allow time-series
-        comparisons to be easier.
+        comparisons to be easier. A batch has the same color on both axes; its lines for this tag
+        are dashed, unless ``batches_to_highlight`` gives that batch a ``dash`` of its own.
     time_column : str, optional
         Which tag on the x-axis. If not specified, creates sequential integers, starting from 0
         if left as the default, `None`.
@@ -257,7 +259,7 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
                     x=time_data,
                     y=batch_df[tag_y2],
                     name=batch_id,
-                    line=line_styles[batch_id],
+                    line={"dash": "dash", **line_styles[batch_id]},
                     mode=mode,
                     opacity=0.8,
                     yaxis="y2",
@@ -286,7 +288,7 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
                     go.Scatter(
                         x=time_data,
                         y=batch_df[tag_y2],
-                        line=line_styles[batch_id],
+                        line={"dash": "dash", **line_styles[batch_id]},
                         name=batch_id,
                         mode=mode,
                         opacity=0.8,
@@ -299,7 +301,8 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
         yaxis1_dict["autorange"] = False
         yaxis1_dict["range"] = y1_limits
 
-    yaxis2_dict: dict[str, Any] = dict(title=tag_y2, matches="y2", showticklabels=True, side="right")
+    # Without `overlaying`, Plotly draws only the higher-numbered of two axes that cover the same area.
+    yaxis2_dict: dict[str, Any] = dict(title=tag_y2, matches="y2", showticklabels=True, side="right", overlaying="y")
     if (y2_limits[0] is not None) or (y2_limits[1] is not None):
         yaxis2_dict["autorange"] = False
         yaxis2_dict["range"] = y2_limits
@@ -529,7 +532,8 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
         color_map=config.color_map,
     )
 
-    # Initial plot (what is visible before animation starts)
+    # Initial plot (what is visible before animation starts). The batches to animate are drawn after it,
+    # as they are in the first frame.
     longest_time_length: int = 0
     for batch_id in batch_list:
         batch_df = df_dict[batch_id]
@@ -538,16 +542,12 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
         time_data = batch_df[time_column] if time_column in batch_df.columns else list(range(batch_df.shape[0]))
 
         longest_time_length = max(longest_time_length, len(time_data))
+        if batch_id in config.animate_batches_to_highlight:
+            continue
 
         row = col = 1
         for tag in tag_list:
             showlegend = config.show_legend if tag == tag_list[0] else False
-            # This feels right, but leads to the animated batched taking the places of the
-            # first few non-animated batches in the legend.
-            # Ugh, even without this, they still overwrite them. Sadly.
-            # if batch_id in config.animate_batches_to_highlight:
-            #    showlegend = False  # overridden. If required, we will add it during the animation
-
             trace = go.Scatter(
                 x=time_data,
                 y=batch_df[tag],
@@ -608,17 +608,13 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
     )
     config.animate_n_frames = n_frames
 
-    for raw_index in np.linspace(0, longest_time_length, n_frames):
-        # TO OPTIMIZE: add hover template only on the last iteration
-        # TO OPTIMIZE: can you add only the incremental new piece of animation?
-
-        index = int(np.floor(raw_index))
-        frame_name = f"{index}"  # this is the link with the slider and the animation in the play button
-        one_frame = generate_one_frame(
+    animated_traces: list[int] = []
+    if config.animate:
+        draw_animated = partial(
+            generate_one_frame,
             df_dict,
             tag_list,
             fig,
-            up_to_index=index + 1,
             time_column=time_column,
             batch_ids_to_animate=config.animate_batches_to_highlight,
             animation_color_assignment=animation_color_assignment,
@@ -627,8 +623,20 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
             max_columns=config.ncols,
             mode=config.mode,
         )
+        # A frame replaces the traces it names, so each names those of the animated batches; a frame that
+        # names none would replace the first traces of the figure, which are other batches. Without any
+        # frame to play, the batches are drawn complete.
+        first_drawing = draw_animated(up_to_index=1 if n_frames else longest_time_length)
+        animated_traces = list(range(len(fig.data), len(fig.data) + len(first_drawing)))
+        fig.add_traces(first_drawing)
 
-        frames.append(go.Frame(data=one_frame, name=frame_name))
+    for raw_index in np.linspace(0, longest_time_length - 1, n_frames):
+        # TO OPTIMIZE: add hover template only on the last iteration
+        # TO OPTIMIZE: can you add only the incremental new piece of animation?
+
+        index = int(np.floor(raw_index))
+        frame_name = f"{index}"  # this is the link with the slider and the animation in the play button
+        frames.append(go.Frame(data=draw_animated(up_to_index=index + 1), name=frame_name, traces=animated_traces))
         slider_dict = dict(
             args=[
                 [frame_name],
@@ -673,6 +681,7 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
     button_list: list[Any] = []
     if config.animate:
         fig.update(frames=frames)
+        _fix_axis_ranges(fig, [df_dict[batch_id] for batch_id in batch_list], tag_list, time_column, config.ncols)
         button_list.append(button_play)
         if config.animate_show_pause:
             button_list.append(button_pause)
@@ -699,6 +708,35 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
     )
 
     return fig
+
+
+def _fix_axis_ranges(
+    fig: go.Figure, batches: list[pd.DataFrame], tag_list: list, time_column: str | None, max_columns: int
+) -> None:
+    """
+    Give every axis of an animated figure the range of the complete batches.
+
+    The traces of the first frame do not reach where an animated batch ends, so an automatic range need
+    not hold a batch that runs longer, or goes higher, than the others. A time axis that is neither a
+    number nor a time stamp keeps its automatic range.
+    """
+
+    def limits(values: list, padding: float) -> list | None:
+        observed = pd.concat([pd.Series(v) for v in values]).dropna()
+        if pd.api.types.is_datetime64_any_dtype(observed) and len(observed):
+            return [observed.min(), observed.max()]
+        if not pd.api.types.is_numeric_dtype(observed) or not np.isfinite(observed).any():
+            return None
+        observed = observed[np.isfinite(observed)]
+        low, high = float(observed.min()), float(observed.max())
+        margin = padding * (high - low) or 0.5 * (low == high)
+        return [low - margin, high + margin]
+
+    times = [df[time_column] if time_column in df.columns else range(len(df)) for df in batches]
+    fig.update_xaxes(range=limits(times, 0.0))
+    for position, tag in enumerate(tag_list):
+        row, col = divmod(position, max_columns)
+        fig.update_yaxes(range=limits([df[tag] for df in batches], 0.05), row=row + 1, col=col + 1)
 
 
 def generate_one_frame(  # noqa: PLR0913
@@ -741,14 +779,14 @@ def generate_one_frame(  # noqa: PLR0913
         for batch_id in batch_ids_to_animate:
             # These 4 lines are duplicated from the outside function
             if time_column in df_dict[batch_id].columns:
-                time_data = df_dict[batch_id][time_column]
+                time_data = df_dict[batch_id][time_column].iloc[0:up_to_index]
             else:
-                time_data = list(range(df_dict[batch_id].shape[0]))
+                time_data = list(range(df_dict[batch_id].shape[0]))[0:up_to_index]
 
             output.append(
                 go.Scatter(
-                    x=time_data[0:up_to_index],
-                    y=df_dict[batch_id][tag][0:up_to_index],
+                    x=time_data,
+                    y=df_dict[batch_id][tag].iloc[0:up_to_index],
                     name=batch_id,
                     mode=mode,
                     hovertemplate=hovertemplate,
