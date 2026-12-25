@@ -57,10 +57,12 @@ from ._common import (
     components_to_fit,
     constant_columns,
     epsqrt,
+    fitted_rows,
     largest_ssq_column,
     one_unless_supported,
     pooling_scale,
     refuse_empty_block,
+    residuals_as_weighted,
     resolve_loop_settings,
     rms_held_out_error,
     score_variances,
@@ -1230,7 +1232,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # A missing training cell has no residual, so it enters as zero.
         # Y is floats; an integer X, unscaled, subtracts and sums as floats would.
         X_values, Y_values = X.to_numpy(), Y.to_numpy()
-        self._x_residuals = np.nan_to_num(X_values - T @ P.T)
+        # A weighted fit's rows count by their weights, as in the score variances (#1986).
+        self._x_residuals = residuals_as_weighted(np.nan_to_num(X_values - T @ P.T), sample_weight)
         self.scaling_factor_for_scores_ = pd.Series(
             np.sqrt(self.explained_variance_),
             index=component_names,
@@ -3182,7 +3185,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
         where ``s_E`` is the residual error standard deviation, ``T2_new`` is
         the Hotelling's T² of the new observation, ``N`` is the number of
-        calibration samples, and ``t`` is the Student-t quantile.
+        calibration samples, and ``t`` is the Student-t quantile on
+        ``N - A - 1`` degrees of freedom. For a fit with ``sample_weight``,
+        and for :class:`PRM`, ``N`` is the effective number of rows,
+        ``(sum w)**2 / sum(w**2)``: the count of ones for weights of 0 and 1.
 
         Parameters
         ----------
@@ -3212,7 +3218,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         y_hat = diagnostics.y_hat
         t2_new = diagnostics.cumulative_hotellings_t2.iloc[:, -1].to_numpy()
 
-        n_samples = self.n_samples_
+        # the rows the fit used, each by its weight, as rmse_ and T2 are measured over them (#1986)
+        n_samples = fitted_rows(self, self.n_samples_)
         n_components = int(self.n_components_)
 
         # Residual error std per Y variable: prefer the cross-validated RMSE

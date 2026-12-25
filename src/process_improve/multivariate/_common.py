@@ -184,6 +184,21 @@ def score_variances(scores: np.ndarray, weights: np.ndarray | None) -> np.ndarra
     return weighted_variance(scores, weights, about_zero=True)
 
 
+def residuals_as_weighted(residuals: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """Return a fit's residual rows, each scaled so that ``E'E / (N - 1)`` over all of them is the weighted one.
+
+    Trimmed score regression adds that matrix to the score variances, which :func:`score_variances`
+    measures over the rows of a weighted fit in their weights. Unscaled, a new row with a missing
+    cell was scored from the rows the fit had set aside, at their full residual (#1986). An
+    unweighted fit's residuals come back as they are.
+    """
+    if weights is None:
+        return residuals
+    n_rows = effective_rows(weights)
+    factor = np.sqrt(weights / weights.sum() * n_rows / (n_rows - 1) * (weights.size - 1))
+    return residuals * factor[:, np.newaxis]
+
+
 def fitted_rows(model: object, n_rows: int) -> float:
     """Return the rows a model's limits are judged against: ``n_rows``, or a weighted fit's effective number."""
     weights = getattr(model, "_row_weights", None)
