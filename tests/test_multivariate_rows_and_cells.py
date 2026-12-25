@@ -822,38 +822,135 @@ def test_a_gap_combines_columns_as_the_metric_does_at_its_edges() -> None:
 # --- MV1-09, MV1-05: an interval needs a residual -----------------------------------------------
 
 
+NO_INTERVAL = (
+    "There is no prediction interval: 5 components fit the 6 rows exactly, so there is no residual to estimate the "
+    "prediction error from. Fit fewer components, or more rows, or pass the cv_result of cross_validate. predict() "
+    "gives the predictions without an interval."
+)
+
+
 @pytest.mark.parametrize("count", [None, 5])
-def test_a_fit_with_no_degrees_of_freedom_has_no_prediction_interval(count: int | None) -> None:
-    """5 components of 6 rows of 20 columns leave 6 - 5 - 1 = 0: the interval had no width, and missed every row."""
+@pytest.mark.parametrize(("units", "offset"), [(1.0, 0.0), (1e-6, 0.0), (1e6, 0.0), (1.0, 1e9)])
+def test_a_fit_that_leaves_no_residual_has_no_prediction_interval(
+    count: int | None, units: float, offset: float
+) -> None:
+    """5 components of 6 rows of 20 columns fit them exactly: the interval had no width, and missed every new row."""
     rng = np.random.default_rng(1)
     X, y = rng.normal(size=(6, 20)), rng.normal(size=6)
-    model = PLS(n_components=count).fit(X, y)
-    message = (
-        "There is no prediction interval: 5 components of 6 rows leave 0 degrees of freedom (rows - components - 1) to "
-        "estimate the prediction error, and it needs 1 or more. Fit fewer components, or more rows. predict() gives "
-        "the predictions without an interval."
-    )
-    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+    Y = np.column_stack([y, y[::-1]]) * units + offset
+    model = PLS(n_components=count).fit(X, Y)
+    with pytest.raises(ValueError, match="^" + re.escape(NO_INTERVAL) + "$"):
         model.prediction_interval(X)
-    cv = PLS(n_components=2).fit(X, y).cross_validate(X, y, cv=3, random_state=0, show_progress=False)
-    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
-        model.prediction_interval(X, cv_result=cv)
     assert np.isfinite(model.predict(X)).all(axis=None)
+    # A cross-validated error stands in for the residual, on one degree of freedom, as before.
+    cv = PLS(n_components=2).fit(X, Y).cross_validate(X, Y, cv=3, random_state=0, show_progress=False)
+    t2 = model.diagnose(X).cumulative_hotellings_t2.iloc[:, -1].to_numpy()
+    expected = t_dist.ppf(0.975, 1) * np.sqrt(1 + 1 / 6 + t2 / 5)[:, None] * cv.rmse_cv.to_numpy()
+    np.testing.assert_allclose(_half_width(model, X, cv_result=cv), expected, rtol=1e-6)
 
 
-def test_a_weighted_fit_counts_its_rows_for_the_degrees_of_freedom() -> None:
-    """20 rows of which 4 have weight 1 leave none beside 3 components, and one beside 2: the subset's interval."""
+def _least_squares_half_width(X: np.ndarray, y: np.ndarray, weights: np.ndarray, center: bool) -> Callable:
+    """Return the half-width of the documented formula, on one degree, for as many components as X has columns.
+
+    The fit is then weighted least squares, and T2 the distance of a row in the covariance of the rows.
+    """
+    n = weights.sum() ** 2 / (weights**2).sum()
+    middle, level = (X.mean(axis=0), y.mean()) if center else (np.zeros(X.shape[1]), 0.0)
+    root = np.sqrt(weights)
+    beta, *_ = np.linalg.lstsq((X - middle) * root[:, None], (y - level) * root, rcond=None)
+    left = y - level - (X - middle) @ beta
+    s = np.sqrt(weights @ left**2 / weights.sum() * n)
+    covariance = ((X - middle).T * weights) @ (X - middle) / weights.sum() * n / (n - 1)
+
+    def half_width(new: np.ndarray) -> float:
+        t2 = (new - middle) @ np.linalg.solve(covariance, new - middle)
+        return t_dist.ppf(0.975, 1) * s * np.sqrt(1 + 1 / n + t2 / (n - 1))
+
+    return half_width
+
+
+@pytest.mark.parametrize("units", [1.0, 1e-6, 1e6])
+def test_a_fit_with_a_residual_keeps_its_interval_below_one_degree_of_freedom(units: float) -> None:
+    """An uncentered fit spends nothing on a mean, and uneven weights count as fewer rows: both have a residual."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(4, 3))
+    y = (X @ [1.0, 2.0, -1.0] + 0.5 * rng.normal(size=4)) * units
+    new = rng.normal(size=(1, 3))
+
+    uncentered = PLS(n_components=3, scale=False, warn_on_uncentered=False).fit(X, y)  # 4 - 3 - 1 = 0
+    expected = _least_squares_half_width(X, y, np.ones(4), center=False)(new[0])
+    assert _half_width(uncentered, new)[0, 0] == pytest.approx(expected, rel=1e-8)
+
+    weights = np.array([1.0, 1.0, 1.0, 0.4])  # 3.4**2 / 3.16 = 3.658 rows, and 3.658 - 2 - 1 = 0.658
+    weighted = PLS(n_components=2).fit(X[:, :2], y, sample_weight=weights)
+    expected = _least_squares_half_width(X[:, :2], y, weights, center=True)(new[0, :2])
+    assert _half_width(weighted, new[:, :2])[0, 0] == pytest.approx(expected, rel=1e-8)
+
+    # Rows of weight 0, however far out, change nothing.
+    far = np.vstack([X[:, :2], np.full((2, 2), 1e12)])
+    aside = PLS(n_components=2).fit(far, np.r_[y, 0.0, 1e12 * units], sample_weight=np.r_[weights, 0.0, 0.0])
+    assert _half_width(aside, new[:, :2])[0, 0] == pytest.approx(expected, rel=1e-8)
+
+
+def test_a_residual_that_is_small_beside_the_level_of_y_is_a_residual() -> None:
+    """A Y of 1e5 that varies by 1e-3 has an interval; one that follows X exactly beside another has it with width 0."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(4, 3))
+    weights = [1.0, 1.0, 1.0, 0.4]
+    y = 1e-3 * rng.normal(size=4)
+    level = PLS(n_components=2).fit(X[:, :2], y + 1e5, sample_weight=weights)
+    none = PLS(n_components=2).fit(X[:, :2], y, sample_weight=weights)
+    np.testing.assert_allclose(_half_width(level, X[:, :2]), _half_width(none, X[:, :2]), rtol=1e-6)
+    assert (_half_width(none, X[:, :2]) > 1e-4).all()
+    two_levels = PLS(n_components=2).fit(X[:, :2], np.column_stack([y + 1e6, y]), sample_weight=weights)
+    np.testing.assert_allclose(_half_width(two_levels, X[:, :2]), _half_width(none, X[:, :2]) * [1, 1], rtol=1e-5)
+
+    both = np.column_stack([X[:, 0] + X[:, 1], y])
+    model = PLS(n_components=2).fit(X[:, :2], both, sample_weight=weights)
+    half = _half_width(model, X[:, :2])
+    np.testing.assert_allclose(half[:, 0], 0, atol=1e-12)
+    np.testing.assert_allclose(half[:, 1], _half_width(none, X[:, :2])[:, 0], rtol=1e-6)
+
+
+def test_one_degree_of_freedom_is_enough_for_a_y_that_follows_x_exactly() -> None:
+    """4 - 2 - 1 = 1: the residual of 0 was free to be another, so the interval has no width and is not refused."""
+    X = np.random.default_rng(0).normal(size=(4, 2))
+    model = PLS(n_components=2).fit(X, X @ [1.0, 2.0])
+    np.testing.assert_allclose(_half_width(model, X), 0, atol=1e-12)
+
+
+def test_a_weighted_fit_that_leaves_no_residual_is_refused() -> None:
+    """3 components of 4 rows with uneven weights, and of 4 rows with weight beside 16 with none."""
     rng = np.random.default_rng(2)
     X, y = rng.normal(size=(20, 3)), rng.normal(size=20)
-    weights = np.r_[np.ones(4), np.zeros(16)] * 0.1  # sums that round
-    with pytest.raises(ValueError, match=r"3 components of 4 rows leave 0 degrees of freedom"):
-        PLS(n_components=3).fit(X, y, sample_weight=weights).prediction_interval(X)
-    weighted = PLS(n_components=2).fit(X, y, sample_weight=weights)
-    subset = PLS(n_components=2).fit(X[:4], y[:4])
-    np.testing.assert_allclose(_half_width(weighted, X), _half_width(subset, X), rtol=1e-6)
-    uneven = np.r_[1.0, 1.0, 1.0, 0.4, np.zeros(16)]  # 3.4**2 / 3.16 = 3.66 rows: 0.66 of a degree of freedom
-    with pytest.raises(ValueError, match=r"2 components of 3\.658 rows leave 0\.658 degrees of freedom"):
-        PLS(n_components=2).fit(X, y, sample_weight=uneven).prediction_interval(X)
+    y[4:] *= 1e6  # the rows of weight 0 say nothing of the size of the others
+    for weights, rows in ((np.r_[1.0, 1.0, 1.0, 0.4, np.zeros(16)], "3.658"), (np.r_[np.ones(4), np.zeros(16)], "4")):
+        model = PLS(n_components=3).fit(X, y, sample_weight=weights)
+        with pytest.raises(ValueError, match=rf"^There is no prediction interval: 3 components fit the {rows} rows"):
+            model.prediction_interval(X)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("fit", ["uncentered", "weighted", "cross-validated"])
+def test_the_intervals_below_one_degree_of_freedom_cover(fit: str) -> None:
+    """The mean over 200 fits of the fraction of 20 new rows inside a stated 95% is between 90% and 100%."""
+    rng = np.random.default_rng(1)
+    weights = np.array([1.0, 1.0, 1.0, 0.4])
+    inside = []
+    for _ in range(200):
+        columns = 3 if fit == "uncentered" else 2
+        X = rng.normal(size=(24, columns))
+        y = X @ rng.normal(size=columns) + 0.5 * rng.normal(size=24)
+        if fit == "uncentered":
+            model = PLS(n_components=3, scale=False, warn_on_uncentered=False).fit(X[:4], y[:4])
+        else:
+            model = PLS(n_components=2).fit(X[:4], y[:4], sample_weight=weights)
+        cv = None
+        if fit == "cross-validated":
+            cv = model.cross_validate(X[:4], y[:4], cv="loo", show_progress=False, sample_weight=weights)
+        interval = model.prediction_interval(X[4:], cv_result=cv)
+        inside.append(np.mean((interval.lower[0] <= y[4:]) & (y[4:] <= interval.upper[0])))
+    assert 0.90 <= np.mean(inside) <= 1.0
 
 
 @pytest.mark.slow

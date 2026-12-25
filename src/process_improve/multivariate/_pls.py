@@ -25,7 +25,7 @@ from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted, validate_data
 from tqdm import tqdm
 
-from .._linalg import DEFAULT_RTOL, safe_inverse
+from .._linalg import relative_tolerance, safe_inverse
 from .._random import sklearn_random_state
 from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
@@ -3190,6 +3190,21 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             conf_level=conf_level,
         )
 
+    def _has_no_residual(self) -> bool:
+        """Say whether the residuals of every response are rounding error, in any units of Y (#1986).
+
+        They are judged against the spread of the predictions, as the fit judges whether Y has
+        variance left, and against the rounding of the predictions themselves, which is larger for a
+        response far from 0. One response with a residual shows that the fit had freedom left, so
+        another without one is then fitted exactly because it follows X exactly.
+        """
+        errors, fitted = self.rmse_.iloc[:, -1].to_numpy(), self.predictions_.to_numpy()
+        if self._row_weights is not None:  # the rows rmse_ is measured over
+            fitted = fitted[self._row_weights > 0]
+        spreads = [relative_tolerance(column) for column in (fitted - fitted.mean(axis=0)).T]
+        roundings = [relative_tolerance(column, rtol=1e-14) for column in fitted.T]
+        return not np.any(errors > np.maximum(spreads, roundings))
+
     def prediction_interval(
         self,
         X: DataMatrix,
@@ -3211,8 +3226,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         ``N - A - 1`` degrees of freedom. For a fit with ``sample_weight``,
         and for :class:`PRM`, ``N`` is the effective number of rows,
         ``(sum w)**2 / sum(w**2)``: the count of ones for weights of 0 and 1.
-        A fit that leaves less than one degree of freedom, as 5 components of 6
-        rows do, has no residual to judge a new row by, so it has no interval.
+        At least one degree of freedom is used. A centered fit of 5 components to
+        6 rows leaves none and fits its rows exactly: with no residual, and no
+        ``cv_result``, it has no interval.
 
         Parameters
         ----------
@@ -3237,8 +3253,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Raises
         ------
         ValueError
-            If ``conf_level`` is out of range, ``cv_result`` has no ``rmse_cv``, or the
-            fit leaves less than one degree of freedom, with a ``cv_result`` too.
+            If ``conf_level`` is out of range; if ``cv_result`` has no ``rmse_cv``; or,
+            without a ``cv_result``, if ``N - A - 1`` is below 1 and the residuals of
+            every response are zero to rounding error.
         """
         check_is_fitted(self, "beta_coefficients_")
         if not (0.5 < conf_level < 1.0):
@@ -3247,15 +3264,17 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # the rows the fit used, each by its weight, as rmse_ and T2 are measured over them (#1986)
         n_samples = fitted_rows(self, self.n_samples_)
         n_components = int(self.n_components_)
-        # The fitted residuals are 0, or nearly, where nothing is left to estimate their size from. Taken as one
-        # degree of freedom they gave an interval of no width, which missed every new row (#1986).
         df = n_samples - n_components - 1
-        if df < 1 - DEFAULT_RTOL:  # pragma: no mutate - differs from <= only at exact equality
+        # Of a fit with as many components as its rows can give, the residual is rounding error: taken as one degree
+        # of freedom it gave an interval of no width, which missed every new row (#1986). An uncentered or a weighted
+        # fit can count below 1 and have a residual still; cv_result brings an error of its own.
+        if cv_result is None and df < 1 and self._has_no_residual():
             raise ValueError(
-                f"There is no prediction interval: {n_components} components of {n_samples:.4g} rows leave {df:.3g} "
-                "degrees of freedom (rows - components - 1) to estimate the prediction error, and it needs 1 or "
-                "more. Fit fewer components, or more rows. predict() gives the predictions without an interval."
+                f"There is no prediction interval: {n_components} components fit the {n_samples:.4g} rows exactly, so "
+                "there is no residual to estimate the prediction error from. Fit fewer components, or more rows, or "
+                "pass the cv_result of cross_validate. predict() gives the predictions without an interval."
             )
+        df = max(df, 1)
 
         diagnostics = self.diagnose(X)
         y_hat = diagnostics.y_hat
