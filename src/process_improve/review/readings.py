@@ -566,6 +566,8 @@ def _of_column(table: Table, places: list[int], notes: Mapping[int, str]) -> dic
             {at for at, note in notes.items() if not is_open(note)},
         )
     )
+    if column.key == "p_value":  # the p-value of a printed t ratio is that, whatever reading gives the t ratio
+        sure = any_
     expected = _expected(sure)
     if not expected:  # the heading names a coding that the fit has no numbers in
         return dict.fromkeys(places, f"The fit has no numbers for the heading '{column.heading}', {UNJUDGED}")

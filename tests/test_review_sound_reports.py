@@ -1438,6 +1438,20 @@ def test_an_effect_over_the_error_of_its_coefficient_is_twice_the_t_ratio_and_wr
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("seed", [6, 40])
+def test_a_p_value_that_follows_from_its_printed_t_ratio_is_not_said_to_be_half_the_fit_s(seed: int) -> None:
+    """In natural units the p-value of Temp is 0.0011, and half of it is printed as 0.001 too; the fit's is 1e-8."""
+    data = in_units(runs(seed))
+    review = reviewed(data, by_decimals(fitted(data), (5, 5, 2, 3)))
+    assert (said_of(review)[0], called_wrong(review)) == ("cannot_tell", [])
+    assert said_of(review)[1].endswith(f" {readings.BY_HAND}")
+    assert "half the fit's" not in said_of(review)[1]
+    coded = fitted(runs(seed))
+    halved = reviewed(runs(seed), plain(coded.assign(p=coded["p"] / 2), 10))
+    assert "is half the fit's, as in a one-sided test" in said_of(halved)[1]
+
+
+@pytest.mark.slow
 def test_t_ratios_worked_out_from_coefficients_of_the_other_sign_are_not_said_to_be_all_reversed() -> None:
     for seed in SEEDS:
         data = runs(seed)
