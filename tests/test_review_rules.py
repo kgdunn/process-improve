@@ -458,14 +458,20 @@ def test_runs_that_are_no_regular_fraction_and_cannot_fit_the_interactions_are_l
 
 
 @pytest.mark.slow
-def test_a_response_with_fewer_results_than_the_model_has_terms_is_a_problem_of_the_model() -> None:
+def test_results_too_few_for_the_factors_are_said_to_be_too_few_and_not_a_model_that_does_not_fit() -> None:
     rows = [*CORNERS[:3], [1, 1, None]]
     checks = reviewed({"columns": CENTRED["columns"], "rows": rows})
-    assert (checks["model"]["status"], checks["model"]["reason"]) == (
-        "problem",
-        "y: the runs cannot estimate every term of the model.",
+    assert checks["model"]["status"] == "cannot_tell", "three results fit main effects exactly"
+    assert checks["model"]["reason"].endswith(
+        " Its 3 results can estimate main effects only, where the 4 runs could estimate more."
     )
     assert checks["outliers"]["status"] == "cannot_tell", "no run can be judged against the others"
+    few = {"columns": columns(**dict.fromkeys("ABCDE", "factor"), y="response"), "rows": [[1, 1, 1, 1, 1, 5.0]]}
+    few["rows"] += [[-1, 1, 1, -1, 1, 4.0], [1, -1, 1, -1, -1, 3.0], [1, 1, -1, 1, -1, 6.0]]
+    checks = reviewed(few)
+    assert checks["model"]["reason"] == "y: the runs with a result are too few to estimate an effect for each factor."
+    review, _ = rules.by_rule(few)
+    assert "The results are too few for the factors" in [finding["title"] for finding in review["findings"]]
 
 
 @pytest.mark.slow
@@ -505,11 +511,11 @@ def test_the_checker_takes_every_number_as_the_rules_round_it(figures: int) -> N
 @pytest.mark.slow
 def test_a_review_by_rule_passes_the_checker_with_numbers_of_a_hundred_and_more() -> None:
     """Two factors set almost alike: a variance inflation in the millions, a residual and effects in the hundreds."""
-    alike = [[-1, -1.02, 10.1], [1, 0.97, 14.0], [-1, -0.95, 11.9], [1, 1.04, 16.1]]
-    alike += [[0, 0.03, 13.0], [0, -0.04, 13.2], [-0.5, -0.47, 12.2], [0.5, 0.55, 13.9]]
+    alike = [[-1, -1.0002, 10.1], [1, 0.9997, 14.0], [-1, -0.9995, 11.9], [1, 1.0004, 16.1]]
+    alike += [[0, 0.0003, 13.0], [0, -0.0004, 13.2], [-0.5, -0.4997, 12.2], [0.5, 0.5005, 13.9]]
     checks = reviewed({"columns": CENTRED["columns"], "rows": alike})
     cited = [abs(item["value"]) for check in checks.values() for item in check["evidence"]]
-    assert max(cited) > 1e6, "the variance inflation of A:B"
+    assert max(cited) > 1e6, "the variance inflation of A and of B"
     assert sum(100 <= value < 1e4 for value in cited) >= 2
     assert not [check["reason"] for check in checks.values() if "e+" in check["reason"]], "2330952, not 2.33095e+06"
 
@@ -549,7 +555,7 @@ def test_a_document_with_no_number_of_the_fits_is_told_that_none_was_placed() ->
 def test_a_table_of_a_document_is_read_from_markdown_from_a_word_file_and_from_a_sheet() -> None:
     document = "| Term | Effect |\n|---|---:|\n| A | 1.5 |\n\nTerm | Effect\nA | 1.5\nB | 2\n\nx\ty\n1\t2"
     tables = rules._tables(document)
-    assert [header for header, _ in tables] == [["Term", "Effect"], ["Term", "Effect"], ["x", "y"]]
+    assert [header for header, _, _ in tables] == [["Term", "Effect"], ["Term", "Effect"], ["x", "y"]]
     assert tables[0][1] == [("A | 1.5", ["A", "1.5"])], "a row as the review quotes it, and its cells"
     assert [cells for _, cells in tables[1][1]] == [["A", "1.5"], ["B", "2"]]
     assert rules._tables("One line | with a bar\n\nNo table.") == []
@@ -562,16 +568,17 @@ def fitted(document: str) -> list[dict[str, Any]]:
     )
     rows = [{"term": "A", "coefficient": 1.5, "std_error": 0.25}, {"term": "B", "coefficient": -0.5, "std_error": 0.25}]
     fit = {"effects": {"A": 3.0, "B": -1.0}, "coefficients": rows, "model_summary": {"r_squared": 0.9}}
-    return rules.claims(document, {"y": ("T3", fit)}, runs)
+    return rules.claims(document, {"y": [("T3", fit)]}, runs)
 
 
 def test_a_coefficient_printed_as_an_effect_is_explained_and_is_no_error() -> None:
-    claims = fitted("Term | Effect\nA | 1.5\nB | -1.0\nC | 7\nA | n/a")
+    claims = fitted("Term | Effect\nA | 1.5\nB | -0.5\nC | 7\nA | n/a")
     assert [(c["id"], c["status"], c.get("cause")) for c in claims] == [
-        ("C1", "differs", "method"),
-        ("C2", "reproduced", None),
+        (at, "differs", "method") for at in ("C1", "C2")
     ]
-    assert claims[0]["note"].startswith("The document prints half the effect")
+    assert {c["note"] for c in claims} == {"Each of the 2 effects is half the fit's. Check that the report says so."}
+    mixed = fitted("Term | Effect\nA | 1.5\nB | -1.0")
+    assert (mixed[0]["cause"], mixed[1]["status"]) == ("unexplained", "reproduced"), "one of two is no column of halves"
     assert claims[0]["recomputed"] == {"value": 3.0, "call": "T3", "key": ["effects", "A"], "data": "D1"}
 
 
@@ -582,6 +589,18 @@ def test_a_number_in_a_sentence_is_a_claim_only_when_the_sentence_names_what_it_
         ("Effect of A on y", 3.0),
     ]
     assert all(c["status"] == "reproduced" for c in claims)
+
+
+def test_the_name_of_a_factor_is_a_word_of_the_sentence_that_gives_its_effect() -> None:
+    assert [c["quantity"] for c in fitted("The effect of A was 3.0.")] == ["Effect of A on y"]
+    assert fitted("The effect of Agitation was 3.0.") == []
+
+
+def test_a_power_is_not_read_as_its_base_or_its_exponent() -> None:
+    assert rules.NUMBER.findall("10^4 mm^2, 1.5 x 10^-3 and 3.0, not 2^5") == ["1.5", "3.0"]
+    assert rules.NUMBER.findall("p = 0.03^*, 0.04^† and 7.2^b") == ["0.03", "0.04"], "a mark on a number is no power"
+    claims = fitted("The effect of A is 3^4 at most. The effect of B is 10^-1. R^2 is 0.90.")
+    assert [(c["quantity"], c["recomputed"]["value"]) for c in claims] == [("r squared of y", 0.9)]
 
 
 def test_a_column_of_coefficients_is_compared_and_a_term_the_fit_lacks_is_no_claim() -> None:
@@ -597,7 +616,7 @@ def test_a_column_of_coefficients_is_compared_and_a_term_the_fit_lacks_is_no_cla
 
 def test_a_table_of_effects_is_compared_only_when_it_says_which_response_it_is_of() -> None:
     runs = rules.read(small(columns=columns(A="factor", y="response", z="response"), rows=[[-1, 1, 5], [1, 4, 5]] * 2))
-    fits = {name: (call, {"effects": {"A": size}}) for name, call, size in (("y", "T2", 3.0), ("z", "T3", 0.0))}
+    fits = {name: [(call, {"effects": {"A": size}})] for name, call, size in (("y", "T2", 3.0), ("z", "T3", 0.0))}
     assert rules.claims("Term | Effect\nA | 3.0", fits, runs) == [], "two responses, and the table names neither"
     named = rules.claims("Term | Effect on z\nA | 0.0", fits, runs)
     assert [(c["quantity"], c["recomputed"]["call"]) for c in named] == [("Effect of A on z", "T3")]
@@ -623,7 +642,7 @@ def test_the_command_says_how_it_is_used_and_writes_the_review_and_its_trace(tmp
     table.write_text(json.dumps(CENTRED), encoding="utf-8")
     report.write_text("The trial went well.", encoding="utf-8")
     assert rules.main([str(table), str(review), str(trace), str(report)]) == 0
-    assert capsys.readouterr().out == f"Wrote {review} and {trace}: 2 calls.\n"
+    assert capsys.readouterr().out == f"Wrote {review} and {trace}: 3 calls.\n"
     document = rules.document_of(CENTRED, "The trial went well.")
     passed, said = schema.checked(review.read_text(encoding="utf-8"), schema.load_trace(trace), document)
     assert passed, said

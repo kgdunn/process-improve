@@ -169,8 +169,13 @@ conclusion follow) are marked as not checked.
      "in_run_order": true
    }
 
-With a report as the fourth argument, each effect and coefficient it prints is compared with what the
-tools give. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
+With a report as the fourth argument, each number of its tables of effects is compared with what the
+tools give, and a table that lists some terms of the model with a fit of those terms. The
+review counts three kinds of number apart: those that are the fit's; those that are the fit's by one reading of their
+whole column, such as effects under the heading "Coefficient", which it names, and leaves to you when the column's own
+heading does not say so; and those that are wrong, because they are out of line with their column or their row. A
+caption or footnote that says how a statistic was made, such as "p-values adjusted by ...", only keeps its column from
+being judged; no words of the report confirm a number. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
 table you paste.
 
 An assistant somewhere else

@@ -373,7 +373,7 @@ describe("what the status says while the model writes", () => {
 
   test("each part of a review has its words", async () => {
     const schema = await readFile(new URL("../../../src/process_improve/review/schema.py", import.meta.url), "utf8");
-    const fields = schema.slice(schema.indexOf("class Review(Part):")).split("\n\n\n")[0].matchAll(/^ {4}([a-z_]+): /gm);
+    const fields = schema.slice(schema.indexOf("class Review(Part):")).split(/(?:\r?\n){3}/)[0].matchAll(/^ {4}([a-z_]+): /gm);
     assert.deepEqual(Object.keys(PARTS), Array.from(fields, ([, name]) => name), "the parts of a review, in its structure's order");
   });
 });
