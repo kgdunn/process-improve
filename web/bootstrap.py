@@ -48,7 +48,7 @@ import pandas as pd
 from scipy.stats import t as t_distribution
 
 from process_improve import experiments as doe
-from process_improve._linalg import is_negligible
+from process_improve._linalg import DEFAULT_RTOL, is_negligible, relative_tolerance
 from process_improve._warnings import is_numerical_noise
 from process_improve.experiments import (
     Constraint,
@@ -74,6 +74,7 @@ from process_improve.experiments.design_measures import estimable_models, model_
 from process_improve.experiments.designs_constrained import MAX_EXPRESSION_LENGTH, factor_lookup, parse_constraint
 from process_improve.experiments.designs_mixture_constrained import extreme_vertices, mixture_inequalities
 from process_improve.experiments.designs_mixture_process import mixture_process_model
+from process_improve.experiments.evaluate import _FULL_ALIAS_THRESHOLD
 from process_improve.experiments.run_sheet import _without_the_clock
 from process_improve.univariate import (
     bartlett_test,
@@ -14345,12 +14346,10 @@ def suggest_runs(request: dict) -> dict:
     in_blocks = block is not None and bool(block.max() > block.min())
     unsure = None
     if in_blocks:
-        of_design = ~(_confirming(runs) | _on_path(runs))[measurable].to_numpy()
         coded = _coded(done, spec["factors"]).to_numpy(dtype=float)
-        unsure = _shifts_told_apart(request, whole, coded, block.to_numpy(), of_design)
-        done = done.assign(
-            **{n: _without_block_shifts(coded, done[n].to_numpy(), block.to_numpy(), of_design) for n in measured}
-        )
+        runs_at = block.to_numpy(), ~(_confirming(runs) | _on_path(runs))[measurable].to_numpy()
+        unsure = _shifts_told_apart(request, spec, (coded, done[response].to_numpy(), *runs_at))
+        done = done.assign(**{n: _without_block_shifts(coded, done[n].to_numpy(), *runs_at) for n in measured})
         _check_suggested_runs(done, len(names) + 3, response, held, whole)
     factors = _factors(spec)
     seed = (spec.get("options") or {}).get("random_state", RUN_ORDER_SEED)
@@ -14407,9 +14406,27 @@ def suggest_runs(request: dict) -> dict:
         "held": list(held),
         "stop": stop,
         "repeated": len(found.runs) - len(suggested),
-        "blocks": _shifts_taken_out(block[of_design]) if in_blocks else None,
+        "blocks": _shifts_taken_out(block[runs_at[1]]) if in_blocks else None,
         "unsure": unsure,
     }
+
+
+#: What is left of a term's column beside the others of a fit, as a fraction of its sum of squares, from which the runs
+#: can hardly tell it apart: 1 less the R squared of the correlation the library calls two columns aliased at.
+ONE_WITH_OTHERS = 1 - _FULL_ALIAS_THRESHOLD**2
+
+#: The stricter line, the variance inflation past which the page judges no factor alone: a fit that settings off the
+#: plan made too full is thinned at it, and past it the shifts between the blocks are said to be known only roughly.
+NEARLY_ONE_WITH_OTHERS = 1 / TANGLED_VIF
+
+
+#: How far from an end of its range a setting may be typed, in coded units, and still be a run at that end: two thirds,
+#: so that the middle third of the range is where a run is made to see a curve.
+NEAR_AN_END = 2 / 3
+
+#: Two settings of one factor closer than this, in coded units, and not equal, are one level of the plan typed as it was
+#: measured: a twentieth of the range. A plan sets its own levels farther apart.
+ONE_LEVEL = 0.1
 
 
 class _ShiftModel(NamedTuple):
@@ -14418,52 +14435,137 @@ class _ShiftModel(NamedTuple):
     ``terms`` are the model's, each the places of the factors it multiplies: ``(0,)`` for a main effect, ``(0, 0)`` for
     a square. ``one_with`` is ``"factors"`` or ``"curve"`` where the main effects or the squares cannot be told from
     the shifts, so that no shift is fitted; ``left_out`` are the two-factor interactions that cannot, each alone, or,
-    with ``together``, only as a group.
+    with ``together``, only as a group. ``off_plan`` says that settings a little off their levels gave some term a
+    column of its own that says next to nothing, so that it is left out.
     """
 
     terms: list[tuple[int, ...]]
     one_with: str | None = None
     left_out: list[tuple[int, ...]] = []  # noqa: RUF012 - a named tuple's default, never changed
     together: bool = False
+    off_plan: bool = False
+
+
+def _typed_off_levels(coded: np.ndarray) -> bool:
+    """Say whether some runs' settings are off a level that others have, by less than a plan sets two levels apart."""
+    apart = np.diff(np.sort(coded, axis=0), axis=0)
+    return bool(((apart > ALIAS_TOLERANCE) & (apart < ONE_LEVEL)).any())
+
+
+def _left_beside(matrix: np.ndarray, column: np.ndarray) -> float:
+    """Return what the columns of a matrix leave of a column, a fraction of its sum of squares; 0 for rounding.
+
+    It is 1 less an R squared about zero, not about the mean: the square of a factor run at its two ends is 1 in every
+    run, or nearly, and what it varies by about its mean is the settings' own error, which no other column explains.
+    """
+    size = np.linalg.norm(column)
+    left = np.linalg.norm(column - matrix @ np.linalg.lstsq(matrix, column, rcond=None)[0])
+    return 0.0 if is_negligible(left, size) else float(left / size) ** 2
+
+
+class _Fitted(NamedTuple):
+    """Terms taken one by one into a fit: those it ``holds``, those ``wholly`` or ``nearly`` a sum of the ones before,
+    and those ``one_with_shifts``, which only the shifts between the blocks stand in for. ``off_plan`` says that one of
+    them has a little of its own, which the settings of a plan do not give.
+    """
+
+    holds: list[tuple[int, ...]]
+    wholly: list[tuple[int, ...]]
+    nearly: list[tuple[int, ...]]
+    one_with_shifts: list[tuple[int, ...]]
+    shift_left: float
+    off_plan: bool = False
+
+
+def _taken_in(
+    coded: np.ndarray, shifts: np.ndarray, before: list[tuple[int, ...]], terms: list[tuple[int, ...]], line: float
+) -> _Fitted:
+    """Take terms into a fit of the ones ``before``, one by one, each where the others leave more than ``line`` of it.
+
+    ``shift_left`` is what the terms held then leave of the shift between the blocks that they leave least of.
+    """
+    # Met to rounding, so that a column on the line falls on one side of it on every processor and in any units.
+    line += relative_tolerance(1.0)
+    alone = _terms_matrix(coded, before)
+    beside = np.column_stack([alone[:, :1], shifts, alone[:, 1:]])
+    found, off_plan = _Fitted([], [], [], [], 0.0), False
+    for term in terms:
+        column = coded[:, list(term)].prod(axis=1)
+        left = _left_beside(alone, column)
+        if left <= line:
+            (found.nearly if left else found.wholly).append(term)
+            off_plan = off_plan or left > 0
+            continue
+        found.holds.append(term)
+        alone = np.column_stack([alone, column])
+        if (left := _left_beside(beside, column)) <= line:
+            found.one_with_shifts.append(term)
+            off_plan = off_plan or left > 0
+        else:
+            beside = np.column_stack([beside, column])
+    return found._replace(shift_left=_shift_left(alone, shifts), off_plan=off_plan)
+
+
+def _shift_left(matrix: np.ndarray, shifts: np.ndarray) -> float:
+    """Return what a model leaves of the shift between the blocks, or the sum of shifts, that it leaves least of."""
+    if not shifts.shape[1]:
+        return 1.0
+    basis = np.linalg.qr(shifts)[0]
+    left = basis - matrix @ np.linalg.lstsq(matrix, basis, rcond=None)[0]
+    return float(np.linalg.svd(left, compute_uv=False)[-1]) ** 2
 
 
 def _shift_model(coded: np.ndarray, blocks: np.ndarray) -> _ShiftModel:
     """Return the largest model of the runs, coded, that they tell apart from the shifts between their blocks.
 
-    The model and one shift a block are one fit, and the rank of its matrix says what the runs separate: a term that
-    raises the rank of the model and not that of the model with the shifts is one with a shift. An interaction like
-    that is left out by name, and the others stay; a square is not, since without the curve the best is at a corner by
-    construction. The model may use every run. Past :data:`MAX_INTERACTION_FACTORS` factors it holds the main effects,
-    as the page models no more there.
+    The model and one shift a block are one fit, and a term is in it where the other columns leave something of its
+    own. Where settings were typed as they were measured (:func:`_typed_off_levels`) that is more than
+    :data:`ONE_WITH_OTHERS`: by precision, and not by rank, since such a setting gives any column a little. An
+    interaction that the shifts stand in for is left out by name, and the others stay; squares that do are not, since
+    without the curve the best is at a corner by construction. The model may use every run. Past
+    :data:`MAX_INTERACTION_FACTORS` factors it holds the main effects, as the page models no more there.
+
+    Settings off the plan can leave a fit too full to hold every interaction beside the shifts, where the plan's was
+    not. It is then thinned at the stricter line, :data:`NEARLY_ONE_WITH_OTHERS`, before the interactions are given up
+    as a group.
     """
+    found = _shift_model_at(coded, blocks, ONE_WITH_OTHERS if _typed_off_levels(coded) else 0.0)
+    if not (found.together and found.off_plan):
+        return found
+    thinned = _shift_model_at(coded, blocks, NEARLY_ONE_WITH_OTHERS)
+    return found if thinned.together or thinned.one_with else thinned
+
+
+def _shift_model_at(coded: np.ndarray, blocks: np.ndarray, line: float) -> _ShiftModel:
+    """Return :func:`_shift_model`'s model, its squares and interactions held to ``line``."""
+    fewest = min(line, ONE_WITH_OTHERS) + relative_tolerance(1.0)  # what the main effects and the shifts are held to
     k, labels = coded.shape[1], np.unique(blocks)
     shifts = (blocks[:, None] == labels[1:]).astype(float)
-
-    def ranks(terms: list[tuple[int, ...]]) -> tuple[int, int]:
-        """Return the rank of the terms' matrix, and of it beside the shifts."""
-        matrix = _terms_matrix(coded, terms)
-        return _rank(matrix), _rank(np.column_stack([matrix, shifts]))
-
-    def apart(terms: list[tuple[int, ...]]) -> bool:
-        alone, both = ranks(terms)
-        return both == alone + shifts.shape[1]
-
     mains = [(i,) for i in range(k)]
-    if not apart(mains):
+    first = _taken_in(coded, shifts, [], mains, fewest)
+    if first.one_with_shifts and first.shift_left <= fewest:
         return _ShiftModel(mains, "factors")
     if k > MAX_INTERACTION_FACTORS:
         return _ShiftModel(mains)
-    base = [*mains, *((i, i) for i in range(k))]
-    if not apart(base):
-        return _ShiftModel(base, "curve")
-    alone, both = ranks(base)
+    held = [*first.holds, *first.wholly]
+    squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k)], line)
+    # A factor run at its two ends alone knows nothing of a curve, however far from them its settings were measured.
+    ends = [i for i in range(k) if (np.abs(np.abs(coded[:, i]) - 1) < NEAR_AN_END).all()]
+    if at_ends := [term for term in [*squares.holds, *squares.nearly] if term[0] in ends]:
+        squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k) if (i, i) not in at_ends], line)
+    if squares.one_with_shifts and squares.shift_left <= fewest:
+        return _ShiftModel(mains, "curve", off_plan=not is_negligible(math.sqrt(squares.shift_left), 1.0))
+    base = [*held, *squares.holds]
     pairs = list(itertools.combinations(range(k), 2))
-    with_each = {pair: ranks([*base, pair]) for pair in pairs}
-    left_out = [pair for pair, (one, other) in with_each.items() if one > alone and other == both]
-    whole = [*mains, *(pair for pair in pairs if pair not in left_out), *base[k:]]
-    if apart(whole):
-        return _ShiftModel(whole, left_out=left_out)
-    return _ShiftModel(base, left_out=[p for p in pairs if with_each[p][0] > alone], together=True)
+    each = {pair: _taken_in(coded, shifts, base, [pair], line) for pair in pairs}
+    left_out = [pair for pair in pairs if each[pair].one_with_shifts]
+    whole = _taken_in(coded, shifts, base, [pair for pair in pairs if pair not in left_out], line)
+    off_plan = bool(at_ends) or any(found.off_plan for found in (first, squares, whole, *each.values()))
+    curve = sorted([*squares.holds, *squares.wholly])
+    if whole.one_with_shifts and whole.shift_left <= fewest:
+        known = [pair for pair in pairs if each[pair].holds]
+        return _ShiftModel([*mains, *curve], left_out=known, together=True, off_plan=off_plan)
+    return _ShiftModel([*mains, *sorted([*whole.holds, *whole.wholly]), *curve], left_out=left_out, off_plan=off_plan)
 
 
 def _terms_matrix(coded: np.ndarray, terms: list[tuple[int, ...]]) -> np.ndarray:
@@ -14495,15 +14597,15 @@ def _without_block_shifts(coded: np.ndarray, y: np.ndarray, blocks: np.ndarray, 
     model = _shift_model(coded[compared], blocks[compared]).terms
     terms = _terms_matrix(coded, model)
     others = (blocks[compared][:, None] == shared[1:]).astype(float)
-    found = np.linalg.lstsq(np.column_stack([terms[compared], others]), y[compared], rcond=None)[0]
+    found = np.linalg.lstsq(np.column_stack([terms[compared], others]), y[compared], rcond=DEFAULT_RTOL)[0]
     level = dict.fromkeys(every, 0.0) | dict(zip(shared[1:], found[terms.shape[1] :], strict=True))
     left = y - np.array([level[b] for b in blocks])
     for label in np.setdiff1d(np.unique(blocks[of_design]), shared):
         here = of_design & (blocks == label)
         for one in (model, model[: coded.shape[1]]):  # the main effects where the larger says nothing at its settings
             fitted, at = _terms_matrix(coded[compared], one), _terms_matrix(coded[here], one)
-            level[label] = float((y[here] - at @ np.linalg.lstsq(fitted, left[compared], rcond=None)[0])[0])
-            if _rank(np.vstack([fitted, at])) == _rank(fitted):
+            level[label] = float((y[here] - at @ np.linalg.lstsq(fitted, left[compared], rcond=DEFAULT_RTOL)[0])[0])
+            if _left_beside(fitted.T, at[0]) <= ONE_WITH_OTHERS:
                 break
     shifts = np.array([level[label] for label in every])
     left = y - (blocks[:, None] == every).astype(float) @ (shifts - shifts.mean())
@@ -14512,14 +14614,18 @@ def _without_block_shifts(coded: np.ndarray, y: np.ndarray, blocks: np.ndarray, 
 
 
 def _shifts_told_apart(
-    request: dict, spec: dict, done: np.ndarray, block: np.ndarray, of_design: np.ndarray
+    request: dict, spec: dict, at: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 ) -> str | None:
     """Say which interactions the runs so far cannot tell from the shifts between their blocks, or None for none.
+
+    ``at`` holds the runs with a result: their settings, coded, their results, their blocks, and which are the design's.
+    What :func:`_shifts_known_roughly` says of the shifts follows.
 
     Runs that cannot tell the main effects or a curve from the shifts are refused, since each reading sends the next
     runs elsewhere. Both say what settles it here (:func:`_what_settles`).
     """
     names = [f["name"] for f in spec["factors"]]
+    done, _, block, of_design = at
     compared = _with_results(block, of_design)
     found = _shift_model(done[compared], block[compared]) if compared.any() else _ShiftModel([], "factors")
     if found.one_with == "factors":
@@ -14531,21 +14637,71 @@ def _shifts_told_apart(
     if found.one_with == "curve":
         raise StepToTakeError(
             f"These runs cannot tell whether the response curves or the blocks differ: a curve over {_listed(names)} "
-            "and a shift between the blocks give the same results, and each would send the next runs elsewhere. "
+            f"and a shift between the blocks give {'nearly ' if found.off_plan else ''}the same results, and each "
+            "would send the next runs elsewhere. "
             f"{_what_settles(request, spec)}"
         )
+    rough = _shifts_known_roughly(*at, spec)
     if not found.left_out:
-        return None
+        return rough
+    after = f" {rough}" if rough else ""
+    told, runs = (
+        ("can hardly", "these runs, whose settings differ from the plan by too little")
+        if found.off_plan
+        else ("cannot", "these runs")
+    )
     if found.together or len(found.left_out) > MOST_PAIRS_NAMED:
         return (
-            "Whether two factors act together cannot be told from the shift between the blocks in these runs, so the "
+            f"Whether two factors act together {told} be told from the shift between the blocks in {runs}, so the "
             "shift may hold it: the suggestion takes it that they do not. "
-            f"{_what_settles(request, spec, together=found.together)}"
+            f"{_what_settles(request, spec, together=found.together)}{after}"
         )
     pairs = [f"{names[i]} and {names[j]}" for i, j in found.left_out]
+    # Another pair with the same column, as the second half of a 2^(4-1): what parts it from the shift does not from it.
+    x = done[compared]
+    every = _terms_matrix(x, list(itertools.combinations(range(len(names)), 2)))[:, 1:].T
+    left_out = _terms_matrix(x, found.left_out)[:, 1:].T
+    as_one = any(sum(_left_beside(one[:, None], other) <= ONE_WITH_OTHERS for other in every) > 1 for one in left_out)
     return (
-        f"Whether {_listed(pairs, 'or')} act together cannot be told from the shift between the blocks in these runs: "
-        f"the suggestion takes it that they do not. {_what_settles(request, spec)}"
+        f"Whether {_listed(pairs, 'or')} act together {told} be told from the shift between the blocks in {runs}: "
+        f"the suggestion takes it that they do not. {_what_settles(request, spec, as_one=as_one)}{after}"
+    )
+
+
+def _shifts_known_roughly(
+    coded: np.ndarray, y: np.ndarray, block: np.ndarray, of_design: np.ndarray, spec: dict
+) -> str | None:
+    """Say how roughly the shifts are known, where only settings off the plan tell a term of the model from them.
+
+    A setting typed 3 to 10% of its range off its level can be enough to take a term into the fit, and hardly enough to
+    know it: the shift beside it then has a wide interval, which the best so far and the prediction share. None where
+    the model's terms are known, or the plan's own settings leave the shift as it is.
+    """
+    compared = _with_results(block, of_design)
+    x, b = coded[compared], block[compared]
+    found = _shift_model(x, b)
+    matrix, shifts = _terms_matrix(x, found.terms), (b[:, None] == np.unique(b)[1:]).astype(float)
+    both = np.column_stack([matrix, shifts])
+    if not _typed_off_levels(x) or _shift_left(matrix, shifts) > NEARLY_ONE_WITH_OTHERS:
+        return None
+    beyond = [i + 1 for i, term in enumerate(found.terms) if len(term) > 1]
+    hardly = (_left_beside(np.delete(both, i, axis=1), both[:, i]) for i in beyond)
+    if not any(0 < left <= NEARLY_ONE_WITH_OTHERS for left in hardly):
+        return None
+    df, results = len(both) - _rank(both), y[compared]
+    left = results - both @ np.linalg.lstsq(both, results, rcond=DEFAULT_RTOL)[0]
+    noise = math.sqrt(float(left @ left) / df) if df else None
+    within = ""
+    if noise is not None and not _rounding(noise, results):
+        # The widest interval of a difference between two blocks, the first of which has no column of its own.
+        spread = np.linalg.pinv(both, rcond=DEFAULT_RTOL)[matrix.shape[1] :]
+        between = [*spread, *(one - other for one, other in itertools.combinations(spread, 2))]
+        half = _critical_t(df) * noise * max(float(np.linalg.norm(one)) for one in between)
+        units = _response_words(spec)[1]
+        within = f", to within {_two_figures(half)}{f' {units}' if units else ''} either way"
+    return (
+        f"The shift between the blocks is known only roughly{within}: at these settings the runs hardly tell it from "
+        "what the factors do. The best so far and the predictions share that doubt."
     )
 
 
@@ -14553,8 +14709,14 @@ def _shifts_told_apart(
 MOST_PAIRS_NAMED = 3
 
 
-def _what_settles(request: dict, spec: dict, *, together: bool = False) -> str:
-    """Say what tells an effect from the shift between the blocks: results to come, the runs again, or a new plan."""
+def _what_settles(request: dict, spec: dict, *, together: bool = False, as_one: bool = False) -> str:
+    """Say what tells an effect from the shift between the blocks: results to come, the runs again, or a new plan.
+
+    With ``as_one`` it tells the effects from the shift only: they stay one with each other, or with another.
+    """
+    settle, settles = (
+        ("part them from the shift", "parts them from the shift") if as_one else ("settle it", "settles it")
+    )
     _, runs, design = _study_runs(request)
     whole = runs[~(_failed(runs) | _confirming(runs) | _on_path(runs))]
     coded = _coded(whole, spec["factors"]).to_numpy(dtype=float)
@@ -14566,15 +14728,15 @@ def _what_settles(request: dict, spec: dict, *, together: bool = False) -> str:
     if waiting.any() and settled(coded, block):
         centers = (np.abs(coded[waiting]) < ALIAS_TOLERANCE).all(axis=1).any()
         among = ", those of the center runs among them," if centers else ""
-        return f"Enter the results still to come{among} to settle it."
+        return f"Enter the results still to come{among} to {settle}."
     again = None if design is None else _extension(spec, design, "replicate")
     if again is not None and _runnable(spec, again["new"]):
         twice = np.vstack([coded, coded]), np.concatenate([block, np.full(len(block), block.max() + 1)])
         if settled(*twice):
-            return f'"{again["label"]}", above, settles it: every run once more, in a block of its own.'
+            return f'"{again["label"]}", above, {settles}: every run once more, in a block of its own.'
     if together:
-        return "More runs in the blocks of the next study would settle it."
-    return "Center runs in every block of the next study would settle it."
+        return f"More runs in the blocks of the next study would {settle}."
+    return f"Center runs in every block of the next study would {settle}."
 
 
 def _shifts_taken_out(blocks: pd.Series) -> str:

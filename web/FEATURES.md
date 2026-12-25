@@ -1060,27 +1060,32 @@ Also:
 - **Runs from a model of every run.** When the results do not follow a smooth curve, a Gaussian
   process of every run can say where to look next: where it expects the most to gain over the
   best so far. Each run says why: it looks better, or little is known there.
-  - *Details:* For a goal of the largest or smallest result, or of a target once it is typed,
-    numeric factors, and at least three more results than factors. For a target, the best so far
-    is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs to
-    make before any result is read; another adds them to the run sheet as runs of the study.
-    The limits on the settings are kept. In a study run in blocks, the shifts between the blocks
-    are taken out of the results first, in one fit with the largest model that the runs tell
-    apart from them, so a day that read high is not taken for a better region; the best so far
-    and the predictions are then those of the average block, and the page says so. Where the
-    design or the results so far cannot tell an interaction from a shift, the page names the two
-    factors, takes it that they do not act together, and says what settles it: the results still
-    to come, every run made again, or center runs in the next study. Where a curve is one with
-    the shift, as in a cube and its axial runs before their center runs have results, it
-    suggests no run, and says what settles that. When the model
-    expects less than 1% more, it says to confirm the best settings instead. A window typed in Learn for another response steers
-    the runs toward it: each response held has a model of its own, the gain at a run is weighted
-    by the chance that every model's mean is inside its window there, and each run shows that
-    chance. While by the models no run so far is inside the windows, the first run goes where
-    they are likeliest to be met. A window of one value, or a response whose results are all
-    the same, is refused, and new results or windows take the runs shown away. The model can put
-    two runs closer together than a plant sets them apart: a run that, rounded, is a run above it
-    is left out, and the page says how many of the runs asked for were left out that way.
+  - *Details:* For a goal of the largest or smallest result, or of a target once it is
+    typed, numeric factors, and at least three more results than factors. For a target, the
+    best so far is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs
+    to make before any result is read; another adds them to the run sheet as runs of the
+    study. The limits on the settings are kept. In a study run in blocks, the shifts between
+    the blocks are taken out of the results first, in one fit with the largest model that
+    the runs tell apart from them, so a day that read high is not taken for a better region;
+    the best so far and the predictions are then those of the average block, and the page
+    says so. Where the design or the results so far cannot tell an interaction from a shift,
+    the page names the two factors, takes it that they do not act together, and says what
+    settles it: the results still to come, every run made again, or center runs in the next
+    study. A setting typed as it was measured, a little off its level, does not tell the two
+    apart: an interaction or a curve that only such differences tell from the shift is
+    treated as the plan's is, and where they are just large enough to tell it, the page says
+    how roughly the shift is known. Where a curve is one with the shift, as in a cube and
+    its axial runs before their center runs have results, it suggests no run, and says what
+    settles that. When the model expects less than 1% more, it says to confirm the best
+    settings instead. A window typed in Learn for another response steers the runs toward
+    it: each response held has a model of its own, the gain at a run is weighted by the
+    chance that every model's mean is inside its window there, and each run shows that
+    chance. While by the models no run so far is inside the windows, the first run goes
+    where they are likeliest to be met. A window of one value, or a response whose results
+    are all the same, is refused, and new results or windows take the runs shown away. The
+    model can put two runs closer together than a plant sets them apart: a run that,
+    rounded, is a run above it is left out, and the page says how many of the runs asked for
+    were left out that way.
 - **Every move has its price.** Each way to go on says how many runs it adds and what the
   study then holds: "8 more runs: 19 in this study". A campaign says how many runs it holds
   so far.

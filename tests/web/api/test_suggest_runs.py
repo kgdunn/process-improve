@@ -6,6 +6,8 @@ worked example's goal is to make the yield as large as it can be; a target is a 
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -393,7 +395,11 @@ PLAN = "Center runs in every block of the next study would settle it."
         (("full_factorial", 5, 8), "B and G or D and E", PLAN),
         (("full_factorial", 2, 2, {"n_replicates": 2}), "A and B", PLAN),
         (("fractional_factorial", 5, 2, {"resolution": 5}), "E and G", AGAIN.format(16)),
-        (("fractional_factorial", 4, 2, {"resolution": 4}), "A and B or D and E", PLAN),
+        (
+            ("fractional_factorial", 4, 2, {"resolution": 4}),
+            "A and B or D and E",
+            "Center runs in every block of the next study would part them from the shift.",
+        ),
     ],
     ids=["2^3 in 4", "2^4 in 4", "2^5 in 8", "2^2 twice in 2", "2^(5-1) in 2", "2^(4-1) in 2"],
 )
@@ -410,6 +416,166 @@ def test_the_interactions_the_blocks_are_one_with_are_named_and_the_rest_answers
     named = {tuple(pair.split(" and ")) for pair in pairs.replace(" or ", ", ").split(", ")}
     assert listed <= named, "each term of the model that the map lists with the blocks"
     assert found["runs"][0]["settings"]["A"] > 5, "toward the largest effect, which the blocks leave alone"
+
+
+def off_plan(study: dict, off: float, where: str) -> dict:
+    """Return a study with settings typed as they were measured, ``off`` their level by that fraction of the range.
+
+    ``where`` says which: ``all`` settings, at random; or the first factor's in ``one`` or ``two`` runs where it is
+    high, or in a ``center`` run.
+    """
+    factors = study["spec"]["factors"]
+    at = [study["columns"].index(f["name"]) for f in factors]
+    width = np.array([f["high"] - f["low"] for f in factors])
+    rows = np.array([[row[i] for i in at] for row in study["rows"]], dtype=float)
+    x = coded(run_sheet(study), factors).to_numpy()
+    if where == "all":
+        rows += np.random.default_rng(9).normal(0, off, rows.shape) * width
+    else:
+        high = np.flatnonzero(np.abs(x).max(axis=1) < 1e-9 if where == "center" else x[:, 0] > 0.5)
+        rows[high[: 2 if where == "two" else 1], 0] += off * width[0]
+    typed = [dict(zip(at, map(float, row), strict=True)) for row in rows]
+    changed = [[new.get(i, v) for i, v in enumerate(row)] for row, new in zip(study["rows"], typed, strict=True)]
+    return {**study, "rows": changed}
+
+
+#: Layouts whose plan answers, with settings a little off it: the design, its blocks, center runs and replicates; and
+#: the interactions the plan's blocks are one with.
+OFF_PLAN = {
+    "2^2 twice in 2": ((2, 2), {"n_replicates": 2}, ["A:B"]),
+    "2^3 in 2": ((3, 2), {}, []),
+    "2^3 in 4": ((3, 4), {}, ["A:B", "A:D", "B:D"]),
+    "2^3 in 4, centers": ((3, 4), {"n_center_points": 4}, []),
+    "2^2 in 2, centers": ((2, 2), {"n_center_points": 2}, []),
+    "2^4 in 4": ((4, 4), {}, ["B:D"]),
+}
+
+
+@pytest.mark.parametrize("off", [0.001, 0.01])
+@pytest.mark.parametrize(
+    ("layout", "where"),
+    [
+        ("2^2 twice in 2", "all"),
+        ("2^2 twice in 2", "two"),
+        ("2^3 in 2", "one"),
+        ("2^3 in 2", "all"),
+        ("2^3 in 4", "two"),
+        ("2^3 in 4", "all"),
+        ("2^3 in 4, centers", "center"),
+        ("2^2 in 2, centers", "one"),
+        ("2^2 in 2, centers", "center"),
+        ("2^4 in 4", "all"),
+    ],
+)
+def test_settings_a_little_off_the_plan_are_answered_as_the_plan_is(api, bootstrap, layout, where, off):
+    """The shift is statsmodels' own beside the plan's terms; a term known only by the settings' error is not fitted.
+
+    By rank alone such a term was fitted, or a curve was seen where every run is at an end: the shift came out tens of
+    units off, a study was refused, or a pair the runs tell plainly was said to be one with the shift.
+    """
+    (factors, blocks), more, lost = OFF_PLAN[layout]
+    plan = textbook(api, "full_factorial", factors, blocks, **more)
+    study = off_plan(plan, off, where)
+    names = [f["name"] for f in study["spec"]["factors"]]
+    x, block = coded(run_sheet(study), study["spec"]["factors"]), run_sheet(study)["Block"].astype(float).to_numpy()
+    curve = " + I(A ** 2)" if (np.abs(x.to_numpy()).max(axis=1) < 0.5).any() else ""
+    kept = [f"{a}:{b}" for i, a in enumerate(names) for b in names[i + 1 :] if f"{a}:{b}" not in lost]
+    for seed in range(2):
+        y = leaning(study, seed) - (0 if lost else 4) * (x["A"] * x["B"]).to_numpy()
+        fit = smf.ols(f"y ~ {' + '.join([*names, *kept])}{curve} + C(Run_block)", x.assign(y=y, Run_block=block)).fit()
+        own = fit.params["C(Run_block)[T.2.0]"]
+        taken = y - bootstrap._without_block_shifts(x.to_numpy(), y, block, np.full(len(y), True))
+        assert own == pytest.approx(15, abs=1.6), "main effects, and the interaction where the plan can tell it"
+        assert taken[block == 2][0] - taken[block == 1][0] == pytest.approx(own, abs=0.05)
+        found = api.ok("api_suggest_runs", {**study, "responses": y.tolist()})
+        ends = [np.array(at) for at in itertools.product((-1.0, 1.0), repeat=factors)]
+        high = max(50 + at @ [3, 2, 1.5, 1][:factors] - (0 if lost else 4) * at[0] * at[1] for at in ends)
+        assert found["best"] == pytest.approx(high + 15 / blocks, abs=1.2), "the best corner, in the average block"
+        if not lost:
+            assert found["unsure"] is None
+            continue
+        pairs = [term.replace(":", " and ") for term in lost]
+        named = f"{', '.join(pairs[:-1])} or {pairs[-1]}" if len(pairs) > 1 else pairs[0]
+        assert found["unsure"].startswith(
+            f"Whether {named} act together can hardly be told from the shift between the blocks in these runs, whose "
+            "settings differ from the plan by too little: the suggestion takes it that they do not. "
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("layout", OFF_PLAN)
+@pytest.mark.parametrize("off", [0.03, 0.1])
+def test_no_shift_known_only_by_the_settings_own_error_goes_without_a_word(api, bootstrap, layout, off):
+    """Ten sets of settings, each off by 3 or 10% of the range: a shift much less sure than the plan's is said to be."""
+    (factors, blocks), more, _ = OFF_PLAN[layout]
+    plan = textbook(api, "full_factorial", factors, blocks, **more)
+    x, block = (coded(run_sheet(plan), plan["spec"]["factors"]).to_numpy(), run_sheet(plan)["Block"].astype(float))
+    block = block.to_numpy()
+
+    def spread(at: np.ndarray) -> float:
+        """Return the standard error of the second block's shift, in units of the noise, beside the terms kept."""
+        shifts = (block[:, None] == np.unique(block)[1:]).astype(float)
+        terms = bootstrap._terms_matrix(at, bootstrap._shift_model(at, block).terms)
+        later = terms.shape[1]
+        return float(np.linalg.norm(np.linalg.pinv(np.column_stack([terms, shifts]))[later]))
+
+    for seed in range(10):
+        typed = x + np.random.default_rng(seed).normal(0, 2 * off, x.shape)
+        rows = [list(row) for row in plan["rows"]]
+        for row, at in zip(rows, typed, strict=True):
+            for f, v in zip(plan["spec"]["factors"], at, strict=True):
+                row[plan["columns"].index(f["name"])] = 5 + 5 * float(v)
+        study = {**plan, "rows": rows}
+        said = api.ok("api_suggest_runs", {**study, "responses": leaning(study, seed).tolist()})["unsure"] or ""
+        if "known only roughly" not in said:
+            assert spread(typed) < 2 * spread(x)
+
+
+def test_how_roughly_a_shift_is_known_is_its_widest_interval(api, bootstrap):
+    """At 10% of the range the pair the plan's blocks are one with joins the fit, and leaves the shift to within 5.6."""
+    study = off_plan(textbook(api, "full_factorial", 2, 2, n_replicates=2), 0.1, "all")
+    x, block = coded(run_sheet(study), study["spec"]["factors"]), run_sheet(study)["Block"].astype(float).to_numpy()
+    y = leaning(study)
+    fit = smf.ols("y ~ A * B + Later", x.assign(y=y, Later=(block == 2) * 1.0)).fit()
+    half = float(np.diff(fit.conf_int().loc["Later"])[0]) / 2
+    found = api.ok("api_suggest_runs", {**study, "responses": y.tolist()})
+    assert found["unsure"] == (
+        f"The shift between the blocks is known only roughly, to within {half:.1f} either way: at these settings the "
+        "runs hardly tell it from what the factors do. The best so far and the predictions share that doubt."
+    )
+
+
+@pytest.mark.parametrize("off", [0.001, 0.01])
+def test_a_curve_known_only_by_the_settings_own_error_is_refused_as_the_plan_is(api, off):
+    """A cube and its axial runs with no center runs, each run a little off its level."""
+    study, _ = cube_and_axial(api, "ccd 3", centers=False)
+    study = off_plan(study, off, "all")
+    y = 60 - 6 * ((coded(run_sheet(study), study["spec"]["factors"]).to_numpy() - 0.3) ** 2).sum(axis=1)
+    said = api.error("api_suggest_runs", {**study, "responses": y.tolist()})
+    assert "a shift between the blocks give nearly the same results" in said
+
+
+@pytest.mark.parametrize("off", [0.03, 0.05])
+def test_a_curve_the_settings_barely_tell_from_the_shift_is_refused_or_said_to_be_known_roughly(api, off):
+    """Settings off by more tell the two apart, and leave the shift with a standard error of several times the noise."""
+    study, _ = cube_and_axial(api, "ccd 3", centers=False)
+    x, factors = coded(run_sheet(study), study["spec"]["factors"]).to_numpy(), study["spec"]["factors"]
+    later = (run_sheet(study)["Block"] == 2).to_numpy()
+    said = []
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        typed = x + rng.normal(0, 2 * off, x.shape)
+        rows = [list(row) for row in study["rows"]]
+        for i, f in enumerate(factors):
+            for row, at in zip(rows, typed[:, i], strict=True):
+                row[study["columns"].index(f["name"])] = f["low"] + (f["high"] - f["low"]) * (float(at) + 1) / 2
+        y = 60 - 6 * ((typed - 0.3) ** 2).sum(axis=1) + 15 * later + rng.normal(0, 0.3, len(x))
+        reply = api.reply("api_suggest_runs", {**study, "rows": rows, "responses": y.tolist()})
+        said.append(reply["result"]["unsure"] if reply["ok"] else reply["error"])
+    assert all(
+        one.startswith(("The shift between the blocks is known only roughly, to within", "These runs cannot tell"))
+        for one in said
+    )
 
 
 def test_every_run_made_again_settles_which_interactions_there_are(api):
