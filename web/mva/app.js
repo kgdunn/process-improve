@@ -6,7 +6,7 @@
 // values the model never saw, only when asked, since it fits the model many times over.
 
 import { bindView } from "./link.js";
-import { Selection, goneFrom, idsComeFrom, readingOf } from "./selection.js";
+import { Selection, goneFrom, idsComeFrom, readingOf, sameRowsIn } from "./selection.js";
 import { DataTable } from "./table.js";
 import {
   barFigure,
@@ -133,10 +133,14 @@ function plotly() {
 
 /**
  * Forget what is held about rows by their ids, and the charts, whose points carry them: the ids now name other
- * rows. Only showTable calls this and startOver, and every table passes through showTable.
+ * rows in `next`. Only showTable calls this and startOver, and every table passes through showTable. The rows that were
+ * excluded from the model shown are kept by the ids they have in `next`, for "Save project" to compare with what it
+ * writes; the project's other models cannot be changed on the page, so a count is enough for them.
  */
-function forgetRows() {
-  state.variant.forgotten = (state.variant.forgotten ?? 0) + store.excluded().size;
+function forgetRows(next) {
+  const were = [...(state.variant.forgotten ?? []), ...store.excluded()];
+  const found = sameRowsIn(were, state.recipe, next);
+  state.variant.forgotten = [...new Set(found.filter((id) => id !== null)), ...found.filter((id) => id === null)];
   store.forget();
   state.others = state.others.map((other) => ({
     ...other,
@@ -189,7 +193,7 @@ function showTable(reply, { project = false, file = false } = {}) {
   const readAlike = !before || (!project && readingOf(before) === readingOf(reply.recipe));
   const sameIds = !before || idsComeFrom(before) === idsComeFrom(reply.recipe);
   if (!readAlike) startOver();
-  else if (!sameIds) forgetRows();
+  else if (!sameIds) forgetRows(reply);
   if (file) leaveProject();
   state.opened += 1;
   state.table = reply;
@@ -557,7 +561,11 @@ async function saveProject() {
   const shown = { ...variant(), name: state.variant.name };
   const idsMoved = "because the row ids may now name other rows";
   without(store.excluded().size - shown.excluded.length, excludedOf(shown.name));
-  without(state.variant.forgotten, excludedOf(shown.name), idsMoved);
+  // Of the rows whose exclusion was dropped with their ids, those the reader has not excluded again. One the table
+  // does not tell (null) can be among those excluded now, so it is counted only when there are none.
+  const again = store.excluded();
+  const stillFitted = (id) => (id === null ? !again.size : !again.has(id));
+  without((state.variant.forgotten ?? []).filter(stillFitted).length, excludedOf(shown.name), idsMoved);
   // The project's other models go back in as they came. One the table can no longer fit (a recipe step dropped its
   // column) would stop the whole project from being written, so it is left out.
   const others = [];

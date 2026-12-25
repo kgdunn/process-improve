@@ -763,7 +763,8 @@ def test_an_excluded_row_that_was_filtered_out_comes_back_excluded(page) -> None
     assert excluded_values(page, "number") == [0, 1, 2]
 
 
-def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None:
+@pytest.mark.parametrize(("again", "missing"), [([], 2), (["1"], 1), (["1", "3"], 0), (["3", "1", "5"], 0)])
+def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path, again: list, missing: int) -> None:
     """Of the model shown and of the project's others: rows a step dropped, then rows whose ids name others."""
     table = table_of(3).assign(batch=range(1, 26))
     models = (
@@ -785,11 +786,18 @@ def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None
         page.click("#undo")
         page.wait_for_function("n => document.querySelectorAll('#steps li').length === n", arg=steps)
         ready(page)
+    # Batches 2 and 4 of M are rows 1 and 3 now, and the reader excludes some of them again.
+    page.evaluate("ids => window.__mva.store.exclude(ids)", again)
+    page.wait_for_function("n => window.__mva.state.fit.excluded.length === n", arg=len(again))
+    ready(page)
     saved = save_project(page, tmp_path / "undone.mvproj")
-    assert [v.excluded for v in saved.variants] == [(), ()]
+    assert [v.excluded for v in saved.variants] == [tuple(sorted(map(int, again))), ()]
+    of_m = (
+        f'Saved without {missing} excluded {"row" if missing == 1 else "rows"} of the model "M", because the row ids '
+    )
     assert page.text_content("#status") == (
-        'Saved without 2 excluded rows of the model "M", because the row ids may now name other rows. '
-        'Saved without 3 excluded rows of the model "Q", because the row ids may now name other rows.'
+        (of_m + "may now name other rows. " if missing else "")
+        + 'Saved without 3 excluded rows of the model "Q", because the row ids may now name other rows.'
     )
 
 

@@ -136,7 +136,8 @@ One zip file:
 - A saved set can name rows that a recipe step has dropped. The page keeps them in the set, so undoing the
   step brings them back, and its button counts them. It keeps the excluded rows in the same way. The file
   holds the rows still in the table, since it names rows of its own table, and the page says how many each
-  set, and each model of the project, was saved without.
+  set, and each model of the project, was saved without. Exclusions dropped because the row ids changed are
+  compared with those in the file, row by row (`sameRowsIn`), so a row the reader excluded again is not counted.
 - Opening a project refits each variant from the source and the recipe, and compares
   the result with the stored arrays. A difference is reported, with what changed (the
   library version or the data), instead of silently trusted.
