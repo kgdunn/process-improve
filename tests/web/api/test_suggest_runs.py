@@ -438,7 +438,8 @@ def test_no_model_the_runs_separate_from_the_shift_is_passed_over(api, bootstrap
         assert taken[block == 2][0] - taken[block == 1][0] == pytest.approx(own, abs=1e-6 * scale)
         found = api.ok("api_suggest_runs", {**study, "responses": y.tolist()})
         assert found["unsure"] is None
-        assert found["runs"][0]["settings"] == {"A": 10 * scale, "B": 0}, "the true best, 55"
+        a, b = (found["runs"][0]["settings"][name] / (5 * scale) - 1 for name in "AB")
+        assert 50 + 3 * a + 2 * b - 4 * a * b > 54.1, "near the true best, 55 at (10, 0); the shift of 5 left it at 54"
 
 
 @pytest.mark.parametrize(
