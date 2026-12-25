@@ -99,6 +99,18 @@ def test_the_fit_reports_what_the_workbench_computes(table: pd.DataFrame) -> Non
     assert all(len(r["top_variables"]) == 3 for r in result["model"]["rows_outside"])
 
 
+@pytest.mark.filterwarnings("ignore:The requested number of components")
+@pytest.mark.parametrize("kind", ["PCA", "PLS"])
+def test_the_report_gives_the_components_fitted_and_the_session_those_asked_for(table: pd.DataFrame, kind: str) -> None:
+    table.loc["r0", ["a", "b"]] = [9.0, -9.0]  # a row beyond the limits, whose explanation needs every component
+    session = opened(table)["session"]
+    asked = {"kind": kind, "n_components": 3, "x_columns": ["a", "b"], "y_columns": ["y"]}
+    result = call("mva_fit", session=session, name="M1", cross_validate=False, **asked)
+    assert result["model"]["n_components"] == len(result["model"]["r2x_per_component"]) == 2
+    assert "r0" in [row["row"] for row in result["model"]["rows_outside"]]
+    assert result["session"]["models"][0]["variant"]["n_components"] == 3
+
+
 def test_a_row_left_out_is_judged_by_the_t2_limit_for_new_rows(table: pd.DataFrame) -> None:
     """#978: the fitted rows by the beta limit, a row the model left out by the wider F limit."""
     session = opened(table)["session"]

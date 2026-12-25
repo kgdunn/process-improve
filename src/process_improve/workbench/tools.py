@@ -400,6 +400,8 @@ def _report(loaded: _Loaded, model: Model, fit: Fit, cv: CrossValidation | None,
         "Add a PCA or PLS model to a multivariate session and report its fit: R² (and Q² by cross-validation) "
         "per component, the T² and SPE limits, and the rows beyond them, each with the variables that set it apart; "
         "and each of its columns as fitted (after its steps, on its rows), to check that a transform worked. "
+        "The report's `n_components` is the number fitted, which is lower than the number asked for when X has "
+        "fewer columns; the session's model keeps the number asked for, in its `variant`. "
         "Grow a model from an earlier one with `parent` to change one thing at a time: leave rows out (they are "
         "still projected), fit rows again, add recipe steps such as a log10 transform, or change the components. "
         "Say why in `reason`. Returns the session with the model added; pass it to the next mva_ call."
@@ -416,7 +418,12 @@ def _report(loaded: _Loaded, model: Model, fit: Fit, cv: CrossValidation | None,
     category="multivariate",
 )
 def mva_fit(spec: MvaFitInput) -> dict[str, Any]:
-    """Add a model to the session, fit it, and report what to look at next."""
+    """Add a model to the session, fit it, and report what to look at next.
+
+    ``model["n_components"]`` in the result is the number of components fitted. The number
+    asked for is ``variant["n_components"]`` of the model in ``session["models"]``; it is the
+    larger of the two when X has fewer columns.
+    """
     try:
         loaded = _load(spec.session)
         model = _grown(loaded, spec)
