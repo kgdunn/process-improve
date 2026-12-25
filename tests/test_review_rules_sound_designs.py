@@ -890,7 +890,8 @@ def test_the_odd_number_of_a_row_is_an_error_also_where_the_other_rows_are_of_an
         f"{head}B | 1.50 | 0.30 | 5.00 | 0.0005\nA x B | 1.50 | 0.30 | 5.00 | 0.0005", {"y": [("T3", fit)]}, runs
     )
     notes = {claim["quantity"]: claim["note"] for claim in made if claim["status"] == "differs"}
-    assert notes.pop("P value of A on y") == readings.MISPRINT
+    said = "The fit that gives the coefficient, standard error and t ratio of this row gives another number here."
+    assert notes.pop("P value of A on y") == said
     assert set(notes.values()) == {readings.ANOTHER}, "the other rows agree with themselves"
 
 

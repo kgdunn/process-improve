@@ -29,7 +29,8 @@ ANOTHER = (
     "No reading of the column that these rules know gives these numbers. Check them against the data, or ask which "
     "analysis gave them."
 )
-MISPRINT = "The fit that gives most of the other numbers of this table gives another number here."
+#: How the note ends of a number that is out of line with the others that the fit gives, which it names.
+MISPRINT = "gives another number here."
 AT_ODDS = (
     "The row does not agree with itself: a coefficient over its standard error is its t ratio, and the p-value "
     "follows from the t ratio."
@@ -58,7 +59,7 @@ CALLED = {
 
 def is_wrong(note: str) -> bool:
     """Whether a note calls its number an error, and not only another one than the fits here give."""
-    return note in (MISPRINT, AT_ODDS) or note.endswith(MIXED)
+    return note == AT_ODDS or note.endswith((MIXED, MISPRINT))
 
 
 def is_open(note: str) -> bool:
@@ -538,7 +539,7 @@ def judge(table: Table) -> dict[int, str]:
         notes |= _of_column(table, places, notes)
     for places in table.columns():
         notes |= _mixed(_Cells(table, places, {}), notes)
-    notes |= {at: MISPRINT for at in notes if notes[at] == ANOTHER and _misprinted(table, notes, at)}
+    notes |= {at: _misprint(table, notes, at) for at in notes if notes[at] == ANOTHER and _misprinted(table, notes, at)}
     return notes | {at: AT_ODDS for at in _at_odds(table, notes) if not notes[at].endswith(MIXED)}
 
 
@@ -728,6 +729,26 @@ def _misprinted(table: Table, notes: Mapping[int, str], at: int) -> bool:
     if _of_several(printed) and sum(column) <= 1:
         return False
     return 2 * sum(agrees for _, agrees in others) > len(others) and 2 * sum(column) >= len(column)
+
+
+def _misprint(table: Table, notes: Mapping[int, str], at: int) -> str:
+    """Return the note of a misprinted number, with what the fit gives beside it: most of the others of its kind.
+
+    Else most of a kind that depends on the same model, or else the numbers of its row.
+    """
+    key = table.numbers[at].key
+
+    def most(kind: str) -> bool:
+        gives = [notes[n] != BY_HAND and is_stated(notes[n]) for n in table.given if table.numbers[n].key == kind]
+        return 2 * sum(gives) > len(gives) - (kind == key)  # but for the number itself, which it does not give
+
+    if most(key):
+        return f"The fit that gives most of the other {CALLED[key]}s of this table {MISPRINT}"
+    kinds = [f"{CALLED[kind]}s" for kind in (OF_THE_ERROR if key in OF_THE_ERROR else VALUES) if most(kind)]
+    if kinds:
+        return f"The fit that gives most of the {_and(kinds)} of this table {MISPRINT}"
+    row = [CALLED[kind] for kind, places in _row_of(table, at).items() if any(notes.get(n) == "" for n in places)]
+    return f"The fit that gives the {_and(row)} of this row {MISPRINT}" if row else f"The fit {MISPRINT}"
 
 
 def _is_part(table: Table, term: str) -> bool:

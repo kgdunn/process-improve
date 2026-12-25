@@ -1828,7 +1828,7 @@ def _findings(
             for c in wrong[:3]
         ]
         found = {"severity": "presentation", "title": "A printed number is not the one the table gives"}
-        odd = dict.fromkeys(c["note"] for c in wrong if c["note"] != readings.MISPRINT)
+        odd = dict.fromkeys(c["note"] for c in wrong if not c["note"].endswith(readings.MISPRINT))
         found |= {"detail": " ".join(["; ".join(printed) + ".", *odd]), "evidence": [c["id"] for c in wrong[:12]]}
         found |= {"consequence": "A reader who relies on the printed number is misled."}
         findings.append(

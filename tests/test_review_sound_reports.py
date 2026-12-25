@@ -1445,6 +1445,62 @@ def test_t_ratios_worked_out_from_coefficients_of_the_other_sign_are_not_said_to
         assert "has the opposite sign" not in said_of(review)[1]
 
 
+SAYS = re.compile(r"The fit that gives most of the (other )?(.*) of this table gives another number here\.")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("heads", "kind"),
+    [
+        (["Coefficient"], "coefficients"),
+        (["Effect"], "effects"),
+        (["Coefficient", "Std error"], "standard errors"),
+        (["Coefficient", "t"], "t ratios"),
+        (["Coefficient", "p-value"], "p-values"),
+        (["Effect", "p-value"], "p-values"),
+    ],
+)
+def test_the_note_of_a_misprint_names_the_numbers_of_which_the_fit_gives_most(heads: list[str], kind: str) -> None:
+    """The count is made here from the table's cells and the numbers of statsmodels."""
+    column = {"Coefficient": "b", "Effect": "e", "Std error": "s", "t": "t", "p-value": "p"}
+    called = {"b": "coefficients", "e": "effects", "s": "standard errors", "t": "t ratios", "p": "p-values"}
+    seen = 0
+    for seed, wrong_too in product(SEEDS, (False, True)):
+        data = faint(seed)
+        rows = fitted(data, SIX).assign(e=lambda r: 2 * r["b"])
+        shown = rows[[column[head] for head in heads]]
+        wrong = shown.copy()
+        wrong.iloc[2, -1] *= 1.3
+        if wrong_too and len(heads) > 1:  # no coefficient or effect is the fit's
+            wrong.iloc[:, 0] *= 1.2
+        cells = [[str(t).replace(":", " x "), *(f"{x:.4f}" for x in row)] for t, row in wrong.T.items()]
+        review = reviewed(data, printed(["Term", *heads], cells))
+        for claim in review["claims"]:
+            if not (said := SAYS.fullmatch(claim.get("note", ""))):
+                assert not claim.get("note", "").endswith(readings.MISPRINT)
+                continue
+            seen += 1
+            assert (said[1], said[2]) == ("other ", kind)
+            place = next(k for k, name in called.items() if name == kind)
+            gives = [f"{x:.4f}" == f"{y:.4f}" for x, y in zip(wrong[place], shown[place], strict=True)]
+            assert not gives[2]
+            assert 2 * sum(gives) > len(gives) - 1
+    assert seen >= len(SEEDS)
+
+
+def test_a_misprint_that_its_own_kind_does_not_show_is_said_of_a_kind_that_does() -> None:
+    """Of the other two p-values the fit gives one, and it gives every standard error."""
+    columns = [readings.Column(key, key) for key in ("std_error", "p_value")]
+    numbers = [
+        readings.Printed(term, term, term, column, cell, place)
+        for place, (term, p) in enumerate({"A": "0.0300", "B": "0.0500", "C": "0.0020"}.items())
+        for column, cell in zip(columns, ("0.25", p), strict=True)
+    ]
+    notes = readings.judge(readings.Table(numbers, dict(enumerate([0.25, 0.002] * 3)), dict.fromkeys("ABC", 4.0)))
+    said = "The fit that gives most of the standard errors of this table gives another number here."
+    assert [notes[at] for at in (1, 3, 5)] == [said, said, ""]
+
+
 # --------------------------------------------------------------------------- a column that holds two things
 @pytest.mark.slow
 @pytest.mark.parametrize("alone", [True, False])
