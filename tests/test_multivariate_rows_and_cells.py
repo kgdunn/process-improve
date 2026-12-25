@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import pickle
 import re
 import subprocess
 import sys
@@ -912,6 +913,16 @@ def test_a_residual_that_is_small_beside_the_level_of_y_is_a_residual() -> None:
     np.testing.assert_allclose(half[:, 1], _half_width(none, X[:, :2])[:, 0], rtol=1e-6)
 
 
+def test_rounding_that_a_near_collinear_x_makes_larger_is_no_residual() -> None:
+    """Columns that differ by 1e-4 leave rounding errors of 1e-13 of Y, and a response of zeros leaves none."""
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        X = rng.normal(size=(6, 1)) + 1e-4 * rng.normal(size=(6, 8))
+        model = PLS(n_components=5).fit(X, np.column_stack([rng.normal(size=6), np.zeros(6)]))
+        with pytest.raises(ValueError, match=r"^There is no prediction interval"):
+            model.prediction_interval(X)
+
+
 def test_one_degree_of_freedom_is_enough_for_a_y_that_follows_x_exactly() -> None:
     """4 - 2 - 1 = 1: the residual of 0 was free to be another, so the interval has no width and is not refused."""
     X = np.random.default_rng(0).normal(size=(4, 2))
@@ -1044,6 +1055,45 @@ def test_the_two_class_rule_does_not_depend_on_the_names_of_the_classes(ldpe: tu
         for rows, fraction in ((high, high.mean()), (~high, 1 - high.mean()))
     ]
     np.testing.assert_allclose(first.predict_proba(X)[:, 0], joint[0] / (joint[0] + joint[1]), rtol=1e-8)
+
+
+@pytest.mark.parametrize("scale", [True, False])
+@pytest.mark.parametrize("names", [("rare", "usual"), ("usual", "rare")])
+def test_a_two_class_model_pickled_before_the_rule_kept_its_gaussians_predicts(
+    ldpe: tuple, scale: bool, names: tuple[str, str]
+) -> None:
+    """Without them in its state it finds them again, once, from its Y scores, and gives what it gave."""
+    X, Y = ldpe
+    X = MCUVScaler().fit_transform(X) + 1
+    labels = np.where(Y["Conv"].rank() > 40, *names)
+    model = PLSDA(n_components=2, decision_rule="bayes", scale=scale, warn_on_uncentered=False).fit(X, labels)
+    classes, proba = model.predict(X), model.predict_proba(X)
+    older = pickle.loads(pickle.dumps(model))  # noqa: S301 - pickled on this line
+    kept = older.__dict__.pop("_two_class_gaussians")
+    np.testing.assert_array_equal(older.predict(X), classes)
+    np.testing.assert_array_equal(older.predict_proba(X), proba)
+    assert older._two_class_gaussians == kept
+    del older.y_scores_  # they are found once
+    np.testing.assert_array_equal(older.predict_proba(X), proba)
+
+
+def test_an_older_two_class_model_finds_its_classes_when_they_overlap(ldpe: tuple) -> None:
+    """The common class sorts first and its indicator averages 0.8, the rare one's 0.5: the sides are not mixed up."""
+    X, labels = _unbalanced(ldpe)
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, np.where(labels == "low", "common", "rare"))
+    proba = model.predict_proba(X)
+    del model.__dict__["_two_class_gaussians"]
+    np.testing.assert_array_equal(model.predict_proba(X), proba)
+
+
+def test_a_refitted_two_class_model_reads_the_gaussians_of_its_last_fit(ldpe: tuple) -> None:
+    """A second fit replaces what the first one found, whichever rule assigns the classes."""
+    X, labels = _unbalanced(ldpe)
+    fresh = PLSDA(n_components=2).fit(X, labels)
+    again = PLSDA(n_components=2).fit(X, np.roll(labels, 20))
+    again.predict_proba(X)
+    again.fit(X, labels)
+    np.testing.assert_array_equal(again.predict_proba(X), fresh.predict_proba(X))
 
 
 # --- MV2-08: a highlight in one panel of a figure ------------------------------------------------

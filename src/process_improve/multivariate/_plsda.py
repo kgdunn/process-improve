@@ -116,10 +116,10 @@ def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: floa
     if abs(quad) <= epsqrt * max(abs(lin), 1.0):  # equal spreads: one linear root
         return midpoint if abs(lin) <= epsqrt else float(-const / lin)
 
-    discriminant = lin**2 - 4.0 * quad * const
-    if discriminant < 0:  # pragma: no mutate - never cross; differs from <= only where they touch, at exactly 0
+    with np.errstate(invalid="ignore"):
+        root = np.sqrt(lin**2 - 4.0 * quad * const)
+    if np.isnan(root):  # of a negative number: the densities never cross
         return midpoint
-    root = np.sqrt(discriminant)
     candidates = [(-lin + root) / (2.0 * quad), (-lin - root) / (2.0 * quad)]
     return float(min(candidates, key=lambda t: abs(t - midpoint)))
 
@@ -392,8 +392,7 @@ class PLSDA(ClassifierMixin, PLS):
                 }
             )
         if self.n_classes_ == 2:
-            both, first = _one_column(scores.to_numpy()), labels == self.classes_[0]
-            self._two_class_gaussians = (*_mean_and_sd(both[first]), *_mean_and_sd(both[~first]))
+            self._two_class_gaussians = self._gaussians_of_two_classes(labels == self.classes_[0])
         self.class_statistics_ = pd.DataFrame(rows, index=pd.Index(self.classes_, name="class"))
         self.thresholds_ = self.class_statistics_["threshold"]
 
@@ -456,6 +455,23 @@ class PLSDA(ClassifierMixin, PLS):
         shifted = np.exp(evidence - evidence.max(axis=1, keepdims=True))
         return shifted / shifted.sum(axis=1, keepdims=True)
 
+    def _gaussians_of_two_classes(self, first: np.ndarray) -> tuple[float, float, float, float]:
+        """Return the mean and spread of :func:`_one_column` over the training rows of each of two classes."""
+        both = _one_column(self.predictions_.to_numpy())
+        return (*_mean_and_sd(both[first]), *_mean_and_sd(both[~first]))
+
+    def _rows_of_the_first_class(self) -> np.ndarray:
+        """Return which training rows are of the first of two classes, for a model that did not keep its labels.
+
+        The first Y score is a sum over a row of the indicator matrix, so it has one value for each
+        class. The class it is of is the one whose mean the model keeps.
+        """
+        score = np.asarray(self.y_scores_)[:, 0]
+        nearer = np.abs(score[:, np.newaxis] - [score.min(), score.max()]).argmin(axis=1).astype(bool)
+        indicator, mean = self.predictions_.iloc[:, 0].to_numpy(), self.class_statistics_["mean_in"].iloc[0]
+        sides = (nearer, ~nearer)
+        return sides[int(np.argmin([abs(indicator[rows].mean() - mean) for rows in sides]))]
+
     def _log_evidence(self, scores: pd.DataFrame) -> np.ndarray:
         """Return the log of each class's evidence, up to a constant per row, from the indicator values.
 
@@ -481,6 +497,8 @@ class PLSDA(ClassifierMixin, PLS):
         values = scores.to_numpy()
         priors = self.class_statistics_["prior"].to_numpy()
         if self.n_classes_ == 2:
+            if not hasattr(self, "_two_class_gaussians"):  # a model pickled before the rule read them (#1986)
+                self._two_class_gaussians = self._gaussians_of_two_classes(self._rows_of_the_first_class())
             mean_a, sd_a, mean_b, sd_b = self._two_class_gaussians
             both = _one_column(values)
             ratio = _gaussian_log_density(both, mean_a, max(sd_a, _SD_FLOOR)) - _gaussian_log_density(
