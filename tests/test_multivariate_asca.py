@@ -238,9 +238,16 @@ def test_asca_names_the_terms_a_missing_combination_leaves_shared() -> None:
     X, design = _one_combination_missing()
     with (
         pytest.warns(UserWarning, match="The design is unbalanced"),
-        pytest.warns(SpecificationWarning, match=r"those it has: A \(0 of 1\), B \(1 of 2\), A:B \(1 of 2\)\."),
+        pytest.warns(SpecificationWarning) as caught,
     ):
         ASCA().fit(X, design)
+    message = (
+        "The design cannot tell its terms apart, as when a combination of levels was never run. Degrees of freedom "
+        "that are a term's own, of those it has: A (0 of 1), B (1 of 2), A:B (1 of 2). What these terms share is "
+        "split between their effect matrices, sums of squares and PCA models in one of many ways that fit equally "
+        "well. Fit fewer terms, such as model='main_effects', or run the missing combination."
+    )
+    assert [str(w.message) for w in caught if w.category is SpecificationWarning] == [message]
     with warnings.catch_warnings():
         warnings.simplefilter("error", SpecificationWarning)
         warnings.filterwarnings("ignore", message="The design is unbalanced")
@@ -255,11 +262,14 @@ def test_asca_does_not_test_a_term_on_rounding_error() -> None:
     """
     X, design = _one_combination_missing(a_size=8.0, b_size=8.0)
     model = ASCA().fit(X, design)
-    with pytest.warns(
-        SpecificationWarning, match=r"^Term 'A' cannot be tested: the other terms of the model"
-    ) as caught:
+    with pytest.warns(SpecificationWarning) as caught:
         pvalues = model.permutation_test(n_permutations=199, random_state=0)
-    assert len(caught) == 1
+    message = (
+        "Term 'A' cannot be tested: the other terms of the model already span it, so nothing in the response is its "
+        "own, and its p-value is NaN. Fit the model without the terms that contain it, such as the interactions "
+        "(model='main_effects'), to test it."
+    )
+    assert [str(w.message) for w in caught] == [message]
     assert np.isnan(pvalues["A"])
     assert pvalues["B"] == 0.005
     assert ["p=" in label for label in model.effect_summary_plot().data[0].text] == [False, True, True, False]
@@ -880,3 +890,65 @@ def test_asca_names_a_contrast_level_the_factor_does_not_have() -> None:
     message = r"^C\(A, Sum\('nope'\)\) asks for the level 'nope', which column 'A' does not have: its levels are"
     with pytest.raises(ValueError, match=message):
         ASCA(n_components=2, model="C(A, Sum('nope'))").fit(X, design)
+
+
+def test_asca_refuses_a_formula_by_the_real_name_of_a_factor_named_like_a_function() -> None:
+    """The factor ``C`` is fitted under a stand-in name, which a refusal does not show."""
+    X, design, _ = _two_factor_design()
+    with pytest.raises(ValueError, match=r"name C\(C, Sum\) once\.$"):
+        ASCA(model="C(A, Sum) + C(C, Sum):C(C, Sum)").fit(X, design.rename(columns={"B": "C"}))
+
+
+@pytest.mark.parametrize("units", [1.0, 1e-9, 1e9])
+@pytest.mark.filterwarnings("ignore:The design is unbalanced")
+def test_asca_tests_a_measured_factor_in_any_units(units: float) -> None:
+    """A right-hand side can name a factor as a number: its p-value is the F test's, whatever its units.
+
+    A design column is judged by its own length, so one of 1e-9 beside the 0, 1 and -1 of a sum-coded
+    factor is a direction of the design like any other.
+    """
+    rng = np.random.default_rng(8)
+    _, design, _ = _two_factor_design(replicates=2)
+    dose = rng.uniform(1.0, 2.0, len(design))
+    y = rng.standard_normal(len(design)) + 1.5 * dose + (design["B"] == "m2").to_numpy()
+    model = ASCA(model="dose + C(B, Sum)").fit(pd.DataFrame({"y": y}), design[["B"]].assign(dose=dose * units))
+    pvalues = model.permutation_test(n_permutations=9999, random_state=1)
+    full = np.column_stack([np.ones(len(y)), dose, _sum_coded(design["B"])])
+    for name, columns in {"dose": slice(1, 2), "B": slice(2, 4)}.items():
+        expected = _f_test(y, full, columns)
+        assert 0.01 < expected < 0.9
+        assert pvalues[name] == pytest.approx(expected, abs=5 * np.sqrt(expected * (1 - expected) / 9999) + 1e-4)
+
+
+def test_asca_with_one_factor_moved_at_a_time_has_no_term_of_its_own() -> None:
+    """Each factor is moved with the other at its middle level, so a column of the interaction is 0 in every row.
+
+    Five combinations carry the mean and 8 columns of terms: each term's own degrees of freedom, the rank
+    of the design less its rank without the term, are 0.
+    """
+    runs = [("a2", "b1"), ("a2", "b2"), ("a2", "b3"), ("a1", "b2"), ("a3", "b2")] * 3
+    design = pd.DataFrame(runs, columns=["A", "B"])
+    X = pd.DataFrame(np.random.default_rng(0).standard_normal((len(design), 3)))
+    columns = _crossed_columns(design)
+    assert (columns["A:B"][:, 0] == 0).all()
+    full = np.column_stack([np.ones(len(design)), *columns.values()])
+    for term in (slice(1, 3), slice(3, 5), slice(5, 9)):
+        assert np.linalg.matrix_rank(np.delete(full, term, axis=1)) == np.linalg.matrix_rank(full) == 5
+    with (
+        pytest.warns(UserWarning, match="The design is unbalanced"),
+        pytest.warns(SpecificationWarning, match=r"those it has: A \(0 of 2\), B \(0 of 2\), A:B \(0 of 4\)\."),
+    ):
+        ASCA().fit(X, design)
+
+
+def test_vasca_ranks_the_variables_in_small_units_among_themselves() -> None:
+    """Two variables recorded in units 1e9 times smaller: the one that A moves still ranks above the other.
+
+    What is left of a variable is rounding only beside that variable's own size, not beside the largest one's.
+    """
+    X, design, _ = _two_factor_design()
+    X = X[["v1", "v2", "v6"]] * [1e-9, 1e-9, 1.0]
+    per_variable = (_effects_by_cell_means(X - X.mean(), design)[0]["A"] ** 2).sum()
+    expected = per_variable.sort_values(ascending=False).index.tolist()
+    assert expected == ["v6", "v1", "v2"]
+    assert ASCA().fit(X, design).vasca("A", n_permutations=9, random_state=0).ranking == expected

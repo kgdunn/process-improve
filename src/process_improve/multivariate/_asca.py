@@ -121,8 +121,16 @@ def _directions(columns: np.ndarray, sized_as: np.ndarray) -> np.ndarray:
     ``sized_as``, or what is left of them, so a design column that the others span leaves nothing here.
     """
     lengths = np.linalg.norm(sized_as, axis=0)
-    left, sizes, _ = np.linalg.svd(columns / np.where(lengths > 0, lengths, 1.0), full_matrices=False)
-    return left[:, sizes > DEFAULT_RTOL]
+    lengths = np.where(
+        lengths > 0,
+        lengths,
+        1.0,  # pragma: no mutate - a column of length 0 is all 0, and stays so whatever divides it
+    )
+    left, sizes, _ = np.linalg.svd(
+        columns / lengths,
+        full_matrices=False,  # pragma: no mutate - svd reads full_matrices=None as False
+    )
+    return left[:, sizes > DEFAULT_RTOL]  # pragma: no mutate - >= differs only at a size of exactly DEFAULT_RTOL
 
 
 def _upper_tail(observed: np.ndarray, null: np.ndarray) -> np.ndarray:
@@ -521,19 +529,24 @@ class ASCA(BaseEstimator):
         the variation and B a real 11 percent, that null put B at p = 0.13. Permuting the term's effect
         plus the residuals called a term of noise real 20% of the time at a stated 5%.
         """
-        response = sum(effect.to_numpy() for effect in self.effect_matrices_.values()) + self.residuals_.to_numpy()
+        response = sum(part.to_numpy() for part in [*self.effect_matrices_.values(), self.residuals_])
         basis, own = self._own_directions(term)
         left = response - basis @ (basis.T @ response)
         # What rounding leaves of a response that the other terms explain exactly is no evidence for this one.
-        left[np.abs(left) <= DEFAULT_RTOL * np.abs(response).max(axis=0)] = 0.0
+        rounding = DEFAULT_RTOL * np.abs(response).max(axis=0)
+        is_rounding = np.abs(left) <= rounding  # pragma: no mutate - < differs only at exactly that size
+        left[is_rounding] = 0.0
         observed = ((own.T @ left) ** 2).sum(axis=0)
 
         # The null depends on what is left only through its cross-product, so it is drawn in the coordinates of
         # its own singular vectors, with their signs fixed: those are the same in any order of the rows.
-        n_free = len(response) - basis.shape[1]
-        _, sizes, axes = np.linalg.svd(left, full_matrices=False)
-        largest = np.take_along_axis(axes, np.abs(axes).argmax(axis=1)[:, np.newaxis], axis=1)
-        coordinates = (sizes[:, np.newaxis] * axes * np.sign(largest))[:n_free]
+        n_free = len(left) - basis.shape[1]
+        _, sizes, axes = np.linalg.svd(
+            left,
+            full_matrices=False,  # pragma: no mutate - svd reads full_matrices=None as False
+        )
+        largest = axes[np.arange(len(axes)), np.abs(axes).argmax(axis=1)]
+        coordinates = (np.copysign(sizes, largest)[:, np.newaxis] * axes)[:n_free]
         null = np.empty((n_permutations, observed.size))
         for draw in null:
             random_directions = np.linalg.qr(rng.standard_normal((n_free, own.shape[1])))[0]
@@ -620,7 +633,7 @@ class ASCA(BaseEstimator):
         order = np.argsort(per_variable)[::-1]
         names = [str(self.feature_names_in_[index]) for index in order]
         observed = np.cumsum(per_variable[order])
-        draws = np.cumsum(np.sort(null, axis=1)[:, ::-1], axis=1)
+        draws = np.cumsum(np.sort(null)[:, ::-1], axis=1)
         if self._is_testable(term):
             raw = _upper_tail(observed, draws)
             corrected = benjamini_hochberg(raw).p_adjusted  # alpha sets which are rejected, not these
