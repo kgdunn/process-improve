@@ -14141,11 +14141,11 @@ def _next_step(request: dict, whole: dict) -> dict[str, Any] | str | None:
     return _noise_asked(found, design, spec, request.get("model") or spec["model"])
 
 
-#: What the next step says of results that the model it judges by fits exactly.
+#: What the next step says of results with no noise to judge by, after why there is none.
 NO_NOISE_NEXT = (
-    "The model fits every result exactly, so these runs leave no noise to judge by, and the "
-    "results cannot say what to run next. Make some of the runs again, "
-    'with "Add a run you made at other settings" in [Run], and type every digit that was read.'
+    "{why}, so these runs leave no noise to judge by, and the results cannot say what to run next. "
+    'Make some of the runs again, with "Add a run you made at other settings" in [Run], and type every digit that was '
+    "read."
 )
 
 
@@ -14157,18 +14157,30 @@ def _noise_asked(found: dict[str, Any], design: pd.DataFrame, spec: dict, model:
     one study.
     """
     kept = [model, {"terms": [list(_parts(term)) for term in found["model"]["terms"]]}]
-    exact = _rounding(found["evidence"]["noise_sd"], design[spec["response"]])
-    return NO_NOISE_NEXT if exact or any(_fits_every_result(design, spec, one) for one in kept) else found
+    results = design[spec["response"]]
+    if np.ptp(results) == 0:
+        return NO_NOISE_NEXT.format(why="Every result is the same")
+    for terms in (_fits_every_result(design, spec, one) for one in kept):
+        if terms:
+            listed = _listed([_level_words(_pretty(term), spec) for term in terms])
+            with_terms = f"with the term{'s' if len(terms) > 1 else ''} {listed}"
+            return NO_NOISE_NEXT.format(why=f"A model of these runs fits every result exactly, {with_terms}")
+    if _rounding(found["evidence"]["noise_sd"], results):  # of repeated runs that agree, or of effects that are zero
+        return NO_NOISE_NEXT.format(why="The noise these results are judged by comes out as zero")
+    return found
 
 
-def _fits_every_result(design: pd.DataFrame, spec: dict, model: Any) -> bool:  # noqa: ANN401 - as _checked_model reads it
-    """Say whether a model fits every result of the design exactly, by its own fit; one not fitted does not."""
+def _fits_every_result(design: pd.DataFrame, spec: dict, model: Any) -> list[str]:  # noqa: ANN401 - as _checked_model
+    """Return the terms of a model that fits every result of the design exactly, by its own fit; none where it does not.
+
+    One that cannot be fitted does not.
+    """
     names = [f["name"] for f in spec["factors"]]
     try:
         fitted = _fitted(design, spec, _checked_model(model, names, _categorical_names(spec)))
     except ValueError:
-        return False
-    return bool(fitted.out["no_noise"])
+        return []
+    return _fitted_terms(fitted.out, fitted.names) if fitted.out["no_noise"] else []
 
 
 def _shown_step(spec: dict, found: dict[str, Any]) -> dict[str, Any]:

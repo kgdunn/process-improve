@@ -227,7 +227,11 @@ def test_the_next_step_is_not_judged_by_rounding(api, cube, kind):
     assert reply["warnings"] == [], "numpy's All-NaN slice"
     found = reply["result"]
     assert found["recommendation"] is None
-    assert "so these runs leave no noise to judge by" in found["waiting"]
+    why = {
+        "a formula": "A model of these runs fits every result exactly, with the terms T, P, F, T·P, T·F and P·F",
+        "all alike": "Every result is the same",
+    }
+    assert found["waiting"].startswith(f"{why[kind]}, so these runs leave no noise to judge by, ")
     assert "Make some of the runs again" in found["waiting"]
 
 
@@ -266,6 +270,19 @@ def test_the_next_step_asks_the_model_it_kept_where_learn_shows_a_smaller_one(ap
     y = (60 + 4 * x["T"] - 3 * x["P"] + 2 * x["T"] * x["P"]).tolist()
     found = api.ok("api_next_runs", {**study, "responses": y, "model": "main_effects"})
     assert found["recommendation"] is None
+    said = "A model of these runs fits every result exactly, with the terms T, P and T·P, so these runs leave no noise"
+    assert found["waiting"].startswith(said), "not the main effects, whose residual Learn shows beside it"
+
+
+def test_a_noise_of_zero_that_no_model_shown_leaves_names_no_model(api, bootstrap):
+    """The noise a step speaks of can be of repeated runs that agree, or of effects that are zero."""
+    study = in_two(api, n_center_points=0)
+    noise = np.random.default_rng(3).normal(0, 0.3, 8)
+    design = run_sheet(study).assign(y=plane(study) + noise)
+    found = {"model": {"terms": ["T", "P"]}, "evidence": {"noise_sd": 1e-15}}
+    said = bootstrap._noise_asked(found, design, study["spec"], "main_effects")
+    assert said.startswith("The noise these results are judged by comes out as zero, so these runs leave no noise")
+    assert bootstrap._noise_asked({**found, "evidence": {"noise_sd": 0.3}}, design, study["spec"], "main_effects")
 
 
 def test_the_next_step_is_judged_by_a_small_real_noise(api, cube):
