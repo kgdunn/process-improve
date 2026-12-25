@@ -55,7 +55,7 @@ from ._online import (
     stack_online_patterns,
     unfolded_layout,
 )
-from .data_input import check_valid_batch_dict, dict_to_wide
+from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -186,6 +186,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         condition columns are labeled ``(name, "")`` (or ``("", name)`` when
         ``group_by_batch`` is set) since they carry no time axis.
         """
+        batches = _without_batch_id(batches)
         check_valid_batch_dict(batches, no_nan=True)
         wide = dict_to_wide(batches, group_by_batch=self.group_by_batch)
         if initial_conditions is None:
@@ -278,7 +279,8 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         first_batch = X[next(iter(X.keys()))]
         self.batch_ids_ = list(wide.index)
         self.n_batches_ = len(self.batch_ids_)
-        self.tag_names_ = list(first_batch.columns)
+        unfolded_tags = set(wide.columns.get_level_values("tag"))
+        self.tag_names_ = [tag for tag in first_batch.columns if tag in unfolded_tags]
         self.n_tags_ = len(self.tag_names_)
         self.n_timesteps_ = int(first_batch.shape[0])
         self.time_index_ = list(range(self.n_timesteps_))
@@ -576,7 +578,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         """
         check_is_fitted(self, "x_weights_")
         z_frame = coerce_single_initial_conditions(self, initial_conditions)
-        wide = self._scaled_wide({"_online_": batch}, z_frame)
+        wide = self._scaled_wide({"_online_": batch.drop(columns="batch_id", errors="ignore")}, z_frame)
         full_row = wide.to_numpy(dtype=float)[0]
         layout = unfolded_layout(self.feature_columns_)
         n = self.n_timesteps_

@@ -649,6 +649,33 @@ def test_batch_dtw_keeps_each_batch_key_when_the_keys_differ_in_type() -> None:
     assert len(outputs["aligned_batch_dfdict"][1]) == 100
 
 
+def test_batch_dtw_carries_a_text_column_along() -> None:
+    """A phase label that is not aligned on takes the nearest sample's value (BAT-23).
+
+    The oracle is the numeric tag the label was cut from: after the alignment the two still agree,
+    but for the one sample beside each change of phase.
+    """
+    batches = {}
+    for name, n in {"A": 30, "B": 41, "C": 36}.items():
+        frame = _warped_batch(n)
+        frame["ramp"] = np.linspace(0.0, 1.0, n) ** 1.2
+        frame["phase"] = np.where(frame["ramp"] < 0.3, "heat", np.where(frame["ramp"] < 0.7, "hold", "cool"))
+        batches[name] = frame
+    aligned = batch_dtw(batches, ["a", "b"], "A", {"show_progress": False})["aligned_batch_dfdict"]
+    plain = {name: frame.drop(columns="phase") for name, frame in batches.items()}
+    without = batch_dtw(plain, ["a", "b"], "A", {"show_progress": False})["aligned_batch_dfdict"]
+    for name, frame in aligned.items():
+        assert list(frame.columns) == ["batch_id", "a", "b", "ramp", "phase"]
+        pd.testing.assert_frame_equal(frame.drop(columns="phase"), without[name])
+        assert frame["phase"].drop_duplicates().tolist() == ["heat", "hold", "cool"]
+        assert (frame["phase"] != frame["phase"].shift()).sum() == 3
+        # One sample of the 30-sample reference covers about 0.05 of the ramp.
+        clear = frame[(frame["ramp"] - 0.3).abs().gt(0.08) & (frame["ramp"] - 0.7).abs().gt(0.08)]
+        assert len(clear) > 60
+        cut = np.where(clear["ramp"] < 0.3, "heat", np.where(clear["ramp"] < 0.7, "hold", "cool"))
+        assert clear["phase"].tolist() == cut.tolist()
+
+
 def test_batch_dtw_runs_one_iteration_even_when_the_tolerance_is_already_met() -> None:
     """A tolerance above the norm of the unit weights (sqrt(2) here) used to skip the alignment and crash (#513)."""
     batches = {"x": _warped_batch(30), "y": _warped_batch(36)}

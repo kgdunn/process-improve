@@ -22,7 +22,7 @@ from sklearn.utils.validation import check_is_fitted
 from ..multivariate._common import NotEnoughVarianceError, user_stacklevel
 from ..multivariate.methods import PCA, MCUVScaler
 from .alignment_helpers import backtrack_optimal_path, distance_matrix
-from .data_input import check_valid_batch_dict, dict_to_wide, melted_to_dict
+from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide, melted_to_dict
 
 logger = logging.getLogger(__name__)
 
@@ -502,12 +502,10 @@ def align_with_path(md_path: np.ndarray, batch: pd.DataFrame) -> pd.DataFrame:
     from an out-of-space batch index (in the other), which mixed an unrelated row
     into the row-0 average (#197).
 
-    Non-numeric columns are carried through rather than averaged. A batch frame from
-    :func:`~process_improve.batch.data_input.melted_to_dict` still holds its identifier
-    column, and averaging a label is meaningless even when it happens to be a number:
-    with string identifiers it raised ``TypeError: unsupported operand type(s) for /``,
-    and with integer ones it silently wrote the mean of the identifier into the aligned
-    frame. Such a column is constant within a batch, so the first value is taken (#197).
+    Non-numeric columns are carried through rather than averaged: a label, such as the
+    batch identifier that :func:`~process_improve.batch.data_input.melted_to_dict` leaves
+    in the frame (#197) or the phase of each sample, has no average. Where several samples
+    map to the same reference index, the label is that of the middle one.
     """
     numeric = batch.select_dtypes(include="number")
     passthrough = batch.columns.difference(numeric.columns, sort=False)
@@ -529,10 +527,10 @@ def align_with_path(md_path: np.ndarray, batch: pd.DataFrame) -> pd.DataFrame:
         synced_values[group] = np.nanmean(values[md_path[starts[group] : ends[group], 1]], axis=0)
     synced = pd.DataFrame(synced_values, columns=numeric.columns)
 
+    middle = md_path[(starts + ends - 1) // 2, 1]
     for column in passthrough:
-        # Constant within a batch, so every row gets the same value and the column keeps
-        # its own dtype instead of being coerced into the float frame.
-        synced[column] = batch[column].iloc[0]
+        # Taken by row, so the column keeps its own dtype instead of being coerced into the float frame.
+        synced[column] = batch[column].iloc[middle].reset_index(drop=True)
 
     return pd.DataFrame(synced[batch.columns])
 
@@ -866,7 +864,9 @@ def batch_dtw(
         Batch data, in the standard format.
     columns_to_align : list
         Which columns to use during the alignment process. The others are aligned, but
-        get no weight, and therefore do not influence the objective function. A named
+        get no weight, and therefore do not influence the objective function. One that is
+        not numeric, such as the phase of each sample, is not interpolated: it takes the
+        value of the nearest sample. A named
         column that does not vary within any batch gets no weight either, with a warning
         naming it: it carries no information about timing.
     reference_batch : str
@@ -1166,7 +1166,8 @@ def _onto_time_axis(synced: pd.DataFrame, settings: dict) -> pd.DataFrame:
     -------
     pd.DataFrame
         One row per point of the time axis, with every column of ``synced`` but the
-        ``batch_id`` and ``_sequence_`` bookkeeping columns.
+        ``batch_id`` and ``_sequence_`` bookkeeping columns. A column that is not numeric
+        takes the value of the nearest sample.
     """
     time_axis = np.arange(0, settings["interpolate_time_axis_maximum"], settings["interpolate_time_axis_delta"])
     # The batch's samples are spread over the endpoints of the target axis rather than over
@@ -1177,9 +1178,13 @@ def _onto_time_axis(synced: pd.DataFrame, settings: dict) -> pd.DataFrame:
     # strips asserts, so under optimization it silently extrapolated instead (#197). Sharing
     # the endpoints makes any delta work and leaves nothing to assert.
     sequence = np.linspace(time_axis[0], time_axis[-1], synced.shape[0])
+    nearest = np.abs(time_axis[:, None] - sequence).argmin(axis=1)
     interpolated = pd.DataFrame()
     for column in synced:
         if column in ["batch_id", "_sequence_"]:
+            continue
+        if not pd.api.types.is_numeric_dtype(synced[column]):
+            interpolated[column] = synced[column].iloc[nearest].reset_index(drop=True)
             continue
         interpolated[column] = sp.interpolate.interp1d(
             sequence, synced[column], kind=settings["interpolate_method"], assume_sorted=True
@@ -1606,7 +1611,8 @@ def unfold_blocks(
         )
 
     unfolded: dict[str, pd.DataFrame] = {}
-    for name, batches in blocks.items():
+    for name, block in blocks.items():
+        batches = _without_batch_id(block)
         check_valid_batch_dict(batches, no_nan=True)
         unfolded[name] = dict_to_wide(batches, group_by_batch=group_by_batch)
 
