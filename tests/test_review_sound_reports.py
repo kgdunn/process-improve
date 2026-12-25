@@ -849,6 +849,9 @@ def test_coefficients_without_their_signs_beside_signed_t_ratios_are_wrong() -> 
     data = faint(1)
     review = reviewed(data, plain(changed(fitted(data), lambda rows: [[abs(b), s, t, p] for b, s, t, p in rows]), 4))
     assert called_wrong(review) == ["Coefficient of Time on y"]
+    cells = [[t.replace(":", " x "), f"{abs(r.b):.4f}", f"{r.t:.2f}"] for t, r in fitted(data).iterrows()]
+    alone = reviewed(data, printed(["Term", "Coefficient", "t"], cells))
+    assert called_wrong(alone) == ["Coefficient of Time on y"], "with no column of errors"
 
 
 @pytest.mark.slow
