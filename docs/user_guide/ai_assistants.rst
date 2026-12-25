@@ -175,7 +175,7 @@ review counts three kinds of number apart: those that are the fit's; those that 
 whole column, such as effects under the heading "Coefficient", which it names, and leaves to you when the column's own
 heading does not say so; and those that are wrong, because they are out of line with their column or their row. A
 caption or footnote that says how a statistic was made, such as "p-values adjusted by ...", only keeps its column from
-being compared; no words of the report confirm a number. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
+being judged; no words of the report confirm a number. `Second opinion <https://factori.al/second-opinion/>`_ runs the same rules in your browser, on a
 table you paste.
 
 An assistant somewhere else

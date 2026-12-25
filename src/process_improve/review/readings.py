@@ -37,7 +37,7 @@ AT_ODDS = (
 #: How the note ends of the numbers that are out of line with a column, and that another reading gives.
 MIXED = "one column holds one or the other."
 #: How the note ends of a column that is held to its own row alone.
-UNJUDGED = "so that column was not compared with the fit."
+UNJUDGED = "so that column was not judged by the fit."
 #: How the note of a reading ends that a heading states, and that of one that no heading does.
 SAID = "says."
 CHECK = "Check that the report says so."

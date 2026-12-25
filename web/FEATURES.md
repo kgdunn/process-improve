@@ -1576,7 +1576,7 @@ What a careful reader, or an organization, asks before using a tool.
     follows from that). In a column that holds effects in some rows and coefficients in others,
     the rows that are not the fit's are named, and no other row is called wrong. A heading that
     names what the rules do not compute, such as robust errors, keeps its column from being
-    compared; so does a caption or footnote of the table that says it of the statistic by name
+    judged; so does a caption or footnote of the table that says it of the statistic by name
     ("p-values adjusted by ..."), which the review quotes. No other words of the report change
     a mark, and none confirm a number. A column or a table that was not read is named, and so is
     how many runs the check for runs out of line could not judge. The review says that fixed rules wrote it, leaves the checks

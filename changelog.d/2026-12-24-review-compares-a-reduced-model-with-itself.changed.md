@@ -14,5 +14,5 @@
   those of one factor, sizes with no sign, 0 to 1, the normal distribution. The check then says how the numbers stand to
   the fit's, and that it cannot tell. A number out of line with its column or its row is wrong, and in a column that
   mixes effects with coefficients only the rows that are not the fit's are. A caption or footnote that ties a statistic
-  to a method ("p-values adjusted by ...") only keeps that column from being compared, and is quoted. No words of the
+  to a method ("p-values adjusted by ...") only keeps that column from being judged, and is quoted. No words of the
   report confirm a number, and a column or a table that was not read is said to be not read.
