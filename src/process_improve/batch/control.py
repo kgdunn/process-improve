@@ -265,8 +265,9 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
         applied to every free column of that tag. Tighten the box inward by
         roughly two control-error standard deviations, so optimized setpoints
         do not sit on the actuator rails where clipping biases the realized
-        mean. A tag without a free column is refused with a ``ValueError``,
-        here and in ``rate_limits``: its limit could not be kept.
+        mean. Here and in ``rate_limits``, a tag of the model without a free
+        column is accepted and limits nothing, so one dict serves every decision
+        point; a key that is not a tag of the model raises a ``ValueError``.
     rate_limits : dict, optional
         Per-tag limit on the change between consecutive samples, in
         engineering units, ``{tag: max_step}``. Applied between consecutive
@@ -345,10 +346,9 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
     layout = unfolded_layout(model.feature_columns_)
     free_tags = layout.tags[free_mask].tolist()
     free_samples = layout.sequence[free_mask]
-    _check_keys(bounds, free_tags, "bounds", "tags of the free columns")
-    _check_keys(rate_limits, free_tags, "rate_limits", "tags of the free columns")
-    # A seam value limits nothing by itself, so one for a tag that is not free drops no limit.
-    _check_keys(seam, layout.tags[~layout.is_z].tolist(), "seam", "tags of the model")
+    model_tags = [*layout.tags[~layout.is_z].tolist(), *free_tags]  # an initial condition can be a free column
+    for option, argument in ((bounds, "bounds"), (rate_limits, "rate_limits"), (seam, "seam")):
+        _check_keys(option, model_tags, argument, "tags of the model")
     pattern_mask = observed_mask | free_mask
 
     A = model.x_loadings_.shape[1]  # the fitted width, also when n_components=None
@@ -795,8 +795,8 @@ class MidCourseCorrector:
         if missing_columns:
             raise ValueError(f"nominal_schedule is missing columns for mv_tags: {missing_columns}.")
         _check_keys(weights, _DEFAULT_WEIGHTS, "weights", "terms of the objective")
-        _check_keys(bounds, mv_tags, "bounds", "in mv_tags")
-        _check_keys(rate_limits, mv_tags, "rate_limits", "in mv_tags")
+        _check_keys(bounds, model.tag_names_, "bounds", "tags of the model")
+        _check_keys(rate_limits, model.tag_names_, "rate_limits", "tags of the model")
         self.model = model
         self.nominal_schedule = nominal_schedule
         self.mv_tags = list(mv_tags)
