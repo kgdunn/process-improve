@@ -17,6 +17,7 @@ except ImportError:  # pragma: no cover - exercised via env-without-ruptures
 
     rpt = _MissingExtra("ruptures", "batch")  # type: ignore[assignment]
 
+from .._warnings import user_stacklevel
 from ..bivariate.methods import find_elbow_point
 from ..regression.methods import repeated_median_slope
 
@@ -548,20 +549,47 @@ def f_max(
     return output.rename(columns=dict(zip(tags, f_names, strict=False)))
 
 
-def _age_at(prepared: DataFrameGroupBy, extreme: str) -> pd.DataFrame:
+def _age_at(
+    data: pd.DataFrame,
+    tags: list[str] | None,
+    batch_col: str | None,
+    phase_col: str | None,
+    age_col: str | None,
+    extreme: str,
+) -> pd.DataFrame:
     """
-    Return the index label at which each tag reaches its extreme, per batch and phase.
+    Return the age at which each tag reaches its extreme, per batch and phase: see :func:`f_agemin`.
 
     ``extreme`` is ``"idxmin"`` or ``"idxmax"``. A tag with no observed value in a batch has no
     such label, so it is NaN there, as :func:`f_min` and :func:`f_max` give for that batch.
     pandas refuses such a group in ``idxmin`` and ``idxmax``, with a ValueError from 3.0 (#1184).
     A missing value among observed ones is skipped.
     """
+    if age_col is not None and age_col not in data and age_col not in data.index.names:
+        raise KeyError(f"The age_col {age_col!r} is neither a column nor the index of the dataframe.")
+    prepared, tags, _, prepared_data = _prepare_data(data, tags, batch_col, phase_col, age_col)
+    labels = prepared_data.index
+    if (
+        age_col is None
+        and pd.api.types.is_integer_dtype(labels)
+        and labels.is_unique
+        and batch_col in prepared_data
+        and len(prepared_data[batch_col].unique()) > 1
+    ):
+        warnings.warn(
+            "f_agemin and f_agemax return the index label, and the integer labels of this data never repeat from one "
+            "batch to the next, as when the rows of stacked batches are numbered straight through. Such a label "
+            "is a position in the data, not an age in the batch. Pass age_col, the column with the time or the "
+            "sample number within the batch, to get the age.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
 
     def label_at_extreme(values: pd.Series) -> object:
         return getattr(values, extreme)() if values.notna().any() else np.nan
 
-    return prepared.agg(label_at_extreme)
+    base_name = extreme.replace("idx", "age")
+    return prepared.agg(label_at_extreme).rename(columns={tag: f"{tag}_{base_name}" for tag in tags})
 
 
 def f_agemin(
@@ -569,24 +597,25 @@ def f_agemin(
     tags: list[str] | None = None,
     batch_col: str | None = None,
     phase_col: str | None = None,
+    age_col: str | None = None,
 ) -> pd.DataFrame:
     """
     Feature:    agemin.
 
-    The age - the index label, i.e. the time stamp or sample number - at which
-    each tag attained its minimum value, for the given tags in ``tags``,
+    The age at which each tag attained its minimum value, for the given tags in ``tags``,
     for each unique batch in the ``batch_col`` indicator column, and
     within each unique phase, per batch, of the ``phase_col`` column.
+
+    The age is the value in the ``age_col`` column at that sample. Without ``age_col`` it is
+    the index label, which is an age only if the index holds the time or the sample number of
+    each batch. When batches are stacked and the rows numbered straight through, the label
+    counts from the top of the data; a ``UserWarning`` says so.
 
     A batch in which a tag has no observed value gets NaN, as in `f_min` and `f_max`.
 
     See also: f_min, f_agemax
     """
-    base_name = "agemin"
-    prepared, tags, output, _ = _prepare_data(data, tags, batch_col, phase_col)
-    f_names = [(tag + "_" + base_name) for tag in tags]
-    output = _age_at(prepared, "idxmin")
-    return output.rename(columns=dict(zip(tags, f_names, strict=False)))
+    return _age_at(data, tags, batch_col, phase_col, age_col, "idxmin")
 
 
 def f_agemax(
@@ -594,24 +623,25 @@ def f_agemax(
     tags: list[str] | None = None,
     batch_col: str | None = None,
     phase_col: str | None = None,
+    age_col: str | None = None,
 ) -> pd.DataFrame:
     """
     Feature:    agemax.
 
-    The age - the index label, i.e. the time stamp or sample number - at which
-    each tag attained its maximum value, for the given tags in ``tags``,
+    The age at which each tag attained its maximum value, for the given tags in ``tags``,
     for each unique batch in the ``batch_col`` indicator column, and
     within each unique phase, per batch, of the ``phase_col`` column.
+
+    The age is the value in the ``age_col`` column at that sample. Without ``age_col`` it is
+    the index label, which is an age only if the index holds the time or the sample number of
+    each batch. When batches are stacked and the rows numbered straight through, the label
+    counts from the top of the data; a ``UserWarning`` says so.
 
     A batch in which a tag has no observed value gets NaN, as in `f_min` and `f_max`.
 
     See also: f_max, f_agemin
     """
-    base_name = "agemax"
-    prepared, tags, output, _ = _prepare_data(data, tags, batch_col, phase_col)
-    f_names = [(tag + "_" + base_name) for tag in tags]
-    output = _age_at(prepared, "idxmax")
-    return output.rename(columns=dict(zip(tags, f_names, strict=False)))
+    return _age_at(data, tags, batch_col, phase_col, age_col, "idxmax")
 
 
 def f_last(

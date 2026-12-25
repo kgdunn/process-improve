@@ -375,6 +375,8 @@ _FEATURES: dict[str, Callable[..., pd.DataFrame]] = {
 #: The column that tells the batches apart once they are stacked. It holds each batch's
 #: position in the dict, not its key, so a key of any type, a tuple among them, is safe.
 _POSITION = "__batch_position__"
+#: The copy of the ``age_col`` column that "agemin" and "agemax" read.
+_AGE = "__batch_age__"
 
 
 class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
@@ -394,13 +396,18 @@ class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
         The features to compute, from ``"mean"``, ``"median"``, ``"std"``, ``"iqr"``,
         ``"robust_mad"``, ``"sum"``, ``"min"``, ``"max"``, ``"agemin"``, ``"agemax"``,
         ``"last"`` and ``"count"``. The default is ``("mean", "std", "min", "max", "last")``.
-        ``"agemin"`` and ``"agemax"`` report the label of each batch's own index where the
-        tag is lowest or highest: a sample number, or a time stamp when the index holds time.
+        ``"agemin"`` and ``"agemax"`` report the value of ``age_col`` where the tag is lowest
+        or highest or, without ``age_col``, the label of each batch's own index there: a sample
+        number, or a time stamp when the index holds time.
     tags : list or None, optional
         The tags to summarize. ``None`` (the default) takes every numeric column of the first
         batch. A batch identifier left in each frame, as
         :func:`~process_improve.batch.melted_to_dict` leaves it, is a numeric column too:
         name the ``tags`` to leave it out.
+    age_col : str or None, optional
+        The column with the time or the sample number within the batch, for ``"agemin"`` and
+        ``"agemax"``; no other feature reads it. Name it when the index of each frame does not
+        start again with each batch, as after :func:`~process_improve.batch.melted_to_dict`.
 
     Attributes
     ----------
@@ -433,15 +440,18 @@ class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
     _parameter_constraints: typing.ClassVar = {
         "features": [list, tuple],
         "tags": ["array-like", None],
+        "age_col": "no_validation",
     }
 
     def __init__(
         self,
         features: Sequence[str] = ("mean", "std", "min", "max", "last"),
         tags: list | None = None,
+        age_col: str | None = None,
     ) -> None:
         self.features = features
         self.tags = tags
+        self.age_col = age_col
 
     def _checked_tags(self, X: object, tags: Sequence | None, caller: str) -> list:
         """Refuse what is not a dict of batches, and return the tags, each numeric and in every batch."""
@@ -452,6 +462,10 @@ class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
         if not X:
             raise ValueError(f"{caller} needs at least one batch; got an empty dict.")
         first = X[next(iter(X))]
+        if self.age_col is not None:
+            without_age = [batch_id for batch_id, batch in X.items() if self.age_col not in batch]
+            if without_age:
+                raise ValueError(f"{caller} needs the age_col {self.age_col!r} in every batch; not in: {without_age}.")
         if tags is None:
             return list(first.select_dtypes(include="number").columns)
         tags = list(tags)
@@ -519,13 +533,20 @@ class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
 
     def _extract(self, X: dict[Hashable, pd.DataFrame]) -> pd.DataFrame:
         """Stack the batches, compute each feature per batch, and join the results side by side."""
-        # Each batch keeps its own index, so "agemin" and "agemax" report a label of that batch.
+        # Each batch keeps its own index, so "agemin" and "agemax" report a label of that batch. The
+        # age goes in as a copy, under a name of its own, so the age column can be a tag as well.
         stacked = pd.concat(
-            [batch[self.tags_].assign(**{_POSITION: position}) for position, batch in enumerate(X.values())]
+            [
+                batch[self.tags_].assign(
+                    **{_POSITION: position}, **({} if self.age_col is None else {_AGE: batch[self.age_col]})
+                )
+                for position, batch in enumerate(X.values())
+            ]
         )
         blocks = []
         for name in self.features:
-            block = _FEATURES[name](stacked, tags=list(self.tags_), batch_col=_POSITION)
+            age = {"age_col": _AGE} if self.age_col is not None and name in ("agemin", "agemax") else {}
+            block = _FEATURES[name](stacked, tags=list(self.tags_), batch_col=_POSITION, **age)
             blocks.append(block.droplevel(1))  # the extractors also group by a phase; there is one
         table = pd.concat(blocks, axis=1).reindex(range(len(X)))
         table.index = pd.Index(list(X), name="batch_id", tupleize_cols=False)
