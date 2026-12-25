@@ -216,4 +216,5 @@ def test_a_variant_of_more_components_than_columns_is_stored_as_earlier_versions
     rows = variant.fit(project.table()).rows()
     assert list(rows.columns) == [1, 2, "T2", "SPE", "excluded"]
     np.testing.assert_array_equal(stored, rows.to_numpy(dtype=float))
-    assert Project.open(content).reproduces
+    opened = Project.open(content)
+    assert opened.reproduces
