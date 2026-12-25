@@ -1072,21 +1072,25 @@ Also:
     says so. Where the design or the results so far cannot tell an interaction from a shift,
     the page names the two factors, takes it that they do not act together, and says what
     settles it: the results still to come, every run made again, or center runs in the next
-    study. A setting typed as it was measured, a little off its level, does not tell the two
-    apart: an interaction or a curve that only such differences tell from the shift is
-    treated as the plan's is, and where they are just large enough to tell it, the page says
-    how roughly the shift is known. Where a curve is one with the shift, as in a cube and
-    its axial runs before their center runs have results, it suggests no run, and says what
-    settles that. When the model expects less than 1% more, it says to confirm the best
-    settings instead. A window typed in Learn for another response steers the runs toward
-    it: each response held has a model of its own, the gain at a run is weighted by the
-    chance that every model's mean is inside its window there, and each run shows that
-    chance. While by the models no run so far is inside the windows, the first run goes
-    where they are likeliest to be met. A window of one value, or a response whose results
-    are all the same, is refused, and new results or windows take the runs shown away. The
-    model can put two runs closer together than a plant sets them apart: a run that,
-    rounded, is a run above it is left out, and the page says how many of the runs asked for
-    were left out that way.
+    study. How well the runs tell them apart decides, on the settings planned and on those
+    typed as they were measured: a term with less than 1% of its own beside the others is
+    left out. A factor gets a curve where some runs are set in the middle of its range,
+    half-way to an end or nearer the middle, and some farther out, and where its runs in the
+    middle are not just those of the factors before it. Where a shift is known only roughly,
+    the page says so with its interval: a central composite design of 3 or 4 factors in 2
+    blocks with 1 center run says it on its plan. Where the curves leave no room for the
+    interactions beside the shifts, the page says that it fits the curves. Where a curve is
+    one with the shift, as in a cube and its axial runs before their center runs have
+    results, it suggests no run, and says what settles that. When the model expects less
+    than 1% more, it says to confirm the best settings instead. A window typed in Learn for
+    another response steers the runs toward it: each response held has a model of its own,
+    the gain at a run is weighted by the chance that every model's mean is inside its window
+    there, and each run shows that chance. While by the models no run so far is inside the
+    windows, the first run goes where they are likeliest to be met. A window of one value,
+    or a response whose results are all the same, is refused, and new results or windows
+    take the runs shown away. The model can put two runs closer together than a plant sets
+    them apart: a run that, rounded, is a run above it is left out, and the page says how
+    many of the runs asked for were left out that way.
 - **Every move has its price.** Each way to go on says how many runs it adds and what the
   study then holds: "8 more runs: 19 in this study". A campaign says how many runs it holds
   so far.

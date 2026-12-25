@@ -14464,21 +14464,16 @@ def suggest_runs(request: dict) -> dict:
 #: can hardly tell it apart: 1 less the R squared of the correlation the library calls two columns aliased at.
 ONE_WITH_OTHERS = 1 - _FULL_ALIAS_THRESHOLD**2
 
-#: The stricter line, the variance inflation past which the page judges no factor alone: a fit that settings off the
-#: plan made too full is thinned at it, and past it the shifts between the blocks are said to be known only roughly.
+#: The stricter line, the variance inflation past which the page judges no factor alone: a fit too full for the
+#: interactions is thinned at it, and past it the shifts between the blocks are said to be known only roughly.
 NEARLY_ONE_WITH_OTHERS = 1 / TANGLED_VIF
 
-
-#: How far from an end of its range a setting may be typed, in coded units, and still be a run at that end: two thirds,
-#: so that the middle third of the range is where a run is made to see a curve.
+#: Half-way from the middle of a factor's range to an end, in coded units: a run set farther out is a run at that end,
+#: and one set here or nearer the middle is a run in the middle, which is what sees a curve.
 #:
-#: shortcut: a factor planned at -1, -0.5, 0.5 and 1 alone loses its square once a setting is typed off its level; take
-#: the levels from the plan, and not from the settings typed, when such a plan comes in blocks.
-NEAR_AN_END = 2 / 3
-
-#: Two settings of one factor closer than this, in coded units, and not equal, are one level of the plan typed as it was
-#: measured: a twentieth of the range. A plan sets its own levels farther apart.
-ONE_LEVEL = 0.1
+#: shortcut: a factor whose every setting is on one side of this gets no curve, and levels of -1, -0.5, 0.5 and 1 are on
+#: it, so a setting typed 1% off may cross; read the levels from the plan when such studies come in blocks.
+HALFWAY_TO_AN_END = 0.5
 
 
 class _ShiftModel(NamedTuple):
@@ -14487,21 +14482,16 @@ class _ShiftModel(NamedTuple):
     ``terms`` are the model's, each the places of the factors it multiplies: ``(0,)`` for a main effect, ``(0, 0)`` for
     a square. ``one_with`` is ``"factors"`` or ``"curve"`` where the main effects or the squares cannot be told from
     the shifts, so that no shift is fitted; ``left_out`` are the two-factor interactions that cannot, each alone, or,
-    with ``together``, only as a group. ``off_plan`` says that settings a little off their levels gave some term a
-    column of its own that says next to nothing, so that it is left out.
+    with ``together``, only as a group. ``barely`` says that the runs tell a little of what is given up, too little to
+    fit it, and ``for_curve`` that they would tell every one of the group without the squares.
     """
 
     terms: list[tuple[int, ...]]
     one_with: str | None = None
     left_out: list[tuple[int, ...]] = []  # noqa: RUF012 - a named tuple's default, never changed
     together: bool = False
-    off_plan: bool = False
-
-
-def _typed_off_levels(coded: np.ndarray) -> bool:
-    """Say whether some runs' settings are off a level that others have, by less than a plan sets two levels apart."""
-    apart = np.diff(np.sort(coded, axis=0), axis=0)
-    return bool(((apart > ALIAS_TOLERANCE) & (apart < ONE_LEVEL - ALIAS_TOLERANCE)).any())
+    barely: bool = False
+    for_curve: bool = False
 
 
 def _left_beside(matrix: np.ndarray, column: np.ndarray) -> float:
@@ -14516,17 +14506,13 @@ def _left_beside(matrix: np.ndarray, column: np.ndarray) -> float:
 
 
 class _Fitted(NamedTuple):
-    """Terms taken one by one into a fit: those it ``holds``, those ``wholly`` or ``nearly`` a sum of the ones before,
-    and those ``one_with_shifts``, which only the shifts between the blocks stand in for. ``off_plan`` says that one of
-    them has a little of its own, which the settings of a plan do not give.
+    """Terms taken one by one into a fit: those it ``holds``, those ``wholly`` a sum of the ones before, and those
+    ``one_with_shifts``, which only the shifts between the blocks stand in for, each with what they leave of it.
     """
 
     holds: list[tuple[int, ...]]
     wholly: list[tuple[int, ...]]
-    nearly: list[tuple[int, ...]]
-    one_with_shifts: list[tuple[int, ...]]
-    shift_left: float
-    off_plan: bool = False
+    one_with_shifts: dict[tuple[int, ...], float]
 
 
 def _taken_in(
@@ -14534,28 +14520,44 @@ def _taken_in(
 ) -> _Fitted:
     """Take terms into a fit of the ones ``before``, one by one, each where the others leave more than ``line`` of it.
 
-    ``shift_left`` is what the terms held then leave of the shift between the blocks that they leave least of.
+    One that they leave less of, and more than rounding, is in none of the lists: it is left out.
     """
     # Met to rounding, so that a column on the line falls on one side of it on every processor and in any units.
     line += relative_tolerance(1.0)
     alone = _terms_matrix(coded, before)
     beside = np.column_stack([alone[:, :1], shifts, alone[:, 1:]])
-    found, off_plan = _Fitted([], [], [], [], 0.0), False
+    found = _Fitted([], [], {})
     for term in terms:
         column = coded[:, list(term)].prod(axis=1)
         left = _left_beside(alone, column)
         if left <= line:
-            (found.nearly if left else found.wholly).append(term)
-            off_plan = off_plan or left > 0
+            if not left:
+                found.wholly.append(term)
             continue
         found.holds.append(term)
         alone = np.column_stack([alone, column])
         if (left := _left_beside(beside, column)) <= line:
-            found.one_with_shifts.append(term)
-            off_plan = off_plan or left > 0
+            found.one_with_shifts[term] = left
         else:
             beside = np.column_stack([beside, column])
-    return found._replace(shift_left=_shift_left(alone, shifts), off_plan=off_plan)
+    return found
+
+
+def _with_own_curve(coded: np.ndarray) -> list[int]:
+    """List the factors whose square has a column of its own among the squares, by where their runs were set.
+
+    A run is at an end of a factor's range or in the middle (:data:`HALFWAY_TO_AN_END`), and a square counts where the
+    column of a factor's runs at an end is not a sum of those of the factors before it. No line on precision says
+    this: a two-level factor has a square of 1 in every run, and one with center runs that of every other factor, but
+    settings scattered by 10% leave each up to 17% of its own, more than some plans leave their squares.
+    """
+    at_an_end = (np.abs(coded) > HALFWAY_TO_AN_END + relative_tolerance(1.0)).astype(float)
+    own, zones = [], np.ones((len(coded), 1))
+    for i, column in enumerate(at_an_end.T):
+        if _left_beside(zones, column):
+            own.append(i)
+            zones = np.column_stack([zones, column])
+    return own
 
 
 def _shift_left(matrix: np.ndarray, shifts: np.ndarray) -> float:
@@ -14570,55 +14572,66 @@ def _shift_left(matrix: np.ndarray, shifts: np.ndarray) -> float:
 def _shift_model(coded: np.ndarray, blocks: np.ndarray) -> _ShiftModel:
     """Return the largest model of the runs, coded, that they tell apart from the shifts between their blocks.
 
-    The model and one shift a block are one fit, and a term is in it where the other columns leave something of its
-    own. Where settings were typed as they were measured (:func:`_typed_off_levels`) that is more than
-    :data:`ONE_WITH_OTHERS`: by precision, and not by rank, since such a setting gives any column a little. An
-    interaction that the shifts stand in for is left out by name, and the others stay; squares that do are not, since
-    without the curve the best is at a corner by construction. The model may use every run. Past
+    The model and one shift a block are one fit, and a term is in it where the other columns leave more than
+    :data:`ONE_WITH_OTHERS` of its own: by precision, and not by rank, since a setting typed as it was measured gives
+    any column a little. An interaction that the shifts stand in for is left out by name, and the others stay; squares
+    that do are not, since without the curve the best is at a corner by construction. The model may use every run. Past
     :data:`MAX_INTERACTION_FACTORS` factors it holds the main effects, as the page models no more there.
 
-    Settings off the plan can leave a fit too full to hold every interaction beside the shifts, where the plan's was
-    not. It is then thinned at the stricter line, :data:`NEARLY_ONE_WITH_OTHERS`, before the interactions are given up
-    as a group.
+    A fit too full to hold every interaction beside the shifts is thinned at the stricter line,
+    :data:`NEARLY_ONE_WITH_OTHERS`, before the interactions are given up as a group.
     """
-    found = _shift_model_at(coded, blocks, ONE_WITH_OTHERS if _typed_off_levels(coded) else 0.0)
-    if not (found.together and found.off_plan):
+    found = _shift_model_at(coded, blocks, ONE_WITH_OTHERS)
+    if not found.together:
         return found
     thinned = _shift_model_at(coded, blocks, NEARLY_ONE_WITH_OTHERS)
     return found if thinned.together or thinned.one_with else thinned
 
 
 def _shift_model_at(coded: np.ndarray, blocks: np.ndarray, line: float) -> _ShiftModel:
-    """Return :func:`_shift_model`'s model, its squares and interactions held to ``line``."""
-    fewest = min(line, ONE_WITH_OTHERS) + relative_tolerance(1.0)  # what the main effects and the shifts are held to
+    """Return :func:`_shift_model`'s model, its interactions held to ``line``.
+
+    The interactions are given up as a group where all of them at once leave next to nothing of a shift and took
+    nearly all that the main effects and squares had left of it. The second matters where the squares leave the shift
+    little already: scattered settings let any three columns take some of that.
+    """
+    fewest = ONE_WITH_OTHERS + relative_tolerance(1.0)  # what the main effects and the shifts are held to
     k, labels = coded.shape[1], np.unique(blocks)
     shifts = (blocks[:, None] == labels[1:]).astype(float)
     mains = [(i,) for i in range(k)]
-    first = _taken_in(coded, shifts, [], mains, fewest)
-    if first.one_with_shifts and first.shift_left <= fewest:
+    first = _taken_in(coded, shifts, [], mains, ONE_WITH_OTHERS)
+    if first.one_with_shifts and _shift_left(_terms_matrix(coded, first.holds), shifts) <= fewest:
         return _ShiftModel(mains, "factors")
     if k > MAX_INTERACTION_FACTORS:
         return _ShiftModel(mains)
     held = [*first.holds, *first.wholly]
-    squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k)], line)
-    # A factor run at its two ends alone knows nothing of a curve, however far from them its settings were measured.
-    near = NEAR_AN_END - ALIAS_TOLERANCE if line else 0.0  # with no line, the settings are the plan's own
-    ends = [i for i in range(k) if (np.abs(np.abs(coded[:, i]) - 1) < near).all()]
-    if at_ends := [term for term in [*squares.holds, *squares.nearly] if term[0] in ends]:
-        squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k) if (i, i) not in at_ends], line)
-    if squares.one_with_shifts and squares.shift_left <= fewest:
-        return _ShiftModel(mains, "curve", off_plan=not is_negligible(math.sqrt(squares.shift_left), 1.0))
+    squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k)], ONE_WITH_OTHERS)
+    known = [*squares.wholly, *((i, i) for i in _with_own_curve(coded))]
+    if not set(squares.holds) <= set(known):
+        squares = _taken_in(coded, shifts, held, sorted(known), ONE_WITH_OTHERS)
     base = [*held, *squares.holds]
+    base_left = _shift_left(_terms_matrix(coded, base), shifts)
+    if squares.one_with_shifts and base_left <= fewest:
+        return _ShiftModel(mains, "curve", barely=not is_negligible(math.sqrt(base_left), 1.0))
     pairs = list(itertools.combinations(range(k), 2))
     each = {pair: _taken_in(coded, shifts, base, [pair], line) for pair in pairs}
     left_out = [pair for pair in pairs if each[pair].one_with_shifts]
-    whole = _taken_in(coded, shifts, base, [pair for pair in pairs if pair not in left_out], line)
-    off_plan = bool(at_ends) or any(found.off_plan for found in (first, squares, whole, *each.values()))
+    others = [pair for pair in pairs if pair not in left_out]
     curve = sorted([*squares.holds, *squares.wholly])
-    if whole.one_with_shifts and whole.shift_left <= fewest:
-        known = [pair for pair in pairs if each[pair].holds]
-        return _ShiftModel([*mains, *curve], left_out=known, together=True, off_plan=off_plan)
-    return _ShiftModel([*mains, *sorted([*whole.holds, *whole.wholly]), *curve], left_out=left_out, off_plan=off_plan)
+    with_pairs = _shift_left(_terms_matrix(coded, [*base, *others]), shifts)
+    if with_pairs <= min(fewest, ONE_WITH_OTHERS * base_left + relative_tolerance(base_left)):
+        full = np.column_stack([_terms_matrix(coded, [*held, *pairs]), shifts])
+        at = range(1 + len(held), 1 + len(held) + len(pairs))
+        return _ShiftModel(
+            [*mains, *curve],
+            left_out=[pair for pair in pairs if each[pair].holds],
+            together=True,
+            barely=not is_negligible(math.sqrt(with_pairs), 1.0),
+            for_curve=all(_left_beside(np.delete(full, i, axis=1), full[:, i]) > fewest for i in at),
+        )
+    whole = _taken_in(coded, shifts, base, others, line)
+    barely = any(each[pair].one_with_shifts[pair] for pair in left_out)
+    return _ShiftModel([*mains, *sorted([*whole.holds, *whole.wholly]), *curve], left_out=left_out, barely=barely)
 
 
 def _terms_matrix(coded: np.ndarray, terms: list[tuple[int, ...]]) -> np.ndarray:
@@ -14690,7 +14703,7 @@ def _shifts_told_apart(
     if found.one_with == "curve":
         raise StepToTakeError(
             f"These runs cannot tell whether the response curves or the blocks differ: a curve over {_listed(names)} "
-            f"and a shift between the blocks give {'nearly ' if found.off_plan else ''}the same results, and each "
+            f"and a shift between the blocks give {'nearly ' if found.barely else ''}the same results, and each "
             "would send the next runs elsewhere. "
             f"{_what_settles(request, spec)}"
         )
@@ -14698,14 +14711,17 @@ def _shifts_told_apart(
     if not found.left_out:
         return rough
     after = f" {rough}" if rough else ""
-    told, runs = (
-        ("can hardly", "these runs, whose settings differ from the plan by too little")
-        if found.off_plan
-        else ("cannot", "these runs")
-    )
+    told = "can hardly" if found.barely else "cannot"
+    if found.for_curve:
+        curve = _listed([names[term[0]] for term in found.terms if len(term) > len(set(term))])
+        return (
+            f"Beside a curve over {curve}, these runs {told} tell which factors act together from the shift between "
+            "the blocks, so the shift may hold some of that: the suggestion fits the curve, and takes it that no two "
+            f"factors act together. {_what_settles(request, spec, together=True)}{after}"
+        )
     if found.together or len(found.left_out) > MOST_PAIRS_NAMED:
         return (
-            f"Whether two factors act together {told} be told from the shift between the blocks in {runs}, so the "
+            f"Whether two factors act together {told} be told from the shift between the blocks in these runs, so the "
             "shift may hold it: the suggestion takes it that they do not. "
             f"{_what_settles(request, spec, together=found.together)}{after}"
         )
@@ -14716,7 +14732,7 @@ def _shifts_told_apart(
     left_out = _terms_matrix(x, found.left_out)[:, 1:].T
     as_one = any(sum(_left_beside(one[:, None], other) <= ONE_WITH_OTHERS for other in every) > 1 for one in left_out)
     return (
-        f"Whether {_listed(pairs, 'or')} act together {told} be told from the shift between the blocks in {runs}: "
+        f"Whether {_listed(pairs, 'or')} act together {told} be told from the shift between the blocks in these runs: "
         f"the suggestion takes it that they do not. {_what_settles(request, spec, as_one=as_one)}{after}"
     )
 
@@ -14724,18 +14740,20 @@ def _shifts_told_apart(
 def _shifts_known_roughly(
     coded: np.ndarray, y: np.ndarray, block: np.ndarray, of_design: np.ndarray, spec: dict
 ) -> str | None:
-    """Say how roughly the shifts are known, where only settings off the plan tell a term of the model from them.
+    """Say how roughly the shifts are known where the runs hardly tell a term of the model from them, else None.
 
-    A setting typed 3 to 10% of its range off its level can be enough to take a term into the fit, and hardly enough to
-    know it: the shift beside it then has a wide interval, which the best so far and the prediction share. None where
-    the model's terms are known, or the plan's own settings leave the shift as it is.
+    A term can be known well enough to be in the fit and no better, by a setting typed some way off its level or by
+    the plan itself, as a central composite design in 2 blocks with 1 center run. The shift beside it then has a wide
+    interval, which the best so far and the prediction share.
     """
     compared = _with_results(block, of_design)
     x, b = coded[compared], block[compared]
     found = _shift_model(x, b)
+    if found.together:  # what is said of the group holds more than an interval that takes it for zero
+        return None
     matrix, shifts = _terms_matrix(x, found.terms), (b[:, None] == np.unique(b)[1:]).astype(float)
     both = np.column_stack([matrix, shifts])
-    if not _typed_off_levels(x) or _shift_left(matrix, shifts) > NEARLY_ONE_WITH_OTHERS:
+    if _shift_left(matrix, shifts) > NEARLY_ONE_WITH_OTHERS:
         return None
     beyond = [i + 1 for i, term in enumerate(found.terms) if len(term) > 1]
     hardly = (_left_beside(np.delete(both, i, axis=1), both[:, i]) for i in beyond)
