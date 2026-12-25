@@ -155,7 +155,8 @@ the last one that makes a column the row ids. Dropping or filtering rows changes
 that a step drops is out of the model with the rest, and undoing the step brings it back, still excluded,
 as it brings back the rows of a set. The same bytes
 read with the first column as ids and without it are two tables here. When the ids come from elsewhere,
-the exclusions, the sets and the charts go, and a sentence above the table says how many were not kept.
+the exclusions, the sets and the charts go. A sentence above the table counts what was on the page before and is
+not there after, whatever brought the table (`goneFrom`), and there is none when nothing is gone.
 When the file is another one, or read in another way, or a project is opened, the model's settings, the
 explanation and the cross-validation go too, and the page starts again. The text typed into the recipe's
 boxes stays, since the reader has not used it yet.

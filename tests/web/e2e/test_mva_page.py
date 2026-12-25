@@ -259,8 +259,9 @@ def project_of(
 
 
 def open_project(page: Any, project: dict) -> None:  # noqa: ANN401
+    opened = page.evaluate("window.__mva.state.opened")
     page.set_input_files("#open-project", project)
-    page.wait_for_function("window.__mva.state.recipe?.source.name === 'project.csv' && window.__mva.state.fit")
+    page.wait_for_function("n => window.__mva.state.opened > n && window.__mva.state.fit", arg=opened)
     ready(page)
 
 
@@ -315,6 +316,31 @@ def test_a_project_shows_its_own_exclusions_and_sets_and_nobody_else_s(page) -> 
     open_project(page, project_of(table_of(1), Variant("PCA", 2, excluded=(7, 8)), late=[20, 21]))
     assert held(page) == {"excluded": ["7", "8"], "sets": {"late": ["20", "21"]}}
     assert "23 rows fitted, 2 excluded" in page.text_content("#model-summary")
+
+
+def test_opening_a_project_says_only_what_is_gone(page, tmp_path) -> None:
+    open_table(page, "one.csv", table_of(1))
+    leave_marks(page)
+    before = held(page)
+    save_project(page, tmp_path / "own.mvproj")
+    page.set_input_files("#open-project", str(tmp_path / "own.mvproj"))
+    page.wait_for_function("window.__mva.state.project !== null && window.__mva.state.fit")
+    ready(page)
+    assert held(page) == before == {"excluded": ["0", "1", "2"], "sets": {"bad": ["0", "1"]}}
+    assert page.text_content("#rows-note") == ""
+    assert page.is_hidden("#rows-note")
+
+    # Two of the three exclusions, one of the set's two rows: one of each is gone.
+    open_project(page, project_of(table_of(1), Variant("PCA", 2, excluded=(1, 2, 9)), bad=[1]))
+    assert page.text_content("#rows-note") == (
+        'Not kept from the table before: 1 excluded row, 1 row of the set "bad". '
+        "Opening the project replaced what was there."
+    )
+    # None at all: the three on the page now, and the set.
+    open_project(page, project_of(table_of(1), Variant("PCA", 1)))
+    assert page.text_content("#rows-note").startswith(
+        'Not kept from the table before: 3 excluded rows, the set "bad". Opening'
+    )
 
 
 def test_the_same_file_and_a_recipe_step_keep_what_the_reader_chose(page) -> None:

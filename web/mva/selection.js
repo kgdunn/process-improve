@@ -48,6 +48,25 @@ export function idsComeFrom(recipe) {
   return JSON.stringify([readingOf(recipe), recipe.steps.slice(0, last + 1)]);
 }
 
+/**
+ * What a store held ({ excluded, sets }, as excluded() and sets() gave them) and does not hold any more: the count of
+ * excluded rows, and each set with the count of its rows, `whole` when the set itself is gone. An id is the same row
+ * only where `sameIds` says so; elsewhere nothing held before is known to be there.
+ */
+export function goneFrom(held, store, sameIds) {
+  const now = new Map(store.sets().map(({ name, rows }) => [name, rows]));
+  const missing = (rows, there) => (sameIds ? [...rows].filter((id) => !there.has(id)).length : rows.size);
+  return {
+    excluded: missing(held.excluded, store.excluded()),
+    sets: held.sets
+      .map(({ name, rows }) => {
+        const whole = !sameIds || !now.has(name);
+        return { name, whole, rows: whole ? rows.size : missing(rows, now.get(name)) };
+      })
+      .filter(({ whole, rows }) => whole || rows),
+  };
+}
+
 const checkDimension = (dim) => {
   if (!DIMENSIONS.includes(dim)) throw new Error(`Unknown dimension ${JSON.stringify(dim)}: use "rows" or "cols".`);
 };

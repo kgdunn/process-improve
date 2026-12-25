@@ -91,18 +91,16 @@ export function columnsSentence({ variables, variant, leftOut }) {
 }
 
 /**
- * What was not kept of the table before, and why; "" when nothing was held. `held` is the count of excluded rows,
- * the saved sets and the project's other models. A reading that is alike keeps those models, not their exclusions.
+ * What was on the page before a table was shown and is not there now, and why; "" when nothing is gone. `gone` is
+ * goneFrom's count, `others` the project's other models with the count of exclusions each has lost.
  */
-export function forgottenSentence({ excluded, sets, others }, { project, readAlike }) {
+export function goneSentence({ excluded, sets }, others, project) {
   const parts = [];
   if (excluded) parts.push(plural(excluded, "excluded row"));
-  if (sets.length) parts.push(`${sets.length === 1 ? "the set" : "the sets"} ${sets.map((s) => `"${s.name}"`).join(", ")}`);
-  if (readAlike)
-    for (const { name, excluded: rows } of others)
-      if (rows.length) parts.push(`${plural(rows.length, "excluded row")} of the model "${name}"`);
+  for (const { name, whole, rows } of sets) parts.push(whole ? `the set "${name}"` : `${plural(rows, "row")} of the set "${name}"`);
+  for (const { name, rows } of others) if (rows) parts.push(`${plural(rows, "excluded row")} of the model "${name}"`);
   if (!parts.length) return "";
-  const why = project ? "The project has its own" : "The row ids of this table name other rows";
+  const why = project ? "Opening the project replaced what was there" : "The row ids of this table name other rows";
   return `Not kept from the table before: ${parts.join(", ")}. ${why}.`;
 }
 

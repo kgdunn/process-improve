@@ -25,7 +25,7 @@ import {
   explanationTable,
   extent,
   fewerComponents,
-  forgottenSentence,
+  goneSentence,
   labelPositions,
   largestShift,
   loadingFigure,
@@ -475,22 +475,24 @@ describe("which model the page shows", () => {
     );
   });
 
-  test("what is not kept of the table before is counted, with the reason", () => {
-    const held = {
-      excluded: 3,
-      sets: [{ name: "upset" }],
-      others: [
-        { name: "Q", excluded: ["5"] },
-        { name: "R", excluded: [] },
-      ],
-    };
+  test("what is gone from the page is counted, with the reason, and nothing gone is nothing said", () => {
+    const gone = { excluded: 3, sets: [{ name: "upset", whole: true, rows: 3 }] };
     assert.equal(
-      forgottenSentence(held, { readAlike: false }),
+      goneSentence(gone, [], false),
       'Not kept from the table before: 3 excluded rows, the set "upset". The row ids of this table name other rows.',
     );
-    assert.match(forgottenSentence(held, { readAlike: true }), /the set "upset", 1 excluded row of the model "Q"\. The/);
-    assert.match(forgottenSentence({ ...held, sets: [] }, { project: true }), /3 excluded rows\. The project has its own/);
-    assert.equal(forgottenSentence({ excluded: 0, sets: [], others: held.others }, { readAlike: false }), "");
+    const others = [
+      { name: "Q", rows: 1 },
+      { name: "R", rows: 0 },
+    ];
+    assert.match(goneSentence(gone, others, false), /the set "upset", 1 excluded row of the model "Q"\. The/);
+    const part = { excluded: 1, sets: [{ name: "upset", whole: false, rows: 2 }] };
+    assert.equal(
+      goneSentence(part, [], true),
+      'Not kept from the table before: 1 excluded row, 2 rows of the set "upset". ' +
+        "Opening the project replaced what was there.",
+    );
+    assert.equal(goneSentence({ excluded: 0, sets: [] }, [{ name: "R", rows: 0 }], true), "");
   });
 
   test("a file opened by itself says which models are not saved any more", () => {

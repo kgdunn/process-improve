@@ -6,7 +6,7 @@
 // values the model never saw, only when asked, since it fits the model many times over.
 
 import { bindView } from "./link.js";
-import { Selection, idsComeFrom, readingOf } from "./selection.js";
+import { Selection, goneFrom, idsComeFrom, readingOf } from "./selection.js";
 import { DataTable } from "./table.js";
 import {
   barFigure,
@@ -19,7 +19,7 @@ import {
   explanationSentence,
   explanationTable,
   fewerComponents,
-  forgottenSentence,
+  goneSentence,
   largestShift,
   loadingFigure,
   percents,
@@ -175,28 +175,25 @@ function sayBeside(id, text) {
  * Show a table. The reader's exclusions and sets stay only while the row ids come from where they did (a recipe step,
  * or the same file read in the same way), so that they name the same rows. The model stays while the file is read
  * in the same way. A `project` brings its own of each, and a `file` opened by itself ends the project before it.
- * What is not kept is said beside the table.
+ * What was there before and is not there after is said beside the table.
  */
 function showTable(reply, { project = false, file = false } = {}) {
   const before = state.recipe;
-  const held = { excluded: store.excluded().size, sets: store.sets(), others: state.others };
+  const held = { excluded: store.excluded(), sets: store.sets() };
+  const { others } = state;
   const readAlike = !before || (!project && readingOf(before) === readingOf(reply.recipe));
-  const sameIds = !before || (readAlike && idsComeFrom(before) === idsComeFrom(reply.recipe));
+  const sameIds = !before || idsComeFrom(before) === idsComeFrom(reply.recipe);
   if (!readAlike) startOver();
   else if (!sameIds) forgetRows();
   if (file) leaveProject();
-  sayBeside(
-    "rows-note",
-    [
-      sameIds ? "" : forgottenSentence(held, { project, readAlike }),
-      file && held.others.length ? closedSentence(held.others) : "",
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
   state.opened += 1;
   state.table = reply;
   state.recipe = reply.recipe;
+  if (project) takeProject(reply);
+  const lost = readAlike && !sameIds ? others.map(({ name, excluded }) => ({ name, rows: excluded.length })) : [];
+  const said = [goneSentence(goneFrom(held, store, sameIds), lost, project)];
+  if (file && others.length) said.push(closedSentence(others));
+  sayBeside("rows-note", said.filter(Boolean).join(" "));
   store.clear();
   dataTable?.destroy();
   dataTable = new DataTable($("table"), {
@@ -211,6 +208,27 @@ function showTable(reply, { project = false, file = false } = {}) {
   $("code").textContent = reply.code;
   $("undo").disabled = !reply.recipe.steps.length;
   $("save-project").disabled = false;
+}
+
+/** Put a project's first model, its exclusions and its sets on the page, over the project's table. */
+function takeProject({ variants, selections }) {
+  const [first, ...others] = variants;
+  if (first) {
+    // A stored model that names no X columns takes every numeric column, as the page does.
+    const { x_columns: x, y_columns: y } = first;
+    state.variant = {
+      kind: first.kind,
+      n_components: first.n_components,
+      y_columns: y,
+      left_out: x.length ? numericColumns().filter((c) => !x.includes(c) && !y.includes(c)) : [],
+      name: first.name,
+    };
+    state.others = others;
+    showVariant();
+    store.exclude(first.excluded);
+    state.project = { stored: variants, opened: modelKey() };
+  }
+  for (const [name, rows] of Object.entries(selections)) store.saveSet(name, rows);
 }
 
 async function addStep(step) {
@@ -559,23 +577,6 @@ async function saveProject() {
 async function openProject(file) {
   const reply = await call("api_load", { content: base64Of(await file.arrayBuffer()) });
   showTable(reply, { project: true });
-  const [first, ...others] = reply.variants;
-  if (first) {
-    // A stored model that names no X columns takes every numeric column, as the page does.
-    const { x_columns: x, y_columns: y } = first;
-    state.variant = {
-      kind: first.kind,
-      n_components: first.n_components,
-      y_columns: y,
-      left_out: x.length ? numericColumns().filter((c) => !x.includes(c) && !y.includes(c)) : [],
-      name: first.name,
-    };
-    state.others = others;
-    showVariant();
-    store.exclude(first.excluded);
-    state.project = { stored: reply.variants, opened: modelKey() };
-  }
-  for (const [name, rows] of Object.entries(reply.selections)) store.saveSet(name, rows);
   await refit();
   if (!reply.reproduces)
     throw new Error(`Opened, but the fits stored with it differ from the fits made now (written by ${reply.library}).`);

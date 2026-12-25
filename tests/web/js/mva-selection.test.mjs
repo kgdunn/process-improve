@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { SET_COLOURS, Selection, combine, idOf, idsComeFrom, readingOf } from "../../../web/mva/selection.js";
+import { SET_COLOURS, Selection, combine, goneFrom, idOf, idsComeFrom, readingOf } from "../../../web/mva/selection.js";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -251,4 +251,29 @@ describe("whether the ids still name the same rows", () => {
     const renumbered = { kind: "add_column", name: "batch", expression: "a + 1" };
     assert.notEqual(idsComeFrom(recipe({}, [renumbered, index])), idsComeFrom(recipe({}, [index])));
   });
+});
+
+test("what is gone is what was held and is not there now, row by row and set by set", () => {
+  const store = new Selection();
+  store.exclude(["1", "2", "3"]);
+  store.saveSet("A", ["1", "2"]);
+  store.saveSet("B", ["4"]);
+  const held = { excluded: store.excluded(), sets: store.sets() };
+  assert.deepEqual(goneFrom(held, store, true), { excluded: 0, sets: [] });
+  const next = new Selection();
+  next.exclude(["2", "3", "9"]);
+  next.saveSet("A", ["2", "9"]);
+  assert.deepEqual(goneFrom(held, next, true), {
+    excluded: 1,
+    sets: [
+      { name: "A", whole: false, rows: 1 },
+      { name: "B", whole: true, rows: 1 },
+    ],
+  });
+  const elsewhere = goneFrom(held, next, false);
+  assert.equal(elsewhere.excluded, 3, "an id that comes from elsewhere is not known to be the same row");
+  assert.deepEqual(
+    elsewhere.sets.map((s) => s.whole),
+    [true, true],
+  );
 });
