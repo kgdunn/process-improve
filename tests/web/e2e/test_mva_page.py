@@ -250,11 +250,16 @@ def open_table(page: Any, name: str, table: pd.DataFrame) -> None:  # noqa: ANN4
 
 
 def project_of(
-    table: pd.DataFrame | bytes, *variants: Variant, steps: tuple[Step, ...] = (), **selections: list
+    table: pd.DataFrame | bytes,
+    *variants: Variant,
+    steps: tuple[Step, ...] = (),
+    options: dict | None = None,
+    **selections: list,
 ) -> dict:
     """Return a project file that Python wrote, not the page, as the file input takes it."""
     content = table if isinstance(table, bytes) else table.to_csv(index=False).encode()
-    project = Project(Recipe(SourceFile.of("project.csv", content), steps), content, variants, selections)
+    source = SourceFile.of("project.csv", content, **(options or {}))
+    project = Project(Recipe(source, steps), content, variants, selections)
     return {"name": "project.mvproj", "mimeType": "application/zip", "buffer": project.to_bytes()}
 
 
@@ -341,6 +346,24 @@ def test_opening_a_project_says_only_what_is_gone(page, tmp_path) -> None:
     assert page.text_content("#rows-note").startswith(
         'Not kept from the table before: 3 excluded rows, the set "bad". Opening'
     )
+
+
+def test_a_project_that_reads_the_file_otherwise_replaces_the_exclusions_and_claims_no_loss(page) -> None:
+    """The same bytes with the separator written out: the same rows are excluded, which the page cannot tell."""
+    table = table_of(1).assign(number=range(25))
+    open_table(page, "one.csv", table)
+    leave_marks(page)
+    open_project(page, project_of(table, Variant("PCA", 2, excluded=(0, 1, 2)), options={"sep": ","}, bad=[0, 1]))
+    assert excluded_values(page, "number") == [0, 1, 2]
+    assert page.text_content("#rows-note") == (
+        'The project\'s own exclusions and sets replaced those of the table before: 3 excluded rows, the set "bad".'
+    )
+    # One that brings none leaves none, and that is what it says.
+    open_table(page, "one.csv", table)
+    leave_marks(page)
+    open_project(page, project_of(table, Variant("PCA", 2), options={"sep": ","}))
+    assert held(page) == {"excluded": [], "sets": {}}
+    assert page.text_content("#rows-note").startswith('Not kept from the table before: 3 excluded rows, the set "bad".')
 
 
 def test_the_same_file_and_a_recipe_step_keep_what_the_reader_chose(page) -> None:

@@ -200,7 +200,8 @@ function showTable(reply, { project = false, file = false } = {}) {
   state.recipe = reply.recipe;
   if (project) takeProject(reply);
   const lost = readAlike && !sameIds ? others.map(({ name, excluded }) => ({ name, rows: excluded.length })) : [];
-  const said = [goneSentence(goneFrom(held, store, sameIds), lost, project)];
+  const replaced = project && !sameIds && (store.excluded().size > 0 || store.sets().length > 0);
+  const said = [goneSentence(goneFrom(held, store, sameIds), lost, replaced ? "replaced" : project)];
   if (file && others.length) said.push(closedSentence(others));
   sayBeside("rows-note", said.filter(Boolean).join(" "));
   store.clear();

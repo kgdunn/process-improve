@@ -92,7 +92,9 @@ export function columnsSentence({ variables, variant, leftOut }) {
 
 /**
  * What was on the page before a table was shown and is not there now, and why; "" when nothing is gone. `gone` is
- * goneFrom's count, `others` the project's other models with the count of exclusions each has lost.
+ * goneFrom's count, `others` the project's other models with the count of exclusions each has lost. `project` is set
+ * for a project that was opened: "replaced" when it brings exclusions or sets of its own whose ids come from elsewhere,
+ * since those can name the same rows, and then nothing may be gone.
  */
 export function goneSentence({ excluded, sets }, others, project) {
   const parts = [];
@@ -100,6 +102,8 @@ export function goneSentence({ excluded, sets }, others, project) {
   for (const { name, whole, rows } of sets) parts.push(whole ? `the set "${name}"` : `${plural(rows, "row")} of the set "${name}"`);
   for (const { name, rows } of others) if (rows) parts.push(`${plural(rows, "excluded row")} of the model "${name}"`);
   if (!parts.length) return "";
+  if (project === "replaced")
+    return `The project's own exclusions and sets replaced those of the table before: ${parts.join(", ")}.`;
   const why = project ? "Opening the project replaced what was there" : "The row ids of this table may name other rows";
   return `Not kept from the table before: ${parts.join(", ")}. ${why}.`;
 }

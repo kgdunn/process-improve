@@ -494,6 +494,10 @@ describe("which model the page shows", () => {
       'Not kept from the table before: 1 excluded row, 2 rows of the set "upset". ' +
         "Opening the project replaced what was there.",
     );
+    assert.equal(
+      goneSentence(gone, [], "replaced"),
+      `The project's own exclusions and sets replaced those of the table before: 3 excluded rows, the set "upset".`,
+    );
     assert.equal(goneSentence({ excluded: 0, sets: [] }, [{ name: "R", rows: 0 }], true), "");
   });
 
