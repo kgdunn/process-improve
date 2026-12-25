@@ -161,8 +161,9 @@ class DetectOutliersInput(BaseModel):
         "Detect outliers in a list of numeric values using the Generalized ESD (Extreme Studentized "
         "Deviate) test. "
         "Returns the zero-based indices and values of any detected outliers. "
-        "The robust variant (default) uses the median and MAD instead of mean and std, making the "
-        "test itself resistant to the influence of the very outliers it is trying to detect. "
+        "By default the classical mean/std statistic is used; pass ``robust_variant=True`` to use "
+        "median and MAD instead, which is more resistant to the influence of the very outliers it "
+        "is trying to detect. "
         "Set max_outliers_to_detect to at least the number of outliers you suspect; the algorithm "
         "will find the actual count up to that limit."
     ),

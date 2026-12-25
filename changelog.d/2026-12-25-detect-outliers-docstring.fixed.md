@@ -1,0 +1,1 @@
+Correct the `detect_outliers` tool description: the classical mean/std statistic is the default; `robust_variant=True` switches to median and MAD. The previous wording claimed the robust variant was the default, which contradicts the `DetectOutliersInput` model (`robust_variant: bool = Field(False, ...)`) and one of the function's own examples.
