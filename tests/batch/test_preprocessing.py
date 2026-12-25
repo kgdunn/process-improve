@@ -730,6 +730,16 @@ def test_the_length_check_is_what_the_interpolation_needs(kind: str | int, n_row
         np.testing.assert_allclose(resampled["short"]["a"], expected, rtol=0, atol=1e-12)
 
 
+@pytest.mark.parametrize("kind", ["cubicc", -1, 2.5, None])
+def test_an_unknown_interpolation_is_refused_with_the_kinds_it_can_be(kind: object) -> None:
+    batches = {"x": _warped_batch(30), "y": _warped_batch(36)}
+    expected = r"is not recognized; expected one of \['linear', .*'cubic', .*or the order of a spline"
+    with pytest.raises(ValueError, match=r"settings\['interpolate_kind'\]=.*" + expected):
+        resample_to_reference(batches, ["a", "b"], "x", {"interpolate_kind": kind})
+    with pytest.raises(ValueError, match=r"settings\['interpolate_method'\]=.*" + expected):
+        batch_dtw(batches, ["a", "b"], "x", {"show_progress": False, "interpolate_method": kind})
+
+
 def test_batch_dtw_refuses_a_reference_too_short_for_its_interpolation() -> None:
     """Only the reference's rows are interpolated: a shorter batch is warped onto them (BAT-22)."""
     batches = {"x": _warped_batch(30), "y": _warped_batch(8), "tiny": _warped_batch(3)}

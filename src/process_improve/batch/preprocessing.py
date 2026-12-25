@@ -1244,13 +1244,32 @@ def resample_to_reference(
     )
 
 
-def _rows_to_interpolate(kind: str | int) -> int:
+#: The ``kind`` names of :func:`scipy.interpolate.interp1d`; a spline order, a whole number, is a kind too.
+_INTERPOLATION_KINDS = (
+    "linear",
+    "nearest",
+    "nearest-up",
+    "zero",
+    "slinear",
+    "quadratic",
+    "cubic",
+    "previous",
+    "next",
+)
+
+
+def _rows_to_interpolate(kind: str | int, setting: str) -> int:
     """
-    Return how many samples :func:`scipy.interpolate.interp1d` needs for ``kind``.
+    Return how many samples :func:`scipy.interpolate.interp1d` needs for ``kind``, or refuse one it does not know.
 
     A spline of order ``n`` (``kind`` is that number, or a name for it) needs ``n + 1``. Every
     other kind needs 2, the least that makes a time axis.
     """
+    if kind not in _INTERPOLATION_KINDS and not (isinstance(kind, int) and kind >= 0):
+        raise ValueError(
+            f"settings[{setting!r}]={kind!r} is not recognized; expected one of {list(_INTERPOLATION_KINDS)}, or the "
+            "order of a spline as a whole number."
+        )
     order = {"quadratic": 2, "cubic": 3}.get(kind, 1) if isinstance(kind, str) else int(kind)
     return max(order + 1, 2)
 
@@ -1267,7 +1286,7 @@ def _check_long_enough_to_resample(
     0 for a single row: the division gave NaN and scipy then refused an "all-nan" axis. A
     spline fitted to too few rows failed there as well, about "derivatives at boundaries".
     """
-    needed = _rows_to_interpolate(kind)
+    needed = _rows_to_interpolate(kind, setting)
     too_short = {batch_id: batch.shape[0] for batch_id, batch in batches.items() if batch.shape[0] < needed}
     if too_short:
         simpler = "" if needed == 2 else f", or pass settings={{{setting!r}: 'linear'}}, which needs 2"
