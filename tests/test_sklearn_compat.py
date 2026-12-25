@@ -761,7 +761,10 @@ def test_a_count_that_is_not_a_whole_number_is_refused(name: str, param: str) ->
     data = _every_estimator_data()
     make, fit = _EVERY_ESTIMATOR[name]
     model = make(data).set_params(**{param: 2.5})
-    message = rf"^The '{param}' parameter of {name} must be an instance of 'int'( or None)?\. Got 2\.5 instead\.$"
+    whole = r"instance of 'int'( or None)?"
+    if (name, param) in {("FPCA", "degree"), ("FPCA", "penalty_order")}:  # these name their range as well (#1986)
+        whole = r"int in the range \[0, inf\)"
+    message = rf"^The '{param}' parameter of {name} must be an {whole}\. Got 2\.5 instead\.$"
     with pytest.raises(InvalidParameterError, match=message):
         fit(model, data)
 

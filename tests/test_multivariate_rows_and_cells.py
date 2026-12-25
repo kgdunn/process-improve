@@ -22,6 +22,7 @@ from scipy.stats import t as t_dist
 
 from process_improve.multivariate._plsda import _bayes_threshold
 from process_improve.multivariate.methods import (
+    FPCA,
     MBPCA,
     MBPLS,
     PCA,
@@ -562,3 +563,36 @@ def test_one_component_is_all_there_is_to_ask_for(arguments: dict) -> None:
             model.loading_plot(**arguments)
         with pytest.raises(ValueError, match=r"is not a fitted component|must be different"):
             model.correlation_loadings_plot(**arguments)
+
+
+# --- MV3-19: the degree and the penalty order of FPCA --------------------------------------------
+
+
+def test_fpca_of_degree_zero_is_the_pca_of_the_averages_between_knots() -> None:
+    """B-splines of degree 0 are 1 between two knots and 0 elsewhere, so an unpenalized fit averages the points there.
+
+    The L2 inner product is then the width of an interval times the product of the averages.
+    """
+    grid = np.arange(12) / 4 + 0.125  # four equal intervals of width 0.6875, with three points in each
+    curves = np.random.default_rng(6).normal(size=(9, 12)).cumsum(axis=1)
+    model = FPCA(n_components=2, n_basis=4, degree=0, smoothing=1e-12).fit(curves, grid=grid)
+    averages = curves.reshape(9, 4, 3).mean(axis=2)
+    _, sizes, directions = np.linalg.svd(averages - averages.mean(axis=0), full_matrices=False)
+    width = (grid[-1] - grid[0]) / 4
+    np.testing.assert_allclose(model.explained_variance_, sizes[:2] ** 2 * width / 8, rtol=1e-8)
+    np.testing.assert_allclose(model.mean_function_, np.repeat(averages.mean(axis=0), 3), rtol=1e-8)
+    eigenfunctions = np.repeat(directions[:2], 3, axis=1).T / np.sqrt(width)
+    signs = np.sign((model.eigenfunctions_.to_numpy() * eigenfunctions).sum(axis=0))
+    np.testing.assert_allclose(model.eigenfunctions_, eigenfunctions * signs, rtol=1e-6)
+    np.testing.assert_allclose(model.transform(curves), model.scores_, atol=1e-10)
+
+
+@pytest.mark.parametrize("name", ["degree", "penalty_order"])
+def test_fpca_names_the_range_of_its_orders(name: str) -> None:
+    """An order below 0 is refused by its name and its range; 0 is one of them."""
+    curves = np.random.default_rng(6).normal(size=(5, 9))
+    with pytest.raises(
+        ValueError, match=rf"'{name}' parameter of FPCA must be an int in the range \[0, inf\)\. Got -1"
+    ):
+        FPCA(**{name: -1}).fit(curves)
+    assert np.isfinite(FPCA(n_components=1, **{name: 0}).fit(curves).explained_variance_).all()
