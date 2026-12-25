@@ -15,9 +15,11 @@ import sys
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 from scipy.stats import t as t_dist
 
-from process_improve.multivariate.methods import PCA, PLS, PRM, MCUVScaler
+from process_improve.multivariate._plsda import _bayes_threshold
+from process_improve.multivariate.methods import PCA, PLS, PLSDA, PRM, MCUVScaler
 from tests._rates import assert_rate
 
 LDPE = pathlib.Path(__file__).parents[1] / "src/process_improve/datasets/multivariate/LDPE/LDPE.csv"
@@ -302,3 +304,71 @@ def test_a_supplementary_variable_is_correlated_in_the_weights_of_the_fit(ldpe: 
         cov = np.cov(together, rowvar=False, aweights=weights[seen])
         expected = cov[0, 1:] / np.sqrt(cov[0, 0] * np.diag(cov)[1:])
         np.testing.assert_allclose(model.project_variables(passive).loc[name], expected, rtol=1e-9)
+
+
+# --- MV3-01: PLS-DA's Bayes rule counts the evidence once ---------------------------------------
+
+
+def _unbalanced(ldpe: tuple) -> tuple[pd.DataFrame, np.ndarray]:
+    """Return LDPE's process variables and two classes of its conversion, 40 rows and 14, that overlap."""
+    X, Y = ldpe
+    noise = np.random.default_rng(5).normal(size=len(X))
+    signal = Y["Conv"].rank().to_numpy() / len(X) + 0.35 * noise
+    return X, np.where(signal >= np.sort(signal)[-14], "high", "low")
+
+
+@pytest.mark.parametrize("priors", ["empirical", "uniform", [0.05, 0.95]])
+def test_two_class_probabilities_are_the_posterior_of_the_stated_gaussians(ldpe: tuple, priors: str | list) -> None:
+    """Bayes' rule is written out with scipy's normal density, on the indicator of either class."""
+    X, labels = _unbalanced(ldpe)
+    model = PLSDA(n_components=2, decision_rule="bayes", priors=priors).fit(X, labels)
+    values = model.predictions_["high"].to_numpy()
+    inside = labels == "high"
+    prior = {"empirical": 14 / 54, "uniform": 0.5}[priors] if isinstance(priors, str) else priors[0]
+    joint_high = prior * norm.pdf(values, values[inside].mean(), values[inside].std(ddof=1))
+    joint_low = (1 - prior) * norm.pdf(values, values[~inside].mean(), values[~inside].std(ddof=1))
+    posterior = joint_high / (joint_high + joint_low)
+
+    proba = model.predict_proba(X)
+    assert model.classes_.tolist() == ["high", "low"]
+    np.testing.assert_allclose(proba[:, 0], posterior, rtol=1e-8)
+    np.testing.assert_allclose(proba.sum(axis=1), 1.0, rtol=1e-14)
+    np.testing.assert_array_equal(model.predict(X), np.where(posterior > 0.5, "high", "low"))
+
+
+@pytest.mark.parametrize("priors", ["empirical", [0.4, 0.6], [0.7, 0.3]])
+def test_the_two_class_rule_changes_class_at_the_reported_thresholds(ldpe: tuple, priors: str | list) -> None:
+    """Rows placed just either side of ``thresholds_``, on the line between two rows, get the two classes."""
+    X, labels = _unbalanced(ldpe)
+    model = PLSDA(n_components=2, decision_rule="bayes", priors=priors).fit(X, labels)
+    threshold = model.thresholds_
+    assert threshold["high"] + threshold["low"] == pytest.approx(1.0, abs=1e-9)
+    values = model.decision_function(X)["high"]
+    low, high = X.loc[values.idxmin()], X.loc[values.idxmax()]
+    wanted = threshold["high"] + np.array([-1e-6, 1e-6])
+    along = (wanted - values.min()) / (values.max() - values.min())  # the indicator is linear in the row
+    rows = pd.DataFrame([low + f * (high - low) for f in along])
+    np.testing.assert_allclose(model.decision_function(rows)["high"], wanted, atol=1e-9)
+    assert model.predict(rows).tolist() == ["low", "high"]
+    np.testing.assert_allclose(model.predict_proba(rows), 0.5, atol=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("mean_in", "sd_in", "mean_out", "sd_out", "prior"),
+    [
+        (0.46, 0.17, 0.19, 0.21, 0.26),  # the crossing is past the mean of the class
+        (0.19, 0.21, 0.46, 0.17, 0.74),  # the same two groups, read from the other class
+        (1.0, 0.5, 0.0, 0.4, 0.95),  # past the mean of the others
+    ],
+)
+def test_a_threshold_past_a_mean_is_still_where_the_densities_cross(
+    mean_in: float, sd_in: float, mean_out: float, sd_out: float, prior: float
+) -> None:
+    """A prior far from even puts the crossing outside the two means; the midpoint was reported there."""
+    threshold = _bayes_threshold(mean_in, sd_in, mean_out, sd_out, prior)
+    assert not min(mean_in, mean_out) < threshold < max(mean_in, mean_out)
+    step = np.sign(mean_in - mean_out) * 1e-6
+    t = threshold + np.array([-step, 0.0, step])
+    ratio = prior * norm.pdf(t, mean_in, sd_in) / ((1 - prior) * norm.pdf(t, mean_out, sd_out))
+    assert ratio[0] < 1 < ratio[2]
+    assert ratio[1] == pytest.approx(1.0, rel=1e-9)

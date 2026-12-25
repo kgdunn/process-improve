@@ -74,10 +74,11 @@ def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: floa
     ``K = ln(sd_out / sd_in) + ln(prior_in / (1 - prior_in))``.
 
     Equal spreads collapse the quadratic term and leave one root. Unequal spreads give
-    two, only one of which sits between the two means; that is the crossing that
-    separates them, and the other is the spurious one far out in a tail. If neither root
-    lands between the means (which needs the two distributions to be almost on top of
-    each other) the midpoint is returned, which is the equal-variance, equal-prior answer.
+    two, whose midpoint lies beyond the mean of the narrower group, so the one nearer the
+    midpoint of the means is the crossing that separates them, and the other is the
+    spurious one far out in a tail. It usually sits between the means; a prior far from
+    even moves it past one of them (#1986). If the densities never cross, one class is the
+    more probable everywhere and the midpoint of the means is returned.
 
     Parameters
     ----------
@@ -94,7 +95,6 @@ def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: floa
         The indicator value above which a sample is assigned to the class.
     """
     sd_in, sd_out = max(sd_in, _SD_FLOOR), max(sd_out, _SD_FLOOR)
-    lo, hi = sorted((mean_in, mean_out))
     midpoint = 0.5 * (mean_in + mean_out)
 
     a = 1.0 / (2.0 * sd_out**2)
@@ -105,13 +105,12 @@ def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: floa
     if abs(quad) <= epsqrt * max(abs(lin), 1.0):  # equal spreads: one linear root
         return midpoint if abs(lin) <= epsqrt else float(-const / lin)
 
-    # A negative discriminant means the densities never cross: its NaN roots lie between
-    # no means, and the midpoint stands in.
-    with np.errstate(invalid="ignore"):
-        root = np.sqrt(lin**2 - 4.0 * quad * const)
+    discriminant = lin**2 - 4.0 * quad * const
+    if discriminant < 0:  # the densities never cross
+        return midpoint
+    root = np.sqrt(discriminant)
     candidates = [(-lin + root) / (2.0 * quad), (-lin - root) / (2.0 * quad)]
-    between = [t for t in candidates if lo <= t <= hi]
-    return float(between[0]) if between else midpoint
+    return float(min(candidates, key=lambda t: abs(t - midpoint)))
 
 
 class PLSDA(ClassifierMixin, PLS):
@@ -130,15 +129,16 @@ class PLSDA(ClassifierMixin, PLS):
         indicator values of each class (in-class and out-of-class) and weighted by the
         class priors.
 
-        This is the rule to prefer when the classes are badly unbalanced, and the reason
-        is not the one that first suggests itself. A rare class's indicator column is
-        pulled toward zero, because nine rows in ten want it there, so ``"max"`` hands
-        almost everything to the common class: on a 1:9 fixture in the test suite it
-        finds two of eight rare samples while reporting 92.5% accuracy, which is the
-        classic accuracy trap. ``"bayes"`` reads each column against its own in-class and
-        out-of-class spread instead of against the other columns, so a value that is high
-        *for the rare column* still counts. On the same fixture it finds seven of eight,
-        and comes out ahead on accuracy too.
+        ``"max"`` compares the indicator columns with each other, which fails when the
+        classes are badly unbalanced: a rare class's column is pulled toward zero, because
+        nine rows in ten want it there, so almost everything goes to the common class. On a
+        1:9 fixture in the test suite it finds two of eight rare samples while reporting
+        92.5% accuracy. ``"bayes"`` reads each column against its own in-class and
+        out-of-class spread, so a value that is high *for the rare column* counts. What it
+        then finds depends on ``priors``. With the training frequencies it aims at the
+        fewest errors overall and still favors the common class: three of the eight, at 90%
+        accuracy. With ``priors="uniform"`` a missed rare sample counts as much as a missed
+        common one: all eight, with ten false alarms among the 72 common samples.
 
     Both rules return exactly one label per sample. The per-class Bayesian *thresholds*,
     which do allow "in no class" and "in more than one class" readings, are exposed
@@ -179,7 +179,7 @@ class PLSDA(ClassifierMixin, PLS):
         The resolved priors, summing to 1.
     thresholds_ : pd.Series indexed by ``classes_``
         The per-class Bayesian decision threshold on the predicted indicator; see
-        :func:`_bayes_threshold`.
+        :func:`_bayes_threshold`. With two classes the ``"bayes"`` rule changes class there.
     class_statistics_ : pd.DataFrame
         One row per class, columns ``mean_in``, ``sd_in``, ``mean_out``, ``sd_out``,
         ``prior``, ``threshold``: the fitted Gaussians the ``"bayes"`` rule uses.
@@ -406,12 +406,13 @@ class PLSDA(ClassifierMixin, PLS):
         """Class posteriors from the fitted per-class Gaussians.
 
         In column ``g`` the training indicator values of class ``g``'s members are modeled
-        as ``N(mean_in, sd_in)`` and everyone else's as ``N(mean_out, sd_out)``. The
-        evidence for class ``g`` is ``prior_g`` times the ratio of those two densities,
-        and the posteriors are those normalized across the classes. This is a genuine
-        probability model rather than a rescaling of the indicators: it accounts for how
-        tightly each class scores, for how well it separates from the rest, and for how
-        common it is.
+        as ``N(mean_in, sd_in)`` and everyone else's as ``N(mean_out, sd_out)``. With two
+        classes, whose columns hold the same number, the posterior is Bayes' rule on one of
+        them: ``prior_a N_in / (prior_a N_in + prior_b N_out)``. With more, the evidence for
+        class ``g`` is ``prior_g`` times the ratio of those two densities, normalized across
+        the classes, which is Bayes' rule for columns that are independent within a class;
+        those of a PLS-DA are not quite. Either way it accounts for how tightly each class
+        scores, for how well it separates from the rest, and for how common it is.
 
         It is still only as good as the Gaussian assumption, which a bimodal class or one
         with three training members will not satisfy. The raw quantity the model actually
@@ -433,7 +434,12 @@ class PLSDA(ClassifierMixin, PLS):
         return shifted / shifted.sum(axis=1, keepdims=True)
 
     def _log_evidence(self, scores: pd.DataFrame) -> np.ndarray:
-        """``log(prior_g) + log LR_g`` for each class, from the indicator values.
+        """Return the log of each class's evidence, up to a constant per row, from the indicator values.
+
+        For three or more classes it is ``log(prior_g) + log LR_g``. The two columns of two
+        classes hold one number, ``yhat_b = 1 - yhat_a``, so ``LR_b = 1 / LR_a`` and that sum
+        would count the ratio twice (#1986): there the evidence is ``log(prior_a) + log LR_a``
+        against ``log(prior_b)``, which is Bayes' rule on the one column.
 
         ``LR_g`` is the likelihood ratio in column ``g``: how much more consistent the
         value is with belonging to class ``g`` than with not belonging to it. Using the
@@ -445,12 +451,13 @@ class PLSDA(ClassifierMixin, PLS):
         cancels that scale.
 
         It is also the quantity :attr:`thresholds_` is defined by: the threshold for class
-        ``g`` is exactly where ``prior_g * LR_g`` crosses ``1 - prior_g``, so the rule and
-        the reported thresholds cannot disagree.
+        ``g`` is where ``prior_g * LR_g`` crosses ``1 - prior_g``. With two classes that is
+        where the rule changes class. With more, the rule compares the classes with each
+        other, and a class can win on either side of its own threshold.
         """
         values = scores.to_numpy()
         stats = self.class_statistics_
-        return np.column_stack(
+        evidence = np.column_stack(
             [
                 np.log(stats["prior"].iloc[position])
                 + _gaussian_log_density(
@@ -462,6 +469,9 @@ class PLSDA(ClassifierMixin, PLS):
                 for position in range(self.n_classes_)
             ]
         )
+        if self.n_classes_ == 2:
+            evidence[:, 1] = np.log(stats["prior"].iloc[1])
+        return evidence
 
     def _assign(self, scores: pd.DataFrame) -> np.ndarray:
         """Apply the configured decision rule to a table of indicator values."""
