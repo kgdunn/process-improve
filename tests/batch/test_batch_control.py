@@ -720,6 +720,26 @@ def test_corrector_rejects_bad_settings(fitted: BatchPLS, overrides: dict, exc: 
         MidCourseCorrector(fitted, mv_tags=["u"], **{**kwargs, **overrides})
 
 
+def test_a_model_fitted_without_a_number_of_components_is_corrected() -> None:
+    """``n_components=None`` keeps every component: the answer is that of a model asked for that number (BAT-17)."""
+    batches, y = _synthetic_batches(n_samples=10)
+    only_mv = {name: batch[["u"]] for name, batch in batches.items()}
+    nominal = pd.DataFrame({"u": np.zeros(10)})
+    unnamed = BatchPLS(n_components=None).fit(only_mv, y)
+    named = BatchPLS(n_components=10).fit(only_mv, y)
+    assert unnamed.x_loadings_.shape[1] == 10
+    outcomes = []
+    for model in (unnamed, named):
+        corrector = MidCourseCorrector(
+            model, nominal, mv_tags=["u"], y_target=1.0, spe_cap=None, ridge=1e-6, dead_band=0.0
+        )
+        outcomes.append(corrector.correct(only_mv["b0"].iloc[:4]))
+    assert [outcome.reason for outcome in outcomes] == ["corrected", "corrected"]
+    pd.testing.assert_frame_equal(outcomes[0].schedule, outcomes[1].schedule)
+    pd.testing.assert_series_equal(outcomes[0].half_width, outcomes[1].half_width)
+    assert outcomes[0].t2_limit == outcomes[1].t2_limit
+
+
 @pytest.mark.parametrize("name", ["bounds", "rate_limits"])
 def test_corrector_refuses_a_limit_on_a_tag_it_does_not_move(fitted: BatchPLS, name: str) -> None:
     """The limit is refused when the corrector is built, not at the first decision point that corrects."""

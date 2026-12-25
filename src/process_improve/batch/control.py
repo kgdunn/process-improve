@@ -352,7 +352,7 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
     )  # a value, which limits nothing by itself
     pattern_mask = observed_mask | free_mask
 
-    A = int(model.n_components)
+    A = model.x_loadings_.shape[1]  # the fitted width, also when n_components=None
     n_targets = len(model.target_names_)
     center = model.center_.to_numpy(dtype=float)
     scale = model.scale_.to_numpy(dtype=float)
@@ -896,7 +896,7 @@ class MidCourseCorrector:
         )
 
         n = training.shape[0]
-        A = int(self.model.n_components)
+        A = loadings.shape[1]  # the fitted width, also when n_components=None
         score_cov = np.cov(candidate.scores, rowvar=False, ddof=1)
         score_cov = np.atleast_2d(score_cov)
         # The candidate row is new to the batches the model was fitted to (#978).
@@ -1050,7 +1050,7 @@ class MidCourseCorrector:
         y_loadings = np.asarray(model.y_loadings_, dtype=float)
         y_hat = model.y_center_.to_numpy(dtype=float) + model.y_scale_.to_numpy(dtype=float) * (y_loadings @ scores)
         n = model.n_samples_
-        df = max(n - int(model.n_components) - 1, 1)
+        df = max(n - loadings.shape[1] - 1, 1)
         t_crit = t_dist.ppf(1 - (1 - self.conf_level) / 2, df)
         leverage = 1.0 / n + t2 / (n - 1)
         half_width = t_crit * np.sqrt(1.0 + leverage) * limits.rmse_k.to_numpy(dtype=float)
