@@ -46,10 +46,11 @@
       <h2 id="model-title">Model</h2>
       <div class="toolbar">
         <label>Model <select id="kind"><option>PCA</option><option>PLS</option></select></label>
-        <label>Components <input type="number" id="components" min="1" max="20" value="3" style="width: 4.5em"></label>
+        <label>Components <input type="number" id="components" min="1" max="20" value="3" aria-describedby="components-note" style="width: 4.5em"></label>
         <button type="button" id="cross-validate" disabled>Cross-validate</button>
         <span class="count" id="model-summary"></span>
       </div>
+      <p class="hint" id="components-note" role="status" hidden></p>
       <p class="hint" id="project-note" role="status" hidden></p>
       <details id="model-columns" hidden>
         <summary id="model-columns-title"></summary>

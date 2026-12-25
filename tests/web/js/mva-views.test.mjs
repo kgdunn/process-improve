@@ -24,6 +24,7 @@ import {
   explanationSentence,
   explanationTable,
   extent,
+  fewerComponents,
   forgottenSentence,
   labelPositions,
   largestShift,
@@ -463,6 +464,15 @@ describe("which model the page shows", () => {
     assert.equal(columnsTitle(fit("PLS", ["y"], ["c"])), "The model uses 2 of 4 columns of numbers as X and 1 as Y");
     assert.equal(columnsSentence(fit("PLS", ["y"], ["c"])), "X: a, b. Y: y. Left out of the model: c.");
     assert.equal(columnsSentence(fit("PCA", ["y"], [])), "X: a, b. Chosen as Y, which PCA does not use: y.");
+  });
+
+  test("a model with fewer components than asked for says so", () => {
+    const asked = (n) => ({ scores: [[1], [2]], variables: ["a", "b"], variant: { n_components: n } });
+    assert.equal(fewerComponents(asked(2)), "");
+    assert.equal(
+      fewerComponents(asked(9)),
+      "The model has 2 components, not the 9 asked for: a model has no more components than X has columns, and X has 2.",
+    );
   });
 
   test("what is not kept of the table before is counted, with the reason", () => {

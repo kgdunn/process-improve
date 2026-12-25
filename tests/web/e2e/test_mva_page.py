@@ -844,3 +844,28 @@ def test_a_file_that_does_not_open_leaves_the_table_and_its_model_as_they_were(p
     saved = save_project(page, tmp_path / "good.mvproj")
     assert saved.recipe.source.name == "good.csv"
     assert saved.variants[0].excluded == (0, 1)
+
+
+@pytest.mark.filterwarnings("ignore:The requested number of components")
+def test_a_model_of_fewer_components_than_asked_for_says_how_many_it_has(page) -> None:
+    open_table(page, "one.csv", table_of(1))
+    page.fill("#components", "9")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("window.__mva.state.fit.scores.length === 5")
+    ready(page)
+    note = page.text_content("#components-note")
+    assert note.startswith("The model has 5 components, not the 9 asked for:")
+    page.fill("#components", "5")
+    page.dispatch_event("#components", "change")
+    page.wait_for_function("document.getElementById('components-note').hidden")
+
+    # A file of two columns with one as Y, at the three components the page starts with.
+    open_table(page, "two.csv", table_of(1)[["a", "b"]])
+    page.select_option("#kind", "PLS")
+    use_as_y(page, "b")
+    assert page.text_content("#components-note").startswith("The model has 1 component, not the 3 asked for:")
+    assert page.text_content("#scores-note").startswith("The model has one component")
+    page.evaluate("window.__mva.store.select('rows', ['0', '1'])")
+    page.click("#explain")
+    page.wait_for_selector("#explanation:not([hidden])")
+    ready(page)

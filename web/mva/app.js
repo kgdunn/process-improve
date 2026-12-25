@@ -18,6 +18,7 @@ import {
   contributionItems,
   explanationSentence,
   explanationTable,
+  fewerComponents,
   forgottenSentence,
   largestShift,
   loadingFigure,
@@ -282,6 +283,7 @@ function describeModel(before = "") {
   for (const chart of ["scores", "spe", "t2"]) {
     sayBeside(`${chart}-note`, fit ? chartNote(fit, chart) : "");
   }
+  sayBeside("components-note", fit ? fewerComponents(fit) : "");
   sayBeside(
     "project-note",
     state.project ? projectSentence(state.project.stored, fit !== null && fit.key !== state.project.opened) : "",
@@ -381,10 +383,11 @@ async function drawComponents() {
   const Plotly = await plotly();
   if (!state.cv) return; // another file was opened while Plotly loaded
   const stale = cvStale();
-  const figure = componentsFigure(state.cv, { current: state.variant.n_components, stale });
+  const current = state.fit ? state.fit.scores.length : state.variant.n_components;
+  const figure = componentsFigure(state.cv, { current, stale });
   $("cv-sentence").textContent =
     (stale ? "The model has changed since this cross-validation: cross-validate again. " : "") +
-    componentsSentence(state.cv, state.variant.n_components);
+    componentsSentence(state.cv, current);
   $("cv-notes").textContent = state.cv.notes.length ? ` Some fits warned: ${state.cv.notes.join(" ")}` : "";
   const div = $("cv");
   await Plotly.react(div, figure.data, figure.layout, { displaylogo: false, responsive: true });

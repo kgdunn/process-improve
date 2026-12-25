@@ -65,6 +65,15 @@ export function componentTitle(prefix, component, r2) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** That the model has fewer components than the box beside it asks for, and why; "" when it has as many. */
+export function fewerComponents({ scores, variables, variant }) {
+  if (scores.length >= variant.n_components) return "";
+  return (
+    `The model has ${plural(scores.length, "component")}, not the ${variant.n_components} asked for: ` +
+    `a model has no more components than X has columns, and X has ${variables.length}.`
+  );
+}
+
 /** How many columns the fitted model uses, the heading of their list; `fit` is the page's fit, with its variant. */
 export function columnsTitle({ variables, variant, leftOut }) {
   const all = variables.length + variant.y_columns.length + leftOut.length;

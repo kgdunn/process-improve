@@ -249,6 +249,11 @@ class Fit:
     scalers: tuple[MCUVScaler, MCUVScaler | None]
 
     @property
+    def n_components(self) -> int:
+        """The number of components fitted: fewer than the variant asks for when X has fewer columns."""
+        return int(self.model.n_components_)
+
+    @property
     def excluded(self) -> pd.Index:
         """The rows left out of the fit, in table order."""
         return self.table.index[self.table.index.isin(list(self.variant.excluded))]
@@ -336,7 +341,7 @@ class Fit:
             reference_ids = _rows_in(index, reference, "reference")
         if len(reference_ids) == 0:
             raise ValueError("The reference holds no rows: there is nothing to compare the group against.")
-        chosen = list(components) if components is not None else list(range(1, self.variant.n_components + 1))
+        chosen = list(components) if components is not None else list(range(1, self.n_components + 1))
         x = _filled(self)
         contributions = pd.DataFrame(
             {
@@ -484,7 +489,7 @@ def _filled(fit: Fit) -> pd.DataFrame:
     if not x.isna().to_numpy().any():
         return x
     rows = fit.rows()
-    scores = rows.iloc[:, : fit.variant.n_components].to_numpy()
+    scores = rows.iloc[:, : fit.n_components].to_numpy()
     loadings = fit.model.loadings_ if isinstance(fit.model, PCA) else fit.model.x_loadings_
     estimate = pd.DataFrame(scores @ loadings.to_numpy().T, index=x.index, columns=x.columns)
     return x.fillna(estimate)

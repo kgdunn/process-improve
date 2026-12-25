@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import importlib.util
+import io
 import json
 import warnings
+import zipfile
 from pathlib import Path
 from types import ModuleType
 
@@ -14,7 +16,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from process_improve.workbench import Recipe, SourceFile
+from process_improve.workbench import Project, Recipe, SourceFile, Variant
 
 GLUE = Path(__file__).parents[3] / "web" / "mva" / "bootstrap.py"
 X = ["Tin", "Tmax1", "Tout1", "Tmax2", "Tout2", "Tcin1", "Tcin2", "z1", "z2", "Fi1", "Fi2", "Fs1", "Fs2", "Press"]
@@ -327,3 +329,44 @@ def test_a_first_file_that_does_not_open_leaves_nothing_open(glue) -> None:
     content = base64.b64encode(b'a,b\n1,2\n3,4,5,6\n"x').decode()
     assert json.loads(glue.api_open(json.dumps({"name": "bad.csv", "content": content})))["ok"] is False
     assert glue.SOURCE == {}
+
+
+@pytest.mark.filterwarnings("ignore:The requested number of components")
+@pytest.mark.parametrize("kind", ["PCA", "PLS"])
+@pytest.mark.parametrize("x", [["a"], ["a", "b"]])
+def test_more_components_than_x_has_columns_fits_what_there_is(glue, kind: str, x: list) -> None:
+    """One X column stopped with "score_vert must lie in [1, 1]"; for two, the third score was the T2 column."""
+    table = pd.DataFrame(np.random.default_rng(1).normal(size=(12, 3)), columns=list("abc"))
+    content = base64.b64encode(table.to_csv(index=False).encode()).decode()
+    recipe = ask(glue, "api_open", {"name": "narrow.csv", "content": content})["recipe"]
+    model = {"kind": kind, "n_components": 3, "x_columns": x, "y_columns": ["c"], "excluded": ["11"]}
+    reply = ask(glue, "api_fit", {"recipe": recipe, "variant": model})
+    assert len(reply["scores"]) == len(reply["loadings"]) == len(reply["r2x"]) == len(x)
+    assert ("x" in reply["ellipse"]) == ("x" in reply["ellipse new rows"]) == (len(x) == 2)
+    # With as many components as columns, the T2 of the fitted rows is their distance from the mean, whatever the kind.
+    fitted = table[x].iloc[:11]
+    away = (fitted - fitted.mean()).to_numpy()
+    by_hand = np.einsum("ij,jk,ik->i", away, np.linalg.inv(np.atleast_2d(np.cov(away.T))), away)
+    np.testing.assert_allclose(reply["T2"][:11], by_hand, rtol=1e-6)
+    explained = ask(glue, "api_explain", {"recipe": recipe, "variant": model, "group": ["0", "1"]})
+    assert set(explained["contributions"]) == {f"PC{a + 1}" for a in range(len(x))}
+
+
+@pytest.mark.filterwarnings("ignore:The requested number of components")
+def test_a_project_saved_with_t2_beside_its_scores_still_reproduces() -> None:
+    """The page saved three "scores" of two columns, the third being T2: such a file opens as reproduced."""
+    source = (
+        pd.DataFrame(np.random.default_rng(1).normal(size=(12, 2)), columns=["a", "b"]).to_csv(index=False).encode()
+    )
+    project = Project(Recipe(SourceFile.of("two.csv", source)), source, (Variant("PCA", 3),))
+    rows = Variant("PCA", 3).fit(project.table()).rows()
+    old = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(project.to_bytes())) as new, zipfile.ZipFile(old, "w") as archive:
+        for name in new.namelist():
+            member = io.BytesIO(new.read(name))
+            if name.endswith("scores.npy"):
+                assert np.load(member).shape == (12, 2)
+                member = io.BytesIO()
+                np.save(member, rows.iloc[:, :3].to_numpy(dtype=float))
+            archive.writestr(name, member.getvalue())
+    assert Project.open(old.getvalue()).reproduces

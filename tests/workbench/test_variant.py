@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.multivariate import PCA, PLS, MCUVScaler
+from process_improve.multivariate import PCA, PLS, MCUVScaler, SpecificationWarning
 from process_improve.workbench import Recipe, SourceFile
 from process_improve.workbench.variant import Variant
 
@@ -345,3 +345,16 @@ def test_a_group_of_every_fitted_row_has_nothing_to_compare_against() -> None:
     fit = Variant("PCA", 2, y_columns=("y",)).fit(synthetic())
     with pytest.raises(ValueError, match="nothing to compare the group against"):
         fit.explain_group(list(synthetic().index))
+
+
+@pytest.mark.parametrize("kind", ["PCA", "PLS"])
+@pytest.mark.parametrize("columns", [("x0",), ("x0", "x1")])
+def test_a_variant_that_asks_for_more_components_than_x_has_columns_gets_as_many_as_it_has(kind: str, columns) -> None:
+    table = synthetic()
+    table.loc[5, "x0"] = np.nan if len(columns) > 1 else table.loc[5, "x0"]
+    with pytest.warns(SpecificationWarning, match="more than can be computed"):
+        fit = Variant(kind, 3, x_columns=columns, y_columns=("y",), excluded=(1,)).fit(table)
+    assert fit.n_components == len(columns)
+    explanation = fit.explain_group([2, 3, 5])
+    assert list(explanation.contributions.columns) == [f"PC{a}" for a in range(1, len(columns) + 1)]
+    assert np.isfinite(explanation.contributions.to_numpy()).all()
