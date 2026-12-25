@@ -247,3 +247,58 @@ def test_the_prediction_interval_of_a_weighted_fit_covers_at_its_level() -> None
         return not interval.lower.iloc[0, 0] <= y[30] <= interval.upper.iloc[0, 0]
 
     assert_rate(misses, 0.05, draws=1000)
+
+
+# --- MV2-05: a supplementary variable is correlated over the rows that have it ------------------
+
+
+def test_a_supplementary_variable_with_gaps_is_correlated_over_its_own_rows(ldpe: tuple) -> None:
+    """Each correlation is numpy.corrcoef's over the rows where the variable has a value."""
+    X, Y = ldpe
+    model = PCA(n_components=3).fit(MCUVScaler().fit_transform(X))
+    passive = Y.astype(float)
+    passive.iloc[3, 1] = np.nan
+    passive.iloc[[3, 10, 11], 2] = np.nan
+    passive.iloc[3, 4] = np.nan  # the pattern of the second column, in another place
+    expected = pd.DataFrame(
+        [
+            [np.corrcoef(passive.loc[seen, name], model.scores_.loc[seen, a])[0, 1] for a in (1, 2, 3)]
+            for name, seen in passive.notna().items()
+        ],
+        index=passive.columns,
+        columns=[1, 2, 3],
+    )
+    pd.testing.assert_frame_equal(model.project_variables(passive), expected, rtol=1e-12)
+
+
+def test_a_supplementary_variable_that_says_nothing_of_a_correlation() -> None:
+    """One that does not vary keeps its 0; one with a single value, or none, has no correlation: NaN."""
+    X = pd.DataFrame(np.random.default_rng(0).normal(size=(12, 3)))
+    model = PCA(n_components=2).fit(X - X.mean())
+    passive = pd.DataFrame({"constant": [0.1] * 11 + [np.nan], "one": [1.0] + [np.nan] * 11, "none": np.nan})
+    projected = model.project_variables(passive)
+    assert (projected.loc["constant"] == 0).all()
+    assert projected.loc[["one", "none"]].isna().to_numpy().all()
+
+
+def test_a_supplementary_variable_is_correlated_in_the_weights_of_the_fit(ldpe: tuple) -> None:
+    """Weights of 0 and 1 give the correlations of the fit to the rows of weight 1; others, numpy.cov's."""
+    X, Y = ldpe
+    X = X.astype(float)
+    X.iloc[::3] += 1000 * np.random.default_rng(1).normal(size=X.iloc[::3].shape)
+    passive = X[["Tin", "z1"]].copy()
+    passive.iloc[4, 1] = np.nan
+    weights = np.ones(len(X))
+    weights[::3] = 0.0
+    kept = weights > 0
+    weighted = PLS(n_components=2).fit(X, Y, sample_weight=weights).project_variables(passive)
+    subset = PLS(n_components=2).fit(X[kept], Y[kept]).project_variables(passive[kept])
+    pd.testing.assert_frame_equal(weighted, subset, rtol=1e-8)
+
+    weights = np.random.default_rng(2).uniform(0, 2, size=len(X))
+    model = PLS(n_components=2).fit(X, Y, sample_weight=weights)
+    for name, seen in passive.notna().items():
+        together = np.column_stack([passive[name], model.scores_])[seen]
+        cov = np.cov(together, rowvar=False, aweights=weights[seen])
+        expected = cov[0, 1:] / np.sqrt(cov[0, 0] * np.diag(cov)[1:])
+        np.testing.assert_allclose(model.project_variables(passive).loc[name], expected, rtol=1e-9)

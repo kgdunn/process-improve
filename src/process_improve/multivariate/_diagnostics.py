@@ -1612,6 +1612,23 @@ def eigenvalue_summary(model: BaseEstimator) -> pd.DataFrame:
     return summary
 
 
+def _correlations(xs: np.ndarray, t: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """Return the correlation of each column of ``xs`` with each of ``t``; 0 for a column with no spread."""
+    xs_centered = xs - np.average(xs, axis=0, weights=weights)
+    t_centered = t - np.average(t, axis=0, weights=weights)
+    if weights is not None:
+        root = np.sqrt(weights)[:, np.newaxis]
+        xs_centered, t_centered = xs_centered * root, t_centered * root
+    xs_norm = np.sqrt((xs_centered**2).sum(axis=0))
+    t_norm = np.sqrt((t_centered**2).sum(axis=0))
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        correlations = (xs_centered.T @ t_centered) / np.outer(xs_norm, t_norm)
+    correlations[~np.isfinite(correlations)] = 0.0
+    correlations[np.ptp(xs, axis=0) == 0] = 0.0  # its mean can round, and leave noise to correlate
+    return correlations
+
+
 def project_variables(model: BaseEstimator, supplementary_data: DataMatrix) -> pd.DataFrame:
     """Project supplementary (passive) variables onto a fitted model.
 
@@ -1629,13 +1646,17 @@ def project_variables(model: BaseEstimator, supplementary_data: DataMatrix) -> p
         A fitted PCA or PLS model.
     supplementary_data : array-like of shape (n_samples, n_supplementary)
         Passive variables measured on the same observations used to fit the
-        model. Must have the same number of rows as the training data.
+        model. Must have the same number of rows as the training data. A
+        missing cell is NaN: each variable is correlated over the observations
+        that have its value.
 
     Returns
     -------
     pd.DataFrame
         Correlations of shape (n_supplementary, n_components): the coordinate
-        of each supplementary variable on each component.
+        of each supplementary variable on each component. A variable that does
+        not vary has 0, and one with fewer than two values has NaN. After a fit
+        with ``sample_weight`` they are the weighted correlations.
 
     Raises
     ------
@@ -1666,14 +1687,20 @@ def project_variables(model: BaseEstimator, supplementary_data: DataMatrix) -> p
 
     xs = supplementary_data.to_numpy(dtype=float)
     t = scores.to_numpy()
-    xs_centered = xs - xs.mean(axis=0)
-    t_centered = t - t.mean(axis=0)
-    xs_norm = np.sqrt((xs_centered**2).sum(axis=0))
-    t_norm = np.sqrt((t_centered**2).sum(axis=0))
+    weights = getattr(model, "_row_weights", None)
+    if weights is not None:  # a weighted fit's rows count by their weights, those of weight 0 not at all (#1986)
+        used = weights > 0
+        xs, t, weights = xs[used], t[used], weights[used]
 
-    with np.errstate(invalid="ignore", divide="ignore"):
-        correlations = (xs_centered.T @ t_centered) / np.outer(xs_norm, t_norm)
-    correlations[~np.isfinite(correlations)] = 0.0
+    # The variables with a value in the same rows are correlated together, over those rows.
+    observed = ~np.isnan(xs)
+    correlations = np.full((xs.shape[1], t.shape[1]), np.nan)
+    for pattern in np.unique(observed, axis=1).T:
+        if pattern.sum() < 2:  # one value or none says nothing of a correlation: NaN, not 0
+            continue
+        columns = np.flatnonzero((observed == pattern[:, np.newaxis]).all(axis=0))
+        rows = slice(None) if pattern.all() else pattern
+        correlations[columns] = _correlations(xs[rows][:, columns], t[rows], None if weights is None else weights[rows])
 
     return pd.DataFrame(correlations, index=supplementary_data.columns, columns=scores.columns)
 
