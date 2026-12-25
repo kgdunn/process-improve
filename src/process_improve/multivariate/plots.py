@@ -130,6 +130,25 @@ def plot_pre_checks(model: BaseEstimator, pc_horiz: int, pc_vert: int, pc_depth:
     return True
 
 
+def _split_highlighted(
+    index: pd.Index, items_to_highlight: dict[str, list] | None
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Return the positions of the rows drawn plainly, and of those each ``items_to_highlight`` key names.
+
+    Both are in the order of the rows. They went through a ``set``, so the SPE and T2 plots of
+    observations named by text drew them in an order that changed with each Python process. A row
+    that two keys name is drawn by the first.
+    """
+    plain = np.ones(len(index), dtype=bool)
+    highlights: dict[str, np.ndarray] = {}
+    for key, items in (items_to_highlight or {}).items():
+        wanted = set(items)
+        chosen = plain & np.array([label in wanted for label in index], dtype=bool)
+        highlights[key] = np.flatnonzero(chosen)
+        plain &= ~chosen
+    return np.flatnonzero(plain), highlights
+
+
 def _area_scale(sizes: pd.Series | None, index: pd.Index, size_max: float) -> dict:
     """Return the Plotly keys that make a marker's area, not its diameter, proportional to ``sizes``.
 
@@ -172,7 +191,7 @@ def _size_hover(index: list, sizes: pd.Series | None, size_name: str) -> dict:
     }
 
 
-def score_plot(  # noqa: C901, PLR0913
+def score_plot(  # noqa: PLR0913
     model: BaseEstimator,
     pc_horiz: int = 1,
     pc_vert: int = 2,
@@ -295,44 +314,37 @@ def score_plot(  # noqa: C901, PLR0913
     name = "Scores [T]"
     fig.update_layout(xaxis_title_text=f"PC {pc_horiz}", yaxis_title_text=f"PC {pc_vert}")
 
-    highlights: dict[str, list] = {}
-    default_index = data_to_plot.index
-    if items_to_highlight is not None:
-        highlights = items_to_highlight.copy()
-        for key, items in items_to_highlight.items():
-            highlights[key] = list(set(items) & set(default_index))
-            default_index = (set(default_index) ^ set(highlights[key])) & set(default_index)
-
-    # Ensure it is back to a list
-    default_index = list(default_index)
+    plain_rows, highlights = _split_highlighted(data_to_plot.index, items_to_highlight)
+    default_index = list(data_to_plot.index[plain_rows])
 
     # 3D plot
     if pc_depth >= 1:
         fig.add_trace(
             go.Scatter3d(
-                x=data_to_plot.loc[default_index, pc_horiz],
-                y=data_to_plot.loc[default_index, pc_vert],
-                z=data_to_plot.loc[default_index, pc_depth],
+                x=data_to_plot[pc_horiz].iloc[plain_rows],
+                y=data_to_plot[pc_vert].iloc[plain_rows],
+                z=data_to_plot[pc_depth].iloc[plain_rows],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=_sized_marker({"symbol": "circle"}, default_index, sizes, marker_area),
-                text=list(default_index),
+                text=default_index,
                 textposition="top center",
                 **_size_hover(default_index, sizes, size_name),
             )
         )
         # Items to highlight, if any
-        for key, index in highlights.items():
+        for key, rows in highlights.items():
+            index = list(data_to_plot.index[rows])
             styling = _decode_highlight_style(key)
             fig.add_trace(
                 go.Scatter3d(
-                    x=data_to_plot.loc[index, pc_horiz],
-                    y=data_to_plot.loc[index, pc_vert],
-                    z=data_to_plot.loc[index, pc_depth],
+                    x=data_to_plot[pc_horiz].iloc[rows],
+                    y=data_to_plot[pc_vert].iloc[rows],
+                    z=data_to_plot[pc_depth].iloc[rows],
                     name=name,
                     mode="markers+text" if setdict["show_labels"] else "markers",
                     marker=_sized_marker(styling, index, sizes, marker_area),
-                    text=list(index),
+                    text=index,
                     textposition="top center",
                     **_size_hover(index, sizes, size_name),
                 )
@@ -341,8 +353,8 @@ def score_plot(  # noqa: C901, PLR0913
         # Regular 2D plot
         fig.add_trace(
             go.Scatter(
-                x=data_to_plot.loc[default_index, pc_horiz],
-                y=data_to_plot.loc[default_index, pc_vert],
+                x=data_to_plot[pc_horiz].iloc[plain_rows],
+                y=data_to_plot[pc_vert].iloc[plain_rows],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=_sized_marker({"symbol": "circle", "size": 7}, default_index, sizes, marker_area),
@@ -352,16 +364,17 @@ def score_plot(  # noqa: C901, PLR0913
             )
         )
         # Items to highlight, if any
-        for key, index in highlights.items():
+        for key, rows in highlights.items():
+            index = list(data_to_plot.index[rows])
             styling = _decode_highlight_style(key)
             fig.add_trace(
                 go.Scatter(
-                    x=data_to_plot.loc[index, pc_horiz],
-                    y=data_to_plot.loc[index, pc_vert],
+                    x=data_to_plot[pc_horiz].iloc[rows],
+                    y=data_to_plot[pc_vert].iloc[rows],
                     name=name,
                     mode="markers+text" if setdict["show_labels"] else "markers",
                     marker=_sized_marker(styling, index, sizes, marker_area),
-                    text=list(index),
+                    text=index,
                     textposition="top center",
                     **_size_hover(index, sizes, size_name),
                 )
@@ -681,20 +694,16 @@ def spe_plot(
         fig = go.Figure()
 
     name = f"SPE values after {n_components} component{'s' if n_components > 1 else ''}"
-    highlights: dict[str, list] = {}
-    default_index = model.spe_.index
-    if items_to_highlight is not None:
-        highlights = items_to_highlight.copy()
-        for key, items in items_to_highlight.items():
-            highlights[key] = list(set(items) & set(default_index))
-            default_index = (set(default_index) ^ set(highlights[key])) & set(default_index)
-
-    # Ensure it is back to a list
-    default_index = list(default_index)
+    values = model.spe_[column]
+    plain_rows, highlights = _split_highlighted(values.index, items_to_highlight)
+    default_index = list(values.index[plain_rows])
+    if highlights:
+        # Text labels are laid out as they first appear, which puts the highlighted rows, drawn last, at the end.
+        fig.update_xaxes(categoryorder="array", categoryarray=list(values.index))
     fig.add_trace(
         go.Scatter(
             x=default_index,
-            y=model.spe_.loc[default_index, column],
+            y=values.iloc[plain_rows],
             name=name,
             mode="markers+text" if setdict["show_labels"] else "markers",
             marker=setdict["default_marker"],
@@ -704,12 +713,13 @@ def spe_plot(
         )
     )
     # Items to highlight, if any
-    for key, index in highlights.items():
+    for key, rows in highlights.items():
+        index = list(values.index[rows])
         styling = _decode_highlight_style(key)
         fig.add_trace(
             go.Scatter(
                 x=index,
-                y=model.spe_.loc[index, column],
+                y=values.iloc[rows],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=styling,
@@ -830,20 +840,16 @@ def t2_plot(
         fig = go.Figure()
 
     name = f"T2 values after {n_components} component{'s' if n_components > 1 else ''}"
-    highlights: dict[str, list] = {}
-    default_index = model.hotellings_t2_.index
-    if items_to_highlight is not None:
-        highlights = items_to_highlight.copy()
-        for key, items in items_to_highlight.items():
-            highlights[key] = list(set(items) & set(default_index))
-            default_index = (set(default_index) ^ set(highlights[key])) & set(default_index)
-
-    # Ensure it is back to a list
-    default_index = list(default_index)
+    values = model.hotellings_t2_[column]
+    plain_rows, highlights = _split_highlighted(values.index, items_to_highlight)
+    default_index = list(values.index[plain_rows])
+    if highlights:
+        # Text labels are laid out as they first appear, which puts the highlighted rows, drawn last, at the end.
+        fig.update_xaxes(categoryorder="array", categoryarray=list(values.index))
     fig.add_trace(
         go.Scatter(
             x=default_index,
-            y=model.hotellings_t2_.loc[default_index, column],
+            y=values.iloc[plain_rows],
             name=name,
             mode="markers+text" if setdict["show_labels"] else "markers",
             marker=setdict["default_marker"],
@@ -853,12 +859,13 @@ def t2_plot(
         )
     )
     # Items to highlight, if any
-    for key, index in highlights.items():
+    for key, rows in highlights.items():
+        index = list(values.index[rows])
         styling = _decode_highlight_style(key)
         fig.add_trace(
             go.Scatter(
                 x=index,
-                y=model.hotellings_t2_.loc[index, column],
+                y=values.iloc[rows],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=styling,
