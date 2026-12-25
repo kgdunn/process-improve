@@ -12,6 +12,7 @@ import pathlib
 import subprocess
 import sys
 import warnings
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -19,6 +20,9 @@ import plotly.graph_objects as go
 import pytest
 from scipy.stats import norm
 from scipy.stats import t as t_dist
+from sklearn.base import clone
+from sklearn.metrics import mean_squared_error, r2_score
+from sklearn.model_selection import cross_val_score
 
 from process_improve.multivariate._plsda import _bayes_threshold
 from process_improve.multivariate.methods import (
@@ -29,9 +33,12 @@ from process_improve.multivariate.methods import (
     PLS,
     PLSDA,
     PRM,
+    TPLS,
+    DataFrameDict,
     MCUVScaler,
     NotEnoughVarianceError,
     SpecificationWarning,
+    make_tpls_scorer,
 )
 from tests._rates import assert_rate
 
@@ -596,3 +603,80 @@ def test_fpca_names_the_range_of_its_orders(name: str) -> None:
     ):
         FPCA(**{name: -1}).fit(curves)
     assert np.isfinite(FPCA(n_components=1, **{name: 0}).fit(curves).explained_variance_).all()
+
+
+# --- MV3-23: a score over the Y cells that are present -------------------------------------------
+
+
+def _r2_of_observed(Y: pd.DataFrame, y_hat: pd.DataFrame, weights: np.ndarray | None = None) -> float:
+    """Return scikit-learn's r2_score of each column over its observed cells, averaged as r2_score averages columns."""
+    values = []
+    for place, seen in enumerate(Y.notna().to_numpy().T):
+        cell_weights = None if weights is None else weights[seen]
+        values.append(r2_score(Y.iloc[seen, place], y_hat.iloc[seen, place], sample_weight=cell_weights))
+    return float(np.mean(values))
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_a_score_reads_the_y_cells_that_are_present(ldpe: tuple, weighted: bool) -> None:
+    """PLS, MBPLS and a scikit-learn search score a Y with gaps, which their fit takes."""
+    X, Y = ldpe
+    Y = Y.astype(float)
+    Y.iloc[[2, 7], 0] = np.nan
+    Y.iloc[7, 3] = np.nan
+    weights = np.linspace(0.5, 2, len(X)) if weighted else None
+    blocks = {"feed": X.iloc[:, :6], "reactor": X.iloc[:, 6:]}
+    for model, data in ((PLS(n_components=2).fit(X, Y), X), (MBPLS(n_components=2).fit(blocks, Y), blocks)):
+        expected = _r2_of_observed(Y, model.predict(data), weights)
+        assert model.score(data, Y, sample_weight=weights) == pytest.approx(expected, rel=1e-12)
+        first = Y[["Conv"]].dropna()  # one column: r2_score of the rows that have it
+        alone = clone(model).fit(data, Y[["Conv"]])
+        rows = alone.predict(data).loc[first.index]
+        assert alone.score(data, Y[["Conv"]]) == pytest.approx(r2_score(first, rows), rel=1e-12)
+    folds = cross_val_score(PLS(n_components=2), X, Y, cv=3, error_score="raise")
+    assert np.isfinite(folds).all()
+
+
+def test_a_score_of_a_complete_y_is_that_of_sklearn(ldpe: tuple) -> None:
+    """With every cell present it is r2_score itself, to the bit, whatever holds the Y."""
+    X, Y = ldpe
+    model = PLS(n_components=2).fit(X, Y)
+    expected = r2_score(Y, model.predict(X))
+    assert model.score(X, Y) == expected
+    assert model.score(X, Y.to_numpy()) == expected
+
+
+def test_a_score_with_nothing_to_judge_is_refused(ldpe: tuple) -> None:
+    """A response with no value is left out of the average; with no response left there is no score."""
+    X, Y = ldpe
+    model = PLS(n_components=2).fit(X, Y)
+    without = Y.astype(float)
+    without["Mn"] = np.nan
+    others = [r2_score(Y[name], model.predict(X)[name]) for name in Y if name != "Mn"]
+    assert model.score(X, without) == pytest.approx(np.mean(others), rel=1e-12)
+    with pytest.raises(ValueError, match=r"^Y has no observed value, so there is nothing to score the predictions"):
+        model.score(X, without * np.nan)
+
+
+@pytest.mark.parametrize(
+    ("name", "metric", "sign"),
+    [("r2", r2_score, 1), ("neg_mean_squared_error", mean_squared_error, -1)],
+)
+def test_tpls_scores_the_y_cells_that_are_present(name: str, metric: Callable, sign: int) -> None:
+    """TPLS.score, and the named metrics of make_tpls_scorer, read the observed cells of X["Y"]."""
+    rng = np.random.default_rng(8)
+    properties = {"g": pd.DataFrame(rng.normal(size=(6, 4)))}
+    formulas = pd.DataFrame(rng.dirichlet(np.ones(6), size=25))
+    conditions = pd.DataFrame(rng.normal(size=(25, 2)))
+    Y = pd.DataFrame(rng.normal(size=(25, 2)) + formulas.to_numpy() @ properties["g"].to_numpy()[:, :2] * 3)
+    Y.iloc[[1, 5], 0] = np.nan
+    data = DataFrameDict({"Z": {"z": conditions}, "F": {"g": formulas}, "Y": {"y": Y}})
+    model = TPLS(n_components=2, d_matrix=properties).fit(data)
+    y_hat = model.diagnose(data).hat["y"]
+    seen = Y[0].notna()
+    expected = sign * np.mean([metric(Y.loc[seen, 0], y_hat.loc[seen, 0]), metric(Y[1], y_hat[1])])
+    assert make_tpls_scorer(name)(model, data) == pytest.approx(expected, rel=1e-12)
+    if name == "r2":
+        assert model.score(data) == pytest.approx(expected, rel=1e-12)
+        with pytest.raises(ValueError, match="NaN"):  # a caller's own metric reads the block as it is
+            make_tpls_scorer(r2_score)(model, data)

@@ -21,7 +21,7 @@ import pandas as pd
 from scipy import sparse
 from sklearn.model_selection import KFold, RepeatedKFold, RepeatedStratifiedKFold, StratifiedKFold
 from sklearn.utils import Bunch
-from sklearn.utils.validation import check_array
+from sklearn.utils.validation import check_array, check_consistent_length
 
 from process_improve._linalg import is_negligible
 from process_improve._warnings import user_stacklevel
@@ -474,6 +474,55 @@ def keep_components(model: object, names: Sequence[str], count: int) -> None:
     for name in names:  # a copy, laid out in memory as an array made for that count
         setattr(model, name, getattr(model, name)[..., :count].copy())
     model.n_components_ = count  # type: ignore[attr-defined]
+
+
+def score_observed(
+    metric: Callable[..., float], y: DataMatrix, y_hat: pd.DataFrame, sample_weight: np.ndarray | None = None, **kwargs
+) -> float:
+    """Return a scikit-learn regression metric over the cells of Y that are present (#1986).
+
+    ``fit`` takes a Y with missing cells, and scikit-learn's metrics refuse one. A complete Y goes to
+    the metric as it is. Otherwise each column is judged over its own observed cells, and the
+    columns are averaged with equal weights, as the metric averages them for a complete Y. A column
+    with no observed cell is left out.
+
+    Parameters
+    ----------
+    metric : callable
+        ``metric(y_true, y_pred, sample_weight=...)``, averaging the columns with equal weights.
+    y : array-like of shape (n_samples,) or (n_samples, n_targets)
+        The observed values, NaN where one is missing.
+    y_hat : pd.DataFrame of shape (n_samples, n_targets)
+        The predictions.
+    sample_weight : np.ndarray of shape (n_samples,), optional
+        The weights of the rows.
+    **kwargs
+        Passed to ``metric``. They can change how it averages the columns, so with them a Y with
+        missing cells is left for the metric to refuse.
+
+    Returns
+    -------
+    float
+
+    Raises
+    ------
+    ValueError
+        If Y has no observed value.
+    """
+    missing = pd.DataFrame(y).isna().to_numpy()
+    if kwargs or not missing.any():
+        return float(metric(y, y_hat, sample_weight=sample_weight, **kwargs))
+    if missing.all():
+        raise ValueError("Y has no observed value, so there is nothing to score the predictions against.")
+    observed, predicted = pd.DataFrame(y).to_numpy(dtype=float, na_value=np.nan), np.asarray(y_hat, dtype=float)
+    check_consistent_length(observed, predicted, sample_weight)
+    weights = np.ones(len(observed)) if sample_weight is None else np.asarray(sample_weight)
+    per_column = [
+        metric(actual[seen], fitted[seen], sample_weight=weights[seen])
+        for actual, fitted, seen in zip(observed.T, predicted.T, ~missing.T, strict=True)
+        if seen.any()
+    ]
+    return float(np.mean(per_column))
 
 
 def refuse_empty_block(block: DataMatrix, label: str) -> None:

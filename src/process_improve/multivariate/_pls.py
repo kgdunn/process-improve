@@ -67,6 +67,7 @@ from ._common import (
     residuals_as_weighted,
     resolve_loop_settings,
     rms_held_out_error,
+    score_observed,
     score_variances,
     unobserved_columns,
     user_stacklevel,
@@ -1414,10 +1415,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Returns
         -------
         score : float
-            R² of ``self.predict(X)`` w.r.t. *Y*.
+            R² of ``self.predict(X)`` w.r.t. *Y*, averaged over the Y columns with
+            equal weights. A column with missing cells is judged over the cells it has.
         """
-        y_pred = self.predict(X)
-        return float(r2_score(Y, y_pred, sample_weight=sample_weight))
+        return score_observed(r2_score, Y, self.predict(X), sample_weight)
 
     def predict(self, X: DataMatrix) -> pd.DataFrame:
         """Predict Y for new observations.

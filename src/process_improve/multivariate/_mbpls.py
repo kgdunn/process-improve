@@ -54,6 +54,7 @@ from ._common import (
     refuse_empty_block,
     resolve_loop_settings,
     rms_held_out_error,
+    score_observed,
     text_table,
     unobserved_columns,
     user_stacklevel,
@@ -1294,9 +1295,10 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         -------
         float
             R² of the predictions, averaged over the Y columns with equal weights, as
-            :meth:`PLS.score` gives it.
+            :meth:`PLS.score` gives it: a column with missing cells is judged over the
+            cells it has.
         """
-        return float(r2_score(y, self.predict(X), sample_weight=sample_weight))
+        return score_observed(r2_score, y, self.predict(X), sample_weight)
 
     @classmethod
     def select_n_components(  # noqa: PLR0915
