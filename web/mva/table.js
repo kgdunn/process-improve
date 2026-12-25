@@ -7,6 +7,8 @@
 // A canvas is invisible to a screen reader, so the grid is also a focusable ARIA grid: arrow keys move the
 // active cell, Space selects its row, and a live region reads the cell out.
 
+import { extent } from "./views.js";
+
 /** Heights, in CSS pixels, of a body row and of the header's four bands. */
 export const ROW_HEIGHT = 22;
 export const HEADER = { title: 18, histogram: 34, sequence: 24, missing: 6, gap: 4 };
@@ -53,8 +55,7 @@ export function columnProfile(values, { bins = BINS, points = SEQUENCE_POINTS } 
   if (missing) flags.push(`${((100 * missing) / n).toPrecision(2)}% missing`);
   const profile = { kind, n, missing, flags, strip: missingStrip(values, points) };
   if (kind === "number") {
-    const min = Math.min(...numbers);
-    const max = Math.max(...numbers);
+    const [min, max] = extent(numbers);
     if (min === max) flags.push("constant");
     return { ...profile, min, max, histogram: histogram(numbers, min, max, bins), sequence: envelope(values, points) };
   }

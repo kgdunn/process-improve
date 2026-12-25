@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { SET_COLOURS, Selection, combine, idOf } from "../../../web/mva/selection.js";
+import { SET_COLOURS, Selection, combine, goneFrom, idOf, idsComeFrom, readingOf, sameRowsIn } from "../../../web/mva/selection.js";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -136,6 +136,21 @@ describe("saved sets", () => {
     assert.deepEqual([...store.selected("rows")], ["1", "2"]);
   });
 
+  test("a set is shown with its rows in the table and a count of the others, which it keeps", () => {
+    const store = new Selection();
+    store.saveSet("A", ["1", "2", "3"]);
+    store.saveSet("B", ["1"]);
+    const shown = (ids) => store.setsIn(ids).map((s) => [s.name, [...s.rows], s.gone]);
+    assert.deepEqual(shown(["2", "3", "4"]), [
+      ["A", ["2", "3"], 1],
+      ["B", [], 1],
+    ]);
+    assert.deepEqual(shown(["1", "2", "3", "4"]), [
+      ["A", ["1", "2", "3"], 0],
+      ["B", ["1"], 0],
+    ]);
+  });
+
   test("renaming keeps a set's rows, color and place; a clash or an empty name is refused", () => {
     const store = new Selection();
     store.saveSet("A", ["1"]);
@@ -186,4 +201,98 @@ test("a snapshot is frozen and only rows carry exclusions and sets", () => {
   assert.equal(rows.excluded.size, 1);
   assert.equal(cols.excluded.size, 0);
   assert.equal(cols.sets.length, 0);
+});
+
+test("forgetting leaves the store as a new one, colors included, and tells the views once", async () => {
+  const store = new Selection();
+  store.select("rows", ["0", "1"]);
+  store.select("cols", ["a"]);
+  store.hover("rows", "3");
+  store.exclude(["0", "1", "2"]);
+  store.saveSet("bad", ["0", "1"]);
+  await tick();
+  const calls = [];
+  store.subscribe((changes) => calls.push([...changes].sort()));
+  store.forget();
+  assert.deepEqual(store.toJSON(), new Selection().toJSON());
+  assert.deepEqual(store.snapshot("rows"), new Selection().snapshot("rows"));
+  assert.equal(store.selected("cols").size, 0);
+  await tick();
+  assert.deepEqual(calls, [["cols", "excluded", "hover", "rows", "sets"]]);
+  store.saveSet("first of the next file", ["0"]);
+  assert.equal(store.sets()[0].colour, SET_COLOURS[0]);
+});
+
+describe("whether the ids still name the same rows", () => {
+  const recipe = (options, steps = [], source = {}) => ({
+    source: { name: "a.csv", format: "csv", sha256: "ab", options, ...source },
+    steps,
+  });
+  const index = { kind: "set_index", column: "batch" };
+  const filter = { kind: "filter_rows", expression: "a > 0" };
+
+  test("they do after a step that drops, filters or adds, and for the same bytes read alike under another name", () => {
+    const from = idsComeFrom(recipe({ index_col: 0, sep: ";" }));
+    assert.equal(idsComeFrom(recipe({ sep: ";", index_col: 0 }, [filter], { name: "b.csv" })), from);
+    assert.equal(idsComeFrom(recipe({}, [index, filter])), idsComeFrom(recipe({}, [index])));
+  });
+
+  test("they may not after another reading of the file, or a step that sets the ids coming or going", () => {
+    const from = idsComeFrom(recipe({}));
+    for (const other of [
+      recipe({ index_col: 0 }),
+      recipe({ skiprows: 1 }),
+      recipe({}, [index]),
+      recipe({}, [], { sha256: "cd" }),
+      recipe({}, [], { format: "excel" }),
+    ])
+      assert.notEqual(idsComeFrom(other), from);
+    assert.equal(readingOf(recipe({}, [index])), readingOf(recipe({})), "a step does not change the reading");
+    const renumbered = { kind: "add_column", name: "batch", expression: "a + 1" };
+    assert.notEqual(idsComeFrom(recipe({}, [renumbered, index])), idsComeFrom(recipe({}, [index])));
+  });
+});
+
+test("what is gone is what was held and is not there now, row by row and set by set", () => {
+  const store = new Selection();
+  store.exclude(["1", "2", "3"]);
+  store.saveSet("A", ["1", "2"]);
+  store.saveSet("B", ["4"]);
+  const held = { excluded: store.excluded(), sets: store.sets() };
+  assert.deepEqual(goneFrom(held, store, true), { excluded: 0, sets: [] });
+  const next = new Selection();
+  next.exclude(["2", "3", "9"]);
+  next.saveSet("A", ["2", "9"]);
+  assert.deepEqual(goneFrom(held, next, true), {
+    excluded: 1,
+    sets: [
+      { name: "A", whole: false, rows: 1 },
+      { name: "B", whole: true, rows: 1 },
+    ],
+  });
+  const elsewhere = goneFrom(held, next, false);
+  assert.equal(elsewhere.excluded, 3, "an id that comes from elsewhere is not known to be the same row");
+  assert.deepEqual(
+    elsewhere.sets.map((s) => s.whole),
+    [true, true],
+  );
+});
+
+test("rows named by a column's values are found again once it is a column", () => {
+  const index = { kind: "set_index", column: "batch" };
+  const filter = { kind: "filter_rows", expression: "a > 0" };
+  const renumbered = { kind: "transform", column: "batch", function: "square" };
+  const table = (steps, values, numeric = true) => ({
+    recipe: { steps },
+    rowIds: values.map((_, i) => String(i)),
+    columns: [{ id: "batch", numeric, values }],
+  });
+  const undone = table([filter], [7, 37, 47.5]);
+  assert.deepEqual(sameRowsIn(["37.0", "47.5", "99", null], { steps: [filter, index] }, undone), ["1", "2", null, null]);
+  const text = table([], ["07", "7"], false);
+  assert.deepEqual(sameRowsIn(["7", "07"], { steps: [index] }, text), ["1", "0"], "text ids are compared as text");
+  const undoneToo = table([renumbered], [7, 37]);
+  assert.deepEqual(sameRowsIn(["37"], { steps: [renumbered, index] }, undoneToo), ["1"]);
+  assert.deepEqual(sameRowsIn(["37"], { steps: [renumbered, index] }, table([], [7, 37])), [null], "37 was another row");
+  assert.deepEqual(sameRowsIn(["37"], { steps: [index] }, { ...undone, columns: [] }), [null]);
 });

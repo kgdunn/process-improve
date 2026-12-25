@@ -32,6 +32,8 @@ from process_improve.workbench import Project, Recipe, SourceFile, Variant
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from process_improve.multivariate import PCA, PLS
+
 #: The examples the page offers, by name: the file in the package and how to read it.
 EXAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "ldpe": ("multivariate/LDPE/LDPE.csv", {"index_col": 0}),
@@ -176,14 +178,25 @@ def _table_payload(recipe: Recipe) -> dict[str, Any]:
     }
 
 
+def _replace_source(content: bytes, recipe: Recipe) -> dict[str, Any]:
+    """Make ``content`` the open file and return its table; a file that gives no table leaves the one before open."""
+    before = dict(SOURCE)
+    SOURCE["content"] = content
+    _clear()
+    try:
+        return _table_payload(recipe)
+    except Exception:
+        SOURCE.clear()
+        SOURCE.update(before)
+        _clear()
+        raise
+
+
 def _open(name: str, content: bytes, options: dict[str, Any]) -> dict[str, Any]:
     if len(content) > MAX_SOURCE_BYTES:
         raise ValueError(f"The file is larger than {MAX_SOURCE_BYTES // 2**20} MB.")
     fmt = "excel" if name.lower().endswith((".xlsx", ".xls")) else "csv"
-    recipe = Recipe(SourceFile.of(name, content, format=fmt, **options))
-    SOURCE["content"] = content
-    _clear()
-    return _table_payload(recipe)
+    return _replace_source(content, Recipe(SourceFile.of(name, content, format=fmt, **options)))
 
 
 def open_file(request: dict) -> dict:
@@ -206,19 +219,22 @@ def apply_recipe(request: dict) -> dict:
     return _table_payload(Recipe.from_dict(request["recipe"]))
 
 
+def _ellipse(model: PCA | PLS, judged_rows: str) -> dict[str, list[float]]:
+    x, y = model.ellipse_coordinates(score_horiz=1, score_vert=2, conf_level=0.95, judged_rows=judged_rows)
+    return {"x": np.asarray(x).tolist(), "y": np.asarray(y).tolist()}
+
+
 def fit(request: dict) -> dict:
     """Fit a variant to the recipe's table: every row's scores, T² and SPE, the loadings, limits and ellipse."""
     recipe = Recipe.from_dict(request["recipe"])
     result = _fit(_key(recipe.to_dict()), _key(request["variant"]))
     rows = result.rows()
-    a = result.variant.n_components
+    a = result.n_components_fitted
     loadings = result.model.loadings_ if result.variant.kind == "PCA" else result.model.x_loadings_
     limits = {str(level): result.limits(level) for level in (0.95, 0.99)}
-    ellipse = {}
-    if a >= 2:
-        # The score plot shows the rows the model was fitted to, so the ellipse is theirs (#978).
-        x, y = result.model.ellipse_coordinates(score_horiz=1, score_vert=2, conf_level=0.95, judged_rows="fitted")
-        ellipse = {"x": np.asarray(x).tolist(), "y": np.asarray(y).tolist()}
+    # The rows the model was fitted to and the rows it left out each have an ellipse, as they have a T² limit (#978).
+    ellipse = _ellipse(result.model, "fitted") if a >= 2 else {}
+    new_rows = _ellipse(result.model, "new") if a >= 2 and len(result.excluded) else {}
     return {
         "rowIds": [str(label) for label in rows.index],
         "scores": rows.iloc[:, :a].to_numpy().T.tolist(),
@@ -230,6 +246,7 @@ def fit(request: dict) -> dict:
         "r2x": result.r2x(),
         "limits": limits,
         "ellipse": ellipse,
+        "ellipse new rows": new_rows,
         "code": recipe.to_python() + "\n" + result.variant.to_python(),
     }
 
@@ -313,9 +330,7 @@ def save(request: dict) -> dict:
 def load(request: dict) -> dict:
     """Open a project file (base64): its table, variants and selections, and whether its fits reproduce."""
     opened = Project.open(base64.b64decode(request["content"], validate=True))
-    SOURCE["content"] = opened.project.source
-    _clear()
-    payload = _table_payload(opened.project.recipe)
+    payload = _replace_source(opened.project.source, opened.project.recipe)
     return {
         **payload,
         "variants": [{**v.to_dict(), "excluded": [str(r) for r in v.excluded]} for v in opened.project.variants],

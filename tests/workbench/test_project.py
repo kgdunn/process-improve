@@ -200,3 +200,21 @@ def test_a_damaged_project_file_says_what_is_wrong(replace, drop, message) -> No
                 target.writestr(info.filename, replace.get(info.filename, source.read(info.filename)))
     with pytest.raises(ValueError, match=message):
         Project.from_bytes(out.getvalue())
+
+
+@pytest.mark.filterwarnings("ignore:The requested number of components")
+def test_a_variant_of_more_components_than_columns_is_stored_as_earlier_versions_expect_it() -> None:
+    """They compare every column asked for: the scores, then T2, SPE and the excluded flag."""
+    source = (
+        pd.DataFrame(np.random.default_rng(1).normal(size=(12, 2)), columns=["a", "b"]).to_csv(index=False).encode()
+    )
+    variant = Variant("PCA", 9, excluded=(3,))
+    project = Project(Recipe(SourceFile.of("two.csv", source)), source, (variant,))
+    content = project.to_bytes()
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        stored = np.load(io.BytesIO(archive.read("fits/0/scores.npy")))
+    rows = variant.fit(project.table()).rows()
+    assert list(rows.columns) == [1, 2, "T2", "SPE", "excluded"]
+    np.testing.assert_array_equal(stored, rows.to_numpy(dtype=float))
+    opened = Project.open(content)
+    assert opened.reproduces
