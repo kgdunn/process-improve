@@ -55,6 +55,44 @@ def test_predictions_in_original_units(aligned_dryer: dict, dryer_quality: pd.Da
     assert float(dryer_quality["final"].mean()) > 10.0
 
 
+def test_score_is_the_r2_of_the_predicted_quality() -> None:
+    """R2 is worked out here from its sums of squares, with each batch matched by its identifier (BAT-18)."""
+    rng = np.random.default_rng(4)
+    batches = {f"b{i}": pd.DataFrame(rng.standard_normal((5, 2)).cumsum(axis=0), columns=["T", "P"]) for i in range(20)}
+    z = pd.DataFrame({"z": rng.standard_normal(20)}, index=list(batches))
+    y = pd.DataFrame(
+        {
+            "q": [b["T"].sum() + z.loc[i, "z"] + rng.standard_normal() for i, b in batches.items()],
+            "r": [100.0 * b["P"].iloc[-1] + 300.0 * rng.standard_normal() for b in batches.values()],
+        },
+        index=list(batches),
+    )
+    train = list(batches)[:14]
+    test = {key: batches[key] for key in list(batches)[14:]}
+    model = BatchPLS(n_components=2).fit({k: batches[k] for k in train}, y.loc[train], initial_conditions=z.loc[train])
+    z_test, y_test = z.loc[list(test)], y.loc[list(test)]
+
+    def r2(weight: np.ndarray) -> float:
+        predicted = model.predict(test, initial_conditions=z_test).y_hat
+        each = []
+        for name in ("q", "r"):
+            measured = y_test[name].to_numpy()
+            error = weight @ (measured - predicted[name].to_numpy()) ** 2
+            each.append(1.0 - error / (weight @ (measured - np.average(measured, weights=weight)) ** 2))
+        return float(np.mean(each))
+
+    # The rows and the columns of y arrive in another order: they are matched by name.
+    shuffled = y_test.iloc[::-1][["r", "q"]]
+    assert model.score(test, shuffled, initial_conditions=z_test) == pytest.approx(r2(np.ones(6)), rel=1e-12)
+    weight = np.arange(1.0, 7.0)
+    assert model.score(test, shuffled, weight, initial_conditions=z_test) == pytest.approx(r2(weight), rel=1e-12)
+
+    with pytest.raises(ValueError, match=r"unmatched extra ids: \['b0'"):
+        model.score(test, y, initial_conditions=z_test)
+    with pytest.raises(ValueError, match=r"quality variables \['q', 'r'\]; got \['q'\]"):
+        model.score(test, y_test[["q"]], initial_conditions=z_test)
+
+
 @pytest.mark.dataset
 def test_the_selectivity_ratio_reads_the_r2y_of_the_inner_model() -> None:
     """``target_projection`` reads each response's R2Y, so BatchPLS forwards it as it forwards the weights."""
