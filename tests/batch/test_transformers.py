@@ -25,6 +25,7 @@ from process_improve.batch import (
     f_mean,
     find_reference_batch,
     load_nylon,
+    melted_to_dict,
     resample_to_reference,
 )
 from process_improve.batch import _transformers as transformers_module
@@ -256,7 +257,9 @@ class TestBothAligners:
 
 
 def test_resample_aligner_refuses_a_batch_of_one_row() -> None:
-    with pytest.raises(ValueError, match=r"ResampleAligner\.transform needs at least 2 rows.*\{'one': 1\}"):
+    with pytest.raises(
+        ValueError, match=r"ResampleAligner\.transform needs every batch to have at least 4 rows.*\{'one': 1\}"
+    ):
         ResampleAligner(reference_batch="B0").fit(_campaign(4)).transform({"one": _warped(1)})
 
 
@@ -327,6 +330,28 @@ class TestBatchFeatureExtractor:
             == f_agemax(batches["y"].assign(batch=1), tags=["a"], batch_col="batch").iloc[0, 0]
         )
 
+    def test_age_col_gives_the_age_within_each_batch_of_a_melted_frame(self) -> None:
+        """melted_to_dict keeps the running row number, so the age has to come from a column (BAT-05)."""
+        melted = pd.DataFrame(
+            {"batch": ["A"] * 4 + ["B"] * 3, "hour": [0, 1, 2, 3, 0, 1, 2], "y": [1.0, 2.0, 9.0, 0.0, 5.0, 8.0, 6.0]}
+        )
+        batches = melted_to_dict(melted, "batch")
+        extractor = BatchFeatureExtractor(features=("agemax", "agemin", "mean"), tags=["y", "hour"], age_col="hour")
+        table = extractor.fit_transform(batches)
+        assert table["y_agemax"].tolist() == [2, 1]
+        assert table["y_agemin"].tolist() == [3, 0]
+        assert table["hour_agemax"].tolist() == [3, 2]
+        assert table["hour_mean"].tolist() == [1.5, 1.0]
+        assert extractor.transform({"B": batches["B"]})["y_agemax"].tolist() == [1]
+        unnamed = BatchFeatureExtractor(features=("agemax", "agemin"), tags=["y"])
+        with pytest.warns(UserWarning, match="not an age within the batch.*Pass age_col") as caught:
+            labels = unnamed.fit_transform(batches)
+        assert len(caught) == 1  # one call, one warning, whatever the number of features
+        assert labels["y_agemax"].tolist() == [2, 5]
+        assert list(unnamed.get_feature_names_out()) == list(labels.columns)
+        with pytest.raises(ValueError, match=r"needs the age_col 'hour' in every batch; not in: \['B'\]"):
+            extractor.transform({**batches, "B": batches["B"].drop(columns="hour")})
+
     def test_a_tag_with_missing_values_is_summarised_from_what_was_measured(self) -> None:
         batches = _campaign(3)
         batches["B1"] = batches["B1"].assign(a=lambda f: f["a"].where(f.index % 4 != 0))
@@ -379,7 +404,7 @@ class TestBatchFeatureExtractor:
         with pytest.raises(NotFittedError):
             extractor.get_feature_names_out()
         fitted = extractor.fit(_campaign(3))
-        assert sorted(fitted.get_params()) == ["features", "tags"]
+        assert sorted(fitted.get_params()) == ["age_col", "features", "tags"]
         assert not hasattr(clone(fitted), "tags_")
         with pytest.raises(InvalidParameterError, match=r"'features' parameter"):
             BatchFeatureExtractor(features="mean").fit(_campaign(3))

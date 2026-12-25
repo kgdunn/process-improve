@@ -95,6 +95,22 @@ def check_valid_batch_dict(in_dict: dict, no_nan: bool = False) -> bool:
     return bool(check)
 
 
+def _without_batch_id(in_dict: dict) -> dict:
+    """Return the batches without a ``batch_id`` column, when in every batch it only repeats the batch's own key.
+
+    :func:`~process_improve.batch.batch_dtw` puts that column first in every frame it returns. It
+    names the batch and is not a tag, and with text identifiers it is not a number either. Batches
+    with other keys than their column, such as those numbered again after one was taken out, are
+    returned as they came: :func:`dict_to_wide` then names the rows by the column.
+    """
+    if all(
+        "batch_id" in batch and all(value == batch_id for value in batch["batch_id"].unique())
+        for batch_id, batch in in_dict.items()
+    ):
+        return {batch_id: batch.drop(columns="batch_id") for batch_id, batch in in_dict.items()}
+    return in_dict
+
+
 def dict_to_melted(
     in_df: dict,
     insert_batch_id_column: bool = True,

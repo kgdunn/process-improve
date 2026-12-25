@@ -42,6 +42,16 @@ def test_one_to_one_path_is_a_passthrough() -> None:
     np.testing.assert_allclose(synced["a"].to_numpy(), [10.0, 20.0, 30.0])
 
 
+def test_a_label_that_changes_within_the_batch_follows_the_path() -> None:
+    """Reference rows 0 to 3 take samples 0; 1 to 3; 4; 4 again; a compressed group takes its middle label (BAT-23)."""
+    batch = pd.DataFrame({"a": np.arange(5.0), "phase": pd.Categorical(["heat", "heat", "hold", "hold", "cool"])})
+    md_path = np.array([[0, 0], [1, 1], [1, 2], [1, 3], [2, 4], [3, 4]])
+    synced = align_with_path(md_path=md_path, batch=batch)
+    assert synced["phase"].tolist() == ["heat", "hold", "cool", "cool"]
+    assert synced["phase"].dtype == batch["phase"].dtype
+    assert synced["a"].tolist() == [0.0, 2.0, 4.0, 4.0]
+
+
 def _reference_align_with_path(md_path: np.ndarray, batch: pd.DataFrame) -> pd.DataFrame:
     """Align the way ``align_with_path`` used to, one pandas row at a time; kept as an oracle."""
     numeric = batch.select_dtypes(include="number")

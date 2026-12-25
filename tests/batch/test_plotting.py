@@ -66,6 +66,35 @@ def test_plotting_nylon(nylon_data: dict) -> None:
     assert len(fig["data"]) == len(dict_df) * 2  # plotting two tags; double the number.
 
 
+def _drawn(trace: "go.Scatter") -> tuple:
+    """Return what a trace draws: its batch, its axis, and its points."""
+    return trace.name, trace.yaxis, list(trace.x), list(trace.y)
+
+
+def test_the_second_tag_does_not_hide_the_first() -> None:
+    """Both tags of every batch are drawn, each on its own axis, on one plotting area (REST-06).
+
+    Plotly's reference for ``overlaying``: without it, "for axes with overlapping domains only the
+    highest-numbered axis will be visible".
+    """
+    batches = _two_batches()
+    dotted = '{"width": 4, "color": "red", "dash": "dot"}'
+    fig = plot_all_batches_per_tag(
+        batches, tag="temp", tag_y2="press", time_column="t", batches_to_highlight={dotted: [2]}
+    )
+    assert [_drawn(trace) for trace in fig.data] == [
+        (str(batch_id), axis, list(batches[batch_id]["t"]), list(batches[batch_id][tag]))
+        for batch_id in (1, 2)
+        for tag, axis in (("temp", "y"), ("press", "y2"))
+    ]
+    assert fig.layout.yaxis2.overlaying == "y"
+    assert (fig.layout.yaxis.side, fig.layout.yaxis2.side) == ("left", "right")
+    assert all(trace.visible is None for trace in fig.data)
+    # One color per batch, so the dash tells the two tags apart; a dash of the caller's own is kept.
+    assert [trace.line.dash for trace in fig.data] == [None, "dash", "dot", "dot"]
+    assert fig.data[0].line.color == fig.data[1].line.color
+
+
 def test_plotting_nylon_bad_highlight_key_raises_clear_value_error(nylon_data: dict) -> None:
     """SEC-32 (#281): a non-JSON ``batches_to_highlight`` key raises ValueError at
     the API surface, not a confusing ``JSONDecodeError`` from inside a
@@ -178,6 +207,77 @@ def test_plot_multitags_animation_follows_the_time_column_and_can_drop_pause() -
     )
     assert [button.label for button in fig.layout.updatemenus[0].buttons] == ["Play"]
     np.testing.assert_array_equal(fig.frames[-1].data[0].x, [0.0, 0.5, 1.0, 1.5])
+
+
+def _after(fig: "go.Figure", frame: "go.Frame") -> list[tuple]:
+    """Apply one frame as Plotly does: ``frame.data[i]`` replaces the figure's trace ``frame.traces[i]``."""
+    traces = list(fig.data)
+    for index, trace in zip(frame.traces, frame.data, strict=True):
+        traces[index] = trace
+    return [_drawn(trace) for trace in traces]
+
+
+def test_plot_multitags_animates_only_the_batches_named() -> None:
+    """The other batches stay in place in every frame, and an animated batch grows by one sample a frame (REST-07)."""
+    lengths = {"b1": 4, "b2": 5, "b3": 3, "b4": 6}
+    batches = {
+        name: pd.DataFrame({"t": 0.25 * np.arange(n), "temp": i + np.arange(n), "press": 9.0 * i - np.arange(n)})
+        for i, (name, n) in enumerate(lengths.items())
+    }
+    # A frame with a float index: a slice such as [0:3] of it would select by label.
+    batches["b4"].index = 0.25 * np.arange(6)
+    animated = ["b2", "b4"]
+    fig = plot_multitags(batches, time_column="t", settings={"animate": True, "animate_batches_to_highlight": animated})
+
+    def expected(n_samples: int) -> list[tuple]:
+        return [
+            (name, axis, list(batches[name]["t"]), list(batches[name][tag]))
+            for name in ("b1", "b3")
+            for tag, axis in (("temp", "y"), ("press", "y2"))
+        ] + [
+            (name, axis, list(batches[name]["t"].iloc[:n_samples]), list(batches[name][tag].iloc[:n_samples]))
+            for tag, axis in (("temp", "y"), ("press", "y2"))
+            for name in animated
+        ]
+
+    assert [frame.name for frame in fig.frames] == ["0", "1", "2", "3", "4", "5"]
+    assert [step.label for step in fig.layout.sliders[0].steps] == ["0", "1", "2", "3", "4", "5"]
+    assert [_drawn(trace) for trace in fig.data] == expected(1)
+    for n_samples, frame in enumerate(fig.frames, start=1):
+        assert _after(fig, frame) == expected(n_samples), frame.name
+
+    # The axes hold the complete batches: temp runs from 0 to 8, press from -3 to 27, time to 1.25.
+    assert fig.layout.xaxis.range == (0.0, 1.25)
+    assert fig.layout.yaxis.range == pytest.approx((-0.4, 8.4))
+    assert fig.layout.yaxis2.range == pytest.approx((-4.5, 28.5))
+    # Each animated batch is in the legend once.
+    assert [trace.name for trace in fig.data if trace.showlegend] == ["b1", "b3", *animated]
+
+
+def test_plot_multitags_without_a_frame_to_play_draws_the_animated_batch_complete() -> None:
+    fig = plot_multitags(
+        _two_batches(),
+        time_column="t",
+        settings={"animate": True, "animate_batches_to_highlight": [1], "animate_n_frames": 0},
+    )
+    assert fig.frames == ()
+    assert [(trace.name, len(trace.x)) for trace in fig.data] == [("2", 4), ("2", 4), ("1", 4), ("1", 4)]
+
+
+@pytest.mark.parametrize(
+    ("times", "expected"),
+    [
+        (pd.date_range("2026-01-01", periods=4, freq="h"), ("2026-01-01T00:00:00", "2026-01-01T03:00:00")),
+        (["a", "b", "c", "d"], None),
+    ],
+    ids=["time stamps", "text"],
+)
+def test_plot_multitags_animates_over_a_time_axis_that_is_not_a_number(times: list, expected: tuple | None) -> None:
+    batches = {name: batch.assign(t=times, press=2.0) for name, batch in _two_batches().items()}
+    fig = plot_multitags(batches, time_column="t", settings={"animate": True, "animate_batches_to_highlight": [1]})
+    found = fig.layout.xaxis.range
+    assert (found if found is None else tuple(pd.Timestamp(v).isoformat() for v in found)) == expected
+    assert fig.layout.yaxis2.range == (1.5, 2.5)  # a constant tag
 
 
 def test_plot_multitags_rejects_a_non_numeric_tag() -> None:

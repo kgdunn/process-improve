@@ -1,4 +1,5 @@
 import pathlib
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -171,6 +172,7 @@ def test_f_agemin_agemax(batch_data: pd.DataFrame) -> None:
     assert agemax.iloc[0, 0] == sub["Temp1"].idxmax()
 
 
+@pytest.mark.filterwarnings("ignore:f_agemin and f_agemax return the index label:UserWarning")
 @pytest.mark.parametrize("index", [None, pd.date_range("2026-01-01", periods=8, freq="h")], ids=["row", "datetime"])
 def test_f_agemin_agemax_are_nan_for_a_tag_never_measured_in_a_batch(index: pd.DatetimeIndex | None) -> None:
     """A batch whose tag is all missing has no age at its extreme: NaN, as f_min and f_max give, not an error (#1184).
@@ -190,6 +192,67 @@ def test_f_agemin_agemax_are_nan_for_a_tag_never_measured_in_a_batch(index: pd.D
         assert pd.isna(ages.loc["B2", f"temp_{name}"]), feature.__name__
         assert pd.isna(values.iloc[1, 0]), extreme.__name__
         assert list(ages[f"flow_{name}"]) == list(labels[[0, 4]] if name == "agemin" else labels[[3, 7]])
+
+
+def _stacked_batches() -> pd.DataFrame:
+    """Three batches stacked under one running index, sampled every 0.5 h; the extremes are placed by hand."""
+    flow = [1.0, 2.0, 9.0, 4.0, 3.0, 0.5], [2.0, 8.0, 1.0, 5.0], [0.0, 1.0, 2.0, 3.0, 7.0]
+    return pd.concat(
+        [
+            pd.DataFrame({"batch": name, "hour": 0.5 * np.arange(len(v)), "flow": v})
+            for name, v in zip("ABC", flow, strict=True)
+        ],
+        ignore_index=True,
+    )
+
+
+def test_f_agemin_agemax_with_age_col_give_the_age_within_the_batch() -> None:
+    """The age is read off the batch's own time column, by hand from the values above (BAT-05)."""
+    stacked = _stacked_batches()
+    for data in (stacked, stacked.sample(frac=1.0, random_state=1), stacked.set_index("hour")):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            highest = features.f_agemax(data, tags=["flow"], batch_col="batch", age_col="hour")
+            lowest = features.f_agemin(data, tags=["flow"], batch_col="batch", age_col="hour")
+        assert highest["flow_agemax"].tolist() == [1.0, 0.5, 2.0]
+        assert lowest["flow_agemin"].tolist() == [2.5, 1.0, 0.0]
+
+
+def test_f_agemax_without_age_col_says_when_the_label_is_not_an_age() -> None:
+    """Labels that run on from batch to batch are still returned, with a warning; labels that restart are ages."""
+    stacked = _stacked_batches()
+    with pytest.warns(UserWarning, match="Pass age_col"):
+        assert features.f_agemax(stacked, tags=["flow"], batch_col="batch")["flow_agemax"].tolist() == [2, 7, 14]
+
+    restarting = stacked.set_index(stacked.groupby("batch").cumcount())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ages = features.f_agemax(restarting, tags=["flow"], batch_col="batch")
+        features.f_agemax(stacked.query("batch == 'B'"), tags=["flow"], batch_col="batch")
+        features.f_agemax(stacked, tags=["flow"])  # one batch: the label is its row number
+    assert ages["flow_agemax"].tolist() == [2, 1, 4]
+
+
+def test_age_col_can_be_a_level_of_the_index_and_a_tag() -> None:
+    """The level's value is the age, not the whole label, and a tag that is also the age is kept."""
+    stacked = _stacked_batches()
+    by_level = stacked.set_index(["batch", "hour"]).assign(bid=stacked["batch"].to_numpy())
+    highest = features.f_agemax(by_level, tags=["flow"], batch_col="bid", age_col="hour")
+    assert highest["flow_agemax"].tolist() == [1.0, 0.5, 2.0]
+
+    both = features.f_agemin(stacked, tags=["hour", "flow"], batch_col="batch", age_col="hour")
+    assert list(both.columns) == ["hour_agemin", "flow_agemin"]
+    assert both["hour_agemin"].tolist() == [0.0, 0.0, 0.0]
+    assert both["flow_agemin"].tolist() == [2.5, 1.0, 0.0]
+
+    series = pd.Series([1.0, 5.0, 2.0], index=pd.date_range("2026-01-01", periods=3, name="when"), name="flow")
+    assert features.f_agemax(series, age_col="when").iloc[0, 0] == series.index[1]
+
+
+def test_f_agemax_refuses_an_age_col_that_is_not_there() -> None:
+    """A mistyped age_col would otherwise give the index label in silence."""
+    with pytest.raises(KeyError, match="age_col 'hours' is neither a column nor a level of the index"):
+        features.f_agemax(_stacked_batches(), tags=["flow"], batch_col="batch", age_col="hours")
 
 
 # Shape-based features

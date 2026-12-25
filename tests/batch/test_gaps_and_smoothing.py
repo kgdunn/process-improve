@@ -275,7 +275,7 @@ class TestSmoothTrajectories:
         np.testing.assert_allclose(out.to_numpy(), line, rtol=0, atol=1e-9)
 
     def test_missing_samples_stay_missing(self) -> None:
-        """Neither filter can see through a gap, and neither pretends to."""
+        """Smoothing fills nothing."""
         rng = np.random.default_rng(2)
         values = np.r_[rng.normal(size=20), np.full(3, np.nan), rng.normal(size=20)]
         data = {"B": pd.DataFrame({"y": values})}
@@ -284,6 +284,40 @@ class TestSmoothTrajectories:
             out = smooth_trajectories(data, method=method)["B"]["y"]
             assert out.isna().to_numpy().nonzero()[0].tolist() == [20, 21, 22]
             assert out.notna().sum() == 40
+
+    @pytest.mark.parametrize("n_missing", [1, 2, 5, 15])
+    def test_savgol_leaves_a_straight_line_alone_beside_a_gap(self, n_missing: int) -> None:
+        """A local polynomial of order 2 reproduces a line exactly, whatever is missing from it (BAT-06)."""
+        line = 100.0 + 3.0 * np.arange(50)
+        values = line.copy()
+        values[15 : 15 + n_missing] = np.nan
+        out = smooth_trajectories({"B": pd.DataFrame({"y": values})})["B"]["y"].to_numpy()
+        observed = np.isfinite(values)
+        np.testing.assert_allclose(out[observed], line[observed], rtol=0, atol=1e-9)
+        assert np.isnan(out[~observed]).all()
+
+    def test_savgol_filters_each_run_of_observed_samples_on_its_own(self) -> None:
+        """The oracle is scipy's filter on each evenly spaced run; a run too short for the fit stays as it was."""
+        values = np.random.default_rng(12).normal(size=70)
+        values[[0, 20, 28, 31]] = np.nan
+        with pytest.warns(UserWarning, match=r"shorter than window=11: \['B\.y'\]"):
+            out = smooth_trajectories({"B": pd.DataFrame({"y": values})}, window=11, polyorder=2)["B"]["y"]
+
+        expected = values.copy()
+        expected[1:20] = savgol_filter(values[1:20], 11, 2)
+        expected[21:28] = savgol_filter(values[21:28], 7, 2)
+        # Samples 29 and 30 are two points, which a polynomial of order 2 cannot smooth.
+        expected[32:] = savgol_filter(values[32:], 11, 2)
+        np.testing.assert_allclose(out.to_numpy(), expected, rtol=0, atol=1e-12)
+
+    def test_a_run_as_long_as_the_window_is_not_reported(self) -> None:
+        """An even window is forced odd, so a run of 9 samples takes the whole window of 10."""
+        values = np.random.default_rng(13).normal(size=30)
+        values[9] = np.nan
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = smooth_trajectories({"B": pd.DataFrame({"y": values})}, window=10)["B"]["y"]
+        np.testing.assert_allclose(out.to_numpy()[:9], savgol_filter(values[:9], 9, 2), rtol=0, atol=1e-12)
 
     def test_columns_can_be_selected(self) -> None:
         rng = np.random.default_rng(4)
@@ -320,7 +354,7 @@ class TestSmoothTrajectories:
 
 @pytest.mark.integration
 def test_fill_then_smooth_is_the_intended_order() -> None:
-    """Smoothing cannot see through a gap, so the fill comes first.
+    """Smoothing fills no gap, so the fill comes first.
 
     Running them the other way round leaves the gap in place and the samples
     around it unsmoothed; running them in order gives a complete, smooth

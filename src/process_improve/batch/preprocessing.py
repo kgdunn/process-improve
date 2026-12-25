@@ -22,7 +22,7 @@ from sklearn.utils.validation import check_is_fitted
 from ..multivariate._common import NotEnoughVarianceError, user_stacklevel
 from ..multivariate.methods import PCA, MCUVScaler
 from .alignment_helpers import backtrack_optimal_path, distance_matrix
-from .data_input import check_valid_batch_dict, dict_to_wide, melted_to_dict
+from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide, melted_to_dict
 
 logger = logging.getLogger(__name__)
 
@@ -502,12 +502,10 @@ def align_with_path(md_path: np.ndarray, batch: pd.DataFrame) -> pd.DataFrame:
     from an out-of-space batch index (in the other), which mixed an unrelated row
     into the row-0 average (#197).
 
-    Non-numeric columns are carried through rather than averaged. A batch frame from
-    :func:`~process_improve.batch.data_input.melted_to_dict` still holds its identifier
-    column, and averaging a label is meaningless even when it happens to be a number:
-    with string identifiers it raised ``TypeError: unsupported operand type(s) for /``,
-    and with integer ones it silently wrote the mean of the identifier into the aligned
-    frame. Such a column is constant within a batch, so the first value is taken (#197).
+    Non-numeric columns are carried through rather than averaged: a label, such as the
+    batch identifier that :func:`~process_improve.batch.data_input.melted_to_dict` leaves
+    in the frame (#197) or the phase of each sample, has no average. Where several samples
+    map to the same reference index, the label is that of the middle one.
     """
     numeric = batch.select_dtypes(include="number")
     passthrough = batch.columns.difference(numeric.columns, sort=False)
@@ -529,10 +527,10 @@ def align_with_path(md_path: np.ndarray, batch: pd.DataFrame) -> pd.DataFrame:
         synced_values[group] = np.nanmean(values[md_path[starts[group] : ends[group], 1]], axis=0)
     synced = pd.DataFrame(synced_values, columns=numeric.columns)
 
+    middle = md_path[(starts + ends - 1) // 2, 1]
     for column in passthrough:
-        # Constant within a batch, so every row gets the same value and the column keeps
-        # its own dtype instead of being coerced into the float frame.
-        synced[column] = batch[column].iloc[0]
+        # Taken by row, so the column keeps its own dtype instead of being coerced into the float frame.
+        synced[column] = batch[column].iloc[middle].reset_index(drop=True)
 
     return pd.DataFrame(synced[batch.columns])
 
@@ -866,7 +864,9 @@ def batch_dtw(
         Batch data, in the standard format.
     columns_to_align : list
         Which columns to use during the alignment process. The others are aligned, but
-        get no weight, and therefore do not influence the objective function. A named
+        get no weight, and therefore do not influence the objective function. One that is
+        not numeric, such as the phase of each sample, is not interpolated: it takes the
+        value of the nearest sample. A named
         column that does not vary within any batch gets no weight either, with a warning
         naming it: it carries no information about timing.
     reference_batch : str
@@ -998,6 +998,14 @@ def batch_dtw(
     # Raises, naming the batch, when one fails a check.
     check_valid_batch_dict({k: v[columns_to_align] for k, v in batches.items()}, no_nan=True)
     varies = _tags_that_vary(batches, columns_to_align)
+
+    # Every batch is warped onto the rows of the reference, and those are interpolated at the end.
+    _check_long_enough_to_resample(
+        {reference_batch: batches[reference_batch].iloc[:: int(settings["subsample"])]},
+        settings["interpolate_method"],
+        "batch_dtw needs the reference batch, after `subsample`,",
+        "interpolate_method",
+    )
 
     scale_df = determine_scaling(batches=batches, columns_to_align=columns_to_align, settings=settings)
     batches_scaled = apply_scaling(batches, scale_df, columns_to_align)
@@ -1158,7 +1166,8 @@ def _onto_time_axis(synced: pd.DataFrame, settings: dict) -> pd.DataFrame:
     -------
     pd.DataFrame
         One row per point of the time axis, with every column of ``synced`` but the
-        ``batch_id`` and ``_sequence_`` bookkeeping columns.
+        ``batch_id`` and ``_sequence_`` bookkeeping columns. A column that is not numeric
+        takes the value of the nearest sample.
     """
     time_axis = np.arange(0, settings["interpolate_time_axis_maximum"], settings["interpolate_time_axis_delta"])
     # The batch's samples are spread over the endpoints of the target axis rather than over
@@ -1169,9 +1178,13 @@ def _onto_time_axis(synced: pd.DataFrame, settings: dict) -> pd.DataFrame:
     # strips asserts, so under optimization it silently extrapolated instead (#197). Sharing
     # the endpoints makes any delta work and leaves nothing to assert.
     sequence = np.linspace(time_axis[0], time_axis[-1], synced.shape[0])
+    nearest = np.abs(time_axis[:, None] - sequence).argmin(axis=1)
     interpolated = pd.DataFrame()
     for column in synced:
         if column in ["batch_id", "_sequence_"]:
+            continue
+        if not pd.api.types.is_numeric_dtype(synced[column]):
+            interpolated[column] = synced[column].iloc[nearest].reset_index(drop=True)
             continue
         interpolated[column] = sp.interpolate.interp1d(
             sequence, synced[column], kind=settings["interpolate_method"], assume_sorted=True
@@ -1216,32 +1229,70 @@ def resample_to_reference(
     Raises
     ------
     ValueError
-        If a batch, the reference among them, has fewer than 2 rows: there is nothing to
-        interpolate between; or if a tag in ``columns_to_align`` has a missing value.
+        If a batch, the reference among them, has fewer rows than the interpolation needs: 4
+        for the default ``"cubic"``, 3 for ``"quadratic"`` and 2 for ``"linear"``; or if a tag
+        in ``columns_to_align`` has a missing value.
     """
     default_settings = dict(_RESAMPLE_SETTINGS)
     if settings:
         default_settings.update(settings)
     settings = default_settings
-    _check_long_enough_to_resample(batches, "resample_to_reference")
+    _check_long_enough_to_resample(batches, settings["interpolate_kind"], "resample_to_reference needs every batch")
     _refuse_missing_values(batches, columns_to_align, "resample_to_reference")
     return _resample_to_length(
         batches, columns_to_align, batches[reference_batch].shape[0], settings["interpolate_kind"]
     )
 
 
-def _check_long_enough_to_resample(batches: dict, caller: str) -> None:
+#: The ``kind`` names of :func:`scipy.interpolate.interp1d`; a spline order, a whole number, is a kind too.
+_INTERPOLATION_KINDS = (
+    "linear",
+    "nearest",
+    "nearest-up",
+    "zero",
+    "slinear",
+    "quadratic",
+    "cubic",
+    "previous",
+    "next",
+)
+
+
+def _rows_to_interpolate(kind: str | int, setting: str) -> int:
     """
-    Raise when a batch has fewer than 2 rows, naming every such batch.
+    Return how many samples :func:`scipy.interpolate.interp1d` needs for ``kind``, or refuse one it does not know.
+
+    A spline of order ``n`` (``kind`` is that number, or a name for it) needs ``n + 1``. Every
+    other kind needs 2, the least that makes a time axis.
+    """
+    if kind not in _INTERPOLATION_KINDS and not (isinstance(kind, int) and kind >= 0):
+        raise ValueError(
+            f"settings[{setting!r}]={kind!r} is not recognized; expected one of {list(_INTERPOLATION_KINDS)}, or the "
+            "order of a spline as a whole number."
+        )
+    order = {"quadratic": 2, "cubic": 3}.get(kind, 1) if isinstance(kind, str) else int(kind)
+    return max(order + 1, 2)
+
+
+def _check_long_enough_to_resample(
+    batches: dict, kind: str | int, needs: str, setting: str = "interpolate_kind"
+) -> None:
+    """
+    Raise when a batch has fewer rows than the ``kind`` of interpolation needs, naming every such batch.
+
+    ``needs`` starts the message: the caller, and which batches it interpolates.
 
     Each batch's time axis is scaled to [0, 1] by dividing by its last row number, which is
-    0 for a single row: the division gave NaN and scipy then refused an "all-nan" axis.
+    0 for a single row: the division gave NaN and scipy then refused an "all-nan" axis. A
+    spline fitted to too few rows failed there as well, about "derivatives at boundaries".
     """
-    too_short = {batch_id: batch.shape[0] for batch_id, batch in batches.items() if batch.shape[0] < 2}
+    needed = _rows_to_interpolate(kind, setting)
+    too_short = {batch_id: batch.shape[0] for batch_id, batch in batches.items() if batch.shape[0] < needed}
     if too_short:
+        simpler = "" if needed == 2 else f", or pass settings={{{setting!r}: 'linear'}}, which needs 2"
         raise ValueError(
-            f"{caller} needs at least 2 rows in every batch, to interpolate between; "
-            f"these batches have fewer (batch: rows): {too_short}."
+            f"{needs} to have at least {needed} rows, for the interpolation {kind!r}; too short (batch: rows): "
+            f"{too_short}. Take only batches that are long enough{simpler}."
         )
 
 
@@ -1579,7 +1630,8 @@ def unfold_blocks(
         )
 
     unfolded: dict[str, pd.DataFrame] = {}
-    for name, batches in blocks.items():
+    for name, block in blocks.items():
+        batches = _without_batch_id(block)
         check_valid_batch_dict(batches, no_nan=True)
         unfolded[name] = dict_to_wide(batches, group_by_batch=group_by_batch)
 

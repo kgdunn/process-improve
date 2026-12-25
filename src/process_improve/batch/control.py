@@ -109,6 +109,8 @@ from ..multivariate._projection import project_rows
 from ._online import observed_series, scaled_row, unfolded_layout
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
     from ._batch_pls import BatchPLS
 
 _MODES = ("target", "maximize")
@@ -180,6 +182,14 @@ def _knot_matrix(n_free: int, n_knots: int) -> np.ndarray:
     return B
 
 
+def _check_keys(option: Mapping | None, known: Iterable, argument: str, what: str) -> None:
+    """Refuse a key of ``option`` that nothing would read, so that no constraint or weight is dropped in silence."""
+    known = list(dict.fromkeys(known))
+    unknown = [key for key in (option or {}) if key not in known]
+    if unknown:
+        raise ValueError(f"{argument} has keys that are not {what}: {unknown}. It can have {known}.")
+
+
 def _check_columns(model: BatchPLS, labels: list, argument: str) -> None:
     known = set(model.feature_columns_)
     unknown = [label for label in labels if label not in known]
@@ -223,7 +233,9 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
     observed : pd.Series
         Known values in engineering units, indexed by unfolded column labels:
         the initial conditions ``(name, "")`` and the past trajectory columns
-        ``(tag, sample)``.
+        ``(tag, sample)``. For a model fitted with ``group_by_batch=True`` the
+        two parts of every label are the other way round, as in its
+        ``feature_columns_``: ``("", name)`` and ``(sample, tag)``.
     free_columns : list
         Unfolded column labels of the decision variables, e.g.
         ``[("temperature", 12), ("temperature", 13), ...]``. Must be disjoint
@@ -241,7 +253,8 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
     weights : dict, optional
         Keys (all optional): ``"target"`` (scalar or per-target array;
         tracking weight, or the linear reward in ``maximize`` mode),
-        ``"movement"`` (scalar or per-free-column array; penalty on the
+        ``"movement"`` (scalar or per-free-column array, in the order of the
+        model's ``feature_columns_``; penalty on the
         scaled deviation from ``nominal_remaining``; must be positive in
         ``maximize`` mode), ``"spe"`` and ``"t2"`` (soft penalties on the
         candidate row's SPE and Hotelling's T2; the
@@ -252,7 +265,9 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
         applied to every free column of that tag. Tighten the box inward by
         roughly two control-error standard deviations, so optimized setpoints
         do not sit on the actuator rails where clipping biases the realized
-        mean.
+        mean. Here and in ``rate_limits``, a tag of the model without a free
+        column is accepted and limits nothing, so one dict serves every decision
+        point; a key that is not a tag of the model raises a ``ValueError``.
     rate_limits : dict, optional
         Per-tag limit on the change between consecutive samples, in
         engineering units, ``{tag: max_step}``. Applied between consecutive
@@ -321,13 +336,22 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
     _check_columns(model, list(observed.index), "observed")
     _check_columns(model, list(free_columns), "free_columns")
 
+    _check_keys(weights, _DEFAULT_WEIGHTS, "weights", "terms of the objective")
     weights = {**_DEFAULT_WEIGHTS, **(weights or {})}
     features = pd.Index(model.feature_columns_)
     observed_mask = features.isin(observed.index)
     free_mask = features.isin(set(free_columns))
+    # The tag and the sample of each free column, read by the name of the index level: a model
+    # fitted with group_by_batch=True has them in the other order.
+    layout = unfolded_layout(model.feature_columns_)
+    free_tags = layout.tags[free_mask].tolist()
+    free_samples = layout.sequence[free_mask]
+    model_tags = [*layout.tags[~layout.is_z].tolist(), *free_tags]  # an initial condition can be a free column
+    for option, argument in ((bounds, "bounds"), (rate_limits, "rate_limits"), (seam, "seam")):
+        _check_keys(option, model_tags, argument, "tags of the model")
     pattern_mask = observed_mask | free_mask
 
-    A = int(model.n_components)
+    A = model.x_loadings_.shape[1]  # the fitted width, also when n_components=None
     n_targets = len(model.target_names_)
     center = model.center_.to_numpy(dtype=float)
     scale = model.scale_.to_numpy(dtype=float)
@@ -434,7 +458,6 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
 
     # --- Constraints on u --------------------------------------------------
     free_labels = list(features[free_positions])
-    free_tags = [label[0] for label in free_labels]
     rows: list[np.ndarray] = []
     lows: list[float] = []
     highs: list[float] = []
@@ -464,7 +487,7 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
             max_step = float(rate_limits[tag])
             if max_step <= 0:
                 raise ValueError(f"rate_limits for {tag!r} must be positive; got {max_step}.")
-            ordered = sorted(positions_in_free, key=lambda j: free_labels[j][1])
+            ordered = sorted(positions_in_free, key=lambda j: free_samples[j])
             for j_prev, j_next in itertools.pairwise(ordered):
                 row = np.zeros(n_free)
                 row[j_next] = scale[free_positions[j_next]]
@@ -500,7 +523,7 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
         blocks = []
         order: list[int] = []
         for positions_in_free in by_tag.values():
-            ordered = sorted(positions_in_free, key=lambda j: free_labels[j][1])
+            ordered = sorted(positions_in_free, key=lambda j: free_samples[j])
             order.extend(ordered)
             # A tag with a single remaining sample has nothing to interpolate
             # (the last decision point before the batch ends); it keeps its
@@ -771,6 +794,9 @@ class MidCourseCorrector:
         missing_columns = [t for t in mv_tags if t not in nominal_schedule.columns]
         if missing_columns:
             raise ValueError(f"nominal_schedule is missing columns for mv_tags: {missing_columns}.")
+        _check_keys(weights, _DEFAULT_WEIGHTS, "weights", "terms of the objective")
+        _check_keys(bounds, model.tag_names_, "bounds", "tags of the model")
+        _check_keys(rate_limits, model.tag_names_, "rate_limits", "tags of the model")
         self.model = model
         self.nominal_schedule = nominal_schedule
         self.mv_tags = list(mv_tags)
@@ -869,7 +895,7 @@ class MidCourseCorrector:
         )
 
         n = training.shape[0]
-        A = int(self.model.n_components)
+        A = loadings.shape[1]  # the fitted width, also when n_components=None
         score_cov = np.cov(candidate.scores, rowvar=False, ddof=1)
         score_cov = np.atleast_2d(score_cov)
         # The candidate row is new to the batches the model was fitted to (#978).
@@ -1023,7 +1049,7 @@ class MidCourseCorrector:
         y_loadings = np.asarray(model.y_loadings_, dtype=float)
         y_hat = model.y_center_.to_numpy(dtype=float) + model.y_scale_.to_numpy(dtype=float) * (y_loadings @ scores)
         n = model.n_samples_
-        df = max(n - int(model.n_components) - 1, 1)
+        df = max(n - loadings.shape[1] - 1, 1)
         t_crit = t_dist.ppf(1 - (1 - self.conf_level) / 2, df)
         leverage = 1.0 / n + t2 / (n - 1)
         half_width = t_crit * np.sqrt(1.0 + leverage) * limits.rmse_k.to_numpy(dtype=float)

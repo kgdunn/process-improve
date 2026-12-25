@@ -6,9 +6,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from process_improve.batch._batch_monitor import BatchMonitor
 from process_improve.batch._batch_pca import BatchPCA
+from process_improve.batch._batch_pls import BatchPLS
 from process_improve.batch.datasets import load_nylon
-from process_improve.batch.preprocessing import resample_to_reference
+from process_improve.batch.preprocessing import batch_dtw, resample_to_reference, unfold_blocks
 
 
 @pytest.fixture
@@ -148,6 +150,77 @@ def test_one_batch_is_refused_as_too_few_rows_as_across_the_family() -> None:
     one = dict(list(_synthetic_good_batches().items())[:1])
     with pytest.raises(ValueError, match=r"^Found array with 1 sample\(s\) .* while a minimum of 2 is required"):
         BatchPCA(n_components=1).fit(one)
+
+
+@pytest.mark.parametrize("group_by_batch", [False, True])
+@pytest.mark.parametrize("text_ids", [False, True], ids=["number-ids", "text-ids"])
+def test_the_output_of_batch_dtw_is_a_model_input(text_ids: bool, group_by_batch: bool) -> None:
+    """The ``batch_id`` column that batch_dtw adds names the batch; it is not a tag (BAT-01).
+
+    The oracle is the same data without the column: the model, its counts and its forecasts are equal.
+    """
+    raw = {(name if text_ids else i): b for i, (name, b) in enumerate(_synthetic_good_batches(n_batches=8).items())}
+    tags = list(next(iter(raw.values())).columns)
+    aligned = batch_dtw(raw, tags, next(iter(raw)), {"show_progress": False, "interpolate_time_axis_maximum": 12})
+    with_id = aligned["aligned_batch_dfdict"]
+    assert all(frame.columns[0] == "batch_id" for frame in with_id.values())
+    without = {key: frame.drop(columns="batch_id") for key, frame in with_id.items()}
+    key = list(raw)[3]
+    y = pd.DataFrame({"q": np.random.default_rng(0).normal(size=len(raw))}, index=list(raw))
+
+    pca, pca_plain = (BatchPCA(n_components=2, group_by_batch=group_by_batch).fit(x) for x in (with_id, without))
+    pls, pls_plain = (BatchPLS(n_components=2, group_by_batch=group_by_batch).fit(x, y) for x in (with_id, without))
+    for model, plain in ((pca, pca_plain), (pls, pls_plain)):
+        assert model.tag_names_ == tags
+        assert model.n_tags_ == len(tags)
+        np.testing.assert_allclose(model.scores_, plain.scores_, rtol=1e-9)
+        found, expected = model.predict_online(with_id[key], 5), plain.predict_online(without[key], 5)
+        pd.testing.assert_frame_equal(found.forecast, expected.forecast)
+        pd.testing.assert_series_equal(found.scores, expected.scores)
+        traces = model.predict_online_trace(with_id[key]), plain.predict_online_trace(without[key])
+        pd.testing.assert_frame_equal(traces[0].scores, traces[1].scores)
+        pd.testing.assert_frame_equal(model.transform({key: with_id[key]}), plain.transform({key: without[key]}))
+
+    pd.testing.assert_frame_equal(unfold_blocks({"x": with_id})["x"], unfold_blocks({"x": without})["x"])
+
+
+@pytest.mark.parametrize("group_by_batch", [False, True])
+@pytest.mark.parametrize("entry", ["BatchPCA", "BatchPLS", "unfold_blocks"])
+def test_batches_numbered_again_are_named_by_their_batch_id_column(entry: str, group_by_batch: bool) -> None:
+    """A batch taken out and the others keyed 1, 2, ... again: some keys equal the column and others do not (BAT-01).
+
+    The oracle is the same call on frames without the column, keyed by the numbers it held.
+    """
+    good = {i: b.assign(batch_id=i) for i, b in enumerate(_synthetic_good_batches(n_batches=8).values(), 1)}
+    del good[4]
+    numbered_again = dict(enumerate(good.values(), 1))
+    clean = {i: b.drop(columns="batch_id") for i, b in good.items()}
+    if entry == "unfold_blocks":
+        unfolded = unfold_blocks({"x": numbered_again}, group_by_batch=group_by_batch)["x"]
+        pd.testing.assert_frame_equal(unfolded, unfold_blocks({"x": clean}, group_by_batch=group_by_batch)["x"])
+        assert list(unfolded.index) == [1, 2, 3, 5, 6, 7, 8]
+        return
+
+    y = pd.DataFrame({"q": np.random.default_rng(0).normal(size=7)}, index=list(good))
+    fit = {"BatchPCA": lambda m, x: m.fit(x), "BatchPLS": lambda m, x: m.fit(x, y)}[entry]
+    cls = {"BatchPCA": BatchPCA, "BatchPLS": BatchPLS}[entry]
+    model, plain = (fit(cls(n_components=2, group_by_batch=group_by_batch), x) for x in (numbered_again, clean))
+    assert model.batch_ids_ == [1, 2, 3, 5, 6, 7, 8]
+    assert model.tag_names_ == ["A", "B", "C"]
+    np.testing.assert_allclose(model.scores_, plain.scores_, rtol=1e-9)
+    # One batch whose key is not its number: the running batch of an online prediction, and of a monitor.
+    found, expected = model.predict_online(numbered_again[4], 5), plain.predict_online(clean[5], 5)
+    pd.testing.assert_series_equal(found.scores, expected.scores)
+    limits = [BatchMonitor(m, ridge=1e-6).fit(x) for m, x in ((model, numbered_again), (plain, clean))]
+    np.testing.assert_allclose(limits[0].spe_limit_over_time_, limits[1].spe_limit_over_time_)
+
+
+def test_a_batch_id_column_that_is_not_the_key_still_names_the_batches() -> None:
+    """Such a column has always labelled the rows of the unfolded matrix, and it is not counted as a tag."""
+    good = {i: b.assign(batch_id=100 + i) for i, b in enumerate(_synthetic_good_batches(n_batches=6).values())}
+    model = BatchPCA(n_components=2).fit(good)
+    assert model.batch_ids_ == [100, 101, 102, 103, 104, 105]
+    assert "batch_id" not in model.tag_names_
 
 
 def test_initial_conditions_must_be_dataframe() -> None:
