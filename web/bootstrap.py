@@ -4299,17 +4299,31 @@ def _split_tests(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) 
             response_column=str(data.columns[-1]),
             significance_level=significance(),
         )["split_plot"]
+    exact = _agree_in_plots(data, fit["out"], groups, list(data.columns[:-1]))
     return [
         {
             "source": "Blocks" if t["source"] == BLOCK else _level_words(_pretty(t["source"]), spec),
             "df": int(t["df"]),
             "df_error": float(t["df_denominator"]),
-            "F": float(t["F"]),
-            "p_value": float(t["p_value"]),
+            "F": None if exact and t["stratum"] not in PLOT_STRATA else float(t["F"]),
+            "p_value": None if exact and t["stratum"] not in PLOT_STRATA else float(t["p_value"]),
             "against": PLOT_SPREADS.get(PLOT_STRATA.get(t["stratum"], ""), "runs"),
         }
         for t in found["tests"]
     ]
+
+
+def _agree_in_plots(data: pd.DataFrame, out: dict, groups: dict[str, np.ndarray], names: list[str]) -> bool:
+    """Say whether the model, beside a level for each plot, fits every result exactly: no run-to-run noise is left.
+
+    REML then stops at some small spread of its own, which is no estimate of one.
+    """
+    plots = pd.DataFrame(groups).astype(str)
+    terms = _model_matrix(data[names], [c["term"] for c in out["coefficients"]], names)
+    matrix = np.column_stack([terms, pd.get_dummies(plots, dtype=float).to_numpy()])
+    y = data.iloc[:, -1].to_numpy(dtype=float)
+    left = y - matrix @ np.linalg.lstsq(matrix, y, rcond=None)[0]
+    return _rank(matrix) < len(y) and _rounding(float(np.abs(left).max()), y)
 
 
 def _split_plot(data: pd.DataFrame, fit: dict, groups: dict[str, np.ndarray], spec: dict) -> dict[str, Any]:
@@ -4375,6 +4389,9 @@ def _split_plot(data: pd.DataFrame, fit: dict, groups: dict[str, np.ndarray], sp
             }
         )
     within = math.sqrt(components["residual"])
+    if _agree_in_plots(data, fit["out"], groups, list(data.columns[:-1])):  # nothing to judge the run-to-run terms by
+        within = 0.0
+        coefficients = [c if c.get("stratum") in PLOT_STRATA else _unjudged(c) for c in coefficients]
     out = {"coefficients": coefficients, "anova_table": [], "lack_of_fit": None}
     note = _plots_judged(options, plots, within)
     if len(plots) == 1:  # the blocks are said apart, in the note on them
@@ -5483,21 +5500,14 @@ def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str
     names = [f["name"] for f in spec["factors"]]
     process = [f["name"] for f in spec["factors"] if f.get("process")]
     fitted = mixture_process_model([n for n in names if n not in process], process, _mixture_model(model, spec))
-    out = doe.analyze_experiment(
-        frame,
-        y,
-        model=fitted.formula_rhs(),
-        analysis_type=analyses,
-        coding="actual",
-        significance_level=significance(),
-    )
+    out = _analyzed(frame, y, fitted.formula_rhs(), analyses, names)
     summary = out["model_summary"]
     if summary["rank_deficient"]:
         raise ValueError(
             f"These {summary['n_obs']} runs cannot fit this model: only {summary['model_rank']} of its "
             f"{summary['n_terms']} coefficients can be estimated from them."
         )
-    return _noise_judged(out, frame, y, names)
+    return out
 
 
 def _blend_process_analysis(
@@ -5588,10 +5598,7 @@ def _blend_process_analysis(
 def _mixture_fit(blends: pd.DataFrame, y: pd.Series, model: str, analyses: list[str] | None = None) -> dict:
     """Fit a Scheffé model to blends, refusing one the runs cannot estimate in full."""
     with _listening() as heard:
-        wanted = analyses or MIXTURE_ANALYSES
-        out = doe.analyze_experiment(
-            blends, y, model=model, analysis_type=wanted, coding="actual", significance_level=significance()
-        )
+        out = _analyzed(blends, y, model, analyses or MIXTURE_ANALYSES, list(blends.columns))
     summary = out["model_summary"]
     if summary["rank_deficient"]:
         raise ValueError(
@@ -5600,7 +5607,7 @@ def _mixture_fit(blends: pd.DataFrame, y: pd.Series, model: str, analyses: list[
             "smaller model."
         )
     _relay(heard)
-    return _noise_judged(out, blends, y, list(blends.columns))
+    return out
 
 
 def _mixture_source(source: str) -> str:
@@ -5657,9 +5664,7 @@ def _fit_estimable(
     blocked = BLOCK in coded.columns and len(set(coded[BLOCK])) > 1
     formula, early = _first_formula(coded, model, names, categorical, blocked=blocked)
     with _listening() as heard:
-        out = doe.analyze_experiment(
-            coded, y, model=formula, analysis_type=ANALYSES, coding="actual", significance_level=significance()
-        )
+        out = _analyzed(coded, y, formula, ANALYSES, names)
     chains: dict[str, list[str]] = {}
     labels: dict[str, str] = {}
     not_estimable: list[str] = []
@@ -5673,9 +5678,7 @@ def _fit_estimable(
         kept = [term for term in _fitted_terms(out, names) if term not in dropped]
         if dropped and kept:
             formula = _formula(kept, names, blocked=blocked)
-            out = doe.analyze_experiment(
-                coded, y, model=formula, analysis_type=ANALYSES, coding="actual", significance_level=significance()
-            )
+            out = _analyzed(coded, y, formula, ANALYSES, names)
     else:
         _relay(heard)
     summary = out["model_summary"]
@@ -5696,13 +5699,14 @@ def _fit_estimable(
     vifs = _vifs(coded, out, names)
     notes += _correlated_sentences(vifs, labels, names)
     lenth, said = None, []
-    out = _noise_judged(out, coded, y, names)
     if note := out["no_noise"]:
         said = [note]
         notes += said
     if summary["df_residual"] == 0:
         lenth, said = _saturated(coded, y, formula, _fitted_terms(out, names), labels, names)
         notes += said
+        if lenth is None and _orthogonal_two_level(coded[names], _fitted_terms(out, names)):  # its effects are rounding
+            out = {**out, "no_noise": said[0]}
     return {
         "out": out,
         "formula": formula,
@@ -5774,6 +5778,20 @@ def _rounding(size: float | None, results: pd.Series | np.ndarray) -> bool:
     return size is not None and math.isfinite(size) and fits_exactly([size], results)
 
 
+def _analyzed(frame: pd.DataFrame, y: pd.Series, model: str, analyses: list[str], names: list[str]) -> dict[str, Any]:
+    """Fit a model as every fit of the page is made: by the library, and asked whether it leaves noise to judge by.
+
+    No standard error, interval, t or p of a least-squares fit reaches a reply but from here, through
+    :func:`_noise_judged`; a prediction's intervals are :class:`_FittedModel`'s, which reads the noise it left. Another
+    call of the library that estimates a noise asks :func:`_rounding` of it, as
+    ``tests/web/api/test_noise_sites.py`` lists them.
+    """
+    out = doe.analyze_experiment(
+        frame, y, model=model, analysis_type=analyses, coding="actual", significance_level=significance()
+    )
+    return _noise_judged(out, frame, y, names)
+
+
 def _noise_judged(out: dict[str, Any], frame: pd.DataFrame, y: pd.Series, names: list[str]) -> dict[str, Any]:
     """Return a fit's output with ``no_noise``: None, or a note when the model fits every result exactly.
 
@@ -5795,9 +5813,7 @@ def _noise_judged(out: dict[str, Any], frame: pd.DataFrame, y: pd.Series, names:
         | {key: None for key in NOISE_STATISTICS if key in summary}
         | {"ss_residual": 0.0}
         | (dict.fromkeys(("r_squared", "r_squared_adj", "r_squared_pred")) if alike else {}),
-        "coefficients": [
-            c | dict.fromkeys(("std_error", "t_value", "p_value", "ci_low", "ci_high")) for c in coefficients
-        ],
+        "coefficients": [_unjudged(c) for c in coefficients],
         "no_noise": (
             f"The noise is zero: {'every result is the same' if alike else 'the model fits every result exactly'}, so "
             "no standard error, interval or p-value can be made from it. Results worked out from a formula are like "
@@ -5811,6 +5827,11 @@ def _noise_judged(out: dict[str, Any], frame: pd.DataFrame, y: pd.Series, names:
         untested = {"note": note} | out["lack_of_fit"] | dict.fromkeys(("f_statistic", "p_value", "significant"))
         judged["lack_of_fit"] = untested | {"ss_lack_of_fit": 0.0, "ms_lack_of_fit": 0.0}
     return {**out, **judged}
+
+
+def _unjudged(coefficient: dict[str, Any]) -> dict[str, Any]:
+    """Return a coefficient with nothing said of how well it is known."""
+    return coefficient | dict.fromkeys(("std_error", "t_value", "p_value", "ci_low", "ci_high"))
 
 
 def _untested_anova(rows: list[dict], results: pd.Series | np.ndarray) -> list[dict]:
@@ -8078,14 +8099,7 @@ def plots(request: dict) -> dict:
     y = y[done].reset_index(drop=True).rename(response)
     with _listening():
         fit = _fit_estimable(coded, y, fitted, columns, categorical)
-        out = doe.analyze_experiment(
-            coded,
-            y,
-            model=fit["formula"],
-            analysis_type=["coefficients", "residual_diagnostics"],
-            coding="actual",
-            significance_level=significance(),
-        )
+        out = _analyzed(coded, y, fit["formula"], ["coefficients", "residual_diagnostics"], columns)
     rows = coded.assign(**{response: y}).to_dict("records")
     order = runs.loc[done, RUN_ORDER].astype(int).tolist() if RUN_ORDER in runs else list(range(1, len(rows) + 1))
     # A factor of several levels is no axis: the surface holds it at its average level, its contrasts at 0.
@@ -14123,20 +14137,37 @@ def _next_step(request: dict, whole: dict) -> dict[str, Any] | str | None:
     if (transform := _transform_of(spec)) is not None:  # the step's numbers are on the model's scale: say which
         words = _scale_words(_response_words(spec)[0], transform)
         found = {**found, "reasons": [NEXT_STEP_SCALE.format(scale=words), *found["reasons"]]}
-    return _noise_asked(found, design[response])
+    return _noise_asked(found, design, spec, request.get("model") or spec["model"])
 
 
 #: What the next step says of results that the model it judges by fits exactly.
 NO_NOISE_NEXT = (
-    "The model the next step is judged by fits every result exactly, so these runs leave no noise to judge by, and the "
+    "The model fits every result exactly, so these runs leave no noise to judge by, and the "
     "results cannot say what to run next. Make some of the runs again, "
     'with "Add a run you made at other settings" in [Run], and type every digit that was read.'
 )
 
 
-def _noise_asked(found: dict[str, Any], results: pd.Series) -> dict[str, Any] | str:
-    """Return a step of recommend_next_step, or why there is none where the noise it was judged by is rounding."""
-    return NO_NOISE_NEXT if _rounding(found["evidence"]["noise_sd"], results) else found
+def _noise_asked(found: dict[str, Any], design: pd.DataFrame, spec: dict, model: object) -> dict[str, Any] | str:
+    """Return a step of recommend_next_step, or why there is none where a noise it speaks of is rounding.
+
+    It judges the terms by the noise of one model, and works the prediction's interval from the fit of another, the
+    terms it kept. Each is asked, and so is the ``model`` that Learn shows, so that the two never say opposite things of
+    one study.
+    """
+    kept = [model, {"terms": [list(_parts(term)) for term in found["model"]["terms"]]}]
+    exact = _rounding(found["evidence"]["noise_sd"], design[spec["response"]])
+    return NO_NOISE_NEXT if exact or any(_fits_every_result(design, spec, one) for one in kept) else found
+
+
+def _fits_every_result(design: pd.DataFrame, spec: dict, model: Any) -> bool:  # noqa: ANN401 - as _checked_model reads it
+    """Say whether a model fits every result of the design exactly, by its own fit; one not fitted does not."""
+    names = [f["name"] for f in spec["factors"]]
+    try:
+        fitted = _fitted(design, spec, _checked_model(model, names, _categorical_names(spec)))
+    except ValueError:
+        return False
+    return bool(fitted.out["no_noise"])
 
 
 def _shown_step(spec: dict, found: dict[str, Any]) -> dict[str, Any]:

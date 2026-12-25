@@ -231,6 +231,43 @@ def test_the_next_step_is_not_judged_by_rounding(api, cube, kind):
     assert "Make some of the runs again" in found["waiting"]
 
 
+def in_two(api, **more: object) -> dict:
+    """Return a 2^3 with the options given, a yield to make as large as it can be."""
+    asked = {"design_type": "full_factorial", "factors": FACTORS, "response": "y", **more}
+    return held_of(api.ok("api_make_design", {**asked, "response_info": {"goal": "maximize"}}))
+
+
+@pytest.mark.parametrize("effects", [(4, -3, 2), (4, 0, 2)], ids=["T, P and T P", "T and T P"])
+@pytest.mark.parametrize(
+    "more",
+    [{"n_center_points": 0}, {"n_center_points": 2, "n_blocks": 2}, {"n_center_points": 0, "n_blocks": 2}],
+    ids=["one block", "two blocks", "two blocks, saturated"],
+)
+def test_the_next_step_asks_each_model_whose_noise_it_speaks_of(api, more, effects):
+    """It judged the terms by a main effects model, whose residual is large, and took an interval from an exact fit.
+
+    "The mean of 3 runs there should fall between 65 and 65", it said, where Learn said that there is no noise.
+    """
+    study = in_two(api, **more)
+    x = coded(run_sheet(study), FACTORS)
+    y = 60 + effects[0] * x["T"] + effects[1] * x["P"] + effects[2] * x["T"] * x["P"]
+    sent = {**study, "responses": y.tolist()}
+    found = api.ok("api_next_runs", sent)
+    assert found["recommendation"] is None
+    assert "so these runs leave no noise to judge by" in found["waiting"]
+    learn = api.ok("api_analyze_runs", sent)
+    assert all(c["p_value"] is None for c in learn["coefficients"]), "and Learn says so too"
+
+
+def test_the_next_step_asks_the_model_it_kept_where_learn_shows_a_smaller_one(api):
+    """Main effects chosen in Learn leave a residual, the interaction; the model Next keeps fits every result."""
+    study = in_two(api, n_center_points=0)
+    x = coded(run_sheet(study), FACTORS)
+    y = (60 + 4 * x["T"] - 3 * x["P"] + 2 * x["T"] * x["P"]).tolist()
+    found = api.ok("api_next_runs", {**study, "responses": y, "model": "main_effects"})
+    assert found["recommendation"] is None
+
+
 def test_the_next_step_is_judged_by_a_small_real_noise(api, cube):
     noise = np.random.default_rng(2).normal(0, 14e-6, len(cube["rows"]))
     found = api.ok("api_next_runs", {**cube, "responses": (plane(cube) + noise).tolist()})
@@ -255,11 +292,29 @@ def test_a_count_fitted_exactly_is_not_said_to_have_no_noise(api):
     assert not any("The noise is zero" in note for note in fit["notes"])
 
 
+def whole_plots(api) -> tuple[dict, np.ndarray, np.ndarray]:
+    """Return a study whose first factor is set once a whole plot, its runs coded, and each run's plot."""
+    asked = {"design_type": "d_optimal", "factors": factors_named("A", "B", "C"), "hard_to_change": ["A"]}
+    study = held_of(api.ok("api_make_design", {**asked, "model_type": "main_effects", "budget": 16, "response": "y"}))
+    sheet = run_sheet(study)
+    return study, coded(sheet, study["spec"]["factors"]).to_numpy(), sheet["Whole plot"].astype(int).to_numpy()
+
+
 def test_whole_plots_are_not_judged_by_rounding(api):
-    asked = {"design_type": "full_factorial", "factors": factors_named("A", "B", "C"), "n_center_points": 0}
-    asked |= {"hard_to_change": ["A"], "n_replicates": 2, "response": "y"}
-    study = held_of(api.ok("api_make_design", asked))
-    x = coded(run_sheet(study), study["spec"]["factors"])
-    fit = api.ok("api_analyze_runs", {**study, "responses": (20 + 4 * x["A"] - x["B"]).tolist()})
+    study, x, _ = whole_plots(api)
+    fit = api.ok("api_analyze_runs", {**study, "responses": (20 + 4 * x[:, 0] - x[:, 1]).tolist()})
     assert all(c[key] is None for c in fit["coefficients"] for key in JUDGED)
     assert "split_plot" not in fit
+
+
+def test_runs_that_agree_inside_each_whole_plot_leave_no_noise_for_the_terms_judged_by_them(api):
+    """The plots differ, so A has a standard error; inside one the model is exact, where REML gave a spread of 5e-05."""
+    study, x, plot = whole_plots(api)
+    y = 20 + 4 * x[:, 0] - x[:, 1] + np.random.default_rng(1).normal(0, 1, 99)[plot]
+    fit = api.ok("api_analyze_runs", {**study, "responses": y.tolist()})
+    by = {c["term"]: c for c in fit["coefficients"]}
+    assert by["A"]["std_error"] > 0.1
+    assert all(by[term][key] is None for term in "BC" for key in JUDGED)
+    tests = {test["source"]: test["p_value"] for test in fit["split_plot"]["tests"]}
+    assert tests == {"A": pytest.approx(by["A"]["p_value"], rel=1e-3), "B": None, "C": None}
+    assert fit["split_plot"]["sd_run"] == 0

@@ -253,6 +253,31 @@ def test_runs_chosen_for_main_effects_and_squares_are_analyzed_with_them_here_an
     assert analyzed() == (terms, spare)
 
 
+@pytest.mark.parametrize(
+    ("more", "effects"),
+    [({}, (4, -3, 2)), ({"n_blocks": 2, "n_center_points": 2}, (4, -3, 2)), ({}, (4, 0, 2))],
+    ids=["one block", "two blocks", "no effect of P alone"],
+)
+def test_next_gives_no_interval_made_of_rounding(blank_page, more, effects):
+    """It said that the mean of 3 runs "should fall between 65 and 65"."""
+    page = blank_page
+    generate(page, **{"design_type": "full_factorial", "n_center_points": 0, **more})
+    reveal(page, "#response-goal")
+    page.select_option("#response-goal", "maximize")
+    at = headers(page, "#design-table")
+    t_at, p_at = (next(i for i, head in enumerate(at) if head.strip().startswith(name)) for name in "TP")
+    results = {}
+    for i, row in enumerate(run_sheet(page)):
+        t, p = (float(row[t_at]) - 175) / 25, float(row[p_at]) - 2
+        results[i] = 60 + effects[0] * t + effects[1] * p + effects[2] * t * p
+    type_results(page, results)
+    assert called_for(page) is None
+    said = page.text_content("#next-out")
+    assert "so these runs leave no noise to judge by" in said
+    assert "should fall between" not in said
+    assert "stands out from the noise" not in said
+
+
 @pytest.mark.parametrize("alike", [False, True], ids=["a formula", "all alike"])
 def test_no_panel_quotes_a_noise_or_a_test_made_of_rounding(blank_page, alike):
     """Next quoted a standard deviation of 1.023e-13 where Learn said that these runs leave no noise to judge by."""
