@@ -1570,7 +1570,6 @@ def _against(numbers: list[readings.Printed], call: str, fit: Fit, runs: Runs, r
         {printed.term: found[0] if (found := ratios[printed.term]) else math.nan for printed in numbers},
         _in_other_units(fit),
         frozenset(name for name, count in labels.items() if count == 2),
-        frozenset(name for name, count in labels.items() if count > 2),
         (fit.get("model_summary") or {}).get("df_residual"),
         {factor["name"]: factor["heading"] for factor in runs.factors},
     )

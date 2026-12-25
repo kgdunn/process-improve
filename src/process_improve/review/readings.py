@@ -272,7 +272,6 @@ class Table:
     ratios: dict[str, float]  # the fit's t ratio of each term
     other_units: dict[str, dict[str, Row]] = field(default_factory=dict)  # the fit in other codings, by their names
     labels: frozenset[str] = frozenset()  # the factors that are two labels
-    several_labels: frozenset[str] = frozenset()  # the factors that are more
     freedom: int | None = None  # the residual degrees of freedom of the fit
     headings: Mapping[str, str] = field(default_factory=dict)  # what the report calls each factor
 
@@ -376,11 +375,7 @@ class _Cells:
         numbers, headings = self.table.numbers, self.table.headings
         held = {at: names_of(numbers[at].term) for at in self.places}
         names = sorted({name for each in held.values() for name in each} - self.table.labels)
-        # Two labels have no high and no low one, so the sign of their terms says nothing.
-        ordered = not (self.table.labels | self.table.several_labels) & {
-            name for each in held.values() for name in each
-        }
-        found = [self.reading(lambda _, v: (-v,), "has the opposite sign of the fit's", mixes=ordered)]
+        found = [self.reading(lambda _, v: (-v,), "has the opposite sign of the fit's", mixes=True)]
         for group in (group for size in range(1, len(names) + 1) for group in combinations(names[:6], size)):
             signs = {at: math.prod(-1.0 for name in each if name in group) for at, each in held.items()}
             turned = [numbers[at].row for at in self.places if signs[at] < 0]
@@ -567,13 +562,16 @@ def _of_column(table: Table, places: list[int], notes: Mapping[int, str]) -> dic
     if chosen is None and expected[0].stated and len(plain) == len(places):
         words = f"{_each(table, places, STANDS)}, and not as the heading '{column.heading}' {SAID} Check which one "
         return dict.fromkeys(places, words + "the report means.")
-    own, expected = expected[0], _expected(any_)
     chosen = chosen or next((reading for reading in _others(any_) if len(given_by(reading)) == len(places)), None)
     chosen = chosen or max(expected, key=lambda reading: sum(_tells(table.numbers[at]) for at in given_by(reading)))
     held = given_by(chosen)
-    if len(held) < len(places) and not _comparable(table, table.numbers[places[0]]):
+    if len(held) < len(places) and not _comparable(table.numbers[places[0]]):
         held = []  # the heading names no method, and none that these rules know gives the column
-    by_it = [at for at in held if (chosen.what or chosen.whole) and (own.stated or not _gives(table, own, at))]
+    by_it = [
+        at
+        for at in held
+        if (chosen.what or chosen.whole) and (expected[0].stated or not _gives(table, expected[0], at))
+    ]
     found = dict.fromkeys(places, ANOTHER) | dict.fromkeys(held, BY_HAND)
     found |= dict.fromkeys(by_it, _note(table, chosen, by_it, places)) if by_it else {}
     return found | dict.fromkeys(plain & {*held}, "")
@@ -644,9 +642,8 @@ def _by_hand(table: Table, kept: set[int], at: int) -> tuple[float, ...]:
     ]
     if printed.key == "t_value":
         return tuple(ratios)
-    freedom = printed.freedom or table.freedom
     ratios = [*(value(n) for n in held.get("t_value", [])), *ratios]
-    return tuple(float(2 * stats.t.sf(abs(ratio), freedom)) for ratio in ratios) if freedom else ()
+    return tuple(float(2 * stats.t.sf(abs(t), table.freedom)) for t in ratios) if table.freedom else ()
 
 
 # --------------------------------------------------------------------------- which numbers are errors
@@ -656,11 +653,9 @@ def _of_several(printed: Printed) -> bool:
     return printed.key == "p_value" and printed.column.says(words)
 
 
-def _comparable(table: Table, printed: Printed) -> bool:
-    """Whether a number that no reading gives can be called wrong at all."""
-    named = any(printed.column.says(pattern) for pattern in FAMILY.values())
-    unnamed = printed.key == "p_value" and printed.column.says(ADJUSTED) and not named  # there are more methods
-    return not unnamed and not table.several_labels & set(names_of(printed.term))
+def _comparable(printed: Printed) -> bool:
+    """Whether a number that no reading gives can be called wrong: not where its heading leaves the method open."""
+    return not _of_several(printed) or any(printed.column.says(pattern) for pattern in FAMILY.values())
 
 
 def _accusable(table: Table, notes: Mapping[int, str], at: int) -> bool:
@@ -670,7 +665,7 @@ def _accusable(table: Table, notes: Mapping[int, str], at: int) -> bool:
     another way: it is judged only where the coefficient or the error of one agrees.
     """
     printed = table.numbers[at]
-    return _comparable(table, printed) and (not _is_part(table, printed.term) or _coded_alike(table, notes))
+    return _comparable(printed) and (not _is_part(table, printed.term) or _coded_alike(table, notes))
 
 
 def _mixed(cells: _Cells, notes: Mapping[int, str]) -> dict[int, str]:
@@ -680,7 +675,7 @@ def _mixed(cells: _Cells, notes: Mapping[int, str]) -> dict[int, str]:
     right = [at for at in places if not is_open(notes[at])]
     if not odd or not any(_tells(table.numbers[at]) for at in right):
         return {}
-    if not all(_comparable(table, table.numbers[at]) for at in odd):
+    if not all(_comparable(table.numbers[at]) for at in odd):
         return {}
     out = _Cells(table, odd, {})
     stands = out.reading(lambda _, v: (v,), STANDS, mixes=True)
@@ -762,7 +757,7 @@ def _at_odds(table: Table, notes: dict[int, str]) -> list[int]:
 
     for first in {table.numbers[at].place: at for at in table.given}.values():
         row = {
-            key: [n for n in found if n in notes and _comparable(table, table.numbers[n])]
+            key: [n for n in found if n in notes and _comparable(table.numbers[n])]
             for key, found in _row_of(table, first).items()
         }
         values = [n for key in VALUES for n in row.get(key, []) if not notes[n].endswith(UNJUDGED)]

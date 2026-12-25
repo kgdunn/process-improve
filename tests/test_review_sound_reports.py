@@ -1200,6 +1200,65 @@ def test_one_factor_coded_the_other_way_is_a_reading_also_where_it_turns_one_row
         assert not headline(review).startswith(CLEAN)
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("heading", ["Bonferroni-adjusted p-value", "Adjusted p-value"])
+def test_p_values_adjusted_for_more_tests_than_the_table_shows_are_not_wrong(heading: str) -> None:
+    for seed in SEEDS:
+        data = faint(seed)
+        review = reviewed(data, plain(with_p(data, "Bonferroni").iloc[:3], 4, [*HEAD[:4], heading]))
+        assert (said_of(review)[0], called_wrong(review)) == ("cannot_tell", [])
+        assert readings.ANOTHER in said_of(review)[1]
+
+
+@pytest.mark.slow
+def test_a_method_that_the_heading_does_not_name_is_not_put_down_to_another_for_some_of_the_rows() -> None:
+    """The smallest and the largest of the Benjamini-Hochberg p-values are Holm's too."""
+    for seed in SEEDS:
+        data = faint(seed)
+        review = reviewed(data, plain(with_p(data, "BH", THREE), 4, [*HEAD[:4], "Adjusted p-value"]))
+        assert (said_of(review)[0], called_wrong(review)) == ("cannot_tell", [])
+        assert "an adjustment for several tests" not in said_of(review)[1]
+
+
+def noted(rows: dict[str, tuple[str, str, str, str]], fit: dict[str, Row], p: str = "p") -> dict[str, list[str]]:
+    """Return the notes of a table of coefficients, errors, t ratios and p-values, by its rows."""
+    columns = [readings.Column(key, key) for key in ("coefficient", "std_error", "t_value")]
+    columns.append(readings.Column("p_value", p))
+    numbers = [
+        readings.Printed(term, term, term, column, cell, place, tests=len(rows))
+        for place, (term, cells) in enumerate(rows.items())
+        for column, cell in zip(columns, cells, strict=True)
+    ]
+    given = dict(enumerate(value for term in rows for value in fit[term]))
+    notes = readings.judge(readings.Table(numbers, given, {term: fit[term][2] for term in rows}, freedom=12))
+    return {term: [notes[4 * at + n] for n in range(4)] for at, term in enumerate(rows)}
+
+
+def test_an_error_that_is_the_fit_s_by_its_rounding_does_not_settle_the_t_ratio_beside_it() -> None:
+    """Robust errors of 0.27 and 0.41 where the fit's are 0.31 and 0.31, with one decimal."""
+    fit = {"A": [4.0, 0.31, 12.903, 0.00001], "B": [2.0, 0.31, 6.452, 0.00003]}
+    rows = {"A": ("4.0", "0.3", "14.8", "0.000"), "B": ("2.0", "0.4", "4.9", "0.000")}
+    found = noted(rows, fit)
+    assert found["A"] == ["", "", readings.ANOTHER, ""]
+    settled = noted(rows | {"B": ("2.0", "0.3", "6.5", "0.000")}, fit)
+    assert readings.is_wrong(settled["A"][2])
+
+
+def test_half_the_p_value_of_the_rounded_coefficient_and_error_is_no_reading() -> None:
+    """The fit's error is 0.24, so the t ratio is 2.08 with a p-value of 0.059; 0.5 over 0.2 has one of 0.028."""
+    found = noted({"A": ("0.5", "0.2", "2.08", "0.014")}, {"A": [0.5, 0.24, 2.083, 0.0594]})
+    assert readings.is_wrong(found["A"][3])
+    assert noted({"A": ("0.5", "0.2", "2.08", "0.028")}, {"A": [0.5, 0.24, 2.083, 0.0594]})["A"][3] == readings.BY_HAND
+
+
+def test_one_adjusted_p_value_that_agrees_accuses_no_other() -> None:
+    """Adjusted for four tests of which the table shows two: twice 0.0003 and four times that both print 0.001."""
+    fit = {"A": [4.0, 1.0, 4.0, 0.0003], "B": [2.5, 1.0, 2.5, 0.028]}
+    rows = {"A": ("4.0", "1.0", "4.0", "0.001"), "B": ("2.5", "1.0", "2.5", "0.112")}
+    found = noted(rows, fit, "Bonferroni-adjusted p-value")
+    assert (found["A"][3].endswith("says."), found["B"][3]) == (True, readings.ANOTHER)
+
+
 # --------------------------------------------------------------------------- the numbers of a row
 def by_decimals(rows: pd.DataFrame, decimals: Sequence[int]) -> str:
     return printed(
@@ -1258,6 +1317,17 @@ def test_a_p_value_is_that_of_the_fit_or_of_the_printed_t_ratio(decimals: tuple[
 
 
 @pytest.mark.slow
+def test_a_p_value_is_that_of_a_t_ratio_which_is_the_fit_s_also_with_no_coefficient_beside_it() -> None:
+    for seed in SEEDS:
+        data = faint(seed)
+        for by, wrong in ((1.0, 0), (1.2, 3)):
+            cells = [
+                [t.replace(":", " x "), f"{r.t:.2f}", f"{min(1, by * r.p):.4f}"] for t, r in fitted(data).iterrows()
+            ]
+            assert len(called_wrong(reviewed(data, printed(["Term", "t", "p-value"], cells)))) == wrong
+
+
+@pytest.mark.slow
 def test_a_p_value_worked_out_from_the_printed_coefficient_and_error_is_the_fit_s() -> None:
     for seed in SEEDS:
         data = faint(seed)
@@ -1281,6 +1351,31 @@ def test_a_coefficient_over_its_error_is_its_t_ratio_whatever_the_error_is(headi
         cells[1] = f"{1.2 * float(cells[1]):.3f}"
         review = reviewed(data, table.replace(table.splitlines()[2], " | ".join(cells)))
         assert called_wrong(review) == ["Coefficient of Temp on y"]
+
+
+@pytest.mark.slow
+def test_an_effect_over_the_error_of_its_coefficient_is_twice_the_t_ratio_and_wrong() -> None:
+    for seed in SEEDS:
+        data = runs(seed)
+        rows = doubled(fitted(data), error=False).round({"b": 2, "s": 2})
+        head = ["Term", "Effect", *HEAD[2:]]
+        cells = [
+            [t.replace(":", " x "), f"{r.b:.2f}", f"{r.s:.2f}", f"{r.b / r.s / by:.1f}", f"{r.p:.3f}"]
+            for (t, r), by in zip(rows.iterrows(), (1, 2, 2), strict=True)
+        ]
+        assert called_wrong(reviewed(data, printed(head, cells))) == ["T value of Temp on y"]
+
+
+@pytest.mark.slow
+def test_t_ratios_worked_out_from_coefficients_of_the_other_sign_are_not_said_to_be_all_reversed() -> None:
+    for seed in SEEDS:
+        data = runs(seed)
+        rows = fitted(data.assign(Temp=-data["Temp"])).round({"b": 1, "s": 1})
+        rows = rows.assign(t=rows["b"] / rows["s"])
+        review = reviewed(data, by_decimals(rows, (1, 1, 1, 3)))
+        assert (said_of(review)[0], called_wrong(review)) == ("cannot_tell", [])
+        assert "The signs of Temp's terms are opposite" in said_of(review)[1]
+        assert "has the opposite sign" not in said_of(review)[1]
 
 
 # --------------------------------------------------------------------------- a column that holds two things
@@ -1418,6 +1513,31 @@ def test_an_analysis_of_variance_alone_or_beside_the_coefficients_is_right() -> 
         assert not headline(wrong).startswith(CLEAN)
 
 
+@pytest.mark.slow
+def test_numbers_that_are_of_no_fit_beside_a_right_table_change_nothing() -> None:
+    data = faint(1)
+    rows = fitted(data)
+    factors = printed(["Term", "VIF"], [[t.replace(":", " x "), "1.00"] for t in rows.index])
+    portion = printed(
+        ["Source", "SS", "Contribution", "p-value"],
+        [[t.replace(":", " x "), f"{r.t**2:.2f}", f"{r.t**2 / 40:.2f}", f"{r.p:.3f}"] for t, r in rows.iterrows()],
+    )
+    for report in (f"{plain(rows)}\n\n{factors}", portion):
+        assert said_of(reviewed(data, report))[0] == "ok"
+    alone = said_of(reviewed(data, factors))
+    assert alone[0] == "cannot_tell"
+
+
+@pytest.mark.slow
+def test_a_row_with_no_p_value_is_not_one_of_the_tests() -> None:
+    data = faint(1)
+    rows = fitted(data)
+    table = plain(rows.assign(p=np.minimum(1, 3 * rows["p"])), 4)
+    for cell in ("n/a", "-", ""):
+        reason = said_of(reviewed(data, f"{table}\n| Conc | {cell} | {cell} | {cell} | {cell} |"))[1]
+        assert "is 3 times the fit's, none above 1. Check" in reason
+
+
 # --------------------------------------------------------------------------- squares, and tests for several terms
 def bent(seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return runs with a square, and the statistics of the four terms."""
@@ -1439,6 +1559,37 @@ def test_effects_doubled_but_for_a_square_are_one_reading() -> None:
         assert said.format("coefficients") in reason
         assert said.format("standard errors") in reason
         assert reason.startswith("Of the document's numbers that the rules could place, 10 are those")
+
+
+@pytest.mark.slow
+def test_the_coefficient_of_a_square_beside_its_effect_is_the_same_number() -> None:
+    for seed in SEEDS:
+        data, rows = bent(seed)
+        cells = []
+        for term, b in rows["b"].items():
+            by = 1 if str(term).startswith("I(") else 2
+            effect = f"{by * b:.1f}"
+            cells.append([str(term).replace("I(Temp ** 2)", "Temp²"), effect, f"{float(effect) / by:.2f}"])
+        assert said_of(reviewed(data, printed(["Term", "Effect", "Coefficient"], cells)))[0] == "ok"
+
+
+@pytest.mark.slow
+def test_effects_in_percent_that_are_the_fit_s_are_right_and_others_are_left_open() -> None:
+    data = runs(1)
+    for by, status in ((1.0, "ok"), (1.2, "cannot_tell")):
+        cells = [[t.replace(":", " x "), f"{by * 2 * r.b:.3f}"] for t, r in fitted(data).iterrows()]
+        found = said_of(reviewed(data, printed(["Term", "Effect in percent"], cells)))
+        assert (found[0], "says 'percent': these rules do not compute that" in found[1]) == (status, by > 1)
+
+
+@pytest.mark.slow
+def test_a_one_sided_p_value_on_the_other_side_is_said_to_be_one_less_the_half() -> None:
+    data = faint(1)
+    rows = fitted(data)
+    for p, other in ((rows["p"] / 2, False), (1 - rows["p"] / 2, True)):
+        reason = said_of(reviewed(data, plain(rows.assign(p=p), 4)))[1]
+        assert "is half the fit's, " in reason
+        assert ("or 1 less that half, as in a one-sided test" in reason) == other
 
 
 @pytest.mark.slow
