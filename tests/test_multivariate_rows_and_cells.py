@@ -843,3 +843,78 @@ def test_the_interval_on_one_degree_of_freedom_covers_at_its_level() -> None:
         return not interval.lower.iloc[0, 0] <= y[4] <= interval.upper.iloc[0, 0]
 
     assert_rate(misses, 0.05, draws=1000)
+
+
+# --- MV3-01: a threshold needs a crossing --------------------------------------------------------
+
+
+def _equally_probable(values: np.ndarray, inside: np.ndarray, prior: float) -> np.ndarray:
+    """Return where ``prior * N(in) = (1 - prior) * N(out)``: the real roots of the quadratic in the logs."""
+    m1, s1 = values[inside].mean(), values[inside].std(ddof=1)
+    m0, s0 = values[~inside].mean(), values[~inside].std(ddof=1)
+    logs = np.log(prior / s1) - np.log((1 - prior) / s0)
+    roots = np.roots(
+        [0.5 / s0**2 - 0.5 / s1**2, m1 / s1**2 - m0 / s0**2, 0.5 * m0**2 / s0**2 - 0.5 * m1**2 / s1**2 + logs]
+    )
+    return np.sort(roots[np.isreal(roots)].real)
+
+
+def _predicted_at(model: PLSDA, X: pd.DataFrame, name: str, wanted: list[float]) -> list:
+    """Return the class predicted for rows whose indicator of class ``name`` is each wanted value."""
+    values = model.decision_function(X)[name]
+    low, high = X.loc[values.idxmin()], X.loc[values.idxmax()]
+    along = (np.array(wanted) - values.min()) / (values.max() - values.min())  # the indicator is linear in the row
+    rows = pd.DataFrame([low + f * (high - low) for f in along])
+    np.testing.assert_allclose(model.decision_function(rows)[name], wanted, atol=1e-9)
+    return model.predict(rows).tolist()
+
+
+def test_a_threshold_with_no_crossing_is_the_midpoint_and_changes_no_class(ldpe: tuple) -> None:
+    """The 8 middling rows of LCB are the less probable class at every value of their indicator."""
+    X, Y = ldpe
+    labels = np.where(abs(Y["LCB"].rank(method="first") - 27.5) < 4, "middle", "other")
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, labels)
+    values, inside = model.decision_function(X)["middle"].to_numpy(), labels == "middle"
+    assert _equally_probable(values, inside, 8 / 54).size == 0
+    threshold = model.thresholds_["middle"]
+    assert threshold == pytest.approx((values[inside].mean() + values[~inside].mean()) / 2, rel=1e-9)
+    assert (values > threshold).sum() == 23
+    assert set(model.predict(X)) == {"other"}
+    assert _predicted_at(model, X, "middle", [threshold - 1e-6, threshold + 1e-6]) == ["other", "other"]
+
+
+def test_a_threshold_is_the_crossing_nearer_the_midpoint_and_the_class_changes_back_at_the_other() -> None:
+    """A rare class of small spread is the more probable one between the two crossings only."""
+    rng = np.random.default_rng(3)
+    X = pd.DataFrame(rng.normal(size=(200, 5)))
+    X.iloc[192:] *= 0.6
+    X.iloc[192:, :2] += 1.2
+    labels = np.repeat(["common", "rare"], [192, 8])
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, labels)
+    values = model.decision_function(X)["rare"].to_numpy()
+    first, second = _equally_probable(values, labels == "rare", 8 / 200)
+    assert model.thresholds_["rare"] == pytest.approx(first, rel=1e-9)
+    assert model.thresholds_["common"] == pytest.approx(1 - first, rel=1e-9)
+    near = [first - 1e-6, first + 1e-6, second - 1e-6, second + 1e-6]
+    assert _predicted_at(model, X, "rare", near) == ["common", "rare", "rare", "common"]
+
+
+@pytest.mark.parametrize("scale", [True, False])
+def test_the_two_class_rule_does_not_depend_on_the_names_of_the_classes(ldpe: tuple, scale: bool) -> None:
+    """Uncentered indicators do not mirror each other: read off the first column, the rule followed the alphabet."""
+    X, Y = ldpe
+    X = MCUVScaler().fit_transform(X) + 1
+    high = (Y["Conv"].rank() > 30).to_numpy()
+    settings = {"n_components": 2, "decision_rule": "bayes", "scale": scale, "warn_on_uncentered": False}
+    first = PLSDA(**settings).fit(X, np.where(high, "high", "low"))
+    last = PLSDA(**settings).fit(X, np.where(high, "z_high", "low"))
+    np.testing.assert_array_equal(first.predict(X) == "high", last.predict(X) == "z_high")
+    np.testing.assert_allclose(first.predict_proba(X)[:, 0], last.predict_proba(X)[:, 1], rtol=1e-9)
+    # Bayes' rule on the mean of the first indicator and of 1 less the second, written out.
+    indicators = first.decision_function(X)
+    both = ((indicators["high"] + 1 - indicators["low"]) / 2).to_numpy()
+    joint = [
+        fraction * norm.pdf(both, both[rows].mean(), both[rows].std(ddof=1))
+        for rows, fraction in ((high, high.mean()), (~high, 1 - high.mean()))
+    ]
+    np.testing.assert_allclose(first.predict_proba(X)[:, 0], joint[0] / (joint[0] + joint[1]), rtol=1e-8)

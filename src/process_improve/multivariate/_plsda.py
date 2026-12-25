@@ -59,6 +59,16 @@ def _mean_and_sd(values: np.ndarray) -> tuple[float, float]:
     return float(values.mean()), float(values.std(ddof=1))
 
 
+def _one_column(values: np.ndarray) -> np.ndarray:
+    """Return the first of two classes' indicator from both columns: the mean of it and of 1 less the other.
+
+    Of indicators fitted centered it is the first column, because the second is 1 less that one. With
+    ``scale=False`` on uncentered data the two are not tied, and a rule read off either of them alone
+    would depend on which label sorts first.
+    """
+    return 0.5 * (values[:, 0] + 1.0 - values[:, 1])
+
+
 def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: float, prior_in: float) -> float:
     """Where the in-class and out-of-class densities cross, weighted by the priors.
 
@@ -74,11 +84,12 @@ def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: floa
     ``K = ln(sd_out / sd_in) + ln(prior_in / (1 - prior_in))``.
 
     Equal spreads collapse the quadratic term and leave one root. Unequal spreads give
-    two, whose midpoint lies beyond the mean of the narrower group, so the one nearer the
-    midpoint of the means is the crossing that separates them, and the other is the
-    spurious one far out in a tail. It usually sits between the means; a prior far from
-    even moves it past one of them (#1986). If the densities never cross, one class is the
-    more probable everywhere and the midpoint of the means is returned.
+    two, or none. The midpoint of two roots lies beyond the mean of the narrower group, so
+    the root nearer the midpoint of the means is the crossing that separates the groups. It
+    usually sits between the means; when the means are close for their spreads, or the prior
+    is far from even, it lies past one of them (#1986). Beyond the other root, usually far
+    out in a tail, the more probable side changes back. With no root one side is the more
+    probable everywhere, and the midpoint of the means is returned.
 
     Parameters
     ----------
@@ -92,7 +103,7 @@ def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: floa
     Returns
     -------
     threshold : float
-        The indicator value above which a sample is assigned to the class.
+        The crossing, or the midpoint of the means when there is none.
     """
     sd_in, sd_out = max(sd_in, _SD_FLOOR), max(sd_out, _SD_FLOOR)
     midpoint = 0.5 * (mean_in + mean_out)
@@ -178,8 +189,15 @@ class PLSDA(ClassifierMixin, PLS):
     priors_ : np.ndarray of shape (n_classes,)
         The resolved priors, summing to 1.
     thresholds_ : pd.Series indexed by ``classes_``
-        The per-class Bayesian decision threshold on the predicted indicator; see
-        :func:`_bayes_threshold`. With two classes the ``"bayes"`` rule changes class there.
+        The per-class Bayesian decision threshold on the predicted indicator: where the
+        class and the rest of the samples are equally probable, their Gaussians weighted by
+        the priors. Unequal spreads give two such points. The one nearer the midpoint of
+        the two means is reported: it is usually between the means, and can lie past one of
+        them. Beyond the other point the more probable side changes back. When no value of
+        the indicator is equally probable, one side is the more probable everywhere, and the
+        midpoint of the means is reported. With two classes, and indicators fitted centered,
+        the ``"bayes"`` rule changes class at a reported crossing, and does not change
+        class at a reported midpoint: it predicts one class on both sides of it.
     class_statistics_ : pd.DataFrame
         One row per class, columns ``mean_in``, ``sd_in``, ``mean_out``, ``sd_out``,
         ``prior``, ``threshold``: the fitted Gaussians the ``"bayes"`` rule uses.
@@ -373,6 +391,9 @@ class PLSDA(ClassifierMixin, PLS):
                     "threshold": _bayes_threshold(mean_in, sd_in, mean_out, sd_out, prior),
                 }
             )
+        if self.n_classes_ == 2:
+            both, first = _one_column(scores.to_numpy()), labels == self.classes_[0]
+            self._two_class_gaussians = (*_mean_and_sd(both[first]), *_mean_and_sd(both[~first]))
         self.class_statistics_ = pd.DataFrame(rows, index=pd.Index(self.classes_, name="class"))
         self.thresholds_ = self.class_statistics_["threshold"]
 
@@ -407,8 +428,10 @@ class PLSDA(ClassifierMixin, PLS):
 
         In column ``g`` the training indicator values of class ``g``'s members are modeled
         as ``N(mean_in, sd_in)`` and everyone else's as ``N(mean_out, sd_out)``. With two
-        classes, whose columns hold the same number, the posterior is Bayes' rule on one of
-        them: ``prior_a N_in / (prior_a N_in + prior_b N_out)``. With more, the evidence for
+        classes the posterior is Bayes' rule on one of the columns:
+        ``prior_a N_in / (prior_a N_in + prior_b N_out)``. The other holds the same number, as 1
+        less it; where it does not, as with ``scale=False`` on uncentered data, the mean of
+        ``yhat_a`` and ``1 - yhat_b`` is read. With more, the evidence for
         class ``g`` is ``prior_g`` times the ratio of those two densities, normalized across
         the classes, which is Bayes' rule for columns that are independent within a class;
         those of a PLS-DA are not quite. Either way it accounts for how tightly each class
@@ -436,30 +459,38 @@ class PLSDA(ClassifierMixin, PLS):
     def _log_evidence(self, scores: pd.DataFrame) -> np.ndarray:
         """Return the log of each class's evidence, up to a constant per row, from the indicator values.
 
-        For three or more classes it is ``log(prior_g) + log LR_g``. The two columns of two
-        classes hold one number, ``yhat_b = 1 - yhat_a``, so ``LR_b = 1 / LR_a`` and that sum
-        would count the ratio twice (#1986): there the evidence is ``log(prior_a) + log LR_a``
-        against ``log(prior_b)``, which is Bayes' rule on the one column.
+        For three or more classes it is ``log(prior_g) + log LR_g``, where ``LR_g`` is the
+        likelihood ratio in column ``g``: how much more consistent the value is with belonging to
+        class ``g`` than with not belonging to it. Using the *ratio* rather than the in-class
+        density alone is what makes the columns comparable. The in-class densities are not: a
+        class with eight members can have a very tight ``sd_in``, and its density then spikes high
+        enough to outvote a class nine times as common, which is the opposite of what accounting
+        for the prior is supposed to achieve. Dividing by the out-of-class density in the same
+        column cancels that scale.
 
-        ``LR_g`` is the likelihood ratio in column ``g``: how much more consistent the
-        value is with belonging to class ``g`` than with not belonging to it. Using the
-        *ratio* rather than the in-class density alone is what makes the columns
-        comparable. The in-class densities are not: a class with eight members can have a
-        very tight ``sd_in``, and its density then spikes high enough to outvote a class
-        nine times as common, which is the opposite of what accounting for the prior is
-        supposed to achieve. Dividing by the out-of-class density in the same column
-        cancels that scale.
+        Two classes have one ratio. Their columns mirror each other when the indicators are
+        centered, ``yhat_b = 1 - yhat_a``, so ``LR_b = 1 / LR_a`` and comparing the two sums counted
+        the ratio twice (#1986). The evidence is ``log(prior_a) + log LR_a`` against
+        ``log(prior_b)``, Bayes' rule on the one number of :func:`_one_column`.
 
-        It is also the quantity :attr:`thresholds_` is defined by: the threshold for class
-        ``g`` is where ``prior_g * LR_g`` crosses ``1 - prior_g``. With two classes that is
-        where the rule changes class. With more, the rule compares the classes with each
-        other, and a class can win on either side of its own threshold.
+        :attr:`thresholds_` holds where ``prior_g * LR_g`` crosses ``1 - prior_g`` in column ``g``,
+        when it does; see :func:`_bayes_threshold`. Two classes whose columns mirror each other
+        change there. With more classes the rule compares them with each other, so a class can win
+        on either side of its own threshold.
         """
         values = scores.to_numpy()
+        priors = self.class_statistics_["prior"].to_numpy()
+        if self.n_classes_ == 2:
+            mean_a, sd_a, mean_b, sd_b = self._two_class_gaussians
+            both = _one_column(values)
+            ratio = _gaussian_log_density(both, mean_a, max(sd_a, _SD_FLOOR)) - _gaussian_log_density(
+                both, mean_b, max(sd_b, _SD_FLOOR)
+            )
+            return np.column_stack([np.log(priors[0]) + ratio, np.full(len(both), np.log(priors[1]))])
         stats = self.class_statistics_
-        evidence = np.column_stack(
+        return np.column_stack(
             [
-                np.log(stats["prior"].iloc[position])
+                np.log(priors[position])
                 + _gaussian_log_density(
                     values[:, position], stats["mean_in"].iloc[position], stats["sd_in"].iloc[position]
                 )
@@ -469,9 +500,6 @@ class PLSDA(ClassifierMixin, PLS):
                 for position in range(self.n_classes_)
             ]
         )
-        if self.n_classes_ == 2:
-            evidence[:, 1] = np.log(stats["prior"].iloc[1])
-        return evidence
 
     def _assign(self, scores: pd.DataFrame) -> np.ndarray:
         """Apply the configured decision rule to a table of indicator values."""
