@@ -735,3 +735,31 @@ def test_an_excluded_row_that_was_filtered_out_comes_back_excluded(page) -> None
     ready(page)
     assert "22 rows fitted, 3 excluded" in page.text_content("#model-summary")
     assert excluded_values(page, "number") == [0, 1, 2]
+
+
+def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None:
+    """Of the model shown and of the project's others: rows a step dropped, then rows whose ids name others."""
+    table = table_of(3).assign(batch=range(1, 26))
+    models = (
+        Variant("PCA", 2, x_columns=("a", "b", "c"), excluded=(2, 4), name="M"),
+        Variant("PCA", 1, x_columns=("a", "b"), excluded=(1, 2, 6), name="Q"),
+    )
+    open_project(page, project_of(table, *models, steps=(SetIndex("batch"),)))
+    page.fill("#filter", "a > -1000 and e != " + repr(float(table.loc[1, "e"])))
+    page.click("#add-filter")
+    page.wait_for_function("window.__mva.state.fit.rowIds.length === 24")
+    ready(page)
+    saved = save_project(page, tmp_path / "filtered.mvproj")
+    assert [v.excluded for v in saved.variants] == [(4,), (1, 6)]
+    assert page.text_content("#status") == (
+        'Saved without 1 excluded row of the model "M", no longer in the table. '
+        'Saved without 1 excluded row of the model "Q", no longer in the table.'
+    )
+    for steps in (1, 0):
+        page.click("#undo")
+        page.wait_for_function("n => document.querySelectorAll('#steps li').length === n", arg=steps)
+        ready(page)
+    saved = save_project(page, tmp_path / "undone.mvproj")
+    assert [v.excluded for v in saved.variants] == [(), ()]
+    said = 'Saved without 3 excluded rows of the model "Q", because the row ids now name other rows.'
+    assert page.text_content("#status") == said

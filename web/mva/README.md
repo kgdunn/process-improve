@@ -131,8 +131,9 @@ One zip file:
   the reader puts it back. The other variants are named on the page and "Save project" writes them again;
   one that the table can no longer be fitted to (its column was dropped) is left out, and the page says so.
 - A saved set can name rows that a recipe step has dropped. The page keeps them in the set, so undoing the
-  step brings them back, and its button counts them. The file holds the rows still in the table, since its
-  sets name rows of its own table, and the page says how many each set was saved without.
+  step brings them back, and its button counts them. It keeps the excluded rows in the same way. The file
+  holds the rows still in the table, since it names rows of its own table, and the page says how many each
+  set, and each model of the project, was saved without.
 - Opening a project refits each variant from the source and the recipe, and compares
   the result with the stored arrays. A difference is reported, with what changed (the
   library version or the data), instead of silently trusted.

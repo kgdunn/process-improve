@@ -491,30 +491,35 @@ async function openFile(file) {
 async function saveProject() {
   const { recipe } = state;
   const ids = new Set(state.table.rowIds);
-  // The project's other models go back in as they came. One the table can no longer fit (a recipe step dropped its
-  // column) would stop the whole project from being written, so it is left out, and the status line says so.
-  const others = [];
+  // The file names rows of its own table, so it holds the rows of a set, and the excluded rows of a model, that are
+  // still in it. The page keeps the others, which undoing the step brings back, and says what the file is without.
   const lost = [];
-  // A project's sets name rows of its table, so the file holds the rows still in it; the page keeps the rest, which
-  // undoing the step brings back.
+  const without = (count, what, why = "no longer in the table") => {
+    if (count) lost.push(`Saved without ${what(count)}, ${why}.`);
+  };
+  const excludedOf = (name) => (n) => `${n} excluded ${n === 1 ? "row" : "rows"} of the model "${name}"`;
   const sets = store.setsIn(state.table.rowIds);
-  for (const { name, gone } of sets)
-    if (gone)
-      lost.push(
-        `Saved without ${gone} ${gone === 1 ? "row" : "rows"} of the set "${name}", no longer in the table.`,
-      );
-  for (const other of state.others) {
+  for (const { name, gone } of sets) without(gone, (n) => `${n} ${n === 1 ? "row" : "rows"} of the set "${name}"`);
+  const shown = { ...variant(), name: state.variant.name };
+  without(store.excluded().size - shown.excluded.length, excludedOf(shown.name));
+  // The project's other models go back in as they came. One the table can no longer fit (a recipe step dropped its
+  // column) would stop the whole project from being written, so it is left out.
+  const others = [];
+  for (const { forgotten = 0, ...other } of state.others) {
     const kept = { ...other, excluded: other.excluded.filter((id) => ids.has(id)) };
     try {
       await call("api_fit", { recipe, variant: kept });
-      others.push(kept);
     } catch (err) {
       lost.push(`Saved without the model "${other.name}", which this table cannot fit: ${err.message}`);
+      continue;
     }
+    others.push(kept);
+    without(other.excluded.length - kept.excluded.length, excludedOf(other.name));
+    without(forgotten, excludedOf(other.name), "because the row ids now name other rows");
   }
   const reply = await call("api_save", {
     recipe,
-    variants: [{ ...variant(), name: state.variant.name }, ...others],
+    variants: [shown, ...others],
     selections: Object.fromEntries(sets.map(({ name, rows }) => [name, [...rows]])),
   });
   const bytes = Uint8Array.from(atob(reply.content), (c) => c.charCodeAt(0));
