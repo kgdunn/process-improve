@@ -699,6 +699,28 @@ def test_pairs_given_up_for_a_curve_are_said_to_be_that(api, bootstrap):
     assert page == pytest.approx(own, abs=1e-9)
 
 
+def test_the_curve_that_pairs_are_given_up_for_is_of_the_factors_that_have_one(api):
+    """One corner of a 2^3 in 2 blocks made at A = 7 for 10 is in the middle: B and D are still at their ends."""
+    study = textbook(api, "full_factorial", 3, 2)
+    x, _ = settings_of(study)
+    x[np.argmax(x[:, 0]), 0] = 7 / 5 - 1
+    study = typed_at(study, x)
+    said = api.ok("api_suggest_runs", {**study, "responses": leaning(study).tolist()})["unsure"]
+    assert said.startswith("Beside a curve over A, these runs cannot tell which factors act together from the shift ")
+
+
+def test_a_fit_too_full_is_thinned_for_scattered_settings_and_not_on_a_plan(api, bootstrap):
+    """The square of 1 center run in 13 has 8% of its own; scatter gives as much to one that is no more than that."""
+    names = [{"name": name, "low": 0, "high": 10, "units": ""} for name in "ABDEGHJK"]
+    asked = {"design_type": "plackett_burman", "factors": names, "n_blocks": 2, "n_center_points": 1, "response": "y"}
+    plan = held_of(api.ok("api_make_design", asked))
+    found = bootstrap._shift_model(*settings_of(plan))
+    assert ((0, 0) in found.terms, found.together) == (True, True)
+    x, block = settings_of(textbook(api, "full_factorial", 4, 4))
+    found = bootstrap._shift_model(x + np.random.default_rng(3).normal(0, 0.1, x.shape), block)
+    assert (found.together, found.left_out) == (False, [(1, 2)]), "the pair the plan's blocks are one with"
+
+
 @pytest.mark.parametrize("scale", [1, 3, 7, 0.1])
 def test_a_setting_half_way_to_an_end_is_in_the_middle_in_any_units(bootstrap, scale):
     """So own runs at -1, -0.5, 0.5 and 1 see a curve in A; B, at its two ends, sees none."""
