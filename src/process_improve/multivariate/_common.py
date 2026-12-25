@@ -13,7 +13,7 @@ from __future__ import annotations
 import functools
 import inspect
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypeAlias, cast
 
 import numpy as np
@@ -391,7 +391,8 @@ def components_to_fit(
     No more components than the smaller of ``n_rows`` and ``n_columns`` can be computed. PCA, PLS
     and OPLS cut a larger count to it with this warning; the other members of the family went on
     into a raw numpy error, a ``RuntimeWarning``, or components fitted to rounding noise (#1149).
-    ``None`` asks for that many. The constructor parameter stays as the caller set it, as sklearn's
+    ``None`` asks for that many, or for as many as the variance of the data then gives
+    (:func:`ends_with_the_variance`). The constructor parameter stays as the caller set it, as sklearn's
     ``clone`` needs: the count is the fitted ``n_components_``.
 
     Parameters
@@ -431,6 +432,48 @@ def components_to_fit(
         )
         return most
     return int(n_components)
+
+
+def ends_with_the_variance(n_components: int | None, most: int, extracted: int) -> bool:
+    """Say whether a fit whose data ran out of variance ends with the components it has, rather than fail (#1986).
+
+    :func:`components_to_fit` gives the most components the two sizes of the data allow, and the
+    data can give fewer: ``N`` rows that are centered have a rank of ``N - 1`` at most, and columns
+    that repeat each other lower it. ``None`` asked for as many as the data support, so it ends
+    there; so does a count that was cut to the sizes, with a warning that names the count fitted. A
+    count within the sizes is the caller's own, and the fit refuses it.
+
+    Parameters
+    ----------
+    n_components : int or None
+        The count asked for.
+    most : int
+        The count :func:`components_to_fit` made of it.
+    extracted : int
+        The components fitted before the variance ran out. With none there is no model.
+
+    Returns
+    -------
+    bool
+        Whether the ``extracted`` components are the model.
+    """
+    if extracted == 0 or (n_components is not None and n_components <= most):
+        return False
+    if n_components is not None:
+        warnings.warn(
+            f"The data have variance for {extracted} component{'s' if extracted > 1 else ''} only, so that many "
+            f"were fitted, not {most}.",
+            SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return True
+
+
+def keep_components(model: object, names: Sequence[str], count: int) -> None:
+    """Cut each named array of a model, a component in each last-axis place, to the first ``count`` components."""
+    for name in names:  # a copy, laid out in memory as an array made for that count
+        setattr(model, name, getattr(model, name)[..., :count].copy())
+    model.n_components_ = count  # type: ignore[attr-defined]
 
 
 def refuse_empty_block(block: DataMatrix, label: str) -> None:

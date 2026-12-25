@@ -11,6 +11,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -19,7 +20,15 @@ from scipy.stats import norm
 from scipy.stats import t as t_dist
 
 from process_improve.multivariate._plsda import _bayes_threshold
-from process_improve.multivariate.methods import PCA, PLS, PLSDA, PRM, MCUVScaler
+from process_improve.multivariate.methods import (
+    PCA,
+    PLS,
+    PLSDA,
+    PRM,
+    MCUVScaler,
+    NotEnoughVarianceError,
+    SpecificationWarning,
+)
 from tests._rates import assert_rate
 
 LDPE = pathlib.Path(__file__).parents[1] / "src/process_improve/datasets/multivariate/LDPE/LDPE.csv"
@@ -372,3 +381,91 @@ def test_a_threshold_past_a_mean_is_still_where_the_densities_cross(
     ratio = prior * norm.pdf(t, mean_in, sd_in) / ((1 - prior) * norm.pdf(t, mean_out, sd_out))
     assert ratio[0] < 1 < ratio[2]
     assert ratio[1] == pytest.approx(1.0, rel=1e-9)
+
+
+# --- MV1-09: every component the data have, and no more -----------------------------------------
+
+
+def _assert_one_model(actual: PCA | PLS, expected: PCA | PLS) -> None:
+    """Every fitted array of the two models is equal to the bit."""
+    for name in (
+        "scores_",
+        "spe_",
+        "hotellings_t2_",
+        "r2_cumulative_",
+        "r2_per_variable_",
+        "scaling_factor_for_scores_",
+    ):
+        np.testing.assert_array_equal(getattr(actual, name), getattr(expected, name), err_msg=name)
+    np.testing.assert_array_equal(actual.fitting_info_["iterations"], expected.fitting_info_["iterations"])
+    assert actual.n_components_ == expected.n_components_
+
+
+@pytest.mark.parametrize("rows", [6, 14])
+def test_none_fits_the_rank_of_centered_data_with_no_more_rows_than_columns(ldpe: tuple, rows: int) -> None:
+    """N centered rows of 14 columns have a rank of N - 1 (numpy's), so that is the count, without a warning."""
+    X, Y = ldpe
+    X, Y = X.iloc[:rows], Y.iloc[:rows]
+    scaled = MCUVScaler().fit_transform(X)
+    rank = np.linalg.matrix_rank(scaled.to_numpy(), tol=1e-8)
+    assert rank == rows - 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pca = PCA(n_components=None, algorithm="nipals", max_iter=20_000).fit(scaled)
+        pls = PLS(n_components=None, max_iter=20_000).fit(X, Y)
+    _assert_one_model(pca, PCA(n_components=rank, algorithm="nipals", max_iter=20_000).fit(scaled))
+    _assert_one_model(pls, PLS(n_components=rank, max_iter=20_000).fit(X, Y))
+    np.testing.assert_allclose(pca.scores_ @ pca.loadings_.T, scaled, atol=1e-6)
+    least_squares, *_ = np.linalg.lstsq(scaled, Y - Y.mean(), rcond=None)
+    np.testing.assert_allclose(pls.predict(X), Y.mean().to_numpy() + scaled @ least_squares, rtol=1e-6)
+
+
+def test_none_fits_the_rank_when_columns_repeat_or_rows_have_no_weight() -> None:
+    """The variance decides, whatever used it up: a copied column, a row of weight 0, or a Y fitted exactly."""
+    rng = np.random.default_rng(1)
+    X = pd.DataFrame(rng.normal(size=(20, 5)))
+    Y = pd.DataFrame(rng.normal(size=(20, 1)))
+    X[4] = X[3]
+    assert PCA(n_components=None, algorithm="nipals").fit(X - X.mean()).n_components_ == 4
+    assert PLS(n_components=None).fit(X, Y).n_components_ == 4
+
+    weights = np.r_[np.zeros(15), np.ones(5)]
+    weighted = PLS(n_components=None).fit(X, Y, sample_weight=weights)
+    subset = PLS(n_components=None).fit(X[15:], Y[15:])
+    assert weighted.n_components_ == subset.n_components_ == 4
+    np.testing.assert_allclose(weighted.predict(X), subset.predict(X), rtol=1e-8)
+    assert weighted.scores_.shape == weighted.y_scores_.shape == (20, 4)
+
+    # Columns that are uncorrelated and of one length: the first component fits a combination of them exactly.
+    even = np.linalg.qr(X - X.mean())[0][:, :4]
+    model = PLS(n_components=None).fit(even, 3 + even @ [1.0, 2.0, -1.0, 0.5])
+    assert model.n_components_ == 1
+    np.testing.assert_allclose(model.predict(even)[0], 3 + even @ [1.0, 2.0, -1.0, 0.5], rtol=1e-12)
+
+
+def test_a_count_cut_to_the_sizes_is_cut_to_the_variance() -> None:
+    """A count above min(N, K) warns twice, the second time with the count fitted; one within them is refused."""
+    X = pd.DataFrame(np.random.default_rng(1).normal(size=(6, 9)))
+    centered = X - X.mean()
+    for fit in (
+        lambda count: PCA(n_components=count, algorithm="nipals").fit(centered),
+        lambda count: PLS(n_components=count).fit(X, X[[0, 1]].cumsum()),
+    ):
+        with pytest.warns(SpecificationWarning) as record:
+            assert fit(9).n_components_ == 5
+        assert [str(w.message) for w in record][1:] == [
+            "The data have variance for 5 components only, so that many were fitted, not 6."
+        ]
+        with pytest.raises(NotEnoughVarianceError, match="beyond component 5"):
+            fit(6)
+    with pytest.raises(NotEnoughVarianceError):  # no component at all is no model
+        PCA(n_components=None, algorithm="nipals").fit(centered * 0)
+
+
+def test_none_keeps_every_component_where_it_did(ldpe: tuple) -> None:
+    """Data with more rows, uncentered data and data with gaps have the variance for min(N, K) components."""
+    X, _ = ldpe
+    assert PCA(n_components=None, algorithm="nipals").fit(X.iloc[:9]).n_components_ == 9
+    gappy = pd.DataFrame(np.random.default_rng(1).normal(size=(6, 9)))
+    gappy.iloc[1, 2] = gappy.iloc[3, 1] = np.nan
+    assert PCA(n_components=None).fit(gappy - gappy.mean()).n_components_ == 6

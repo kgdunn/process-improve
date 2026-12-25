@@ -347,6 +347,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: PCA(n_components=5).fit(X),
         r"more than can be computed from data",
     ),
+    "PCA: fewer components than the count was cut to": (
+        lambda: PCA(n_components=5, algorithm="nipals").fit(X.iloc[:4] - X.iloc[:4].mean()),
+        r"^The data have variance for 3 components only, so that many were fitted, not 4\.$",
+    ),
     "PCA: a column with nothing observed": (
         lambda: PCA(n_components=1, algorithm="nipals").fit(_with_an_empty_column(STANDARDISED)),
         r"Block X has columns with no observed values",

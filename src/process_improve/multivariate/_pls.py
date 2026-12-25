@@ -56,8 +56,10 @@ from ._common import (
     check_y_varies,
     components_to_fit,
     constant_columns,
+    ends_with_the_variance,
     epsqrt,
     fitted_rows,
+    keep_components,
     largest_ssq_column,
     one_unless_supported,
     pooling_scale,
@@ -327,6 +329,10 @@ def _former_keyword(estimator: str, former: dict[str, bool], warn_on_uncentered:
     return former["warn_on_uncentred"]
 
 
+#: The arrays _fit_nipals fills in, a column per component.
+_COMPONENT_ARRAYS = ("_scores", "y_scores_", "_x_weights", "y_weights_", "_x_loadings", "y_loadings_")
+
+
 class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator):
     """Projection to Latent Structures (PLS) regression with diagnostics.
 
@@ -341,7 +347,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Number of latent components to extract. ``None`` asks for as many
         components as the data supports: it is resolved at fit time to
         ``min(n_samples, n_features)``, which is also the ceiling an explicit
-        request is clamped to (with a ``SpecificationWarning``). The resolved
+        request is clamped to (with a ``SpecificationWarning``). When the
+        variance of X or of Y runs out before that count, as X's does after
+        ``n_samples - 1`` components of centered data with no more rows than
+        columns, the fit ends there. The resolved
         count is available on the fitted attribute ``n_components_``.
     scale : bool, default=True
         Mean-center and unit-variance-scale both the X and Y blocks internally
@@ -752,7 +761,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         self._x_loadings = np.zeros((K, A))
         self.y_loadings_ = np.zeros((M, A))
 
-        # Every component fills its entry; a fit that stops early raises.
+        # Every component fills its entry; a fit that ends early raises, or drops the entries it did not fill.
         timing, iterations = np.zeros(A), np.zeros(A)
         self.fitting_info_ = {"timing": timing, "iterations": iterations}
 
@@ -764,8 +773,16 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         for a in range(A):
             start_time = time.time()
 
-            check_variance_left("X", Xd, a, x_size)
-            check_variance_left("Y", Yd, a, y_size)
+            try:
+                check_variance_left("X", Xd, a, x_size)
+                check_variance_left("Y", Yd, a, y_size)
+            except NotEnoughVarianceError:
+                if not ends_with_the_variance(self.n_components, A, a):
+                    raise
+                A = a
+                keep_components(self, _COMPONENT_ARRAYS, A)
+                self.fitting_info_ = {"timing": timing[:A], "iterations": iterations[:A]}
+                break
             # Y has variance left, but none that X can still reach (#913): this component, and every later one,
             # takes the largest direction left in X (X as its own target) rather than iterating to max_iter.
             exhausted = exhausted or y_is_exhausted("PLS", a, [Xd], Yd, reach)
@@ -846,6 +863,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             # In PLS mode A (PLSRegression), y_weights == y_loadings
             self.y_weights_[:, a] = c_a.flatten()
 
+        if sample_weight is not None:
+            self._rebuild_scores(X_given, Y_given)
+
+    def _rebuild_scores(self, X_given: np.ndarray, Y_given: np.ndarray) -> None:
+        """Set a weighted fit's scores on the original sample scale, from the blocks before their weights."""
         # Weighted fit post-fix (#394): the NIPALS scores stored above are on
         # the sqrt(w)-rescaled rows (T_w = sqrt(W) @ T_orig). Recover
         # original-scale scores by projecting the unweighted rows again, one
@@ -853,20 +875,19 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # row with a missing cell keeps its score (#1149). With every cell present
         # this is T = X @ W (P'W)^{-1}, the identity behind direct_weights_. It
         # also gives a zero-weight row, which NIPALS leaves at zero, its score.
-        if sample_weight is not None:
-            x_left, y_left = X_given, Y_given
-            lengths = np.sum(self.y_loadings_**2, axis=0)
-            for a in range(A):
-                w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], self.y_loadings_[:, [a]]
-                t_a = quick_regress(x_left, w_a, per="row")
-                self._scores[:, a] = t_a.ravel()
-                x_left = x_left - t_a @ p_a.T
-                # y_scores are diagnostic only: u_a = Y_a c_a / (c_a' c_a) on the unweighted, deflated Y.
-                # A component along X alone (#913) has a Y-loading of exact zeros. Any other is rebuilt,
-                # however small its Y-loading, so in any units of each column of Y (#1149).
-                if lengths[a] > 0:
-                    self.y_scores_[:, a] = quick_regress(y_left, c_a, per="row").ravel()
-                y_left = y_left - t_a @ c_a.T
+        x_left, y_left = X_given, Y_given
+        lengths = np.sum(self.y_loadings_**2, axis=0)
+        for a in range(self.n_components_):
+            w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], self.y_loadings_[:, [a]]
+            t_a = quick_regress(x_left, w_a, per="row")
+            self._scores[:, a] = t_a.ravel()
+            x_left = x_left - t_a @ p_a.T
+            # y_scores are diagnostic only: u_a = Y_a c_a / (c_a' c_a) on the unweighted, deflated Y.
+            # A component along X alone (#913) has a Y-loading of exact zeros. Any other is rebuilt,
+            # however small its Y-loading, so in any units of each column of Y (#1149).
+            if lengths[a] > 0:
+                self.y_scores_[:, a] = quick_regress(y_left, c_a, per="row").ravel()
+            y_left = y_left - t_a @ c_a.T
 
     def _fit_imputed(
         self,
@@ -1187,6 +1208,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             self._fit_nipals(X, Y, A, settings, sample_weight=sample_weight)
         else:
             X, Y = self._fit_imputed(unscaled_x, unscaled_y, A, settings, sample_weight=sample_weight)
+        A = self.n_components_  # as many as the variance gave, when that is fewer
         # Named once the fit has not refused the blocks, so a block with no variance at all gets that error alone.
         constant_columns(unscaled_x, "X", self)
         constant_columns(unscaled_y, "Y", self)

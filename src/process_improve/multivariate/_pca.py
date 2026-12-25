@@ -45,7 +45,9 @@ from ._common import (
     check_x_varies,
     components_to_fit,
     constant_columns,
+    ends_with_the_variance,
     epsqrt,
+    keep_components,
     one_unless_supported,
     refuse_empty_block,
     resolve_loop_settings,
@@ -819,7 +821,11 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         Number of principal components to extract. ``None`` asks for as many
         components as the data supports: it is resolved at fit time to
         ``min(n_samples, n_features)``, which is also the ceiling an explicit
-        request is clamped to (with a ``SpecificationWarning``). The resolved
+        request is clamped to (with a ``SpecificationWarning``). When the
+        variance runs out before that count, as it does after
+        ``n_samples - 1`` components of centered data with no more rows than
+        columns, NIPALS ends there; the SVD and TSR also return the components
+        that are left, which have a variance of zero to rounding. The resolved
         count is available on the fitted attribute ``n_components_``.
 
     algorithm : str, default="auto"
@@ -1101,7 +1107,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         # source of truth); the public DataFrame views are built lazily by the
         # _LazyFrame descriptors from these arrays plus the index/column metadata
         # (self._sample_index, self._feature_names, self._component_names).
-        self._component_names = list(range(1, A + 1))
+        self._component_names = list(range(1, self.n_components_ + 1))  # NIPALS can end with fewer than A
         component_names = self._component_names
         self._loadings = self._loadings_np
         self._scores = self._scores_np
@@ -1211,6 +1217,11 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             # Judged against the block's size before the first component, as OPLS judges it, so data in
             # small units are not taken for none (#1070). A block of zeros has no first component.
             if np.sqrt(np.sum(start_ss_col)) <= epsqrt * np.sqrt(base_variance):
+                if ends_with_the_variance(self.n_components, A, a):
+                    names = ("_loadings_np", "_scores_np", "_r2cum_np", "_r2_per_var_np", "_spe_np")
+                    keep_components(self, names, a)
+                    timing, iterations = timing[:a], iterations[:a]
+                    break
                 emsg = (
                     "There is no variance left in the data array: cannot "
                     f"compute any more components beyond component {a}."
