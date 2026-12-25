@@ -509,25 +509,22 @@ describe("which model the page shows", () => {
         { id: "y", values: [7, null, 9] },
       ],
     });
-    const fit = (changes = {}, kind = "PLS") => ({
-      excluded: ["3"],
-      scores: [[1, 2, 3]],
-      variables: ["a"],
-      variant: { kind, y_columns: ["y"], n_components: 1 },
-      ...changes,
-    });
-    const opened = fittedFrom(fit(), table([1, 2, 3]));
+    const model = { kind: "PLS", n_components: 1, x_columns: ["a"], y_columns: ["y"], excluded: ["3"] };
+    const opened = fittedFrom(model, table([1, 2, 3]));
     assert.deepEqual(opened.values, [
       [1, 2],
       [7, null],
     ]);
-    const same = (f, t) => sameModel(fittedFrom(f, t), opened);
-    assert.ok(same(fit(), table([1, 2, 99])), "a value of an excluded row is not fitted");
-    assert.ok(same(fit({ variant: { kind: "PLS", y_columns: ["y"], n_components: 9 } }), table([1, 2, 3])));
-    assert.ok(!same(fit(), table([1, 2.5, 3])), "a step can change values under the same names");
-    assert.ok(!same(fit({ excluded: [] }), table([1, 2, 3])));
-    assert.ok(!same(fit({ scores: [[1], [2]] }), table([1, 2, 3])));
-    assert.ok(!same(fit({}, "PCA"), table([1, 2, 3])));
+    const same = (changes, values) => sameModel(fittedFrom({ ...model, ...changes }, table(values)), opened);
+    assert.ok(same({}, [1, 2, 99]), "a value of an excluded row is not fitted");
+    assert.ok(same({ n_components: 9 }, [1, 2, 3]), "one column gives one component");
+    assert.ok(!same({}, [1, 2.5, 3]), "a step can change values under the same names");
+    assert.ok(!same({ excluded: [] }, [1, 2, 3]));
+    assert.ok(!same({ kind: "PCA" }, [1, 2, 3]));
+    const two = { ...model, x_columns: ["a", "y"], y_columns: ["y"] };
+    const of = (n) => fittedFrom({ ...two, n_components: n }, table([1, 2, 3]));
+    assert.ok(!sameModel(of(1), of(2)));
+    assert.ok(sameModel(of(2), of(9)));
   });
 
   test("a file opened by itself says which models are not saved any more", () => {

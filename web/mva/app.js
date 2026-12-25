@@ -46,8 +46,7 @@ const state = {
   opened: 0, // counts the tables shown, so an answer about an earlier one is known for what it is
   variant: firstVariant(),
   others: [], // the project's other models, which the page keeps for "Save project" and does not show
-  // The project's models as stored, the modelKey of the one it opened with, and what that was fitted from; null for a
-  // plain file.
+  // The project's models as stored, and what the one it opened with is fitted from; null for a plain file.
   project: null,
   fit: null,
   modelKey: null, // the model last asked for; the fit on the page is that one, unless it could not be fitted
@@ -236,7 +235,7 @@ function takeProject({ variants, selections }) {
     state.others = others;
     showVariant();
     store.exclude(first.excluded);
-    state.project = { stored: variants, key: modelKey(), opened: null };
+    state.project = { stored: variants, opened: fittedFrom(variant(), state.table) };
   }
   for (const [name, rows] of Object.entries(selections)) store.saveSet(name, rows);
 }
@@ -292,10 +291,7 @@ async function refit() {
   }
   if (asked !== state.modelKey) return; // the reader changed the model while this one was fitted
   state.fit = { ...reply, variant: asks, leftOut };
-  if (state.project) {
-    state.fit.from = fittedFrom(state.fit, state.table);
-    if (asked === state.project.key) state.project.opened ??= state.fit.from;
-  }
+  if (state.project) state.fit.from = fittedFrom(asks, state.table);
   $("code").textContent = reply.code + (state.cv && !cvStale() ? `\n${state.cv.code}` : "");
   $("cross-validate").disabled = false;
   describeModel();
@@ -306,9 +302,6 @@ async function refit() {
   else state.views.forEach((view) => view.redraw());
   await drawComponents();
 }
-
-/** Whether a fit is of the model the project opened with, however the settings came to it. */
-const isOpened = (fit) => state.project.opened !== null && sameModel(fit.from, state.project.opened);
 
 function describeModel(before = "") {
   const fit = state.fit;
@@ -321,7 +314,7 @@ function describeModel(before = "") {
   sayBeside("components-note", fit ? fewerComponents(fit) : "");
   sayBeside(
     "project-note",
-    state.project ? projectSentence(state.project.stored, fit !== null && !isOpened(fit)) : "",
+    state.project ? projectSentence(state.project.stored, fit !== null && !sameModel(fit.from, state.project.opened)) : "",
   );
   $("model-columns").hidden = !fit;
   if (!fit) return;

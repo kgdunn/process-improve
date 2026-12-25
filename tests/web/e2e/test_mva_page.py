@@ -956,3 +956,27 @@ def test_a_setting_that_changes_no_model_is_not_called_a_change(page) -> None:
     page.wait_for_function("window.__mva.state.fit.rowIds.length === 24")
     ready(page)
     assert CHANGED not in page.text_content("#project-note")
+
+
+@pytest.mark.parametrize(("expression", "changed"), [("number > -1", False), ("number != 4", True)])
+def test_a_project_s_first_fit_that_is_overtaken_calls_no_model_changed(page, expression, changed) -> None:
+    """The reader adds a step before the first fit is answered, so the page never shows that fit."""
+    page.evaluate(
+        """() => { const native = window.__mvaNative;
+                   window.__fits = 0;
+                   window.__mvaNative = async (fn, payload) => {
+                       const reply = await native(fn, payload);
+                       if (fn === "api_fit" && window.__fits++ === 0) await new Promise((go) => (window.__go = go));
+                       return reply; }; }"""
+    )
+    models = (Variant("PCA", 2, x_columns=("a", "b", "c"), name="M1"), Variant("PCA", 1, x_columns=("a",), name="Q"))
+    page.set_input_files("#open-project", project_of(table_of(1).assign(number=range(25)), *models))
+    page.wait_for_function("window.__go !== undefined")
+    page.fill("#filter", expression)
+    page.click("#add-filter")
+    page.wait_for_function("window.__mva.state.fit !== null")
+    page.evaluate("window.__go()")
+    ready(page)
+    assert page.evaluate("window.__mva.state.recipe.steps.length") == 1
+    assert 'opened with the first, "M1"' in page.text_content("#project-note")
+    assert (CHANGED in page.text_content("#project-note")) is changed
