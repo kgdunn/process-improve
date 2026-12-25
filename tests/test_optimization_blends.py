@@ -687,6 +687,19 @@ def test_what_the_runs_show_of_a_total(columns: dict, scheffe_form: bool, expect
     assert what_the_runs_hold(runs, list(columns), scheffe_form=scheffe_form) == expected
 
 
+@pytest.mark.parametrize("unit", [1, 3, 7, 10, 100, 0.1, 0.001])
+def test_a_total_at_a_bound_is_read_alike_in_every_unit(unit: float) -> None:
+    """Ten blends to one decimal move their total by 0.2 of a part, the bound: read by the rounding of the unit.
+
+    In units of 3 the runs showed nothing where in units of 1 they showed a total, and on another processor the two
+    changed places: the refusal of a fit to such runs then named the total on one machine and not on the next.
+    """
+    runs = TEN[YARN[0]].round(1) * unit
+    held = what_the_runs_hold(runs, YARN[0], scheffe_form=True)["constant_total"]
+    assert held["factors"] == YARN[0]
+    assert (held["low"], held["high"]) == pytest.approx((0.9 * unit, 1.1 * unit))
+
+
 def test_a_combination_that_is_not_a_total_is_refused_by_its_factors() -> None:
     runs = pd.DataFrame({"a": [1.0, 2, 3, 4] * 2, "b": [8.0, 6, 4, 2] * 2})
     runs["y"] = runs["a"] ** 2 + np.arange(8) / 100
