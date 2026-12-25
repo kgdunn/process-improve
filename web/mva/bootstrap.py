@@ -229,7 +229,7 @@ def fit(request: dict) -> dict:
     recipe = Recipe.from_dict(request["recipe"])
     result = _fit(_key(recipe.to_dict()), _key(request["variant"]))
     rows = result.rows()
-    a = result.n_components
+    a = result.n_components_fitted
     loadings = result.model.loadings_ if result.variant.kind == "PCA" else result.model.x_loadings_
     limits = {str(level): result.limits(level) for level in (0.95, 0.99)}
     # The rows the model was fitted to and the rows it left out each have an ellipse, as they have a T² limit (#978).

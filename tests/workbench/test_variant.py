@@ -354,7 +354,7 @@ def test_a_variant_that_asks_for_more_components_than_x_has_columns_gets_as_many
     table.loc[5, "x0"] = np.nan if len(columns) > 1 else table.loc[5, "x0"]
     with pytest.warns(SpecificationWarning, match="more than can be computed"):
         fit = Variant(kind, 3, x_columns=columns, y_columns=("y",), excluded=(1,)).fit(table)
-    assert fit.n_components == len(columns)
+    assert fit.n_components_fitted == len(columns)
     explanation = fit.explain_group([2, 3, 5])
     assert list(explanation.contributions.columns) == [f"PC{a}" for a in range(1, len(columns) + 1)]
     assert np.isfinite(explanation.contributions.to_numpy()).all()

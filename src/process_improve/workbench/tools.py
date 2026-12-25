@@ -349,7 +349,7 @@ def _outside(fit: Fit, conf_level: float) -> dict[str, Any]:
     outside = {"conf_level": conf_level, "limits": limits, "n_rows_outside": len(beyond), "rows_outside": reported}
     if not fit.has_residual:
         outside["note"] = (
-            f"The {fit.n_components} components reproduce every fitted row, so there is no SPE to judge: "
+            f"The {fit.n_components_fitted} components reproduce every fitted row, so there is no SPE to judge: "
             "it has no limit here, and the rows are judged on T² alone."
         )
     return outside
@@ -364,7 +364,7 @@ def _report(loaded: _Loaded, model: Model, fit: Fit, cv: CrossValidation | None,
         "reason": model.reason,
         "changes": _changes(loaded.models.get(model.parent or ""), model),
         "kind": fit.variant.kind,
-        "n_components": fit.n_components,
+        "n_components": fit.n_components_fitted,
         "n_rows_fitted": int(fit.model.n_samples_),
         "excluded": list(fit.variant.excluded),
         "steps": loaded.recipe_of(model).describe(),
