@@ -654,6 +654,23 @@ def test_blocks_of_one_result_each_say_nothing_of_the_shifts(api):
     )
 
 
+def test_the_first_result_of_a_second_block_changes_no_run_suggested(api):
+    """It fits its block's own shift, so whatever it reads the runs of the first block alone say where the best is."""
+    study = textbook(api, "full_factorial", 2, 2, n_center_points=4, n_replicates=2)
+    y, block = leaning(study), run_sheet(study)["Block"].to_numpy()
+    first = np.flatnonzero(block == 2)[0]
+    results = [float(v) if b == 1 else None for v, b in zip(y, block, strict=True)]
+    found = []
+    for off in (0, 40):
+        results[first] = float(y[first]) + off
+        found.append(api.ok("api_suggest_runs", {**study, "responses": results}))
+    assert [one["unsure"] for one in found] == [None, None]
+    assert "Block 2 has one result" in found[0]["blocks"]
+    settings = [[run["settings"][name] for name in "AB"] for one in found for run in one["runs"]]
+    assert settings[0] == pytest.approx(settings[1], abs=0.5)
+    assert found[1]["best"] - found[0]["best"] == pytest.approx(20, abs=0.5), "the average of the two blocks"
+
+
 def test_a_round_added_later_is_a_block_whose_shift_is_taken_out(api):
     """The page puts the runs of a later round in a block of their own: made a day that reads 30 higher, say."""
     asked = {"design_type": "full_factorial", "factors": SQUARE, "n_center_points": 3, "response": "y"}
