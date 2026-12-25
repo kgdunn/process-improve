@@ -14,6 +14,8 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from process_improve.workbench import Recipe, SourceFile
+
 GLUE = Path(__file__).parents[3] / "web" / "mva" / "bootstrap.py"
 X = ["Tin", "Tmax1", "Tout1", "Tmax2", "Tout2", "Tcin1", "Tcin2", "z1", "z2", "Fi1", "Fi2", "Fs1", "Fs2", "Press"]
 
@@ -299,3 +301,29 @@ def test_the_rows_left_out_have_an_ellipse_of_their_own(glue) -> None:
         np.testing.assert_allclose(t2, value, rtol=1e-6)
     everyone = ask(glue, "api_fit", {"recipe": recipe, "variant": variant(excluded=[])})
     assert everyone["ellipse new rows"] == {}, "with every row fitted there is one kind of row"
+
+
+@pytest.mark.parametrize("bad", ["csv", "csv with ids that repeat", "project", "project with ids that repeat"])
+def test_a_file_that_does_not_open_leaves_the_one_before_it_open(glue, bad: str) -> None:
+    good = pd.DataFrame(np.random.default_rng(1).normal(size=(12, 3)), columns=list("abc")).to_csv(index=False)
+    recipe = ask(glue, "api_open", {"name": "good.csv", "content": base64.b64encode(good.encode()).decode()})["recipe"]
+    model = {"kind": "PCA", "n_components": 2, "excluded": []}
+    before = ask(glue, "api_fit", {"recipe": recipe, "variant": model})
+
+    repeated = b"id,a,b\n1,2,3\n1,3,4\n2,5,7\n"
+    content = {"csv": b'a,b\n1,2\n3,4,5,6\n"x', "project": b"not a zip file"}.get(bad, repeated)
+    if bad == "project with ids that repeat":
+        content = glue.Project(Recipe(SourceFile.of("bad.csv", repeated, index_col=0)), repeated).to_bytes()
+    request = {"name": "bad.csv", "content": base64.b64encode(content).decode(), "options": {"index_col": 0}}
+    reply = json.loads(getattr(glue, "api_load" if "project" in bad else "api_open")(json.dumps(request)))
+    assert reply["ok"] is False
+
+    assert ask(glue, "api_fit", {"recipe": recipe, "variant": model}) == before
+    saved = ask(glue, "api_save", {"recipe": recipe, "variants": [model], "selections": {}})
+    assert ask(glue, "api_load", {"content": saved["content"]})["reproduces"]
+
+
+def test_a_first_file_that_does_not_open_leaves_nothing_open(glue) -> None:
+    content = base64.b64encode(b'a,b\n1,2\n3,4,5,6\n"x').decode()
+    assert json.loads(glue.api_open(json.dumps({"name": "bad.csv", "content": content})))["ok"] is False
+    assert glue.SOURCE == {}

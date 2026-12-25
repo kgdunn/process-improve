@@ -178,14 +178,25 @@ def _table_payload(recipe: Recipe) -> dict[str, Any]:
     }
 
 
+def _replace_source(content: bytes, recipe: Recipe) -> dict[str, Any]:
+    """Make ``content`` the open file and return its table; a file that gives no table leaves the one before open."""
+    before = dict(SOURCE)
+    SOURCE["content"] = content
+    _clear()
+    try:
+        return _table_payload(recipe)
+    except Exception:
+        SOURCE.clear()
+        SOURCE.update(before)
+        _clear()
+        raise
+
+
 def _open(name: str, content: bytes, options: dict[str, Any]) -> dict[str, Any]:
     if len(content) > MAX_SOURCE_BYTES:
         raise ValueError(f"The file is larger than {MAX_SOURCE_BYTES // 2**20} MB.")
     fmt = "excel" if name.lower().endswith((".xlsx", ".xls")) else "csv"
-    recipe = Recipe(SourceFile.of(name, content, format=fmt, **options))
-    SOURCE["content"] = content
-    _clear()
-    return _table_payload(recipe)
+    return _replace_source(content, Recipe(SourceFile.of(name, content, format=fmt, **options)))
 
 
 def open_file(request: dict) -> dict:
@@ -319,9 +330,7 @@ def save(request: dict) -> dict:
 def load(request: dict) -> dict:
     """Open a project file (base64): its table, variants and selections, and whether its fits reproduce."""
     opened = Project.open(base64.b64decode(request["content"], validate=True))
-    SOURCE["content"] = opened.project.source
-    _clear()
-    payload = _table_payload(opened.project.recipe)
+    payload = _replace_source(opened.project.source, opened.project.recipe)
     return {
         **payload,
         "variants": [{**v.to_dict(), "excluded": [str(r) for r in v.excluded]} for v in opened.project.variants],

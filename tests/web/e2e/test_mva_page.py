@@ -829,3 +829,18 @@ def test_a_column_stored_both_as_x_and_as_y_is_said_of_what_opened(page) -> None
     assert page.evaluate("window.__mva.state.fit.variables") == ["a", "b", "c"]
     assert page.text_content("#project-note").startswith(opened)
     assert page.text_content("#project-note").endswith(CHANGED)
+
+
+def test_a_file_that_does_not_open_leaves_the_table_and_its_model_as_they_were(page, tmp_path) -> None:
+    open_table(page, "good.csv", table_of(1))
+    bad = {"name": "bad.csv", "mimeType": "text/csv", "buffer": b'a,b\n1,2\n3,4,5,6\n"x'}
+    page.set_input_files("#open-file", bad)
+    page.wait_for_function("document.getElementById('status').dataset.state === 'error'")
+    page.evaluate("window.__mva.store.select('rows', ['0', '1'])")
+    page.click("#exclude")
+    page.wait_for_function("window.__mva.state.fit.excluded.length === 2")
+    ready(page)
+    assert "23 rows fitted, 2 excluded" in page.text_content("#model-summary")
+    saved = save_project(page, tmp_path / "good.mvproj")
+    assert saved.recipe.source.name == "good.csv"
+    assert saved.variants[0].excluded == (0, 1)
