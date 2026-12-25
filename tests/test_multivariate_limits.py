@@ -433,3 +433,7 @@ def test_the_new_row_spe_reads_values_held_as_objects():
     assert spe_limit_for("fitted", spe, t2, 0.95) == pytest.approx(moment_matched_limit(known, 0.95), rel=1e-10)
     by_hand = moment_matched_limit(known / (1 - 1 / 3 - np.array([0.5, 0.0, 0.0]) / 2), 0.95)
     assert spe_limit_for("new", spe, t2, 0.95) == pytest.approx(by_hand, rel=1e-10)
+    # A T2 that is not a number is refused, whichever rows are judged
+    for judged_rows in ("fitted", "new"):
+        with pytest.raises(ValueError, match="could not convert string to float: 'low'"):
+            spe_limit_for(judged_rows, spe, ["low", 0.5, 0.0, 0.0], 0.95)

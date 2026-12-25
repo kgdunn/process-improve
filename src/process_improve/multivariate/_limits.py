@@ -215,7 +215,7 @@ def spe_limit_for(
     if judged_rows not in ("fitted", "new"):
         raise ValueError(f'judged_rows must be "fitted" or "new"; got {judged_rows!r}.')
     _check_probability("conf_level", conf_level)
-    spe, t2 = np.asarray(spe_values, dtype=float), np.asarray(t2_values)
+    spe, t2 = np.asarray(spe_values, dtype=float), np.asarray(t2_values, dtype=float)
     if judged_rows == "new":
         # A row with nothing observed has no SPE, and had no part in the fit
         spe, t2, weights = _known(spe, spe, t2, weights)

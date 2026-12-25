@@ -124,7 +124,7 @@ def _directions(columns: np.ndarray, sized_as: np.ndarray) -> np.ndarray:
     lengths = np.where(
         lengths > 0,
         lengths,
-        1.0,  # pragma: no mutate - a column of length 0 is all 0, and stays so whatever divides it
+        1.0,  # pragma: no mutate - a column whose length is 0 is dropped whatever divides it
     )
     left, sizes, _ = np.linalg.svd(
         columns / lengths,

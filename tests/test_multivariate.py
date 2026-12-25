@@ -13143,6 +13143,8 @@ def test_parallel_analysis_of_two_rows_and_a_constant_column_has_a_closed_form()
     result = PCA.parallel_analysis(two, n_simulations=5, random_state=0)
     np.testing.assert_allclose(result.observed_eigenvalues, [3.0, 0.0], atol=1e-12)
     np.testing.assert_allclose(result.null_threshold, [3.0, 0.0], atol=1e-12)
+    with pytest.raises(ValueError, match="zero-size array"):
+        PCA.parallel_analysis(two[:0], scale=False)
 
 
 def test_pls_select_n_components_leaves_a_constant_response_out_of_the_scaled_error() -> None:
