@@ -347,9 +347,8 @@ def midcourse_correction(  # noqa: PLR0913, PLR0912, PLR0915, C901
     free_samples = layout.sequence[free_mask]
     _check_keys(bounds, free_tags, "bounds", "tags of the free columns")
     _check_keys(rate_limits, free_tags, "rate_limits", "tags of the free columns")
-    _check_keys(
-        seam, layout.tags[~layout.is_z].tolist(), "seam", "tags of the model"
-    )  # a value, which limits nothing by itself
+    # A seam value limits nothing by itself, so one for a tag that is not free drops no limit.
+    _check_keys(seam, layout.tags[~layout.is_z].tolist(), "seam", "tags of the model")
     pattern_mask = observed_mask | free_mask
 
     A = model.x_loadings_.shape[1]  # the fitted width, also when n_components=None
