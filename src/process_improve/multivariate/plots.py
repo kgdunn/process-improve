@@ -720,7 +720,8 @@ def spe_plot(
     default_index = list(values.index[plain_rows])
     if highlights:
         # Text labels are laid out as they first appear, which puts the highlighted rows, drawn last, at the end.
-        fig.update_xaxes(categoryorder="array", categoryarray=list(values.index))
+        # The traces go on the first x axis; the other panels of a figure the caller gave keep their own order.
+        fig.update_layout(xaxis=dict(categoryorder="array", categoryarray=list(values.index)))
     fig.add_trace(
         go.Scatter(
             x=default_index,
@@ -866,7 +867,8 @@ def t2_plot(
     default_index = list(values.index[plain_rows])
     if highlights:
         # Text labels are laid out as they first appear, which puts the highlighted rows, drawn last, at the end.
-        fig.update_xaxes(categoryorder="array", categoryarray=list(values.index))
+        # The traces go on the first x axis; the other panels of a figure the caller gave keep their own order.
+        fig.update_layout(xaxis=dict(categoryorder="array", categoryarray=list(values.index)))
     fig.add_trace(
         go.Scatter(
             x=default_index,

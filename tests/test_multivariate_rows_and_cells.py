@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import pytest
+from plotly.subplots import make_subplots
 from scipy.stats import norm
 from scipy.stats import t as t_dist
 from sklearn.base import clone
@@ -918,3 +919,19 @@ def test_the_two_class_rule_does_not_depend_on_the_names_of_the_classes(ldpe: tu
         for rows, fraction in ((high, high.mean()), (~high, 1 - high.mean()))
     ]
     np.testing.assert_allclose(first.predict_proba(X)[:, 0], joint[0] / (joint[0] + joint[1]), rtol=1e-8)
+
+
+# --- MV2-08: a highlight in one panel of a figure ------------------------------------------------
+
+
+@pytest.mark.parametrize("plot", ["spe_plot", "t2_plot"])
+def test_a_highlight_orders_only_the_axis_it_is_drawn_on(plot: str) -> None:
+    """The second panel of the caller's figure keeps its axis as the caller made it."""
+    fig = make_subplots(rows=2, cols=1)
+    fig.add_trace(go.Bar(x=["q", "p"], y=[1, 2]), row=2, col=1)
+    fig.update_xaxes(categoryorder="total ascending", row=2, col=1)
+    model = _named_rows_model()
+    getattr(model, plot)(items_to_highlight={RED: ["b07"]}, settings={"show_limit": False}, fig=fig)
+    assert list(fig.layout.xaxis.categoryarray) == list(model.spe_.index)
+    assert fig.layout.xaxis2.categoryorder == "total ascending"
+    assert fig.layout.xaxis2.categoryarray is None
