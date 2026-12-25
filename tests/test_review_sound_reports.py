@@ -846,6 +846,22 @@ def test_coefficients_without_their_signs_beside_signed_t_ratios_are_wrong() -> 
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("twice", ["b", "s"])
+def test_a_table_with_effects_and_coefficients_says_which_is_which(twice: str) -> None:
+    data = faint(1)
+    rows = fitted(data)
+    wrong = rows.assign(**{twice: 2 * rows[twice]})
+    cells = [
+        [t.replace(":", " x "), f"{2 * rows.b[t]:.3f}", f"{r.b:.3f}", f"{r.s:.3f}", f"{r.t:.2f}", f"{r.p:.4f}"]
+        for t, r in wrong.iterrows()
+    ]
+    review = reviewed(data, printed(["Term", "Effect", "Coef", "SE Coef", "T-Value", "P-Value"], cells))
+    assert said_of(review)[0] != "ok"
+    assert "twice" not in said_of(review)[1]
+    assert not headline(review).startswith(CLEAN)
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("heading", ["b", "Value", "Koeffizient"])
 def test_a_column_of_values_that_was_not_read_is_said_to_be_not_read(heading: str) -> None:
     data = faint(1)

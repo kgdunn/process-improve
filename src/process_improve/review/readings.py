@@ -359,13 +359,19 @@ def _readings(table: Table, places: list[int], of_effects: bool) -> list[Reading
     """Return the readings of a column, the fit's own numbers first. ``of_effects`` says it stands beside effects."""
     column = table.numbers[places[0]].column
     found = [Reading(lambda at: (table.given[at],))]
+    # A table with a column of each says which is which, and a heading "SE Coef" whose error it is.
+    both = {*VALUES} <= {printed.key for printed in table.numbers}
+    of_effects = of_effects and not column.states(r"\bcoef")
     if column.key == "p_value":
         found += _of_p(table, places)
     elif column.key == "std_error":
         found += [_scaled(table, way) for way in (TWICE, TWICE_FACTORS)] if of_effects else []
         found += _labelled(table, places, (2.0,))
     else:
-        ways = {"coefficient": (TWICE, TWICE_FACTORS), "effects": (HALF, SQUARES)}.get(column.key, ())
+        ways: tuple[tuple[str, float, float, str, str], ...] = ()
+        if column.key in VALUES:
+            ways = (TWICE, TWICE_FACTORS) if column.key == "coefficient" else (HALF, SQUARES)
+        ways = tuple(way for way in ways if not (both and way in (TWICE, TWICE_FACTORS, HALF)))
         found += [_scaled(table, way) for way in ways]
         found += _signed(table, places)
         found += _labelled(table, places, (1.0, -1.0) if column.key == "t_value" else (1.0, -1.0, 2.0, -2.0))
