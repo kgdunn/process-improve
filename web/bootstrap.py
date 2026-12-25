@@ -14725,7 +14725,7 @@ def _shifts_told_apart(
         return (
             f"Beside a curve over {curve}, these runs {told} tell which factors act together from the shift between "
             "the blocks, so the shift may hold some of that: the suggestion fits the curve, and takes it that no two "
-            f"factors act together. {_what_settles(request, spec, together=True)}{after}"
+            f"factors act together. {_what_settles(request, spec, together=True)}"
         )
     if found.together or len(found.left_out) > MOST_PAIRS_NAMED:
         return (
