@@ -25,7 +25,14 @@ import pytest
 
 from process_improve import _warnings, tool_safety, tool_spec
 from process_improve._warnings import user_stacklevel
-from process_improve.batch import BatchScaler, DTWAligner, determine_scaling, smooth_trajectories
+from process_improve.batch import (
+    BatchFeatureExtractor,
+    BatchScaler,
+    DTWAligner,
+    determine_scaling,
+    f_agemax,
+    smooth_trajectories,
+)
 from process_improve.batch.preprocessing import batch_dtw
 from process_improve.experiments import (
     DesignRegion,
@@ -562,6 +569,22 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Batch: a batch shorter than the smoothing window": (
         lambda: smooth_trajectories(_batches(lengths=(40, 7)), window=21),
         r"shorter than window=21",
+    ),
+    "Batch: a run between two gaps shorter than the smoothing window": (
+        lambda: smooth_trajectories({"B": pd.DataFrame({"y": [*range(12), np.nan, *range(5)]})}, window=11),
+        r"a run of observed samples shorter than window=11",
+    ),
+    "Batch: an age read from row numbers that run on over the batches": (
+        lambda: f_agemax(
+            pd.concat(_batches(), names=["batch", None]).reset_index("batch").reset_index(drop=True), ["temp"], "batch"
+        ),
+        r"not an age within the batch",
+    ),
+    "Batch: an age read from such row numbers, through BatchFeatureExtractor": (
+        lambda: BatchFeatureExtractor(features=("agemin", "agemax")).fit_transform(
+            {"B0": pd.DataFrame({"y": [1.0, 2.0]}), "B1": pd.DataFrame({"y": [3.0, 1.0]}, index=[2, 3])}
+        ),
+        r"not an age within the batch",
     ),
     "Batch: LOWESS's robustness weights collapse": (
         lambda: smooth_trajectories(_spiked_without_noise(), method="lowess", frac=0.2),

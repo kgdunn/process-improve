@@ -398,6 +398,99 @@ def test_limits_on_a_tag_without_free_columns_are_ignored(fitted: BatchPLS) -> N
     assert limited.active_constraints["rate"] == []
 
 
+@pytest.mark.parametrize(
+    ("option", "match"),
+    [
+        ({"bounds": {"R": (-5.0, 5.0)}}, r"bounds has keys that are not tags of the model: \['R'\]"),
+        ({"rate_limits": {"U": 0.1}}, r"rate_limits has keys .*: \['U'\]\. It can have \['r', 'u'\]"),
+        ({"seam": {"U": 0.0}, "rate_limits": {"u": 0.1}}, r"seam has keys that are not tags of the model: \['U'\]"),
+        ({"weights": {"move": 0.1}}, r"weights has keys that are not terms of the objective: \['move'\]"),
+    ],
+)
+def test_an_option_that_would_not_be_used_is_refused(fitted: BatchPLS, option: dict, match: str) -> None:
+    """A mistyped key would constrain nothing, so the call is refused, naming what the key can be (BAT-04)."""
+    batches, _ = _synthetic_batches()
+    kwargs = {"observed": _observed_series(fitted, batches["b0"], 5), "free_columns": _free_columns(fitted, 5)}
+    with pytest.raises(ValueError, match=match):
+        midcourse_correction(fitted, y_target=0.5, **option, **kwargs)
+
+
+def test_one_dict_of_limits_serves_every_decision_point() -> None:
+    """At the last point the dose has no free column left: its limits hold until then, and stop no call (BAT-04)."""
+    rng = np.random.default_rng(3)
+    batches = {i: pd.DataFrame(0.2 * rng.standard_normal((8, 3)), columns=["u", "dose", "r"]) for i in range(60)}
+    y = pd.DataFrame({"q": [b["u"].sum() + 2.0 * b["dose"].iloc[:6].sum() for b in batches.values()]})
+    model = BatchPLS(n_components=3).fit(batches, y)
+    bounds = {"u": (-0.1, 0.1), "dose": (-0.15, 0.15), "r": (-9.0, 9.0)}
+    rate_limits = {"u": 0.08, "dose": 0.05}
+    for k in (2, 5, 6):
+        free = [("u", s) for s in range(k, 8)] + [("dose", s) for s in range(k, 6)]
+        known = {(tag, s): batches[0].loc[s, tag] for tag in model.tag_names_ for s in range(k)}
+        known |= {("dose", s): 0.0 for s in range(max(k, 6), 8)}
+        result = midcourse_correction(
+            model,
+            observed=pd.Series(known),
+            free_columns=free,
+            y_target=20.0,
+            weights={"movement": 1e-3},
+            bounds=bounds,
+            rate_limits=rate_limits,
+        )
+        assert set(result.mv.index) == set(free)
+        for tag in {tag for tag, _ in free}:
+            schedule = np.array([result.mv[(tag, s)] for t, s in free if t == tag])
+            low, high = bounds[tag]
+            assert schedule.min() >= low - 1e-6
+            assert schedule.max() <= high + 1e-6
+            assert schedule.size == 1 or np.abs(np.diff(schedule)).max() <= rate_limits[tag] + 1e-6
+        # The target is far out of reach, so a limit binds at every point.
+        assert result.active_constraints["bounds"]
+
+
+@pytest.mark.parametrize("n_knots", [None, 3])
+@pytest.mark.parametrize("group_by_batch", [False, True])
+def test_every_tag_keyed_option_holds_in_both_column_layouts(group_by_batch: bool, n_knots: int | None) -> None:
+    """The returned schedule is inside the box, the rate limit and the seam, whichever way the model unfolds (BAT-04).
+
+    The same data in the other column order is the same least-squares problem, so the two layouts
+    also give the same schedule and the same active limits.
+    """
+    batches, y = _synthetic_batches()
+    z = pd.DataFrame({"z0": np.random.default_rng(1).normal(size=len(batches))}, index=list(batches))
+    k = 5
+    solved = {}
+    for grouped in dict.fromkeys([False, group_by_batch]):
+
+        def label(tag: str, sample: object, grouped: bool = grouped) -> tuple:
+            return (sample, tag) if grouped else (tag, sample)
+
+        model = BatchPLS(n_components=3, group_by_batch=grouped).fit(batches, y, initial_conditions=z)
+        observed = {label(tag, s): float(batches["b0"].iloc[s][tag]) for s in range(k) for tag in ("u", "r")}
+        observed[label("z0", "")] = float(z.loc["b0", "z0"])
+        solved[grouped] = midcourse_correction(
+            model,
+            observed=pd.Series(observed),
+            free_columns=[label("u", s) for s in range(k, 10)],
+            y_target=3.0,
+            weights={"target": 10.0, "movement": 1e-3},
+            bounds={"u": (-0.12, 0.12)},
+            rate_limits={"u": 0.05},
+            seam={"u": 0.0},
+            n_knots=n_knots,
+        )
+    result = solved[group_by_batch]
+    mv = result.mv.to_numpy()
+    assert list(result.mv.index) == [(s, "u") if group_by_batch else ("u", s) for s in range(k, 10)]
+    assert mv.min() >= -0.12 - 1e-6
+    assert mv.max() <= 0.12 + 1e-6
+    assert np.abs(np.diff(np.r_[0.0, mv])).max() <= 0.05 + 1e-6
+    # The target is out of reach, so the schedule climbs at the rate limit from the seam to the upper bound.
+    np.testing.assert_allclose(mv[[0, -1]], [0.05, 0.12], atol=1e-6)
+    np.testing.assert_allclose(mv, solved[False].mv.to_numpy(), atol=1e-6)
+    assert len(result.active_constraints["rate"]) == len(solved[False].active_constraints["rate"]) > 0
+    assert len(result.active_constraints["bounds"]) == len(solved[False].active_constraints["bounds"]) > 0
+
+
 def test_rate_limits_without_seam_bind_only_between_free_samples(fitted: BatchPLS) -> None:
     """Without a seam value the first free sample may jump; the steps after it stay within the limit."""
     batches, _ = _synthetic_batches()
@@ -672,6 +765,41 @@ def test_corrector_rejects_bad_settings(fitted: BatchPLS, overrides: dict, exc: 
     kwargs = {"nominal_schedule": pd.DataFrame({"u": np.zeros(fitted.n_timesteps_)}), "y_target": 0.0}
     with pytest.raises(exc, match=match):
         MidCourseCorrector(fitted, mv_tags=["u"], **{**kwargs, **overrides})
+
+
+def test_a_model_fitted_without_a_number_of_components_is_corrected() -> None:
+    """``n_components=None`` keeps every component: the answer is that of a model asked for that number (BAT-17)."""
+    batches, y = _synthetic_batches(n_samples=10)
+    only_mv = {name: batch[["u"]] for name, batch in batches.items()}
+    nominal = pd.DataFrame({"u": np.zeros(10)})
+    unnamed = BatchPLS(n_components=None).fit(only_mv, y)
+    named = BatchPLS(n_components=10).fit(only_mv, y)
+    assert unnamed.x_loadings_.shape[1] == 10
+    outcomes = []
+    for model in (unnamed, named):
+        corrector = MidCourseCorrector(
+            model, nominal, mv_tags=["u"], y_target=1.0, spe_cap=None, ridge=1e-6, dead_band=0.0
+        )
+        outcomes.append(corrector.correct(only_mv["b0"].iloc[:4]))
+    assert [outcome.reason for outcome in outcomes] == ["corrected", "corrected"]
+    pd.testing.assert_frame_equal(outcomes[0].schedule, outcomes[1].schedule)
+    pd.testing.assert_series_equal(outcomes[0].half_width, outcomes[1].half_width)
+    assert outcomes[0].t2_limit == outcomes[1].t2_limit
+
+
+@pytest.mark.parametrize("name", ["bounds", "rate_limits"])
+def test_corrector_takes_a_limit_on_any_tag_of_the_model_and_no_other(fitted: BatchPLS, name: str) -> None:
+    """A limit on a tag it does not move changes nothing; a mistyped tag is refused when the corrector is built."""
+    nominal = pd.DataFrame({"u": np.zeros(fitted.n_timesteps_)})
+    limit = {"bounds": (-1.0, 1.0), "rate_limits": 0.1}[name]
+    kwargs = {"mv_tags": ["u"], "y_target": 1.0, "dead_band": 0.0}
+    batch = _synthetic_batches()[0]["b0"].iloc[:4]
+    plain = MidCourseCorrector(fitted, nominal, **kwargs).correct(batch)
+    limited = MidCourseCorrector(fitted, nominal, **kwargs, **{name: {"r": limit}}).correct(batch)
+    assert limited.reason == "corrected"
+    pd.testing.assert_frame_equal(limited.schedule, plain.schedule)
+    with pytest.raises(ValueError, match=rf"{name} has keys that are not tags of the model: \['R'\]"):
+        MidCourseCorrector(fitted, nominal, **kwargs, **{name: {"R": limit}})
 
 
 def test_corrector_requires_the_default_column_layout() -> None:

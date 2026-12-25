@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.interpolate import interp1d
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 
@@ -648,6 +649,33 @@ def test_batch_dtw_keeps_each_batch_key_when_the_keys_differ_in_type() -> None:
     assert len(outputs["aligned_batch_dfdict"][1]) == 100
 
 
+def test_batch_dtw_carries_a_text_column_along() -> None:
+    """A phase label that is not aligned on takes the nearest sample's value (BAT-23).
+
+    The oracle is the numeric tag the label was cut from: after the alignment the two still agree,
+    but for the one sample beside each change of phase.
+    """
+    batches = {}
+    for name, n in {"A": 30, "B": 41, "C": 36}.items():
+        frame = _warped_batch(n)
+        frame["ramp"] = np.linspace(0.0, 1.0, n) ** 1.2
+        frame["phase"] = np.where(frame["ramp"] < 0.3, "heat", np.where(frame["ramp"] < 0.7, "hold", "cool"))
+        batches[name] = frame
+    aligned = batch_dtw(batches, ["a", "b"], "A", {"show_progress": False})["aligned_batch_dfdict"]
+    plain = {name: frame.drop(columns="phase") for name, frame in batches.items()}
+    without = batch_dtw(plain, ["a", "b"], "A", {"show_progress": False})["aligned_batch_dfdict"]
+    for name, frame in aligned.items():
+        assert list(frame.columns) == ["batch_id", "a", "b", "ramp", "phase"]
+        pd.testing.assert_frame_equal(frame.drop(columns="phase"), without[name])
+        assert frame["phase"].drop_duplicates().tolist() == ["heat", "hold", "cool"]
+        assert (frame["phase"] != frame["phase"].shift()).sum() == 3
+        # One sample of the 30-sample reference covers about 0.05 of the ramp.
+        clear = frame[(frame["ramp"] - 0.3).abs().gt(0.08) & (frame["ramp"] - 0.7).abs().gt(0.08)]
+        assert len(clear) > 60
+        cut = np.where(clear["ramp"] < 0.3, "heat", np.where(clear["ramp"] < 0.7, "hold", "cool"))
+        assert clear["phase"].tolist() == cut.tolist()
+
+
 def test_batch_dtw_runs_one_iteration_even_when_the_tolerance_is_already_met() -> None:
     """A tolerance above the norm of the unit weights (sqrt(2) here) used to skip the alignment and crash (#513)."""
     batches = {"x": _warped_batch(30), "y": _warped_batch(36)}
@@ -681,8 +709,49 @@ def test_batch_dtw_returns_the_trajectory_its_last_iteration_aligned_to() -> Non
 def test_resample_to_reference_rejects_a_batch_of_one_row(reference_batch: str) -> None:
     """One row has no duration to rescale, so it is refused by name instead of failing inside scipy (#513)."""
     batches = {"long": _warped_batch(30), "one": _warped_batch(1)}
-    with pytest.raises(ValueError, match=r"at least 2 rows in every batch.*\{'one': 1\}"):
+    with pytest.raises(ValueError, match=r"every batch to have at least 4 rows.*\{'one': 1\}"):
         resample_to_reference(batches, columns_to_align=["a", "b"], reference_batch=reference_batch)
+
+
+@pytest.mark.parametrize("n_rows", [2, 3, 4, 5, 6])
+@pytest.mark.parametrize("kind", ["linear", "nearest", "zero", "quadratic", "cubic", 0, 1, 4])
+def test_the_length_check_is_what_the_interpolation_needs(kind: str | int, n_rows: int) -> None:
+    """A batch is refused, by name, exactly when scipy itself cannot interpolate that many rows (BAT-22)."""
+    x = np.linspace(0.0, 1.0, n_rows)
+    batches = {"long": _warped_batch(9), "short": _warped_batch(n_rows)}
+    settings = {"interpolate_kind": kind}
+    try:
+        expected = interp1d(x, batches["short"]["a"], kind=kind)(np.linspace(0.0, 1.0, 9))
+    except ValueError:
+        with pytest.raises(ValueError, match=rf"\{{'short': {n_rows}\}}\. Take only .*, or pass settings=.*'linear'"):
+            resample_to_reference(batches, ["a", "b"], reference_batch="long", settings=settings)
+    else:
+        resampled = resample_to_reference(batches, ["a", "b"], reference_batch="long", settings=settings)
+        np.testing.assert_allclose(resampled["short"]["a"], expected, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("kind", ["cubicc", -1, 2.5, None])
+def test_an_unknown_interpolation_is_refused_with_the_kinds_it_can_be(kind: object) -> None:
+    batches = {"x": _warped_batch(30), "y": _warped_batch(36)}
+    expected = r"is not recognized; expected one of \['linear', .*'cubic', .*or the order of a spline"
+    with pytest.raises(ValueError, match=r"settings\['interpolate_kind'\]=.*" + expected):
+        resample_to_reference(batches, ["a", "b"], "x", {"interpolate_kind": kind})
+    with pytest.raises(ValueError, match=r"settings\['interpolate_method'\]=.*" + expected):
+        batch_dtw(batches, ["a", "b"], "x", {"show_progress": False, "interpolate_method": kind})
+
+
+def test_batch_dtw_refuses_a_reference_too_short_for_its_interpolation() -> None:
+    """Only the reference's rows are interpolated: a shorter batch is warped onto them (BAT-22)."""
+    batches = {"x": _warped_batch(30), "y": _warped_batch(8), "tiny": _warped_batch(3)}
+    settings = {"show_progress": False, "subsample": 3}
+    with pytest.raises(
+        ValueError,
+        match=r"batch_dtw needs the reference batch.* at least 4 rows.*\{'y': 3\}.*'interpolate_method': 'linear'",
+    ):
+        batch_dtw(batches, ["a", "b"], reference_batch="y", settings=settings)
+    linear = batch_dtw(batches, ["a", "b"], "y", {**settings, "interpolate_method": "linear"})
+    assert {len(frame) for frame in linear["aligned_batch_dfdict"].values()} == {100}
+    assert len(batch_dtw(batches, ["a", "b"], "x", {"show_progress": False})["aligned_batch_dfdict"]["tiny"]) == 100
 
 
 def test_resample_to_reference_puts_every_batch_on_the_reference_length() -> None:

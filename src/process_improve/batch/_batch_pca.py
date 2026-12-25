@@ -51,7 +51,7 @@ from ._online import (
     stack_online_patterns,
     unfolded_layout,
 )
-from .data_input import check_valid_batch_dict, dict_to_wide
+from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -188,6 +188,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         ``(tag, sequence)`` labels; initial-condition columns are labeled
         ``(name, "")`` since they carry no time axis.
         """
+        batches = _without_batch_id(batches)
         check_valid_batch_dict(batches, no_nan=True)
         wide = dict_to_wide(batches, group_by_batch=self.group_by_batch)
         if initial_conditions is None:
@@ -277,7 +278,8 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         first_batch = X[next(iter(X.keys()))]
         self.batch_ids_ = list(wide.index)
         self.n_batches_ = len(self.batch_ids_)
-        self.tag_names_ = list(first_batch.columns)
+        unfolded_tags = set(wide.columns.get_level_values("tag"))
+        self.tag_names_ = [tag for tag in first_batch.columns if tag in unfolded_tags]
         self.n_tags_ = len(self.tag_names_)
         self.n_timesteps_ = int(first_batch.shape[0])
         self.time_index_ = list(range(self.n_timesteps_))
@@ -446,7 +448,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
             raise ValueError(f"upto_k must lie in [1, {self.n_timesteps_}]; got {upto_k}.")
 
         z_frame = self._coerce_online_initial_conditions(initial_conditions)
-        wide = self._unfold({"_online_": batch}, z_frame)
+        wide = self._unfold({"_online_": batch.drop(columns="batch_id", errors="ignore")}, z_frame)
         if list(wide.columns) != list(self.feature_columns_):
             raise ValueError(
                 "The batch does not unfold to the training column layout. Align it to the training "
@@ -517,7 +519,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         """
         check_is_fitted(self, "loadings_")
         z_frame = self._coerce_online_initial_conditions(initial_conditions)
-        wide = self._unfold({"_online_": batch}, z_frame)
+        wide = self._unfold({"_online_": batch.drop(columns="batch_id", errors="ignore")}, z_frame)
         if list(wide.columns) != list(self.feature_columns_):
             raise ValueError(
                 "The batch does not unfold to the training column layout. Align it to the training "

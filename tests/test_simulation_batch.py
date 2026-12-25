@@ -41,6 +41,8 @@ from process_improve.simulation import (
     sample_initial_conditions,
     variance_decomposition,
 )
+from process_improve.simulation.batch import _variance_sources
+from tests._rates import assert_rate
 
 
 @pytest.fixture(scope="module")
@@ -612,6 +614,57 @@ def test_variance_decomposition_replays_a_supplied_trajectory(sim: BioreactorSim
     assert cooler.attrs["mean_titer_g_L"] != default.attrs["mean_titer_g_L"]
 
 
+@pytest.mark.parametrize("channel", ["ic_scale", "within_batch_scale"])
+def test_variance_decomposition_finds_no_interaction_where_there_is_none(channel: str) -> None:
+    """One channel cannot interact with itself: it is the whole variance, and the residual is zero (SEN-24)."""
+    scales = {"ic_scale": 0.0, "within_batch_scale": 0.0, "noise_scale": 0.0, channel: 1.0}
+    alone = BioreactorSimulator(dataclasses.replace(BioreactorConfig(), **scales))
+    frame = variance_decomposition(alone, n_batches=12, random_state=0)
+    assert frame.loc["interaction residual", "pct_of_total"] == pytest.approx(0.0, abs=1e-9)
+    assert frame["pct_of_total"].max() == pytest.approx(100.0)
+    np.testing.assert_allclose(frame["pct_of_total_se"], 0.0, atol=1e-9)
+
+
+def _additive_titers(rng: np.random.Generator, n: int, interaction: float = 0.0) -> pd.DataFrame:
+    """Titers of three independent sources with variances 4, 2 and 0.25, and a known product term."""
+    a, b, c = 2.0 * rng.standard_normal(n), np.sqrt(2.0) * rng.standard_normal(n), 0.5 * rng.standard_normal(n)
+    return pd.DataFrame(
+        {
+            "total": 8.0 + a + b + c + interaction * a * b,
+            "measured initial conditions": 8.0 + a,
+            "within-batch disturbance": 8.0 + b,
+            "control and measurement noise": 8.0 + c,
+        }
+    )
+
+
+@pytest.mark.parametrize("interaction", [0.0, 0.4])
+def test_the_standard_error_of_the_interaction_residual_is_its_sampling_error(interaction: float) -> None:
+    """With the truth known, the residual is beyond 1.96 standard errors in about 5% of campaigns (SEN-24).
+
+    The product a b of two independent sources has the variance 4 x 2 and no correlation with either.
+    """
+    extra = 8.0 * interaction**2
+    truth = 100.0 * extra / (6.25 + extra)
+
+    def misses(rng: np.random.Generator) -> bool:
+        row = _variance_sources(_additive_titers(rng, 600, interaction)).loc["interaction residual"]
+        return abs(row["pct_of_total"] - truth) > 1.96 * row["pct_of_total_se"]
+
+    assert_rate(misses, 0.05, draws=1000)
+
+
+def test_the_standard_errors_agree_with_the_bootstrap() -> None:
+    """Resampling the batches, the independent way to a standard error, gives every row's within its own error."""
+    rng = np.random.default_rng(5)
+    titers = _additive_titers(rng, 400, 0.3)
+    stated = _variance_sources(titers)["pct_of_total_se"]
+    resampled = [
+        _variance_sources(titers.iloc[rng.integers(400, size=400)])["pct_of_total"].to_numpy() for _ in range(1000)
+    ]
+    np.testing.assert_allclose(stated, np.std(resampled, axis=0, ddof=1), rtol=0.12, atol=1e-9)
+
+
 # ---------------------------------------------------------------------------
 # Optimizer and variance decomposition (slow tier)
 # ---------------------------------------------------------------------------
@@ -667,6 +720,8 @@ def test_variance_decomposition_buckets(sim: BioreactorSimulator) -> None:
         ["measured initial conditions", "within-batch disturbance", "control and measurement noise"], "variance"
     ].sum()
     residual = frame.loc["interaction residual", "variance"]
+    # A single campaign says how little it knows: at 60 batches the residual is known to some 10 to 25 points.
+    assert 5.0 < frame.loc["interaction residual", "pct_of_total_se"] < 30.0
     assert frame.loc["total", "variance"] == pytest.approx(parts + residual)
 
 
@@ -746,6 +801,8 @@ def test_decompose_batch_quality_variance_tool_runs() -> None:
         "total",
     }
     assert sources["control and measurement noise"]["cv_pct"] < 1.0
+    assert sources["interaction residual"]["pct_of_total_se"] > 0
+    assert "sampling error" in out["reading_the_result"]
 
 
 def _canned_policy_comparison() -> Bunch:

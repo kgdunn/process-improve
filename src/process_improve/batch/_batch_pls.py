@@ -29,6 +29,7 @@ import typing
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, RegressorMixin
+from sklearn.metrics import r2_score
 from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted
 
@@ -55,7 +56,7 @@ from ._online import (
     stack_online_patterns,
     unfolded_layout,
 )
-from .data_input import check_valid_batch_dict, dict_to_wide
+from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -186,6 +187,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         condition columns are labeled ``(name, "")`` (or ``("", name)`` when
         ``group_by_batch`` is set) since they carry no time axis.
         """
+        batches = _without_batch_id(batches)
         check_valid_batch_dict(batches, no_nan=True)
         wide = dict_to_wide(batches, group_by_batch=self.group_by_batch)
         if initial_conditions is None:
@@ -210,6 +212,23 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         tuples = [("", name) if self.group_by_batch else (name, "") for name in z_wide.columns]
         z_wide.columns = pd.MultiIndex.from_tuples(tuples, names=wide.columns.names)
         return pd.concat([z_wide, wide], axis=1)
+
+    @staticmethod
+    def _quality_of(Y: pd.DataFrame, batch_ids: pd.Index) -> pd.DataFrame:
+        """Return the quality block with its rows in the order of ``batch_ids``, or refuse one that does not match."""
+        if not isinstance(Y, pd.DataFrame):
+            raise TypeError(f"Y must be a pandas DataFrame indexed by batch id; got {type(Y).__name__}.")
+        if set(Y.index) != set(batch_ids):
+            missing = set(batch_ids) - set(Y.index)
+            extra = set(Y.index) - set(batch_ids)
+            raise ValueError(
+                "Y must have exactly one row per batch, indexed by the same batch ids as X. "
+                f"Missing batch ids: {sorted(missing, key=str)}; unmatched extra ids: {sorted(extra, key=str)}."
+            )
+        y_aligned = Y.reindex(batch_ids)
+        if y_aligned.isna().to_numpy().sum() > 0:
+            raise ValueError("No missing values allowed in Y.")
+        return y_aligned
 
     def fit(
         self,
@@ -236,18 +255,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         """
         self._validate_params()
         wide = self._unfold(X, initial_conditions)
-        if not isinstance(Y, pd.DataFrame):
-            raise TypeError(f"Y must be a pandas DataFrame indexed by batch id; got {type(Y).__name__}.")
-        if set(Y.index) != set(wide.index):
-            missing = set(wide.index) - set(Y.index)
-            extra = set(Y.index) - set(wide.index)
-            raise ValueError(
-                "Y must have exactly one row per batch, indexed by the same batch ids as X. "
-                f"Missing batch ids: {sorted(missing, key=str)}; unmatched extra ids: {sorted(extra, key=str)}."
-            )
-        y_aligned = Y.reindex(wide.index)
-        if y_aligned.isna().to_numpy().sum() > 0:
-            raise ValueError("No missing values allowed in Y.")
+        y_aligned = self._quality_of(Y, wide.index)
 
         # This class owns the scaling of both blocks (the inner PLS is fitted
         # with scale=False), so the centering/scaling constants are public
@@ -278,7 +286,8 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         first_batch = X[next(iter(X.keys()))]
         self.batch_ids_ = list(wide.index)
         self.n_batches_ = len(self.batch_ids_)
-        self.tag_names_ = list(first_batch.columns)
+        unfolded_tags = set(wide.columns.get_level_values("tag"))
+        self.tag_names_ = [tag for tag in first_batch.columns if tag in unfolded_tags]
         self.n_tags_ = len(self.tag_names_)
         self.n_timesteps_ = int(first_batch.shape[0])
         self.time_index_ = list(range(self.n_timesteps_))
@@ -390,6 +399,40 @@ class BatchPLS(RegressorMixin, BaseEstimator):
             hotellings_t2=diagnostics.cumulative_hotellings_t2.iloc[:, -1].rename("Hotelling's T²").reindex(order),
             spe=diagnostics.spe.reindex(order),
         )
+
+    def score(
+        self,
+        X: dict[Hashable, pd.DataFrame],
+        y: pd.DataFrame,
+        sample_weight: np.ndarray | None = None,
+        *,
+        initial_conditions: pd.DataFrame | None = None,
+    ) -> float:
+        """Return the R2 of the predicted quality, averaged over the quality variables.
+
+        Parameters
+        ----------
+        X : dict[Hashable, pd.DataFrame]
+            Standard batch-data dictionary of aligned batches.
+        y : pd.DataFrame
+            The measured quality: one row per batch, matched to ``X`` by batch
+            identifier, with the quality variables of :meth:`fit`.
+        sample_weight : array-like of shape (n_batches,), optional
+            A weight per batch, in the order of the batches in ``X``.
+        initial_conditions : pd.DataFrame, optional
+            The Z block for the batches; required if the model was fitted
+            with one.
+
+        Returns
+        -------
+        score : float
+            1.0 for a perfect prediction; higher is better.
+        """
+        y_hat = self.predict(X, initial_conditions=initial_conditions).y_hat
+        measured = self._quality_of(y, y_hat.index)
+        if set(measured.columns) != set(self.target_names_):
+            raise ValueError(f"y must have the quality variables {self.target_names_}; got {list(measured.columns)}.")
+        return float(r2_score(measured[self.target_names_], y_hat, sample_weight=sample_weight))
 
     def prediction_interval(
         self,
@@ -576,7 +619,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         """
         check_is_fitted(self, "x_weights_")
         z_frame = coerce_single_initial_conditions(self, initial_conditions)
-        wide = self._scaled_wide({"_online_": batch}, z_frame)
+        wide = self._scaled_wide({"_online_": batch.drop(columns="batch_id", errors="ignore")}, z_frame)
         full_row = wide.to_numpy(dtype=float)[0]
         layout = unfolded_layout(self.feature_columns_)
         n = self.n_timesteps_

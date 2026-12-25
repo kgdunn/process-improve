@@ -85,7 +85,8 @@ def _columns_to_treat(batch: pd.DataFrame, columns: list[str] | None) -> list[st
 def _run_lengths(missing: np.ndarray) -> np.ndarray:
     """Return, for each position, the length of the run of ``True`` it belongs to.
 
-    Observed positions get 0. Used to decide which gaps are short enough to fill,
+    Positions that are ``False`` get 0. Used to split a column at its gaps before
+    it is filtered, and to decide which gaps are short enough to fill,
     before any filling happens, so the decision is made on the real gap and not
     on what an earlier pass left behind.
     """
@@ -200,26 +201,33 @@ def fill_gaps(
     return filled, report
 
 
-def _savgol_column(values: np.ndarray, window: int, polyorder: int) -> np.ndarray:
+def _savgol_column(values: np.ndarray, window: int, polyorder: int) -> tuple[np.ndarray, bool]:
     """Savitzky-Golay filter one column, leaving any missing samples missing.
 
-    ``savgol_filter`` spreads a single ``NaN`` across its whole window, so the
-    filter runs on the observed samples only and the gaps are put back afterwards.
+    The filter's coefficients assume evenly spaced samples, so each run of
+    consecutive observed samples is filtered on its own: a run on one side of a
+    gap never enters the fit on the other side. A run shorter than *window* is
+    filtered with the longest odd window that fits it, and is left as it is when
+    that window cannot fit the polynomial.
+
+    Returns the smoothed column and whether any run was shorter than *window*.
     """
+    if window % 2 == 0:
+        window -= 1
     observed = np.isfinite(values)
-    n_observed = int(observed.sum())
-    if n_observed <= polyorder:
-        return values.copy()
-
-    usable = min(window, n_observed)
-    if usable % 2 == 0:
-        usable -= 1
-    if usable <= polyorder or usable < _MIN_WINDOW:
-        return values.copy()
-
+    run_lengths = _run_lengths(observed)
     out = values.copy()
-    out[observed] = savgol_filter(values[observed], usable, polyorder)
-    return out
+    start = 0
+    while start < values.size:
+        length = int(run_lengths[start])
+        usable = min(window, length)
+        if usable % 2 == 0:
+            usable -= 1
+        if usable > polyorder and usable >= _MIN_WINDOW:
+            run = slice(start, start + length)
+            out[run] = savgol_filter(values[run], usable, polyorder)
+        start += max(length, 1)
+    return out, bool(np.any(run_lengths[observed] < window))
 
 
 def _lowess_column(
@@ -288,7 +296,7 @@ def _validate_smoothing(
         raise ValueError(msg)
 
 
-def _warn_about_smoothing(shortened: list[str], collapsed: list[str], window: int) -> None:
+def _warn_about_smoothing(shortened: list[str], collapsed: list[str], beside_gaps: list[str], window: int) -> None:
     """Report the batches and columns that were not smoothed as asked."""
     if collapsed:
         warnings.warn(
@@ -306,6 +314,15 @@ def _warn_about_smoothing(shortened: list[str], collapsed: list[str], window: in
             f"{len(shortened)} batch(es) are shorter than window={window}, so their window was shrunk to fit: "
             f"{sorted(shortened)[:5]}{' ...' if len(shortened) > 5 else ''}. They are smoothed less than the "
             f"rest, which matters if the smoothed trajectories are compared across batches.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+    if beside_gaps:
+        warnings.warn(
+            f"{len(beside_gaps)} column(s) have missing samples that leave a run of observed samples shorter than "
+            f"window={window}: {sorted(beside_gaps)[:5]}{' ...' if len(beside_gaps) > 5 else ''}. Each run is "
+            f"smoothed on its own, so those runs got a shorter window, and one too short for the polynomial was "
+            f"left as it was. Close the short gaps with fill_gaps first, or pass a smaller window.",
             UserWarning,
             stacklevel=user_stacklevel(),
         )
@@ -345,7 +362,9 @@ def smooth_trajectories(
     window : int
         Savitzky-Golay window length in samples. Forced odd, and shrunk to fit a
         batch shorter than the window rather than failing on it, since batches
-        legitimately differ in length before alignment.
+        legitimately differ in length before alignment. Each run of observed
+        samples between two gaps is filtered on its own, so the window is shrunk
+        to fit a run shorter than it too.
     polyorder : int
         Degree of the local polynomial. Must be below *window*.
     frac : float
@@ -359,9 +378,10 @@ def smooth_trajectories(
     Returns
     -------
     dict[str, pd.DataFrame]
-        The smoothed batches. Missing samples stay missing: neither filter can
-        see through a gap, so run :func:`fill_gaps` first if the short ones
-        should be closed.
+        The smoothed batches. Missing samples stay missing, so run
+        :func:`fill_gaps` first if the short gaps should be closed. The
+        Savitzky-Golay filter never fits samples from the two sides of a gap
+        together; LOWESS can, and weights them by their true distance in rows.
 
     Raises
     ------
@@ -375,6 +395,9 @@ def smooth_trajectories(
         When a batch is too short for the requested window, so its window was
         shrunk. Silently returning a differently-smoothed batch would make the
         collection inconsistent without saying so.
+    UserWarning
+        When missing samples leave a run of observed samples shorter than the
+        window, so that run was smoothed with a shorter window or not at all.
     UserWarning
         When LOWESS's robustness weights collapse on a column, which makes
         ``lowess`` hand the column back untouched. See :func:`_lowess_column`.
@@ -394,6 +417,7 @@ def smooth_trajectories(
     smoothed: dict[str, pd.DataFrame] = {}
     shortened: list[str] = []
     collapsed: list[str] = []
+    beside_gaps: list[str] = []
 
     for batch_id, batch in batches.items():
         out = batch.copy()
@@ -404,7 +428,9 @@ def smooth_trajectories(
         for name in _columns_to_treat(batch, columns):
             values = batch[name].to_numpy(dtype=float)
             if method == "savgol":
-                out[name] = _savgol_column(values, window, polyorder)
+                out[name], short_run = _savgol_column(values, window, polyorder)
+                if short_run and len(batch) >= window:
+                    beside_gaps.append(f"{batch_id}.{name}")
             else:
                 out[name], degenerate = _lowess_column(values, position, frac, iterations)
                 if degenerate:
@@ -412,5 +438,5 @@ def smooth_trajectories(
 
         smoothed[batch_id] = out
 
-    _warn_about_smoothing(shortened, collapsed, window)
+    _warn_about_smoothing(shortened, collapsed, beside_gaps, window)
     return smoothed
