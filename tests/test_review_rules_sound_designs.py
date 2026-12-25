@@ -1001,6 +1001,23 @@ def test_products_that_only_the_scatter_of_the_settings_tells_apart_are_no_terms
         assert rules.model_for(rules.read(table_of(typed.tolist()))) == "interactions", "a 2^(5-1) has them all"
 
 
+@pytest.mark.parametrize(
+    ("factors", "words", "hidden"),
+    [(4, ((0, 1, 2), (1, 2, 3)), ("A:D",)), (4, ((0, 1),), ("A:B",)), (3, ((0, 1), (0, 2)), ("A:B", "A:C", "B:C"))],
+)
+def test_a_product_that_only_the_scatter_of_the_settings_tells_from_the_blocks_is_no_term(
+    factors: int, words: tuple, hidden: tuple[str, ...]
+) -> None:
+    """It was given an effect of -70, where the truth was none and the noise 1."""
+    runs, days = in_blocks(factors, *words)
+    for seed in range(5):
+        typed = np.round(160 + 10 * np.array(runs) + np.random.default_rng(seed).normal(0, 0.2, np.shape(runs)), 1)
+        for settings in (typed.tolist(), runs):
+            model = rules._model_of(rules.read(with_blocks(table_of(settings), days)))
+            assert model.confounded == hidden
+            assert len(model.terms) == factors + factors * (factors - 1) // 2 - len(hidden)
+
+
 @pytest.mark.slow
 def test_a_corner_that_the_fit_goes_through_is_not_called_out_of_line() -> None:
     """Main effects and interactions use every corner of a 2^(5-1): a Cook's distance of 131430 was that of rounding."""

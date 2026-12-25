@@ -40,7 +40,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import combinations
@@ -365,7 +365,7 @@ def _factorial(runs: Runs, rows: list[int]) -> Model:
         kind, terms = "interactions", main | crossed
     else:
         kind, terms = "main_effects", dict(main)
-    kept, confounded = _beside_blocks([ones, *blocks], terms)
+    kept, confounded = _beside_blocks([ones, *blocks], terms, [name for name in terms if name in crossed])
     if not kept:
         return Model("main_effects", "main_effects", tuple(runs.names), confounded, tuple(together))
     formula = " + ".join([*kept, *(["Block"] if runs.block else [])])
@@ -395,18 +395,24 @@ def _blocks_of(runs: Runs, rows: list[int]) -> list[np.ndarray]:
     return [block for block in columns if block.shape[1]]
 
 
-def _beside_blocks(held: list[np.ndarray], terms: dict[str, np.ndarray]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _beside_blocks(
+    held: list[np.ndarray], terms: dict[str, np.ndarray], products: Sequence[str] = ()
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Split the terms of a model into the ones the runs can tell from the blocks, and the ones they cannot.
 
-    Without a factor, its products and its square mean nothing: they are left out with it.
+    Without a factor, its products and its square mean nothing: they are left out with it. A product of ``products``
+    that is told from the blocks by the scatter of measured settings alone is not told from them.
     """
-    if _estimable([*held, *terms.values()]):
+    others = {name: [*held, *(columns for other, columns in terms.items() if other != name)] for name in products}
+    alone = {name for name in products if not _stands_alone(others[name], [terms[name]])}
+    if _estimable([*held, *terms.values()]) and not alone:
         return tuple(terms), ()
     kept: dict[str, np.ndarray] = {}
     lost: list[str] = []
     for term, columns in terms.items():
         whole = not any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", term) for name in lost)
-        if whole and _estimable([*held, *kept.values(), columns]):
+        rest = [*held, *kept.values()]
+        if whole and _estimable([*rest, columns]) and (term not in products or _stands_alone(rest, [columns])):
             kept[term] = columns
         else:
             lost.append(term)
