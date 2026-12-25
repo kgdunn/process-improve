@@ -14468,6 +14468,10 @@ ONE_WITH_OTHERS = 1 - _FULL_ALIAS_THRESHOLD**2
 #: interactions is thinned at it, and past it the shifts between the blocks are said to be known only roughly.
 NEARLY_ONE_WITH_OTHERS = 1 / TANGLED_VIF
 
+#: What the other columns leave of a column, in coded units and not as a fraction, where its coefficient is known as
+#: well as the difference between two runs is: the variance of a coefficient is the noise's over what is left.
+AS_TWO_RUNS_TELL = 0.5
+
 #: Half-way from the middle of a factor's range to an end, in coded units: a run set farther out is a run at that end,
 #: and one set here or nearer the middle is a run in the middle, which is what sees a curve.
 #:
@@ -14528,9 +14532,10 @@ def _taken_in(
 ) -> _Fitted:
     """Take terms into a fit of the ones ``before``, one by one, where the others leave more than ``line`` of each.
 
-    A term in ``sure`` is taken wherever anything is left of it: what is left is a fraction of the column's size, which
-    grows with the runs, so that one center run among 128 corners leaves a square less than ``line`` and yet says as
-    much of the curve as it does among 8.
+    A term in ``sure`` is also taken where the runs know its coefficient as well as the difference between two of
+    them (:data:`AS_TWO_RUNS_TELL`), however small a fraction that is: the fraction is of the column's size, which
+    grows with the runs, so that one center run among 128 corners leaves a square less than ``line`` of its own and
+    yet says as much of the curve as it does among 8.
     """
     # Met to rounding, so that a column on the line falls on one side of it on every processor and in any units.
     line += relative_tolerance(1.0)
@@ -14540,7 +14545,8 @@ def _taken_in(
     for term in terms:
         column = coded[:, list(term)].prod(axis=1)
         left = _left_beside(alone, column)
-        if left <= (0.0 if term in sure else line):
+        known = term in sure and left * (column @ column) > AS_TWO_RUNS_TELL + relative_tolerance(1.0)
+        if left <= line and not known:
             (found.nearly if left else found.wholly).append(term)
             continue
         found.holds.append(term)
