@@ -257,7 +257,9 @@ class TestBothAligners:
 
 
 def test_resample_aligner_refuses_a_batch_of_one_row() -> None:
-    with pytest.raises(ValueError, match=r"ResampleAligner\.transform needs at least 2 rows.*\{'one': 1\}"):
+    with pytest.raises(
+        ValueError, match=r"ResampleAligner\.transform needs every batch to have at least 4 rows.*\{'one': 1\}"
+    ):
         ResampleAligner(reference_batch="B0").fit(_campaign(4)).transform({"one": _warped(1)})
 
 

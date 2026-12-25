@@ -174,13 +174,14 @@ class ResampleAligner(TransformerMixin, BaseEstimator):
         """
         self._validate_params()
         columns = _columns_to_align(X, self.columns_to_align, "ResampleAligner.fit")
-        _check_long_enough_to_resample(X, "ResampleAligner.fit")
+        kind = {**_RESAMPLE_SETTINGS, **(self.settings or {})}["interpolate_kind"]
+        _check_long_enough_to_resample(X, kind, "ResampleAligner.fit needs every batch")
         reference = _reference_batch(X, columns, self.reference_batch, self.settings)
         self.reference_batch_ = reference
         self.n_timesteps_ = int(X[reference].shape[0])
         self.columns_to_align_ = columns
         self.n_features_in_ = len(columns)
-        self._interpolate_kind = {**_RESAMPLE_SETTINGS, **(self.settings or {})}["interpolate_kind"]
+        self._interpolate_kind = kind
         return self
 
     def transform(self, X: dict[Hashable, pd.DataFrame]) -> dict[Hashable, pd.DataFrame]:
@@ -201,7 +202,7 @@ class ResampleAligner(TransformerMixin, BaseEstimator):
         """
         check_is_fitted(self, "n_timesteps_")
         columns = _columns_to_align(X, self.columns_to_align_, "ResampleAligner.transform")
-        _check_long_enough_to_resample(X, "ResampleAligner.transform")
+        _check_long_enough_to_resample(X, self._interpolate_kind, "ResampleAligner.transform needs every batch")
         selected = {batch_id: batch[columns] for batch_id, batch in X.items()}
         return _resample_to_length(selected, columns, self.n_timesteps_, self._interpolate_kind)
 

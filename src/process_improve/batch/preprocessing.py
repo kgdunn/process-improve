@@ -999,6 +999,14 @@ def batch_dtw(
     check_valid_batch_dict({k: v[columns_to_align] for k, v in batches.items()}, no_nan=True)
     varies = _tags_that_vary(batches, columns_to_align)
 
+    # Every batch is warped onto the rows of the reference, and those are interpolated at the end.
+    _check_long_enough_to_resample(
+        {reference_batch: batches[reference_batch].iloc[:: int(settings["subsample"])]},
+        settings["interpolate_method"],
+        "batch_dtw needs the reference batch, after `subsample`,",
+        "interpolate_method",
+    )
+
     scale_df = determine_scaling(batches=batches, columns_to_align=columns_to_align, settings=settings)
     batches_scaled = apply_scaling(batches, scale_df, columns_to_align)
     refbatch_sc = batches_scaled[reference_batch].iloc[:: int(settings["subsample"]), :]
@@ -1216,32 +1224,51 @@ def resample_to_reference(
     Raises
     ------
     ValueError
-        If a batch, the reference among them, has fewer than 2 rows: there is nothing to
-        interpolate between; or if a tag in ``columns_to_align`` has a missing value.
+        If a batch, the reference among them, has fewer rows than the interpolation needs: 4
+        for the default ``"cubic"``, 3 for ``"quadratic"`` and 2 for ``"linear"``; or if a tag
+        in ``columns_to_align`` has a missing value.
     """
     default_settings = dict(_RESAMPLE_SETTINGS)
     if settings:
         default_settings.update(settings)
     settings = default_settings
-    _check_long_enough_to_resample(batches, "resample_to_reference")
+    _check_long_enough_to_resample(batches, settings["interpolate_kind"], "resample_to_reference needs every batch")
     _refuse_missing_values(batches, columns_to_align, "resample_to_reference")
     return _resample_to_length(
         batches, columns_to_align, batches[reference_batch].shape[0], settings["interpolate_kind"]
     )
 
 
-def _check_long_enough_to_resample(batches: dict, caller: str) -> None:
+def _rows_to_interpolate(kind: str | int) -> int:
     """
-    Raise when a batch has fewer than 2 rows, naming every such batch.
+    Return how many samples :func:`scipy.interpolate.interp1d` needs for ``kind``.
+
+    A spline of order ``n`` (``kind`` is that number, or a name for it) needs ``n + 1``. Every
+    other kind needs 2, the least that makes a time axis.
+    """
+    order = {"quadratic": 2, "cubic": 3}.get(kind, 1) if isinstance(kind, str) else int(kind)
+    return max(order + 1, 2)
+
+
+def _check_long_enough_to_resample(
+    batches: dict, kind: str | int, needs: str, setting: str = "interpolate_kind"
+) -> None:
+    """
+    Raise when a batch has fewer rows than the ``kind`` of interpolation needs, naming every such batch.
+
+    ``needs`` starts the message: the caller, and which batches it interpolates.
 
     Each batch's time axis is scaled to [0, 1] by dividing by its last row number, which is
-    0 for a single row: the division gave NaN and scipy then refused an "all-nan" axis.
+    0 for a single row: the division gave NaN and scipy then refused an "all-nan" axis. A
+    spline fitted to too few rows failed there as well, about "derivatives at boundaries".
     """
-    too_short = {batch_id: batch.shape[0] for batch_id, batch in batches.items() if batch.shape[0] < 2}
+    needed = _rows_to_interpolate(kind)
+    too_short = {batch_id: batch.shape[0] for batch_id, batch in batches.items() if batch.shape[0] < needed}
     if too_short:
+        simpler = "" if needed == 2 else f", or pass settings={{{setting!r}: 'linear'}}, which needs 2"
         raise ValueError(
-            f"{caller} needs at least 2 rows in every batch, to interpolate between; "
-            f"these batches have fewer (batch: rows): {too_short}."
+            f"{needs} to have at least {needed} rows, for the interpolation {kind!r}; too short (batch: rows): "
+            f"{too_short}. Take only batches that are long enough{simpler}."
         )
 
 
