@@ -250,11 +250,16 @@ def open_table(page: Any, name: str, table: pd.DataFrame) -> None:  # noqa: ANN4
 
 
 def project_of(
-    table: pd.DataFrame | bytes, *variants: Variant, steps: tuple[Step, ...] = (), **selections: list
+    table: pd.DataFrame | bytes,
+    *variants: Variant,
+    steps: tuple[Step, ...] = (),
+    options: dict | None = None,
+    **selections: list,
 ) -> dict:
     """Return a project file that Python wrote, not the page, as the file input takes it."""
     content = table if isinstance(table, bytes) else table.to_csv(index=False).encode()
-    project = Project(Recipe(SourceFile.of("project.csv", content), steps), content, variants, selections)
+    source = SourceFile.of("project.csv", content, **(options or {}))
+    project = Project(Recipe(source, steps), content, variants, selections)
     return {"name": "project.mvproj", "mimeType": "application/zip", "buffer": project.to_bytes()}
 
 
@@ -341,6 +346,24 @@ def test_opening_a_project_says_only_what_is_gone(page, tmp_path) -> None:
     assert page.text_content("#rows-note").startswith(
         'Not kept from the table before: 3 excluded rows, the set "bad". Opening'
     )
+
+
+def test_a_project_that_reads_the_file_otherwise_replaces_the_exclusions_and_claims_no_loss(page) -> None:
+    """The same bytes with the separator written out: the same rows are excluded, which the page cannot tell."""
+    table = table_of(1).assign(number=range(25))
+    open_table(page, "one.csv", table)
+    leave_marks(page)
+    open_project(page, project_of(table, Variant("PCA", 2, excluded=(0, 1, 2)), options={"sep": ","}, bad=[0, 1]))
+    assert excluded_values(page, "number") == [0, 1, 2]
+    assert page.text_content("#rows-note") == (
+        'The project\'s own exclusions and sets replaced those of the table before: 3 excluded rows, the set "bad".'
+    )
+    # One that brings none leaves none, and that is what it says.
+    open_table(page, "one.csv", table)
+    leave_marks(page)
+    open_project(page, project_of(table, Variant("PCA", 2), options={"sep": ","}))
+    assert held(page) == {"excluded": [], "sets": {}}
+    assert page.text_content("#rows-note").startswith('Not kept from the table before: 3 excluded rows, the set "bad".')
 
 
 def test_the_same_file_and_a_recipe_step_keep_what_the_reader_chose(page) -> None:
@@ -763,7 +786,8 @@ def test_an_excluded_row_that_was_filtered_out_comes_back_excluded(page) -> None
     assert excluded_values(page, "number") == [0, 1, 2]
 
 
-def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None:
+@pytest.mark.parametrize(("again", "missing"), [([], 2), (["1"], 1), (["1", "3"], 0), (["3", "1", "5"], 0)])
+def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path, again: list, missing: int) -> None:
     """Of the model shown and of the project's others: rows a step dropped, then rows whose ids name others."""
     table = table_of(3).assign(batch=range(1, 26))
     models = (
@@ -785,11 +809,18 @@ def test_saving_says_every_exclusion_the_file_is_without(page, tmp_path) -> None
         page.click("#undo")
         page.wait_for_function("n => document.querySelectorAll('#steps li').length === n", arg=steps)
         ready(page)
+    # Batches 2 and 4 of M are rows 1 and 3 now, and the reader excludes some of them again.
+    page.evaluate("ids => window.__mva.store.exclude(ids)", again)
+    page.wait_for_function("n => window.__mva.state.fit.excluded.length === n", arg=len(again))
+    ready(page)
     saved = save_project(page, tmp_path / "undone.mvproj")
-    assert [v.excluded for v in saved.variants] == [(), ()]
+    assert [v.excluded for v in saved.variants] == [tuple(sorted(map(int, again))), ()]
+    of_m = (
+        f'Saved without {missing} excluded {"row" if missing == 1 else "rows"} of the model "M", because the row ids '
+    )
     assert page.text_content("#status") == (
-        'Saved without 2 excluded rows of the model "M", because the row ids may now name other rows. '
-        'Saved without 3 excluded rows of the model "Q", because the row ids may now name other rows.'
+        (of_m + "may now name other rows. " if missing else "")
+        + 'Saved without 3 excluded rows of the model "Q", because the row ids may now name other rows.'
     )
 
 
@@ -925,3 +956,27 @@ def test_a_setting_that_changes_no_model_is_not_called_a_change(page) -> None:
     page.wait_for_function("window.__mva.state.fit.rowIds.length === 24")
     ready(page)
     assert CHANGED not in page.text_content("#project-note")
+
+
+@pytest.mark.parametrize(("expression", "changed"), [("number > -1", False), ("number != 4", True)])
+def test_a_project_s_first_fit_that_is_overtaken_calls_no_model_changed(page, expression, changed) -> None:
+    """The reader adds a step before the first fit is answered, so the page never shows that fit."""
+    page.evaluate(
+        """() => { const native = window.__mvaNative;
+                   window.__fits = 0;
+                   window.__mvaNative = async (fn, payload) => {
+                       const reply = await native(fn, payload);
+                       if (fn === "api_fit" && window.__fits++ === 0) await new Promise((go) => (window.__go = go));
+                       return reply; }; }"""
+    )
+    models = (Variant("PCA", 2, x_columns=("a", "b", "c"), name="M1"), Variant("PCA", 1, x_columns=("a",), name="Q"))
+    page.set_input_files("#open-project", project_of(table_of(1).assign(number=range(25)), *models))
+    page.wait_for_function("window.__go !== undefined")
+    page.fill("#filter", expression)
+    page.click("#add-filter")
+    page.wait_for_function("window.__mva.state.fit !== null")
+    page.evaluate("window.__go()")
+    ready(page)
+    assert page.evaluate("window.__mva.state.recipe.steps.length") == 1
+    assert 'opened with the first, "M1"' in page.text_content("#project-note")
+    assert (CHANGED in page.text_content("#project-note")) is changed

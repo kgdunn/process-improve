@@ -92,7 +92,9 @@ export function columnsSentence({ variables, variant, leftOut }) {
 
 /**
  * What was on the page before a table was shown and is not there now, and why; "" when nothing is gone. `gone` is
- * goneFrom's count, `others` the project's other models with the count of exclusions each has lost.
+ * goneFrom's count, `others` the project's other models with the count of exclusions each has lost. `project` is set
+ * for a project that was opened: "replaced" when it brings exclusions or sets of its own whose ids come from elsewhere,
+ * since those can name the same rows, and then nothing may be gone.
  */
 export function goneSentence({ excluded, sets }, others, project) {
   const parts = [];
@@ -100,6 +102,8 @@ export function goneSentence({ excluded, sets }, others, project) {
   for (const { name, whole, rows } of sets) parts.push(whole ? `the set "${name}"` : `${plural(rows, "row")} of the set "${name}"`);
   for (const { name, rows } of others) if (rows) parts.push(`${plural(rows, "excluded row")} of the model "${name}"`);
   if (!parts.length) return "";
+  if (project === "replaced")
+    return `The project's own exclusions and sets replaced those of the table before: ${parts.join(", ")}.`;
   const why = project ? "Opening the project replaced what was there" : "The row ids of this table may name other rows";
   return `Not kept from the table before: ${parts.join(", ")}. ${why}.`;
 }
@@ -110,17 +114,18 @@ export const closedSentence = (others) =>
   `${others.map((v) => `"${v.name}"`).join(", ")}, any more.`;
 
 /**
- * What a fit was made from, to tell whether another fit is the same model: its kind, the components it has, its
- * columns, and their values in the rows it was fitted to. Settings and steps that change none of these change no model.
+ * What a variant over a table is fitted from, to tell whether another one is the same model: its kind, the components
+ * it can have (X gives no more than its columns), its columns, and their values in the rows it does not exclude.
+ * Settings and steps that change none of these change no model.
  */
-export function fittedFrom(fit, table) {
-  const left = new Set(fit.excluded);
+export function fittedFrom({ kind, n_components: asked, x_columns: x, y_columns, excluded }, table) {
+  const left = new Set(excluded);
   const rows = table.rowIds.flatMap((id, i) => (left.has(id) ? [] : [i]));
-  const y = fit.variant.kind === "PLS" ? fit.variant.y_columns : [];
+  const y = kind === "PLS" ? y_columns : [];
   const valuesOf = new Map(table.columns.map((c) => [c.id, c.values]));
   return {
-    settings: JSON.stringify([fit.variant.kind, fit.scores.length, fit.variables, y]),
-    values: [...fit.variables, ...y].map((name) => rows.map((i) => valuesOf.get(name)[i])),
+    settings: JSON.stringify([kind, Math.min(asked, x.length), x, y]),
+    values: [...x, ...y].map((name) => rows.map((i) => valuesOf.get(name)[i])),
   };
 }
 
@@ -131,7 +136,7 @@ export const sameModel = (a, b) =>
 
 /**
  * What a project's models have to do with the one on the page, written again at each fit. What was opened is said in
- * the past, which no later change makes false; `changed` says whether the fit shown is still the one that opened.
+ * the past, which no later change makes false; `changed` says whether the fit shown is of another model than that one.
  * `stored` holds the project's models as its file has them. "" when its only model opened as it was stored.
  */
 export function projectSentence(stored, changed) {

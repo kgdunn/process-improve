@@ -136,7 +136,8 @@ One zip file:
 - A saved set can name rows that a recipe step has dropped. The page keeps them in the set, so undoing the
   step brings them back, and its button counts them. It keeps the excluded rows in the same way. The file
   holds the rows still in the table, since it names rows of its own table, and the page says how many each
-  set, and each model of the project, was saved without.
+  set, and each model of the project, was saved without. Exclusions dropped because the row ids changed are
+  compared with those in the file, row by row (`sameRowsIn`), so a row the reader excluded again is not counted.
 - Opening a project refits each variant from the source and the recipe, and compares
   the result with the stored arrays. A difference is reported, with what changed (the
   library version or the data), instead of silently trusted.
@@ -156,8 +157,14 @@ the last one that makes a column the row ids. Dropping or filtering rows changes
 that a step drops is out of the model with the rest, and undoing the step brings it back, still excluded,
 as it brings back the rows of a set. The same bytes
 read with the first column as ids and without it are two tables here. When the ids come from elsewhere,
-the exclusions, the sets and the charts go. A sentence above the table counts what was on the page before and is
-not there after, whatever brought the table (`goneFrom`), and there is none when nothing is gone.
+the exclusions, the sets and the charts go.
+
+A sentence above the table counts what was on the page before and is not there after, whatever brought the
+table (`goneFrom`). Where the ids come from the same place, rows are compared by their ids, and nothing
+gone is nothing said. Where they do not, the page cannot tell whether two ids name one row, so it counts
+all that was held: a table without exclusions or sets of its own has lost them, and a project with its own
+is said to have replaced them, which is true even when they name the same rows.
+
 When the file is another one, or read in another way, or a project is opened, the model's settings, the
 explanation and the cross-validation go too, and the page starts again. The text typed into the recipe's
 boxes stays, since the reader has not used it yet.

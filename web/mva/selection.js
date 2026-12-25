@@ -48,6 +48,27 @@ export function idsComeFrom(recipe) {
   return JSON.stringify([readingOf(recipe), recipe.steps.slice(0, last + 1)]);
 }
 
+/** The steps that change no value of the columns they leave. */
+const KEEPS_VALUES = ["drop_columns", "keep_columns", "drop_rows", "filter_rows", "set_index"];
+
+/**
+ * The ids a table ({ recipe, rowIds, columns }) gives to rows named by `ids` under the recipe `before`, whose ids came
+ * from a column: that column is one of the table's again, so it says which row had each id. null for a row it does not
+ * tell, because a step changed the column's values, or the column or the row is not there.
+ */
+export function sameRowsIn(ids, before, { recipe, rowIds, columns }) {
+  const last = before.steps.map((step) => step.kind).lastIndexOf("set_index");
+  const first = before.steps.slice(0, Math.max(0, last));
+  const told =
+    JSON.stringify(first) === JSON.stringify(recipe.steps) ||
+    [...first, ...recipe.steps].every((step) => KEEPS_VALUES.includes(step.kind));
+  const column = told && last >= 0 ? columns.find((c) => c.id === before.steps[last].column) : undefined;
+  // An id is text, "37.0" for a column of numbers whose value is 37 here.
+  const key = column?.numeric ? Number : String;
+  const now = new Map(column?.values.map((value, i) => [key(value), rowIds[i]]));
+  return [...ids].map((id) => (id === null ? null : (now.get(key(id)) ?? null)));
+}
+
 /**
  * What a store held ({ excluded, sets }, as excluded() and sets() gave them) and does not hold any more: the count of
  * excluded rows, and each set with the count of its rows, `whole` when the set itself is gone. An id is the same row

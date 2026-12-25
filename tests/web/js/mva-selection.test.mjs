@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { SET_COLOURS, Selection, combine, goneFrom, idOf, idsComeFrom, readingOf } from "../../../web/mva/selection.js";
+import { SET_COLOURS, Selection, combine, goneFrom, idOf, idsComeFrom, readingOf, sameRowsIn } from "../../../web/mva/selection.js";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -276,4 +276,23 @@ test("what is gone is what was held and is not there now, row by row and set by 
     elsewhere.sets.map((s) => s.whole),
     [true, true],
   );
+});
+
+test("rows named by a column's values are found again once it is a column", () => {
+  const index = { kind: "set_index", column: "batch" };
+  const filter = { kind: "filter_rows", expression: "a > 0" };
+  const renumbered = { kind: "transform", column: "batch", function: "square" };
+  const table = (steps, values, numeric = true) => ({
+    recipe: { steps },
+    rowIds: values.map((_, i) => String(i)),
+    columns: [{ id: "batch", numeric, values }],
+  });
+  const undone = table([filter], [7, 37, 47.5]);
+  assert.deepEqual(sameRowsIn(["37.0", "47.5", "99", null], { steps: [filter, index] }, undone), ["1", "2", null, null]);
+  const text = table([], ["07", "7"], false);
+  assert.deepEqual(sameRowsIn(["7", "07"], { steps: [index] }, text), ["1", "0"], "text ids are compared as text");
+  const undoneToo = table([renumbered], [7, 37]);
+  assert.deepEqual(sameRowsIn(["37"], { steps: [renumbered, index] }, undoneToo), ["1"]);
+  assert.deepEqual(sameRowsIn(["37"], { steps: [renumbered, index] }, table([], [7, 37])), [null], "37 was another row");
+  assert.deepEqual(sameRowsIn(["37"], { steps: [index] }, { ...undone, columns: [] }), [null]);
 });
