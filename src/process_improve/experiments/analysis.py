@@ -62,11 +62,13 @@ from process_improve.experiments._analyses.mixture import (
     EFFECT_DIRECTIONS,
     _mixture_components,
     component_limits,
+    components_off_the_coded_scale,
     run_mixture_anova,
     run_mixture_effects,
     run_mixture_lenth,
     run_mixture_significance,
     spans_constant,
+    warn_if_the_components_are_a_guess,
     what_the_runs_hold,
 )
 from process_improve.experiments._analyses.model_selection import (
@@ -295,6 +297,8 @@ def _as_mixture(
     """
     pure = _looks_like_mixture(df, factor_cols)
     components = factor_cols if pure else _mixture_components(df, factor_cols)
+    if not pure:
+        warn_if_the_components_are_a_guess(df, factor_cols)
     holds = bool(components) and spans_constant(ols_result)
     if holds and not ols_result.k_constant:
         sums = df[components].to_numpy(dtype=float).sum(axis=1)
@@ -879,7 +883,7 @@ def _resolve_coding(
     components have no coded scale, and ``I(x ** 0.5)`` none where the coded ``x`` is
     negative, so these keep ``"actual"``. ``None`` means ``"auto"``.
     """
-    components = _mixture_components(df, factor_cols)
+    components = components_off_the_coded_scale(df, factor_cols)
     polynomial = _polynomial_in(rhs, [c for c in factor_cols if _is_numeric(df[c])])
     if coding is None or coding == "auto":
         return "actual" if mixture or components or not polynomial else "coded"
@@ -1052,7 +1056,7 @@ class _Fit:
             coded_df[col] = _code_factor(self.df[col])[0]
         if (
             self.model in SCHEFFE_MODELS
-            or _mixture_components(self.df, self.factor_cols)
+            or components_off_the_coded_scale(self.df, self.factor_cols)
             or coded_df[numeric].equals(self.df[numeric])
             or not _polynomial_in(self.ols.model.formula.split("~", 1)[1], numeric)
         ):
@@ -1380,7 +1384,7 @@ def _handlers(
     def curvature() -> dict[str, Any]:
         # Factors in their own units have their center and two-level runs where the coefficients' coding puts
         # them (#1678); mixture components, proportions that sum to 1, have no coded scale.
-        mixture = fit.mixture or _mixture_components(fit.df, fit.factor_cols)
+        mixture = fit.mixture or components_off_the_coded_scale(fit.df, fit.factor_cols)
         coded = None if mixture else fit.factor_coding()[0]
         return _run_curvature_test(
             fit.df, fit.response_col, fit.factor_cols, fit.alpha, group_cols=fit.group_cols, coded_df=coded
@@ -1421,7 +1425,7 @@ def _handlers(
         # The usual ANOVA, significance and effects test each blending coefficient
         # against zero, which means nothing for a mixture.
         handlers.update(_mixture_handlers(fit))
-    elif _mixture_components(fit.df, fit.factor_cols):
+    elif components_off_the_coded_scale(fit.df, fit.factor_cols):
         handlers.update(dict.fromkeys(("effects", "lenth_method"), _no_effects_beside_components))
     return handlers
 
@@ -1541,6 +1545,10 @@ def analyze_experiment(  # noqa: PLR0913
         Runs with a missing response or factor setting are left out, with a warning.
         A factor named like a function the model calls, as ``I`` in a model with squares,
         is fitted under a stand-in name and reported under its own.
+        Which factors are mixture components beside process factors is read from the region that
+        the runs of a generated design carry (``pi_region`` of an ``Expt``); in other runs they
+        are the numeric factors between 0 and 1 that sum to 1 in every run, with a warning when
+        more than one set of factors does.
     responses : DataFrame, Series, or None
         Response column(s).  If *None*, ``response_column`` must name a
         column already present in *design_matrix*. When a DataFrame with

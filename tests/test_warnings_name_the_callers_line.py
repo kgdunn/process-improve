@@ -681,6 +681,17 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: analyze_experiment(_blends(3), response_column="y", model="scheffe_quadratic"),
         r"not to 1 exactly",
     ),
+    "Analysis: mixture components that the runs do not tell from the process factors": (
+        lambda: analyze_experiment(
+            pd.DataFrame(
+                [[0.2, 0.8, 0.8], [0.6, 0.4, 0.4], [0.9, 0.1, 0.1], [0.4, 0.6, 0.6], [0.5, 0.5, 0.5]],
+                columns=["x1", "x2", "z"],
+            ).assign(y=[1.0, 2.0, 4.0, 3.0, 2.5]),
+            response_column="y",
+            model="-1 + x1 + x2 + x1:z",
+        ),
+        r"x1, x2 were taken as the components .* \(x1, z\) would do as well",
+    ),
     "Analysis: a Scheffe model of blends that do not sum to 1": (
         lambda: analyze_experiment(_blends(off_the_simplex=True), response_column="y", model="scheffe_linear"),
         r"the Scheffe model holds no constant",

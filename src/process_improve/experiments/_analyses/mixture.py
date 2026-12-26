@@ -41,6 +41,7 @@ Technometrics, 24(1), 29-39.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any
 
 import numpy as np
@@ -49,6 +50,7 @@ from patsy import DesignInfo, NAAction, build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve._linalg import relative_tolerance
+from process_improve._warnings import user_stacklevel
 from process_improve.experiments._analyses._shared import has_error_variance, with_percent_of_total
 from process_improve.experiments._analyses.ols_extractors import has_labels, inseparable_note, marginal_tests
 from process_improve.experiments._count_rules import count_rules, without_count_rules
@@ -61,29 +63,120 @@ from process_improve.experiments.factor import Factor, FactorType, as_constraint
 EFFECT_DIRECTIONS = ("cox", "piepel")
 
 
-def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
-    """Return the factors that are mixture components beside other factors, or none.
+#: The most sets of columns the search for a mixture's components keeps at one time.
+_MOST_SETS = 20_000
 
-    They are the numeric factors whose settings all lie between 0 and 1, when there are at
-    least two of them, other factors besides, and every run's settings of them sum to 1: the
-    data of a mixture-process design. A process factor whose own settings lie between 0 and 1
-    hides them, and none are found. Columns that are only ever 0 or 1 blend nothing: they are
-    a categorical factor's indicators, one set per run, and none are found either.
+
+def _sets_that_blend(settings: np.ndarray) -> list[np.ndarray]:
+    """Return the sets of two or more columns of *settings*, all in 0 to 1, whose sum is 1 in every run.
+
+    Each set is a mask of the columns. A column of zeros adds nothing to a sum, so it is in every set. Columns that are
+    only ever 0 or 1 blend nothing: they are the indicators of a categorical factor. Every set within
+    ``BLEND_SUM_TOLERANCE`` of 1 blends, but only the ones as close to 1 as the closest, to twice its distance, are
+    returned: a small process setting beside the components leaves the sum in the tolerance too. The set to use is
+    first: the largest, and of those the one whose columns come first.
+    """
+    runs = np.unique(settings, axis=0)
+    empty = ~runs.any(axis=0)
+    masks, sums = np.zeros((1, runs.shape[1]), dtype=bool), np.zeros((1, len(runs)))
+    to_come = runs[:, ::-1].cumsum(axis=1)[:, ::-1]  # what this column and the later ones can add
+    for j in np.flatnonzero(~empty):
+        with_j = masks.copy()
+        with_j[:, j] = True
+        masks, sums = np.vstack([masks, with_j]), np.vstack([sums, sums + runs[:, j]])
+        rest = to_come[:, j] - runs[:, j]
+        kept = (sums <= 1 + BLEND_SUM_TOLERANCE).all(axis=1) & (sums + rest >= 1 - BLEND_SUM_TOLERANCE).all(axis=1)
+        masks, sums = masks[kept], sums[kept]
+        if len(masks) > _MOST_SETS:
+            # shortcut: with dozens of columns in 0 to 1 only the set of all of them is tried, as before #1989;
+            # a design's own region, which names the components, has no such limit.
+            masks, sums = np.ones((1, runs.shape[1]), dtype=bool), runs.sum(axis=1)[None, :]
+            break
+    away = np.abs(sums - 1.0).max(axis=1, initial=0.0)
+    blends = [
+        (gap, mask | empty)
+        for gap, mask in zip(away, masks, strict=True)
+        if gap <= BLEND_SUM_TOLERANCE and mask.sum() > 1 and not np.isin(runs[:, mask], (0.0, 1.0)).all()
+    ]
+    closest = min((gap for gap, _ in blends), default=0.0)
+    alike = [mask for gap, mask in blends if gap <= max(2.0 * closest, _NOTHING)]
+    return sorted(alike, key=lambda mask: (-int(mask.sum()), np.flatnonzero(mask).tolist()))
+
+
+def component_sets(df: pd.DataFrame, factor_cols: list[str]) -> list[list[str]]:
+    """Return the sets of factors that can be the mixture components beside other factors, the one to use first.
+
+    The region that the runs of a design carry (``pi_region`` of an ``Expt``) says which factors are components and
+    which are process factors, and its components are the one set when they are all among the factors and sum to 1 in
+    every run. Where nothing is said of a factor, the sets are searched for among the numeric ones whose settings all
+    lie between 0 and 1: any two or more that sum to 1 in every run (see :func:`_sets_that_blend`), with at least one
+    other factor beside them. So a process factor is told from the components whatever units it is recorded in.
     """
     numeric = [c for c in factor_cols if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])]
     values = df[numeric].to_numpy(dtype=float)
-    finite = values[np.isfinite(values).all(axis=1)]
-    if finite.size == 0:
+    values = values[np.isfinite(values).all(axis=1)]
+    if values.size == 0:
         return []
+    types = {f["name"]: f.get("type") for f in (getattr(df, "pi_region", None) or {}).get("factors", [])}
+    said = [name for name, kind in types.items() if kind == FactorType.mixture.value]
+    if said and set(said) <= set(numeric):
+        totals = values[:, [numeric.index(c) for c in said]].sum(axis=1)
+        if np.allclose(totals, 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE):
+            return [[c for c in numeric if c in said]] if len(said) < len(factor_cols) else []
     fractions = [
-        c for c, column in zip(numeric, finite.T, strict=True) if np.all((column >= -1e-9) & (column <= 1 + 1e-9))
+        c
+        for c, column in zip(numeric, values.T, strict=True)
+        if np.all((column >= -1e-9) & (column <= 1 + 1e-9)) and types.get(c, "mixture") == FactorType.mixture.value
     ]
-    if len(fractions) < 2 or len(fractions) == len(factor_cols):
+    if len(fractions) < 2:
         return []
-    settings = finite[:, [numeric.index(c) for c in fractions]]
-    if np.isin(settings, (0.0, 1.0)).all():
-        return []
-    return fractions if np.allclose(settings.sum(axis=1), 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE) else []
+    found = _sets_that_blend(values[:, [numeric.index(c) for c in fractions]])
+    sets = [[c for c, chosen in zip(fractions, mask, strict=True) if chosen] for mask in found]
+    return [] if sets and len(sets[0]) == len(factor_cols) else sets
+
+
+def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
+    """Return the factors that are mixture components beside other factors, or none: see :func:`component_sets`."""
+    return next(iter(component_sets(df, factor_cols)), [])
+
+
+def components_off_the_coded_scale(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
+    """Return the mixture components beside process factors when none of those has its own settings in 0 to 1, or none.
+
+    Data with such components keep their coefficients in the factors' own units, and have no effects between the -1
+    and +1 settings of a factor.
+
+    shortcut: with a process factor in 0 to 1 the coefficients stay on the coded scale, though the fit is that of a
+    mixture: ``optimize_responses`` evaluates models at coded settings alone, and would refuse them in other units.
+    Return every component once it evaluates a mixture-process model in actual units.
+    """
+    components = _mixture_components(df, factor_cols)
+    beside = [
+        c
+        for c in factor_cols
+        if c not in components
+        and pd.api.types.is_numeric_dtype(df[c])
+        and not pd.api.types.is_bool_dtype(df[c])
+        and df[c].min() >= -_NOTHING
+        and df[c].max() <= 1 + _NOTHING
+    ]
+    return [] if beside else components
+
+
+def warn_if_the_components_are_a_guess(df: pd.DataFrame, factor_cols: list[str]) -> None:
+    """Warn which factors were taken as the mixture components, when another set of them sums to 1 as well."""
+    sets = component_sets(df, factor_cols)
+    if len(sets) < 2:
+        return
+    others = " and ".join(f"({', '.join(names)})" for names in sets[1:3]) + (", among others," if len(sets) > 3 else "")
+    warnings.warn(
+        f"The factors {', '.join(sets[0])} were taken as the components of the mixture, since they sum to 1 in every "
+        f"run, but {others} would do as well: the runs do not say which are components and which are process factors. "
+        "The design of generate_design carries that with its runs. For other runs, make them an Expt and set its "
+        "pi_region to DesignRegion(factors).to_dict(), with type='mixture' for each component.",
+        category=UserWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 #: A total of the factors is constant to rounding, or nearly so, when it varies over the runs by no more than this
