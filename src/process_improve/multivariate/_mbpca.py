@@ -45,6 +45,7 @@ from ._diagnostics import _select_rows, _t2_score_sd, cumulative_block_t2
 from ._limits import JudgedRows, spe_limit_for
 from ._nipals import quick_regress, row_regression_divisors, ssq
 from ._preprocessing import MCUVScaler
+from .plots import super_score_figure
 
 try:
     import plotly.graph_objects as go
@@ -1043,32 +1044,12 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
         return out
 
     def super_score_plot(self, pc_horiz: int = 1, pc_vert: int = 2) -> go.Figure:
-        """Scatter plot of MBPCA super-scores for two components."""
+        """Scatter plot of MBPCA super-scores for two components.
+
+        A model of one component has its super-scores drawn, by default, against the order of the rows.
+        """
         check_is_fitted(self, "super_scores_")
-        a_max = self.n_components_
-        if not (1 <= pc_horiz <= a_max and 1 <= pc_vert <= a_max):
-            raise ValueError(f"pc_horiz and pc_vert must be in 1..{a_max}.")
-        x = self.super_scores_[pc_horiz].to_numpy()
-        y = self.super_scores_[pc_vert].to_numpy()
-        labels = [str(i) for i in self.super_scores_.index]
-        fig = go.Figure(
-            data=[
-                go.Scatter(
-                    x=x,
-                    y=y,
-                    mode="markers+text",
-                    text=labels,
-                    textposition="top center",
-                    name="Super-scores",
-                )
-            ]
-        )
-        fig.update_layout(
-            xaxis_title=f"t_super[{pc_horiz}]",
-            yaxis_title=f"t_super[{pc_vert}]",
-            title=f"MBPCA super-score plot: PC{pc_horiz} vs PC{pc_vert}",
-        )
-        return fig
+        return super_score_figure(self.super_scores_, "MBPCA", pc_horiz, pc_vert)
 
     def super_loadings_bar_plot(self, component: int = 1) -> go.Figure:
         """Bar plot of MBPCA super-loadings for a single component."""

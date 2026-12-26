@@ -13,12 +13,13 @@ from __future__ import annotations
 import functools
 import inspect
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypeAlias, cast
 
 import numpy as np
 import pandas as pd
 from scipy import sparse
+from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.model_selection import KFold, RepeatedKFold, RepeatedStratifiedKFold, StratifiedKFold
 from sklearn.utils import Bunch
 from sklearn.utils.validation import check_array
@@ -182,6 +183,21 @@ def score_variances(scores: np.ndarray, weights: np.ndarray | None) -> np.ndarra
     if weights is None:
         return np.diag(scores.T @ scores) / (scores.shape[0] - 1)
     return weighted_variance(scores, weights, about_zero=True)
+
+
+def residuals_as_weighted(residuals: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """Return a fit's residual rows, each scaled so that ``E'E / (N - 1)`` over all of them is the weighted one.
+
+    Trimmed score regression adds that matrix to the score variances, which :func:`score_variances`
+    measures over the rows of a weighted fit in their weights. Unscaled, a new row with a missing
+    cell was scored from the rows the fit had set aside, at their full residual (#1986). An
+    unweighted fit's residuals come back as they are.
+    """
+    if weights is None:
+        return residuals
+    n_rows = effective_rows(weights)
+    factor = np.sqrt(weights / weights.sum() * n_rows / (n_rows - 1) * (weights.size - 1))
+    return residuals * factor[:, np.newaxis]
 
 
 def fitted_rows(model: object, n_rows: int) -> float:
@@ -376,7 +392,8 @@ def components_to_fit(
     No more components than the smaller of ``n_rows`` and ``n_columns`` can be computed. PCA, PLS
     and OPLS cut a larger count to it with this warning; the other members of the family went on
     into a raw numpy error, a ``RuntimeWarning``, or components fitted to rounding noise (#1149).
-    ``None`` asks for that many. The constructor parameter stays as the caller set it, as sklearn's
+    ``None`` asks for that many, or for as many as the variance of the data then gives
+    (:func:`ends_with_the_variance`). The constructor parameter stays as the caller set it, as sklearn's
     ``clone`` needs: the count is the fitted ``n_components_``.
 
     Parameters
@@ -416,6 +433,124 @@ def components_to_fit(
         )
         return most
     return int(n_components)
+
+
+def ends_with_the_variance(n_components: int | None, most: int, extracted: int) -> bool:
+    """Say whether a fit whose data ran out of variance ends with the components it has, rather than fail (#1986).
+
+    :func:`components_to_fit` gives the most components the two sizes of the data allow, and the
+    data can give fewer: ``N`` rows that are centered have a rank of ``N - 1`` at most, and columns
+    that repeat each other lower it. ``None`` asked for as many as the data support, so it ends
+    there; so does a count that was cut to the sizes, with a warning that names the count fitted. A
+    count within the sizes is the caller's own, and the fit refuses it.
+
+    Parameters
+    ----------
+    n_components : int or None
+        The count asked for.
+    most : int
+        The count :func:`components_to_fit` made of it.
+    extracted : int
+        The components fitted before the variance ran out. With none there is no model.
+
+    Returns
+    -------
+    bool
+        Whether the ``extracted`` components are the model.
+    """
+    if extracted == 0 or (n_components is not None and n_components <= most):
+        return False
+    if n_components is not None:
+        warnings.warn(
+            f"The data have variance for {extracted} component{'s' if extracted > 1 else ''} only, so that many "
+            f"were fitted, not {most}.",
+            SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return True
+
+
+def keep_components(model: object, names: Sequence[str], count: int) -> None:
+    """Cut each named array of a model, a component in each last-axis place, to the first ``count`` components."""
+    for name in names:  # a copy, laid out in memory as an array made for that count
+        setattr(model, name, getattr(model, name)[..., :count].copy())
+    model.n_components_ = count  # type: ignore[attr-defined]
+
+
+def score_observed(
+    metric: Callable[..., float | np.ndarray],
+    y: DataMatrix,
+    y_hat: pd.DataFrame,
+    sample_weight: np.ndarray | None = None,
+    *,
+    multioutput: str | Sequence[float] = "uniform_average",
+    **kwargs: object,
+) -> float | np.ndarray:
+    """Return a scikit-learn regression metric over the cells of Y that are present (#1986).
+
+    ``fit`` takes a Y with missing cells, and scikit-learn's metrics refuse one. A complete Y goes to
+    the metric as it is. Otherwise each column is judged over its own observed cells, and the
+    columns are combined as ``multioutput`` says, as the metric combines them for a complete Y. A
+    column the metric cannot judge is left out: one with no observed cell and, for R², one with a
+    single cell. With no column left the score is NaN, with a warning.
+
+    Parameters
+    ----------
+    metric : callable
+        One of scikit-learn's regression metrics.
+    y : array-like of shape (n_samples,) or (n_samples, n_targets)
+        The observed values, NaN where one is missing.
+    y_hat : pd.DataFrame of shape (n_samples, n_targets)
+        The predictions.
+    sample_weight : np.ndarray of shape (n_samples,), optional
+        The weights of the rows.
+    multioutput : str or sequence of float
+        How ``metric`` combines the columns: ``"uniform_average"``, ``"raw_values"``, one weight
+        per column, or, for R², ``"variance_weighted"``.
+    **kwargs
+        Passed to ``metric``.
+
+    Returns
+    -------
+    float or np.ndarray
+        What ``metric`` returns: an array, of the columns judged, for ``"raw_values"``.
+    """
+    missing = pd.DataFrame(y).isna().to_numpy()
+    if not missing.any():
+        return metric(y, y_hat, sample_weight=sample_weight, multioutput=multioutput, **kwargs)
+    observed, predicted = pd.DataFrame(y).to_numpy(dtype=float, na_value=np.nan), np.asarray(y_hat, dtype=float)
+    weights = np.ones(len(observed)) if sample_weight is None else np.ravel(sample_weight)
+    values, spreads = np.full(observed.shape[1], np.nan), np.zeros(observed.shape[1])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UndefinedMetricWarning)  # NaN for one cell, which is left out below
+        # With 0 for each gap, for the metric to refuse what it refuses of a complete Y, in its own words: another
+        # number of rows or columns, an infinite value, a multioutput it does not know.
+        filled = [np.where(np.isnan(block), 0.0, block) for block in (observed, predicted)]
+        metric(*filled, sample_weight=sample_weight, multioutput=multioutput, **kwargs)
+        for m in range(observed.shape[1]):
+            seen = ~missing[:, m] & (weights != 0)
+            if seen.any():
+                actual, weight = observed[seen, m], weights[seen]
+                values[m] = metric(actual, predicted[seen, m], sample_weight=weight, **kwargs)
+                spreads[m] = weight @ (actual - np.average(actual, weights=weight)) ** 2
+    judged = ~np.isnan(values)
+    if isinstance(multioutput, str):
+        if multioutput == "raw_values" and judged.any():
+            return values[judged]
+        # Columns that do not vary have no spread to weigh them by: they count equally, as the metric counts them.
+        by_spread = multioutput == "variance_weighted" and spreads[judged].any()
+        column_weights = spreads if by_spread else np.ones_like(spreads)
+    else:
+        column_weights = np.asarray(multioutput, dtype=float)
+        judged &= column_weights != 0
+    if not judged.any():
+        warnings.warn(
+            "The score is NaN: no column of Y has enough observed values to judge its predictions by.",
+            UndefinedMetricWarning,
+            stacklevel=user_stacklevel(),
+        )
+        return float("nan")
+    return float(np.average(values[judged], weights=column_weights[judged]))
 
 
 def refuse_empty_block(block: DataMatrix, label: str) -> None:

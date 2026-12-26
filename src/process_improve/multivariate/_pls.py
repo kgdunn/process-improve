@@ -25,7 +25,7 @@ from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted, validate_data
 from tqdm import tqdm
 
-from .._linalg import safe_inverse
+from .._linalg import relative_tolerance, safe_inverse
 from .._random import sklearn_random_state
 from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
@@ -56,13 +56,18 @@ from ._common import (
     check_y_varies,
     components_to_fit,
     constant_columns,
+    ends_with_the_variance,
     epsqrt,
+    fitted_rows,
+    keep_components,
     largest_ssq_column,
     one_unless_supported,
     pooling_scale,
     refuse_empty_block,
+    residuals_as_weighted,
     resolve_loop_settings,
     rms_held_out_error,
+    score_observed,
     score_variances,
     unobserved_columns,
     user_stacklevel,
@@ -325,6 +330,10 @@ def _former_keyword(estimator: str, former: dict[str, bool], warn_on_uncentered:
     return former["warn_on_uncentred"]
 
 
+#: The arrays _fit_nipals fills in, a column per component.
+_COMPONENT_ARRAYS = ("_scores", "y_scores_", "_x_weights", "y_weights_", "_x_loadings", "y_loadings_")
+
+
 class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator):
     """Projection to Latent Structures (PLS) regression with diagnostics.
 
@@ -339,7 +348,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Number of latent components to extract. ``None`` asks for as many
         components as the data supports: it is resolved at fit time to
         ``min(n_samples, n_features)``, which is also the ceiling an explicit
-        request is clamped to (with a ``SpecificationWarning``). The resolved
+        request is clamped to (with a ``SpecificationWarning``). When the
+        variance of X or of Y runs out before that count, as X's does after
+        ``n_samples - 1`` components of centered data with no more rows than
+        columns, the fit ends there. The resolved
         count is available on the fitted attribute ``n_components_``.
     scale : bool, default=True
         Mean-center and unit-variance-scale both the X and Y blocks internally
@@ -750,7 +762,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         self._x_loadings = np.zeros((K, A))
         self.y_loadings_ = np.zeros((M, A))
 
-        # Every component fills its entry; a fit that stops early raises.
+        # Every component fills its entry; a fit that ends early raises, or drops the entries it did not fill.
         timing, iterations = np.zeros(A), np.zeros(A)
         self.fitting_info_ = {"timing": timing, "iterations": iterations}
 
@@ -762,8 +774,16 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         for a in range(A):
             start_time = time.time()
 
-            check_variance_left("X", Xd, a, x_size)
-            check_variance_left("Y", Yd, a, y_size)
+            try:
+                check_variance_left("X", Xd, a, x_size)
+                check_variance_left("Y", Yd, a, y_size)
+            except NotEnoughVarianceError:
+                if not ends_with_the_variance(self.n_components, A, a):
+                    raise
+                A = a
+                keep_components(self, _COMPONENT_ARRAYS, A)
+                self.fitting_info_ = {"timing": timing[:A], "iterations": iterations[:A]}
+                break
             # Y has variance left, but none that X can still reach (#913): this component, and every later one,
             # takes the largest direction left in X (X as its own target) rather than iterating to max_iter.
             exhausted = exhausted or y_is_exhausted("PLS", a, [Xd], Yd, reach)
@@ -844,6 +864,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             # In PLS mode A (PLSRegression), y_weights == y_loadings
             self.y_weights_[:, a] = c_a.flatten()
 
+        if sample_weight is not None:
+            self._rebuild_scores(X_given, Y_given)
+
+    def _rebuild_scores(self, X_given: np.ndarray, Y_given: np.ndarray) -> None:
+        """Set a weighted fit's scores on the original sample scale, from the blocks before their weights."""
         # Weighted fit post-fix (#394): the NIPALS scores stored above are on
         # the sqrt(w)-rescaled rows (T_w = sqrt(W) @ T_orig). Recover
         # original-scale scores by projecting the unweighted rows again, one
@@ -851,20 +876,18 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # row with a missing cell keeps its score (#1149). With every cell present
         # this is T = X @ W (P'W)^{-1}, the identity behind direct_weights_. It
         # also gives a zero-weight row, which NIPALS leaves at zero, its score.
-        if sample_weight is not None:
-            x_left, y_left = X_given, Y_given
-            lengths = np.sum(self.y_loadings_**2, axis=0)
-            for a in range(A):
-                w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], self.y_loadings_[:, [a]]
-                t_a = quick_regress(x_left, w_a, per="row")
-                self._scores[:, a] = t_a.ravel()
-                x_left = x_left - t_a @ p_a.T
-                # y_scores are diagnostic only: u_a = Y_a c_a / (c_a' c_a) on the unweighted, deflated Y.
-                # A component along X alone (#913) has a Y-loading of exact zeros. Any other is rebuilt,
-                # however small its Y-loading, so in any units of each column of Y (#1149).
-                if lengths[a] > 0:
-                    self.y_scores_[:, a] = quick_regress(y_left, c_a, per="row").ravel()
-                y_left = y_left - t_a @ c_a.T
+        x_left, y_left = X_given, Y_given
+        y_loadings, y_scores = np.asarray(self.y_loadings_), np.asarray(self.y_scores_)  # the arrays themselves
+        for a in range(self.n_components_):
+            w_a, p_a, c_a = self._x_weights[:, [a]], self._x_loadings[:, [a]], y_loadings[:, [a]]
+            t_a = quick_regress(x_left, w_a, per="row")
+            self._scores[:, a] = t_a.ravel()
+            x_left = x_left - t_a @ p_a.T
+            # y_scores are diagnostic only: u_a = Y_a c_a / (c_a' c_a) on the unweighted, deflated Y.
+            # A component along X alone (#913) has a Y-loading of exact zeros, for which the regression gives 0.
+            # Any other is rebuilt, however small its Y-loading, so in any units of each column of Y (#1149).
+            y_scores[:, a] = quick_regress(y_left, c_a, per="row").ravel()
+            y_left = y_left - t_a @ c_a.T
 
     def _fit_imputed(
         self,
@@ -1185,6 +1208,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             self._fit_nipals(X, Y, A, settings, sample_weight=sample_weight)
         else:
             X, Y = self._fit_imputed(unscaled_x, unscaled_y, A, settings, sample_weight=sample_weight)
+        A = self.n_components_  # as many as the variance gave, when that is fewer
         # Named once the fit has not refused the blocks, so a block with no variance at all gets that error alone.
         constant_columns(unscaled_x, "X", self)
         constant_columns(unscaled_y, "Y", self)
@@ -1230,7 +1254,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # A missing training cell has no residual, so it enters as zero.
         # Y is floats; an integer X, unscaled, subtracts and sums as floats would.
         X_values, Y_values = X.to_numpy(), Y.to_numpy()
-        self._x_residuals = np.nan_to_num(X_values - T @ P.T)
+        # A weighted fit's rows count by their weights, as in the score variances (#1986).
+        self._x_residuals = residuals_as_weighted(np.nan_to_num(X_values - T @ P.T), sample_weight)
         self.scaling_factor_for_scores_ = pd.Series(
             np.sqrt(self.explained_variance_),
             index=component_names,
@@ -1388,10 +1413,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         Returns
         -------
         score : float
-            R² of ``self.predict(X)`` w.r.t. *Y*.
+            R² of ``self.predict(X)`` w.r.t. *Y*, averaged over the Y columns with
+            equal weights. A column with missing cells is judged over the cells it has.
         """
-        y_pred = self.predict(X)
-        return float(r2_score(Y, y_pred, sample_weight=sample_weight))
+        return float(score_observed(r2_score, Y, self.predict(X), sample_weight))
 
     def predict(self, X: DataMatrix) -> pd.DataFrame:
         """Predict Y for new observations.
@@ -3165,6 +3190,21 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             conf_level=conf_level,
         )
 
+    def _has_no_residual(self) -> bool:
+        """Say whether the residuals of every response are rounding error, in any units of Y (#1986).
+
+        They are judged against the spread of the predictions, as the fit judges whether Y has
+        variance left, and against the rounding of the predictions themselves, which is larger for a
+        response far from 0. One response with a residual shows that the fit had freedom left, so
+        another without one is then fitted exactly because it follows X exactly.
+        """
+        errors, fitted = self.rmse_.iloc[:, -1].to_numpy(), self.predictions_.to_numpy()
+        if self._row_weights is not None:  # the rows rmse_ is measured over
+            fitted = fitted[self._row_weights > 0]
+        spreads = [relative_tolerance(column) for column in (fitted - fitted.mean(axis=0)).T]
+        roundings = [relative_tolerance(column, rtol=1e-14) for column in fitted.T]
+        return not np.any(errors > np.maximum(spreads, roundings))
+
     def prediction_interval(
         self,
         X: DataMatrix,
@@ -3182,7 +3222,13 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
         where ``s_E`` is the residual error standard deviation, ``T2_new`` is
         the Hotelling's T² of the new observation, ``N`` is the number of
-        calibration samples, and ``t`` is the Student-t quantile.
+        calibration samples, and ``t`` is the Student-t quantile on
+        ``N - A - 1`` degrees of freedom. For a fit with ``sample_weight``,
+        and for :class:`PRM`, ``N`` is the effective number of rows,
+        ``(sum w)**2 / sum(w**2)``: the count of ones for weights of 0 and 1.
+        At least one degree of freedom is used. A centered fit of 5 components to
+        6 rows leaves none and fits its rows exactly: with no residual, and no
+        ``cv_result``, it has no interval.
 
         Parameters
         ----------
@@ -3203,22 +3249,40 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             With keys ``y_hat`` (point predictions), ``lower`` and ``upper``
             (prediction-interval bounds) - each a DataFrame of shape
             (n_new, n_targets) - and ``conf_level``.
+
+        Raises
+        ------
+        ValueError
+            If ``conf_level`` is out of range; if ``cv_result`` has no ``rmse_cv``; or,
+            without a ``cv_result``, if ``N - A - 1`` is below 1 and the residuals of
+            every response are zero to rounding error.
         """
         check_is_fitted(self, "beta_coefficients_")
         if not (0.5 < conf_level < 1.0):
             raise ValueError(f"conf_level must be between 0.5 and 1.0, got {conf_level}.")
 
+        # the rows the fit used, each by its weight, as rmse_ and T2 are measured over them (#1986)
+        n_samples = fitted_rows(self, self.n_samples_)
+        n_components = int(self.n_components_)
+        df = n_samples - n_components - 1
+        # Of a fit with as many components as its rows can give, the residual is rounding error: taken as one degree
+        # of freedom it gave an interval of no width, which missed every new row (#1986). An uncentered or a weighted
+        # fit can count below 1 and have a residual still; cv_result brings an error of its own.
+        if cv_result is None and df < 1 and self._has_no_residual():
+            raise ValueError(
+                f"There is no prediction interval: {n_components} components fit the {n_samples:.4g} rows exactly, so "
+                "there is no residual to estimate the prediction error from. Fit fewer components, or more rows, or "
+                "pass the cv_result of cross_validate. predict() gives the predictions without an interval."
+            )
+        df = max(df, 1)
+
         diagnostics = self.diagnose(X)
         y_hat = diagnostics.y_hat
         t2_new = diagnostics.cumulative_hotellings_t2.iloc[:, -1].to_numpy()
 
-        n_samples = self.n_samples_
-        n_components = int(self.n_components_)
-
         # Residual error std per Y variable: prefer the cross-validated RMSE
         # when a cross_validate() result is supplied (calibration RMSE is
         # optimistic for genuinely new observations).
-        df = max(n_samples - n_components - 1, 1)
         if cv_result is not None:
             if cv_result.get("rmse_cv") is None:
                 raise ValueError(
