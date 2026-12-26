@@ -61,6 +61,7 @@ from process_improve.experiments._analyses.mixture import (
     BLEND_SUM_TOLERANCE,
     EFFECT_DIRECTIONS,
     _mixture_components,
+    component_limits,
     run_mixture_anova,
     run_mixture_effects,
     run_mixture_lenth,
@@ -119,6 +120,7 @@ from process_improve.experiments.designs_utils import (
     WHOLE_PLOT_COL,
 )
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
+from process_improve.experiments.structures import Expt
 
 logger = logging.getLogger(__name__)
 
@@ -408,7 +410,15 @@ def _stand_in_factors(
     if not stand_ins:
         return df, model, factor_cols, stand_ins
     model = model if model in _NAMED_MODELS else with_stand_ins(model, stand_ins)
-    return df.rename(columns=stand_ins), model, [stand_ins.get(c, c) for c in factor_cols], stand_ins
+    renamed = df.rename(columns=stand_ins)
+    if isinstance(renamed, Expt) and (region := renamed.pi_region):  # a design's region names the factors too
+        renamed.pi_region = region | {
+            "factors": [f | {"name": stand_ins.get(f["name"], f["name"])} for f in region["factors"]],
+            "constraints": [
+                c | {"expression": with_stand_ins(c["expression"], stand_ins)} for c in region["constraints"]
+            ],
+        }
+    return renamed, model, [stand_ins.get(c, c) for c in factor_cols], stand_ins
 
 
 _Named = TypeVar("_Named")
@@ -1256,7 +1266,10 @@ def _mixture_handlers(fit: _Fit) -> dict[str, Callable[[], dict[str, Any]]]:
         "anova": lambda: _noted(run_mixture_anova(fit.ols, fit.factor_cols), _no_intercept_note(fit.ols)),
         "significance": lambda: run_mixture_significance(fit.ols, fit.factor_cols, fit.alpha),
         "effects": lambda: run_mixture_effects(
-            with_error(fit.ols, fit.sigma, fit.error), fit.factor_cols, fit.effect_direction
+            with_error(fit.ols, fit.sigma, fit.error),
+            fit.factor_cols,
+            fit.effect_direction,
+            component_limits(getattr(fit.df, "pi_region", None), fit.factor_cols),
         ),
         "lenth_method": run_mixture_lenth,
     }
@@ -1936,7 +1949,11 @@ def analyze_experiment(  # noqa: PLR0913
         no lower bounds the two are the same. With lower bounds alone, Piepel's line covers a
         component's whole range, where Cox's leaves the region part of the way; the result's
         ``effect_range`` gives the span each effect is over, and ``effect_direction`` the
-        direction. Other models take no direction, and the option does nothing for them.
+        direction. The runs of a design from ``generate_design`` carry its region
+        (``pi_region`` of the design's ``Expt``, which a column assigned to it leaves as it is),
+        and each span then stays inside it. Other runs give only the range of each single component, so an
+        end of a span can be a blend that a limit on several components together rules out;
+        ``effects_note`` says which holds. Other models take no direction, and the option does nothing for them.
     box_cox_shifts : Sequence[float] or None
         For ``"box_cox"``, which must be in ``analysis_type``: the shifts to search together with
         the power, for the shifted family ``((y + shift)**lambda - 1) / lambda`` of Box and Draper

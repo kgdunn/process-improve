@@ -51,7 +51,11 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 from process_improve._linalg import relative_tolerance
 from process_improve.experiments._analyses._shared import has_error_variance, with_percent_of_total
 from process_improve.experiments._analyses.ols_extractors import has_labels, inseparable_note, marginal_tests
+from process_improve.experiments._count_rules import count_rules, without_count_rules
+from process_improve.experiments.designs_mixture_constrained import mixture_inequalities
+from process_improve.experiments.designs_mixture_process import split_constraints
 from process_improve.experiments.designs_utils import BLEND_SUM_TOLERANCE
+from process_improve.experiments.factor import Factor, FactorType, as_constraints
 
 #: The directions a component's effect is read along: Cox's, and Piepel's.
 EFFECT_DIRECTIONS = ("cox", "piepel")
@@ -262,6 +266,8 @@ def run_mixture_significance(
 
 #: A proportion this small is rounding, not something a component holds.
 _NOTHING = 1e-9
+#: A blend passes a limit, a row of unit length, only by more than this: the rounding of a computed vertex.
+_ROUNDING = 1e-12
 
 
 def _origin(low: np.ndarray, direction: str) -> np.ndarray:
@@ -272,10 +278,41 @@ def _origin(low: np.ndarray, direction: str) -> np.ndarray:
     return low if direction == "piepel" and low.sum() < 1.0 - _NOTHING else np.zeros_like(low)
 
 
+#: The straight limits of a region of blends, ``a @ x <= b``: one row of ``a`` and one entry of ``b`` for each.
+Limits = tuple[np.ndarray, np.ndarray]
+
+
+def component_limits(region: dict[str, Any] | None, components: list[str]) -> tuple[Limits | None, bool]:
+    """Return the straight limits of a region's *components*, their columns in that order, and whether it is in pieces.
+
+    *region* is the dict form of a :class:`~process_improve.experiments.region.DesignRegion`. Without one, or for one
+    whose mixture components are not the *components*, there are no limits. A ``min_when_used`` or a limit on how
+    many components a blend uses puts the region in pieces; the straight limits are those of the pieces together.
+    """
+    factors = [Factor(**factor) for factor in (region or {}).get("factors", [])]
+    parts = [f for f in factors if f.type == FactorType.mixture]
+    names = [f.name for f in parts]
+    if region is None or sorted(names) != sorted(components):
+        return None, False
+    others = [f for f in factors if f.type != FactorType.mixture]
+    constraints, _ = split_constraints(as_constraints(region.get("constraints")) or [], parts, others)
+    a_mat, b_vec = mixture_inequalities(parts, without_count_rules(constraints))
+    in_pieces = bool(count_rules(constraints, parts)) or any(f.min_when_used is not None for f in parts)
+    return (a_mat[:, [names.index(c) for c in components]], b_vec), in_pieces
+
+
 def effect_span(
-    reference: np.ndarray, low: np.ndarray, high: np.ndarray, i: int, direction: str = "cox"
+    reference: np.ndarray,
+    low: np.ndarray,
+    high: np.ndarray,
+    i: int,
+    direction: str = "cox",
+    limits: Limits | None = None,
 ) -> tuple[float, float]:
-    """Feasible span of ``x_i`` on its line through ``reference``, within the component bounds."""
+    """Feasible span of ``x_i`` on its line through ``reference``, within the component bounds and the *limits*.
+
+    Where the line meets the *limits* at the reference blend alone, or nowhere, the span is that blend.
+    """
     origin = _origin(low, direction)
     total = 1.0 - origin.sum()
     above = reference - origin
@@ -287,7 +324,18 @@ def effect_span(
         # x_j - origin_j = held * (total - (x_i - origin_i)) / rest must stay within component j's bounds.
         start = max(start, origin[i] + total - (high[j] - origin[j]) * rest / held)
         stop = min(stop, origin[i] + total - (low[j] - origin[j]) * rest / held)
-    return float(start), float(stop)
+    if limits is None:
+        return float(start), float(stop)
+    a_mat, b_vec = limits
+    first, last = (effect_blend(reference, low, i, end, direction) for end in (start, stop))
+    past, change = a_mat @ first - b_vec, a_mat @ (last - first)
+    # A limit is cut at only where an end passes it by more than rounding, so the bounds alone change no digit.
+    entering, leaving = (change < 0) & (past > _ROUNDING), (change > 0) & (past + change > _ROUNDING)
+    enter = float((-past[entering] / change[entering]).max(initial=0.0))
+    leave = float((-past[leaving] / change[leaving]).min(initial=1.0))
+    if (leave - enter) * (stop - start) <= _NOTHING:
+        return float(reference[i]), float(reference[i])
+    return float(start + enter * (stop - start)), float(stop - (1.0 - leave) * (stop - start))
 
 
 def effect_blend(reference: np.ndarray, low: np.ndarray, i: int, x_i: float, direction: str = "cox") -> np.ndarray:
@@ -325,16 +373,43 @@ def cox_reference(blends: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndar
     return reference, blends.min().to_numpy(), blends.max().to_numpy()
 
 
+def _span_note(limits: Limits | None, in_pieces: bool, unmoved: list[str]) -> str:
+    """Say what limits the spans the effects are over."""
+    if limits is None:
+        return (
+            "Only the range that each single component takes in the runs limits a span: the region of the design is "
+            "not known here, so an end of a span can be a blend that a limit on several components together rules out."
+        )
+    note = "Each span lies inside the region the design was made for."
+    if in_pieces:
+        note = (
+            "Each span lies inside the straight limits of the region the design was made for, but can hold blends "
+            "that a min_when_used or a limit on the number of components used rules out."
+        )
+    if unmoved:
+        note += (
+            f" The region leaves {', '.join(unmoved)} no span along this direction, so there is no effect to read: "
+            "it is given as 0, with no standard error."
+        )
+    return note
+
+
 def run_mixture_effects(
-    ols_result: RegressionResultsWrapper, components: list[str], direction: str = "cox"
+    ols_result: RegressionResultsWrapper,
+    components: list[str],
+    direction: str = "cox",
+    region: tuple[Limits | None, bool] = (None, False),
 ) -> dict[str, Any]:
     """Effects of the components along their Cox or Piepel directions, from the full fitted model.
 
     The reference blend is the centroid of the distinct blends in the design, which is
     the simplex centroid for a symmetric design over the whole simplex. Each component
     is moved over the span of its line that stays within the range every component
-    takes in the design, so a constrained region is not extrapolated beyond. The effect
-    is the fitted response at the end of that span minus the response at its start.
+    takes in the design and, with the limits of the design's *region* (from
+    :func:`component_limits`), inside that region. Without them a limit on several
+    components together is not seen, and an end of a span can lie outside it; the note
+    of the effects says which holds. The effect is the fitted response at the end of
+    that span minus the response at its start.
 
     For ``direction="piepel"`` the lower bounds are the least of each component in the design.
     """
@@ -351,13 +426,18 @@ def run_mixture_effects(
     effects: dict[str, float] = {}
     std_errors: dict[str, float | None] = {}
     spans: dict[str, list[float]] = {}
+    limits, in_pieces = region
+    unmoved = []
     for i, component in enumerate(linear):
-        start, stop = effect_span(reference, low, high, i, direction)
+        start, stop = effect_span(reference, low, high, i, direction, limits)
         ends = pd.DataFrame([effect_blend(reference, low, i, end, direction) for end in (start, stop)], columns=linear)
         predicted = np.asarray(ols_result.predict(ends), dtype=float)
         effects[component] = float(predicted[1] - predicted[0])
         std_errors[component] = None if covariance is None else _contrast_std_error(ols_result, info, ends, covariance)
         spans[component] = [start, stop]
+        if limits is not None and start == stop:
+            std_errors[component] = None
+            unmoved.append(component)
     return {
         "effects": effects,
         "effect_std_errors": std_errors,
@@ -367,7 +447,8 @@ def run_mixture_effects(
         "effects_note": (
             "Mixture model: each effect is the change in the fitted response as the component moves along "
             f"its {_DIRECTION_NOTES[direction]} through the "
-            "reference blend, over the span listed in effect_range. Non-linear blending terms are included. "
+            f"reference blend, over the span listed in effect_range. {_span_note(limits, in_pieces, unmoved)} "
+            "Non-linear blending terms are included. "
             "effect_std_errors gives each effect's standard error (from sigma or the error when one is given), "
             "None when there is no error variance or the design cannot estimate the effect."
         ),
