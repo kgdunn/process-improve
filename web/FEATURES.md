@@ -234,7 +234,8 @@ Also:
     three levels or more, the designs are listed with their runs, spare runs and power only.
 - **What each factor can be set to.** A pressure cannot go below zero, nor a fraction past 1.
   Type a factor's lowest or highest possible setting under the factors, and the path of
-  steepest ascent stops before it, and the next study's ranges stay inside it.
+  steepest ascent stops before it, and the next study's ranges stay inside it: a range
+  centered on a run near it is cut there, and the page says so.
   - *Details:* Optional, for each numeric factor; the study's range lies inside it. A design
     whose runs pass it, as a rotatable design's axial runs can, names those runs. A study
     with a possible range is saved in study format 15.

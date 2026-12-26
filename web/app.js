@@ -102,6 +102,7 @@ import {
   climb,
   movesOn,
   nextRanges,
+  rangesAbout,
   noGoalSentence,
   noIntervalSentence,
   num,
@@ -9803,7 +9804,7 @@ function pathPart(path, stopped = false) {
     const runOf = (i) => design.rows[at[i]][order] ?? at[i] + 1;
     part.append(said("", pathWords(verdict, runOf, results, info)));
     if (verdict.best !== null) {
-      button("path-study", "button", `Start a new study centered on run ${runOf(verdict.best)}`, () => startMovedStudy(centredOn(factors, settings[verdict.best])));
+      button("path-study", "button", `Start a new study centered on run ${runOf(verdict.best)}`, () => startCentredStudy(settings[verdict.best], `run ${runOf(verdict.best)}`));
     }
     button("path-remove", "link", "Take these runs off the run sheet", removePathRuns);
   }
@@ -9821,15 +9822,13 @@ function pathWords(verdict, runOf, results, info) {
   return `Each run did better than the one before. ${best} A new study centered there can go further.`;
 }
 
-/** The factors of a new study centered on a run: each numeric factor's range as wide as it is, with the run's setting at its middle. */
-function centredOn(factors, run) {
-  const clean = (x) => Number(x.toPrecision(12));
-  return factors.map((f) => {
-    const middle = Number(run[f.name]);
-    if (isCategorical(f) || !Number.isFinite(middle)) return { ...f };
-    const half = (f.high - f.low) / 2;
-    return { ...f, low: clean(middle - half), high: clean(middle + half) };
-  });
+/** Start the new study centered on a run (best.js rangesAbout), and say which ranges its possible settings cut. */
+async function startCentredStudy(run, called) {
+  const { factors, possible } = state.design.spec;
+  const { ranges, cut } = rangesAbout(factors, run, possible);
+  const [range, it, middle] = cut.length === 1 ? ["range", "it", "its middle"] : ["ranges", "they", "their middle"];
+  const said = `The ${range} of ${listNames(cut)} would pass what ${it} can be set to, so the page cut ${it === "it" ? "it" : "them"} there: ${called} is not at ${middle}.`;
+  await startMovedStudy(ranges, false, cut.length ? said : "");
 }
 
 /**
@@ -9893,7 +9892,7 @@ const rangeWords = (f) =>
 /** The new study the best settings point to: each factor's range now and moved, and the button that starts it in Design. */
 function movedStudy(best) {
   const factors = state.design.spec.factors;
-  const moved = nextRanges(best, factors);
+  const moved = nextRanges(best, factors, state.design.spec.possible);
   const start = el("button", "button", "Start a new study with these ranges");
   start.type = "button";
   start.id = "next-study";
@@ -10028,9 +10027,9 @@ async function simulateFrom(before) {
 /**
  * Start the new study the best settings point to, in Design: this study's brief and design with the moved ranges, its
  * runs not yet made. This study stays in Your studies. Runs as given are made for one study only, so the new one has
- * its design picked for it.
+ * its design picked for it. ``note`` is said after the status, when there is more to know of the ranges.
  */
-async function startMovedStudy(factors, widened = false) {
+async function startMovedStudy(factors, widened = false, note = "") {
   const spec = state.design.spec;
   const given = spec.design_type === GIVEN;
   // The new study is the next round of this one's campaign, when this one is a study the browser keeps: it names
@@ -10044,7 +10043,7 @@ async function startMovedStudy(factors, widened = false) {
   if (given) designChosen = false;
   showPhase("plan");
   saveDraft();
-  setStatus(`A new study, its ranges ${widened ? "widened" : "moved"}: check they are safe to run, then make its run sheet.`);
+  setStatus(`A new study, its ranges ${widened ? "widened" : "moved"}: check they are safe to run, then make its run sheet.${note ? ` ${note}` : ""}`);
 }
 
 // ---------------------------------------------------------------- the worked example

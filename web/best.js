@@ -294,16 +294,40 @@ export function movesOn(best) {
 /**
  * The factors of the next study the best settings point to: each factor the steepest ascent (or descent) moves has its
  * range shifted by its fraction of half the range, to two significant figures, as ascentSentence says it; the others, and
- * every categorical factor, keep theirs. ``factors`` are the spec's.
+ * every categorical factor, keep theirs. ``factors`` are the spec's, and ``possible`` its lowest and highest possible
+ * settings by factor: a range that would pass one is moved back whole, as bootstrap._moved brings it back.
  */
-export function nextRanges(best, factors) {
+export function nextRanges(best, factors, possible = {}) {
   const slopes = best.ascent ?? {};
-  const clean = (x) => Number(x.toPrecision(12)); // 1 - 0.6 is 0.4, not 0.40000000000000002
   return factors.map((f) => {
     if (!(f.name in slopes) || typeof f.low !== "number") return { ...f };
     const step = Number(((slopes[f.name] * (f.high - f.low)) / 2).toPrecision(2));
-    return { ...f, low: clean(f.low + step), high: clean(f.high + step) };
+    const [lowest, highest] = possibleEnds(possible, f.name);
+    const held = Math.max(lowest - f.low, Math.min(highest - f.high, step));
+    return { ...f, low: rounded(f.low + held), high: rounded(f.high + held) };
   });
+}
+
+/** A factor's lowest and highest possible settings, an end not given as no bound. */
+const possibleEnds = (possible, name) => [possible[name]?.[0] ?? -Infinity, possible[name]?.[1] ?? Infinity];
+
+/**
+ * The factors of a new study centered on a run: each numeric factor's range as wide as it is, with the run's setting
+ * at its middle, and cut where it would pass the factor's lowest or highest possible setting (``possible``, as the
+ * spec has them). ``cut`` names the factors whose range was.
+ */
+export function rangesAbout(factors, run, possible = {}) {
+  const cut = [];
+  const ranges = factors.map((f) => {
+    if (typeof f.low !== "number" || !Number.isFinite(Number(run[f.name]))) return { ...f };
+    const [lowest, highest] = possibleEnds(possible, f.name);
+    const middle = Math.min(highest, Math.max(lowest, Number(run[f.name])));
+    const half = (f.high - f.low) / 2;
+    const [low, high] = [Math.max(lowest, rounded(middle - half)), Math.min(highest, rounded(middle + half))];
+    if (high - low < 2 * half * (1 - 1e-9)) cut.push(f.name);
+    return { ...f, low, high };
+  });
+  return { ranges, cut };
 }
 
 /** The shape of the fitted surface at a stationary point inside the ranges, as the page says it. */

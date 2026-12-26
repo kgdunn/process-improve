@@ -56,6 +56,7 @@ import {
   learnChecks as checksOf,
   movesOn,
   nextRanges,
+  rangesAbout,
   noGoalSentence,
   noIntervalSentence,
   num,
@@ -480,6 +481,40 @@ describe("where the best settings lie", () => {
       supplier,
     ]);
     assert.notEqual(moved[2], FACTORS[2], "a copy, so the study's own factors stay as they are");
+  });
+
+  test("no range of a next study passes what a factor can be set to", () => {
+    const ends = { T: [140, 230], P: [0.5, null], F: [null, 21] };
+    const supplier = { name: "S", low: "A", high: "B", units: "" };
+    for (const possible of [{}, ends]) {
+      const [lowest, highest] = [0, 1].map((end) => (name) => possible[name]?.[end] ?? (end ? Infinity : -Infinity));
+      const width = (f) => f.high - f.low;
+      for (const T of [140, 160, 200, 223.3, 230]) {
+        for (const P of [0.5, 0.62, 2]) {
+          for (const F of [5, 15, 21]) {
+            const { ranges, cut } = rangesAbout([...FACTORS, supplier], { T, P, F, S: "A" }, possible);
+            assert.deepEqual(ranges[3], supplier);
+            for (const [i, at] of [T, P, F].entries()) {
+              const [f, was] = [ranges[i], FACTORS[i]];
+              assert.ok(f.low >= lowest(f.name) && f.high <= highest(f.name), `${f.name} from ${f.low} to ${f.high}`);
+              assert.ok(f.low <= at && at <= f.high && width(f) >= width(was) / 2 - 1e-9, "the run is in it, and it is a range");
+              const whole = at - width(was) / 2 >= lowest(f.name) && at + width(was) / 2 <= highest(f.name);
+              assert.equal(cut.includes(f.name), !whole);
+              if (whole) assert.ok(Math.abs((f.low + f.high) / 2 - at) < 1e-9, "centered on the run");
+            }
+          }
+        }
+      }
+      for (const by of [-3, -0.6, 0.6, 1, 3]) {
+        for (const [i, f] of nextRanges({ ...WORKED, ascent: { T: by, P: by, F: by } }, FACTORS, possible).entries()) {
+          assert.ok(f.low >= lowest(f.name) && f.high <= highest(f.name), `${f.name} from ${f.low} to ${f.high}`);
+          assert.ok(Math.abs(width(f) - width(FACTORS[i])) < 1e-9, "moved whole");
+        }
+      }
+    }
+    // The run of WEB2-19: a path that stopped just short of the highest possible temperature.
+    const { ranges, cut } = rangesAbout(FACTORS, { T: 223.3, P: 2, F: 15 }, { T: [null, 230] });
+    assert.deepEqual([ranges[0].low, ranges[0].high, cut], [198.3, 230, ["T"]]);
   });
 
   test("a target reached: other settings reach it too", () => {
