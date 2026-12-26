@@ -933,7 +933,8 @@ def test_asca_with_one_factor_moved_at_a_time_has_no_term_of_its_own() -> None:
     assert (columns["A:B"][:, 0] == 0).all()
     full = np.column_stack([np.ones(len(design)), *columns.values()])
     for term in (slice(1, 3), slice(3, 5), slice(5, 9)):
-        assert np.linalg.matrix_rank(np.delete(full, term, axis=1)) == np.linalg.matrix_rank(full) == 5
+        without_the_term = np.delete(full, term, axis=1)
+        assert np.linalg.matrix_rank(without_the_term) == np.linalg.matrix_rank(full) == 5
     with (
         pytest.warns(UserWarning, match="The design is unbalanced"),
         pytest.warns(SpecificationWarning, match=r"those it has: A \(0 of 2\), B \(0 of 2\), A:B \(0 of 4\)\."),
