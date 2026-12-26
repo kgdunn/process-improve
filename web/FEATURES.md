@@ -397,7 +397,9 @@ Also:
     goals it met, and how many goals the What-if row's settings meet or likely meet. A
     response's goal is the window typed for it, else its acceptable range in the balance:
     at least its low end to maximize, at most its high end to minimize. The word reads the
-    95% prediction interval for one new run against the goal shaded. Each picture has the 95%
+    95% prediction interval for one new run against the goal shaded: "inside" or "outside"
+    when all of it is, else "likely inside" only when a new run is at least as likely to be
+    inside the goal as not, by its t distribution. Each picture has the 95%
     confidence band, and its line is dashed where the settings lie beyond the runs; a
     response's pictures share one scale, said beside its name, and it holds still while you
     drag. A factor with levels has a dot for each, the level set filled. Buttons set the

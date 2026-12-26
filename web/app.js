@@ -145,6 +145,7 @@ import {
   goalBand,
   goalBandWords,
   goalVerdict,
+  chanceInside,
   bestRun,
   solveSentences,
   surestSentence,
@@ -8431,8 +8432,8 @@ function barScale(w, name, values) {
 /**
  * Draw each fitted response against its goal at the What-if row's settings: the prediction and its 95% prediction
  * interval as a line over the goal shaded, with the 20 runs a reader might get there (best.js runsAt) above it, those
- * inside the goal filled; and a word for how it stands (best.js goalVerdict), the interval judged. Then the headlines
- * and the presets, which follow the goals.
+ * inside the goal filled; and a word for how it stands (best.js goalVerdict), by the interval and the chance that a new run
+ * is inside the goal. Then the headlines and the presets, which follow the goals.
  */
 function drawGoals() {
   const w = state.whatIf;
@@ -8449,7 +8450,7 @@ function drawGoals() {
     const { predicted, prediction } = predictAt(fit, at);
     const runs = runsAt(fit, at);
     const band = bands[fit.name] ?? null;
-    const verdict = band && goalVerdict(predicted, prediction, band);
+    const verdict = band && goalVerdict(predicted, prediction, band, chanceInside(fit, at, band));
     if (verdict?.met) met += 1;
     const goalWords = band ? goalBandWords(band, units) : noBandWords(fit.name, units);
     const said = box.querySelector(`.what-if-predicted[data-response="${CSS.escape(fit.name)}"]`);

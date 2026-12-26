@@ -900,18 +900,57 @@ export function goalBandWords([least, most], units = "") {
   return least !== null ? `at least ${withUnit(least, units)}` : `at most ${withUnit(most, units)}`;
 }
 
+/** The chance that Student's t on ``df`` degrees of freedom, a whole number, is at most ``t``: its closed form, a finite sum. */
+function atMostT(t, df) {
+  if (!Number.isFinite(t)) return t > 0 ? 1 : 0;
+  const angle = Math.atan(t / Math.sqrt(df));
+  const cos = Math.cos(angle);
+  const odd = df % 2 === 1;
+  let term = odd ? cos : 1;
+  let sum = df > 1 ? term : 0;
+  for (let j = odd ? 3 : 2; j < df; j += 2) {
+    term *= ((j - 1) / j) * cos * cos;
+    sum += term;
+  }
+  const between = odd ? (2 / Math.PI) * (angle + Math.sin(angle) * sum) : Math.sin(angle) * sum; // the chance of -t to t
+  return (1 + between) / 2;
+}
+
+/** An end of a goal band on the scale a transform fits on (putBack's inverse): a result past the least there can be is no bound. */
+function onScale(end, transform) {
+  if (!transform) return end;
+  if (transform === "sqrt") return end < 0 ? -Infinity : Math.sqrt(end);
+  if (end <= 0) return -Infinity;
+  return transform === "log" ? Math.log(end) : -1 / end;
+}
+
 /**
- * How a prediction stands against its goal band, read off ``interval`` (the 95% prediction interval for one new run;
- * null for a model with no runs left to estimate the noise, judged by the prediction alone): ``level`` 0 when the
- * whole interval is inside, 1 when the prediction is and the interval crosses an end, 2 when the prediction is outside
- * and the interval reaches the band, 3 when the whole interval is outside. ``met`` is whether the goal is met or likely
+ * The chance that one new run at the columns of some settings (see columnsAt) is inside a goal band, ``[least, most]``
+ * with null for an end left open: from the same prediction, spread and degrees of freedom as predictAt's prediction
+ * interval, on the scale the response is fitted on. Null without residual degrees of freedom.
+ */
+export function chanceInside(fit, columns, [least, most]) {
+  if (fit.mse === null || !fit.df) return null;
+  const { predicted, leverage } = modelAt(fit, columns);
+  const single = Math.sqrt(fit.mse * (1 + leverage));
+  const below = (end) => atMostT((onScale(end, fit.transform) - predicted) / single, fit.df);
+  return Math.max(0, (most === null ? 1 : below(most)) - (least === null ? 0 : below(least)));
+}
+
+/**
+ * How a prediction stands against its goal band, by ``interval`` (the 95% prediction interval for one new run) and
+ * ``chance`` (chanceInside, that one new run is inside the band); both null for a model with no runs left to estimate
+ * the noise, which is judged by the prediction alone. ``level`` is 0 when the whole interval is inside, 3 when it is
+ * all outside, and between them 1 when a new run is at least as likely inside as not, else 2: a prediction inside a
+ * band much narrower than the interval is no sign that a run will be. ``met`` is whether the goal is met or likely
  * met (levels 0 and 1). The word is "inside" and so on for a band with two ends, "meets" and so on for one with one.
  */
-export function goalVerdict(predicted, interval, [least, most]) {
+export function goalVerdict(predicted, interval, [least, most], chance) {
   const inside = (v) => (least === null || v >= least) && (most === null || v <= most);
-  const [lo, hi] = interval ?? [predicted, predicted];
+  // An end that cannot be put back from a transform's scale has no bound (see rangeWords).
+  const [lo, hi] = interval ? [interval[0] ?? -Infinity, interval[1] ?? Infinity] : [predicted, predicted];
   const reaches = (least === null || hi >= least) && (most === null || lo <= most);
-  const level = inside(lo) && inside(hi) ? 0 : inside(predicted) ? 1 : reaches ? 2 : 3;
+  const level = inside(lo) && inside(hi) ? 0 : !reaches ? 3 : chance !== null && chance >= 0.5 ? 1 : 2;
   const words = least !== null && most !== null ? VERDICT_TWO_ENDS : VERDICT_ONE_END;
   return { level, met: level <= 1, word: words[level] };
 }
