@@ -756,8 +756,8 @@ def build_design_result(  # noqa: PLR0913
 
     # 6. Plots: the runs of a design with plots carry their whole plot (and subplot), or row and column, as Block does.
     metadata = _with_plot_columns((design_coded, design_actual), metadata, n_replicates, perm)
-    for frame in (design_coded, design_actual):  # so the region goes with the runs, into an analysis of them
-        frame.pi_region = (metadata or {}).get("region")
+    # The region goes with the runs, into an analysis of them.
+    design_coded.pi_region = design_actual.pi_region = (metadata or {}).get("region")
 
     return DesignResult(
         design=design_coded,
