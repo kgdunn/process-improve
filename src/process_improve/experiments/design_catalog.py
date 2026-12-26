@@ -41,6 +41,7 @@ from process_improve.experiments.design_measures import (
     design_classes,
     estimable_models,
     fds_curve,
+    model_matrix,
     projectivity,
     quadratic_projection,
     run_counts,
@@ -64,6 +65,8 @@ from process_improve.experiments.reference_catalogue import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from process_improve.experiments.design_measures import Model
 
 Collection = Literal["published", "generated", "both"]
 
@@ -401,7 +404,8 @@ def design_facets(coded: np.ndarray, kinds: Sequence[str]) -> dict[str, Any]:
     dict[str, Any]
         ``n_runs``, ``n_factors``, ``n_numeric``, ``n_categorical``, ``n_mixture``, ``levels`` (the
         number of distinct settings of each factor), ``n_centre`` (runs with every numeric factor at
-        0), ``runs_per_parameter`` (runs per coefficient of the largest estimable model),
+        0), ``runs_per_parameter`` (runs per coefficient of the largest estimable model, of which a
+        categorical factor of L levels has L - 1 for its main effect),
         ``models`` (see :func:`~process_improve.experiments.design_measures.estimable_models`),
         ``glyph`` (see :func:`glyph`); and, for the largest model the design estimates,
         ``run_loss_model``, ``survives_run_loss``, ``critical_runs``, ``worst_d_ratio`` and
@@ -426,7 +430,7 @@ def design_facets(coded: np.ndarray, kinds: Sequence[str]) -> dict[str, Any]:
         "n_mixture": sum(kind == "mixture" for kind in kinds),
         "levels": [len(np.unique(column[~np.isnan(column)].round(6))) for column in coded.T],
         "n_centre": centre,
-        "runs_per_parameter": _runs_per_parameter(n_runs, n_factors, models),
+        "runs_per_parameter": _runs_per_parameter(coded, kinds, largest),
         "models": models,
         "glyph": glyph(coded),
         "run_loss_model": largest,
@@ -452,11 +456,10 @@ def _two_level_labels(coded: np.ndarray, kinds: Sequence[str]) -> bool:
     return all(len(np.unique(coded[~np.isnan(coded[:, j]), j].round(6))) <= 2 for j in labelled)
 
 
-def _runs_per_parameter(n_runs: int, k: int, models: dict[str, bool | None]) -> float | None:
-    """Return the runs per coefficient of the largest model the design estimates (two-level counts)."""
-    terms = {"quadratic": (k + 1) * (k + 2) // 2, "interactions": 1 + k + k * (k - 1) // 2, "main_effects": 1 + k}
-    largest = next((model for model in reversed(MODELS) if models.get(model)), None)
-    return None if largest is None else round(n_runs / terms[largest], 2)
+def _runs_per_parameter(coded: np.ndarray, kinds: Sequence[str], largest: Model | None) -> float | None:
+    """Return the runs per column of the model matrix of *largest*, the largest model the design estimates."""
+    matrix = None if largest is None else model_matrix(coded, kinds, largest)
+    return None if matrix is None else round(matrix.shape[0] / matrix.shape[1], 2)
 
 
 # --------------------------------------------------------------------------- where a design is printed
