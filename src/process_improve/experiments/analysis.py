@@ -119,6 +119,7 @@ from process_improve.experiments.designs_utils import (
     SUB_PLOT_COL,
     WHOLE_PLOT_COL,
 )
+from process_improve.experiments.factor import DesignResult
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
 from process_improve.experiments.structures import Expt
 
@@ -237,12 +238,12 @@ _ANALYSIS_REGISTRY: dict[str, str] = {
 
 
 def _assemble_data(
-    design_matrix: pd.DataFrame,
+    design_matrix: pd.DataFrame | DesignResult,
     responses: pd.DataFrame | pd.Series | None,
     response_column: str | None,
 ) -> tuple[pd.DataFrame, str]:
     """Join the responses onto the design and name the response column to analyze."""
-    df = design_matrix.copy()
+    df = (design_matrix.design if isinstance(design_matrix, DesignResult) else design_matrix).copy()
     if isinstance(responses, pd.Series):
         if responses.name is None:
             if response_column is None:
@@ -1488,7 +1489,7 @@ def _no_effects_beside_components() -> dict[str, Any]:
 
 
 def analyze_experiment(  # noqa: PLR0913
-    design_matrix: pd.DataFrame,
+    design_matrix: pd.DataFrame | DesignResult,
     responses: pd.DataFrame | pd.Series | None = None,
     model: str | None = None,
     analysis_type: str | list[str] = "anova",
@@ -1519,8 +1520,11 @@ def analyze_experiment(  # noqa: PLR0913
 
     Parameters
     ----------
-    design_matrix : DataFrame
+    design_matrix : DataFrame or DesignResult
         Factor settings per run.  May also contain the response column(s). A
+        :class:`~process_improve.experiments.factor.DesignResult` from ``generate_design``
+        stands for its ``design``, the runs in coded units, and needs *responses*, one for
+        each run in the order of its rows. A
         ``RunOrder`` column, which every generated design carries, is not a factor: it
         is the order the runs were made in, and ``"residual_diagnostics"`` checks the
         residuals for serial dependence in that order. A ``Block`` column with two or more blocks
