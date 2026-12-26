@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import warnings
 
 import numpy as np
@@ -43,6 +44,36 @@ def _is_latin_hypercube(points: np.ndarray) -> bool:
     n = len(points)
     slices = np.floor((points + 1) / 2 * n).clip(0, n - 1)
     return all(sorted(slices[:, j]) == list(range(n)) for j in range(points.shape[1]))
+
+
+class TestSobolBalance:
+    """EX3-08: the balance of a Sobol design holds at a power of two runs, and the documentation says so."""
+
+    @pytest.mark.parametrize("n", [8, 16, 32, 64, 128])
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_with_a_power_of_two_runs_each_slice_has_one_run(self, n: int, seed: int) -> None:
+        assert _is_latin_hypercube(space_filling_design(BOX, n, "sobol", random_state=seed)[0])
+
+    @pytest.mark.parametrize("n", [10, 12, 20, 50, 100])
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_with_another_number_of_runs_some_slices_have_none(self, n: int, seed: int) -> None:
+        assert not _is_latin_hypercube(space_filling_design(BOX, n, "sobol", random_state=seed)[0])
+
+    def test_a_design_of_eight_is_as_uniform_as_one_of_ten(self) -> None:
+        """Two runs more buy no uniformity: the centered L2 discrepancy, the median of 50 seeds, by scipy."""
+
+        def median(n: int) -> float:
+            made = (space_filling_design(BOX, n, "sobol", random_state=seed)[0] for seed in range(50))
+            return float(np.median([qmc.discrepancy((points + 1) / 2) for points in made]))
+
+        eight, ten, sixteen, twenty = (median(n) for n in (8, 10, 16, 20))
+        assert ten > 0.9 * eight
+        assert twenty > 0.9 * sixteen
+
+    @pytest.mark.parametrize("documented", [designs_space_filling, generate_design], ids=["module", "generate_design"])
+    def test_the_documentation_says_when_the_balance_holds(self, documented: object) -> None:
+        said = " ".join(documented.__doc__.split())
+        assert re.search(r"[Ss]obol\S* design is balanced when \S+( \S+){0,3} is a power of two", said)
 
 
 class TestBoxMethods:
