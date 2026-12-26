@@ -864,6 +864,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: _latent_class_fit(_GRADIENT_TOLERANCE=-1.0),
         r"may not be the maximum",
     ),
+    "Latent class: a largest likelihood that one start reached": (
+        lambda: _latent_class_fit(_STARTS=1),
+        r"Only one of the 1 random starts reached the largest log-likelihood",
+    ),
     "Latent class: a class's part-worths that the answers do not pin down": (
         lambda: _latent_class_fit(_LARGEST_ESTIMATE=0.1),
         r"do not pin down the part-worths of class 1, 2",
