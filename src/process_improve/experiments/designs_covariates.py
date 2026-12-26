@@ -96,9 +96,10 @@ def covariate_design(
     Parameters
     ----------
     units : pandas.DataFrame
-        The candidate units, one per row, with a column per covariate: numeric covariates enter
-        the model as they are given (code them to -1 and +1 for a criterion on the coded scale),
-        and the others as categorical, coded as the design searches code them. The index names the units.
+        The candidate units, one per row, with a column per covariate (or none, when nothing was
+        measured on them), every value given: numeric covariates enter the model as they are given
+        (code them to -1 and +1 for a criterion on the coded scale), and the others as categorical,
+        coded as the design searches code them. The index names the units.
     factors : list[Factor]
         The factors set for each run: continuous (coded from -1 to +1) or categorical.
     n_runs : int
@@ -124,6 +125,7 @@ def covariate_design(
     ValueError
         If the criterion is not one of :data:`CRITERIA`, there are no units, ``n_runs`` exceeds
         their number or is below the model's number of terms, a factor shares a covariate's name,
+        a unit's covariate is missing or not finite, a numeric covariate is the same for every unit,
         or no choice of units estimates the model.
 
     Examples
@@ -179,13 +181,31 @@ def _check(units: pd.DataFrame, factors: list[Factor], n_runs: int, options: Cov
     if options.criterion not in CRITERIA:
         msg = f"A design on units with covariates is searched for on {list(CRITERIA)}; got {options.criterion!r}."
         raise ValueError(msg)
-    if units.empty or not 1 <= n_runs <= len(units) or options.n_starts < 1:
+    if not len(units):
+        msg = "The list of units is empty; give one row for each unit the design may use."
+        raise ValueError(msg)
+    if not 1 <= n_runs <= len(units) or options.n_starts < 1:
         msg = f"Choose from 1 to {len(units)} of the units, with at least one start; got n_runs={n_runs}."
         raise ValueError(msg)
     shared = sorted({f.name for f in factors} & set(units.columns))
     if shared:
         msg = f"The factors {shared} are also covariates of the units; a column is one or the other."
         raise ValueError(msg)
+    for name in units.columns:
+        values = units[name]
+        numeric = pd.api.types.is_numeric_dtype(values)
+        unknown = values.isna().to_numpy()
+        if numeric:
+            unknown = ~np.isfinite(values.to_numpy(dtype=float, na_value=np.nan))
+        if unknown.any():
+            msg = (
+                f"The covariate {name!r} is missing or not finite for the units {units.index[unknown].tolist()}; "
+                "measure it, or leave those units out of the list."
+            )
+            raise ValueError(msg)
+        if numeric and len(units) > 1 and values.max() == values.min():
+            msg = f"The covariate {name!r} is the same for every unit, so it has no effect to estimate; leave it out."
+            raise ValueError(msg)
 
 
 def _covariate_columns(units: pd.DataFrame) -> np.ndarray:
