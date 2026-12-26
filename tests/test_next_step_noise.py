@@ -119,3 +119,62 @@ class TestTheStepReadsTheNoiseOfOneRun:
                 y = 50 + 4 * slope * runs[list(active)].sum(axis=1) + rng.normal(0, 4, len(runs))
                 moved.append(recommend_next_step(factors, runs.assign(y=y), "y")["action"] == "move_region")
         return np.array(moved[::2]), np.array(moved[1::2])
+
+
+def _study_to_confirm(kind: str) -> tuple[list[Factor], pd.DataFrame]:
+    """Return a study whose next step, with ranges that cannot move, is to confirm; and its runs."""
+    design = {
+        "Lenth's method": lambda: _two_level(3),
+        "replicates": lambda: _two_level(3, times=2),
+        "center runs": lambda: _two_level(3, centers=3),
+        "log of the response": lambda: _two_level(4, centers=3),
+    }[kind]()
+    noise = np.random.default_rng(5).normal(0, 2, len(design))
+    y = 60 + 12 * design["A"] + 8 * design["B"] + noise
+    if kind.startswith("log"):  # effects that multiply, judged on the scale they add on, as the browser app does
+        response = 50 * 1.22 ** design["A"] * 1.14 ** design["B"] * np.exp(noise / 60)
+        y = np.log(response)
+    return _coded(list(design.columns)), design.assign(y=y)
+
+
+class TestTheIntervalAnnouncedIsTheOneTheRunsAreJudgedAgainst:
+    """EX7B-02: the announced interval used the judging method's degrees of freedom, and the verdict the fit's."""
+
+    @pytest.mark.parametrize("n_runs", [1, 3, 5])
+    @pytest.mark.parametrize("kind", ["Lenth's method", "replicates", "center runs", "log of the response"])
+    def test_the_verdict_follows_the_announced_ends(self, kind: str, n_runs: int) -> None:
+        factors, runs = _study_to_confirm(kind)
+        choices = {"ranges_can_move": False, "n_confirmation_runs": n_runs}
+        step = recommend_next_step(factors, runs, "y", **choices)
+        optimum = step["evidence"]["optimum"]
+        low, high = optimum["interval_for_mean"]
+        assert step["action"] == "confirm"
+        assert step["model"]["judged_by"].startswith("Lenth") is (kind == "Lenth's method")
+        width = high - low
+        spread = np.linspace(-width, width, n_runs) if n_runs > 1 else np.zeros(1)  # the runs differ, their mean counts
+        for mean, inside in (
+            (low + 0.001 * width, True),
+            (high - 0.001 * width, True),
+            (low - 0.001 * width, False),
+            (high + 0.001 * width, False),
+        ):
+            made = pd.DataFrame([optimum["settings"]] * n_runs).assign(y=mean + spread)
+            judged = recommend_next_step(factors, runs, "y", confirmation_runs=made, **choices)
+            verdict = judged["evidence"]["confirmation"][0]
+            assert (verdict["pi_low"], verdict["pi_high"]) == pytest.approx((low, high))
+            assert verdict["within_PI"] is inside
+            assert (judged["action"] == "stop") is inside
+
+    def test_the_words_quote_the_interval_of_the_prediction_model(self) -> None:
+        """Worked by hand for a saturated 2^3 in which A and B are active: a mean of 3 runs at the corner (1, 1)."""
+        factors, runs = _study_to_confirm("Lenth's method")
+        x = np.column_stack([np.ones(8), runs["A"], runs["B"]])
+        coefficients, rss, *_ = np.linalg.lstsq(x, runs["y"], rcond=None)
+        half = stats.t.ppf(0.975, 8 - 3) * np.sqrt(rss[0] / (8 - 3) * (3 / 8 + 1 / 3))
+        step = recommend_next_step(factors, runs, "y", ranges_can_move=False)
+        assert step["evidence"]["active_terms"] == ["A", "B"]
+        assert step["evidence"]["optimum"]["interval_for_mean"] == pytest.approx(
+            [coefficients.sum() - half, coefficients.sum() + half]
+        )
+        assert step["action"] == "confirm"
+        assert f"between {coefficients.sum() - half:.4g} and {coefficients.sum() + half:.4g}," in step["after"]

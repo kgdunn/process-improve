@@ -84,7 +84,7 @@ from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.lenth import beyond as _beyond
 from process_improve.experiments._analyses.lenth import independent_null
 from process_improve.experiments._analyses.model_selection import _proposed_terms
-from process_improve.experiments._analyses.prediction import _mean_tests
+from process_improve.experiments._analyses.prediction import _mean_tests, mean_half_width
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.expected_improvement import SuggestedRuns, suggest_next_runs
 from process_improve.experiments.factor import Factor, FactorType
@@ -1241,12 +1241,13 @@ class _Context:
         return float(self.model.value(self.optimum)[0])
 
     def mean_interval(self, n: int) -> tuple[float, float]:
-        """Return the prediction interval at the optimum for the mean of ``n`` new runs."""
+        """Return the prediction interval at the optimum for the mean of ``n`` new runs.
+
+        It is the interval :func:`_judge` judges those runs against, on the degrees of freedom for error of
+        the model for prediction, not of the method that judged the terms.
+        """
         frame = self.model.fit.get_prediction(_points(self.study, self.optimum)).summary_frame(alpha=self.alpha).iloc[0]
-        if self.model.error_df <= 0:
-            return math.nan, math.nan
-        t = float(stats.t.ppf(1 - self.alpha / 2, self.model.error_df))
-        half = t * float(np.sqrt(frame["mean_se"] ** 2 + self.model.fit.scale / n))
+        half = mean_half_width(self.model.fit, float(frame["mean_se"]), n, self.alpha)
         return float(frame["mean"]) - half, float(frame["mean"]) + half
 
 
