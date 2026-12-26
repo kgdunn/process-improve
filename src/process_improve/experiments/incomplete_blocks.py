@@ -89,10 +89,10 @@ def bibd_analysis(data: pd.DataFrame, treatment: str, block: str, response: str)
     Raises
     ------
     ValueError
-        If a column is missing, a response is not a finite number, a treatment appears twice in a
-        block, or the design is not a balanced incomplete block design: blocks of different sizes,
-        a block holding every treatment, treatments run a different number of times, or pairs of
-        treatments sharing different numbers of blocks.
+        If a column is missing, a treatment or block label is missing, a response is not a finite
+        number, a treatment appears twice in a block, or the design is not a balanced incomplete block
+        design: blocks of different sizes, a block holding every treatment, treatments run a different
+        number of times, or pairs of treatments sharing different numbers of blocks.
     """
     y, incidence, treatments, blocks = _layout(data, treatment, block, response)
     a, b = incidence.shape
@@ -164,6 +164,11 @@ def _layout(
     if missing:
         msg = f"data has no column {missing}; its columns are {list(data.columns)}."
         raise ValueError(msg)
+    for name in (treatment, block):
+        unlabeled = data[name].isna().to_numpy()
+        if unlabeled.any():
+            msg = f"Column {name!r} has no label for the runs {data.index[unlabeled].tolist()}; every run needs one."
+            raise ValueError(msg)
     values = pd.to_numeric(data[response], errors="coerce").to_numpy(dtype=float)
     if not np.all(np.isfinite(values)):
         msg = f"Each value of {response!r} must be a finite number."

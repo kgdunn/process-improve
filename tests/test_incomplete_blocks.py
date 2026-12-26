@@ -30,6 +30,14 @@ def catalyst() -> dict:
     return bibd_analysis(runs("montgomery-2013", "montgomery-catalyst-bibd"), "catalyst", "block", "y")
 
 
+@pytest.fixture
+def catalyst_runs() -> pd.DataFrame:
+    """Return Montgomery's Example 4.5, four catalysts in four batches of three."""
+    layout = [(1, 1), (1, 2), (1, 4), (2, 2), (2, 3), (2, 4), (3, 1), (3, 2), (3, 3), (4, 1), (4, 3), (4, 4)]
+    table = pd.DataFrame(layout, columns=["catalyst", "batch"])
+    return table.assign(y=[73.0, 74, 71, 75, 67, 72, 73, 75, 68, 75, 72, 75])
+
+
 def as_fractions(values: dict[str, float], denominator: int) -> list[Fraction]:
     return [Fraction(round(v * denominator), denominator) for v in values.values()]
 
@@ -162,6 +170,16 @@ def test_a_layout_that_is_not_a_bibd_is_refused(rows, message):
     table = pd.DataFrame([(t, b, float(i)) for i, (t, b) in enumerate(rows)], columns=["t", "b", "y"])
     with pytest.raises(ValueError, match=message):
         bibd_analysis(table, "t", "b", "y")
+
+
+@pytest.mark.parametrize("missing", [None, np.nan], ids=["None", "NaN"])
+@pytest.mark.parametrize("column", ["catalyst", "batch"])
+def test_a_missing_label_is_refused_by_its_column_and_its_run(catalyst_runs, column, missing):
+    """EX3-05: it failed with "object of type 'float' has no len()"."""
+    table = catalyst_runs.astype({column: object})
+    table.loc[5, column] = missing
+    with pytest.raises(ValueError, match=rf"Column '{column}' has no label for the runs \[5\]"):
+        bibd_analysis(table, "catalyst", "batch", "y")
 
 
 def test_a_missing_column_or_response_is_refused():
