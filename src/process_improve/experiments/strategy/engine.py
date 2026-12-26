@@ -673,8 +673,12 @@ def _select_rsm_design(
     template: dict[str, Any],
     has_screening: bool,
 ) -> ExperimentalStage | None:
-    """Select the RSM optimization design."""
-    if not spec.goal_includes_optimization and classification["n_factors"] > 5:
+    """Select the RSM optimization design.
+
+    Six factors or more with no response get a screening stage only; without one, this stage is the plan's only
+    source of a model, and is always planned.
+    """
+    if has_screening and not spec.goal_includes_optimization and classification["n_factors"] > 5:
         return None
     stage_number = 2 if has_screening else 1
     if spec.has_mixture and spec.n_continuous == 0:
@@ -725,9 +729,19 @@ def _build_confirmation_stage(
     spec: DOEProblemSpec,
     stage_number: int,
     min_confirmation: int = 3,
+    *,
+    has_optimization: bool = True,
 ) -> ExperimentalStage:
-    """Build the confirmation stage (always included)."""
+    """Build the confirmation stage (always included), which names the model it confirms."""
     n_runs = estimate_confirmation_runs(min_confirmation)
+    confirmed = (
+        "Run replicates at the predicted optimum to verify the model predictions. "
+        if has_optimization
+        else (
+            "No response is given, so no optimization stage is planned (pass responses to plan one): run replicates "
+            "at the best settings that the model of the screening runs predicts, to verify that model. "
+        )
+    )
     return ExperimentalStage(
         stage_number=stage_number,
         stage_name="Confirmation",
@@ -736,7 +750,7 @@ def _build_confirmation_stage(
         factors=spec.factor_names,
         estimated_runs=n_runs,
         purpose=(
-            "Run replicates at the predicted optimum to verify the model predictions. "
+            f"{confirmed}"
             "Compare their mean with the prediction interval for the mean of that many runs (analyze_experiment "
             "with analysis_type='confirmation_test' reports the verdict as 'confirmed')."
         ),
@@ -1521,7 +1535,7 @@ def recommend_strategy(  # noqa: C901, PLR0913
 
     # Confirmation stage (always)
     min_conf = template.get("min_confirmation", 3)
-    confirmation = _build_confirmation_stage(spec, len(stages) + 1, min_conf)
+    confirmation = _build_confirmation_stage(spec, len(stages) + 1, min_conf, has_optimization=rsm is not None)
     stages.append(confirmation)
 
     # --- Apply modifiers ---
