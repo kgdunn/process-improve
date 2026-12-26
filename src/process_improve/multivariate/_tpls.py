@@ -9,6 +9,7 @@ or "Three-way PLS".)
 
 from __future__ import annotations
 
+import functools
 import inspect
 import logging
 import numbers
@@ -49,6 +50,7 @@ from ._common import (
     largest_ssq_column,
     refuse_empty_block,
     resolve_loop_settings,
+    score_observed,
     unobserved_columns,
     user_stacklevel,
 )
@@ -1053,7 +1055,7 @@ class TPLS(RegressorMixin, BaseEstimator):
         score : float
             :func:`~sklearn.metrics.r2_score` of ``X["Y"]``, the one Y block a TPLS
             model fits, against ``self.diagnose(X).hat``: the mean of the columns'
-            :math:`R^2`.
+            :math:`R^2`, each over the cells it has.
 
         Raises
         ------
@@ -1107,7 +1109,7 @@ class TPLS(RegressorMixin, BaseEstimator):
         if not y_actual:
             msg = "y_actual is empty: X['Y'] must contain at least one block to compute a score."
             raise ValueError(msg)
-        return float(np.mean([r2_score(y_actual[key], y_pred[key], sample_weight=sample_weight) for key in y_actual]))
+        return float(np.mean([score_observed(r2_score, y_actual[key], y_pred[key], sample_weight) for key in y_actual]))
 
     def help(self) -> str:
         """Help for the TPLS Estimator.
@@ -2178,13 +2180,15 @@ def make_tpls_scorer(
         Either one of ``"r2"``, ``"neg_mean_absolute_error"``, ``"neg_mean_squared_error"``
         or ``"neg_root_mean_squared_error"``, whose sign convention matches sklearn's, or
         a callable ``metric(y_true, y_pred, **kwargs)``
-        returning a float. Default is ``"r2"``, which reproduces :meth:`TPLS.score`.
+        returning a float. A named metric judges each column of Y over the cells it has;
+        a callable is given the block as it is. Default is ``"r2"``, which reproduces :meth:`TPLS.score`.
     greater_is_better : bool, optional
         Consulted only when ``metric`` is a callable: ``False`` flips the sign so the
         result still obeys sklearn's "higher is better" contract. The named metrics carry
         their own sign and ignore this. Default is True.
     **metric_kwargs : object
-        Extra keyword arguments forwarded to ``metric`` on every call.
+        Extra keyword arguments forwarded to ``metric`` on every call. ``multioutput``
+        keeps its meaning where Y has missing cells.
 
     Returns
     -------
@@ -2216,18 +2220,19 @@ def make_tpls_scorer(
     array([-1.07, -0.98, -1.11, -1.02, -1.05])
     """
     if callable(metric):
-        score_func: Callable[..., float] = metric
+        score_func: Callable[..., typing.Any] = metric
         sign = 1 if greater_is_better else -1
         name = getattr(metric, "__name__", "metric")
     else:
         try:
-            score_func, sign = _TPLS_METRICS[metric]
+            named_metric, sign = _TPLS_METRICS[metric]
         except KeyError:
             msg = (
                 f"Unknown metric {metric!r} for make_tpls_scorer. Choose one of "
                 f"{sorted(_TPLS_METRICS)}, or pass a callable metric(y_true, y_pred)."
             )
             raise ValueError(msg) from None
+        score_func = functools.partial(score_observed, named_metric)
         name = metric
 
     def tpls_scorer(

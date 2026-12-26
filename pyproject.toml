@@ -563,6 +563,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_warnings_name_the_callers_line.py",
     "tests/test_r2_per_variable_cumulative.py",
     "tests/test_multivariate_sample_weight.py",
+    "tests/test_multivariate_rows_and_cells.py",  # 27 s: weights, gaps and rows, across the family (#1986)
     "tests/test_multivariate_inversion.py",
     "tests/test_multivariate_inversion_worked_example.py",
     # The only tests of PLS._inversion_probe, through optimal_inversion and affine_model.

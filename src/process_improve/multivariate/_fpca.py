@@ -21,6 +21,7 @@ import pandas as pd
 from numpy.polynomial.legendre import leggauss
 from scipy.interpolate import BSpline
 from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.utils._param_validation import Interval
 
 from ._base import _LazyFrame
 from ._common import SpecificationWarning, check_at_least_one, user_stacklevel
@@ -51,7 +52,7 @@ def _gram(knots: np.ndarray, degree: int) -> np.ndarray:
     B-splines, a polynomial of degree 2 * degree on each interval, exactly.
     """
     nodes, weights = leggauss(degree + 1)
-    edges = np.unique(knots[degree:-degree])  # the curves' domain only, not the knots beyond its ends
+    edges = np.unique(knots[degree : len(knots) - degree])  # the curves' domain only, not the knots beyond its ends
     mid, half = (edges[1:] + edges[:-1]) / 2, (edges[1:] - edges[:-1]) / 2
     points = (mid[:, None] + half[:, None] * nodes).ravel()
     weight = (half[:, None] * weights).ravel()
@@ -99,10 +100,11 @@ class FPCA(TransformerMixin, BaseEstimator):
         The penalty's weight. ``None`` chooses it by generalized cross-validation, pooled over all
         the curves.
     degree : int, default=3
-        Degree of the B-splines (3 is cubic).
+        Degree of the B-splines, 0 or more: 3 is cubic, and 0 makes each curve constant between knots.
     penalty_order : int, default=2
-        Order of the coefficient differences penalized. Raise it to 3 when rates (first derivatives)
-        are what is wanted, so the rates are penalized for curvature, not the curves.
+        Order of the coefficient differences penalized, 0 or more; 0 penalizes the coefficients
+        themselves. Raise it to 3 when rates (first derivatives) are what is wanted, so the rates are
+        penalized for curvature, not the curves.
 
     Attributes
     ----------
@@ -152,8 +154,8 @@ class FPCA(TransformerMixin, BaseEstimator):
     _parameter_constraints: typing.ClassVar = {
         "n_components": [numbers.Integral, None],
         "n_basis": [numbers.Integral, None],
-        "degree": [numbers.Integral],
-        "penalty_order": [numbers.Integral],
+        "degree": [Interval(numbers.Integral, 0, None, closed="left")],
+        "penalty_order": [Interval(numbers.Integral, 0, None, closed="left")],
     }
 
     def __init__(

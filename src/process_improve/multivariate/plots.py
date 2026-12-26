@@ -130,6 +130,60 @@ def plot_pre_checks(model: BaseEstimator, pc_horiz: int, pc_vert: int, pc_depth:
     return True
 
 
+def _has_one_component(model: BaseEstimator, pc_horiz: int, pc_vert: int) -> bool:
+    """Say whether a plot of two components is asked, by its defaults, of a model that has one (#1986).
+
+    There is no second component to draw, so the first one is drawn on its own: a score against the
+    order of the rows, a loading as a bar for each variable, as the browser app draws them.
+    """
+    return _fitted_n_components(model) == 1 and (pc_horiz, pc_vert) == (1, 2)
+
+
+def super_score_figure(scores: pd.DataFrame, name: str, pc_horiz: int, pc_vert: int) -> go.Figure:
+    """Return the super-score plot MBPLS and MBPCA draw: two components, or a model's only one by row order."""
+    a_max = scores.shape[1]
+    alone = a_max == 1 and (pc_horiz, pc_vert) == (1, 2)
+    if not alone and not (1 <= pc_horiz <= a_max and 1 <= pc_vert <= a_max):
+        raise ValueError(f"pc_horiz and pc_vert must be in 1..{a_max}.")
+    fig = go.Figure(
+        data=[
+            go.Scatter(
+                x=np.arange(1, len(scores) + 1) if alone else scores[pc_horiz].to_numpy(),
+                y=scores[1 if alone else pc_vert].to_numpy(),
+                mode="markers+text",
+                text=[str(i) for i in scores.index],
+                textposition="top center",
+                name="Super-scores",
+            )
+        ]
+    )
+    fig.update_layout(
+        xaxis_title="Order of the rows" if alone else f"t_super[{pc_horiz}]",
+        yaxis_title=f"t_super[{1 if alone else pc_vert}]",
+        title=f"{name} super-score plot: PC{pc_horiz}" + ("" if alone else f" vs PC{pc_vert}"),
+    )
+    return fig
+
+
+def _split_highlighted(
+    index: pd.Index, items_to_highlight: dict[str, list] | None
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Return the positions of the rows drawn plainly, and of those each ``items_to_highlight`` key names.
+
+    Both are in the order of the rows. They went through a ``set``, so the SPE and T2 plots of
+    observations named by text drew them in an order that changed with each Python process. A row
+    that two keys name is drawn by the first.
+    """
+    plain = np.ones(len(index), dtype=bool)
+    highlights: dict[str, np.ndarray] = {}
+    for key, items in (items_to_highlight or {}).items():
+        wanted = set(items)
+        chosen = plain & np.array([label in wanted for label in index], dtype=bool)
+        highlights[key] = np.flatnonzero(chosen)
+        plain &= ~chosen
+    return np.flatnonzero(plain), highlights
+
+
 def _area_scale(sizes: pd.Series | None, index: pd.Index, size_max: float) -> dict:
     """Return the Plotly keys that make a marker's area, not its diameter, proportional to ``sizes``.
 
@@ -172,7 +226,19 @@ def _size_hover(index: list, sizes: pd.Series | None, size_name: str) -> dict:
     }
 
 
-def score_plot(  # noqa: C901, PLR0913
+def _scores_asked(model: BaseEstimator, pc_horiz: int, pc_vert: int, pc_depth: int) -> tuple[pd.DataFrame, bool]:
+    """Return the scores a score plot draws, and whether they are a single one, against the order of the rows."""
+    alone = pc_depth < 1 and _has_one_component(model, pc_horiz, pc_vert)
+    if not alone:
+        plot_pre_checks(model, pc_horiz, pc_vert, pc_depth)
+    scores = model.scores_ if hasattr(model, "scores_") else model._parent.t_scores_super
+    if alone:
+        order = np.arange(1, len(scores) + 1)
+        scores = pd.DataFrame({pc_horiz: order, pc_vert: scores.iloc[:, 0].to_numpy()}, index=scores.index)
+    return scores, alone
+
+
+def score_plot(  # noqa: PLR0913
     model: BaseEstimator,
     pc_horiz: int = 1,
     pc_vert: int = 2,
@@ -189,7 +255,8 @@ def score_plot(  # noqa: C901, PLR0913
 
     A 2D scatter on (``pc_horiz``, ``pc_vert``) is produced by default. Supplying
     ``pc_depth >= 1`` adds a third score axis and switches the underlying trace
-    to ``Scatter3d``.
+    to ``Scatter3d``. A model of one component has no second score to draw, so by
+    default its score is drawn against the order of the rows, without an ellipse.
 
     Parameters
     ----------
@@ -255,8 +322,7 @@ def score_plot(  # noqa: C901, PLR0913
     >>> pca.score_plot(pc_horiz=1, pc_vert=3)     # PC1 vs PC3
     >>> pca.score_plot(pc_horiz=1, pc_vert=2, pc_depth=3)  # 3D
     """
-    plot_pre_checks(model, pc_horiz, pc_vert, pc_depth)
-    data_to_plot = model.scores_ if hasattr(model, "scores_") else model._parent.t_scores_super
+    data_to_plot, alone = _scores_asked(model, pc_horiz, pc_vert, pc_depth)
     ellipse_coordinates = (
         model.ellipse_coordinates if hasattr(model, "ellipse_coordinates") else model._parent.ellipse_coordinates
     )
@@ -293,80 +359,34 @@ def score_plot(  # noqa: C901, PLR0913
         fig = go.Figure()
 
     name = "Scores [T]"
-    fig.update_layout(xaxis_title_text=f"PC {pc_horiz}", yaxis_title_text=f"PC {pc_vert}")
+    fig.update_layout(
+        xaxis_title_text="Order of the rows" if alone else f"PC {pc_horiz}",
+        yaxis_title_text="PC 1" if alone else f"PC {pc_vert}",
+    )
 
-    highlights: dict[str, list] = {}
-    default_index = data_to_plot.index
-    if items_to_highlight is not None:
-        highlights = items_to_highlight.copy()
-        for key, items in items_to_highlight.items():
-            highlights[key] = list(set(items) & set(default_index))
-            default_index = (set(default_index) ^ set(highlights[key])) & set(default_index)
-
-    # Ensure it is back to a list
-    default_index = list(default_index)
-
-    # 3D plot
-    if pc_depth >= 1:
+    plain_rows, highlights = _split_highlighted(data_to_plot.index, items_to_highlight)
+    axes = {"x": pc_horiz, "y": pc_vert} | ({"z": pc_depth} if pc_depth >= 1 else {})
+    plain_marker = {"symbol": "circle"} | ({} if pc_depth >= 1 else {"size": 7})
+    # The plain rows first, then the items to highlight, if any
+    for key, rows in [(None, plain_rows), *highlights.items()]:
+        index = list(data_to_plot.index[rows])
+        styling = plain_marker if key is None else _decode_highlight_style(key)
+        points: dict[str, typing.Any] = {axis: data_to_plot[number].iloc[rows] for axis, number in axes.items()}
         fig.add_trace(
-            go.Scatter3d(
-                x=data_to_plot.loc[default_index, pc_horiz],
-                y=data_to_plot.loc[default_index, pc_vert],
-                z=data_to_plot.loc[default_index, pc_depth],
+            (go.Scatter3d if pc_depth >= 1 else go.Scatter)(
+                **points,
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
-                marker=_sized_marker({"symbol": "circle"}, default_index, sizes, marker_area),
-                text=list(default_index),
+                marker=_sized_marker(styling, index, sizes, marker_area),
+                text=index,
                 textposition="top center",
-                **_size_hover(default_index, sizes, size_name),
+                **_size_hover(index, sizes, size_name),
             )
         )
-        # Items to highlight, if any
-        for key, index in highlights.items():
-            styling = _decode_highlight_style(key)
-            fig.add_trace(
-                go.Scatter3d(
-                    x=data_to_plot.loc[index, pc_horiz],
-                    y=data_to_plot.loc[index, pc_vert],
-                    z=data_to_plot.loc[index, pc_depth],
-                    name=name,
-                    mode="markers+text" if setdict["show_labels"] else "markers",
-                    marker=_sized_marker(styling, index, sizes, marker_area),
-                    text=list(index),
-                    textposition="top center",
-                    **_size_hover(index, sizes, size_name),
-                )
-            )
-    else:
-        # Regular 2D plot
-        fig.add_trace(
-            go.Scatter(
-                x=data_to_plot.loc[default_index, pc_horiz],
-                y=data_to_plot.loc[default_index, pc_vert],
-                name=name,
-                mode="markers+text" if setdict["show_labels"] else "markers",
-                marker=_sized_marker({"symbol": "circle", "size": 7}, default_index, sizes, marker_area),
-                text=default_index,
-                textposition="top center",
-                **_size_hover(default_index, sizes, size_name),
-            )
-        )
-        # Items to highlight, if any
-        for key, index in highlights.items():
-            styling = _decode_highlight_style(key)
-            fig.add_trace(
-                go.Scatter(
-                    x=data_to_plot.loc[index, pc_horiz],
-                    y=data_to_plot.loc[index, pc_vert],
-                    name=name,
-                    mode="markers+text" if setdict["show_labels"] else "markers",
-                    marker=_sized_marker(styling, index, sizes, marker_area),
-                    text=list(index),
-                    textposition="top center",
-                    **_size_hover(index, sizes, size_name),
-                )
-            )
-        if setdict["show_ellipse"]:
+    if pc_depth < 1:
+        if alone:
+            fig.add_hline(y=0, line_color=REFERENCE_LINE_COLOR)
+        elif setdict["show_ellipse"]:
             ellipse = ellipse_coordinates(
                 score_horiz=pc_horiz,
                 score_vert=pc_vert,
@@ -414,6 +434,35 @@ def score_plot(  # noqa: C901, PLR0913
     return fig
 
 
+def _bars(loadings: pd.DataFrame, name: str) -> go.Bar:
+    """Return a bar for each variable's loading on the one component of a model."""
+    return go.Bar(x=[str(label) for label in loadings.index], y=loadings.iloc[:, 0], name=name)
+
+
+def _loadings_asked(model: BaseEstimator, loadings_type: str) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """Return the loadings ``loadings_type`` names, and for ``"w*c"`` the Y-space loadings drawn beside them."""
+    # Resolve exactly one matrix, lazily. The previous version computed a "PCA default"
+    # eagerly, before the branch that was meant to override it, so any model without
+    # `loadings_` raised on that line whatever `loadings_type` asked for. That broke
+    # `PLS.loading_plot()` for all five documented values (#568), and on the accessor
+    # path the same expression resolved to `Plot.loadings`, the bound method, which then
+    # reached `.loc` in the plot (#564).
+    requested = loadings_type.lower()
+    if requested == "p":
+        return _x_space_loadings(model), None
+    if requested == "w":
+        return model.x_weights_, None
+    if requested == "w*":
+        return model.direct_weights_, None
+    if requested == "w*c":
+        return model.direct_weights_, model.y_loadings_
+    if requested == "c":
+        return model.y_loadings_, None
+    raise ValueError(
+        f"loadings_type={loadings_type!r} is not recognized; expected one of 'p', 'w', 'w*', 'w*c' or 'c'."
+    )
+
+
 def loading_plot(
     model: BaseEstimator,
     loadings_type: str = "p",
@@ -423,6 +472,9 @@ def loading_plot(
     fig: go.Figure | None = None,
 ) -> go.Figure:
     """Generate a 2-dimensional loadings for the given latent variable model.
+
+    A model of one component has no second loading to draw, so by default its loadings
+    are drawn as bars, one for each variable.
 
     Parameters
     ----------
@@ -465,12 +517,16 @@ def loading_plot(
     >>> pls.loading_plot(loadings_type="w*c")              # W* and C loadings
     >>> pls.loading_plot(loadings_type="w", pc_vert=3)     # W loadings, PC1 vs PC3
     """
-    plot_pre_checks(model, pc_horiz, pc_vert, pc_depth=0)
+    alone = _has_one_component(model, pc_horiz, pc_vert)
+    if not alone:
+        plot_pre_checks(model, pc_horiz, pc_vert, pc_depth=0)
 
     class Settings(BaseModel):
         """Validated display settings for the loadings plot."""
 
-        title: str = f"Loadings plot [{loadings_type.upper()}] of component {pc_horiz} vs component {pc_vert}"
+        title: str = f"Loadings plot [{loadings_type.upper()}] of component {pc_horiz}" + (
+            "" if alone else f" vs component {pc_vert}"
+        )
         show_labels: bool = True
         html_image_height: float = 500.0
         html_aspect_ratio_w_over_h: float = 16 / 9.0
@@ -480,75 +536,53 @@ def loading_plot(
     if fig is None:
         fig = go.Figure()
 
-    # Resolve exactly one matrix, lazily. The previous version computed a "PCA default"
-    # eagerly, before the branch that was meant to override it, so any model without
-    # `loadings_` raised on that line whatever `loadings_type` asked for. That broke
-    # `PLS.loading_plot()` for all five documented values (#568), and on the accessor
-    # path the same expression resolved to `Plot.loadings`, the bound method, which then
-    # reached `.loc` below (#564).
-    extra = None
-    requested = loadings_type.lower()
-    if requested == "p":
-        what = _x_space_loadings(model)
-    elif requested == "w":
-        what = model.x_weights_
-    elif requested == "w*":
-        what = model.direct_weights_
-    elif requested == "w*c":
-        loadings_type = loadings_type[0:-1]
-        what = model.direct_weights_
-        extra = model.y_loadings_
-    elif requested == "c":
-        what = model.y_loadings_
+    what, extra = _loadings_asked(model, loadings_type)
+    mode = "markers+text" if setdict["show_labels"] else "markers"
+    if alone:
+        fig.add_trace(_bars(what, "X-space loadings W*"))
+        if extra is not None:
+            fig.add_trace(_bars(extra, "Y-space loadings C"))
+        fig.update_layout(yaxis_title_text="PC 1")
     else:
-        raise ValueError(
-            f"loadings_type={loadings_type!r} is not recognized; expected one of 'p', 'w', 'w*', 'w*c' or 'c'."
-        )
-
-    fig.add_trace(
-        go.Scatter(
-            x=what.loc[:, pc_horiz],
-            y=what.loc[:, pc_vert],
-            name="X-space loadings W*",
-            mode="markers+text" if setdict["show_labels"] else "markers",
-            marker=dict(
-                symbol="circle",
-                size=7,
-            ),
-            # Plotly's `text` wants a sequence of strings; the index may hold any dtype.
-            text=[str(label) for label in what.index],
-            textposition="top center",
-        )
-    )
-    add_legend = False
-
-    # Note, we have cut off the 'c' from loadings_type
-    add_legend = False
-    if loadings_type.lower() == "w*" and extra is not None:
-        add_legend = True
         fig.add_trace(
             go.Scatter(
-                x=extra.loc[:, pc_horiz],
-                y=extra.loc[:, pc_vert],
-                name="Y-space loadings C",
-                mode="markers+text" if setdict["show_labels"] else "markers",
+                x=what.loc[:, pc_horiz],
+                y=what.loc[:, pc_vert],
+                name="X-space loadings W*",
+                mode=mode,
                 marker=dict(
-                    symbol="star",
-                    size=8,
+                    symbol="circle",
+                    size=7,
                 ),
-                text=extra.index,
-                textposition="bottom center",
+                # Plotly's `text` wants a sequence of strings; the index may hold any dtype.
+                text=[str(label) for label in what.index],
+                textposition="top center",
             )
         )
-
-    fig.update_layout(xaxis_title_text=f"PC {pc_horiz}", yaxis_title_text=f"PC {pc_vert}")
+        if extra is not None:
+            fig.add_trace(
+                go.Scatter(
+                    x=extra.loc[:, pc_horiz],
+                    y=extra.loc[:, pc_vert],
+                    name="Y-space loadings C",
+                    mode=mode,
+                    marker=dict(
+                        symbol="star",
+                        size=8,
+                    ),
+                    text=[str(label) for label in extra.index],
+                    textposition="bottom center",
+                )
+            )
+        fig.update_layout(xaxis_title_text=f"PC {pc_horiz}", yaxis_title_text=f"PC {pc_vert}")
     fig.add_hline(y=0, line_color=REFERENCE_LINE_COLOR)
-    fig.add_vline(x=0, line_color=REFERENCE_LINE_COLOR)
+    if not alone:
+        fig.add_vline(x=0, line_color=REFERENCE_LINE_COLOR)
     fig.update_layout(
         template=setdict["template"],
         title_text=setdict["title"],
         hovermode="closest",
-        showlegend=add_legend,
+        showlegend=extra is not None,
         autosize=False,
         width=setdict["html_aspect_ratio_w_over_h"] * setdict["html_image_height"],
         height=setdict["html_image_height"],
@@ -681,20 +715,17 @@ def spe_plot(
         fig = go.Figure()
 
     name = f"SPE values after {n_components} component{'s' if n_components > 1 else ''}"
-    highlights: dict[str, list] = {}
-    default_index = model.spe_.index
-    if items_to_highlight is not None:
-        highlights = items_to_highlight.copy()
-        for key, items in items_to_highlight.items():
-            highlights[key] = list(set(items) & set(default_index))
-            default_index = (set(default_index) ^ set(highlights[key])) & set(default_index)
-
-    # Ensure it is back to a list
-    default_index = list(default_index)
+    values = model.spe_[column]
+    plain_rows, highlights = _split_highlighted(values.index, items_to_highlight)
+    default_index = list(values.index[plain_rows])
+    if highlights:
+        # Text labels are laid out as they first appear, which puts the highlighted rows, drawn last, at the end.
+        # The traces go on the first x axis; the other panels of a figure the caller gave keep their own order.
+        fig.update_layout(xaxis=dict(categoryorder="array", categoryarray=list(values.index)))
     fig.add_trace(
         go.Scatter(
             x=default_index,
-            y=model.spe_.loc[default_index, column],
+            y=values.iloc[plain_rows],
             name=name,
             mode="markers+text" if setdict["show_labels"] else "markers",
             marker=setdict["default_marker"],
@@ -704,12 +735,13 @@ def spe_plot(
         )
     )
     # Items to highlight, if any
-    for key, index in highlights.items():
+    for key, rows in highlights.items():
+        index = list(values.index[rows])
         styling = _decode_highlight_style(key)
         fig.add_trace(
             go.Scatter(
                 x=index,
-                y=model.spe_.loc[index, column],
+                y=values.iloc[rows],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=styling,
@@ -830,20 +862,17 @@ def t2_plot(
         fig = go.Figure()
 
     name = f"T2 values after {n_components} component{'s' if n_components > 1 else ''}"
-    highlights: dict[str, list] = {}
-    default_index = model.hotellings_t2_.index
-    if items_to_highlight is not None:
-        highlights = items_to_highlight.copy()
-        for key, items in items_to_highlight.items():
-            highlights[key] = list(set(items) & set(default_index))
-            default_index = (set(default_index) ^ set(highlights[key])) & set(default_index)
-
-    # Ensure it is back to a list
-    default_index = list(default_index)
+    values = model.hotellings_t2_[column]
+    plain_rows, highlights = _split_highlighted(values.index, items_to_highlight)
+    default_index = list(values.index[plain_rows])
+    if highlights:
+        # Text labels are laid out as they first appear, which puts the highlighted rows, drawn last, at the end.
+        # The traces go on the first x axis; the other panels of a figure the caller gave keep their own order.
+        fig.update_layout(xaxis=dict(categoryorder="array", categoryarray=list(values.index)))
     fig.add_trace(
         go.Scatter(
             x=default_index,
-            y=model.hotellings_t2_.loc[default_index, column],
+            y=values.iloc[plain_rows],
             name=name,
             mode="markers+text" if setdict["show_labels"] else "markers",
             marker=setdict["default_marker"],
@@ -853,12 +882,13 @@ def t2_plot(
         )
     )
     # Items to highlight, if any
-    for key, index in highlights.items():
+    for key, rows in highlights.items():
+        index = list(values.index[rows])
         styling = _decode_highlight_style(key)
         fig.add_trace(
             go.Scatter(
                 x=index,
-                y=model.hotellings_t2_.loc[index, column],
+                y=values.iloc[rows],
                 name=name,
                 mode="markers+text" if setdict["show_labels"] else "markers",
                 marker=styling,
@@ -1019,6 +1049,43 @@ def _correlation_loadings(cumulative_r2: pd.DataFrame, loadings: pd.DataFrame, c
     return signs * np.sqrt(explained)
 
 
+def _correlation_loadings_bars(
+    model: BaseEstimator, x_loadings: pd.DataFrame, levels: list[float], setdict: dict, fig: go.Figure
+) -> go.Figure:
+    """Draw the correlation loadings of a model's one component: a bar per variable, a line per variance level."""
+    component = model.r2_per_variable_.columns[0]
+    blocks = [("X-variables", model.r2_per_variable_, x_loadings, setdict["x_marker_color"])]
+    if hasattr(model, "r2y_per_variable_"):
+        blocks.append(("Y-variables", model.r2y_per_variable_, model.y_loadings_, setdict["y_marker_color"]))
+    for name, cumulative_r2, loadings, color in blocks:
+        fig.add_trace(
+            go.Bar(
+                x=[str(label) for label in cumulative_r2.index],
+                y=_correlation_loadings(cumulative_r2, loadings, component),
+                name=name,
+                marker_color=color,
+            )
+        )
+    for level in levels:
+        radius = float(np.sqrt(level))
+        line = dict(color=setdict["ellipse_color"], width=1, dash="dot")
+        fig.add_hline(y=-radius, line=line)
+        fig.add_hline(y=radius, line=line, annotation_text=f"{level * 100:g}%")
+    fig.add_hline(y=0, line_color=REFERENCE_LINE_COLOR, line_width=1)
+    explained = float(model.r2_per_component_[component]) * 100.0
+    fig.update_layout(
+        template=setdict["template"],
+        title_text=setdict["title"],
+        hovermode="closest",
+        showlegend=setdict["show_legend"] and len(blocks) > 1,
+        autosize=False,
+        yaxis=dict(title_text=f"Component {component} ({explained:.1f}%)", range=[-1.08, 1.08], zeroline=False),
+        width=setdict["html_aspect_ratio_w_over_h"] * setdict["html_image_height"],
+        height=setdict["html_image_height"],
+    )
+    return fig
+
+
 def correlation_loadings_plot(  # noqa: C901
     model: BaseEstimator,
     pc_horiz: int = 1,
@@ -1039,6 +1106,9 @@ def correlation_loadings_plot(  # noqa: C901
     For PCA the X-variables are shown. For PLS both the X-variables and the
     Y-variables are overlaid against the X-scores, which reveals how process
     variables relate to quality variables.
+
+    A model of one component has no second correlation to draw, so by default
+    each variable has a bar, and the variance thresholds are lines.
 
     Parameters
     ----------
@@ -1082,7 +1152,8 @@ def correlation_loadings_plot(  # noqa: C901
         raise ValueError(msg)
 
     available = list(model.r2_per_variable_.columns)
-    for axis_name, component in (("pc_horiz", pc_horiz), ("pc_vert", pc_vert)):
+    alone = _has_one_component(model, pc_horiz, pc_vert)
+    for axis_name, component in (("pc_horiz", pc_horiz), ("pc_vert", pc_horiz if alone else pc_vert)):
         if component not in available:
             msg = f"{axis_name}={component} is not a fitted component; choose from {available}."
             raise ValueError(msg)
@@ -1101,7 +1172,11 @@ def correlation_loadings_plot(  # noqa: C901
     class Settings(BaseModel):
         """Validated display settings for the correlation-loadings plot."""
 
-        title: str = f"Correlation loadings: components {pc_horiz} and {pc_vert}"
+        title: str = (
+            f"Correlation loadings: component {pc_horiz}"
+            if alone
+            else f"Correlation loadings: components {pc_horiz} and {pc_vert}"
+        )
         x_marker_color: str | None = None
         y_marker_color: str | None = None
         ellipse_color: str = "grey"
@@ -1114,6 +1189,9 @@ def correlation_loadings_plot(  # noqa: C901
     setdict = Settings(**settings).model_dump() if settings else Settings().model_dump()
     if fig is None:
         fig = go.Figure()
+
+    if alone:
+        return _correlation_loadings_bars(model, x_loadings, ellipse_levels, setdict, fig)
 
     # Variance ellipses, drawn first so the variable markers sit on top.
     for level in ellipse_levels:

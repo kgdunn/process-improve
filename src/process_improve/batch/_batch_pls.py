@@ -462,6 +462,14 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         result : sklearn.utils.Bunch
             With keys ``y_hat``, ``lower`` and ``upper`` (DataFrames on the
             original quality units) and ``conf_level``.
+
+        Raises
+        ------
+        ValueError
+            If ``conf_level`` is out of range, or if the number of batches less the
+            number of components less 1 is below 1 and the model fits the quality of
+            its batches exactly, to rounding error: there is then no residual to
+            estimate the prediction error from.
         """
         wide = self._scaled_wide(X, initial_conditions)
         scaled = self._pls.prediction_interval(wide, conf_level=conf_level)

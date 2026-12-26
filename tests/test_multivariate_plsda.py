@@ -198,13 +198,12 @@ def test_plsda_bayes_rule_recovers_the_rare_class() -> None:
     With a 1:9 split the rare class's indicator column is pulled toward zero, because
     nine rows in ten want it there. Argmax then hands almost everything to the common
     class: on the fixture below it misses six of the eight rare samples, for a rare-class
-    sensitivity of 0.25, while looking respectable at 92.5% overall accuracy. That is the
-    classic accuracy trap on unbalanced data.
+    sensitivity of 0.25, while looking respectable at 92.5% overall accuracy.
 
-    The Bayesian rule reads each column against its own in-class and out-of-class spread
-    rather than against the other columns, so a value that is high *for the rare column*
-    counts even though it is numerically small. It recovers seven of the eight, at the
-    cost of three false alarms, and comes out ahead on accuracy too.
+    The Bayesian rule reads the column against its in-class and out-of-class spread. Under the
+    training frequencies it finds three of the eight; under equal priors, where a rare sample missed
+    counts as much as a common one, all eight. It found seven under the training frequencies while the
+    likelihood ratio entered twice, which applied the square root of the prior odds, 1:3 for 1:9 (#1986).
     """
     rng = np.random.default_rng(7)
     n_rare, n_common, n_features = 8, 72, 5
@@ -222,16 +221,24 @@ def test_plsda_bayes_rule_recovers_the_rare_class() -> None:
 
     by_max = PLSDA(n_components=2, decision_rule="max").fit(X, y)
     by_bayes = PLSDA(n_components=2, decision_rule="bayes").fit(X, y)
+    by_uniform = PLSDA(n_components=2, decision_rule="bayes", priors="uniform").fit(X, y)
 
     # Both fitted the same PLS model: only the rule differs, so the indicators match.
     np.testing.assert_allclose(by_max.decision_function(X).to_numpy(), by_bayes.decision_function(X).to_numpy())
     # The empirical prior is 1:9, and the Bayesian rule uses it.
     assert by_bayes.priors_ == pytest.approx([n_common / len(y), n_rare / len(y)])
-    # The rare class is found far more often, which is the whole point.
-    assert by_max.sensitivity_["rare"] < 0.5
-    assert by_bayes.sensitivity_["rare"] > 0.75
-    # And not by trading away so many false alarms that the model is worse overall.
-    assert by_bayes.accuracy_ > by_max.accuracy_
+    # The rows Bayes' rule gives the rare class, written out: prior times density, on the rare column.
+    column, rare = by_bayes.predictions_["rare"].to_numpy(), y == "rare"
+    density = {
+        kind: norm.pdf(column, column[rows].mean(), column[rows].std(ddof=1))
+        for kind, rows in (("rare", rare), ("common", ~rare))
+    }
+    for model, prior in ((by_bayes, 0.1), (by_uniform, 0.5)):
+        expected = prior * density["rare"] > (1 - prior) * density["common"]
+        np.testing.assert_array_equal(model.predict(X) == "rare", expected)
+    assert by_max.confusion_matrix_.loc["rare", "rare"] == 2
+    assert by_bayes.confusion_matrix_.loc["rare", "rare"] == 3
+    assert by_uniform.confusion_matrix_["rare"].to_dict() == {"common": 10, "rare": 8}
 
 
 def test_plsda_priors_argument() -> None:
@@ -758,7 +765,8 @@ def test_plsda_predict_proba_survives_evidence_that_would_overflow() -> None:
     far.iloc[0] = 60.0 * X.iloc[0]
     stats = _class_statistics_by_hand(_sklearn_indicators(X, y, X, 2), y, np.array([0.5, 0.5]))
     evidence = _log_evidence_by_hand(_sklearn_indicators(X, y, far, 2), stats)
-    assert np.abs(evidence[0]).min() > np.log(np.finfo(float).max)  # exp of either is inf or 0
+    evidence[:, 1] = np.log(0.5)  # two classes: Bayes' rule on the first column, whose mirror is the second (#1986)
+    assert np.abs(evidence[0, 0]) > np.log(np.finfo(float).max)  # its exp is inf or 0
     proba = model.predict_proba(far)
     assert np.isfinite(proba).all()
     _assert_near(proba, softmax(evidence, axis=1), rtol=1e-5)
