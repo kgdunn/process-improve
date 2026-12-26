@@ -311,9 +311,11 @@ class _Model:
     ``judged`` holds every term the runs could test, with its p-value; Lenth's method gives
     none, and records 0 for an effect beyond its margin of error and 1 for one within it.
     ``signal`` says whether anything stands out from the noise once the number of terms
-    judged is allowed for. ``terms`` is the model for prediction: the active terms and the
-    main effects their interactions and squares are built on. ``fit`` is that model's fit,
-    with the curvature column when the design has center runs among two-level runs.
+    judged is allowed for. ``noise_sd`` is the standard deviation of one run, whichever
+    method judged the terms, on ``noise_df`` degrees of freedom. ``terms`` is the model for
+    prediction: the active terms and the main effects their interactions and squares are
+    built on. ``fit`` is that model's fit, with the curvature column when the design has
+    center runs among two-level runs.
     ``misses`` is the lack-of-fit test of the model the terms were judged in, when that model
     did not fit the repeated runs; empty otherwise.
     """
@@ -597,7 +599,7 @@ def _lenth(data: pd.DataFrame, terms: list[str], alpha: float) -> dict[str, Any]
         "judged": dict(zip(names, (float(p) for p in p_values), strict=True)),
         "signal": signal,
         "considered": set(terms),
-        "noise_sd": pse,
+        "noise_sd": pse * math.sqrt(n),  # of one run: each contrast is a mean over the n runs, with sigma / sqrt(n)
         "noise_df": max(1, round(m / 3)),
         "contrasts": m,
     }
@@ -2194,9 +2196,10 @@ def recommend_next_step(  # noqa: PLR0913 - each setting is a separate input to 
         numbers), ``runs`` (the next round, in the factors' own units, one dict per run),
         ``n_runs``, ``after`` (how to judge those runs), ``model`` (the terms, coefficients and
         p-values of the model the decision read, in the factors' names), ``evidence`` (active
-        factors, curvature, lack of fit, aliasing, the optimum with its prediction and the edges
-        it sits on, the confirmation runs' verdict), ``alternatives`` (other actions that apply,
-        with their run counts) and, for some actions, ``new_ranges`` (``widen_ranges``), or
+        factors, ``noise_sd``, which is the standard deviation of one run, in the response's units,
+        whichever method judged the terms, curvature, lack of fit, aliasing, the optimum with its
+        prediction and the edges it sits on, the confirmation runs' verdict), ``alternatives`` (other
+        actions that apply, with their run counts) and, for some actions, ``new_ranges`` (``widen_ranges``), or
         ``path_predictions`` and ``direction``, each moving factor's step in coded units per unit
         of the factor that moves most (``move_region``).
 
