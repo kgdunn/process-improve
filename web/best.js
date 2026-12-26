@@ -4,7 +4,7 @@
 // touches the document, so tests/web/js runs it under Node.
 
 /** The run sheet's column marking a confirmation run, and what it holds for one; mirrors bootstrap.CONFIRMATION and CONFIRMS. */
-import { confidencePercent, heldWords, marked, significance } from "./numbers.js";
+import { confidencePercent, heldWords, hundredths, marked, percentWords, significance } from "./numbers.js";
 
 export const CONFIRMATION = "Confirmation run";
 export const CONFIRMS = "yes";
@@ -612,8 +612,8 @@ export const SHAPE = "even";
 export const IMPORTANCES = [1, 2, 3, 4, 5];
 export const IMPORTANCE = 3;
 
-/** A desirability as the page writes it: two decimals, enough to compare one response's with another's. */
-export const dWords = (d) => marked(Number(d).toFixed(2));
+/** A desirability as the page writes it: two decimals, enough to compare one response's with another's, and 0 or 1 only when it is. */
+export const dWords = hundredths;
 
 /** A response's goal as the balance's table says it: "Maximize", "Minimize", or "Target 63%". */
 export function goalWords(r) {
@@ -1427,7 +1427,7 @@ export function targetLead(found, { limits = false, blend = false } = {}) {
 export function targetFraction(found, { blend = false, limits = false } = {}) {
   if (!found.reached || !found.fraction) return "";
   const percent = Number((100 * found.fraction).toPrecision(2));
-  const many = percent < 0.1 ? "Fewer than 1 in 1,000" : `About ${percent}%`;
+  const many = percent < 0.1 ? "Fewer than 1 in 1,000" : percent >= 100 && found.fraction < 1 ? "More than 99%" : `About ${marked(String(percent))}%`;
   const one = found.responses.length === 1;
   const which = blend
     ? `more than one blend does. This is the one nearest the middle of the blends your bounds${limits ? " and limits" : ""} allow.`
@@ -1497,11 +1497,11 @@ export function targetCaption(overlay, factors = [], responses = []) {
 }
 
 // ---------------------------------------------------------------- the settings that meet a specification
-/** A fraction as the page writes it: "17%", "3.4%", "less than 0.1%". */
+/** A fraction as the page writes it: "17%", "3.4%", "less than 0.1%", and "more than 99%" for one that is not all of it. */
 export function fractionWords(fraction) {
   const percent = 100 * fraction;
   if (percent > 0 && percent < 0.1) return `less than ${marked("0.1")}%`;
-  return `${percent >= 10 ? Math.round(percent) : marked(String(Number(percent.toFixed(1))))}%`;
+  return percent >= 10 ? percentWords(fraction) : `${marked(String(Number(percent.toFixed(1))))}%`;
 }
 
 /** "the window" for one response with a window, "every window" for more. */
@@ -1576,9 +1576,8 @@ export function surestSentence(found, factors, units = {}, { blend = false } = {
   if (!found.surest) return "";
   const all = found.responses.length === 1 ? "its window" : "every window";
   const chance = found.surest.probability;
-  const sure = chance >= 0.995 && chance < 1 ? "more than 99%" : fractionWords(chance); // never "100%" of a chance that is not
   const at = `${blend ? "the blend " : ""}${settingsWords(factors, found.surest.settings, units)}`;
-  return `A new run is surest to meet ${all} at ${at}: a chance of ${sure}.`;
+  return `A new run is surest to meet ${all} at ${at}: a chance of ${fractionWords(chance)}.`;
 }
 
 /**

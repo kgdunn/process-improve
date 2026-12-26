@@ -423,7 +423,7 @@ import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
 import { closeOnBackdrop } from "./dialogs.js";
-import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, VERDICT_WORDS, confidencePercent, decimalMark, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
+import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, VERDICT_WORDS, confidencePercent, decimalMark, hundredths, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
 import { installImport, openedWords } from "./import.js";
 import { pythonLine } from "./worker-rpc.js";
 import { installOffline } from "./offline.js";
@@ -1092,7 +1092,7 @@ function renderBadges() {
   const done = designed.length > 0 && designed.every(Boolean);
   badge("run", state.design ? runBadge(designed.map((ok) => (ok ? true : null))) : "", done ? "done" : "");
   const r2 = state.analysis?.summary?.r_squared;
-  badge("learn", r2 === null || r2 === undefined ? "" : `R² ${inMark(Number(r2).toFixed(2))}`);
+  badge("learn", r2 === null || r2 === undefined ? "" : `R² ${hundredths(r2)}`);
 }
 
 /**
@@ -2893,7 +2893,7 @@ function renderPairs({ pairs }) {
   const body = table.createTBody();
   for (const { a, b, r, both, blocks } of pairs) {
     const row = body.insertRow();
-    row.append(el("td", "", prettyTerm(a)), el("td", "", blocks ? THE_BLOCKS : prettyTerm(b)), el("td", "num", inMark(r.toFixed(2))));
+    row.append(el("td", "", prettyTerm(a)), el("td", "", blocks ? THE_BLOCKS : prettyTerm(b)), el("td", "num", hundredths(r)));
     row.append(el("td", "", both ? "in the model too" : "left out of the model"));
   }
 }

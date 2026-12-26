@@ -62,6 +62,37 @@ export const significance = () => level;
 /** The confidence of every interval, one minus the significance level, as the page writes it: "95%". */
 export const confidencePercent = () => `${Math.round((1 - level) * 100)}%`;
 
+/** A fraction as a whole percentage: one that is not none or all of it is never "0%" or "100%", but "less than 1%" or "more than 99%". */
+export function percentWords(fraction) {
+  const whole = Math.round(100 * fraction);
+  if (whole >= 100 && fraction < 1) return "more than 99%";
+  return whole <= 0 && fraction > 0 ? "less than 1%" : `${whole}%`;
+}
+
+/**
+ * A number from 0 to 1 to two decimals, such as a desirability, a leverage or a correlation; to one or two more where
+ * two would write it as the 0 or the 1 it is not: "0.004", "0.996", "more than 0.9999". 0 and 1 are read past round-off.
+ */
+export function hundredths(x) {
+  const [value, whole] = [Number(x), Math.round(Number(x))];
+  if (Math.abs(value - whole) < 1e-9) return marked(whole.toFixed(2));
+  const text = [2, 3, 4].map((digits) => value.toFixed(digits)).find((one) => Number(one) !== whole);
+  return marked(text ?? (whole ? "more than 0.9999" : "less than 0.0001"));
+}
+
+/**
+ * A p-value to four decimals, or "< 0.0001"; to as many more as it takes where four would write it as the significance
+ * level it is judged against, or as 1, and it is neither: 0.04996 is a finding at 0.05, and "0.0500" would not say so.
+ */
+export function pval(p) {
+  if (p === null || p === undefined) return "";
+  if (p < 0.0001) return marked("< 0.0001");
+  const reads = (digits) => [level, 1].some((line) => Math.abs(p - line) > 1e-9 && Number(p.toFixed(digits)) === line);
+  let digits = 4;
+  while (reads(digits)) digits += 1; // ten decimals tell apart what is more than 1e-9 apart
+  return marked(p.toFixed(digits));
+}
+
 /** The components a triangle holds, in words: "D held at 0.25", "C at 0.2 and D at 0.1 held". */
 export function heldWords(held) {
   const parts = Object.entries(held).map(([name, fraction]) => `${name} at ${marked(String(Number(Number(fraction).toPrecision(3))))}`);

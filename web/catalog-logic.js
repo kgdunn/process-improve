@@ -2,6 +2,7 @@
 // filters, how many each filter would leave, what the address keeps, and the picture of a design's
 // runs. catalog.js draws the page from these; nothing here touches the document, so tests/web/js
 // runs it under Node.
+import { hundredths, percentWords } from "./numbers.js";
 
 /** The fields of each design in catalog/index.json, in order: the library's facets, then the build's. */
 export const INDEX_FIELDS = [
@@ -760,8 +761,7 @@ export function runLossLine(design, model) {
   if (design.survives_run_loss === null || design.survives_run_loss === undefined) return "";
   const what = MODELS[model] ?? "its model";
   if (design.survives_run_loss) {
-    const kept = Math.round(100 * design.worst_d_ratio);
-    return `If any one run is lost, the design still estimates ${what}; the worst loss leaves ${kept}% of its D-efficiency.`;
+    return `If any one run is lost, the design still estimates ${what}; the worst loss leaves ${percentWords(design.worst_d_ratio)} of its D-efficiency.`;
   }
   const n = design.critical_runs;
   const without = `without ${n === 1 ? "it" : "any one of them"} the design no longer estimates ${what}`;
@@ -818,13 +818,13 @@ export function leverageWords(leverage) {
     return {
       even: true,
       text:
-        `Every run has the same leverage, ${most.toFixed(2)}: the model's ${terms} coefficients are spread evenly ` +
+        `Every run has the same leverage, ${hundredths(most)}: the model's ${terms} coefficients are spread evenly ` +
         `over its ${leverage.length} runs, so it leans on no run more than another.`,
     };
   }
   const top = leverage.flatMap((h, i) => (most - h < SAME_LEVERAGE ? [String(i + 1)] : []));
   const who = top.length > 5 ? `${top.length} runs carry` : top.length === 1 ? `Run ${top[0]} carries` : `Runs ${joined(top)} carry`;
-  return { even: false, text: `${who} the most weight, with leverage ${most.toFixed(2)}; the least is ${least.toFixed(2)}.` };
+  return { even: false, text: `${who} the most weight, with leverage ${hundredths(most)}; the least is ${hundredths(least)}.` };
 }
 
 /**

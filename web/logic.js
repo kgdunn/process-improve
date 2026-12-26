@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { VERDICT_WORDS, confidencePercent, heldWords, marked, pointed, significance, termSpan, withUnits } from "./numbers.js";
+import { VERDICT_WORDS, confidencePercent, heldWords, hundredths, marked, percentWords, pointed, pval, significance, termSpan, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -227,7 +227,7 @@ export function correlationWords(found, shown = (term) => term) {
   }
   const said = pairs.slice(0, 3).map(({ a, b, r, both, blocks }) => {
     const [first, second] = [shown(a), blocks ? THE_BLOCKS : shown(b)];
-    const size = `(|r| = ${r > ONE_COLUMN ? "1" : marked(r.toFixed(2))})`;
+    const size = `(|r| = ${r > 1 - 1e-9 ? "1" : hundredths(r)})`;
     if (both) {
       if (r > ONE_COLUMN) return `${first} and ${second} cannot be told apart over these runs ${size}: the model can hold one of them, not both.`;
       if (r >= inseparable) return `${first} and ${second} can hardly be told apart over these runs ${size}: with both in the model, neither is known precisely.`;
@@ -1213,8 +1213,8 @@ export function leftOutSentences(leftOut, k, categorical = [], several = []) {
   return said;
 }
 
-/** A power as the page prints it: a whole percentage. */
-export const percent = (p) => (p === null || p === undefined ? "" : `${Math.round(100 * p)}%`);
+/** A power as the page prints it: a whole percentage, and nothing for one there is none of. */
+export const percent = (p) => (p === null || p === undefined ? "" : percentWords(p));
 
 /**
  * The change the designs' power is for, in the reader's words: the smallest change worth finding in
@@ -1239,7 +1239,7 @@ export const listNames = (names) =>
   names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join("");
 
 /** A number to four significant figures, or nothing for a value the fit could not give. */
-export { heldWords }; // the triangle's caption words, kept beside the decimal mark they write with
+export { heldWords, percentWords, pval }; // words and formats kept beside the decimal mark they write with
 export const fmt = (x) => (x === null || x === undefined ? "" : marked(Number(x).toPrecision(4)));
 
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
@@ -1289,9 +1289,6 @@ export function comparedRow(values, direction, ranked = values.map(() => true)) 
     good: v === null || !ranked[j] || !directed ? null : direction === "higher" ? (v - low) / spread : 1 - (v - low) / spread,
   }));
 }
-
-/** A p-value to four decimals, or "< 0.0001". */
-export const pval = (p) => (p === null || p === undefined ? "" : marked(p < 0.0001 ? "< 0.0001" : Number(p).toFixed(4)));
 
 /**
  * A fit's coefficients in the order their table lists them: the smallest p-value first, so what the runs are surest of
@@ -1432,9 +1429,6 @@ export function runSheetCsv(design, results) {
 
 /** A number to three figures, as a finding says one: 7.9, 12.6, 1230. */
 const figures = (value, digits = 3) => marked(String(Number(Number(value).toPrecision(digits))));
-
-/** A fraction as a whole percentage; one that would round up to 100% and is not all of it as "more than 99%". */
-export const percentWords = (fraction) => (fraction >= 0.995 && fraction < 1 ? "more than 99%" : `${Math.round(fraction * 100)}%`);
 
 /**
  * Two chances as percentages, to as few decimals (up to 3) as tell them apart and keep a chance that is not 0 or 1

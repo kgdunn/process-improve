@@ -74,6 +74,7 @@ import {
 } from "./catalog-logic.js";
 import { compareTable, drawSizeMap, drawTimeline, element, errataTable, projectionExplorer, table } from "./catalog-views.js";
 import { closeOnBackdrop } from "./dialogs.js";
+import { hundredths } from "./numbers.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -1056,7 +1057,7 @@ function leverageCell(h) {
     "td",
     { class: h >= 0.999999 ? "lev lev--one" : "lev" },
     element("span", { class: "lev__track", "aria-hidden": "true" }, bar),
-    h.toFixed(2),
+    hundredths(h),
   );
 }
 
@@ -1164,7 +1165,7 @@ function projections(design, detail) {
       text: "The absolute correlation |r| between the main effects, squares and two-factor interactions, from white at 0 to dark at 1, as compare_designs reads them. A term that does not vary, such as the square of a two-level factor, is blank.",
     }),
   );
-  if (most !== null) out.push(element("p", { text: `The largest |r| between two second-order terms is ${most.toFixed(2)}.` }));
+  if (most !== null) out.push(element("p", { text: `The largest |r| between two second-order terms is ${hundredths(most)}.` }));
   const plot = element("div", { class: "detail__correlations", "aria-hidden": "true" });
   out.push(plot);
   const height = Math.min(820, 160 + 15 * map.terms.length); // room for every term's label

@@ -2164,7 +2164,7 @@ describe("what the correlation map of a study's runs says", () => {
     const [nearly] = correlationWords(found([{ a: "T", b: "P", r: 0.97, both: true }]));
     assert.equal(nearly, "T and P can hardly be told apart over these runs (|r| = 0.97): with both in the model, neither is known precisely.");
     const [whole] = correlationWords(found([{ a: "T", b: "P", r: 0.9999, both: true }]));
-    assert.equal(whole, "T and P cannot be told apart over these runs (|r| = 1): the model can hold one of them, not both.", "one column to the runs, and only then");
+    assert.equal(whole, "T and P cannot be told apart over these runs (|r| = 0.9999): the model can hold one of them, not both.", "one column to the runs, and only then");
     const [little] = correlationWords(found([{ a: "T²", b: "P²", r: 0.3, both: true }]));
     assert.equal(little, "T² and P² move together a little over these runs (|r| = 0.30), so each is known a little less precisely than it would be alone.");
   });
