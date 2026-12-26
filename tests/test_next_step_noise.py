@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import itertools
+import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -178,3 +180,24 @@ class TestTheIntervalAnnouncedIsTheOneTheRunsAreJudgedAgainst:
         )
         assert step["action"] == "confirm"
         assert f"between {coefficients.sum() - half:.4g} and {coefficients.sum() + half:.4g}," in step["after"]
+
+    def test_the_words_keep_the_ends_apart_where_the_response_is_large(self) -> None:
+        """A response near 20000 with a noise of 2: both ends were written 2.002e+04, and so was the runs' mean."""
+        factors, runs = _study_to_confirm("center runs")
+        runs["y"] += 20_000
+        step = recommend_next_step(factors, runs, "y", ranges_can_move=False)
+        low, high = step["evidence"]["optimum"]["interval_for_mean"]
+        pattern = r"between ([\d.]+) and ([\d.]+)"
+        for text in (step["reasons"][1], step["after"]):
+            said = [float(v) for v in re.search(pattern, text).groups()]
+            assert said == pytest.approx([low, high], abs=0.01 * (high - low))
+        for mean, action in (((low + high) / 2, "stop"), (high + 1, "augment_to_rsm")):
+            made = pd.DataFrame([step["evidence"]["optimum"]["settings"]] * 3).assign(y=mean)
+            judged = recommend_next_step(factors, runs, "y", ranges_can_move=False, confirmation_runs=made)
+            assert judged["action"] == action
+            said = [float(v) for v in re.findall(r"\b20\d{3}\.?\d*", judged["reasons"][0])]
+            assert said == pytest.approx([mean, low, high], abs=0.01 * (high - low))
+
+    def test_an_interval_with_no_width_is_written_as_before(self) -> None:
+        assert next_step._beside(math.nan, math.nan) == ["nan", "nan"]
+        assert next_step._beside(61.8512, 75.9234, 62.9149) == ["61.85", "75.92", "62.91"]

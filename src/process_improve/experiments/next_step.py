@@ -1285,6 +1285,20 @@ def _g(value: float) -> str:
     return f"{value:.4g}"
 
 
+def _beside(low: float, high: float, *others: float) -> list[str]:
+    """Write an interval's ends, and other values read against them, with the digits that keep them apart.
+
+    They are four significant figures, and more where those would move an end by over 1% of the interval's width:
+    20016.2 to 20024.3, and not 2.002e+04 twice.
+    """
+    values = [low, high, *others]
+    for digits in range(4, 17):
+        texts = [f"{v:.{digits}g}" for v in values]
+        if all(abs(float(text) - v) <= 0.01 * (high - low) for text, v in zip(texts, values, strict=True)):
+            return texts
+    return [_g(v) for v in values]  # no width to keep apart: no interval, or no noise
+
+
 def _names(ctx: _Context, indices: list[int]) -> str:
     return ", ".join(ctx.name(j) for j in indices)
 
@@ -1292,11 +1306,12 @@ def _names(ctx: _Context, indices: list[int]) -> str:
 def _confirm(ctx: _Context) -> _Step:
     n = ctx.n_confirmation_runs
     low, high = ctx.mean_interval(n)
+    ends = _beside(low, high)
     left_out = [j for j in range(ctx.k) if j not in _model_factor_indices(ctx)]
     reasons = [f"The model predicts {_g(ctx.predicted())} at these settings."]
     if np.isfinite(low):
         reasons.append(
-            f"The mean of {n} runs there should fall between {_g(low)} and {_g(high)} "
+            f"The mean of {n} runs there should fall between {ends[0]} and {ends[1]} "
             f"({100 * (1 - ctx.alpha):.0f}% prediction interval for a mean of {n} runs)."
         )
     if left_out:
@@ -1306,7 +1321,7 @@ def _confirm(ctx: _Context) -> _Step:
         )
     reasons.extend(_held_at_limits(ctx))
     after = (
-        f"If the mean of the {n} runs lies between {_g(low)} and {_g(high)}, accept these settings. If not, the "
+        f"If the mean of the {n} runs lies between {ends[0]} and {ends[1]}, accept these settings. If not, the "
         "model has missed something: call recommend_next_step again with these runs as the confirmation runs."
     )
     return _Step(
@@ -1738,13 +1753,14 @@ def _repeat_confirmation(ctx: _Context, why: str) -> _Step:
 
 
 def _stop(ctx: _Context, judged: dict[str, Any]) -> _Step:
+    low, high, mean = _beside(judged["pi_low"], judged["pi_high"], judged["observed_mean"])
     return _Step(
         "stop",
         "Stop: the confirmation runs agree with the model at its optimum.",
         [
             (
-                f"Their mean, {_g(judged['observed_mean'])}, lies inside the {100 * (1 - ctx.alpha):.0f}% prediction "
-                f"interval for a mean of {judged['n_runs']} runs, {_g(judged['pi_low'])} to {_g(judged['pi_high'])}."
+                f"Their mean, {mean}, lies inside the {100 * (1 - ctx.alpha):.0f}% prediction interval for a mean of "
+                f"{judged['n_runs']} runs, {low} to {high}."
             ),
         ],
         np.zeros((0, ctx.k)),
@@ -2311,10 +2327,10 @@ def _after_a_miss(ctx: _Context, judged_ctx: _Context, verdict: dict[str, Any]) 
     quadratic model misses the runs too, rule 8's runs are offered beside the step
     (:func:`_offer_expected_improvement`). A first miss keeps its repeat, as it may be chance.
     """
+    low, high, mean = _beside(verdict["pi_low"], verdict["pi_high"], verdict["observed_mean"])
     why = (
-        f"The confirmation runs' mean, {_g(verdict['observed_mean'])}, lies outside the prediction interval "
-        f"{_g(verdict['pi_low'])} to {_g(verdict['pi_high'])} for a mean of {verdict['n_runs']} runs: the model "
-        "missed something, or the miss is chance."
+        f"The confirmation runs' mean, {mean}, lies outside the prediction interval {low} to {high} for a mean of "
+        f"{verdict['n_runs']} runs: the model missed something, or the miss is chance."
     )
     step = _learn_more(judged_ctx, why)  # what the design the prediction came from could not show
     if step is not None:
