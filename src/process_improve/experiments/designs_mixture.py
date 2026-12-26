@@ -55,7 +55,13 @@ def dispatch_mixture(
     that blend at most one, two or three components; with three components the
     quadratic and special cubic designs are the full 7-run simplex centroid. A full
     cubic model is sized by the {q, 3} simplex lattice, every blend in thirds, plus
-    the overall centroid when it is not one of them (four or more components). A
+    the overall centroid when it is not one of them (four or more components).
+    These classical designs leave one residual degree of freedom, or none: with three
+    components a special or a full cubic model takes every run, and so does any but a
+    linear one with two. ``generate_design`` records that number in
+    ``metadata["pi_df_residual"]``. To test the fit of the model, add check blends,
+    ``augment_design(result.design, "add_axial_points")``, which puts one midway between
+    the centroid and each vertex, or give ``n_replicates``. A
     *budget* smaller than that design gives a D-optimal subset of the candidate
     blends instead (see below), so the design never exceeds the budget. A budget below
     the number of model terms raises a ``ValueError``.
