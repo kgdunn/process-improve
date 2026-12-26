@@ -11,7 +11,7 @@ from types import ModuleType
 import numpy as np
 import pytest
 
-from process_improve.experiments import _orthogonal_arrays
+from process_improve.experiments import Factor, _orthogonal_arrays, generate_design
 from process_improve.experiments.designs_screening import _is_strength_two
 
 NAMES = _orthogonal_arrays.ORTHOGONAL_ARRAY_NAMES
@@ -60,3 +60,20 @@ def test_array_is_read_only() -> None:
 def test_unknown_name_is_refused() -> None:
     with pytest.raises(ValueError, match=r"Unknown orthogonal array 'L64\(2\^31\)'"):
         _orthogonal_arrays.orthogonal_array("L64(2^31)")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_design_on_an_array_its_name_does_not_describe_says_what_it_holds(name: str) -> None:
+    """``L27(2^1 3^12)`` has no two-level column: 27 runs could not balance one. The name is kept, with a note."""
+    array = _orthogonal_arrays.orthogonal_array(name)
+    held = sorted(int(column.max()) + 1 for column in array.T)
+    named = sorted(int(n) for n, count in re.findall(r"(\d+)\^(\d+)", name) for _ in range(int(count)))
+    most_held = max(held, key=held.count)
+    factors = [Factor(name=x, type="categorical", levels=list(range(most_held))) for x in "AB"]
+    note = generate_design(factors, "taguchi", orthogonal_array=name).metadata.get("note")
+    if held == named:
+        assert note is None
+    else:
+        expected = {27: "13 of 3 levels", 36: "11 of 2 levels and 12 of 3 levels"}[len(array)]
+        assert note is not None
+        assert f"{name} has {expected}." in note

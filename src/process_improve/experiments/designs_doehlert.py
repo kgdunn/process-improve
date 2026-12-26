@@ -15,9 +15,10 @@ properties no other design here has:
   at its middle, is a run of the design in ``k + 1`` factors, which adds ``2 (k + 1)`` runs
   (:func:`add_doehlert_factor`).
 
-It is neither rotatable nor orthogonal. Each column of the shell is stretched to span -1 to +1, so
-every factor reaches its own ``low`` and ``high``. The runs are evenly spread only before that
-stretch: after it, in coded units, they are from 1 to 1.12 from the center for two factors, and
+In coded units it is neither rotatable nor orthogonal. Each column of the shell is stretched to span
+-1 to +1, so every factor reaches its own ``low`` and ``high``. The runs are evenly spread only before
+that stretch, when the design for two factors, six runs on a circle and the center, is rotatable:
+after it, in coded units, they are from 1 to 1.12 from the center for two factors, and
 to 1.30 for six. The factors' order sets their levels: the first has 5 (0, +/-1/2, +/-1), the
 ``i``-th between the first and the last 7 (0, +/-1/(i + 1), +/-i/(i + 1), +/-1), and the last 3.
 

@@ -4,7 +4,8 @@ These are the arrays of pyDOE3 1.6.2's ``get_orthogonal_array``, element for ele
 under the same names and in the same row and column order, so every Taguchi design is
 unchanged. The names are kept even where they do not describe the array (``L27(2^1 3^12)``
 is all three-level, ``L36(3^23)`` has eleven two-level columns), because
-``metadata["orthogonal_array"]`` reports them. pyDOE3's ``L64(2^31)`` is left out: 59 of
+``metadata["orthogonal_array"]`` reports them; ``metadata["note"]`` then gives the columns
+the array holds. pyDOE3's ``L64(2^31)`` is left out: 59 of
 its column pairs are unbalanced, and it could never be chosen, because ``L32(2^31)`` comes
 before it and holds every set of factors it could. ``tests/test_orthogonal_arrays.py``
 checks the arrays against pyDOE3 when it is installed.

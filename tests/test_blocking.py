@@ -87,16 +87,16 @@ def test_a_model_the_design_cannot_estimate_in_one_block_is_passed_over() -> Non
     assert blocking.model == "interactions"
 
 
-def test_a_factorial_with_a_categorical_factor_is_blocked_for_the_model_it_can_estimate() -> None:
-    """Center runs at one of a categorical factor's labels make the design irregular, so the exchange blocks it.
+def test_a_factorial_with_a_categorical_factor_keeps_its_model_beside_the_blocks() -> None:
+    """Center runs hold a categorical factor at a label, but the other runs are a regular factorial all the same.
 
-    Blocked for its interactions, it keeps nearly all of their information: an odd block of
-    nine runs cannot balance the supplier. The blocks picked for the singular quadratic kept 92%.
+    Its two replicates are the two blocks, which keep nearly all of the interactions model's information: with one
+    center run in each block, the supplier's label there differs between them.
     """
     factors = [*_factors(2), Factor(name="supplier", type="categorical", levels=["A", "B"])]
     result = generate_design(factors, "full_factorial", n_blocks=2, n_replicates=2, n_center_points=2, random_state=42)
-    assert result.metadata["blocking"]["method"] == "exchange"
-    assert result.metadata["blocking"]["model"] == "interactions"
+    assert result.metadata["blocking"]["method"] == "whole_replicates"
+    assert result.metadata["blocking"]["partly_confounded_with"] == {"supplier": pytest.approx(1 / 81)}
     x = result.design[["x0", "x1"]].to_numpy(dtype=float)
     supplier = result.design["supplier"].map({"A": -1.0, "B": 1.0}).to_numpy(dtype=float)
     x = np.column_stack([x, supplier])
@@ -223,10 +223,36 @@ class TestCentralCompositeBlocks:
         with pytest.raises(ValueError, match=message):
             generate_design(_factors(3), design_type, n_blocks=n_blocks, n_center_points=centers)
 
-    def test_a_total_still_puts_half_the_center_runs_with_the_cube(self) -> None:
-        """Without a list, three of six center runs go to the cube blocks: Table 3.30's distance needs four."""
+    def test_a_total_puts_the_center_runs_where_the_cube_blocks_can_share_them(self) -> None:
+        """Six center runs in three blocks are two in each, as in Table 3.30: three could not be split in two."""
         result = generate_design(_factors(3), "ccd", n_blocks=3, n_center_points=6)
-        assert result.alpha == pytest.approx(1.80907, abs=5e-6)
+        assert result.alpha == pytest.approx(1.63299, abs=5e-6)
+
+    @pytest.mark.parametrize("k", [2, 3, 4])
+    @pytest.mark.parametrize(("n_blocks", "n_replicates"), [(2, 1), (3, 1), (3, 2), (4, 3), (5, 1), (5, 2)])
+    @pytest.mark.parametrize("centers", [None, 0, 1, 2, 5, 6, 7])
+    @pytest.mark.filterwarnings("ignore:Splitting this central composite")
+    @pytest.mark.filterwarnings("ignore:This 'ccd' design sets factors beyond")
+    def test_blocks_called_orthogonal_are(self, k: int, n_blocks: int, n_replicates: int, centers: int | None) -> None:
+        """Every number of center runs gives blocks orthogonal to the lines and squares, as ``alpha_rule`` says.
+
+        Three center runs, the default, put one with a cube of two blocks, and the squares were correlated with
+        them. ``orthogonal`` says whether the interactions are clear too: four blocks of a 2^4 lose one.
+        """
+        if k == 2 and n_blocks == 5 and n_replicates == 1:
+            n_replicates = 4  # four blocks of one run each would confound the main effects
+        result = generate_design(
+            _factors(k), "ccd", n_blocks=n_blocks, n_replicates=n_replicates, n_center_points=centers
+        )
+        assert result.metadata["alpha_rule"] == "orthogonal_blocks"
+        x = result.design[[f"x{i}" for i in range(k)]].to_numpy(dtype=float)
+        blocks = result.design["Block"].to_numpy()
+        indicators = (blocks[:, None] == np.unique(blocks)).astype(float)
+        products = np.abs((indicators - indicators.mean(axis=0)).T @ self._quadratic_terms(x)).max(axis=0)
+        n_pairs = k * (k - 1) // 2
+        lines_and_squares = [*products[:k], *products[k + n_pairs :]]
+        assert max(lines_and_squares) < 1e-9
+        assert result.metadata["blocking"]["orthogonal"] == bool(products.max() < 1e-9)
 
     def test_a_chosen_alpha_is_kept_and_its_blocks_reported(self) -> None:
         result = generate_design(_factors(3), "ccd", n_blocks=2, alpha="rotatable")

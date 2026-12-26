@@ -4,13 +4,17 @@
 
 Two methods, chosen by the design:
 
-- **Confounding** (regular two-level designs: full factorials and fractional
-  factorials). ``2^b`` blocks are defined by ``b`` interaction words; every run's
-  block is read off the signs of those words. All ``2^b - 1`` products of the words
+- **Whole replicates, then confounding** (regular two-level designs: full factorials and
+  fractional factorials). A replicated design first gives whole replicates to the blocks, or to
+  sets of blocks: three replicates in three blocks confound nothing. What is left to split is
+  split by confounding, alike in every replicate. ``2^b`` blocks are defined by ``b``
+  interaction words; every run's block is read off the signs of those words. All ``2^b - 1``
+  products of the words
   (the block contrasts) are then confounded with blocks, together with their aliases
   in a fraction. The words are chosen so that no block contrast is a main effect or
-  aliased with one, then so that as few as possible are two-factor interactions, then
-  for the longest words (minimum aberration blocking; Sun, Wu and Chen 1997). With 4
+  aliased with one, then so that as few two-factor interactions as possible are confounded
+  with blocks, aliases of the contrasts included, then for the longest words (minimum
+  aberration blocking; Sun, Wu and Chen 1997). With 4
   blocks or more, every set of blocks is scored once, as a subspace of the design's
   columns (:func:`_best_set_of_blocks`), while they number up to a million. With 2 blocks,
   and past that, sets of words are scored, one word of each alias class, as the words of
@@ -38,7 +42,9 @@ Two methods, chosen by the design:
   design whose runs split into orthogonal blocks reaches the unblocked value.
 
 Center runs carry no sign for any word, so the confounding method shares them out
-across the blocks in turn.
+across the blocks in turn. A categorical factor has a level in them, so with one the
+center runs can confound a little of its effects with blocks: ``Blocking.partly_confounded_with``
+gives the fraction.
 
 References
 ----------
@@ -54,7 +60,9 @@ Sun, D. X., Wu, C. F. J. and Chen, Y. (1997). Optimal blocking schemes for 2^n a
 
 from __future__ import annotations
 
+import functools
 import itertools
+import math
 import re
 import warnings
 from collections.abc import Callable
@@ -62,6 +70,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from process_improve._linalg import is_negligible, relative_tolerance
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._words import joined
 
@@ -72,6 +81,13 @@ _MAX_GENERATOR_SETS = 200_000
 _MAX_BLOCK_CONTRASTS = 2**26
 #: Block contrasts held in memory at once while sets of blocks are scored: about 32 MB of each array.
 _CONTRASTS_AT_ONCE = 2**22
+#: The longest defining relation, the empty word included, whose words are listed as aliases of the block contrasts:
+#: that of 15 factors in 16 runs. Past it only the main effects and two-factor interactions are.
+_MAX_RELATION = 2**11
+#: The most factors of a regular design that is refused, and not blocked by exchange, when no words split it.
+_MOST_FACTORS_REFUSED = 15
+#: The most factors whose interactions of every order are looked at for what the blocks explain a part of.
+_FEW_FACTORS = 8
 #: Random starts and passes of the block exchange.
 _EXCHANGE_STARTS = 4
 _EXCHANGE_PASSES = 30
@@ -97,10 +113,12 @@ class Blocking:
     generators: list[str] = field(default_factory=list)
     confounded_with: list[str] = field(default_factory=list)
     model: str | None = None
-    #: For a central composite design: whether the blocks are orthogonal to the squares too.
+    #: For a central composite design: whether the blocks are orthogonal to every second-order term, squares included.
     orthogonal: bool | None = None
     #: For a fraction: each word confounded with blocks, and the words aliased with it in the fraction.
     aliases: dict[str, list[str]] = field(default_factory=dict)
+    #: Effects that the blocks explain a part of, and the fraction of the sum of squares that is.
+    partly_confounded_with: dict[str, float] = field(default_factory=dict)
 
 
 def _word(mask: int, names: list[str]) -> str:
@@ -156,13 +174,13 @@ def block_tails(k: int, r: int, relation: list[int]) -> list[int] | None:
     return tails if assign(0, 0) else None
 
 
-def _any_clear_words(pool: list[int], n_runs: int, k: int, n_blocks: int, subgroup: list[int]) -> list[int]:
+def _any_clear_words(pool: list[int], n_runs: int, k: int, n_blocks: int, relation: list[int]) -> list[int]:
     """Return words of ``pool`` that split a design of ``n_runs`` runs into ``n_blocks`` blocks, main effects clear.
 
-    They are the first words of the pool, independent of each other and of the defining relation, among the
-    block contrasts that :func:`block_tails` finds. With blocks of two runs there is one such set of
-    contrasts; with larger blocks there can be several, and this one is not chosen for the interactions it
-    confounds.
+    They are the first words of the pool, independent of each other and of the defining relation
+    (``relation``: its words or its generators), among the block contrasts that :func:`block_tails`
+    finds. With blocks of two runs there is one such set of contrasts; with larger blocks there can be
+    several, and this one is not chosen for the interactions it confounds.
 
     Raises
     ------
@@ -170,117 +188,437 @@ def _any_clear_words(pool: list[int], n_runs: int, k: int, n_blocks: int, subgro
         If no set of words splits the design so.
     """
     b = n_blocks.bit_length() - 1
-    n_base = k - (len(subgroup).bit_length() - 1)
-    tails = block_tails(k, n_base - b, subgroup[1:])
+    spanned: dict[int, int] = {}  # independent words, each under its leading letter
+
+    def independent(word: int) -> bool:
+        while word and (lead := word.bit_length()) in spanned:
+            word ^= spanned[lead]
+        if word:
+            spanned[word.bit_length()] = word
+        return bool(word)
+
+    n_base = k - sum(independent(word) for word in relation)
+    tails = block_tails(k, n_base - b, [word for word in relation if word])
     if tails is None:
-        raise ValueError(
-            f"Every way of splitting this {n_runs}-run design into {n_blocks} blocks confounds a main effect "
-            "with blocks; use fewer blocks or a larger design."
-        )
+        raise _every_split_confounds(n_runs, n_blocks)
     words: list[int] = []
-    spanned = set(subgroup)
     for word in pool:
-        if len(words) < b and word not in spanned and not _tail(word, tails):
+        if len(words) < b and not _tail(word, tails) and independent(word):
             words.append(word)
-            spanned |= {s ^ word for s in spanned}
     return words
 
 
+class NoConfoundingError(ValueError):
+    """No interaction words split a regular two-level design into this many blocks with every main effect clear."""
+
+
+def _every_split_confounds(n_runs: int, n_blocks: int) -> NoConfoundingError:
+    return NoConfoundingError(
+        f"Every way of splitting this {n_runs}-run design into {n_blocks} blocks confounds a main effect "
+        "with blocks; use fewer blocks or a larger design."
+    )
+
+
 def defining_subgroup(signs: np.ndarray) -> list[int]:
-    """Words (bit masks over the columns) whose product is constant over every run of a two-level design."""
-    n, k = signs.shape
-    bits = signs > 0
-    return [
-        mask
-        for mask in range(1, 2**k)
-        if abs(int(np.prod(np.where(bits[:, [i for i in range(k) if mask >> i & 1]], 1, -1), axis=1).sum())) == n
-    ]
+    """Words (bit masks over the columns) whose product is constant over every run of a regular two-level design."""
+    return _span(_Fraction.of(signs).generators)[1:]
 
 
-def is_regular_two_level(design: np.ndarray) -> bool:
-    """Whether the non-center runs are +/-1 and form a regular fraction (all words either constant or balanced)."""
-    corners = design[~np.all(design == 0, axis=1)]
-    if len(corners) == 0 or not np.all(np.isin(corners, (-1.0, 1.0))) or corners.shape[1] > 15:
+def is_regular_two_level(design: np.ndarray, centre: np.ndarray | None = None) -> bool:
+    """Whether the non-center runs are +/-1 and form a regular fraction (all words either constant or balanced).
+
+    ``centre`` marks the center runs, which a categorical factor's level hides; without it they are the
+    rows of zeros. The runs are regular when each of ``2**m`` settings is run equally often, with ``m``
+    the number of independent columns: the settings are then all the solutions of the defining relation.
+    """
+    corners = design[~(np.all(design == 0, axis=1) if centre is None else centre)]
+    if len(corners) == 0 or not np.all(np.isin(corners, (-1.0, 1.0))):
         return False
-    k = corners.shape[1]
-    for mask in range(1, 2**k):
-        total = abs(int(np.prod(corners[:, [i for i in range(k) if mask >> i & 1]], axis=1).sum()))
-        if total not in (0, len(corners)):
-            return False
-    return True
+    _, repeats = np.unique(corners, axis=0, return_counts=True)
+    return len(repeats) == 2 ** _Fraction.of(corners).n_base and len(set(repeats.tolist())) == 1
+
+
+@dataclass
+class _Fraction:
+    """A regular two-level design as linear algebra modulo 2: each factor a combination of the base factors.
+
+    A column of the design is a bit mask over the base factors, and the column of a word is the product
+    (XOR) of its letters' columns, so two words are aliased when they have the same column. The arrays
+    over the columns say, for each: the letters of the shortest word it is aliased with (``shortest``),
+    and how many two-factor interactions it is aliased with (``interactions``).
+    """
+
+    factors: list[int]
+    #: The base factors, each a word of one letter.
+    base: list[int]
+    #: Generators of the defining relation, one for each factor that is not a base factor.
+    generators: list[int]
+
+    @classmethod
+    def of(cls, signs: np.ndarray) -> _Fraction:
+        """Read the design from the signs of its non-center runs; the base factors are the first independent ones."""
+        # Each factor's runs as the bits of an integer, the first run's level at 0: a product's sign does not matter.
+        minus = (signs > 0) != (signs[:1] > 0)
+        reduced: dict[int, tuple[int, int]] = {}  # leading run: the pattern, and the base factors it multiplies
+        base: list[int] = []
+        factors, generators = [], []
+        for i, column in enumerate(minus.T):
+            pattern, over_base = int.from_bytes(np.packbits(column).tobytes(), "big"), 0
+            while pattern and (lead := pattern.bit_length()) in reduced:
+                pattern, over_base = pattern ^ reduced[lead][0], over_base ^ reduced[lead][1]
+            if pattern:
+                reduced[pattern.bit_length()] = (pattern, over_base ^ 1 << len(base))
+                over_base = 1 << len(base)
+                base.append(1 << i)
+            else:
+                generators.append(1 << i | sum(word for j, word in enumerate(base) if over_base >> j & 1))
+            factors.append(over_base)
+        return cls(factors, base, generators)
+
+    @property
+    def n_base(self) -> int:
+        """The number of base factors: ``2**n_base`` runs in one replicate."""
+        return len(self.base)
+
+    def column(self, word: int) -> int:
+        """Return the column of a word: 0 for a word of the defining relation."""
+        return _tail(word, self.factors)
+
+    @functools.cached_property
+    def relation(self) -> list[int] | None:
+        """The defining relation, the empty word first, or None past :data:`_MAX_RELATION` words."""
+        return _span(self.generators) if 2 ** len(self.generators) <= _MAX_RELATION else None
+
+    @functools.cached_property
+    def _short_words(self) -> tuple[np.ndarray, np.ndarray]:
+        """The letters of each column's shortest word, and the last letter of one such word."""
+        lengths, last = np.full(2**self.n_base, -1), np.full(2**self.n_base, -1)
+        lengths[0] = 0
+        reached = np.array([0])
+        while len(reached):
+            longer = []
+            for i, factor in enumerate(self.factors):
+                new = reached ^ factor
+                new = new[lengths[new] < 0]
+                lengths[new], last[new] = lengths[reached[0]] + 1, i
+                longer.append(new)
+            reached = np.concatenate(longer)
+        return lengths, last
+
+    @property
+    def shortest(self) -> np.ndarray:
+        return self._short_words[0]
+
+    @functools.cached_property
+    def pairs(self) -> dict[int, list[int]]:
+        """The two-factor interactions of each column that holds one."""
+        found: dict[int, list[int]] = {}
+        for i, j in itertools.combinations(range(len(self.factors)), 2):
+            found.setdefault(self.factors[i] ^ self.factors[j], []).append(1 << i | 1 << j)
+        return found
+
+    @functools.cached_property
+    def interactions(self) -> np.ndarray:
+        counts = np.zeros(2**self.n_base, dtype=int)
+        for column, words in self.pairs.items():
+            counts[column] = len(words)
+        return counts
+
+    def representative(self, column: int) -> int:
+        """Return the word that names a column: its longest, or its shortest where the relation is too long to list."""
+        if self.relation is not None:
+            in_base = sum(word for j, word in enumerate(self.base) if column >> j & 1)
+            aliased = [in_base ^ d for d in self.relation]
+            return min(aliased, key=lambda w: (-w.bit_count(), w))
+        word = 0
+        while column:
+            letter = int(self._short_words[1][column])
+            word, column = word | 1 << letter, column ^ self.factors[letter]
+        return word
+
+    def aliases(self, word: int) -> list[int]:
+        """Return the words aliased with ``word``, by mask; past :data:`_MAX_RELATION`, those of one or two letters."""
+        if self.relation is not None:
+            return [word ^ d for d in self.relation[1:]]
+        column = self.column(word)
+        mains = [1 << i for i, factor in enumerate(self.factors) if factor == column]
+        return [w for w in (*mains, *self.pairs.get(column, [])) if w != word]
 
 
 def confounding_blocks(
-    design: np.ndarray, n_blocks: int, names: list[str], generators: list[str] | None = None
+    design: np.ndarray,
+    n_blocks: int,
+    names: list[str],
+    generators: list[str] | None = None,
+    centre: np.ndarray | None = None,
 ) -> Blocking:
-    """Block a regular two-level design by confounding ``log2(n_blocks)`` interaction words.
+    """Block a regular two-level design by whole replicates, then by confounding interaction words.
 
+    A design of ``r`` replicates in ``n_blocks`` blocks first gives its replicates to ``g`` sets of
+    blocks, with ``g`` the greatest common divisor of the two numbers: nothing is confounded when each
+    set is one block (three replicates in three blocks). Otherwise each set is split into
+    ``n_blocks / g`` blocks by the signs of ``log2(n_blocks / g)`` words, the same words in every set.
     The words are chosen as the module describes, or given as ``generators``: each a word in the
-    factors' names (``"ADE"``, or ``"A*D*E"`` when a name is longer than one letter). In a fraction
-    each confounded word carries its aliases, which ``Blocking.aliases`` lists.
+    factors' names (``"ADE"``, or ``"A*D*E"`` when a name is longer than one letter), which split every
+    replicate alike. In a fraction each confounded word carries its aliases, which ``Blocking.aliases``
+    lists. ``centre`` marks the center runs, as for :func:`is_regular_two_level`.
+
+    Raises
+    ------
+    NoConfoundingError
+        If ``n_blocks / g`` is not a power of 2, or every choice of words confounds a main effect with
+        blocks.
+    ValueError
+        If the given generators are not ``log2(n_blocks)`` independent words of the
+        factors, outside the fraction's defining relation, that leave every main effect clear of
+        the blocks.
+    """
+    centre = np.all(design == 0, axis=1) if centre is None else centre
+    corners = design[~centre] > 0
+    fraction = _Fraction.of(corners)
+    n_replicates, n_sets = _sets_of_whole_replicates(corners, n_blocks)
+    if generators is not None:
+        n_sets = 1
+    n_splits = n_blocks // n_sets
+    b = n_splits.bit_length() - 1
+    if n_blocks < 2 or 2**b != n_splits:
+        whole = f" With {n_replicates} replicates, also a divisor of {n_replicates}, alone or times these."
+        whole = whole if n_replicates > 1 else ""
+        raise NoConfoundingError(
+            f"A two-level factorial splits into 2, 4, 8, ... blocks; got n_blocks={n_blocks}.{whole}"
+        )
+    if generators is not None:
+        words = _given_generators(generators, names, b, fraction)
+    elif b:
+        words = _best_words(fraction, b, 2**fraction.n_base, n_splits)
+    else:
+        words = []
+    labels = np.zeros(len(design), dtype=int)
+    for i, mask in enumerate(words):
+        labels[~centre] += _parity(corners, mask).astype(int) << i
+    labels[~centre] += _replicate_of_each_run(corners) * n_sets // n_replicates * n_splits
+    labels[centre] = _center_run_blocks(design[centre], n_blocks)
+    contrasts = _span(words)[1:]
+    # The other runs leave an effect clear of the blocks, or lose it in full with its column. A center run adds to an
+    # effect only where every factor of it is categorical, as a numeric factor is at 0 there.
+    lost = {0, *(fraction.column(word) for word in contrasts)}
+    categorical = np.flatnonzero(design[centre].any(axis=0))
+    partly = _explained_by_blocks(design, labels, categorical, lambda word: fraction.column(word) in lost)
+    _warn_of_aliased_interactions(contrasts, fraction, names)
+    return Blocking(
+        labels=labels + 1,
+        method="confounding" if words else "whole_replicates",
+        generators=[_word(m, names) for m in words],
+        confounded_with=[_word(m, names) for m in contrasts],
+        aliases=_alias_chains(contrasts, fraction, names),
+        partly_confounded_with={_word(word, names): explained for word, explained in partly.items()},
+    )
+
+
+def _sets_of_whole_replicates(corners: np.ndarray, n_blocks: int) -> tuple[int, int]:
+    """Return a regular design's replicates, and the sets of blocks they go to whole: the greatest common divisor."""
+    n_replicates = len(corners) // len(np.unique(corners, axis=0))
+    return n_replicates, math.gcd(n_replicates, n_blocks)
+
+
+def _splits_into(cube: np.ndarray, n_blocks: int) -> bool:
+    """Whether a composite design's cube, with its center runs, splits into this many blocks by its replicates."""
+    corners = cube[~np.all(cube == 0, axis=1)] > 0
+    splits = n_blocks // _sets_of_whole_replicates(corners, n_blocks)[1]
+    return not splits & (splits - 1)
+
+
+def _replicate_of_each_run(corners: np.ndarray) -> np.ndarray:
+    """Return each run's replicate, from 0: how many runs before it have the same settings."""
+    _, setting = np.unique(corners, axis=0, return_inverse=True)
+    order = np.argsort(setting.ravel(), kind="stable")
+    n_replicates = len(corners) // (int(setting.max()) + 1)
+    replicate = np.empty(len(corners), dtype=int)
+    replicate[order] = np.arange(len(corners)) % n_replicates
+    return replicate
+
+
+def _center_run_blocks(centers: np.ndarray, n_blocks: int) -> np.ndarray:
+    """Share out the center runs, the numbers in two blocks the same or one apart.
+
+    Center runs that are alike go to the blocks in turn. A categorical factor alternates between its levels
+    over the center runs, so neighbours then go to one block, where the two levels balance.
+    """
+    in_turn = np.arange(len(centers)) % n_blocks
+    return np.sort(in_turn) if centers.any() else in_turn
+
+
+def _explained_by_blocks(
+    design: np.ndarray,
+    labels: np.ndarray,
+    columns: np.ndarray,
+    no_effect: Callable[[int], bool],
+    largest: int | None = None,
+) -> dict[int, float]:
+    """Return the effects of the factors in ``columns`` that differ between blocks, as words, and by what fraction.
+
+    That is the fraction of the effect's sum of squares, over all the runs, that the blocks explain. The words
+    for which ``no_effect`` is true are left out. The effects of more than :data:`_FEW_FACTORS` factors are looked
+    at up to the two-factor interactions, as are all of them when ``largest`` is 2.
+    """
+    sizes = np.bincount(labels)
+    found = {}
+    for size in range(1, (largest or (len(columns) if len(columns) <= _FEW_FACTORS else 2)) + 1):
+        for letters in itertools.combinations(columns.tolist(), size):
+            word = sum(1 << j for j in letters)
+            effect = np.prod(design[:, letters], axis=1)
+            effect = effect - effect.mean()
+            total = float(effect @ effect)
+            if no_effect(word) or is_negligible(total, len(design)):
+                continue
+            explained = float((np.bincount(labels, weights=effect) ** 2 / sizes).sum()) / total
+            if not is_negligible(explained, 1.0):
+                found[word] = explained
+    return found
+
+
+def _lost(design: np.ndarray, labels: np.ndarray) -> tuple[float, float]:
+    """Return what the blocks explain of the main effects, and of the two-factor interactions: sums of fractions."""
+    explained = _explained_by_blocks(design, labels, np.arange(design.shape[1]), lambda _: False, 2)
+    main = sum(fraction for word, fraction in explained.items() if word.bit_count() == 1)
+    return main, sum(explained.values()) - main
+
+
+def _exchange_that_loses_less(
+    design: np.ndarray, n_blocks: int, rng: np.random.Generator, by_words: Blocking
+) -> Blocking | None:
+    """Return the exchange's blocks where they lose less than the blocks of ``by_words``; None where they do not.
+
+    Less is no more of the main effects and less of the two-factor interactions, each as :func:`_lost` sums it.
+    Words that lose no two-factor interaction are kept without an exchange.
+    """
+    main, pairs = _lost(design, by_words.labels - 1)
+    if is_negligible(pairs, 1.0):
+        return None
+    exchanged = exchange_blocks(design, n_blocks, rng)
+    main_exchanged, pairs_exchanged = _lost(design, exchanged.labels - 1)
+    rounding = relative_tolerance(1.0)
+    return exchanged if main_exchanged <= main + rounding and pairs_exchanged < pairs - rounding else None
+
+
+def two_level_blocks(
+    design: np.ndarray,
+    n_blocks: int,
+    names: list[str],
+    rng: np.random.Generator,
+    centre: np.ndarray | None = None,
+    generators: list[str] | None = None,
+) -> Blocking:
+    """Block a two-level design: a regular one by :func:`confounding_blocks`, another by :func:`exchange_blocks`.
+
+    A regular design that no words split into so many blocks is refused, but for one with a categorical factor in
+    its center runs or of more than :data:`_MOST_FACTORS_REFUSED` factors, which the exchange has always blocked.
+    The exchange leaves no effect clear by its construction, so what each one loses to the blocks is worked out.
+
+    Center runs at a categorical factor's levels are runs an exchange can balance a block with, where the words
+    share them out. With such runs, and no *generators*, the exchange's blocks are taken where they lose less
+    than the words' do (:func:`_exchange_that_loses_less`): two factors, one of them categorical, with four
+    center runs in two blocks then lose nothing, where the one word, the interaction, would go to the blocks.
 
     Raises
     ------
     ValueError
-        If ``n_blocks`` is not a power of 2, every choice of words confounds a main effect with
-        blocks, or the given generators are not ``log2(n_blocks)`` independent words of the
-        factors, outside the fraction's defining relation, that leave every main effect clear of
-        the blocks.
+        As the two functions do, or if *generators* are given for a design that is not regular.
     """
-    b = n_blocks.bit_length() - 1
-    if n_blocks < 2 or 2**b != n_blocks:
-        raise ValueError(f"A two-level factorial splits into 2, 4, 8, ... blocks; got n_blocks={n_blocks}.")
-    k = design.shape[1]
-    centre = np.all(design == 0, axis=1)
-    corners = design[~centre]
-    subgroup = [0, *defining_subgroup(corners)]
+    centre = np.all(design == 0, axis=1) if centre is None else centre
+    exchanged = None
+    if is_regular_two_level(design, centre):
+        try:
+            if generators is not None or not design[centre].any():
+                return confounding_blocks(design, n_blocks, names, generators, centre)
+            with warnings.catch_warnings(record=True) as held:  # of the words: raised below if they are kept
+                warnings.simplefilter("always")
+                by_words = confounding_blocks(design, n_blocks, names, None, centre)
+            exchanged = _exchange_that_loses_less(design, n_blocks, rng, by_words)
+            if exchanged is None:
+                for warning in held:
+                    warnings.warn(warning.message, stacklevel=user_stacklevel())
+                return by_words
+        except NoConfoundingError:
+            if generators is not None or (len(names) <= _MOST_FACTORS_REFUSED and not design[centre].any()):
+                raise
+    elif generators is not None:
+        raise ValueError(
+            "block_generators confound interaction words with blocks, which needs a regular two-level "
+            "factorial; this design is not one."
+        )
+    blocking = exchanged if exchanged is not None else exchange_blocks(design, n_blocks, rng)
+    corners = design[~centre] > 0
+    explained = _explained_by_blocks(
+        design,
+        blocking.labels - 1,
+        np.arange(design.shape[1]),
+        lambda word: len(set(_parity(corners, word).tolist())) == 1,  # the mean, by the defining relation
+    )
+    blocking.confounded_with = [_word(m, names) for m, f in explained.items() if is_negligible(1 - f, 1.0)]
+    blocking.partly_confounded_with = {
+        _word(m, names): f for m, f in explained.items() if not is_negligible(1 - f, 1.0)
+    }
+    return blocking
 
-    def shortest_alias(mask: int) -> int:
-        return min((mask ^ d).bit_count() for d in subgroup)
 
-    if generators is not None:
-        return _blocking_from_words(design, _given_generators(generators, names, b, subgroup), names, subgroup)
+def _parity(corners: np.ndarray, word: int) -> np.ndarray:
+    """Return, for each run, whether an even number of the word's letters are at -1: where the word is +1."""
+    letters = [j for j in range(corners.shape[1]) if word >> j & 1]
+    return (~corners[:, letters]).sum(axis=1) % 2 == 0
 
-    n_base = k - (len(subgroup).bit_length() - 1)
-    if b > 1 and _sets_of_blocks(n_base, b) << b <= _MAX_BLOCK_CONTRASTS:
+
+def _best_words(fraction: _Fraction, b: int, n_runs: int, n_blocks: int) -> list[int]:
+    """Return the ``b`` words that split one replicate of ``n_runs`` runs, chosen as the module describes."""
+    if b > 1 and _sets_of_blocks(fraction.n_base, b) << b <= _MAX_BLOCK_CONTRASTS:
         # Every set of blocks is scored, so None says there is none, as block_tails then finds too.
-        best, clear = _best_set_of_blocks(k, b, subgroup), []
-    else:
-        clear = [m for m in range(1, 2**k) if m not in subgroup and shortest_alias(m) >= 2]
-        clear.sort(key=lambda m: (-shortest_alias(m), -m.bit_count(), m))
-        # The words of one alias class are one column of the fraction, so they split it into the same blocks:
-        # keep the first of each class, the longest word by the sort, and score each set of blocks once.
-        classes: dict[int, int] = {}
-        for m in clear:
-            classes.setdefault(min(m ^ d for d in subgroup), m)
-        clear = list(classes.values())
-        best = _best_scored_words(clear, b, shortest_alias)
-    # The scored words are not every word when there are many: with no set among them, look for any split.
-    words = _any_clear_words(clear, len(corners), k, n_blocks, subgroup) if best is None else best
-    return _blocking_from_words(design, words, names, subgroup)
+        best = _best_set_of_blocks(fraction, b)
+        if best is None:
+            raise _every_split_confounds(n_runs, n_blocks)
+        return best
+    clear = np.flatnonzero(fraction.shortest >= 2)
+    if b == 1 and len(clear):  # the best column, so its longest word is all that is needed
+        order = np.lexsort((-fraction.shortest[clear], fraction.interactions[clear]))
+        first = clear[order[0]]
+        clear = clear[
+            (fraction.shortest[clear] == fraction.shortest[first])
+            & (fraction.interactions[clear] == fraction.interactions[first])
+        ]
+    # The words of one alias class are one column of the fraction, so they split it into the same blocks:
+    # take the longest word of each class, and score each set of blocks once.
+    named = [(fraction.representative(int(v)), int(v)) for v in clear]
+    named.sort(key=lambda pair: (-fraction.shortest[pair[1]], -pair[0].bit_count(), pair[0]))
+    words = _best_scored_words(named, b, fraction)
+    if words is None:
+        # The scored words are not every word when there are many: with no set among them, look for any split.
+        pool = [word for word, _ in named]
+        return _any_clear_words(pool, n_runs, len(fraction.factors), n_blocks, fraction.generators)
+    return words
 
 
-def _best_scored_words(clear: list[int], b: int, shortest_alias: Callable[[int], int]) -> list[int] | None:
+def _best_scored_words(clear: list[tuple[int, int]], b: int, fraction: _Fraction) -> list[int] | None:
     """Return the best ``b`` words of ``clear`` (one per alias class, longest first), or None when no set is clear.
 
-    Every set of words is scored while they number at most :data:`_MAX_GENERATOR_SETS`; past that, only the sets
-    of the first words, so None does not then say that no set is clear.
+    ``clear`` pairs each word with its column. Every set of words is scored while they number at most
+    :data:`_MAX_GENERATOR_SETS`; past that, only the sets of the first words, so None does not then say that
+    no set is clear.
     """
     pool = clear
     while len(pool) > b and _n_choose(len(pool), b) > _MAX_GENERATOR_SETS:
         pool = pool[: max(b, int(len(pool) * 0.8))]
     best, best_key = None, None
     for candidate in itertools.combinations(pool, b):
-        contrasts = _span(list(candidate))[1:]
+        contrasts = _span([column for _, column in candidate])[1:]
         if len(contrasts) != 2**b - 1:
             continue  # the words were not independent
-        lengths = sorted(shortest_alias(c) for c in contrasts)
+        lengths = sorted(fraction.shortest[contrasts].tolist())
         if lengths[0] < 2:
             continue  # a main effect (or the mean) would be confounded with blocks
-        key = (lengths.count(2), [-length for length in lengths])
+        interactions = int(fraction.interactions[contrasts].sum())
+        key = (interactions, lengths.count(2), [-length for length in lengths])
         if best_key is None or key < best_key:
-            best, best_key = candidate, key
-    return None if best is None else list(best)
+            best, best_key = [word for word, _ in candidate], key
+    return best
 
 
 def _sets_of_blocks(n_base: int, b: int) -> int:
@@ -298,29 +636,20 @@ def _sets_of_blocks(n_base: int, b: int) -> int:
     return count
 
 
-def _best_set_of_blocks(k: int, b: int, subgroup: list[int]) -> list[int] | None:
+def _best_set_of_blocks(fraction: _Fraction, b: int) -> list[int] | None:
     """Score every set of ``2**b`` blocks of a regular design, and return words that define the best, or None.
 
     The block contrasts of a set are a ``b``-dimensional subspace of the design's columns, met once each as the
-    rows of a matrix in reduced row echelon form over a basis of the columns. Every subspace is scored, so the
+    rows of a matrix in reduced row echelon form over the base factors. Every subspace is scored, so the
     best is found where there are too many sets of words to score: ``b`` words of ``c`` alias classes make
     ``C(c, b)`` sets, and each set of blocks comes from many of them. The best leaves every main effect clear,
-    then confounds as few words of each length as it can, shortest first (Sun, Wu and Chen 1997), the first
-    met on a tie. None says that every set confounds a main effect.
+    then confounds the fewest two-factor interactions, then has the fewest contrasts whose shortest alias has
+    two letters, three letters, and so on (Sun, Wu and Chen 1997), the first met on a tie. None says that every
+    set confounds a main effect.
 
     Each word returned is the longest of its alias class, as the scored words are elsewhere.
     """
-    relation = set(subgroup)
-    basis: list[int] = []  # factors outside the span of the defining relation and of the factors before them
-    for i in range(k):
-        if 1 << i not in relation:
-            basis.append(1 << i)
-            relation |= {word ^ 1 << i for word in relation}
-    n_base = len(basis)
-    columns = [0] * 2**n_base  # one word of each column, the column written over the basis
-    for v in range(1, 2**n_base):
-        columns[v] = columns[v & (v - 1)] ^ basis[(v & -v).bit_length() - 1]
-    shortest = np.array([min((word ^ d).bit_count() for d in subgroup) for word in columns])
+    n_base, k = fraction.n_base, len(fraction.factors)
     best, best_counts = None, None
     for pivots in itertools.combinations(range(n_base), b):
         free = [(row, j) for row, pivot in enumerate(pivots) for j in range(pivot + 1, n_base) if j not in pivots]
@@ -334,67 +663,43 @@ def _best_set_of_blocks(k: int, b: int, subgroup: list[int]) -> list[int] | None
             contrasts = np.zeros((len(rows), 1), dtype=rows.dtype)
             for row in rows.T:
                 contrasts = np.hstack([contrasts, contrasts ^ row[:, None]])
-            lengths = shortest[contrasts[:, 1:]]
-            counts = np.stack([(lengths == n).sum(axis=1) for n in range(1, k + 1)], axis=1)  # main effects first
-            first = np.lexsort(counts.T[::-1])[0]  # rows in order: the fewest main effects, then 2fis, ...
+            contrasts = contrasts[:, 1:]
+            lengths = fraction.shortest[contrasts]
+            confounded = [(lengths == n).sum(axis=1) for n in range(1, k + 1)]
+            # Main effects first, then the interactions, and then the contrasts by the length of their shortest word.
+            counts = np.stack([confounded[0], fraction.interactions[contrasts].sum(axis=1), *confounded[1:]], axis=1)
+            first = np.lexsort(counts.T[::-1])[0]
             if counts[first, 0] == 0 and (best_counts is None or tuple(counts[first]) < best_counts):
                 best, best_counts = rows[first], tuple(counts[first])
-    if best is None:
-        return None
-    return _generators(best, columns, shortest, subgroup)
+    return None if best is None else _generators(best, fraction)
 
 
-def _generators(rows: np.ndarray, columns: list[int], shortest: np.ndarray, subgroup: list[int]) -> list[int]:
+def _generators(rows: np.ndarray, fraction: _Fraction) -> list[int]:
     """Return ``len(rows)`` independent words that span the block contrasts ``rows`` span, the longest first.
 
     Any basis of the contrasts gives the same blocks, so the words are chosen as the scored words are elsewhere: the
     longest shortest alias first, then the longest word, then the smallest mask. Each is the longest of its class.
     """
     span = _span([int(v) for v in rows])[1:]
-    word = {v: min((columns[v] ^ d for d in subgroup), key=lambda w: (-w.bit_count(), w)) for v in span}
+    word = {v: fraction.representative(v) for v in span}
     picked: list[int] = []
-    for v in sorted(span, key=lambda v: (-shortest[v], -word[v].bit_count(), word[v])):
+    for v in sorted(span, key=lambda v: (-fraction.shortest[v], -word[v].bit_count(), word[v])):
         if len(picked) < len(rows) and v not in _span(picked):
             picked.append(v)
     return [word[v] for v in picked]
 
 
-def _blocking_from_words(design: np.ndarray, words: list[int], names: list[str], subgroup: list[int]) -> Blocking:
-    """Return the blocks the signs of ``words`` define, the center runs shared out among them in turn.
-
-    Every product of the words is confounded with blocks, and in a fraction each carries the words
-    aliased with it: its products with the defining relation's words.
-    """
-    k = design.shape[1]
-    centre = np.all(design == 0, axis=1)
-    corners = design[~centre]
-    labels = np.zeros(len(design), dtype=int)
-    for i, mask in enumerate(words):
-        columns = [j for j in range(k) if mask >> j & 1]
-        labels[~centre] += (np.prod(corners[:, columns], axis=1) > 0).astype(int) << i
-    labels[centre] = np.arange(int(centre.sum())) % 2 ** len(words)
-    contrasts = _span(words)[1:]
-    _warn_of_aliased_interactions(contrasts, subgroup, names)
-    return Blocking(
-        labels=labels + 1,
-        method="confounding",
-        generators=[_word(m, names) for m in words],
-        confounded_with=[_word(m, names) for m in contrasts],
-        aliases=_alias_chains(contrasts, subgroup, names),
-    )
-
-
-def _warn_of_aliased_interactions(contrasts: list[int], subgroup: list[int], names: list[str]) -> None:
+def _warn_of_aliased_interactions(contrasts: list[int], fraction: _Fraction, names: list[str]) -> None:
     """Warn when a fraction aliases a word confounded with blocks with a two-factor interaction.
 
     The word itself is listed as confounded; its aliases are not, so a resolution V fraction in two
     blocks could lose an interaction to the blocks without a word (Box and Draper 2007, Table 5.14).
     """
     hidden = [
-        f"{_word(c, names)} with {_word(c ^ d, names)}"
+        f"{_word(c, names)} with {_word(pair, names)}"
         for c in contrasts
-        for d in subgroup[1:]
-        if (c ^ d).bit_count() == 2  # two factors make an interaction
+        for pair in sorted(fraction.pairs.get(fraction.column(c), []), key=lambda pair: c ^ pair)
+        if pair != c
     ]
     if hidden:
         msg = (
@@ -405,13 +710,12 @@ def _warn_of_aliased_interactions(contrasts: list[int], subgroup: list[int], nam
         warnings.warn(msg, UserWarning, stacklevel=user_stacklevel())
 
 
-def _alias_chains(contrasts: list[int], subgroup: list[int], names: list[str]) -> dict[str, list[str]]:
+def _alias_chains(contrasts: list[int], fraction: _Fraction, names: list[str]) -> dict[str, list[str]]:
     """Return each block contrast's aliases in a fraction, shortest first; nothing for a full factorial."""
-    relation = subgroup[1:]
     return {
-        _word(c, names): [_word(c ^ d, names) for d in sorted(relation, key=lambda d: ((c ^ d).bit_count(), c ^ d))]
+        _word(c, names): [_word(w, names) for w in sorted(fraction.aliases(c), key=lambda w: (w.bit_count(), w))]
         for c in contrasts
-        if relation
+        if fraction.generators
     }
 
 
@@ -434,7 +738,7 @@ def _word_mask(word: str, names: list[str]) -> int:
     return mask
 
 
-def _given_generators(generators: list[str], names: list[str], b: int, subgroup: list[int]) -> list[int]:
+def _given_generators(generators: list[str], names: list[str], b: int, fraction: _Fraction) -> list[int]:
     """Return the given block generators as masks, refusing a set that cannot block the design."""
     if len(generators) != b:
         raise ValueError(f"{2**b} blocks need {b} block generators, one per halving; got {len(generators)}.")
@@ -443,16 +747,18 @@ def _given_generators(generators: list[str], names: list[str], b: int, subgroup:
     if len(contrasts) != 2**b - 1:
         raise ValueError(f"The block generators {generators} are not independent: one is a product of the others.")
     for word, mask in zip(generators, words, strict=True):
-        if mask in subgroup:
+        if not fraction.column(mask):
             raise ValueError(
                 f"Block generator {word!r} is constant over the runs (it is in the defining relation), so it "
                 "cannot split them into blocks."
             )
     for contrast in contrasts:
-        main = [d for d in subgroup if (contrast ^ d).bit_count() == 1]
+        column = fraction.column(contrast)
+        main = [1 << i for i, factor in enumerate(fraction.factors) if factor == column]
         if main:
+            first = min(main, key=contrast.__xor__)
             raise ValueError(
-                f"The block generators {generators} confound the main effect {_word(contrast ^ main[0], names)} "
+                f"The block generators {generators} confound the main effect {_word(first, names)} "
                 f"with blocks (through {_word(contrast, names)}); choose words that leave every main effect clear."
             )
     return words
@@ -462,19 +768,20 @@ def ccd_blocks(design: np.ndarray, axial: np.ndarray, n_blocks: int, names: list
     """Block a central composite design: its axial runs in the last block, its cube runs in the others.
 
     ``axial`` marks the axial runs and the axial portion's center runs. The cube portion
-    and its center runs form ``n_blocks - 1`` blocks, split by confounding interaction
-    words when there is more than one (:func:`confounding_blocks`).
+    and its center runs form ``n_blocks - 1`` blocks, whole replicates of the cube first and
+    then split by confounding interaction words (:func:`confounding_blocks`).
 
     Raises
     ------
     ValueError
-        If ``n_blocks - 1`` is not a power of 2.
+        If the cube does not split into ``n_blocks - 1`` blocks.
     """
     n_cube_blocks = n_blocks - 1
-    if n_cube_blocks < 1 or n_cube_blocks & (n_cube_blocks - 1):
+    if n_cube_blocks < 1 or not _splits_into(design[~axial], n_cube_blocks):
         raise ValueError(
             "A central composite design is blocked as its axial runs plus 1, 2, 4, ... blocks of cube runs, "
-            f"so n_blocks must be 2, 3, 5, 9, ...; got n_blocks={n_blocks}."
+            f"so n_blocks must be 2, 3, 5, 9, ...; got n_blocks={n_blocks}. A replicated cube also splits into "
+            "blocks of whole replicates: n_replicates=3 allows n_blocks=4."
         )
     labels = np.full(len(design), n_blocks)
     generators: list[str] = []
@@ -491,7 +798,7 @@ def ccd_blocks(design: np.ndarray, axial: np.ndarray, n_blocks: int, names: list
         method="ccd_portions",
         generators=generators,
         confounded_with=confounded,
-        orthogonal=squares_orthogonal_to_blocks(design, labels),
+        orthogonal=_orthogonal_to_blocks(_model_columns(design, "quadratic"), labels),
     )
 
 
@@ -518,17 +825,21 @@ def _warn_on_lost_interactions(cube: np.ndarray, labels: np.ndarray, names: list
 
 
 def squares_orthogonal_to_blocks(design: np.ndarray, labels: np.ndarray, tol: float = 1e-9) -> bool:
-    """Whether the blocks are orthogonal to every factor's square.
+    """Whether the blocks are orthogonal to every factor's square."""
+    return _orthogonal_to_blocks(design.astype(float) ** 2, labels, tol)
 
-    They are when each block holds the same fraction of each squared column's sum as of
-    the runs, so the centered squares sum to zero within every block.
+
+def _orthogonal_to_blocks(columns: np.ndarray, labels: np.ndarray, tol: float = 1e-9) -> bool:
+    """Whether the blocks are orthogonal to every column.
+
+    They are when each block holds the same fraction of each column's sum as of
+    the runs, so the centered column sums to zero within every block.
     """
-    squares = design.astype(float) ** 2
-    totals = squares.sum(axis=0)
+    totals = columns.sum(axis=0)
     for block in np.unique(labels):
         inside = labels == block
         fraction = inside.sum() / len(labels)
-        if not np.allclose(squares[inside].sum(axis=0), fraction * totals, rtol=tol, atol=tol):
+        if not np.allclose(columns[inside].sum(axis=0), fraction * totals, rtol=tol, atol=tol):
             return False
     return True
 

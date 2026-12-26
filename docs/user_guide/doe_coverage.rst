@@ -188,9 +188,11 @@ with one ``generate_design`` call.
        a grid, an independent search of the MaxPro criterion, blends beside a lattice
      - ``tests/test_augment_space_filling.py``
 
-Blocking (``n_blocks``) is checked separately in ``tests/test_blocking.py``: a
-two-level factorial is blocked by confounding high-order interactions, so main
-effects and unconfounded two-factor interactions keep their full information; a
+Blocking (``n_blocks``) is checked separately in ``tests/test_blocking.py`` and
+``tests/test_blocks_name_what_they_confound.py``: a two-level factorial gives whole
+replicates to the blocks where it can, and is otherwise blocked by confounding
+high-order interactions, so main effects and unconfounded two-factor interactions keep
+their full information; a
 central composite design is blocked by its cube and axial portions, orthogonally to
 every term of the quadratic model with the default axial distance; other designs
 are blocked by exchange.

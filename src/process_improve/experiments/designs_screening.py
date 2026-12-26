@@ -14,6 +14,7 @@ import itertools
 import json
 import math
 import operator
+import re
 import warnings
 from collections import Counter
 from pathlib import Path
@@ -1363,6 +1364,14 @@ def _columns_held(names: list[str]) -> str:
     return "; ".join(described)
 
 
+def _note_on_the_name(name: str) -> dict[str, str]:
+    """Return a ``note`` with the columns an array holds when its name, kept from its source, says otherwise."""
+    named = Counter({int(levels): int(count) for levels, count in re.findall(r"(\d+)\^(\d+)", name)})
+    if named == Counter(_column_levels(stored_array(name))):
+        return {}
+    return {"note": f"The name of the array is its source's, and does not describe it: {_columns_held([name])}."}
+
+
 def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None) -> tuple[np.ndarray, dict]:
     """Generate a Taguchi orthogonal-array design.
 
@@ -1401,7 +1410,7 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
     tuple[np.ndarray, dict]
         Coded design matrix (-1 / +1 for two levels, equally spaced codes otherwise) and
         metadata with the ``orthogonal_array`` and the array ``columns`` used (from 0), a column
-        named twice when two factors share it.
+        named twice when two factors share it, and a ``note`` when the array's name does not describe it.
 
     Raises
     ------
@@ -1434,7 +1443,7 @@ def dispatch_taguchi(factors: list[Factor], orthogonal_array: str | None = None)
             coded = np.column_stack([_taguchi_codes(f, needed[i])[levels[:, i]] for i, f in enumerate(factors)]).astype(
                 float
             )
-            return coded, {"orthogonal_array": name, "columns": chosen}
+            return coded, {"orthogonal_array": name, "columns": chosen, **_note_on_the_name(name)}
     if orthogonal_array is not None:
         raise ValueError(
             f"orthogonal_array={orthogonal_array!r} has no column for each of the {len(factors)} factors with "
