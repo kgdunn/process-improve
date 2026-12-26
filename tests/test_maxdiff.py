@@ -270,7 +270,9 @@ def test_every_design_connects_its_items_from_the_fewest_sets_that_can():
 
 
 @pytest.mark.parametrize(
-    ("sizes", "n_versions"), [((12, 3, 4), 2), ((13, 4, 4), 2), ((30, 4, 8), 2), ((20, 5, 4), 2), ((9, 3, 3), 4)]
+    ("sizes", "n_versions"),
+    # two versions of (6, 3, 2) are pairings drawn at random: some need the labels of two items exchanged to join
+    [((6, 3, 2), 2), ((12, 3, 4), 2), ((13, 4, 4), 2), ((30, 4, 8), 2), ((20, 5, 4), 2), ((9, 3, 3), 4)],
 )
 def test_the_versions_together_connect_the_items_that_one_cannot(sizes, n_versions):
     """Each respondent sees few of the pairs; over the versions every item is joined, each version alike."""

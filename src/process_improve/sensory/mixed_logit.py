@@ -403,8 +403,8 @@ class _Fit:
     def simulation_error(self, theta: np.ndarray, rng: np.random.Generator) -> float:
         """Return the standard deviation of the log-likelihood at ``theta`` over fresh sets of draws.
 
-        The spread of one set's draws would overstate it, three times over with 500 draws: they are
-        quasi-random, and fill the space more evenly than independent draws do.
+        The spread of one set's draws would overstate it, two to three times: they are quasi-random,
+        and fill the space more evenly than independent draws do.
         """
         found = [
             self.likelihood(self.betas(theta, self.normal_draws(self.draws.shape, rng)))[0] for _ in range(_FRESH_DRAWS)
