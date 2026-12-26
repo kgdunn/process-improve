@@ -53,7 +53,8 @@ the results.  For example, after screening:
   measurement system.
 - 2–5 significant factors: proceed to optimization.
 - 6+ significant factors: sub-group factors or run additional screening.
-- Curvature detected at center points: augment the factorial to a CCD.
+- Curvature detected at center points: proceed to optimization. The plan
+  counts that stage as a new design, complete with its own two-level runs.
 
 Six or more continuous factors are screened with a DSD by default. Its main
 effects are orthogonal to every two-factor interaction and square, whereas in a

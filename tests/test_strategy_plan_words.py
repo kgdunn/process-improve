@@ -117,3 +117,28 @@ class TestTheReasonForABoxBehnkenDesign:
         coded = (design.design_actual[list("ABC")].to_numpy(dtype=float) - 20) / 10
         assert "no run with every factor at an end of its range" in stage["purpose"]
         assert np.abs(coded).sum(axis=1).max() == pytest.approx(2)  # one factor of three is at its middle in every run
+
+
+class TestTheOptimizationAfterAScreeningIsANewDesign:
+    """EX7B-13: the stage was said to add runs to the screening's two-level base, and counted as a complete design."""
+
+    @pytest.mark.parametrize("domain", ["general", "fermentation"])
+    @pytest.mark.parametrize("k", [3, 4, 5, 8])
+    def test_the_words_and_the_run_count_agree(self, k: int, domain: str) -> None:
+        screening, stage, _ = _plan(k, domain=domain)["stages"]
+        assert stage["design_type"] == "ccd"
+        kept = [f for f in _factors(k) if f.name in stage["factors"]]
+        built = generate_design(kept, design_type="ccd", **stage["design_params"])
+        coded = (built.design_actual[stage["factors"]].to_numpy(dtype=float) - 20) / 10
+        corners = int((np.abs(coded) == 1).all(axis=1).sum())
+        assert corners == 2 ** len(kept)  # its own two-level runs are among those it is built and counted with
+        assert stage["estimated_runs"] == built.n_runs
+        assert "is a new design, complete with its own two-level runs" in stage["purpose"]
+        assert "no screening run is counted in it" in stage["purpose"]
+        actions = {rule["condition"]: rule["action"] for rule in screening["transition_rules"]}
+        assert actions["Curvature detected via center points"] == "proceed_to_optimization"
+
+    def test_the_fermentation_note_says_how_the_plan_counts_the_design(self) -> None:
+        reasoning = " ".join(_plan(7, domain="fermentation")["reasoning"])
+        assert "reuses screening runs" not in reasoning
+        assert "a plan counts every CCD as a new design" in reasoning

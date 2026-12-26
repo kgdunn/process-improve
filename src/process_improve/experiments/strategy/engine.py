@@ -535,7 +535,7 @@ def _screening_transition_rules() -> list[TransitionRule]:
         ),
         TransitionRule(
             condition="Curvature detected via center points",
-            action="augment_to_ccd",
+            action="proceed_to_optimization",
             fallback="proceed_to_optimization",
         ),
     ]
@@ -670,8 +670,8 @@ def _rsm_design(
     # Box-Behnken designs exist for 3 to 7 factors.
     if has_screening and domain_pref in ("ccd", "ccd_face_centered", None):
         reason = (
-            "A face-centered CCD adds axial and center runs to a two-level base, with every run inside the factor "
-            "ranges."
+            "The face-centered CCD is a new design, complete with its own two-level runs, and keeps every run inside "
+            "the factor ranges: no screening run is counted in it."
         )
     elif 3 <= n_rsm <= 7 and (domain_pref == "box_behnken" or not has_screening):
         return "box_behnken", params, _box_behnken_reason(n_rsm)
