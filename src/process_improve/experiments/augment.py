@@ -182,14 +182,54 @@ def _effect_columns(design: pd.DataFrame, factor_names: list[str]) -> dict[str, 
     return columns
 
 
+def _estimable(columns: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """Say which of these centered, unit-length columns a model of them all estimates, and their variance inflation.
+
+    A term is estimable when no combination of the other columns gives its column. The variance inflation factor is
+    the variance of its coefficient over what it would be with the column uncorrelated with the others.
+    """
+    x = np.column_stack(columns)
+    inverse = np.linalg.pinv(x, rcond=1e-10)
+    return np.abs(np.diag(inverse @ x) - 1) < 1e-6, (inverse**2).sum(axis=1)
+
+
+def _separated_pairs(
+    columns: dict[str, np.ndarray], pairs: dict[tuple[str, str], float], factor_names: list[str]
+) -> list[str]:
+    """Say what the combined design gives of each pair of effects that were aliased and are now correlated.
+
+    ``pairs`` holds each pair's correlation. A pair is looked for in the model of every main effect and two-factor
+    interaction, and, where the runs do not estimate both effects there, in the model of the main effects and the pair.
+    """
+    everywhere = dict(zip(columns, zip(*_estimable(list(columns.values())), strict=True), strict=True))
+    groups: dict[str, list[str]] = {
+        "Now estimable together, in the model of every main effect and two-factor interaction": [],
+        "Now estimable together, in a model of the main effects and the pair, not of every interaction": [],
+        "Now correlated, no longer aliased in full, but not estimable together beside the main effects": [],
+    }
+    in_full, alone, neither = groups.values()
+    for (a, b), r in pairs.items():
+        found, group = [everywhere[a], everywhere[b]], in_full
+        if not all(estimable for estimable, _ in found):
+            terms = list(dict.fromkeys([a, b, *(n for n in factor_names if n in columns)]))
+            fits, inflation = _estimable([columns[n] for n in terms])
+            found, group = list(zip(fits[:2], inflation[:2], strict=True)), alone if fits[:2].all() else neither
+        # rounded first, so that rounding error does not write one value, 1.875, as 1.87 and as 1.88
+        factors = list(dict.fromkeys(f"{round(inflation, 9):.2f}" for _, inflation in found))
+        precision = "" if group is neither else f", variance inflation {' and '.join(factors)}"
+        group.append(f"{a} with {b} (|r| = {r:.2f}{precision})")
+    return [f"  {words}: {'; '.join(group)}." for words, group in groups.items() if group]
+
+
 def _alias_changes(before: pd.DataFrame, after: pd.DataFrame, factor_names: list[str]) -> list[str]:
     """Describe how the aliasing among main effects and two-factor interactions changed.
 
     Pairs of effects whose columns are identical (up to sign) in the existing design
     are aliased; each pair is then looked up in the augmented design. A pair is only
-    reported as separated when the two columns are uncorrelated there: a pair that
-    is merely correlated (a semifold leaves ``|r| = 1/3``) still cannot be estimated
-    independently, and a pair the new runs do not touch stays fully aliased.
+    reported as uncorrelated when the two columns are so there. A pair that is
+    correlated (a semifold leaves ``|r| = 1/3``) is reported with the model in which the
+    runs estimate both effects, and their variance inflation (see
+    :func:`_separated_pairs`); a pair the new runs do not touch stays fully aliased.
     Interactions of three or more factors are not considered, and mixture blends get no
     lines: their proportions sum to 1, so they have no main effects to alias.
     """
@@ -208,7 +248,7 @@ def _alias_changes(before: pd.DataFrame, after: pd.DataFrame, factor_names: list
 
     r_after = {(a, b): abs(float(cols_after[a] @ cols_after[b])) for a, b in pairs}
     still = [f"{a} = {b}" for (a, b), r in r_after.items() if r > 1 - _ALIAS_TOL]
-    partial = [f"{a} with {b} (|r| = {r:.2f})" for (a, b), r in r_after.items() if _ALIAS_TOL < r <= 1 - _ALIAS_TOL]
+    partial = {pair: r for pair, r in r_after.items() if _ALIAS_TOL < r <= 1 - _ALIAS_TOL}
     involved = {name for pair in pairs for name in pair}
     cleared = [n for n in names if n in involved and all(r <= _ALIAS_TOL for pair, r in r_after.items() if n in pair)]
 
@@ -216,10 +256,7 @@ def _alias_changes(before: pd.DataFrame, after: pd.DataFrame, factor_names: list
     if cleared:
         lines.append(f"  Now uncorrelated with every effect they were aliased with: {', '.join(cleared)}.")
     if partial:
-        lines.append(
-            "  Partially de-aliased, still correlated and so not estimable independently of each other: "
-            f"{'; '.join(partial)}."
-        )
+        lines.extend(_separated_pairs(cols_after, partial, factor_names))
     if still:
         lines.append(f"  Still fully aliased: {'; '.join(still)}.")
     return lines
@@ -413,7 +450,7 @@ def _augment_semifold(ctx: _AugmentContext) -> dict[str, Any]:
             broken_strs = [_signed_word_str(w, s, ctx.factor_names) for w, s in broken]
             notes.append(
                 f"Words containing {fold_factor} ({', '.join(broken_strs)}) now hold in only part of the runs: "
-                "effects aliased through them are partially de-aliased, not independent. The combined design is "
+                "effects aliased through them are now correlated, no longer aliased in full. The combined design is "
                 "not a regular fraction, so it has no resolution in the usual sense."
             )
             if ctx.new_runs_block:

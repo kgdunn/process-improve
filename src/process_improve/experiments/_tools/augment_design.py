@@ -156,8 +156,8 @@ class AugmentDesignInput(BaseModel):
         "and a vertex), add_center_points adds runs at the centroid, add_runs_space_filling adds blends that "
         "fill the gaps, and replicate copies the runs; the others are refused. "
         "Always returns the augmented design matrix plus an explanation of what changed in the "
-        "alias structure (which effects are now uncorrelated, which only partially de-aliased, and "
-        "which still fully aliased) and in the design properties."
+        "alias structure (which effects are now uncorrelated, which are correlated and in what model the runs "
+        "estimate them together, and which are still fully aliased) and in the design properties."
     ),
     input_model=AugmentDesignInput,
     examples="""
