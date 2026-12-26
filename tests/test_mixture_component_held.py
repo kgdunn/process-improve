@@ -13,6 +13,7 @@ import pytest
 from scipy.optimize import linprog
 
 from process_improve.experiments import Constraint, Factor, generate_design
+from process_improve.experiments.designs_constrained import independent_columns
 from process_improve.experiments.designs_mixture import mixture_screening_design
 from process_improve.experiments.designs_mixture_constrained import scheffe_matrix
 
@@ -67,6 +68,23 @@ def test_every_column_of_the_component_held_is_left_out_and_no_other(model: str)
     assert all("x1" in column for column in lost)
     assert len(lost) == scheffe_matrix(np.full((1, 4), 0.25), model).shape[1] - n_others
     assert np.linalg.matrix_rank(scheffe_matrix(others, model)) == n_others
+
+
+@pytest.mark.parametrize("held", [0, 1, 3])
+def test_naming_the_component_held_leaves_the_search_its_columns(held: int) -> None:
+    """The search keeps the first columns that add rank, as before the name was put right: no run of a seed moves.
+
+    Any columns that span the model give designs as good as each other. The determinant a design reports is of
+    the columns its search used, so it shows which they were.
+    """
+    name, model = f"x{held + 1}", "scheffe_quadratic"
+    made = generate_design(
+        blend(4), design_type="mixture", model_type=model, constraints=[f"0.2 <= {name} <= 0.2"], random_state=0
+    )
+    x = scheffe_matrix(made.design[["x1", "x2", "x3", "x4"]].to_numpy(dtype=float), model)
+    first = x[:, independent_columns(x)]
+    assert made.metadata["log_det_information"] == pytest.approx(np.linalg.slogdet(first.T @ first)[1])
+    assert all(name in column for column in made.metadata["inestimable_columns"])
 
 
 def test_the_extreme_vertices_of_the_smaller_simplex_with_its_edges_and_centroid() -> None:

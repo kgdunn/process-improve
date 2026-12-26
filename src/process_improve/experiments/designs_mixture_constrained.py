@@ -701,22 +701,25 @@ def _estimable_columns(factors: list[Factor], pool: np.ndarray, model: str) -> t
     then sum to a constant in every blend, as all the components do, and one column of
     the group cannot be told from the others. The columns are kept in model order while
     each adds rank, so every set kept this way spans the same model over the region, and
-    the design does not depend on which column of a group is left out. The columns of a
-    component that every blend holds in one amount come last, so that it is those that are
-    left out, and not the last component that varies.
+    the design does not depend on which column of a group is left out.
+
+    The columns named as left out are those of a component that every blend holds in one
+    amount, and not those of the last component that varies: for the names, the columns of
+    a held component are tried last. The columns returned for the search are the first that
+    add rank in model order, as they were before a held component was named, so that naming
+    it moves no run of a design made from the same seed.
     """
     x = scheffe_matrix(pool, model)
     spread = np.ptp(pool, axis=0)
     held = spread <= _HELD * spread.max()
+    kept = named = independent_columns(x)
     if held.any() and not held.all():
         # At a blend with none of the held components, exactly the columns they enter are zero.
         without = np.where(held, 0.0, np.arange(1.0, len(held) + 1.0))[None, :]
         order = np.argsort(scheffe_matrix(without, model)[0] == 0.0, kind="stable")
-        kept = np.sort(order[independent_columns(x[:, order])])
-    else:
-        kept = independent_columns(x)
+        named = order[independent_columns(x[:, order])]
     labels = _column_labels([f.name for f in factors], model)
-    lost = [labels[j] for j in sorted(set(range(len(labels))) - set(kept.tolist()))]
+    lost = [labels[j] for j in sorted(set(range(len(labels))) - set(named.tolist()))]
     if lost:
         logger.warning(
             "The region leaves %d of the %d columns of the %s model inestimable (%s%s): its limits fix a component or "
