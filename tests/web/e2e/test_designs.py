@@ -228,6 +228,21 @@ def test_the_map_gives_each_correlation_its_sign_from_minus_one_to_one_with_a_ke
     assert all(size > 0 for size in sizes)
 
 
+def test_a_run_marked_as_failed_leaves_the_open_map(blank_page):
+    """Of the half-fraction's four runs three are left, over which T, P and F move together, 0.5 each pair."""
+    page = blank_page
+    generate(page, design_type="fractional_factorial", resolution=3, n_center_points=0)
+    open_the_map(page)
+    rows = page.locator("#correlation-pairs tbody tr")
+    in_the_model = rows.filter(has_text="in the model too")
+    assert in_the_model.count() == 0
+    page.click("#go-run")
+    page.click("#bench > summary")
+    page.check("#bench-failed")
+    page.wait_for_function("window.__pi.count('api_correlations') === 2 && window.__pi.idle()")
+    assert [row.split("\t")[2] for row in in_the_model.all_inner_texts()] == ["0.50"] * 3
+
+
 def test_the_map_follows_the_design_while_it_is_open_and_is_asked_for_once_a_design(blank_page):
     page = blank_page
     generate(page, design_type="fractional_factorial", resolution=3, n_center_points=0)

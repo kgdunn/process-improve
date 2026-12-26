@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from tests.web._support import FACTORS, correlated_study, factors_named, held_of
+from tests.web.api.test_next_runs import cube_aiming_at_interactions, failed
 
 
 def found(api, spec: dict) -> dict:
@@ -125,3 +126,26 @@ def test_only_the_largest_pairs_are_listed_and_all_are_counted(api, bootstrap):
     assert {round(pair["r"], 3) for pair in reply["pairs"]} == {0.333}
     assert not any(pair["both"] for pair in reply["pairs"])
     assert listed(reply)[0][:2] == ("A", "B:C"), "equal pairs stay in the map's order"
+
+
+def test_the_runs_that_failed_are_left_out_of_the_map(api):
+    """The two runs with A and B both high failed: A and B are at (-,-), (-,+) and (+,-), twice each, in the rest.
+
+    By hand, over those six runs A and B each average -1/3, so their covariance is (1 - 1 - 1) / 3 - 1 / 9 = -4/9
+    and each variance is 1 - 1/9 = 8/9: the correlation is -1/2.
+    """
+    cube = cube_aiming_at_interactions(api)
+    whole = api.ok("api_correlations", held_of(cube))
+    assert (whole["matrix"][0][1], whole["pairs"], whole["constant"]) == (pytest.approx(0), [], [])
+    left = api.ok("api_correlations", failed(cube, lambda run: run["A"] > 0 and run["B"] > 0))
+    at = {term: i for i, term in enumerate(left["terms"])}
+    assert left["matrix"][at["A"]][at["B"]] == pytest.approx(-0.5)
+    assert ("A", "B", 0.5, True) in listed(left)
+    assert left["n_pairs"] == 6
+    assert api.ok("api_correlations", failed(cube, lambda _run: False)) == whole, "no run failed: the map as it was"
+
+
+def test_a_factor_every_run_left_holds_at_one_setting_is_named(api):
+    left = api.ok("api_correlations", failed(cube_aiming_at_interactions(api), lambda run: run["B"] > 0))
+    assert left["constant"] == ["B"]
+    assert ("A", "A:B", 1.0, True) in listed(left)

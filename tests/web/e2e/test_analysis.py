@@ -179,6 +179,37 @@ def test_lack_of_fit_is_tested_against_the_repeated_center_runs(page):
     assert "(pure error from the replicated runs: 2 degrees of freedom)" in text
 
 
+def test_results_the_model_fits_exactly_leave_no_noise_and_the_page_says_so(blank_page):
+    page = blank_page
+    generate(page, design_type="full_factorial", n_center_points=3)
+    type_results(page, dict.fromkeys(range(11), 50))
+    text = page.text_content("#analysis")
+    assert "is the same, so these runs leave no noise to judge by: no effect can be tested." in text
+    assert "The noise is zero: every result is the same" in text
+    assert "0% of the variation" not in text
+    assert "Lack of fit: F" not in text
+    assert page.locator("#simplify-ask").count() == 0, "no search among terms that rounding would choose"
+
+
+def test_the_levels_of_one_factor_whose_runs_agree_are_not_tested(blank_page):
+    page = blank_page
+    set_factors(page, [{"name": "S", "low": "old", "high": "new"}])
+    generate(page, design_type="full_factorial", n_replicates=3)
+    type_results(page, dict.fromkeys(range(len(run_sheet(page))), 5))
+    text = page.text_content("#analysis")
+    assert "These runs leave no noise to test the levels by." in text
+    assert "A difference is tested once" not in text
+    low = [row[2] == "old" for row in run_sheet(page)]
+    type_results(page, {i: 5 if at else 9 for i, at in enumerate(low)})
+    text = page.text_content("#analysis")
+    assert "only the tests that count orders and ranks stand" in text
+    assert "no effect can be tested" not in text
+    assert "tested two ways" in text
+    code = page.text_content("#py-analyse code")
+    assert "ttest_independent" not in code
+    assert "# The model fits every result exactly" in code
+
+
 def test_a_saturated_two_level_design_is_judged_with_lenth_s_method(blank_page):
     page = blank_page
     generate(page, design_type="plackett_burman", n_center_points=0)

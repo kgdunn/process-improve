@@ -65,6 +65,10 @@
       post.call(pi.worker, { id, fn, payload: JSON.stringify(payload) });
     });
   };
+  // The calls for an analysis there were when a box was last typed in: one made after that holds what was typed.
+  // The capture phase runs before the page's own handler, so none can fall between the two.
+  pi.typed = 0;
+  document.addEventListener("input", () => (pi.typed = pi.count("api_analyze_runs")), true);
   window.__pi = pi;
 
   /**

@@ -301,17 +301,19 @@ def headers(page: Any, table: str = "#design-table") -> list[str]:  # noqa: ANN4
 
 
 def enter_results(page: Any, results: dict[int, object]) -> None:  # noqa: ANN401
-    """Type results into the sheet as a reader would, and wait until the page asks for their analysis.
+    """Type results into the sheet as a reader would, and wait until the page asks for the analysis of the last one.
+
+    The page waits for a pause in the typing, and on a slow machine takes one while results are still to come: an
+    analysis asked for before the last result was typed is not the one waited for.
 
     ``results`` maps a run's place in the design (0-based, in run order) to its result; ``""``
     clears it. Clearing the last result takes the analysis away instead of asking for one.
     """
-    before = page.evaluate("window.__pi.count('api_analyze_runs')")
     reveal(page, "#design-table")
     for run, value in results.items():
         page.fill(f'#design-table input[data-index="{run}"]', str(value))
     page.wait_for_function(
-        f"window.__pi.count('api_analyze_runs') > {before}"
+        "window.__pi.count('api_analyze_runs') > window.__pi.typed"
         " || [...document.querySelectorAll('#design-table input')].every((i) => i.value === '')"
         " && document.querySelector('#analysis').hidden"
     )

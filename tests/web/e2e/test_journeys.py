@@ -33,10 +33,15 @@ REACTOR = [
 ]
 
 
-def _conversion(temperature: float, time: float) -> float:
-    """Return what the reader measures at each run: the reactor's conversion, its peak inside the region."""
+#: What the reader's instrument adds to each run, by its place in the standard order: small beside the effects.
+#: Results worked out from the formula alone are fitted exactly, and the page then says they leave no noise to judge by.
+NOISE = (0.04, -0.03, 0.05, -0.02, 0.01, -0.05, 0.03, -0.04, 0.02, -0.01, 0.03)
+
+
+def _conversion(temperature: float, time: float, standard_order: int) -> float:
+    """Return what the reader measures at a run: the reactor's conversion, its peak inside the region, and its noise."""
     x, z = (temperature - 100) / 20, (time - 60) / 30
-    return round(80 + 3 * x + 2 * z - 4 * x * x - 3 * z * z - 1.5 * x * z, 2)
+    return round(80 + 3 * x + 2 * z - 4 * x * x - 3 * z * z - 1.5 * x * z + NOISE[standard_order - 1], 2)
 
 
 def _best(page) -> dict[str, str]:
@@ -77,8 +82,10 @@ def test_a_study_by_hand_from_the_brief_to_the_best_settings_shared_and_opened_a
     sheet = run_sheet(page)
     names = page.locator("#design-table thead th button.sort").all_text_contents()
     at = names.index("Temperature"), names.index("Time")
+    assert sorted(int(row[0]) for row in sheet) == list(range(1, len(NOISE) + 1)), "each run has its standard order"
     for i, row in enumerate(sheet):
-        page.fill(f'#design-table input[data-index="{i}"]', f"{_conversion(float(row[at[0]]), float(row[at[1]])):g}")
+        measured = _conversion(float(row[at[0]]), float(row[at[1]]), int(row[0]))
+        page.fill(f'#design-table input[data-index="{i}"]', f"{measured:g}")
     settled(page)
 
     # Learn: what the results say, and where to run the reactor.

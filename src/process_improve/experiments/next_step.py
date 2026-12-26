@@ -532,9 +532,9 @@ def _stands_out(
 
 
 def _pse(contrasts: np.ndarray) -> np.ndarray:
-    """Return Lenth's pseudo standard error of each row of absolute contrasts."""
+    """Return Lenth's pseudo standard error of each row of absolute contrasts, 0 where half of them or more are 0."""
     s0 = 1.5 * np.median(contrasts, axis=-1, keepdims=True)
-    return 1.5 * np.nanmedian(np.where(contrasts < 2.5 * s0, contrasts, np.nan), axis=-1)
+    return 1.5 * np.nanmedian(np.where((contrasts < 2.5 * s0) | (contrasts == 0), contrasts, np.nan), axis=-1)
 
 
 @functools.lru_cache(maxsize=16)

@@ -215,12 +215,15 @@ const ONE_COLUMN = 0.999;
  * each known less precisely, and the blocks of a blocked design count as one; a term that moves with one the model
  * leaves out is aliased with it, and takes its effect. Only terms that are one column to the runs "cannot" be told
  * apart: short of that the words say how nearly. The three largest pairs are said, and how many more the table
- * lists. ``shown`` writes a term as the page shows it.
+ * lists. A term of the model that is at one value in every run (``constant``) is said first. ``shown`` writes a term as the page shows it.
  */
 export function correlationWords(found, shown = (term) => term) {
-  const { pairs, n_pairs: count, listed_from: listed, together_from: together, inseparable_from: inseparable } = found;
+  const { pairs, n_pairs: count, listed_from: listed, together_from: together, inseparable_from: inseparable, constant = [] } = found;
+  const still = constant.length
+    ? [`${listNames(constant.map(shown))} ${constant.length === 1 ? "does" : "do"} not change over these runs, so they say nothing of ${constant.length === 1 ? "its effect" : "their effects"}.`]
+    : [];
   if (!count) {
-    return [`Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${listed}.`];
+    return [...still, `Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${listed}.`];
   }
   const said = pairs.slice(0, 3).map(({ a, b, r, both, blocks }) => {
     const [first, second] = [shown(a), blocks ? THE_BLOCKS : shown(b)];
@@ -237,7 +240,7 @@ export function correlationWords(found, shown = (term) => term) {
   });
   const more = count - said.length;
   if (more > 0) said.push(`${more} more ${more === 1 ? "pair moves" : "pairs move"} together as far; the table lists the largest.`);
-  return said;
+  return [...still, ...said];
 }
 
 /** The most factors the page models the interactions of; mirrors bootstrap.MAX_INTERACTION_FACTORS. */
@@ -1365,7 +1368,9 @@ export function fitStatistics(s, completed, pending = [], failed = []) {
     ["Predicted R²", s.r_squared_pred],
   ];
   // A run with leverage 1 is fitted exactly whatever its result, so the fit without it cannot predict it.
-  const predicted = known(s.r_squared_pred)
+  const predicted = !known(s.r_squared)
+    ? ["R² cannot be computed: the results do not vary"]
+    : known(s.r_squared_pred)
     ? []
     : ["Predicted R² cannot be computed: at least one run cannot be predicted from the others"];
   return [
@@ -1496,7 +1501,11 @@ const FINDINGS = {
     `${f.factors.length === 1 ? "it" : "any of them"} alone.`,
   depends: (f) => `The effect of ${f.factor} depends on ${f.on}: interpret the two together, not one at a time.`,
   curves: (f, { label }) => `${label} curves over ${f.factor}: its best setting may lie inside the range, not at an end.`,
+  exact: (f, { label }) =>
+    `${f.alike ? `Every result for ${label} is the same` : `The model fits every result for ${label} exactly`}, ` +
+    `so these runs leave no noise to judge by: ${f.tested ? "only the tests that count orders and ranks stand" : "no effect can be tested"}.`,
   fit(f, { label }) {
+    if (f.explained === null) return `There is no variation in ${label} for the model to explain.`; // a ratio that does not exist
     const seen = `The model explains ${percentWords(f.explained)} of the variation in ${label}`;
     return f.unseen === null ? `${seen}.` : `${seen}, and about ${percentWords(f.unseen)} in runs it has not seen.`;
   },
@@ -1948,6 +1957,20 @@ export function comparisonSentence(comparison, { response, units = "", factorUni
     ? `Within the ${d.paired} pairs, ${response} is on average ${size} ${way} at ${at(d.to)} than at ${at(d.from)}.`
     : `On average, ${response} is ${size} ${way} at ${at(d.to)} than at ${at(d.from)}.`;
   return `${lead} The ${confidencePercent()} interval for the difference, ${interval}, ${verdict}.`;
+}
+
+/** How many ways a difference is tested, as the heading over its tests says it. */
+export const testedWays = (n) => `tested ${["no", "one", "two", "three", "four"][n]} way${n === 1 ? "" : "s"}`;
+
+/** Said of levels whose runs agree exactly, over the tests that stand. */
+export const RANKS_ALONE =
+  "These runs agree exactly at each level, so there is no noise for a t-test or an analysis of variance. The tests below need none: they count orders and ranks.";
+
+/** What the Kruskal-Wallis test says where it stands alone: the levels' runs agree, so no analysis of variance is made. */
+export function ranksSentence(several) {
+  const check = several.checks.find((one) => one.test === "kruskal_wallis");
+  if (!check) return null;
+  return `The Kruskal-Wallis test, which ranks the results, ${check.p_value < significance() ? "finds" : "does not show"} that the levels differ.`;
 }
 
 /**
@@ -2499,6 +2522,22 @@ export function failedLimitWords(proposed) {
     `It rules out ${fractionText(proposed.removed)} of your ranges.`
   );
 }
+
+/** Whether a study's runs are made in blocks, so that runs added later are a block of their own (bootstrap.add_runs). */
+export const inBlocks = (spec) => (spec.options?.n_blocks ?? 1) > 1;
+
+/** What is said beside the boxes for a run made at other settings: in a study run in blocks, what one run can tell. */
+export const ownRunWords = (spec) =>
+  "An exploratory run made before this design, or any run made beside it. It joins the end of the run sheet, where you type its result" +
+  (inBlocks(spec)
+    ? ". This study is run in blocks, and the run is a block of its own: it changes no effect and does not help to judge the noise, but it moves every prediction, as [Learn] says once its result is in."
+    : ", and the model is fitted on it with the rest.");
+
+/** What one run suggested for a study run in blocks can tell once it is made, and what tells more; null otherwise. */
+export const oneSuggestedWords = (spec, runs) =>
+  inBlocks(spec) && runs === 1
+    ? "This study is run in blocks, and one run added is a block of its own: it changes no effect and does not help to judge the noise, but it moves every prediction. Runs added together are one block, which tells more: ask for two or more."
+    : null;
 
 /**
  * Why fewer runs are suggested than were asked for (bootstrap.suggest_runs's `repeated`): rounded as a plant sets

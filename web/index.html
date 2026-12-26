@@ -714,7 +714,8 @@
             <details id="correlation" class="known correlation" hidden>
               <summary>Which terms these runs tell apart</summary>
               <p class="hint">How far each pair of terms moves together over the runs, from 0, told apart in full, to 1,
-                not at all: the main effects, the squares and the two-factor interactions.</p>
+                not at all: the main effects, the squares and the two-factor interactions. A run marked as failed is
+                left out.</p>
               <div id="correlation-words" role="status"></div>
               <div id="correlation-plot" class="plot"></div>
               <div class="scroll"><table id="correlation-pairs" class="data"></table></div>
@@ -769,7 +770,7 @@
                     <option value="interaction" data-hint="The effect of the first factor depends on the level of the second.">An interaction</option>
                     <option value="optimum" data-hint="A curved surface in the first two factors, highest at a point inside their ranges.">A maximum inside the ranges</option>
                     <option value="nothing" data-hint="No factor changes the response: whatever the analysis finds is noise.">Nothing active</option>
-                    <option value="random" data-hint="Two or three active factors drawn at random, with an interaction or curvature; simulating again draws a new process.">A random process</option>
+                    <option value="random" data-hint="Two or three active factors drawn at random (the one, in a study of one factor), with an interaction or curvature; simulating again draws a new process.">A random process</option>
                     <!-- bootstrap.MIXTURE_SCENARIOS: offered for a mixture's run sheet only, in place of the ones above. -->
                     <option value="blend" data-mixture hidden data-hint="The first two components blend in synergy, and the second and third against each other.">A synergy and an antagonism</option>
                   </select>
@@ -845,11 +846,10 @@
             <button type="button" id="off-plan-back" class="link" hidden>Put the planned settings back</button></p>
           <!-- A run the reader made at settings of their own, such as an exploratory run before the design (app.js
                renderOwnRun, addOwnRun; bootstrap.add_runs, kind "own"): it joins the end of the run sheet, and the model
-               is fitted on it with the design's runs. -->
+               is fitted on it with the design's runs. The hint is logic.js ownRunWords: a study in blocks has its own. -->
           <details id="own-run" class="own-run" hidden>
             <summary>Add a run you made at other settings</summary>
-            <p class="hint">An exploratory run made before this design, or any run made beside it. It joins the end of
-              the run sheet, where you type its result, and the model is fitted on it with the rest.</p>
+            <p id="own-run-hint" class="hint"></p>
             <div id="own-run-settings" class="row"></div>
             <p class="actions"><button type="button" id="own-run-add" class="button">Add the run</button></p>
           </details>

@@ -280,7 +280,7 @@ Also:
   - *Details:* A correlation map of the study's own runs, with sentences that name each
     aliased or correlated pair of terms. The map runs from -1 to +1: blue for two terms that
     move opposite ways, red for two that move together, and the color of the page for
-    neither, with a key beside it.
+    neither, with a key beside it. A run marked as failed is left out of it, as of every fit.
 - **Experiments like yours.** The plan beside what others in your field have published.
 - **Room for a large study.** Up to 40 factors.
   - *Details:* Interactions are modeled for up to 12.
@@ -353,13 +353,18 @@ Also:
     run back on the plan. A study with such a run is saved in study format 10.
 - **A run you made at other settings.** An exploratory run made before the design, or any run
   made beside it, joins the run sheet: type the settings it was made at under the sheet, then
-  its result. The model is fitted on it with the design's runs.
+  its result. The model is fitted on it with the design's runs, or, in a study run in blocks,
+  gives it a block of its own.
   - *Details:* "Add a run you made at other settings", under the run sheet: a box for each
     numeric factor and a choice of level for a categorical one. The run may lie outside a
     factor's range. The study is then one of runs as given, and keeps its model: the run is
-    one more to estimate it from and to judge the noise by. In a study run in blocks the run
-    is a block of its own. Not for a mixture, nor for a design with a factor that is hard to
-    change.
+    one more to estimate it from and to judge the noise by. In a study run in blocks it is
+    neither: the run is a block of its own, whose shift is fitted to it alone, so it changes no
+    effect and does not help to judge the noise. It moves every prediction, which is for the
+    average block, by its result minus the prediction there without it, divided by the number of
+    blocks. The page says so beside the boxes, and with the predictions once the result is in.
+    The same holds for one run added from a model of every run. Not for a mixture, nor for a
+    design with a factor that is hard to change.
 - **Practice before you spend a run.** Simulated results from a process whose true behavior is
   known, to see whether the analysis finds it. You set the noise, simulate again for new noise,
   and show the true process when you want it.
@@ -368,7 +373,7 @@ Also:
     results": open while runs wait for a result, and closed when a study opens with every
     result in, so its run sheet comes sooner. Six processes with a known true model: A typical
     process, Main effects only, An interaction, A maximum inside the ranges, Nothing active,
-    and A random process. A mixture
+    and A random process. Each takes a study of one factor too. A mixture
     has one of its own (a synergy and an antagonism).
 - **A whole curve as a result.** A response that is a curve at each run, such as a spectrum
   or a color over time, pasted under the run sheet.
@@ -479,7 +484,11 @@ Also:
   of the runs. Each says its verdict and opens to a sentence and its statistic.
   [Show me](https://factori.al/?example=worked&show=checks)
   - *Details:* A check to look at is open already. What the runs cannot tell is said so: a
-    model that uses every run, or a study with no repeated runs. The fit is a check to look
+    model that uses every run, a study with no repeated runs, or results that the model fits
+    exactly, such as numbers worked out from a formula. Those leave no noise to judge by, so
+    Learn then gives no standard error, interval or p-value made from it, and says why, and
+    Next asks for runs made again. Where one factor's levels agree so, the tests that count
+    orders and ranks stand. The fit is a check to look
     at when the model's predictions change over the runs by less than 4 times their average
     standard error (the adequate precision): too little to trust the shape of the surface,
     or a best setting taken from it, even where one effect stands out. A study of a blend
@@ -571,7 +580,8 @@ Also:
 - **Days and batches are allowed for.** A difference between blocks is taken out before the
   factors are judged. [Show me](https://factori.al/?book=side-product&show=analysis)
   - *Details:* Blocks are fitted as a fixed effect. A term the blocks take is left out, with
-    a note.
+    a note. One that only the center runs tell from the blocks is left out too: the note says
+    so, and the predictions and the best settings have it beside them.
 - **Categories of three levels or more.** Each level is compared, and the factor is judged
   as a whole.
   - *Details:* Fitted as a contrast for each level and tested as one source. A factor nested
@@ -1037,7 +1047,9 @@ Also:
   [Show me](https://factori.al/?example=worked&show=next)
   - *Details:* Runs added to the design are a fold-over, axial runs, center runs, runs chosen
     for the model, runs where a model of every run expects the most to gain (when no quadratic
-    fits the results), or every run again. The new study's ranges move along the steepest ascent.
+    fits the results), or every run again. The study is then analyzed with the largest model its
+    runs fit, or with main effects and squares when it aims at those and its runs cannot fit the
+    full quadratic model. The new study's ranges move along the steepest ascent.
 - **The path past your ranges, as runs to make.** When better results lie past the ranges, the
   app lists four runs along the path of steepest ascent, each with its settings. You make
   them one at a time and stop at the first that does worse than the run before it. One
@@ -1049,19 +1061,36 @@ Also:
 - **Runs from a model of every run.** When the results do not follow a smooth curve, a Gaussian
   process of every run can say where to look next: where it expects the most to gain over the
   best so far. Each run says why: it looks better, or little is known there.
-  - *Details:* For a goal of the largest or smallest result, or of a target once it is typed,
-    numeric factors, and at least three more results than factors. For a target, the best so far
-    is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs to
-    make before any result is read; another adds them to the run sheet as runs of the study.
-    The limits on the settings are kept. When the model expects less than 1% more, it says
-    to confirm the best settings instead. A window typed in Learn for another response steers
-    the runs toward it: each response held has a model of its own, the gain at a run is weighted
-    by the chance that every model's mean is inside its window there, and each run shows that
-    chance. While by the models no run so far is inside the windows, the first run goes where
-    they are likeliest to be met. A window of one value, or a response whose results are all
-    the same, is refused, and new results or windows take the runs shown away. The model can put
-    two runs closer together than a plant sets them apart: a run that, rounded, is a run above it
-    is left out, and the page says how many of the runs asked for were left out that way.
+  - *Details:* For a goal of the largest or smallest result, or of a target once it is
+    typed, numeric factors, and at least three more results than factors. For a target, the
+    best so far is the one nearest it. One press fits the model and lists 1, 2, 4 or 8 runs
+    to make before any result is read; another adds them to the run sheet as runs of the
+    study. The limits on the settings are kept. In a study run in blocks, the shifts between
+    the blocks are taken out of the results first, in one fit with the largest model that
+    the runs tell apart from them, so a day that read high is not taken for a better region;
+    the best so far and the predictions are then those of the average block, and the page
+    says so. Where the design or the results so far cannot tell an interaction from a shift,
+    the page names the two factors, takes it that they do not act together, and says what
+    settles it: the results still to come, every run made again, or center runs in the next
+    study. How well the runs tell them apart decides, on the settings planned and on those
+    typed as they were measured: a term with less than 1% of its own beside the others is
+    left out. A factor gets a curve where some runs are set in the middle of its range,
+    half-way to an end or nearer the middle, and some farther out, and where its runs in the
+    middle are not just those of the factors before it. Where a shift is known only roughly,
+    the page says so with its interval: a central composite design of 3 or 4 factors in 2
+    blocks with 1 center run says it on its plan. Where the curves leave no room for the
+    interactions beside the shifts, the page says that it fits the curves. Where a curve is
+    one with the shift, as in a cube and its axial runs before their center runs have
+    results, it suggests no run, and says what settles that. When the model expects less
+    than 1% more, it says to confirm the best settings instead. A window typed in Learn for
+    another response steers the runs toward it: each response held has a model of its own,
+    the gain at a run is weighted by the chance that every model's mean is inside its window
+    there, and each run shows that chance. While by the models no run so far is inside the
+    windows, the first run goes where they are likeliest to be met. A window of one value,
+    or a response whose results are all the same, is refused, and new results or windows
+    take the runs shown away. The model can put two runs closer together than a plant sets
+    them apart: a run that, rounded, is a run above it is left out, and the page says how
+    many of the runs asked for were left out that way.
 - **Every move has its price.** Each way to go on says how many runs it adds and what the
   study then holds: "8 more runs: 19 in this study". A campaign says how many runs it holds
   so far.

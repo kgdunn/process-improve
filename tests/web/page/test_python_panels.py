@@ -2368,6 +2368,19 @@ def test_the_design_s_correlation_map_code_draws_the_page_s_map(api, node, monke
 
 
 @pytest.mark.slow
+def test_the_correlation_map_s_code_leaves_out_the_runs_that_failed_as_the_page_does(api, node, monkeypatch):
+    held = failed(cube_aiming_at_interactions(api), lambda run: run["A"] > 0 and run["B"] > 0)
+    found = api.ok("api_correlations", held)
+    places = javascript(node, source("python.js"), [("failedPlaces", [held])])[0]
+    assert places == [i for i, row in enumerate(held["rows"]) if row[-1] == "failed"]
+    design, results = ("designCode", [held["spec"]]), ("resultsCode", [held, held["responses"]])
+    code = panel(node, design, results, ("correlationCode", [list("ABC"), places]))
+    drawn = drawn_by(monkeypatch, code)["figure"].data[0]
+    same_map(drawn, found["terms"], found["matrix"])
+    assert np.asarray(drawn.z)[0, 1] == pytest.approx(-0.5), "A and B, over the six runs that count"
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("limits", [[], LIMITS[:1]], ids=["the cube", "inside limits"])
 def test_the_comparison_s_figures_code_draws_the_page_s_curves_and_maps(api, node, monkeypatch, limits):
     made, held_designs = generate_all(api, FACTORS, "main_quadratic", limits)
@@ -2882,3 +2895,123 @@ def test_the_coefficients_figures_code_draws_the_split_plot_fit_the_page_shows(a
         figure = own_figure(node, monkeypatch, steps, key, held["spec"])
         reach = dict(zip(figure.data[0].y, figure.data[0].error_x.array, strict=True))
         assert reach == pytest.approx({t: c["ci_high"] - c["coefficient"] for t, c in page.items()}), key
+
+
+# --------------------------------------------------------------------------- each panel, for each way results come in
+@pytest.mark.slow
+@pytest.mark.parametrize("simulated", [False, True], ids=["typed", "simulated"])
+@pytest.mark.parametrize("n_responses", [1, 3], ids=["one response", "several responses"])
+def test_each_panel_s_code_runs_for_one_response_and_several_typed_or_simulated(
+    api, node, monkeypatch, n_responses, simulated
+):
+    """The analysis, the best settings, What if, the map, the targets and the windows, each as its panel shows it."""
+    go = pytest.importorskip("plotly.graph_objects", reason="the page installs plotly for its first chart")
+    monkeypatch.setattr(go.Figure, "show", lambda *_, **__: None)
+    asked = {"design_type": "box_behnken", "factors": FACTORS, "responses": THREE[:n_responses]}
+    held = held_of(api.ok("api_make_design", asked))
+    spec = held["spec"]
+    simulation = api.ok("api_simulate", {**held, "scenario": "reactor", "sigma": 1.0, "seed": 1})
+    results = {"Yield": simulation["responses"], **{n: m["responses"] for n, m in simulation.get("more", {}).items()}}
+    assert len(results) == n_responses
+    more = {name: values for name, values in results.items() if name != "Yield"}
+    sent = {**held, "responses": results["Yield"], **({"more_responses": more} if more else {})}
+    steps = ("designCode", [spec]), ("resultsCode", [held, results, simulation if simulated else None])
+
+    analysis, best = api.ok("api_analyze_runs", sent), api.ok("api_best_settings", sent)
+    analyse = ("analyseCode", [analysis["formula"], True, spec])
+    assert_same_fit(run(panel(node, *steps, analyse)), analysis)
+    assert_same_best(
+        run(panel(node, *steps, analyse, ("bestCode", [best, spec, analysis["formula"], True]))), best, spec
+    )
+
+    fits = api.ok("api_predictors", sent)
+    settings = {"T": 181.5, "P": 1.4, "F": 12.0}
+    [columns] = javascript(node, source("best.js"), [("columnsAt", [fits["factors"], settings])])
+    calls = [("predictAt", [fit, columns]) for fit in fits["responses"]]
+    drawn = ("surfaceOf", [fits["responses"][0], fits["factors"], settings, ["T", "F"]])
+    *shown, surface = javascript(node, source("best.js"), [*calls, drawn])
+    formulas = {fit["name"]: fit["formula"] for fit in fits["responses"]}
+    printed = printed_predictions(panel(node, *steps, ("whatIfCode", [spec, formulas, columns, settings])), [*formulas])
+    assert_same_predictions(printed, dict(zip(formulas, shown, strict=True)))
+    points = len(surface["x"])
+    mapped = ("mapCode", [spec, "Yield", formulas["Yield"], columns, settings, ["T", "F"], points])
+    assert np.asarray(run(panel(node, *steps, mapped))["z"]) == pytest.approx(np.asarray(surface["z"]), abs=1e-9)
+
+    target = api.ok("api_target_settings", {**sent, "targets": {"Yield": 62.0}})
+    assert_same_target_settings(run(panel(node, *steps, ("targetCode", [target, spec]))), target, spec)
+    window = api.ok("api_specification", {**sent, "windows": {"Yield": [58.0, None]}, "at": CENTER})
+    assert_same_specification(run(panel(node, *steps, ("windowCode", [window, spec]))), window)
+
+
+@pytest.mark.slow
+def test_a_mixture_s_panels_run_for_one_simulated_response(api, node):
+    asked = {**MIXTURES[1], "factors": components("simplex_lattice")}
+    held = held_of(api.ok("api_make_design", {**asked, "responses": [{"name": "Hardness", "goal": "maximize"}]}))
+    simulation = api.ok("api_simulate", {**held, "seed": 5})
+    values = simulation["responses"]
+    middle = (min(values) + max(values)) / 2
+    sent = {**held, "responses": values}
+    steps = ("designCode", [held["spec"]]), ("resultsCode", [held, {"Hardness": values}, simulation])
+    target = api.ok("api_target_settings", {**sent, "targets": {"Hardness": middle}})
+    reached = run(panel(node, *steps, ("targetCode", [target, held["spec"]])))["reached"]
+    assert reached["Hardness"] == pytest.approx(target["responses"][0]["predicted"], rel=1e-5)
+    window = api.ok("api_specification", {**sent, "windows": {"Hardness": [middle, None]}})
+    assert_same_specification(run(panel(node, *steps, ("windowCode", [window, held["spec"]]))), window)
+
+
+@pytest.mark.slow
+def test_the_code_of_an_exact_fit_says_that_what_it_prints_of_the_noise_is_rounding(api, node):
+    """The library prints a standard error of 9e-15 where the page shows none: the code says why, for such a study."""
+    asked = {"design_type": "full_factorial", "factors": FACTORS, "n_center_points": 3, "response": "y"}
+    held = held_of(api.ok("api_make_design", asked))
+    x = coded(run_sheet(held), FACTORS)
+    said = (
+        "# The model fits every result exactly: the standard errors, intervals and p-values printed here are rounding,"
+    )
+    for noise in (0.0, 0.5):
+        values = (60 + 4 * x["T"] - 3 * x["P"] + noise * (-1.0) ** np.arange(len(x))).tolist()
+        analysis = api.ok("api_analyze_runs", {**held, "responses": values})
+        exact = analysis["findings"][0]["kind"] == "exact"
+        assert exact is (noise == 0)
+        analyse = ("analyseCode", [analysis["formula"], True, held["spec"], None, {"exact": exact}])
+        code = panel(node, ("designCode", [held["spec"]]), ("resultsCode", [held, {"y": values}]), analyse)
+        assert (said in code) is exact
+        assert_same_fit(run(code), analysis)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("study", ["two levels", "three levels", "pairs"])
+def test_the_code_for_levels_whose_runs_agree_makes_the_tests_the_page_keeps(api, node, study):
+    three = {"name": "S", "type": "categorical", "levels": ["a", "b", "c"]}
+    asked, y = {
+        "two levels": ({"factors": [FACTORS[0]], "runs": [[150]] * 4 + [[200]] * 4}, [5.0] * 4 + [9.0] * 4),
+        "three levels": ({"factors": [three], "runs": [[v] for v in "aaabbbccc"]}, [1.0] * 3 + [2.0] * 3 + [3.0] * 3),
+        "pairs": (
+            {"factors": [FACTORS[0]], "runs": [[150], [200]] * 6, "blocks": [i // 2 + 1 for i in range(12)]},
+            [v for low in (5.0, 6.0, 9.0, 4.0, 7.0, 3.0) for v in (low, low + 2)],
+        ),
+    }[study]
+    held = held_of(api.ok("api_make_design", {"design_type": "given", "response": "y", **asked}))
+    analysis = api.ok("api_analyze_runs", {**held, "responses": y})
+    analyse = ("analyseCode", [analysis["formula"], True, held["spec"], None, {"compared": True, "exact": True}])
+    code = panel(node, ("designCode", [held["spec"]]), ("resultsCode", [held, {"y": y}]), analyse)
+    assert "ttest" not in code
+    if study == "three levels":
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            exec(code, {})  # noqa: S102 - the page's own code, the subject of this test
+        (ranks,) = analysis["comparison"]["several"]["checks"]
+        ((p,),) = [re.findall(r"'p_value': ([\d.e-]+)", line) for line in printed.getvalue().splitlines()[-1:]]
+        assert float(p) == pytest.approx(ranks["p_value"])
+        return
+    made = run(code)
+    kept = [test["p_value"] for test in analysis["comparison"]["difference"]["tests"]]
+    first = made["swapped" if study == "pairs" else "shuffled"]
+    assert kept[0] == pytest.approx(first["p_value_two_sided"])
+    ranks = made["ranks"]
+    second = (
+        ranks["p_value_two_sided"]
+        if study == "pairs"
+        else 2 * min(ranks["exact_p_value_less"], ranks["exact_p_value_greater"])
+    )
+    assert kept[1] == pytest.approx(second)

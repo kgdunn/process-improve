@@ -114,7 +114,7 @@ def test_a_model_with_no_run_left_to_estimate_the_noise_has_no_runs_to_draw(blan
     assert rows(page)[0][3] == "none", "no prediction interval"
     [one] = drawn(page)
     assert one["dots"] == 0, "no runs to draw"
-    assert "with no interval: no run is left to estimate the noise" in one["says"]
+    assert "with no interval: these runs leave no noise to judge by" in one["says"]
 
 
 @pytest.mark.parametrize("context_options", [{"viewport": {"width": 390, "height": 844}, "is_mobile": True}])

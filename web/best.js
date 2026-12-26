@@ -172,6 +172,8 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
 
   if (found("saturated").length) {
     checks.push({ key: "fit", state: "unknown", title: "No runs left to judge the fit", says: said("saturated"), numbers: "Residual degrees of freedom = 0" });
+  } else if (found("exact").length) {
+    checks.push({ key: "fit", state: "unknown", title: "No noise to judge by", says: said("exact"), numbers: statistics });
   } else if (found("none").length || best?.unclear) {
     const says = best?.unclear ? (blend ? blendUnclearSaid() : unclearSaid()) : said("none");
     checks.push({ key: "fit", state: "look", title: "No clear effect", says, numbers: statistics });
@@ -200,7 +202,10 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
   }
 
   const lof = analysis.lack_of_fit;
-  if (!lof || !known(lof.p_value)) {
+  if (lof?.df_pure_error && !known(lof.p_value)) {
+    // Runs were repeated, and the test cannot be made: the note says why.
+    checks.push({ key: "repeats", state: "unknown", title: "The repeats cannot judge the model", says: lof.note ?? "", numbers: "" });
+  } else if (!lof || !known(lof.p_value)) {
     const says = "No run was repeated, so these runs cannot tell a missing term from noise.";
     checks.push({ key: "repeats", state: "unknown", title: "No repeated runs", says, numbers: "" });
   } else {
@@ -243,9 +248,9 @@ export function intervalRows(best, { units }) {
   return rows;
 }
 
-/** What the panel says when the fit left no runs to estimate the noise, so there is no interval; else nothing. */
+/** What the panel says when the fit has no estimate of the noise, as it uses every run or fits each exactly; else nothing. */
 export const noIntervalSentence = (best) =>
-  best.confidence ? "" : "No runs are left to estimate the noise, so the model gives no interval here.";
+  best.confidence ? "" : "These runs leave no noise to judge by, so the model gives no interval here.";
 
 /** What the panel says when the best settings lean on the model beyond the runs; else nothing. */
 export const extrapolationSentence = (best) =>
@@ -388,7 +393,7 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   }
   const some = group.done < group.runs ? ` ${group.done} of ${group.runs} results are in.` : "";
   if (!range) {
-    return [`${head}${some} With no runs left to estimate the noise, the page cannot judge their average.`];
+    return [`${head}${some} These runs leave no noise to judge by, so the page cannot judge their average.`];
   }
   const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}, ${withUnit(group.mean, units)},`;
   const interval = `the ${confidencePercent()} prediction interval for the average of ${runs(group.done)}, ${range}`;
@@ -796,7 +801,7 @@ export function balanceConfirmation(group, factors, responses) {
       continue;
     }
     if (!v.interval) {
-      said.push(`${label}: with no runs left to estimate the noise, the page cannot judge its average.`);
+      said.push(`${label}: these runs leave no noise to judge by, so the page cannot judge its average.`);
       continue;
     }
     const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}, ${withUnit(v.mean, units)}`;
@@ -1309,7 +1314,7 @@ export function whatIfSentences(responses, broken = []) {
   const bare = responses.filter((r) => r.at && !r.at.confidence).map((r) => r.label);
   if (bare.length) {
     const whose = bare.length === 1 ? `${bare[0]}'s model, so it gives` : `the models of ${listed(bare)}, so they give`;
-    said.push(`No runs are left to estimate the noise of ${whose} no interval.`);
+    said.push(`These runs leave no noise to judge by for ${whose} no interval.`);
   }
   return said;
 }
@@ -1418,7 +1423,7 @@ export function solveSentences(solved, { held = "", units = "", label = solved.r
   }
   return solved.solutions.map((s) => {
     const said = `${others}${solved.factor} = ${withUnit(s.value, units)} gives ${target}, by the model.`;
-    if (!s.interval) return `${said} The fit uses every run, so it has no interval.`;
+    if (!s.interval) return `${said} These runs leave no noise to judge by, so it has no interval.`;
     const [low, high] = s.interval;
     const from = low === null ? "the low end of its range" : withUnit(low, units);
     const to = high === null ? "the high end of its range" : withUnit(high, units);
@@ -1510,7 +1515,7 @@ export function windowChance(found, { blend = false } = {}) {
   const [one, many] = blend ? ["blend", "blends"] : ["setting", "settings"];
   // Said when it is so: with too few runs to estimate it, the responses' errors are taken as independent.
   const together = found.search?.correlation ? " The responses' errors are taken as correlated as the residuals of their fits are, and the doubt in that correlation is counted." : "";
-  if (!found.likely) return `No runs are left to estimate the noise, so the chance that a new run meets ${all} cannot be given.`;
+  if (!found.likely) return `These runs leave no noise to judge by, so the chance that a new run meets ${all} cannot be given.`;
   const [low, high] = Object.keys(found.likely).map(Number).sort((a, b) => a - b);
   const at = (chance) => found.likely[String(chance)];
   const words = (chance) => `${Math.round(100 * chance)}%`;

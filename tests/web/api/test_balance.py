@@ -45,6 +45,11 @@ def results_of(held: dict) -> dict:
     return {"responses": values[names[0]], "more_responses": {n: values[n] for n in names[1:]}}
 
 
+def with_noise(values: list[float], size: float) -> list[float]:
+    """Return results moved up and down in turn by ``size``, so that a fit has noise to judge by."""
+    return [v + size * (-1) ** i for i, v in enumerate(values)]
+
+
 def balanced(api, held: dict, goals: dict | None = None, **more) -> dict:
     """Return the balance the page finds, every response fitted with the quadratic model."""
     names = [r["name"] for r in held["spec"]["responses"]]
@@ -275,7 +280,10 @@ def test_a_categorical_factor_is_held_at_the_level_that_balances_best(api):
 def test_each_response_has_its_intervals_and_the_leverage_is_the_furthest_model_s(api):
     held = design_of(api, [*TWO, {"name": "Purity", "goal": "target", "target": 98.5}])
     sent = results_of(held)
-    noisy = {**sent, "responses": [v + 0.1 * (-1) ** i for i, v in enumerate(sent["responses"])]}
+    noisy = {
+        "responses": with_noise(sent["responses"], 0.1),
+        "more_responses": {name: with_noise(values, 0.1) for name, values in sent["more_responses"].items()},
+    }
     reply = api.ok("api_balance", {**held, **noisy, "models": {"Yield": "quadratic", "Cost": "main_effects"}})
     for r in reply["responses"]:
         low, high = r["prediction"]
@@ -327,10 +335,10 @@ def test_confirmation_runs_are_judged_response_by_response_and_left_out_of_the_f
         "columns": columns,
         "rows": rows,
         "responses": [*sent["responses"], *yields],
-        "more_responses": {"Cost": [*sent["more_responses"]["Cost"], *costs]},
+        "more_responses": {"Cost": [*with_noise(sent["more_responses"]["Cost"], 0.05), *costs]},
         "models": {"Yield": "quadratic", "Cost": "quadratic"},
     }
-    noisy = {**confirmed, "responses": [v + 0.05 * (-1) ** i for i, v in enumerate(confirmed["responses"])]}
+    noisy = {**confirmed, "responses": with_noise(confirmed["responses"], 0.05)}
     reply = api.ok("api_balance", noisy)
     (group,) = reply["confirmation"]
     assert group["runs"] == 3

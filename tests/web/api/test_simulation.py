@@ -122,3 +122,43 @@ def test_a_categorical_factor_has_no_square_in_the_process_simulated(api):
     terms = [t["term"] for t in simulated["truth"]]
     assert "Supplier" in terms
     assert "I(Supplier ** 2)" not in terms
+
+
+#: A numeric factor, a factor of two labels and one of three.
+ONE_FACTOR = [
+    FACTORS[0],
+    {"name": "S", "low": "A", "high": "B"},
+    {"name": "S", "type": "categorical", "levels": ["a", "b", "c"]},
+]
+
+
+@pytest.mark.parametrize("scenario", ALL_SCENARIOS)
+@pytest.mark.parametrize("factor", ONE_FACTOR, ids=["numeric", "two labels", "three labels"])
+def test_every_process_simulates_a_study_of_one_factor_with_its_effect_in_it(api, scenario, factor):
+    asked = {"design_type": "full_factorial", "factors": [factor], "n_replicates": 3, "response": "y"}
+    study = held_of(api.ok("api_make_design", asked))
+    for seed in range(1, 9):
+        first, again = (api.ok("api_simulate", {**study, "scenario": scenario, "seed": seed}) for _ in range(2))
+        assert first == again
+        assert len(first["responses"]) == len(study["rows"])
+        effects = [t["term"] for t in first["truth"] if t["term"] != "Intercept" and t["coefficient"]]
+        assert bool(effects) == (scenario != "nothing"), effects
+
+
+def test_a_random_process_of_one_numeric_factor_curves_and_of_labels_does_not(api):
+    terms = []
+    for factor in ONE_FACTOR[:2]:
+        asked = {"design_type": "full_factorial", "factors": [factor], "n_replicates": 3, "response": "y"}
+        study = held_of(api.ok("api_make_design", asked))
+        terms.append([t["term"] for t in api.ok("api_simulate", {**study, "scenario": "random"})["truth"]])
+    assert terms == [["Intercept", "T", "I(T ** 2)"], ["Intercept", "S"]]
+
+
+@pytest.mark.parametrize("k", [1, 2, 3])
+def test_a_random_process_is_drawn_for_every_seed(bootstrap, k):
+    """The effects are 1.5 to 4 in size; the draws of two factors and more are those they were before one was taken."""
+    for seed in range(50):
+        terms = bootstrap._random_terms(k, np.random.default_rng(seed))
+        assert all(1.5 <= abs(c) <= 4 for t, c in terms.items() if t)
+        assert sum(len(t) == 1 for t in terms) >= min(k, 2)
+        assert sum(len(t) == 2 for t in terms) == 1

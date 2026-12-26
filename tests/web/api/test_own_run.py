@@ -6,9 +6,11 @@ the end of the run sheet, as it was made, and the model is fitted on it with the
 
 from __future__ import annotations
 
+import numpy as np
+import pandas as pd
 import pytest
 
-from tests.web._support import FACTORS, held_of, run_sheet
+from tests.web._support import FACTORS, coded, held_of, run_sheet
 
 MADE = {"T": 163, "P": 1.4, "F": 12.5}
 
@@ -97,3 +99,76 @@ def test_in_a_study_run_in_blocks_a_run_added_later_is_a_block_of_its_own_and_th
     assert grown["spec"]["options"]["n_blocks"] == 3
     fit = api.ok("api_analyze_runs", {**held_of(grown), "responses": [*results, 70.0]})
     assert len(fit["diagnostics"]) == len(results) + 1
+    assert "It is a block of its own, so it will change no effect of a factor" in grown["facts"]["notes"][1]
+    assert not any("fitted on it with the rest" in note for note in grown["facts"]["notes"])
+
+
+def in_blocks(api, n_blocks: int = 2) -> dict:
+    """Return a 2^3 in blocks with a center run in each, and results of main effects, a shift and noise."""
+    asked = {"design_type": "full_factorial", "factors": FACTORS, "n_blocks": n_blocks, "n_center_points": 2}
+    made = held_of(api.ok("api_make_design", {**asked, "response_info": {"goal": "maximize"}}))
+    sheet = run_sheet(made)
+    x = coded(sheet, FACTORS)
+    noise = np.random.default_rng(5).normal(0, 0.3, len(sheet))
+    return {
+        **made,
+        "responses": (50 + 2 * x["T"] - x["P"] + 2 * sheet["Block"] + noise).tolist(),
+        "model": "main_effects",
+    }
+
+
+@pytest.mark.parametrize("off", [6.0, -3.0, 450.0])
+def test_a_block_of_one_run_moves_every_prediction_by_the_rule_the_page_gives_and_nothing_else(api, off):
+    """Its result minus the prediction there without it, over the number of blocks; no effect moves, nor the noise."""
+    held = in_blocks(api)
+    before = api.ok("api_analyze_runs", held)
+    assert before["lone_blocks"] is None
+    grown = api.ok("api_add_runs", {**held, "kind": "own", "settings": MADE})
+    at = coded(pd.DataFrame([MADE]), FACTORS).iloc[0]
+    term = {c["term"]: c["coefficient"] for c in before["coefficients"]}
+    there = term["Intercept"] + sum(term[name] * at[name] for name in at.index)
+    request = {**held, **held_of(grown), "responses": [*held["responses"], there + off]}
+    after = api.ok("api_analyze_runs", request)
+    now = {c["term"]: c for c in after["coefficients"]}
+    for c in before["coefficients"]:
+        if not c["block"] and c["term"] != "Intercept":
+            assert now[c["term"]]["coefficient"] == pytest.approx(c["coefficient"], abs=1e-9)
+            assert now[c["term"]]["std_error"] == pytest.approx(c["std_error"])
+    assert now["Intercept"]["coefficient"] - term["Intercept"] == pytest.approx(off / 3)
+    assert after["summary"]["df_residual"] == before["summary"]["df_residual"]
+    best = [api.ok("api_best_settings", one)["predicted"] for one in ({**request}, held)]
+    assert best[0] - best[1] == pytest.approx(off / 3), "the prediction at the best settings, as every other"
+    assert after["lone_blocks"].startswith("Block 3 has one result. It only sets how far that block is shifted,")
+    assert after["lone_blocks"].endswith("by its result minus the prediction there without it, divided by 3.")
+    assert after["lone_blocks"] in after["notes"]
+
+
+def test_a_block_whose_first_result_is_in_is_not_called_one_run(api):
+    """The second block has five runs, and one result so far: the page speaks of the result."""
+    held = in_blocks(api)
+    second = [i for i, block in enumerate(run_sheet(held)["Block"]) if block == 2]
+    assert len(second) == 5
+    results = [None if i in second[1:] else v for i, v in enumerate(held["responses"])]
+    said = api.ok("api_analyze_runs", {**held, "responses": results})["lone_blocks"]
+    assert said.startswith("Block 2 has one result. It only sets how far that block is shifted,")
+    assert "one run" not in said
+    results[second[1]] = held["responses"][second[1]]
+    assert api.ok("api_analyze_runs", {**held, "responses": results})["lone_blocks"] is None
+
+
+def test_two_blocks_of_one_run_are_named_together(api):
+    held = in_blocks(api)
+    grown = held
+    for t in (160, 180):
+        added = api.ok("api_add_runs", {**grown, "kind": "own", "settings": {**MADE, "T": t}})
+        grown = {**grown, **held_of(added), "responses": [*grown["responses"], 55.0]}
+    said = api.ok("api_analyze_runs", grown)["lone_blocks"]
+    assert said.startswith("Blocks 3 and 4 have one result each. These only set")
+    assert "the average of the 4 blocks" in said
+
+
+def test_runs_suggested_together_are_one_block_that_is_no_lone_run(api):
+    held = in_blocks(api)
+    grown = api.ok("api_add_runs", {**held, "kind": "suggested", "n_runs": 4})
+    assert grown["added"] > 1
+    assert not any("It is a block of its own" in note for note in grown["facts"]["notes"])
