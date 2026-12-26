@@ -19,8 +19,9 @@ item equally often in each position of a set.
 
       P(i, j \mid S) = \frac{\exp(u_i - u_j)}{\sum_{p \ne q \in S} \exp(u_p - u_q)},
 
-  fitted by maximum likelihood with :math:`\sum_i u_i = 0`. A difference of two scores is the log
-  of the odds that the one is best and the other worst, to the reverse.
+  fitted by maximum likelihood with :math:`\sum_i u_i = 0`. Twice the difference of two scores,
+  :math:`2(u_i - u_j)`, is the log of the odds that :math:`i` is best and :math:`j` worst, to the
+  reverse, as both picks turn on the difference.
 
 References
 ----------
@@ -41,7 +42,7 @@ from __future__ import annotations
 import itertools
 import math
 import numbers
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import numpy as np
@@ -80,6 +81,12 @@ def maxdiff_design(
     by at most 1 is a regular graph design (John and Mitchell, 1977). The result says how even the
     design is, whichever way it was made.
 
+    The items are connected: any two are joined by a chain of sets, each with an item in common with
+    the next, over all versions together. Only then can :func:`maxdiff_analysis` compare every item
+    with every other (Eccleston and Hedayat, 1974). A set of :math:`k` joins at most :math:`k - 1`
+    items to the others, so this takes at least :math:`(v - 1) / (k - 1)` sets over all versions. If
+    the design found leaves the items in groups, items are exchanged between sets to join them.
+
     In every design each item is as equally often in each position as its times shown allow: a
     count that differs by at most 1 between positions.
 
@@ -89,7 +96,8 @@ def maxdiff_design(
         The number of items, at least 3.
     n_sets : int
         The sets one respondent sees. Every item must be shown, so ``n_sets * items_per_set`` is at
-        least ``n_items``; three or more showings of each item is usual.
+        least ``n_items``, and the items must be connected, so ``n_versions * n_sets *
+        (items_per_set - 1)`` is at least ``n_items - 1``; three or more showings of each item is usual.
     items_per_set : int
         The items in each set, from 2 to ``n_items - 1``. Four or five is usual.
     n_versions : int, default 1
@@ -116,7 +124,7 @@ def maxdiff_design(
     TypeError
         If a size is not a whole number.
     ValueError
-        If a size is out of range, or the sets cannot show every item.
+        If a size is out of range, or the sets cannot show every item or cannot connect them.
 
     Examples
     --------
@@ -135,15 +143,12 @@ def maxdiff_design(
     v, b, k, versions = _check_sizes(n_items, n_sets, items_per_set, n_versions)
     rng = check_random_state(random_state)
     blocks, construction = _blocks(v, b, k, rng)
-    blocks = _in_positions(blocks)
-    frames = []
-    for version in range(1, versions + 1):
-        runs = _randomized(blocks, v, rng, positions=True)
-        frames.append(
-            pd.DataFrame(
-                {"version": version, "set": runs["block"], "position": runs["position"], "item": runs["treatment"]}
-            )
-        )
+    frames = _versions(blocks, v, versions, rng)
+    if _item_groups(frames, v).any():  # more groups than the one numbered 0
+        blocks = _joined(blocks, v)
+        construction = _evenness(blocks, v)
+        frames = _versions(blocks, v, versions, rng)
+        _join_versions(frames, v)
     sets = pd.concat(frames, ignore_index=True)
     together, positions = _counts_of(sets, v, k)
     rows: dict[int | str, dict[str, int]] = {
@@ -174,13 +179,21 @@ def _check_sizes(v: int, b: int, k: int, versions: int) -> tuple[int, int, int, 
         raise ValueError(f"A MaxDiff study needs at least 3 items, not {v}.")
     if not 2 <= k < v:
         raise ValueError(f"items_per_set must be from 2 to {v - 1}, not {k}: a set shows some of the {v} items.")
+    if versions < 1:
+        raise ValueError(f"n_versions must be at least 1, not {versions}.")
+    # a set joins at most k - 1 items to the others, and joining all the items takes v - 1
+    least = max(math.ceil(v / k), math.ceil((v - 1) / (versions * (k - 1))))
     if b * k < v:
         raise ValueError(
             f"{b} sets of {k} show {b * k} items in all, fewer than the {v} items: n_sets must be at least "
-            f"{math.ceil(v / k)} to show every item once."
+            f"{least} to show every item and connect them."
         )
-    if versions < 1:
-        raise ValueError(f"n_versions must be at least 1, not {versions}.")
+    if b < least:
+        raise ValueError(
+            f"{b} sets of {k} in {versions} version(s) leave the {v} items in groups never shown together, and "
+            f"maxdiff_analysis could not compare the groups: n_sets must be at least {least}, or n_versions at "
+            f"least {math.ceil((v - 1) / (b * (k - 1)))}."
+        )
     return v, b, k, versions
 
 
@@ -192,17 +205,95 @@ def _blocks(v: int, b: int, k: int, rng: np.random.Generator) -> tuple[list[tupl
         found = _construct(v, k, concurrences)
         if found is not None:
             return found[0], f"a balanced incomplete block design: {found[1]}"
-    sets = _nearly_balanced(v, b, k, rng)
+    sets = [tuple(s) for s in _nearly_balanced(v, b, k, rng)]
+    return sets, _evenness(sets, v)
+
+
+def _evenness(sets: Sequence[Sequence[int]], v: int) -> str:
+    """Return the words that say how evenly the pairs of a design that was searched for are shown."""
     together = _together(sets, v)[np.triu_indices(v, 1)]
     low, high = int(together.min()), int(together.max())
-    even = ", a regular graph design" if high - low <= 1 and not rest else ""
-    return (
-        [tuple(s) for s in sets],
-        f"a search for evenly shown pairs: each pair of items is together {low} to {high} times{even}",
-    )
+    regular = high - low <= 1 and len(sets) * len(sets[0]) % v == 0
+    even = ", a regular graph design" if regular else ""
+    return f"a search for evenly shown pairs: each pair of items is together {low} to {high} times{even}"
 
 
-def _together(sets: _Sets, v: int) -> np.ndarray:
+def _versions(blocks: list[tuple[int, ...]], v: int, versions: int, rng: np.random.Generator) -> list[pd.DataFrame]:
+    """Return the sets of each version: the design with its items, sets and positions relabelled at random."""
+    placed = _in_positions(blocks)
+    frames = []
+    for version in range(1, versions + 1):
+        runs = _randomized(placed, v, rng, positions=True)
+        frames.append(
+            pd.DataFrame(
+                {"version": version, "set": runs["block"], "position": runs["position"], "item": runs["treatment"]}
+            )
+        )
+    return frames
+
+
+def _groups(left: np.ndarray, right: np.ndarray) -> tuple[int, np.ndarray]:
+    """Return the number of groups the links between left and right nodes make, and the group of each link."""
+    return connected_components((left[:, None] == left) | (right[:, None] == right), directed=False)
+
+
+def _exchange(left: np.ndarray, right: np.ndarray, gain: np.ndarray) -> tuple[int, int] | None:
+    """Return two links whose right ends, exchanged, turn two groups into one; None when no two links do.
+
+    When a group holds together without one of its links, that link and any link of another group do
+    this. When no group has such a link, there are too few links to join the groups. The links are
+    tried by ``gain``, the largest first.
+    """
+    n_groups, group = _groups(left, right)
+    for one in np.argsort(-gain, kind="stable"):
+        others = np.flatnonzero(group != group[one])
+        if not others.size:
+            break
+        other = others[np.argmax(gain[others])]
+        exchanged = right.copy()
+        exchanged[[one, other]] = right[[other, one]]
+        if _groups(left, exchanged)[0] < n_groups:
+            return int(one), int(other)
+    return None
+
+
+def _joined(sets: Sequence[Sequence[int]], v: int) -> list[tuple[int, ...]]:
+    """Return the sets with items exchanged between them until all are joined, or no exchange joins more.
+
+    Each item is shown as often as before. The items that leave their sets are those most often
+    together with the others of the set, so that the pairs stay even.
+    """
+    items = np.array(sets)
+    number = np.repeat(np.arange(len(items)), items.shape[1])
+    while True:
+        gain = _together(items, v)[items[:, :, None], items[:, None, :]].sum(axis=2).ravel()
+        pair = _exchange(number, items.ravel(), gain)
+        if pair is None:
+            return [tuple(s) for s in items.tolist()]
+        items.ravel()[list(pair)] = items.ravel()[list(pair[::-1])]
+
+
+def _join_versions(frames: list[pd.DataFrame], v: int) -> None:
+    """Exchange the labels of two items of a version, in place, until the versions together join every item."""
+    joined = True
+    while joined:
+        joined = False
+        for w, frame in enumerate(frames):
+            elsewhere = _item_groups(frames[:w] + frames[w + 1 :], v)
+            pair = _exchange(elsewhere, _item_groups([frame], v), np.zeros(v))
+            if pair is not None:
+                one, other = (item + 1 for item in pair)
+                frame["item"] = frame["item"].replace({one: other, other: one})
+                joined = True
+
+
+def _item_groups(frames: list[pd.DataFrame], v: int) -> np.ndarray:
+    """Return the group of each item: the items that the sets of these versions join are in one."""
+    sets = [s - 1 for frame in frames for _, s in frame.groupby("set")["item"]]
+    return connected_components(_together(sets, v), directed=False)[1]
+
+
+def _together(sets: Iterable[Any], v: int) -> np.ndarray:
     """Return the items-by-items count of the sets each pair is together in, with zeros on the diagonal."""
     together = np.zeros((v, v), dtype=int)
     for s in sets:
@@ -379,11 +470,18 @@ def maxdiff_analysis(
 
     One set of scores is fitted to every respondent's choices. When respondents differ in taste,
     these pooled scores are flatter than the average of the respondents' own scores, as a logit
-    model averaged over people is not the logit model of the average person; the order of the items
-    is what they keep. The standard errors must then allow one respondent's choices to be alike,
-    which is why they are clustered on the respondent by default: in a simulation of 30 respondents
-    whose scores differ, the 95% interval that takes every set as independent held the pooled
-    scores 85% of the time, and the clustered one 95%.
+    model averaged over people is not the logit model of the average person. An item is flattened
+    more the more the respondents differ about it, so the pooled scores rank the items as the
+    average scores do only when the respondents differ about equally on every item. An item that
+    some love and others reject can rank below one that all like a little, though its average score
+    is higher, and its standard error does not show it. The spread over the respondents of an
+    item's ``count_score``, from :func:`maxdiff_counts` on each respondent's rows, does: it is
+    larger for such an item than for the others.
+
+    The standard errors must allow one respondent's choices to be alike, which is why they are
+    clustered on the respondent by default: in a simulation of 30 respondents whose scores differ,
+    the 95% interval that takes every set as independent held the pooled scores 85% of the time,
+    and the clustered one 95%.
 
     Parameters
     ----------

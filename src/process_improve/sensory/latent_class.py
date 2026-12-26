@@ -52,6 +52,7 @@ import pandas as pd
 from scipy import optimize, stats
 from scipy.special import logsumexp
 
+from process_improve._linalg import relative_tolerance
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.sensory.choice import _contrasts
@@ -71,8 +72,8 @@ _START_SPREAD = 1.0
 _GRADIENT_TOLERANCE = 1e-4
 #: A part-worth, or a standard error, beyond this times its column's typical size is one the answers do not pin down.
 _LARGEST_ESTIMATE = 50.0
-#: Two starts reach the same maximum when their log-likelihoods differ by less than this.
-_SAME_MAXIMUM = 1e-4
+#: Two starts reach the same maximum when their log-likelihoods differ by less than this fraction of the largest.
+_SAME_MAXIMUM = 1e-7
 
 
 def choice_latent_class(
@@ -127,8 +128,8 @@ def choice_latent_class(
         - ``log_likelihood``; ``log_likelihood_pooled``, that of the conditional logit fit;
           ``aic`` and ``bic``, the Akaike and Bayesian information criteria, to compare fits with
           other numbers of classes (``bic`` counts the respondents); ``starts_at_best``, how many
-          of the random starts reach the largest likelihood; ``n_classes``, ``n_respondents`` and
-          ``n_tasks``.
+          of the ten random starts reach the largest likelihood: the more, the less likely that a
+          larger one was missed; ``n_classes``, ``n_respondents`` and ``n_tasks``.
 
     Raises
     ------
@@ -142,8 +143,9 @@ def choice_latent_class(
         ``level``, every respondent answers one task, or there are no more respondents than the
         model has part-worths and fractions.
     numpy.linalg.LinAlgError
-        If the answers do not determine every part-worth of the pooled fit, as when an attribute
-        never differs within a task.
+        If the answers do not determine every part-worth of the pooled fit, as when a level is
+        never shown or an attribute never differs within a task. The message names the attribute,
+        and the level.
     NoFiniteEstimateError
         If the pooled part-worths have no finite estimate, as for ``choice_analysis``.
     NotConvergedError
@@ -153,11 +155,13 @@ def choice_latent_class(
     -----
     RuntimeWarning
         When the best start stops before the gradient is near zero, so its estimates may not be the
-        maximum. When the answers do not pin down a class's part-worths: a part-worth or its
-        standard error is very large, or the likelihood is not curved like a maximum at the fit and
-        the standard errors are NaN. A class whose respondents always pick one level, a class of
-        very few respondents, or two classes alike do this; the warning names the classes and says
-        that fewer classes help. The log-likelihood and the information criteria are still given.
+        maximum. When only one start reaches the largest likelihood (``starts_at_best`` is 1), so
+        another ``random_state`` may find a larger one, with other classes. When the answers do not
+        pin down a class's part-worths: a part-worth or its standard error is very large, or the
+        likelihood is not curved like a maximum at the fit and the standard errors are NaN. A class
+        whose respondents always pick one level, a class of very few respondents, or two classes
+        alike do this; the warning names the classes and says that fewer classes help. The
+        log-likelihood and the information criteria are still given.
 
     Notes
     -----
@@ -289,7 +293,16 @@ class _Fit:
                 optimize.minimize(objective, theta0, jac=True, method="BFGS", options={"gtol": 1e-7, "maxiter": 2000})
             )
         best = min(found, key=lambda result: result.fun)
-        at_best = sum(abs(result.fun - best.fun) < _SAME_MAXIMUM / n_respondents for result in found)
+        same = relative_tolerance(best.fun, rtol=_SAME_MAXIMUM)
+        at_best = sum(abs(result.fun - best.fun) <= same for result in found)
+        if at_best == 1:
+            warnings.warn(
+                f"Only one of the {_STARTS} random starts reached the largest log-likelihood, so another start may "
+                "reach a larger one, with other classes. Fit again with other values of random_state and keep the "
+                "fit with the largest log_likelihood, or fit fewer classes.",
+                category=RuntimeWarning,
+                stacklevel=user_stacklevel(),
+            )
         if np.abs(best.jac).max() > _GRADIENT_TOLERANCE:
             warnings.warn(
                 f"The latent class fit stopped with a gradient of {np.abs(best.jac).max():.2g} per respondent: "

@@ -42,6 +42,7 @@ Press.
 
 from __future__ import annotations
 
+import copy
 import numbers
 import warnings
 from collections.abc import Callable, Sequence
@@ -54,8 +55,7 @@ from scipy.special import logsumexp
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
-from process_improve.sensory._conditional_logit import NoFiniteEstimateError, fit_conditional_logit
-from process_improve.sensory.choice import _alternatives, _contrasts, _model, _picked, _rows
+from process_improve.sensory.choice import _alternatives, _contrasts, _fitted, _model, _picked, _rows
 from process_improve.univariate.metrics import _check_probability
 
 if TYPE_CHECKING:
@@ -73,6 +73,8 @@ _STEP = 1e-4
 _LARGEST_ESTIMATE = 50.0
 #: When the median respondent's weighted draws are worth fewer than this many equal draws, it is reported.
 _FEW_EFFECTIVE_DRAWS = 20
+#: The fresh sets of draws over which the simulated log-likelihood's standard error is taken.
+_FRESH_DRAWS = 10
 
 
 def choice_mixed_logit(  # noqa: PLR0913
@@ -143,8 +145,11 @@ def choice_mixed_logit(  # noqa: PLR0913
         - ``effective_draws``: by respondent, the number of equally weighted draws their weighted
           draws are worth. A respondent whose answers say much has few: their estimate and
           interval then rest on few draws, and a larger ``n_draws`` makes them steadier.
-        - ``log_likelihood``, the simulated one at the fit; ``log_likelihood_pooled``, that of the
-          conditional logit fit; ``n_respondents``, ``n_tasks`` and ``n_draws``.
+        - ``log_likelihood``, the simulated one at the fit, and ``log_likelihood_std_error``, how far
+          it is uncertain because it is simulated: its standard deviation over ten fresh sets of
+          ``n_draws`` draws at the fitted means and spreads. ``log_likelihood_pooled``, that of the
+          conditional logit fit, which is not simulated.
+        - ``n_respondents``, ``n_tasks`` and ``n_draws``.
 
     Raises
     ------
@@ -160,8 +165,9 @@ def choice_mixed_logit(  # noqa: PLR0913
         there are no more respondents than the model has means and spreads (and correlations), or
         ``n_draws`` is below 10.
     numpy.linalg.LinAlgError
-        If the answers do not determine every part-worth, or the simulated likelihood is not
-        curved like a maximum at the fit, so its information cannot be inverted.
+        If the answers do not determine every part-worth, as when a level is never shown (the
+        message names the attribute, and the level), or the simulated likelihood is not curved like
+        a maximum at the fit, so its information cannot be inverted.
     NoFiniteEstimateError
         If the pooled part-worths have no finite estimate, as for ``choice_analysis``.
     NotConvergedError
@@ -176,6 +182,13 @@ def choice_mixed_logit(  # noqa: PLR0913
 
     Notes
     -----
+    Another ``random_state`` gives other draws, and so another log-likelihood and slightly other
+    estimates. Two fits whose log-likelihoods differ by less than a few
+    ``log_likelihood_std_error``, such as this model with and without ``correlated``, are not told
+    apart by them, nor by an information criterion made from them: raise ``n_draws`` until the
+    standard error is small beside the difference. The standard errors of the means and spreads take
+    the draws as given, and leave this uncertainty out (Train 2009, chapter 10).
+
     The sign of a spread is not determined by the likelihood; it is reported as positive. When the
     respondents do not differ, a spread's estimate is near 0, where its standard error is not a
     good guide.
@@ -238,6 +251,7 @@ def choice_mixed_logit(  # noqa: PLR0913
     fit = _Fit(answers.x, answers.starts, answers.picked, answers.owners, n_draws, rng, correlated=correlated)
     theta = fit.maximize(np.asarray(pooled["coefficients"]))
     return _results(fit, theta, answers.model, answers.labels, conflevel) | {
+        "log_likelihood_std_error": fit.simulation_error(theta, copy.deepcopy(rng)),  # the caller's stays put
         "log_likelihood_pooled": float(pooled["log_likelihood"]),
         "n_tasks": answers.n_tasks,
     }
@@ -298,14 +312,7 @@ def _answers(
 
 def _pooled(answers: _Answers) -> dict[str, Any]:
     """Return the conditional logit fit to every task, from which the model of the respondents starts."""
-    try:
-        return fit_conditional_logit(answers.x, answers.starts, answers.picked)
-    except NoFiniteEstimateError as error:
-        raise NoFiniteEstimateError(
-            "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
-            'first in every task (a level picked every time it was shown does this, as does "none of these" '
-            "picked in every task or in none)."
-        ) from error
+    return _fitted(answers.model, answers.x, answers.starts, answers.picked)
 
 
 def _on_one_scale(x: np.ndarray, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -372,9 +379,15 @@ class _Fit:
         #: turns theta into the attributes' units: a mean by its column's scale, an entry of L by its row's
         self.unscale = 1.0 / np.concatenate([self.scale, self.scale[self.lower[0]]])
         self.typical = np.concatenate([typical, typical[self.lower[0]]])  # of each entry of theta
+        self.draws = self.normal_draws((n_respondents, n_draws, n_parameters), rng)
+
+    @staticmethod
+    def normal_draws(shape: tuple[int, int, int], rng: np.random.Generator) -> np.ndarray:
+        """Return standard normal quasi-random draws (scrambled Halton), respondent by draw by part-worth."""
+        n_respondents, n_draws, n_parameters = shape
         halton = stats.qmc.Halton(d=n_parameters, scramble=True, rng=rng)
         uniform = halton.random(n_respondents * n_draws).clip(1e-12, 1 - 1e-12)
-        self.draws = stats.norm.ppf(uniform).reshape(n_respondents, n_draws, n_parameters)
+        return stats.norm.ppf(uniform).reshape(shape)
 
     def factor(self, theta: np.ndarray) -> np.ndarray:
         """Return the lower-triangular factor L that ``theta`` holds after the means."""
@@ -383,28 +396,26 @@ class _Fit:
         factor[self.lower] = theta[n_parameters:]
         return factor
 
-    def betas(self, theta: np.ndarray) -> np.ndarray:
+    def betas(self, theta: np.ndarray, draws: np.ndarray) -> np.ndarray:
         """Return every respondent's part-worths at every draw, ``b + L z``, on the scaled columns."""
-        return theta[: self.x.shape[1]] + self.draws @ self.factor(theta).T
+        return theta[: self.x.shape[1]] + draws @ self.factor(theta).T
+
+    def simulation_error(self, theta: np.ndarray, rng: np.random.Generator) -> float:
+        """Return the standard deviation of the log-likelihood at ``theta`` over fresh sets of draws.
+
+        The spread of one set's draws would overstate it, about one and a half to two times: they are quasi-random,
+        and fill the space more evenly than independent draws do.
+        """
+        found = [
+            self.likelihood(self.betas(theta, self.normal_draws(self.draws.shape, rng)))[0] for _ in range(_FRESH_DRAWS)
+        ]
+        return float(np.std(found, ddof=1))
 
     def evaluate(self, theta: np.ndarray) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
-        """Return the log-likelihood, each respondent's scores, the draws' log-likelihoods, and the betas.
-
-        The work is laid out draw by row, so that each sum over a task runs along memory.
-        """
-        betas = self.betas(theta)
-        by_draw = betas.transpose(1, 0, 2)  # draw, respondent, part-worth
+        """Return the log-likelihood, each respondent's scores, the draws' log-likelihoods, and the betas."""
+        betas = self.betas(theta, self.draws)
+        log_likelihood, draw_log_likelihood, probability = self.likelihood(betas)
         n_parameters = self.x.shape[1]
-        utility = sum(self.x[:, k] * by_draw[:, self.owner_of_row, k] for k in range(n_parameters))
-        highest = np.maximum.reduceat(utility, self.starts, axis=1)
-        weight = np.exp(utility - np.repeat(highest, self.sizes, axis=1))
-        total = np.add.reduceat(weight, self.starts, axis=1)
-        probability = weight / np.repeat(total, self.sizes, axis=1)
-        owner_of_task = self.owner_of_row[self.starts]
-        chosen = sum(self.chosen[:, k] * by_draw[:, owner_of_task, k] for k in range(n_parameters))
-        draw_log_likelihood = np.add.reduceat(chosen - highest - np.log(total), self.task_starts, axis=1).T
-        n_draws = draw_log_likelihood.shape[1]
-        log_likelihood = float(np.sum(logsumexp(draw_log_likelihood, axis=1) - np.log(n_draws)))
         posterior = np.exp(draw_log_likelihood - logsumexp(draw_log_likelihood, axis=1, keepdims=True))
         # the gradient of a respondent's log-likelihood at a draw: the rows picked less the rows expected
         per_draw = np.stack(
@@ -423,6 +434,25 @@ class _Fit:
         by_factor = np.matmul(weighted.transpose(0, 2, 1), self.draws)[:, self.lower[0], self.lower[1]]
         scores = np.hstack([weighted.sum(axis=1), by_factor])
         return log_likelihood, scores, draw_log_likelihood, betas
+
+    def likelihood(self, betas: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+        """Return the log-likelihood, the draws' log-likelihoods, and the probability of each row at each draw.
+
+        The work is laid out draw by row, so that each sum over a task runs along memory.
+        """
+        by_draw = betas.transpose(1, 0, 2)  # draw, respondent, part-worth
+        n_parameters = self.x.shape[1]
+        utility = sum(self.x[:, k] * by_draw[:, self.owner_of_row, k] for k in range(n_parameters))
+        highest = np.maximum.reduceat(utility, self.starts, axis=1)
+        weight = np.exp(utility - np.repeat(highest, self.sizes, axis=1))
+        total = np.add.reduceat(weight, self.starts, axis=1)
+        probability = weight / np.repeat(total, self.sizes, axis=1)
+        owner_of_task = self.owner_of_row[self.starts]
+        chosen = sum(self.chosen[:, k] * by_draw[:, owner_of_task, k] for k in range(n_parameters))
+        draw_log_likelihood = np.add.reduceat(chosen - highest - np.log(total), self.task_starts, axis=1).T
+        n_draws = draw_log_likelihood.shape[1]
+        log_likelihood = float(np.sum(logsumexp(draw_log_likelihood, axis=1) - np.log(n_draws)))
+        return log_likelihood, draw_log_likelihood, probability
 
     def maximize(self, start: np.ndarray) -> np.ndarray:
         """Return the means and spreads that maximize the simulated log-likelihood, on the scaled columns."""
