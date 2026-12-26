@@ -1168,12 +1168,17 @@ def _spec_id(spec: dict[str, Any]) -> str:
 
 
 def _generated_runs(spec: dict[str, Any]) -> tuple[np.ndarray, list[str], dict[str, Any]]:
-    """Make a generated design; return its coded runs in standard order, its factors' kinds, and its result's facts."""
+    """Make a generated design; return its coded runs in standard order, its factors' kinds, and its result's facts.
+
+    A column of an orthogonal array of three or more levels is a categorical factor: the array is balanced for
+    every contrast among the levels, one fewer than there are levels, and a numeric factor would enter the
+    models by a straight line only. For a column of two levels the two are the same.
+    """
     if "array" in spec:
         array = np.asarray(orthogonal_array(spec["array"]), dtype=float)
         top = array.max(axis=0)
         coded = np.where(top > 0, -1 + 2 * array / np.where(top > 0, top, 1), 0.0)
-        return coded, ["numeric"] * coded.shape[1], {"array": spec["array"]}
+        return coded, ["numeric" if n <= 1 else "categorical" for n in top], {"array": spec["array"]}
     kind = "mixture" if spec["design_type"] == "mixture" else "numeric"
     low = 0 if kind == "mixture" else -1
     library_kind = FactorType.mixture if kind == "mixture" else FactorType.continuous
@@ -1188,6 +1193,14 @@ def _generated_runs(spec: dict[str, Any]) -> tuple[np.ndarray, list[str], dict[s
         runs = 2 * runs - 1  # a proportion from 0 to 1, drawn as a setting from -1 to +1
     facts = {"resolution": result.resolution, "blocks": result.blocks is not None}
     return runs, [kind] * len(names), facts
+
+
+def _generated_factor(name: str, kind: str, column: np.ndarray) -> dict[str, Any]:
+    """Describe a generated design's factor; a categorical one lists its levels, numbered from 0 as an array's are."""
+    if kind == "categorical":
+        levels = list(range(len(np.unique(column))))
+        return {"name": name, "low": levels[0], "high": levels[-1], "type": kind, "levels": levels}
+    return {"name": name, "low": 0 if kind == "mixture" else -1, "high": 1, "type": kind}
 
 
 def _generated_record(spec: dict[str, Any]) -> dict[str, Any]:
@@ -1231,7 +1244,7 @@ def _generated_record(spec: dict[str, Any]) -> dict[str, Any]:
         "whole_plots": None,
         "has_responses": False,
         "n_responses": 0,
-        "factors": [{"name": n, "low": -1 if kinds[0] != "mixture" else 0, "high": 1, "type": kinds[0]} for n in names],
+        "factors": [_generated_factor(*column) for column in zip(names, kinds, coded.T, strict=True)],
         "responses": [],
         "details": "",
         "notes": "",
