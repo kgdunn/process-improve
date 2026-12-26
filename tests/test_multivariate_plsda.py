@@ -772,6 +772,26 @@ def test_plsda_predict_proba_survives_evidence_that_would_overflow() -> None:
     _assert_near(proba, softmax(evidence, axis=1), rtol=1e-5)
 
 
+def test_plsda_predict_proba_survives_evidence_that_would_underflow() -> None:
+    """A row far from three classes has log evidence under -745 for each of them, where exp gives 0 for all.
+
+    Each row's evidence is shifted by its own largest value before exp. The far row then keeps the class it is
+    least far from, and the ordinary row beside it, whose evidence is hundreds larger, keeps its own posteriors.
+    """
+    X, y = _three_classes()
+    model = PLSDA(n_components=2).fit(X, y)
+    far = X.iloc[[0, 1]].copy()
+    far.iloc[0] = 40.0 * X.iloc[0]
+    stats = _class_statistics_by_hand(_sklearn_indicators(X, y, X, 2), y, np.array([6, 2, 7]) / 15)
+    evidence = _log_evidence_by_hand(_sklearn_indicators(X, y, far, 2), stats)
+    exp_is_zero_under = np.log(np.finfo(float).smallest_subnormal)
+    assert evidence[0].max() < exp_is_zero_under  # unshifted, the far row is 0 / 0
+    assert evidence[0].max() - evidence[1].max() < exp_is_zero_under  # as it is shifted by the other row's largest
+    proba = model.predict_proba(far)
+    assert np.isfinite(proba).all()
+    _assert_near(proba, softmax(evidence, axis=1), rtol=1e-5)
+
+
 def test_gaussian_log_density_and_the_class_spread_by_hand() -> None:
     """The log density drops only the constant 0.5 log(2 pi); one value has a spread of 0."""
     x = np.array([-1.5, 0.25, 4.0])
