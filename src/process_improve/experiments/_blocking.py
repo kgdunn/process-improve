@@ -70,7 +70,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from process_improve._linalg import is_negligible
+from process_improve._linalg import is_negligible, relative_tolerance
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._words import joined
 
@@ -382,7 +382,7 @@ def confounding_blocks(
     n_splits = n_blocks // n_sets
     b = n_splits.bit_length() - 1
     if n_blocks < 2 or 2**b != n_splits:
-        whole = f" With {n_replicates} replicates, also a divisor of {n_replicates} times these."
+        whole = f" With {n_replicates} replicates, also a divisor of {n_replicates}, alone or times these."
         whole = whole if n_replicates > 1 else ""
         raise NoConfoundingError(
             f"A two-level factorial splits into 2, 4, 8, ... blocks; got n_blocks={n_blocks}.{whole}"
@@ -449,17 +449,21 @@ def _center_run_blocks(centers: np.ndarray, n_blocks: int) -> np.ndarray:
 
 
 def _explained_by_blocks(
-    design: np.ndarray, labels: np.ndarray, columns: np.ndarray, no_effect: Callable[[int], bool]
+    design: np.ndarray,
+    labels: np.ndarray,
+    columns: np.ndarray,
+    no_effect: Callable[[int], bool],
+    largest: int | None = None,
 ) -> dict[int, float]:
     """Return the effects of the factors in ``columns`` that differ between blocks, as words, and by what fraction.
 
     That is the fraction of the effect's sum of squares, over all the runs, that the blocks explain. The words
     for which ``no_effect`` is true are left out. The effects of more than :data:`_FEW_FACTORS` factors are looked
-    at up to the two-factor interactions.
+    at up to the two-factor interactions, as are all of them when ``largest`` is 2.
     """
     sizes = np.bincount(labels)
     found = {}
-    for size in range(1, (len(columns) if len(columns) <= _FEW_FACTORS else 2) + 1):
+    for size in range(1, (largest or (len(columns) if len(columns) <= _FEW_FACTORS else 2)) + 1):
         for letters in itertools.combinations(columns.tolist(), size):
             word = sum(1 << j for j in letters)
             effect = np.prod(design[:, letters], axis=1)
@@ -471,6 +475,30 @@ def _explained_by_blocks(
             if not is_negligible(explained, 1.0):
                 found[word] = explained
     return found
+
+
+def _lost(design: np.ndarray, labels: np.ndarray) -> tuple[float, float]:
+    """Return what the blocks explain of the main effects, and of the two-factor interactions: sums of fractions."""
+    explained = _explained_by_blocks(design, labels, np.arange(design.shape[1]), lambda _: False, 2)
+    main = sum(fraction for word, fraction in explained.items() if word.bit_count() == 1)
+    return main, sum(explained.values()) - main
+
+
+def _exchange_that_loses_less(
+    design: np.ndarray, n_blocks: int, rng: np.random.Generator, by_words: Blocking
+) -> Blocking | None:
+    """Return the exchange's blocks where they lose less than the blocks of ``by_words``; None where they do not.
+
+    Less is no more of the main effects and less of the two-factor interactions, each as :func:`_lost` sums it.
+    Words that lose no two-factor interaction are kept without an exchange.
+    """
+    main, pairs = _lost(design, by_words.labels - 1)
+    if is_negligible(pairs, 1.0):
+        return None
+    exchanged = exchange_blocks(design, n_blocks, rng)
+    main_exchanged, pairs_exchanged = _lost(design, exchanged.labels - 1)
+    rounding = relative_tolerance(1.0)
+    return exchanged if main_exchanged <= main + rounding and pairs_exchanged < pairs - rounding else None
 
 
 def two_level_blocks(
@@ -487,15 +515,30 @@ def two_level_blocks(
     its center runs or of more than :data:`_MOST_FACTORS_REFUSED` factors, which the exchange has always blocked.
     The exchange leaves no effect clear by its construction, so what each one loses to the blocks is worked out.
 
+    Center runs at a categorical factor's levels are runs an exchange can balance a block with, where the words
+    share them out. With such runs, and no *generators*, the exchange's blocks are taken where they lose less
+    than the words' do (:func:`_exchange_that_loses_less`): two factors, one of them categorical, with four
+    center runs in two blocks then lose nothing, where the one word, the interaction, would go to the blocks.
+
     Raises
     ------
     ValueError
         As the two functions do, or if *generators* are given for a design that is not regular.
     """
     centre = np.all(design == 0, axis=1) if centre is None else centre
+    exchanged = None
     if is_regular_two_level(design, centre):
         try:
-            return confounding_blocks(design, n_blocks, names, generators, centre)
+            if generators is not None or not design[centre].any():
+                return confounding_blocks(design, n_blocks, names, generators, centre)
+            with warnings.catch_warnings(record=True) as held:  # of the words: raised below if they are kept
+                warnings.simplefilter("always")
+                by_words = confounding_blocks(design, n_blocks, names, None, centre)
+            exchanged = _exchange_that_loses_less(design, n_blocks, rng, by_words)
+            if exchanged is None:
+                for warning in held:
+                    warnings.warn(warning.message, stacklevel=user_stacklevel())
+                return by_words
         except NoConfoundingError:
             if generators is not None or (len(names) <= _MOST_FACTORS_REFUSED and not design[centre].any()):
                 raise
@@ -504,7 +547,7 @@ def two_level_blocks(
             "block_generators confound interaction words with blocks, which needs a regular two-level "
             "factorial; this design is not one."
         )
-    blocking = exchange_blocks(design, n_blocks, rng)
+    blocking = exchanged if exchanged is not None else exchange_blocks(design, n_blocks, rng)
     corners = design[~centre] > 0
     explained = _explained_by_blocks(
         design,

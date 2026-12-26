@@ -126,7 +126,7 @@ def test_two_replicates_in_four_blocks_lose_the_three_factor_interaction_alone()
 
 
 def test_blocks_that_no_replicates_and_halvings_make_are_refused() -> None:
-    message = r"2, 4, 8, \.\.\. blocks; got n_blocks=6\. With 4 replicates, also a divisor of 4 times these\."
+    message = r"2, 4, 8, \.\.\. blocks; got n_blocks=6\. With 4 replicates, also a divisor of 4, alone or times these\."
     with pytest.raises(ValueError, match=message):
         _design(3, n_replicates=4, n_blocks=6)
 
@@ -154,6 +154,76 @@ def test_a_two_level_design_blocked_by_exchange_says_what_it_loses(k: int, optio
     assert set(blocking["confounded_with"]) == full
     assert blocking["partly_confounded_with"] == pytest.approx({n: f for n, f in explained.items() if n not in full})
     assert blocking["partly_confounded_with"]
+
+
+#: Calls in which an exchange loses less than one set of words does: it balances a block with the center runs at
+#: a categorical factor's levels, and need not split every replicate alike.
+EXCHANGE_LOSES_LESS = [
+    dict(k=2, n_blocks=2, n_center_points=4),
+    dict(k=4, n_blocks=4, n_center_points=4, n_replicates=3),
+    dict(k=6, design_type="fractional_factorial", budget=27, n_replicates=3, n_blocks=2, n_center_points=3),
+]
+
+
+def _lost_in_sum(result: DesignResult) -> tuple[float, float]:
+    """Return what the blocks explain of the main effects, and of the two-factor interactions, summed."""
+    explained = _explained(_coded(result), result.design["Block"].to_numpy(), 2)
+    main = sum(fraction for name, fraction in explained.items() if len(name) == 1)
+    return main, sum(explained.values()) - main
+
+
+@pytest.mark.parametrize("case", EXCHANGE_LOSES_LESS, ids=lambda case: " ".join(f"{k}={v}" for k, v in case.items()))
+def test_center_runs_at_a_categorical_factor_s_levels_keep_the_blocks_that_lose_less(case: dict) -> None:
+    """Blocking such a design by its words alone gave two-factor interactions to the blocks that an exchange keeps.
+
+    The words are those of the same design without center runs, given back as ``block_generators``. The default
+    blocks lose no more of the main effects than those, and less of the two-factor interactions: nothing where the
+    words lost AB (0.5 of it over all runs) and BC (0.92), and 0.3 in sum where they lost 2.7.
+    """
+    words = _design(categorical=1, **{**case, "n_center_points": 0}).metadata["blocking"]["generators"]
+    by_words, default = _design(categorical=1, **case, block_generators=words), _design(categorical=1, **case)
+    assert (by_words.metadata["blocking"]["method"], default.metadata["blocking"]["method"]) == (
+        "confounding",
+        "exchange",
+    )
+    (main_words, pairs_words), (main, pairs) = _lost_in_sum(by_words), _lost_in_sum(default)
+    assert main <= main_words + ROUNDING
+    assert pairs < pairs_words - 0.4
+    assert pairs < 0.35
+    # What the exchange's blocks do lose is named, with its fraction.
+    runs, blocks = _coded(default), default.design["Block"].to_numpy()
+    centers = np.any(runs == 0, axis=1)
+    effects = _explained(runs[~centers], blocks[~centers], case["k"])  # a constant word is the mean
+    explained = {n: f for n, f in _explained(runs, blocks, case["k"]).items() if n in effects and f > ROUNDING}
+    assert default.metadata["blocking"]["confounded_with"] == []
+    assert default.metadata["blocking"].get("partly_confounded_with", {}) == pytest.approx(explained)
+
+
+def test_words_that_lose_a_main_effect_s_worth_less_are_kept_over_the_exchange() -> None:
+    """Sixteen runs in eight blocks: the words keep every main effect clear, where an exchange loses up to 0.45 of one.
+
+    The exchange loses less of the two-factor interactions there, so it is the main effects that decide.
+    """
+    result = _design(4, categorical=1, n_blocks=8)
+    assert result.metadata["blocking"]["method"] == "confounding"
+    explained = _explained(_coded(result), result.design["Block"].to_numpy(), 1)
+    assert max(explained.values()) < 0.06
+
+
+def test_the_alias_warning_is_of_the_blocks_that_are_kept() -> None:
+    """The words of this fraction alias AF, BE and CD with the blocks; the exchange's blocks, which are kept, do not."""
+    factors = _factors(6, categorical=1)
+    options = dict(budget=27, n_replicates=3, n_center_points=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        generate_design(factors, "fractional_factorial", n_blocks=2, **options)
+    with pytest.warns(UserWarning, match="aliases with two-factor interactions"):
+        generate_design(factors, "fractional_factorial", block_generators=["ABCDEF"], **options)
+    # Words that are kept warn once, at the caller's line: a half fraction of four factors, one center run.
+    with pytest.warns(UserWarning, match="aliases with two-factor interactions") as raised:
+        kept = generate_design(_factors(4, categorical=1), "fractional_factorial", n_blocks=2, n_center_points=1)
+    assert kept.metadata["blocking"]["method"] == "confounding"
+    assert [w.filename for w in raised if "aliases with two-factor" in str(w.message)] == [__file__]
 
 
 def test_generators_given_split_every_replicate() -> None:
@@ -205,7 +275,9 @@ def test_one_word_names_a_block_contrast_of_a_long_defining_relation() -> None:
 
 
 #: Effects chosen to generate the blocks of a 2^k factorial, as Montgomery, Design and Analysis of Experiments,
-#: 8th edition (2013), Table 7.9, suggests them.
+#: 8th edition (2013), Table 7.9, suggests them: the rows the reference catalogue quotes in its case
+#: ``montgomery-blocking-arrangements``. For 2^7 in 8 blocks the table's column of confounded interactions lists
+#: other words (ABC, DEF, AFG, ...) than these generators give; the generators are the stronger set.
 SUGGESTED = {
     (3, 2): ["ABC"],
     (3, 4): ["AB", "AC"],
@@ -222,7 +294,7 @@ SUGGESTED = {
     (6, 16): ["ABF", "ACF", "BDF", "DEF"],
     (7, 2): ["ABCDEFG"],
     (7, 4): ["ABCFG", "CDEFG"],
-    (7, 8): ["ABC", "DEF", "AFG"],
+    (7, 8): ["ABCD", "CDEF", "ADFG"],
     (7, 16): ["ABCD", "EFG", "CDE", "ADG"],
 }
 

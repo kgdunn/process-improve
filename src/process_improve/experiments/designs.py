@@ -1413,9 +1413,13 @@ def generate_design(  # noqa: PLR0913
         in two. A replicate, or an unreplicated design, is split by confounding chosen interactions with
         the blocks, the same in every replicate; ``metadata["blocking"]["confounded_with"]`` names them.
         With a categorical factor, the center runs can also confound a little of its effects, and a two-level
-        design that no interactions split (one with a categorical factor in three blocks, say) is blocked as any
-        other design is: ``metadata["blocking"]["partly_confounded_with"]`` then gives each effect that differs
-        between the blocks, and the fraction of its sum of squares that they explain. A fractional factorial
+        factorial that no interactions split (one with a categorical factor in three blocks, say) is blocked as
+        any other design is, by an exchange. So is one whose center runs, at a categorical factor's levels, let an
+        exchange lose less than the interactions would: no more of the main effects, and less of the two-factor
+        interactions. ``metadata["blocking"]["partly_confounded_with"]`` then gives each effect that differs
+        between the blocks, and the fraction of its sum of squares that they explain (the main effects and the
+        two-factor interactions alone past eight factors; a Plackett-Burman design in blocks does not report
+        it). A fractional factorial
         whose fraction cannot be split so, with every main effect clear of the blocks, takes the fraction of
         least aberration, of the same number of runs, that can: five factors in 16 runs and 8 blocks are
         ``E=ABC``, of resolution IV. A ``UserWarning`` and ``metadata["fraction_note"]`` name both fractions;

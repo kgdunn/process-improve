@@ -244,7 +244,9 @@ def _inflation(runs: np.ndarray, blocks: np.ndarray | None = None) -> dict[str, 
 class TestPlackettBurmanCubePrecision:
     """The columns of the cube are chosen for the precision of the quadratic model, not for its rank alone (#1987)."""
 
-    @pytest.mark.parametrize("k", [*range(3, 12), *(pytest.param(k, marks=pytest.mark.slow) for k in (12, 14, 16))])
+    @pytest.mark.parametrize(
+        "k", [*range(3, 10), *(pytest.param(k, marks=pytest.mark.slow) for k in (10, 11, 12, 14, 16))]
+    )
     @pytest.mark.parametrize(
         "options",
         [
