@@ -11,6 +11,8 @@ the end of the run sheet; the runs before keep their results.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tests.web._support import FACTORS
@@ -21,6 +23,7 @@ from tests.web.e2e._page import (
     factor_table,
     generate,
     headers,
+    last_reply,
     name_response,
     open_library,
     practise,
@@ -226,6 +229,72 @@ def test_runs_added_to_a_study_left_meanwhile_stay_out_of_the_study_opened(blank
     assert page.is_hidden("#status"), "nothing is being added any more"
     saved = saved_studies(page, lambda studies: len(studies) == 2)
     assert sorted(len(s["design"]["rows"]) for s in saved) == [8, opened], "each study is kept as it was"
+
+
+def test_runs_chosen_for_main_effects_and_squares_are_analyzed_with_them_here_and_when_reopened(blank_page):
+    page = blank_page
+    set_factors(page, [{"name": name, "low": 0, "high": 10} for name in ("V", "W", "X", "Y", "Z")])
+    page.check('input[name="aim"][value="main_quadratic"]')
+    generate(page, design_type="plackett_burman", n_center_points=0)
+    practise(page)
+    add(page, "optimal")
+
+    def analyzed() -> tuple[list[str], int]:
+        found = last_reply(page, "api_analyze_runs")["result"]
+        return [c["term"] for c in found["coefficients"]], found["summary"]["df_residual"]
+
+    terms, spare = analyzed()
+    assert {"V", "I(V ** 2)", "I(Z ** 2)"} <= set(terms)
+    assert "V:W" not in terms
+    assert spare >= 4
+    saved_studies(page, lambda kept: bool(kept) and len(kept[0]["design"]["rows"]) == len(run_sheet(page)))
+    page.reload()
+    page.wait_for_function("window.__pi?.count('api_analyze_runs') >= 1 && window.__pi.idle()")
+    assert analyzed() == (terms, spare)
+
+
+@pytest.mark.parametrize(
+    ("more", "effects"),
+    [({}, (4, -3, 2)), ({"n_blocks": 2, "n_center_points": 2}, (4, -3, 2)), ({}, (4, 0, 2))],
+    ids=["one block", "two blocks", "no effect of P alone"],
+)
+def test_next_gives_no_interval_made_of_rounding(blank_page, more, effects):
+    """It said that the mean of 3 runs "should fall between 65 and 65"."""
+    page = blank_page
+    generate(page, **{"design_type": "full_factorial", "n_center_points": 0, **more})
+    reveal(page, "#response-goal")
+    page.select_option("#response-goal", "maximize")
+    at = headers(page, "#design-table")
+    t_at, p_at = (next(i for i, head in enumerate(at) if head.strip().startswith(name)) for name in "TP")
+    results = {}
+    for i, row in enumerate(run_sheet(page)):
+        t, p = (float(row[t_at]) - 175) / 25, float(row[p_at]) - 2
+        results[i] = 60 + effects[0] * t + effects[1] * p + effects[2] * t * p
+    type_results(page, results)
+    assert called_for(page) is None
+    said = page.text_content("#next-out")
+    assert "so these runs leave no noise to judge by" in said
+    assert "should fall between" not in said
+    assert "stands out from the noise" not in said
+
+
+@pytest.mark.parametrize("alike", [False, True], ids=["a formula", "all alike"])
+def test_no_panel_quotes_a_noise_or_a_test_made_of_rounding(blank_page, alike):
+    """Next quoted a standard deviation of 1.023e-13 where Learn said that these runs leave no noise to judge by."""
+    page = blank_page
+    generate(page, design_type="full_factorial", n_center_points=3)
+    reveal(page, "#response-goal")
+    page.select_option("#response-goal", "maximize")
+    at = [[float(v) for v in row[2:4]] for row in run_sheet(page)]
+    type_results(page, {i: 50 if alike else 60 + 4 * (t - 175) / 25 - 3 * (p - 2) for i, (t, p) in enumerate(at)})
+    assert called_for(page) is None
+    said = page.text_content("#next-out")
+    assert "so these runs leave no noise to judge by" in said
+    assert "Make some of the runs again" in said
+    for phase in ("#next", "#analysis", "#what-if", "#best"):
+        text = page.text_content(phase)
+        assert not re.search(r"\de-\d", text.split("Show Python code")[0]), f"rounding in {phase}"
+        assert "stands out from the noise" not in text
 
 
 def test_runs_simulated_for_a_study_left_meanwhile_stay_out_of_the_new_one(blank_page):

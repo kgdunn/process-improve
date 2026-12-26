@@ -17,6 +17,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.formula import api as smf
 
 from process_improve.experiments import TrueProcess
 from tests.web._support import FACTORS, coded, factors_named, held_of, run_sheet
@@ -609,6 +610,71 @@ def test_runs_chosen_for_the_aim_let_its_model_be_fitted(api, bootstrap):
     assert grown["model"] == "interactions"
     x = coded(run_sheet(grown), SEVEN).to_numpy(dtype=float)
     assert bootstrap.estimable_models(x, ["numeric"] * 7)["interactions"]
+
+
+#: What a study can aim to learn.
+AIMS = ("main_effects", "interactions", "main_quadratic", "quadratic")
+
+
+def curved_in_a(design: dict, seed: int) -> list[float]:
+    """Return results of 50 + 3 A - 6 A^2 at the design's runs, coded, with noise of 0.3."""
+    a = coded(run_sheet(design), design["spec"]["factors"])["A"]
+    return (50 + 3 * a - 6 * a**2 + np.random.default_rng(seed).normal(0, 0.3, len(a))).tolist()
+
+
+@pytest.mark.parametrize("n_center_points", [0, 3])
+@pytest.mark.parametrize(
+    "start",
+    [{"design_type": "plackett_burman"}, {"design_type": "fractional_factorial", "resolution": 3}],
+    ids=["a Plackett-Burman design", "a 2^(5-2)"],
+)
+def test_runs_chosen_for_main_effects_and_squares_are_analyzed_with_them(api, start, n_center_points):
+    """The study's default analysis is the model the runs were chosen for, and keeps the runs to spare it promised.
+
+    The coefficients are those of statsmodels' own fit of the main effects, the squares and the block.
+    """
+    names, words = list("ABCDE"), "with runs to spare to estimate the noise"
+    design = make(api, factors=factors_named(*names), aim="main_quadratic", n_center_points=n_center_points, **start)
+    offer = offers(api, design)["optimal"]
+    assert words in offer["why"]
+    grown = added(api, design, "optimal")
+    assert offer["model"] == grown["model"] == grown["spec"]["model"] == "main_quadratic"
+    responses = curved_in_a(grown, 7)
+    fit = api.ok("api_analyze_runs", {**held_of(grown), "responses": responses})
+    sheet = coded(run_sheet(grown), grown["spec"]["factors"]).assign(y=responses)
+    sheet["Later"] = np.where(run_sheet(grown)["Block"] == 2, 1, -1)  # the two blocks, each side of their average
+    own = smf.ols(" + ".join(["y ~ Later", *names, *(f"I({n} ** 2)" for n in names)]), sheet).fit()
+    assert fit["summary"]["df_residual"] == own.df_resid == len(sheet) - 12
+    assert own.df_resid >= 4, words
+    found = {c["term"]: c for c in fit["coefficients"]}
+    for term in [*names, *(f"I({n} ** 2)" for n in names)]:
+        assert found[term]["coefficient"] == pytest.approx(own.params[term], abs=1e-8), term
+        assert found[term]["std_error"] == pytest.approx(own.bse[term], rel=1e-6), term
+    for term, true in (("A", 3), ("I(A ** 2)", -6)):
+        assert abs(found[term]["coefficient"] - true) < 3 * found[term]["std_error"], term
+    # A later round of the study keeps the model: it aims at the squares still.
+    again = added(api, grown, "replicate") if "replicate" in offers(api, grown) else None
+    own_run = api.ok("api_add_runs", {**held_of(grown), "kind": "own", "settings": dict.fromkeys(names, 0.5)})
+    assert {design["model"] for design in (again, own_run) if design} == {"main_quadratic"}
+
+
+def test_runs_that_fit_the_full_quadratic_model_are_analyzed_with_it(api):
+    """From a 2^3 the runs for main effects and squares fit the interactions too, and the model holds both."""
+    cube = make(
+        api, design_type="full_factorial", factors=factors_named(*"ABC"), n_center_points=0, aim="main_quadratic"
+    )
+    assert offers(api, cube)["optimal"]["model"] == added(api, cube, "optimal")["model"] == "quadratic"
+
+
+def test_a_study_that_aims_at_squares_its_runs_do_not_fit_keeps_the_largest_model_they_do(api, bootstrap):
+    fraction = make(
+        api, design_type="fractional_factorial", factors=SEVEN, resolution=3, n_center_points=0, aim="main_quadratic"
+    )
+    assert added(api, fraction, "foldover")["model"] == "main_effects", "two levels fit no square"
+    cross = np.array([[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]], dtype=float)  # fits squares, and no interaction
+    kinds = ["numeric"] * 2
+    models = {aim: bootstrap._grown_model({"aim": aim, "model": "main_quadratic"}, cross, kinds) for aim in AIMS}
+    assert models == {**dict.fromkeys(AIMS, "main_quadratic"), "interactions": "main_effects"}
 
 
 def test_the_runs_made_again_are_the_runs_before(api):

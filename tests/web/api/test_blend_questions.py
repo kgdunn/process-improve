@@ -120,7 +120,8 @@ def test_the_target_s_chart_is_drawn_over_the_triangle_with_the_line_of_the_targ
 def test_four_components_have_a_blend_for_a_target_and_a_triangle_of_three_through_it(api):
     held = lattice(api, q=4)
     blends = blends_of(held)
-    y = 20 + 10 * blends["A"] - 5 * blends["D"] + 8 * blends["A"] * blends["B"]
+    noise = np.random.default_rng(3).normal(0, 0.01, len(blends))
+    y = 20 + 10 * blends["A"] - 5 * blends["D"] + 8 * blends["A"] * blends["B"] + noise
     found = api.ok("api_target_settings", {**held, "responses": y.tolist(), "targets": {"y": 24.0}})
     assert found["reached"]
     assert sum(s["value"] for s in found["settings"]) == pytest.approx(1.0, abs=1e-9)

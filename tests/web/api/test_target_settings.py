@@ -171,8 +171,8 @@ def test_one_factor_is_solved_for_where_the_surface_crosses_the_target(api):
     assert none["solutions"] == []
     assert none["nearest"]["value"] == pytest.approx(175 + 25 * 2 / 3, abs=0.1)
     assert none["nearest"]["predicted"] == pytest.approx(60 + 4 / 3 - 4, abs=1e-3)
-    # Without noise the fit leaves no doubt, and the interval closes on the solution.
-    assert one["interval"] == pytest.approx([one["value"]] * 2, abs=0.07)
+    # The results are the surface's own, with no noise to make an interval from.
+    assert one["interval"] is None
 
 
 def test_a_solution_s_interval_is_where_the_prediction_s_interval_still_holds_the_target(api):

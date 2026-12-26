@@ -203,7 +203,8 @@ def test_a_categorical_factor_is_held_at_the_level_the_reader_has_it_at(api):
     spec = {"design_type": "full_factorial", "factors": factors, "responses": TWO[:1], "n_center_points": 3}
     held = held_of(api.ok("api_make_design", spec))
     x = coded(run_sheet(held), factors)
-    yields = (60 + 4 * x["T"] - 2 * x["P"] + 3 * x["S"]).tolist()  # 51 to 63 with A, 57 to 69 with B
+    noise = np.random.default_rng(3).normal(0, 1e-6, len(x))  # enough to judge by, and too little to move a setting
+    yields = (60 + 4 * x["T"] - 2 * x["P"] + 3 * x["S"] + noise).tolist()  # 51 to 63 with A, 57 to 69 with B
     request = {**held, "responses": yields, "models": {"Yield": "main_effects"}, "windows": {"Yield": [64.0, None]}}
     with_b = api.ok("api_specification", {**request, "at": {**CENTER, "S": "B"}})
     with_a = api.ok("api_specification", {**request, "at": {**CENTER, "S": "A"}})

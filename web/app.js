@@ -252,6 +252,11 @@ import {
   boxWithin,
   bySignificance,
   failedLimitWords,
+  RANKS_ALONE,
+  ranksSentence,
+  testedWays,
+  oneSuggestedWords,
+  ownRunWords,
   repeatedWords,
   fitStatistics,
   fittedFormula,
@@ -412,7 +417,7 @@ import {
 import { redrawRuns } from "./picture.js";
 import { drawFieldChart } from "./field-chart.js";
 import { RUN_ORDER_SEED, briefHtml, canonicalJson, chartsHtml, procedureHtml, report, runSheetHtml, sha256, stampRows, termsHtml } from "./report.js";
-import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, failedLimitCode, figureCode, fittedRuns, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
+import { mapCode, campaignMapCode, campaignRunsCode, analyseCode, balanceCode, bestCode, compareCode, comparisonFigureCode, correlationCode, cumulative, curveCode, designCode, failedLimitCode, failedPlaces, figureCode, fittedRuns, forResponse, notebook, overlayCode, ownFigureCode, resultsCode, sensitivityCode, targetCode, targetOverlayCode, tradeOffCode, whatIfCode, windowCode, windowOverlayCode } from "./python.js";
 import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
@@ -2918,7 +2923,7 @@ async function showCorrelation() {
   words.replaceChildren(...correlationWords(found, prettyTerm).map((sentence) => el("p", "", sentence)));
   renderPairs(found);
   if (state.plotlyJs) {
-    const python = figureAfter("run", () => correlationCode(design.spec.factors.map((f) => f.name)));
+    const python = figureAfter("run", () => correlationCode(design.spec.factors.map((f) => f.name), failedPlaces(design)));
     await draw($("#correlation-plot"), () => correlationFigure(found.terms, found.matrix, found.k), state.plotlyJs, 360, { python });
   }
 }
@@ -3939,6 +3944,7 @@ function renderOwnRun() {
   const fold = $("#own-run");
   fold.hidden = isMixture(spec.design_type) || Boolean(spec.options?.hard_to_change?.length);
   fold.open = false;
+  say($("#own-run-hint"), ownRunWords(spec));
   const boxes = spec.factors.map((f) => {
     const label = el("label", "", "");
     const box = el(isCategorical(f) ? "select" : "input", "", "");
@@ -4079,6 +4085,7 @@ function setFailed(place, failed) {
   state.design = { ...state.design, columns, rows };
   renderRuns();
   renderStudyBar();
+  offerCorrelation(); // an open map is of the runs that did not fail
   resultsChanged();
   setStatus(failed ? "The run is marked as failed: it stays on the run sheet, with no result." : "The run is to make again.");
 }
@@ -4975,7 +4982,11 @@ const comparedOf = (analysis) => ({
   control: analysis?.comparison?.several?.control ?? null,
   spread: Boolean(analysis?.spread),
   yates: Boolean(analysis?.yates),
+  exact: isExact(analysis),
 });
+
+/** Whether a fit gives every result exactly, which leaves no noise to judge by (bootstrap._noise_judged). */
+const isExact = (analysis) => (analysis?.findings ?? []).some((finding) => finding.kind === "exact");
 
 /** The control the reader picked for Dunnett's intervals, while it is a level of the study's one categorical factor. */
 function chosenControl() {
@@ -5130,8 +5141,9 @@ function renderAnalysis(reply) {
   // What the results say, in sentences, with what a reader must know of the fit: its notes and its warnings.
   const shown = [
     ...asideParts(),
-    // A mixture's model is chosen by name: the search for a simpler one is not offered for it.
-    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: !mixture }),
+    // A mixture's model is chosen by name: the search for a simpler one is not offered for it, nor for a fit of every
+    // result exactly, which leaves no noise to search by.
+    ...findingParts(r.findings, r.coefficients, { picked: Boolean(modelChoice().picked), simpler: !mixture && !isExact(r) }),
     ...comparisonParts(r),
     ...noteList(r.notes),
     ...warningList(reply.warnings),
@@ -5913,7 +5925,7 @@ function comparisonParts(r) {
     levelTable(c),
   ];
   if (!d) {
-    if (c.levels.length === 2) parts.push(said("hint", "A difference is tested once each level has two runs or more."));
+    if (c.levels.length === 2) parts.push(said("hint", c.levels.every((level) => level.n > 1) ? NO_NOISE_WITHIN : "A difference is tested once each level has two runs or more."));
     return parts;
   }
   const named = d.paired ? PAIRED_TESTS : COMPARISON_TESTS;
@@ -5927,9 +5939,10 @@ function comparisonParts(r) {
     ]),
     { [`${confidencePercent()} interval`]: "interval", "p-value": "p-value" },
   );
-  const ways = d.paired ? `within each of the ${d.paired} pairs, tested three ways` : "tested four ways";
+  const ways = `${d.paired ? `within each of the ${d.paired} pairs, ` : ""}${testedWays(d.tests.length)}`;
   const heading = el("h4", "", `The difference, ${d.to} less ${d.from}, ${ways}`);
-  parts.push(heading, tests, ...noteList(comparisonNotes(r)));
+  const exact = !d.tests.some((t) => t.test === "pooled" || t.test === "paired");
+  parts.push(...(exact ? [said("hint", RANKS_ALONE)] : []), heading, tests, ...noteList(comparisonNotes(r)));
   return parts;
 }
 
@@ -5950,6 +5963,9 @@ function testTable(named, columns, rows, terms) {
   return tests;
 }
 
+/** What is said where the levels have runs enough to be tested and are not: their repeats agree exactly. */
+const NO_NOISE_WITHIN = "These runs leave no noise to test the levels by.";
+
 /** The words of a comparison that open their definition. */
 const SEVERAL_TERMS = { "one-way analysis of variance": "one-way-anova", "Tukey's intervals": "tukey" };
 
@@ -5969,7 +5985,11 @@ function severalParts(c) {
   }
   parts.push(levelTable(c));
   if (!v) {
-    parts.push(said("hint", "The levels are compared once a level has two runs or more, to measure the noise."));
+    parts.push(said("hint", c.levels.some((level) => level.n > 1) ? NO_NOISE_WITHIN : "The levels are compared once a level has two runs or more, to measure the noise."));
+    return parts;
+  }
+  if (!v.test) {
+    parts.push(said("hint", RANKS_ALONE), ...checkParts(c));
     return parts;
   }
   parts.push(...checkParts(c));
@@ -6016,9 +6036,9 @@ function checkParts(c) {
   });
   const terms = { df: "df", "p-value": "p-value" };
   return [
-    el("h4", "", "Checks of what the analysis of variance assumes"),
+    el("h4", "", c.several.test ? "Checks of what the analysis of variance assumes" : "The levels compared by rank"),
     ...(rows.length ? [testTable(LEVEL_CHECKS, ["Check", "Statistic", "df", "p-value"], rows, terms)] : []),
-    ...noteList(checkSentences(c)),
+    ...noteList(c.several.test ? checkSentences(c) : [ranksSentence(c.several)].filter(Boolean)),
   ];
 }
 
@@ -6988,6 +7008,7 @@ function renderBest(reply) {
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(whereSentences(best, factors, words)),
+    ...blockNotes(),
     ...noteList(cautions, "warnings"),
   );
   renderConfirmation(best, words);
@@ -8342,7 +8363,7 @@ function renderWhatIf() {
   const fitted = w.responses.some((r) => r.terms);
   $("#what-if-numbers").hidden = !fitted;
   $("#what-if-table").replaceChildren(...(fitted ? [table(whatIfColumns(), whatIfRows(responses), whatIfTerms())] : []));
-  $("#what-if-said").replaceChildren(...noteList(whatIfSentences(fitted ? responses : [], w.broken), "warnings"));
+  $("#what-if-said").replaceChildren(...noteList(whatIfSentences(fitted ? responses : [], w.broken), "warnings"), ...(fitted ? blockNotes() : []));
   drawGoals();
   const formulas = Object.fromEntries(w.responses.filter((r) => r.terms).map((r) => [r.name, r.formula]));
   const kept = state.scenarios.filter((s) => !keptProblem(w, s)).map((s) => ({ name: s.name, at: columnsAt(w.factors, s.settings) }));
@@ -8456,7 +8477,7 @@ function drawGoals() {
     bar.setAttribute(
       "aria-label",
       `${fit.label} at the what-if settings: ${withUnit(predicted, units)}` +
-        (interval ? `, ${confidencePercent()} prediction interval ${interval}` : ", with no interval: no run is left to estimate the noise") +
+        (interval ? `, ${confidencePercent()} prediction interval ${interval}` : ", with no interval: these runs leave no noise to judge by") +
         (band ? `; against its goal of ${goalWords}, ${word}.` : `; ${word}.`) +
         runsSaid,
     );
@@ -8982,6 +9003,7 @@ function renderTargetFound() {
     ...[targetFraction(found, { blend, limits: Boolean(state.design.spec.constraints?.length) })].filter(Boolean).map((text) => said("hint", text)),
     said("hint", balanceLeverage(found)),
     ...noteList(blend ? (found.overlay ? [] : [NO_BLEND_OVERLAY]) : balanceWhere(found)),
+    ...blockNotes(),
     ...noteList([blend ? blendExtrapolation(found) : extrapolationSentence(found)].filter(Boolean), "warnings"),
   );
   $("#target-confirm").hidden = confirmedAt(state.design, found.confirm_at); // runs there already: their results are what is wanted
@@ -9234,6 +9256,9 @@ async function findWindow() {
   renderWindow();
 }
 
+/** What the blocks do to every prediction, in a list, under each panel that gives one: a block of one run, and a term left out that only the center runs tell from them. */
+const blockNotes = () => noteList([state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
+
 /** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {
   const found = state.window.found;
@@ -9253,6 +9278,7 @@ function renderWindow() {
     ...more.map((text) => said("", text)),
     ...(levels ? [el("h4", "", "At each level"), table(levels.columns, levels.rows)] : []),
     ...noteList([levels?.note, blend && !found.overlay ? NO_BLEND_OVERLAY : null].filter(Boolean)),
+    ...blockNotes(),
   );
   if (found.surest) $("#window-confirm").hidden = confirmedAt(state.design, found.surest.confirm_at);
   $("#window-confirm").textContent = `Add 3 confirmation runs at the surest ${blend ? "blend" : "settings"}`;
@@ -9480,7 +9506,7 @@ function suggestedPart(design) {
     const reply = await call("api_suggest_runs", { ...ask, n_runs: n });
     if (dropped(state.design !== design, asking)) return;
     if (!reply.ok) {
-      setStatus(reply.error, "error");
+      setStatus(reply.error, reply.todo ? "todo" : "error");
       return;
     }
     state.suggested = { design, n, key: suggestedKey(ask), windows: ask.windows, result: reply.result };
@@ -9511,10 +9537,13 @@ function suggestedPart(design) {
   go.append(add);
   part.append(
     table(["Run", ...factors.map((f) => f.name), "The model predicts", ...(held.length ? ["Inside the windows, by the models"] : []), "Why here"], rows),
+    ...(found.blocks ? [said("hint", found.blocks)] : []),
+    ...(found.unsure ? [said("hint todo", found.unsure)] : []),
     ...(held.length ? [said("hint", windowsHeldWords(held))] : []),
     ...(found.best === null ? [said("hint", "By the models, no run so far is inside the windows, so the first run goes where they are likeliest to be met.")] : []),
     ...(found.stop ? [said("hint", found.stop)] : []),
     ...(found.repeated ? [said("hint", repeatedWords(found.repeated, found.runs.length))] : []),
+    ...[oneSuggestedWords(design.spec, found.runs.length)].filter(Boolean).map((text) => said("hint", text)),
     go,
   );
   return [part];

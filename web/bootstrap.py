@@ -48,6 +48,7 @@ import pandas as pd
 from scipy.stats import t as t_distribution
 
 from process_improve import experiments as doe
+from process_improve._linalg import DEFAULT_RTOL, is_negligible, relative_tolerance
 from process_improve._warnings import is_numerical_noise
 from process_improve.experiments import (
     Constraint,
@@ -73,6 +74,7 @@ from process_improve.experiments.design_measures import estimable_models, model_
 from process_improve.experiments.designs_constrained import MAX_EXPRESSION_LENGTH, factor_lookup, parse_constraint
 from process_improve.experiments.designs_mixture_constrained import extreme_vertices, mixture_inequalities
 from process_improve.experiments.designs_mixture_process import mixture_process_model
+from process_improve.experiments.evaluate import _FULL_ALIAS_THRESHOLD
 from process_improve.experiments.run_sheet import _without_the_clock
 from process_improve.univariate import (
     bartlett_test,
@@ -756,7 +758,8 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "random": {
         "label": "A random process",
         "hint": (
-            "Two or three active factors drawn at random, with an interaction or curvature; "
+            "Two or three active factors drawn at random (the one, in a study of one factor), with an interaction or "
+            "curvature; "
             "simulating again draws a new process."
         ),
         "terms": None,
@@ -901,8 +904,9 @@ def _reply(fn: Callable[[dict], dict], payload: str) -> str:
     Whatever the library warned about during the call travels with the reply as
     ``warnings``, so the page can show it rather than leave it in the console. An error
     nothing here expected comes back in one line, its type and message: the page shows
-    the error as it is, and a traceback is no sentence for a reader. A call that lacks a package start-up leaves
-    out says so in ``needs``, for the worker and not for the reader: it installs the package and calls again.
+    the error as it is, and a traceback is no sentence for a reader. An error that is a step for the reader to take is
+    marked ``todo``. A call that lacks a package start-up leaves out says so in ``needs``, for the worker and not for
+    the reader: it installs the package and calls again.
     """
     with _listening() as heard:
         try:
@@ -911,6 +915,8 @@ def _reply(fn: Callable[[dict], dict], payload: str) -> str:
             reply: dict[str, Any] = {"ok": True, "result": _clean(fn(request))}
         except (ValueError, KeyError, TypeError) as exc:
             reply = {"ok": False, "error": str(exc)}
+            if isinstance(exc, StepToTakeError):
+                reply["todo"] = True
         except Exception as exc:  # noqa: BLE001 - anything else still reaches the reader as one line
             if needs := _lacking(exc):
                 return json.dumps({"ok": False, "needs": needs})
@@ -1886,6 +1892,10 @@ def _region(factors: list[Factor], expressions: list[str]) -> DesignRegion:
         except ValueError as exc:
             raise ValueError(f"The limits cannot be kept together: {exc}") from exc
     return DesignRegion([f for f in factors if f.type != "categorical"], expressions)
+
+
+class StepToTakeError(ValueError):
+    """A refusal that says what the reader does next, where nothing failed: the page says it in ochre, not in red."""
 
 
 class _NotAllowedError(ValueError):
@@ -3936,9 +3946,9 @@ def _analysis(
         _add_true_values(coefficients, coded, fit["formula"], _true_coefficients(truth, columns))
     anova = [{**a, "source": fit["labels"].get(a["source"], _pretty(a["source"]))} for a in out.get("anova_table", [])]
     if columns != names:  # a factor of several levels is tested as one term, over its contrasts together
-        anova = _grouped_anova(anova, coded, y_done, fit["formula"], spec)
+        anova = _grouped_anova(anova, coded, y_done, fit["formula"], spec, exact=bool(out["no_noise"]))
     anova = [{**a, "source": _level_words(a["source"], spec)} for a in anova]
-    notes = [_level_words(note, spec) for note in fit["notes"]]
+    notes = [_level_words(note, spec) for note in fit["notes"]] + [n for n in (fit["lone_blocks"],) if n]
     order = runs.loc[done, "Run order"].astype(int).tolist() if "Run order" in runs else None
     comparison = _comparison(  # of the results as measured, in the response's units, with or without a transform
         _coded(runs, factors)[done].reset_index(drop=True),
@@ -3952,7 +3962,7 @@ def _analysis(
     if comparison and comparison["difference"] and truth:  # a two-level factor's coefficient is half its difference
         true = next((c.get("true_value") for c in coefficients if c["term"] == names[0]), None)
         comparison["difference"]["true"] = None if true is None else 2 * true
-    diagnostics = _diagnostics(coded, y_done, fit["formula"], order, int(out["model_summary"]["df_residual"]))
+    diagnostics = _diagnostics(coded, y_done, fit["formula"], order, out)
     terms = _model_terms(model, names, categorical)
     if spec["design_type"] == "taguchi" and not any(":" in term for term in terms):
         # A model with interactions has the alias chains' note instead.
@@ -3972,6 +3982,8 @@ def _analysis(
         "lenth": lenth,
         "not_estimable": [_level_words(_pretty(t), spec) for t in fit["not_estimable"]],
         "notes": notes,
+        "lone_blocks": fit["lone_blocks"],
+        "left_to_centers": fit["left_to_centers"] and _level_words(fit["left_to_centers"], spec),
         "equation": _equation(
             _scale_words(_response_words(spec)[0], transform), [c for c in coefficients if not c["block"]]
         ),
@@ -3980,7 +3992,9 @@ def _analysis(
         "box_cox": _box_cox_hint(coded, raw[done].reset_index(drop=True).rename(response), fit, transform),
         "spread": _spread(_coded(runs, factors)[done].reset_index(drop=True), raw[done].to_numpy(float), spec, order),
         "diagnostics": diagnostics,
-        "findings": _findings(spec, coefficients, out["model_summary"], lenth, out.get("lack_of_fit"), diagnostics),
+        "findings": _with_level_tests(
+            _findings(spec, coefficients, out["model_summary"], lenth, out.get("lack_of_fit"), diagnostics), comparison
+        ),
         "yates": _yates(_coded(runs, factors)[done].reset_index(drop=True), y_done, spec, transform),
         **split,
     }
@@ -4224,7 +4238,7 @@ def _judged(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) -> tu
 
     ``data`` holds the coded runs with a result and those results, and ``runs`` the same runs of the run sheet.
     """
-    if not _plot_columns(spec):
+    if not _plot_columns(spec) or fit["out"]["no_noise"]:
         return fit["out"], fit, {}
     split = _split_plot(data, fit, _plot_groups(runs, spec), spec)
     notes = [*fit["notes"], split["note"]]
@@ -4287,17 +4301,31 @@ def _split_tests(data: pd.DataFrame, fit: dict, runs: pd.DataFrame, spec: dict) 
             response_column=str(data.columns[-1]),
             significance_level=significance(),
         )["split_plot"]
+    exact = _agree_in_plots(data, fit["out"], groups, list(data.columns[:-1]))
     return [
         {
             "source": "Blocks" if t["source"] == BLOCK else _level_words(_pretty(t["source"]), spec),
             "df": int(t["df"]),
             "df_error": float(t["df_denominator"]),
-            "F": float(t["F"]),
-            "p_value": float(t["p_value"]),
+            "F": None if exact and t["stratum"] not in PLOT_STRATA else float(t["F"]),
+            "p_value": None if exact and t["stratum"] not in PLOT_STRATA else float(t["p_value"]),
             "against": PLOT_SPREADS.get(PLOT_STRATA.get(t["stratum"], ""), "runs"),
         }
         for t in found["tests"]
     ]
+
+
+def _agree_in_plots(data: pd.DataFrame, out: dict, groups: dict[str, np.ndarray], names: list[str]) -> bool:
+    """Say whether the model, beside a level for each plot, fits every result exactly: no run-to-run noise is left.
+
+    REML then stops at some small spread of its own, which is no estimate of one.
+    """
+    plots = pd.DataFrame(groups).astype(str)
+    terms = _model_matrix(data[names], [c["term"] for c in out["coefficients"]], names)
+    matrix = np.column_stack([terms, pd.get_dummies(plots, dtype=float).to_numpy()])
+    y = data.iloc[:, -1].to_numpy(dtype=float)
+    left = y - matrix @ np.linalg.lstsq(matrix, y, rcond=None)[0]
+    return _rank(matrix) < len(y) and _rounding(float(np.abs(left).max()), y)
 
 
 def _split_plot(data: pd.DataFrame, fit: dict, groups: dict[str, np.ndarray], spec: dict) -> dict[str, Any]:
@@ -4363,6 +4391,9 @@ def _split_plot(data: pd.DataFrame, fit: dict, groups: dict[str, np.ndarray], sp
             }
         )
     within = math.sqrt(components["residual"])
+    if _agree_in_plots(data, fit["out"], groups, list(data.columns[:-1])):  # nothing to judge the run-to-run terms by
+        within = 0.0
+        coefficients = [c if c.get("stratum") in PLOT_STRATA else _unjudged(c) for c in coefficients]
     out = {"coefficients": coefficients, "anova_table": [], "lack_of_fit": None}
     note = _plots_judged(options, plots, within)
     if len(plots) == 1:  # the blocks are said apart, in the note on them
@@ -4428,18 +4459,20 @@ TANGLED_VIF = 10.0
 
 
 def _diagnostics(
-    coded: pd.DataFrame, y: pd.Series, formula: str, order: list[int] | None, residual_df: int
+    coded: pd.DataFrame, y: pd.Series, formula: str, order: list[int] | None, out: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
     """Return what the fitted model says of each run: its fitted value, residual, leverage and Cook's distance.
 
-    None when the model uses every run (no ``residual_df``): there is then no residual to judge.
+    None when the model uses every run: there is then no residual to judge.
 
     ``studentized`` is the residual in standard deviations, with the run itself left out of the fit that
     estimates them. It follows Student's t when the run is like the others, so ``unusual`` marks a run past
     the t value that one of the study's runs in :func:`significance` would pass by chance (the Bonferroni outlier
     test): a fixed limit of 3 would mark runs of a small study that are nothing out of the way. Each run is named
-    by its place in the order the runs were made, and the values are on the model's scale.
+    by its place in the order the runs were made, and the values are on the model's scale. Where the fit ``out``
+    has ``no_noise`` the residuals are rounding: each is 0, and none is judged.
     """
+    residual_df, exact = int(out["model_summary"]["df_residual"]), bool(out["no_noise"])
     if residual_df < 1:
         return None
     with warnings.catch_warnings():
@@ -4462,15 +4495,15 @@ def _diagnostics(
     limit = float(t_distribution.ppf(1 - significance() / (2 * n), residual_df - 1)) if residual_df > 1 else math.inf
     rows = []
     for i in range(n):
-        studentized = finite(found["externally_studentized_residuals"][i])
+        studentized = None if exact else finite(found["externally_studentized_residuals"][i])
         rows.append(
             {
                 "run": order[i] if order else i + 1,
                 "fitted": finite(found["fitted_values"][i]),
-                "residual": finite(found["residuals"][i]),
+                "residual": 0.0 if exact else finite(found["residuals"][i]),
                 "studentized": studentized,
                 "leverage": finite(found["leverage"][i]),
-                "cooks": finite(found["cooks_distance"][i]),
+                "cooks": None if exact else finite(found["cooks_distance"][i]),
                 "unusual": studentized is not None and abs(studentized) > limit,
             }
         )
@@ -4519,6 +4552,8 @@ def _fit_findings(
     """
     found: list[dict[str, Any]] = []
     if summary["df_residual"] > 0:
+        if summary["mse_residual"] is None:  # see _noise_judged
+            found.append({"kind": "exact", "alike": summary["response_min"] == summary["response_max"]})
         unseen = summary.get("r_squared_pred")
         found.append(
             {"kind": "fit", "explained": summary["r_squared"], "unseen": None if unseen is None else max(unseen, 0)}
@@ -4697,7 +4732,8 @@ def _findings(
     terms show no sign of an effect (``no_sign``), which effects matter, are too small to matter or cannot be told
     yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms cannot be told from each
     other (``tangled``), which effects depend on another factor
-    (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``),
+    (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``, and
+    ``exact`` first where it fits every result, so that nothing can be tested),
     whether its predictions change too little over the runs to read its surface (``imprecise``),
     whether a term may be missing (``lack_of_fit``), and which runs to look at again (``unusual``). The same
     results give the same findings.
@@ -4747,6 +4783,12 @@ def _findings(
     return [{"terms": [], "picture": None, **finding} for finding in found]
 
 
+def _with_level_tests(findings: list[dict[str, Any]], comparison: dict | None) -> list[dict[str, Any]]:
+    """Say of an exact fit whether tests of the levels stand all the same: those of the arrangements and the ranks."""
+    stands = bool(comparison and (comparison["difference"] or comparison["several"]))
+    return [finding | {"tested": stands} if finding["kind"] == "exact" else finding for finding in findings]
+
+
 def _compared_as_measured(spec: dict, transform: str | None) -> list[str]:
     """Say, when a transformed response's levels are compared, that the comparison is of the results as measured."""
     if transform is None:
@@ -4792,7 +4834,9 @@ def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str
     return {"lambda": found["lambda"], "ci": [low, high], "suggests": suggests, "current": transform}
 
 
-def _grouped_anova(rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula: str, spec: dict) -> list[dict]:
+def _grouped_anova(
+    rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula: str, spec: dict, *, exact: bool
+) -> list[dict]:
     """Test each term of a factor of several levels as one source, its contrasts together.
 
     The fit lists each contrast as a source of one degree of freedom. A factor of k levels is one
@@ -4800,7 +4844,7 @@ def _grouped_anova(rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula:
     as the fit's other rows are: how much the residual sum of squares grows when its columns are
     left out of the model without the terms that contain it (the catalyst's interaction with T,
     for the catalyst). Its F is that over its degrees of freedom, against the residual mean square
-    of the whole model.
+    of the whole model. An ``exact`` fit has none to test against.
     """
     terms = [t.strip() for t in formula.rsplit("~", maxsplit=1)[-1].split("+") if t.strip() and t.strip() != BLOCK]
     sources: dict[str, list[str]] = {}
@@ -4846,7 +4890,7 @@ def _grouped_anova(rows: list[dict], frame: pd.DataFrame, y: pd.Series, formula:
                 "p_value": p_value,
             }
         )
-    return out
+    return _untested_anova(out, y) if exact else out
 
 
 def _source_of(term: str, spec: dict) -> str:
@@ -4903,7 +4947,9 @@ def _comparison(
 
     Runs in ``blocks`` of two, one at each level, are pairs: the difference is taken within each pair, which
     leaves the blocks' effects out of it (see :func:`_paired_difference`). Runs in other blocks have no
-    comparison: the model's analysis of variance, with its blocks, compares the levels.
+    comparison: the model's analysis of variance, with its blocks, compares the levels. Runs that agree exactly at
+    every level (in every pair, differences that agree) leave no noise for a t-test or an analysis of variance: they
+    have the tests that need none, of the arrangements and of the ranks.
     """
     factors = spec["factors"]
     if len(factors) != 1:
@@ -4919,16 +4965,20 @@ def _comparison(
         for setting in np.unique(x)
     ]
     out: dict[str, Any] = {"factor": factor["name"], "levels": levels, "difference": None, "several": None}
+    within = y - np.array([y[x == setting].mean() for setting in x]) if pairs is None else np.diff(pairs, axis=0)[0]
+    exact = len(within) > 0 and _rounding(float(np.abs(within - within.mean()).max()), y)
+    if exact and _rounding(float(np.abs(y - y.mean() if pairs is None else within).max()), y):
+        return out  # every result, or every pair, is alike: there is no difference to test
     if len(levels) > 2 and _categorical(factor):  # two levels have their difference
-        out["several"] = _several_levels(levels, control)
+        out["several"] = _several_levels(levels, control, exact=exact)
         return out
     seed = spec.get("options", {}).get("random_state", 0)
     if pairs is not None:
-        out["difference"] = _paired_difference(*pairs, factor, seed) if len(pairs[0]) >= 2 else None
+        out["difference"] = _paired_difference(*pairs, factor, seed, exact=exact) if len(pairs[0]) >= 2 else None
         return out
     low, high = y[x == -1], y[x == 1]
     if len(levels) == 2 and min(len(low), len(high)) >= 2:  # two levels, two runs each, for a variance
-        out["difference"] = _difference(low, high, factor, seed)
+        out["difference"] = _difference(low, high, factor, seed, exact=exact)
     return out
 
 
@@ -4953,27 +5003,29 @@ def _pairs(x: np.ndarray, y: np.ndarray, blocks: list) -> tuple[np.ndarray, np.n
     return np.array(low, dtype=float), np.array(high, dtype=float)
 
 
-def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int) -> dict[str, Any]:
+def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int, *, exact: bool) -> dict[str, Any]:
     """Test the difference between a factor's high and low levels within each pair, three ways.
 
     Each pair's difference, its high result less its low, leaves out the block both runs share. The paired
     t-test asks whether the differences average zero, from their spread; the randomization test counts
     every pattern of signs the random choice, within each pair, of which run got which level could have
     made; Wilcoxon's signed-rank test does the same with the differences' ranks, ties at their average,
-    so it is exact with ties too.
+    so it is exact with ties too. Differences that agree (``exact``) have no spread for the t-test.
     """
     differences = high - low
-    paired = ttest_paired(pd.Series(differences), conflevel=confidence_level())
-    tests: list[dict[str, Any]] = [
-        {
-            "test": "paired",
-            "statistic": float(paired["t value"]),
-            "df": int(paired["Degrees of freedom"]),
-            "ci_low": float(paired["ConfInt: Lo"]),
-            "ci_high": float(paired["ConfInt: Hi"]),
-            "p_value": float(paired["p value"]),
-        }
-    ]
+    tests: list[dict[str, Any]] = []
+    if not exact:
+        paired = ttest_paired(pd.Series(differences), conflevel=confidence_level())
+        tests.append(
+            {
+                "test": "paired",
+                "statistic": float(paired["t value"]),
+                "df": int(paired["Degrees of freedom"]),
+                "ci_low": float(paired["ConfInt: Lo"]),
+                "ci_high": float(paired["ConfInt: Hi"]),
+                "p_value": float(paired["p value"]),
+            }
+        )
     found = randomization_test(differences, max_arrangements=ARRANGEMENTS, random_state=seed)
     interval: dict[str, Any] = {"ci_low": None, "ci_high": None, "confidence": None}
     if found["exact"]:
@@ -5011,7 +5063,7 @@ def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: in
     }
 
 
-def _several_levels(levels: list[dict], control: object = None) -> dict[str, Any] | None:
+def _several_levels(levels: list[dict], control: object = None, *, exact: bool) -> dict[str, Any] | None:
     """Compare three levels or more: the one-way analysis of variance, Tukey's pairs, and Dunnett's against a control.
 
     Every test rests on the pooled standard deviation of the runs about their level's average. The
@@ -5020,7 +5072,8 @@ def _several_levels(levels: list[dict], control: object = None) -> dict[str, Any
     studentized range of the k averages (Tukey and Kramer's, for levels of unequal runs). Dunnett's
     intervals (``versus``) compare each level with the control alone, so there are fewer of them and
     each is narrower; the control is the level named, the first unless another is. ``checks`` test what
-    they assume (:func:`_level_checks`). None when the runs leave no degree of freedom for the error.
+    they assume (:func:`_level_checks`). None when the runs leave no degree of freedom for the error. Where the runs
+    at each level agree (``exact``) there is no standard deviation to rest on: only the check of the ranks stands.
     """
     groups = [np.array([r["value"] for r in level["runs"]]) for level in levels]
     names = [level["level"] for level in levels]
@@ -5028,6 +5081,8 @@ def _several_levels(levels: list[dict], control: object = None) -> dict[str, Any
     k, df = len(groups), int(n.sum()) - len(groups)
     if df < 1:
         return None
+    if exact:
+        return {"test": None, "pairs": [], "control": names[0], "versus": [], "checks": _level_checks(groups)}
     from scipy import stats  # noqa: PLC0415 - scipy is loaded with the library
 
     means = np.array([g.mean() for g in groups])
@@ -5109,8 +5164,8 @@ def _level(factor: dict, setting: float, values: np.ndarray, runs: list[int]) ->
     """Summarize one level's results: its runs, their average, standard deviation and the interval for the average."""
     name = _level_at(factor, setting) if _categorical(factor) else _actual(factor, setting)
     n = len(values)
-    sd = float(values.std(ddof=1)) if n > 1 else None
-    half = float(_critical_t(n - 1) * sd / math.sqrt(n)) if sd is not None else None
+    sd = _std_dev(values) if n > 1 else None
+    half = float(_critical_t(n - 1) * sd / math.sqrt(n)) if sd else None  # results all alike give no interval
     mean = float(values.mean())
     return {
         "level": name,
@@ -5136,10 +5191,13 @@ def _critical_t(df: int) -> float:
     return float(stats.t.ppf(1 - (1 - confidence_level()) / 2, df))
 
 
-def _difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int) -> dict[str, Any]:
-    """Test the difference between a factor's high and low levels four ways; see :func:`_comparison`."""
+def _difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int, *, exact: bool) -> dict[str, Any]:
+    """Test the difference between a factor's high and low levels; see :func:`_comparison`.
+
+    There are four ways, and two where the runs at each level agree (``exact``), which gives the t-tests no spread.
+    """
     tests = []
-    for name, equal in (("pooled", True), ("welch", False)):
+    for name, equal in () if exact else (("pooled", True), ("welch", False)):
         found = ttest_independent(pd.Series(low), pd.Series(high), conflevel=confidence_level(), equal_var=equal)
         tests.append(
             {
@@ -5238,9 +5296,15 @@ def _spread(coded: pd.DataFrame, y: np.ndarray, spec: dict, order: list[int] | N
     }
 
 
+def _std_dev(values: np.ndarray) -> float:
+    """Return the standard deviation of some results: 0 for results that are all alike, not their mean's rounding."""
+    s = float(values.std(ddof=1))
+    return 0.0 if _rounding(s, values) else s
+
+
 def _readings_at(at: pd.Series, values: np.ndarray, runs: np.ndarray, spec: dict, kind: str | None) -> dict[str, Any]:
     """Sum up the readings at one setting: where it is, its runs, and its readings' mean, spread and ratio."""
-    s = float(values.std(ddof=1))
+    s = _std_dev(values)
     ratio = None if kind is None else float(signal_to_noise(values, kind))  # type: ignore[arg-type]
     return {
         "settings": {f["name"]: _level_name(f, at[f["name"]]) for f in spec["factors"]},
@@ -5377,6 +5441,7 @@ def _mixture_analysis(
             "The model uses every run, so no degrees of freedom are left to estimate the error and nothing can "
             "be tested. Add runs, or fit fewer terms."
         )
+    notes += [note for note in (out["no_noise"],) if note]
     return {
         "spec": spec,
         "model": model,
@@ -5437,14 +5502,7 @@ def _blend_process_fit(frame: pd.DataFrame, y: pd.Series, spec: dict, model: str
     names = [f["name"] for f in spec["factors"]]
     process = [f["name"] for f in spec["factors"] if f.get("process")]
     fitted = mixture_process_model([n for n in names if n not in process], process, _mixture_model(model, spec))
-    out = doe.analyze_experiment(
-        frame,
-        y,
-        model=fitted.formula_rhs(),
-        analysis_type=analyses,
-        coding="actual",
-        significance_level=significance(),
-    )
+    out = _analyzed(frame, y, fitted.formula_rhs(), analyses, names)
     summary = out["model_summary"]
     if summary["rank_deficient"]:
         raise ValueError(
@@ -5519,6 +5577,7 @@ def _blend_process_analysis(
             "The model uses every run, so no degrees of freedom are left to estimate the error and nothing can "
             "be tested. Add runs."
         )
+    notes += [note for note in (out["no_noise"],) if note]
     return {
         "spec": spec,
         "model": model,
@@ -5541,10 +5600,7 @@ def _blend_process_analysis(
 def _mixture_fit(blends: pd.DataFrame, y: pd.Series, model: str, analyses: list[str] | None = None) -> dict:
     """Fit a Scheffé model to blends, refusing one the runs cannot estimate in full."""
     with _listening() as heard:
-        wanted = analyses or MIXTURE_ANALYSES
-        out = doe.analyze_experiment(
-            blends, y, model=model, analysis_type=wanted, coding="actual", significance_level=significance()
-        )
+        out = _analyzed(blends, y, model, analyses or MIXTURE_ANALYSES, list(blends.columns))
     summary = out["model_summary"]
     if summary["rank_deficient"]:
         raise ValueError(
@@ -5610,9 +5666,7 @@ def _fit_estimable(
     blocked = BLOCK in coded.columns and len(set(coded[BLOCK])) > 1
     formula, early = _first_formula(coded, model, names, categorical, blocked=blocked)
     with _listening() as heard:
-        out = doe.analyze_experiment(
-            coded, y, model=formula, analysis_type=ANALYSES, coding="actual", significance_level=significance()
-        )
+        out = _analyzed(coded, y, formula, ANALYSES, names)
     chains: dict[str, list[str]] = {}
     labels: dict[str, str] = {}
     not_estimable: list[str] = []
@@ -5626,9 +5680,7 @@ def _fit_estimable(
         kept = [term for term in _fitted_terms(out, names) if term not in dropped]
         if dropped and kept:
             formula = _formula(kept, names, blocked=blocked)
-            out = doe.analyze_experiment(
-                coded, y, model=formula, analysis_type=ANALYSES, coding="actual", significance_level=significance()
-            )
+            out = _analyzed(coded, y, formula, ANALYSES, names)
     else:
         _relay(heard)
     summary = out["model_summary"]
@@ -5649,9 +5701,14 @@ def _fit_estimable(
     vifs = _vifs(coded, out, names)
     notes += _correlated_sentences(vifs, labels, names)
     lenth, said = None, []
+    if note := out["no_noise"]:
+        said = [note]
+        notes += said
     if summary["df_residual"] == 0:
         lenth, said = _saturated(coded, y, formula, _fitted_terms(out, names), labels, names)
         notes += said
+        if lenth is None and _orthogonal_two_level(coded[names], _fitted_terms(out, names)):  # its effects are rounding
+            out = {**out, "no_noise": said[0]}
     return {
         "out": out,
         "formula": formula,
@@ -5662,7 +5719,142 @@ def _fit_estimable(
         "notes": notes,
         "saturated_notes": said,
         "vifs": vifs,
+        "lone_blocks": _lone_blocks(coded[BLOCK]) if blocked else None,
+        "left_to_centers": (
+            _left_to_centers(coded, _model_terms(model, names, categorical), categorical) if blocked else None
+        ),
     }
+
+
+#: What a run alone in its block does to the fit: its block's effect, fitted to it alone, fits it exactly.
+LONE_RUN = "so {it} no effect of a factor and {help} not help to judge the noise"
+
+
+def _lone_blocks(blocks: pd.Series) -> str | None:
+    """Say what the blocks of one result each do to the fit and to its predictions, or None when there are none.
+
+    A block counts the results that are in: one of five runs with one result is such a block until the next is typed.
+    With the block's own effect fitted to it, such a run has no residual and tells nothing of the factors. The
+    predictions are for the average block, each block counted alike, so with it the average moves by its result less
+    the prediction there without it, divided by the number of blocks.
+    """
+    sizes = blocks.value_counts().sort_index()
+    alone = [str(int(b)) for b in sizes.index[sizes == 1]]
+    if not alone:
+        return None
+    if len(alone) == 1:
+        return (
+            f"Block {alone[0]} has one result. It only sets how far that block is shifted, "
+            f"{LONE_RUN.format(it='it changes', help='does')}. It does move every prediction, since a prediction is "
+            f"for the average of the {len(sizes)} blocks, each counted alike: by its result minus the prediction there "
+            f"without it, divided by {len(sizes)}."
+        )
+    return (
+        f"Blocks {_listed(alone)} have one result each. These only set how far those blocks are shifted, "
+        f"{LONE_RUN.format(it='they change', help='do')}. They do move every prediction, since a prediction is for the "
+        f"average of the {len(sizes)} blocks, each counted alike."
+    )
+
+
+#: What a fit says of the noise, estimated by its residuals: none of it means anything once they are rounding.
+NOISE_STATISTICS = (
+    "mse_residual",
+    "std_dev_residual",
+    "coefficient_of_variation",
+    "adequate_precision",
+    "average_fitted_variance",
+    "press",
+    "f_statistic",
+    "f_p_value",
+    "log_likelihood",
+    "aic",
+    "aicc",
+    "bic",
+    "aic_step",
+    "model_note",
+)
+
+
+def _rounding(size: float | None, results: pd.Series | np.ndarray) -> bool:
+    """Say whether an estimate of the noise, made from ``results``, is only their rounding: the library's own line."""
+    # The module loads statsmodels, which the page installs only for a fit; the fit is made by now.
+    from process_improve.experiments._analyses._shared import fits_exactly  # noqa: PLC0415
+
+    return size is not None and math.isfinite(size) and fits_exactly([size], results)
+
+
+def _analyzed(frame: pd.DataFrame, y: pd.Series, model: str, analyses: list[str], names: list[str]) -> dict[str, Any]:
+    """Fit a model as every fit of the page is made: by the library, and asked whether it leaves noise to judge by.
+
+    The noise is asked by :func:`_noise_judged`, and :class:`_FittedModel`, whose intervals are a prediction's, reads
+    what it left. ``tests/web/api/test_noise_sites.py`` lists the other calls that estimate a noise, and the fits the
+    page works out itself, each with what asks it; it fails on a call that is not listed.
+    """
+    out = doe.analyze_experiment(
+        frame, y, model=model, analysis_type=analyses, coding="actual", significance_level=significance()
+    )
+    return _noise_judged(out, frame, y, names)
+
+
+def _noise_judged(out: dict[str, Any], frame: pd.DataFrame, y: pd.Series, names: list[str]) -> dict[str, Any]:
+    """Return a fit's output with ``no_noise``: None, or a note when the model fits every result exactly.
+
+    Its residuals are then rounding, and so is every number worked from them: each is taken out (None), as it is
+    for a model that uses every run. ``frame`` holds the runs as they were fitted.
+    """
+    # The module loads statsmodels, which the page installs only for a fit; the fit is made by now.
+    from process_improve.experiments._analyses._shared import fits_exactly  # noqa: PLC0415
+
+    summary, coefficients = out["model_summary"], out["coefficients"]
+    results = y.to_numpy(dtype=float)
+    matrix = _model_matrix(frame, [c["term"] for c in coefficients], names)
+    residuals = results - matrix @ np.array([c["coefficient"] for c in coefficients], dtype=float)
+    if summary["df_residual"] < 1 or not fits_exactly(residuals, results):
+        return {**out, "no_noise": None}
+    alike = np.ptp(results) == 0
+    judged = {
+        "model_summary": summary
+        | {key: None for key in NOISE_STATISTICS if key in summary}
+        | {"ss_residual": 0.0}
+        | (dict.fromkeys(("r_squared", "r_squared_adj", "r_squared_pred")) if alike else {}),
+        "coefficients": [_unjudged(c) for c in coefficients],
+        "no_noise": (
+            f"The noise is zero: {'every result is the same' if alike else 'the model fits every result exactly'}, so "
+            "no standard error, interval or p-value can be made from it. Results worked out from a formula are like "
+            "this; if these were measured, type every digit that was read."
+        ),
+    }
+    if "anova_table" in out:
+        judged["anova_table"] = _untested_anova(out["anova_table"], results)
+    if (out.get("lack_of_fit") or {}).get("df_pure_error"):
+        note = "The noise is zero, so the ratio of lack of fit to pure error cannot be formed."
+        untested = {"note": note} | out["lack_of_fit"] | dict.fromkeys(("f_statistic", "p_value", "significant"))
+        judged["lack_of_fit"] = untested | {"ss_lack_of_fit": 0.0, "ms_lack_of_fit": 0.0}
+    return {**out, **judged}
+
+
+def _unjudged(coefficient: dict[str, Any]) -> dict[str, Any]:
+    """Return a coefficient with nothing said of how well it is known."""
+    return coefficient | dict.fromkeys(("std_error", "t_value", "p_value", "ci_low", "ci_high"))
+
+
+def _untested_anova(rows: list[dict], results: pd.Series | np.ndarray) -> list[dict]:
+    """Return an analysis of variance with no noise: no F, no p-value, and 0 for a sum of squares that is rounding."""
+    return [
+        row
+        | {"F": None, "p_value": None}
+        | (
+            {"sum_sq": 0.0, "mean_sq": 0.0}
+            if row["source"] == "Residual" or _rounding(math.sqrt(abs(row["sum_sq"])), results)
+            else {}
+        )
+        | (
+            {"percent_of_total": 0.0}
+            if row.get("percent_of_total") and _rounding(math.sqrt(abs(row["sum_sq"])), results)
+            else {}
+        )
+        for row in rows
+    ]
 
 
 def _vifs(coded: pd.DataFrame, out: dict[str, Any], names: list[str]) -> dict[str, float]:
@@ -5739,7 +5931,7 @@ def _first_formula(
         early.append(_inert_sentence(inert))
         terms = [t for t in terms if t not in inert]
     if blocked and (confounded := _confounded_with_blocks(coded, terms, categorical)):
-        early.append(_confounded_sentence(confounded))
+        early += _confounded_sentences(coded, confounded)
         terms = [t for t in terms if t not in confounded]
     if not terms and not blocked:
         raise ValueError("None of the model's terms can be estimated from this design.")
@@ -5761,6 +5953,13 @@ def _saturated(
     lenth = doe.analyze_experiment(
         coded, y, model=formula, analysis_type="lenth_method", significance_level=significance()
     )["lenth_method"]
+    if _rounding(lenth.get("PSE"), y):
+        return None, [
+            (
+                "The model uses every run, and half of the effects or more are zero, so Lenth's method finds no noise "
+                "to judge the others by. Add runs, or make these again."
+            )
+        ]
     lenth["effects"] = [{**e, "label": labels.get(e["term"], _pretty(e["term"]))} for e in lenth["effects"]]
     notes = [
         (
@@ -5903,6 +6102,40 @@ def _inert_sentence(terms: list[str]) -> str:
     return (
         f"{_listed([_pretty(t) for t in terms])} cannot be estimated: each is zero in every run, since no run "
         "sets all its factors away from their centers at once, and the model leaves them out."
+    )
+
+
+def _told_by_centers(coded: pd.DataFrame, confounded: list[str]) -> list[str]:
+    """List the terms confounded with the blocks but for the center runs, which tell them from the blocks."""
+    spread = {term: coded[term.split(":")].prod(axis=1).groupby(coded[BLOCK].to_numpy()) for term in confounded}
+    return [term for term, by_block in spread.items() if (by_block.max() - by_block.min()).max() > ALIAS_TOLERANCE]
+
+
+def _confounded_sentences(coded: pd.DataFrame, confounded: list[str]) -> list[str]:
+    """Say which terms the blocks absorb and why, apart for those that the center runs do tell from the blocks."""
+    told = _told_by_centers(coded, confounded)
+    said = [_confounded_sentence(rest)] if (rest := [term for term in confounded if term not in told]) else []
+    if told:
+        one = len(told) == 1
+        said.append(
+            f"{_listed([_pretty(t) for t in told])} {'is' if one else 'are'} confounded with the blocks but for the "
+            f"center runs: in the other runs {'it' if one else 'each'} takes one value in each block. So only the "
+            f"center runs tell {'its effect' if one else 'their effects'} from the differences between blocks, and "
+            f"the model leaves {'it' if one else 'them'} out."
+        )
+    return said
+
+
+def _left_to_centers(coded: pd.DataFrame, terms: list[str], categorical: tuple[str, ...]) -> str | None:
+    """Say, beside a prediction, which terms the model leaves out that the center runs show, else None."""
+    told = _told_by_centers(coded, _confounded_with_blocks(coded, terms, categorical))
+    if not told:
+        return None
+    each = "it is" if len(told) == 1 else "one of them is"
+    return (
+        f"The model leaves out {_listed([_pretty(t) for t in told])}, which only the center runs tell from the "
+        f"differences between blocks. If {each} real, a prediction here is off by what it adds or takes away, and the "
+        "best settings can be others."
     )
 
 
@@ -6281,7 +6514,10 @@ def _term_name(term: tuple[int, ...], names: list[str]) -> str:
 
 
 def _random_terms(k: int, rng: np.random.Generator) -> dict[tuple[int, ...], float]:
-    """Draw a process: two or three active factors, with an interaction or curvature among them."""
+    """Draw a process: two or three active factors, with an interaction or curvature among them.
+
+    The one factor of a study of one is active, with curvature.
+    """
 
     def size() -> float:
         return round(float(rng.choice([-1.0, 1.0]) * rng.uniform(1.5, 4.0)), 2)
@@ -6289,6 +6525,9 @@ def _random_terms(k: int, rng: np.random.Generator) -> dict[tuple[int, ...], flo
     active = sorted(int(i) for i in rng.choice(k, size=min(k, int(rng.integers(2, 4))), replace=False))
     terms: dict[tuple[int, ...], float] = {(): round(float(rng.uniform(40.0, 80.0)), 1)}
     terms.update({(i,): size() for i in active})
+    if len(active) == 1:
+        terms[(active[0], active[0])] = size()
+        return terms
     i, j = (int(v) for v in sorted(rng.choice(active, size=2, replace=False)))
     terms[(i, j) if rng.random() < 0.6 else (i, i)] = size()
     return terms
@@ -7636,8 +7875,13 @@ def _chosen_pair(raw: object, axes: list[str]) -> list[str] | None:
     return list(raw)
 
 
+def _residuals_drawn(out: dict[str, Any]) -> bool:
+    """Say whether a fit has residuals to draw: not when it uses every run, nor when they are rounding."""
+    return out["model_summary"]["df_residual"] > 0 and not out["no_noise"]
+
+
 def _more_charts(
-    spec: dict, axes: list[str], pair: list[str], coded: pd.DataFrame, transform: str | None, residual_df: int
+    spec: dict, axes: list[str], pair: list[str], coded: pd.DataFrame, transform: str | None, *, residuals: bool
 ) -> dict[str, list[str]]:
     """List the page's further charts this study can draw (see :data:`MORE_CHARTS`), each with the factors it draws.
 
@@ -7654,8 +7898,8 @@ def _more_charts(
         "surface_3d": pair if surface else None,
         # The library prints the corners on the model's scale, so a transformed fit has no cube.
         "cube": corners if len(corners) == len("xyz") and transform is None else None,
-        "normal_probability": [] if residual_df > 0 else None,
-        "residuals_order": [] if residual_df > 0 else None,
+        "normal_probability": [] if residuals else None,
+        "residuals_order": [] if residuals else None,
         "prediction_variance": pair if surface else None,
     }
     return {key: drawn[key] for key in MORE_CHARTS if drawn[key] is not None}
@@ -7893,14 +8137,7 @@ def plots(request: dict) -> dict:
     y = y[done].reset_index(drop=True).rename(response)
     with _listening():
         fit = _fit_estimable(coded, y, fitted, columns, categorical)
-        out = doe.analyze_experiment(
-            coded,
-            y,
-            model=fit["formula"],
-            analysis_type=["coefficients", "residual_diagnostics"],
-            coding="actual",
-            significance_level=significance(),
-        )
+        out = _analyzed(coded, y, fit["formula"], ["coefficients", "residual_diagnostics"], columns)
     rows = coded.assign(**{response: y}).to_dict("records")
     order = runs.loc[done, RUN_ORDER].astype(int).tolist() if RUN_ORDER in runs else list(range(1, len(rows) + 1))
     # A factor of several levels is no axis: the surface holds it at its average level, its contrasts at 0.
@@ -7925,14 +8162,14 @@ def plots(request: dict) -> dict:
         # the simulated process is in the response's units: its surface has nothing to put back
         draw("true_contour", "contour", {"coefficients": _truth(process)}, None, factors_to_plot=pair, **shading)
         del figures.asked["true_contour"]  # drawn from the simulation, which a reader's own analysis does not have
-    if fit["out"]["model_summary"]["df_residual"] > 0:
+    if _residuals_drawn(fit["out"]):
         draw("residuals", "residuals_vs_fitted", out, transform)
     if fit["lenth"]:
         effects = doe.analyze_experiment(
             coded, y, model=fit["formula"], analysis_type="effects", significance_level=significance()
         )["effects"]
         draw("half_normal", "half_normal", {"effects": effects, "lenth_method": fit["lenth"]}, transform)
-    more = _more_charts(spec, axes, pair, coded, transform, fit["out"]["model_summary"]["df_residual"])
+    more = _more_charts(spec, axes, pair, coded, transform, residuals=_residuals_drawn(fit["out"]))
     for key, drawn in more.items():
         chart = MORE_CHARTS[key]
         options = {**({"factors_to_plot": drawn} if drawn else {}), **(shading if chart.on_surface else {})}
@@ -7989,6 +8226,11 @@ def simpler_model(request: dict) -> dict:
             raise ValueError(
                 "The model uses every run, so none is left to compare a simpler model with: "
                 "judge the effects by Lenth's method, in the table of effects."
+            )
+        if fit["out"]["no_noise"]:
+            raise ValueError(
+                "The model fits every result exactly, so these runs leave no noise to judge a simpler model by: take "
+                "out the terms whose coefficients are zero, in the list of terms."
             )
         before = _factor_terms(_fitted_terms(fit["out"], columns), spec)
         if _nested(before, spec):
@@ -8434,7 +8676,7 @@ def _mixture_plots(request: dict, spec: dict) -> dict:
     truth = request.get("truth")
     true = _true_coefficients(truth, names) if truth else None
     figures = {}
-    if out["model_summary"]["df_residual"] > 0:
+    if _residuals_drawn(out):
         rows = blends.assign(**{response: y}).to_dict("records")
         figure = create_plot(
             "residuals_vs_fitted",
@@ -8500,7 +8742,7 @@ def _blend_process_plots(request: dict, spec: dict) -> dict:
             frame, y, spec, request.get("model") or spec["model"], ["coefficients", "residual_diagnostics"]
         )
     figures = {}
-    if out["model_summary"]["df_residual"] > 0:
+    if _residuals_drawn(out):
         figure = create_plot(
             "residuals_vs_fitted",
             analysis_results=out,
@@ -9347,7 +9589,8 @@ def correlations(request: dict) -> dict:
     The terms are the main effects, the squares and the two-factor interactions, and the number for a pair is the
     absolute correlation between their columns over the runs, as ``compare_designs`` reckons it: 0 for a pair the
     runs tell apart in full, 1 for a pair they cannot tell apart at all. ``terms`` and ``matrix`` are the map; a
-    term that does not vary in the runs has no correlation.
+    term that does not vary in the runs has no correlation, and ``constant`` lists those of the model the design
+    estimates: the runs left once some have failed may all be at one setting of a factor.
 
     ``pairs`` lists the pairs that matter to the model the design estimates (``model``): two of its terms, which
     are then known less precisely (``both``), or one of its terms with a term it leaves out, whose effect would
@@ -9361,7 +9604,7 @@ def correlations(request: dict) -> dict:
     pair moves together a little.
 
     The runs are the ones a model is fitted to: a design made here, or runs as given, such as a table of the
-    reader's own, without the confirmation runs, which no fit uses.
+    reader's own, without the confirmation runs, which no fit uses, and the runs marked failed, which have no result.
     """
     spec = _checked_spec(request.get("spec") or {})
     if _mixture(spec):
@@ -9373,7 +9616,9 @@ def correlations(request: dict) -> dict:
         raise ValueError(
             f"This map is drawn for 2 to {MAX_INTERACTION_FACTORS} factors, and the study has {len(names)}."
         )
-    runs = _design_runs(_runs_frame(request, spec))
+    _, _, runs = _study_runs(request)
+    if runs is None:
+        raise ValueError("Every run of the design failed, so there are no runs to draw this map of.")
     coded = _coded(runs, spec["factors"])
     with _listening():
         (frame,) = compare_designs({"runs": coded}).correlations.values()
@@ -9404,6 +9649,7 @@ def correlations(request: dict) -> dict:
         "matrix": r.tolist(),
         "k": len(names),
         "model": spec["model"],
+        "constant": [term for i, term in enumerate(terms) if term in estimated and math.isnan(r[i, i])],
         "pairs": together[:MOST_PAIRS],
         "n_pairs": len(together),
         "listed_from": PARTLY_TOGETHER,
@@ -10482,7 +10728,8 @@ class _FittedModel:
         self.fitted = x @ self.beta  # at the runs the model is fitted to
         self.inverse = np.linalg.pinv(x.T @ x)
         summary = self.out["model_summary"]
-        self.df = int(summary["df_residual"])
+        # The degrees of freedom the noise is estimated with: none where the model fits every result exactly.
+        self.df = 0 if summary["mse_residual"] is None else int(summary["df_residual"])
         self.mse = float(summary["mse_residual"]) if self.df > 0 else None
         self.t = float(stats.t.ppf(1 - (1 - confidence_level()) / 2, self.df)) if self.df > 0 else None
         fractions = (np.arange(predicted_runs()) + 0.5) / predicted_runs()
@@ -13502,7 +13749,8 @@ def functional(request: dict) -> dict:
             {"name": str(name), "variance": float(row["variance_ratio"]), "kept": bool(row["kept"])}
             for name, row in result.components.iterrows()
         ],
-        "notes": fit["notes"],
+        # Whether the runs leave noise is asked of the curves, not of the average the terms were found with.
+        "notes": [note for note in fit["notes"] if note != fit["out"]["no_noise"]],
         "plotly_js": plotly.offline.get_plotlyjs_version(),
     }
     if request.get("target") is not None:
@@ -13695,7 +13943,7 @@ def next_runs(request: dict) -> dict:
     results call for (see :func:`_recommended`), or None, with ``waiting`` saying why when there is
     a reason the reader can act on. Each offer is one of :data:`EXTENSIONS`, in that order, and
     only where it applies: ``kind``, its ``label`` for the button, the ``runs`` it adds, ``why`` in a
-    sentence or two, ``model``, the largest model the design then estimates in full, and ``blocked``.
+    sentence or two, ``model``, what the grown design is analyzed with, and ``blocked``.
     ``added`` holds the runs themselves before they are made, each factor's setting by its name, and
     ``reasons`` what each is for, so the page can show a move's runs and its price before a reader pays it.
     An extension whose runs would break a limit on the settings is not offered, and ``notes`` says so.
@@ -13827,7 +14075,7 @@ def _recommended_runs(request: dict, whole: dict, design: pd.DataFrame) -> dict[
         "label": f"Add these {len(new)} runs",
         "why": found["headline"],
         "said": f"Runs {{first}} to {{last}} are the runs the results called for. {headline}",
-        "model": _largest_model(np.vstack([before, new]), kinds),
+        "model": _grown_model(whole, np.vstack([before, new]), kinds),
         "blocked": found["action"] != "add_center_points",
     }
 
@@ -13927,7 +14175,49 @@ def _next_step(request: dict, whole: dict) -> dict[str, Any] | str | None:
     if (transform := _transform_of(spec)) is not None:  # the step's numbers are on the model's scale: say which
         words = _scale_words(_response_words(spec)[0], transform)
         found = {**found, "reasons": [NEXT_STEP_SCALE.format(scale=words), *found["reasons"]]}
+    return _noise_asked(found, design, spec, request.get("model") or spec["model"])
+
+
+#: What the next step says of results with no noise to judge by, after why there is none.
+NO_NOISE_NEXT = (
+    "{why}, so these runs leave no noise to judge by, and the results cannot say what to run next. "
+    'Make some of the runs again, with "Add a run you made at other settings" in [Run], and type every digit that was '
+    "read."
+)
+
+
+def _noise_asked(found: dict[str, Any], design: pd.DataFrame, spec: dict, model: object) -> dict[str, Any] | str:
+    """Return a step of recommend_next_step, or why there is none where a noise it speaks of is rounding.
+
+    It judges the terms by the noise of one model, and works the prediction's interval from the fit of another, the
+    terms it kept. Each is asked, and so is the ``model`` that Learn shows, so that the two never say opposite things of
+    one study.
+    """
+    kept = [model, {"terms": [list(_parts(term)) for term in found["model"]["terms"]]}]
+    results = design[spec["response"]]
+    if np.ptp(results) == 0:
+        return NO_NOISE_NEXT.format(why="Every result is the same")
+    for terms in (_fits_every_result(design, spec, one) for one in kept):
+        if terms:
+            listed = _listed([_level_words(_pretty(term), spec) for term in terms])
+            with_terms = f"with the term{'s' if len(terms) > 1 else ''} {listed}"
+            return NO_NOISE_NEXT.format(why=f"A model of these runs fits every result exactly, {with_terms}")
+    if _rounding(found["evidence"]["noise_sd"], results):  # of repeated runs that agree, or of effects that are zero
+        return NO_NOISE_NEXT.format(why="The noise these results are judged by comes out as zero")
     return found
+
+
+def _fits_every_result(design: pd.DataFrame, spec: dict, model: Any) -> list[str]:  # noqa: ANN401 - as _checked_model
+    """Return the terms of a model that fits every result of the design exactly, by its own fit; none where it does not.
+
+    One that cannot be fitted does not.
+    """
+    names = [f["name"] for f in spec["factors"]]
+    try:
+        fitted = _fitted(design, spec, _checked_model(model, names, _categorical_names(spec)))
+    except ValueError:
+        return []
+    return _fitted_terms(fitted.out, fitted.names) if fitted.out["no_noise"] else []
 
 
 def _shown_step(spec: dict, found: dict[str, Any]) -> dict[str, Any]:
@@ -14061,6 +14351,12 @@ def suggest_runs(request: dict) -> dict:
     ``response_limits``). A run with a result missing for one of them is left out. A window of one value, or a
     response whose results are all the same, is refused.
 
+    In a study run in blocks, the shifts between the blocks are taken out of every response first
+    (:func:`_without_block_shifts`), or the model would take a day that read high for a better region. The runs, the
+    ``best`` and the predictions are then all those of the average block, as the page's other predictions are.
+    ``blocks`` says so in a sentence, and is None in a study with one block; ``unsure`` says which interactions the runs
+    cannot tell from the shifts, and what settles it, or is None.
+
     The reply holds ``runs``, each its ``settings`` in the factors' own units, to three significant figures of its
     range as a plant sets them (unrounded where rounding would break a limit), what the model ``predicted`` there,
     its ``std_error``, the ``expected_improvement``, ``within_windows``, the chance just named (None with no window
@@ -14076,7 +14372,7 @@ def suggest_runs(request: dict) -> dict:
     goal = info.get("goal")
     target = _number(info.get("target")) if goal == "target" else None
     if goal not in ("maximize", "minimize", "target") or (goal == "target" and target is None):
-        raise ValueError(
+        raise StepToTakeError(
             "Runs from a model of every run are suggested for a goal of making the response as large or as small as "
             "it can be, or of bringing it to a target: choose that goal in [Design]."
         )
@@ -14091,8 +14387,19 @@ def suggest_runs(request: dict) -> dict:
     held = {n: ends for n, ends in (_windows_sent(windows, whole, {}) if windows else {}).items() if n != response}
     measured = [response, *held]
     runs = runs.loc[~_failed(runs)].assign(**{n: pd.to_numeric(runs[n], errors="coerce") for n in measured})
-    done = runs.loc[runs[measured].notna().all(axis=1), [*names, *measured]].astype(float).reset_index(drop=True)
+    measurable = runs[measured].notna().all(axis=1)
+    done = runs.loc[measurable, [*names, *measured]].astype(float).reset_index(drop=True)
     _check_suggested_runs(done, len(names) + 3, response, held, whole)
+    # A run in no block (a confirmation run, a run on the path) was made after the block listed above it.
+    block = pd.to_numeric(runs[BLOCK], errors="coerce")[measurable].ffill().bfill() if _blocked(spec) else None
+    in_blocks = block is not None and bool(block.max() > block.min())
+    unsure = None
+    if in_blocks:
+        coded = _coded(done, spec["factors"]).to_numpy(dtype=float)
+        runs_at = block.to_numpy(), ~(_confirming(runs) | _on_path(runs))[measurable].to_numpy()
+        unsure = _shifts_told_apart(request, spec, (coded, done[response].to_numpy(), *runs_at))
+        done = done.assign(**{n: _without_block_shifts(coded, done[n].to_numpy(), *runs_at) for n in measured})
+        _check_suggested_runs(done, len(names) + 3, response, held, whole)
     factors = _factors(spec)
     seed = (spec.get("options") or {}).get("random_state", RUN_ORDER_SEED)
     found = doe.suggest_next_runs(
@@ -14148,7 +14455,400 @@ def suggest_runs(request: dict) -> dict:
         "held": list(held),
         "stop": stop,
         "repeated": len(found.runs) - len(suggested),
+        "blocks": _shifts_taken_out(block[runs_at[1]]) if in_blocks else None,
+        "unsure": unsure,
     }
+
+
+#: What is left of a term's column beside the others of a fit, as a fraction of its sum of squares, from which the runs
+#: can hardly tell it apart: 1 less the R squared of the correlation the library calls two columns aliased at.
+ONE_WITH_OTHERS = 1 - _FULL_ALIAS_THRESHOLD**2
+
+#: The stricter line, the variance inflation past which the page judges no factor alone: a fit too full for the
+#: interactions is thinned at it, and past it the shifts between the blocks are said to be known only roughly.
+NEARLY_ONE_WITH_OTHERS = 1 / TANGLED_VIF
+
+#: What the other columns leave of a column, in coded units and not as a fraction, where its coefficient is known as
+#: well as the difference between two runs is: the variance of a coefficient is the noise's over what is left.
+AS_TWO_RUNS_TELL = 0.5
+
+#: Half-way from the middle of a factor's range to an end, in coded units: a run set farther out is a run at that end,
+#: and one set here or nearer the middle is a run in the middle, which is what sees a curve.
+#:
+#: shortcut: a factor whose every setting is on one side of this gets no curve, and levels of -1, -0.5, 0.5 and 1 are on
+#: it, so a setting typed 1% off may cross; read the levels from the plan when such studies come in blocks.
+HALFWAY_TO_AN_END = 0.5
+
+
+class _ShiftModel(NamedTuple):
+    """What the shifts between the blocks are fitted beside, and what the runs cannot tell apart from them.
+
+    ``terms`` are the model's, each the places of the factors it multiplies: ``(0,)`` for a main effect, ``(0, 0)`` for
+    a square. ``one_with`` is ``"factors"`` or ``"curve"`` where the main effects or the squares cannot be told from
+    the shifts, so that no shift is fitted; ``left_out`` are the two-factor interactions that cannot, each alone, or,
+    with ``together``, only as a group. ``barely`` says that the runs tell a little of what is given up, too little to
+    fit it, ``for_curve`` that they would tell every one of the group without the squares, and ``scattered`` that some
+    term has a little of its own that is not counted, as settings off their levels leave it.
+    """
+
+    terms: list[tuple[int, ...]]
+    one_with: str | None = None
+    left_out: list[tuple[int, ...]] = []  # noqa: RUF012 - a named tuple's default, never changed
+    together: bool = False
+    barely: bool = False
+    for_curve: bool = False
+    scattered: bool = False
+
+
+def _left_beside(matrix: np.ndarray, column: np.ndarray) -> float:
+    """Return what the columns of a matrix leave of a column, a fraction of its sum of squares; 0 for rounding.
+
+    It is 1 less an R squared about zero, not about the mean: the square of a factor run at its two ends is 1 in every
+    run, or nearly, and what it varies by about its mean is the settings' own error, which no other column explains.
+    """
+    size = np.linalg.norm(column)
+    left = np.linalg.norm(column - matrix @ np.linalg.lstsq(matrix, column, rcond=None)[0])
+    return 0.0 if is_negligible(left, size) else float(left / size) ** 2
+
+
+class _Fitted(NamedTuple):
+    """Terms taken one by one into a fit: those it ``holds``, those ``wholly`` or ``nearly`` a sum of the ones before,
+    and those ``one_with_shifts``, which only the shifts between the blocks stand in for, each with what they leave.
+    """
+
+    holds: list[tuple[int, ...]]
+    wholly: list[tuple[int, ...]]
+    nearly: list[tuple[int, ...]]
+    one_with_shifts: dict[tuple[int, ...], float]
+
+
+def _taken_in(
+    coded: np.ndarray,
+    shifts: np.ndarray,
+    before: list[tuple[int, ...]],
+    terms: list[tuple[int, ...]],
+    line: float,
+    sure: Collection[tuple[int, ...]] = (),
+) -> _Fitted:
+    """Take terms into a fit of the ones ``before``, one by one, where the others leave more than ``line`` of each.
+
+    A term in ``sure`` is also taken where the runs know its coefficient as well as the difference between two of
+    them (:data:`AS_TWO_RUNS_TELL`), however small a fraction that is: the fraction is of the column's size, which
+    grows with the runs, so that one center run among 128 corners leaves a square less than ``line`` of its own and
+    yet says as much of the curve as it does among 8.
+    """
+    # Met to rounding, so that a column on the line falls on one side of it on every processor and in any units.
+    line += relative_tolerance(1.0)
+    alone = _terms_matrix(coded, before)
+    beside = np.column_stack([alone[:, :1], shifts, alone[:, 1:]])
+    found = _Fitted([], [], [], {})
+    for term in terms:
+        column = coded[:, list(term)].prod(axis=1)
+        left = _left_beside(alone, column)
+        known = term in sure and left * (column @ column) > AS_TWO_RUNS_TELL + relative_tolerance(1.0)
+        if left <= line and not known:
+            (found.nearly if left else found.wholly).append(term)
+            continue
+        found.holds.append(term)
+        alone = np.column_stack([alone, column])
+        if (left := _left_beside(beside, column)) <= line:
+            found.one_with_shifts[term] = left
+        else:
+            beside = np.column_stack([beside, column])
+    return found
+
+
+def _at_an_end(coded: np.ndarray) -> np.ndarray:
+    """Say of each setting whether it is at an end of its factor's range, 1, or in the middle, 0."""
+    return (np.abs(coded) > HALFWAY_TO_AN_END + relative_tolerance(1.0)).astype(float)
+
+
+def _with_own_curve(coded: np.ndarray) -> list[int]:
+    """List the factors whose square has a column of its own among the squares, by where their runs were set.
+
+    A run is at an end of a factor's range or in the middle (:data:`HALFWAY_TO_AN_END`), and a square counts where the
+    column of a factor's runs at an end is not a sum of those of the factors before it. No line on precision says
+    this: a two-level factor has a square of 1 in every run, and one with center runs that of every other factor, but
+    settings scattered by 10% leave each up to 17% of its own, more than some plans leave their squares.
+    """
+    own, zones = [], np.ones((len(coded), 1))
+    for i, column in enumerate(_at_an_end(coded).T):
+        if _left_beside(zones, column):
+            own.append(i)
+            zones = np.column_stack([zones, column])
+    return own
+
+
+def _shift_left(matrix: np.ndarray, shifts: np.ndarray) -> float:
+    """Return what a model leaves of the shift between the blocks, or the sum of shifts, that it leaves least of."""
+    if not shifts.shape[1]:
+        return 1.0
+    basis = np.linalg.qr(shifts)[0]
+    left = basis - matrix @ np.linalg.lstsq(matrix, basis, rcond=None)[0]
+    return float(np.linalg.svd(left, compute_uv=False)[-1]) ** 2
+
+
+def _shift_model(coded: np.ndarray, blocks: np.ndarray) -> _ShiftModel:
+    """Return the largest model of the runs, coded, that they tell apart from the shifts between their blocks.
+
+    The model and one shift a block are one fit, and a term is in it where the other columns leave more than
+    :data:`ONE_WITH_OTHERS` of its own: by precision, and not by rank, since a setting typed as it was measured gives
+    any column a little. An interaction that the shifts stand in for is left out by name, and the others stay; squares
+    that do are not, since without the curve the best is at a corner by construction. The model may use every run. Past
+    :data:`MAX_INTERACTION_FACTORS` factors it holds the main effects, as the page models no more there.
+
+    Scattered settings can leave a fit too full to hold every interaction beside the shifts, where the plan's was not.
+    It is then thinned at the stricter line, :data:`NEARLY_ONE_WITH_OTHERS`, before the interactions are given up as a
+    group; a plan's own fit is not, since a square has as little of its own there.
+    """
+    found = _shift_model_at(coded, blocks, ONE_WITH_OTHERS)
+    if not (found.together and found.scattered):
+        return found
+    thinned = _shift_model_at(coded, blocks, NEARLY_ONE_WITH_OTHERS)
+    return found if thinned.together or thinned.one_with else thinned
+
+
+def _shift_model_at(coded: np.ndarray, blocks: np.ndarray, line: float) -> _ShiftModel:
+    """Return :func:`_shift_model`'s model, its squares and interactions held to ``line``.
+
+    The interactions are given up as a group where all of them at once leave next to nothing of a shift and took
+    nearly all that the main effects and squares had left of it. The second matters where the squares leave the shift
+    little already: scattered settings let any three columns take some of that.
+    """
+    fewest = ONE_WITH_OTHERS + relative_tolerance(1.0)  # what the main effects and the shifts are held to
+    k, labels = coded.shape[1], np.unique(blocks)
+    shifts = (blocks[:, None] == labels[1:]).astype(float)
+    mains = [(i,) for i in range(k)]
+    first = _taken_in(coded, shifts, [], mains, ONE_WITH_OTHERS)
+    if first.one_with_shifts and _shift_left(_terms_matrix(coded, first.holds), shifts) <= fewest:
+        return _ShiftModel(mains, "factors")
+    if k > MAX_INTERACTION_FACTORS:
+        return _ShiftModel(mains)
+    held = [*first.holds, *first.wholly]
+    own = [(i, i) for i in _with_own_curve(coded)]
+    squares = _taken_in(coded, shifts, held, [(i, i) for i in range(k)], line, own)
+    known = [*squares.wholly, *own]
+    dropped = not {*squares.holds, *squares.nearly} <= set(known)
+    if dropped:
+        squares = _taken_in(coded, shifts, held, sorted(known), line, own)
+    base = [*held, *squares.holds]
+    base_left = _shift_left(_terms_matrix(coded, base), shifts)
+    if squares.one_with_shifts and base_left <= fewest:
+        return _ShiftModel(mains, "curve", barely=not is_negligible(math.sqrt(base_left), 1.0))
+    pairs = list(itertools.combinations(range(k), 2))
+    each = {pair: _taken_in(coded, shifts, base, [pair], line) for pair in pairs}
+    left_out = [pair for pair in pairs if each[pair].one_with_shifts]
+    others = [pair for pair in pairs if pair not in left_out]
+    curve = sorted([*squares.holds, *squares.wholly])
+    whole = _taken_in(coded, shifts, base, others, line)
+    with_pairs = _shift_left(_terms_matrix(coded, [*base, *others]), shifts)
+    if with_pairs <= min(fewest, ONE_WITH_OTHERS * base_left + relative_tolerance(base_left)):
+        full = np.column_stack([_terms_matrix(coded, [*held, *pairs]), shifts])
+        at = range(1 + len(held), 1 + len(held) + len(pairs))
+        return _ShiftModel(
+            [*mains, *curve],
+            left_out=[pair for pair in pairs if each[pair].holds],
+            together=True,
+            barely=not is_negligible(math.sqrt(with_pairs), 1.0),
+            for_curve=all(_left_beside(np.delete(full, i, axis=1), full[:, i]) > fewest for i in at),
+            scattered=dropped
+            or any(one.nearly or any(one.one_with_shifts.values()) for one in (first, squares, whole, *each.values())),
+        )
+    barely = any(each[pair].one_with_shifts[pair] for pair in left_out)
+    return _ShiftModel([*mains, *sorted([*whole.holds, *whole.wholly]), *curve], left_out=left_out, barely=barely)
+
+
+def _terms_matrix(coded: np.ndarray, terms: list[tuple[int, ...]]) -> np.ndarray:
+    """Return the matrix of some terms over runs, coded: a column for the intercept, then one a term."""
+    return np.column_stack([np.ones(len(coded)), *(coded[:, list(term)].prod(axis=1) for term in terms)])
+
+
+def _rank(matrix: np.ndarray) -> int:
+    """Return a matrix's rank, a singular value that is rounding beside the largest counted as zero."""
+    sizes = np.linalg.svd(matrix, compute_uv=False)
+    return int((~is_negligible(sizes, sizes)).sum())
+
+
+def _with_results(blocks: np.ndarray, of_design: np.ndarray) -> np.ndarray:
+    """Say which of the design's runs are in a block of two or more: one alone is fitted by its block's own shift."""
+    labels, sizes = np.unique(blocks[of_design], return_counts=True)
+    return of_design & np.isin(blocks, labels[sizes > 1])
+
+
+def _without_block_shifts(coded: np.ndarray, y: np.ndarray, blocks: np.ndarray, of_design: np.ndarray) -> np.ndarray:
+    """Return a response's results without the shifts between the blocks, as if each run was in the average block.
+
+    The shifts are fitted by least squares to the design's runs, beside the model :func:`_shift_model` gives. A block
+    with one result has a shift of its own that fits it, so it takes no part in the choice of that model: it is put on
+    the model's prediction at its settings, by the largest model that says what it is.
+    """
+    compared = _with_results(blocks, of_design)
+    shared, every = np.unique(blocks[compared]), np.unique(blocks)
+    model = _shift_model(coded[compared], blocks[compared]).terms
+    terms = _terms_matrix(coded, model)
+    others = (blocks[compared][:, None] == shared[1:]).astype(float)
+    found = np.linalg.lstsq(np.column_stack([terms[compared], others]), y[compared], rcond=DEFAULT_RTOL)[0]
+    level = dict.fromkeys(every, 0.0) | dict(zip(shared[1:], found[terms.shape[1] :], strict=True))
+    left = y - np.array([level[b] for b in blocks])
+    for label in np.setdiff1d(np.unique(blocks[of_design]), shared):
+        here = of_design & (blocks == label)
+        for one in (model, model[: coded.shape[1]]):  # the main effects where the larger says nothing at its settings
+            fitted, at = _terms_matrix(coded[compared], one), _terms_matrix(coded[here], one)
+            level[label] = float((y[here] - at @ np.linalg.lstsq(fitted, left[compared], rcond=DEFAULT_RTOL)[0])[0])
+            if _left_beside(fitted.T, at[0]) <= ONE_WITH_OTHERS:
+                break
+    shifts = np.array([level[label] for label in every])
+    left = y - (blocks[:, None] == every).astype(float) @ (shifts - shifts.mean())
+    # Results that differ by their block alone leave nothing to model but round-off.
+    return np.full(len(y), left.mean()) if np.ptp(left) <= ROUND_OFF * np.abs(y).max() else left
+
+
+def _shifts_told_apart(
+    request: dict, spec: dict, at: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+) -> str | None:
+    """Say which interactions the runs so far cannot tell from the shifts between their blocks, or None for none.
+
+    ``at`` holds the runs with a result: their settings, coded, their results, their blocks, and which are the design's.
+    What :func:`_shifts_known_roughly` says of the shifts follows.
+
+    Runs that cannot tell the main effects or a curve from the shifts are refused, since each reading sends the next
+    runs elsewhere. Both say what settles it here (:func:`_what_settles`).
+    """
+    names = [f["name"] for f in spec["factors"]]
+    done, _, block, of_design = at
+    compared = _with_results(block, of_design)
+    found = _shift_model(done[compared], block[compared]) if compared.any() else _ShiftModel([], "factors")
+    if found.one_with == "factors":
+        raise StepToTakeError(
+            f"The shifts between the blocks cannot be told apart from what {_listed(names)} do, since the factors "
+            "change from block to block and too little inside one. Make more runs inside a block first, at different "
+            "settings, and enter their results."
+        )
+    if found.one_with == "curve":
+        raise StepToTakeError(
+            f"These runs cannot tell whether the response curves or the blocks differ: a curve over {_listed(names)} "
+            f"and a shift between the blocks give {'nearly ' if found.barely else ''}the same results, and each "
+            "would send the next runs elsewhere. "
+            f"{_what_settles(request, spec)}"
+        )
+    rough = _shifts_known_roughly(*at, spec)
+    if not found.left_out:
+        return rough
+    after = f" {rough}" if rough else ""
+    told = "can hardly" if found.barely else "cannot"
+    if found.for_curve:
+        ends = _at_an_end(done[compared])
+        curve = _listed([names[i] for i in range(len(names)) if (i, i) in found.terms and np.ptp(ends[:, i])])
+        return (
+            f"Beside a curve over {curve}, these runs {told} tell which factors act together from the shift between "
+            "the blocks, so the shift may hold some of that: the suggestion fits the curve, and takes it that no two "
+            f"factors act together. {_what_settles(request, spec, together=True)}"
+        )
+    if found.together or len(found.left_out) > MOST_PAIRS_NAMED:
+        return (
+            f"Whether two factors act together {told} be told from the shift between the blocks in these runs, so the "
+            "shift may hold it: the suggestion takes it that they do not. "
+            f"{_what_settles(request, spec, together=found.together)}{after}"
+        )
+    pairs = [f"{names[i]} and {names[j]}" for i, j in found.left_out]
+    # Another pair with the same column, as the second half of a 2^(4-1): what parts it from the shift does not from it.
+    x = done[compared]
+    every = _terms_matrix(x, list(itertools.combinations(range(len(names)), 2)))[:, 1:].T
+    left_out = _terms_matrix(x, found.left_out)[:, 1:].T
+    as_one = any(sum(_left_beside(one[:, None], other) <= ONE_WITH_OTHERS for other in every) > 1 for one in left_out)
+    return (
+        f"Whether {_listed(pairs, 'or')} act together {told} be told from the shift between the blocks in these runs: "
+        f"the suggestion takes it that they do not. {_what_settles(request, spec, as_one=as_one)}{after}"
+    )
+
+
+def _shifts_known_roughly(
+    coded: np.ndarray, y: np.ndarray, block: np.ndarray, of_design: np.ndarray, spec: dict
+) -> str | None:
+    """Say how roughly the shifts are known where the runs hardly tell a term of the model from them, else None.
+
+    A term can be known well enough to be in the fit and no better, by a setting typed some way off its level or by
+    the plan itself, as a central composite design in 2 blocks with 1 center run. The shift beside it then has a wide
+    interval, which the best so far and the prediction share.
+    """
+    compared = _with_results(block, of_design)
+    x, b = coded[compared], block[compared]
+    found = _shift_model(x, b)
+    if found.together:  # what is said of the group holds more than an interval that takes it for zero
+        return None
+    matrix, shifts = _terms_matrix(x, found.terms), (b[:, None] == np.unique(b)[1:]).astype(float)
+    both = np.column_stack([matrix, shifts])
+    if _shift_left(matrix, shifts) > NEARLY_ONE_WITH_OTHERS:
+        return None
+    beyond = [i + 1 for i, term in enumerate(found.terms) if len(term) > 1]
+    hardly = (_left_beside(np.delete(both, i, axis=1), both[:, i]) for i in beyond)
+    if not any(0 < left <= NEARLY_ONE_WITH_OTHERS for left in hardly):
+        return None
+    df, results = len(both) - _rank(both), y[compared]
+    left = results - both @ np.linalg.lstsq(both, results, rcond=DEFAULT_RTOL)[0]
+    noise = math.sqrt(float(left @ left) / df) if df else None
+    within = ""
+    if noise is not None and not _rounding(noise, results):
+        # The widest interval of a difference between two blocks, the first of which has no column of its own.
+        spread = np.linalg.pinv(both, rcond=DEFAULT_RTOL)[matrix.shape[1] :]
+        between = [*spread, *(one - other for one, other in itertools.combinations(spread, 2))]
+        half = _critical_t(df) * noise * max(float(np.linalg.norm(one)) for one in between)
+        units = _response_words(spec)[1]
+        within = f", to within {_two_figures(half)}{f' {units}' if units else ''} either way"
+    return (
+        f"The shift between the blocks is known only roughly{within}: at these settings the runs hardly tell it from "
+        "what the factors do. The best so far and the predictions share that doubt."
+    )
+
+
+#: The most pairs of factors the page names as one with the shift between the blocks; past it, it says "two factors".
+MOST_PAIRS_NAMED = 3
+
+
+def _what_settles(request: dict, spec: dict, *, together: bool = False, as_one: bool = False) -> str:
+    """Say what tells an effect from the shift between the blocks: results to come, the runs again, or a new plan.
+
+    With ``as_one`` it tells the effects from the shift only: they stay one with each other, or with another.
+    """
+    settle, settles = (
+        ("part them from the shift", "parts them from the shift") if as_one else ("settle it", "settles it")
+    )
+    _, runs, design = _study_runs(request)
+    whole = runs[~(_failed(runs) | _confirming(runs) | _on_path(runs))]
+    coded = _coded(whole, spec["factors"]).to_numpy(dtype=float)
+    block = pd.to_numeric(whole[BLOCK], errors="coerce").to_numpy()
+    results = [r["name"] for r in _responses(spec)]
+    sheet = _runs_frame(request, spec)
+    waiting = sheet.loc[whole.index, [n for n in results if n in sheet]].isna().any(axis=1).to_numpy()
+    settled = lambda x, b: (found := _shift_model(x, b)).one_with is None and not found.left_out  # noqa: E731
+    if waiting.any() and settled(coded, block):
+        centers = (np.abs(coded[waiting]) < ALIAS_TOLERANCE).all(axis=1).any()
+        among = ", those of the center runs among them," if centers else ""
+        return f"Enter the results still to come{among} to {settle}."
+    again = None if design is None else _extension(spec, design, "replicate")
+    if again is not None and _runnable(spec, again["new"]):
+        twice = np.vstack([coded, coded]), np.concatenate([block, np.full(len(block), block.max() + 1)])
+        if settled(*twice):
+            return f'"{again["label"]}", above, {settles}: every run once more, in a block of its own.'
+    if together:
+        return f"More runs in the blocks of the next study would {settle}."
+    return f"Center runs in every block of the next study would {settle}."
+
+
+def _shifts_taken_out(blocks: pd.Series) -> str:
+    """Say that the blocks' shifts are taken out of the results, and which blocks have one result and so say nothing."""
+    said = (
+        "This study was run in blocks. The shifts between the blocks are taken out of the results first, so the best "
+        "so far and the predictions are those of the average block."
+    )
+    alone = [str(int(b)) for b, runs in blocks.value_counts().sort_index().items() if runs == 1]
+    if not alone:
+        return said
+    return (
+        f"{said} {'Block' if len(alone) == 1 else 'Blocks'} {_listed(alone)} "
+        f"{'has' if len(alone) == 1 else 'each have'} one result: it cannot be told apart from the shift of "
+        "its block, so it does not say which settings are better."
+    )
 
 
 def _check_suggested_runs(done: pd.DataFrame, fewest: int, response: str, held: dict, whole: dict) -> None:
@@ -14156,10 +14856,14 @@ def _check_suggested_runs(done: pd.DataFrame, fewest: int, response: str, held: 
     words = {r["name"]: _words(r) for r in _responses(whole)}
     if len(done) < fewest:
         each = f"a result for {_listed([words[n] for n in [response, *held]])}" if held else "a result here"
-        raise ValueError(f"A model of every run needs at least {fewest} runs with {each}; this study has {len(done)}.")
+        raise StepToTakeError(
+            f"A model of every run needs at least {fewest} runs with {each}; this study has {len(done)}."
+        )
     for name, (low, high) in held.items():
         if low is not None and low == high:
-            raise ValueError(f"The window of {words[name]} is one value: widen it in [Learn] to hold runs inside it.")
+            raise StepToTakeError(
+                f"The window of {words[name]} is one value: widen it in [Learn] to hold runs inside it."
+            )
         if (done[name] == done[name].iloc[0]).all():
             raise ValueError(f"The results of {words[name]} are all the same, so no model can hold it inside a window.")
 
@@ -14189,6 +14893,7 @@ def _own_made(request: dict, spec: dict) -> dict[str, Any]:
     ``settings`` holds the run's value of each factor, in the factor's own units, or its level. The run may lie
     outside a factor's range, as an exploratory run often does: the run sheet then says so. The study keeps its
     model: such a run is one more to estimate it from, and to judge the noise by, not a reason to fit a larger one.
+    In a study run in blocks it is a block of its own, and is neither (see :func:`_lone_blocks`).
     """
     typed = request.get("settings")
     typed = typed if isinstance(typed, dict) else {}
@@ -14208,7 +14913,8 @@ def _own_made(request: dict, spec: dict) -> dict[str, Any]:
     return {
         "kind": OWN,
         "new": _coded(pd.DataFrame([settings]), spec["factors"]).to_numpy(dtype=float),
-        "said": "Run {first} was made at settings of your own, and the model is fitted on it with the rest.",
+        "said": "Run {first} was made at settings of your own"
+        + ("." if _blocked(spec) else ", and the model is fitted on it with the rest."),
         "model": spec["model"],
         "blocked": False,
     }
@@ -14232,7 +14938,7 @@ def _suggested_made(request: dict, spec: dict, design: pd.DataFrame) -> dict[str
         "why": "Where a model of every run expects the most to gain.",
         "said": f"{'Run {first} is' if one else 'Runs {first} to {last} are'} where a model of every run expected "
         f"the most to gain{inside}.",
-        "model": _largest_model(np.vstack([before, new]), kinds),
+        "model": _grown_model(spec, np.vstack([before, new]), kinds),
         "blocked": False,
     }
 
@@ -14256,7 +14962,7 @@ def add_runs(request: dict) -> dict:
     study's seed (its ``random_state`` option) plus the number of runs before them. A blocked extension puts
     them in a block of their own: the run sheet gains its Block column the first time, the runs before
     in block 1, and a confirmation run in no block. The study is then a design of runs as given (its
-    ``design_type`` is ``given``), estimating the largest model its runs estimate in full, and its notes
+    ``design_type`` is ``given``), analyzed with the model :func:`_grown_model` gives, and its notes
     say what was added and what the design now separates. The reply is a design as :func:`make_design`
     returns it, with ``added``, the number of runs added.
     """
@@ -14308,6 +15014,12 @@ def add_runs(request: dict) -> dict:
     notes = [made["said"].format(first=first_run, last=first_run + len(order) - 1), _aliasing_sentence(groups)]
     if n_blocks > 1:
         notes.append(_blocks_sentence(coded.to_numpy(dtype=float), extended[BLOCK].tolist(), stored))
+        if len(order) == 1:
+            notes.insert(
+                1,
+                f"It is a block of its own, {LONE_RUN.format(it='it will change', help='will')}. Its result "
+                "will move every prediction, which is for the average block.",
+            )
     if spec.get("constraints") and _runnable(spec, coded.to_numpy(dtype=float)):
         notes.append(INSIDE_LIMITS)
     if _order_unknown(spec):
@@ -14443,11 +15155,17 @@ def _actual_runs(spec: dict, coded: np.ndarray) -> pd.DataFrame:
 
 def _model_rank(coded: np.ndarray, kinds: list[str], model: str) -> tuple[int, int]:
     """Return a model's coefficient count and the rank the runs give it: equal when they estimate it in full."""
+    matrix = _model_columns_of(coded, kinds, model)
+    return matrix.shape[1], int(np.linalg.matrix_rank(matrix))
+
+
+def _model_columns_of(coded: np.ndarray, kinds: list[str], model: str) -> np.ndarray:
+    """Return a named model's matrix over runs, coded: a column for the intercept and one for each term."""
     base = "quadratic" if model == "quadratic" else "interactions" if model == "interactions" else "main_effects"
     matrix = model_matrix(coded, kinds, base)
     if model == MAIN_QUADRATIC:
         matrix = np.column_stack([matrix, *[coded[:, [j]] ** 2 for j, kind in enumerate(kinds) if kind == "numeric"]])
-    return matrix.shape[1], int(np.linalg.matrix_rank(matrix))
+    return matrix
 
 
 def _largest_model(coded: np.ndarray, kinds: list[str], blocks: list[int] | None = None) -> str:
@@ -14466,6 +15184,21 @@ def _largest_model(coded: np.ndarray, kinds: list[str], blocks: list[int] | None
             matrix = np.column_stack([model_matrix(coded, kinds, model), indicators])
             fits[model] = int(np.linalg.matrix_rank(matrix)) == matrix.shape[1]
     return next((m for m in reversed(MODELS) if fits.get(m)), MODELS[0])
+
+
+def _grown_model(spec: dict, coded: np.ndarray, kinds: list[str]) -> str:
+    """Return the model a study with runs added is analyzed with: the largest its runs, coded, estimate in full.
+
+    Main effects and squares are none of :data:`MODELS`, so a study that aims at them keeps them by name once its runs
+    fit them, unless they fit the full quadratic model, which holds them. Any other model would leave the squares
+    out, or be a model that the runs were not chosen for.
+    """
+    largest = _largest_model(coded, kinds)
+    aims = MAIN_QUADRATIC in (spec.get("aim"), spec["model"]) and spec.get("aim") != "interactions"
+    if not aims or largest == "quadratic" or len(kinds) > MAX_INTERACTION_FACTORS:
+        return largest
+    n_terms, rank = _model_rank(coded, kinds, MAIN_QUADRATIC)
+    return MAIN_QUADRATIC if rank == n_terms else largest
 
 
 def _optimal_runs(frame: pd.DataFrame, formula: str, n_new: int, region: DesignRegion | None) -> dict[str, Any] | None:
@@ -14491,7 +15224,7 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
 
     ``new`` holds the runs added, coded, a row each; ``label`` names them for the button, ``why`` says what they
     are for, ``said`` what the design's notes say of them once added (its ``{first}`` and ``{last}`` are the run
-    order of the first and last), ``model`` is the largest model the design then estimates, and ``blocked``
+    order of the first and last), ``model`` is what the grown design is analyzed with, and ``blocked``
     whether they are a block of their own.
     """
     names = [f["name"] for f in spec["factors"]]
@@ -14596,7 +15329,7 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
             "said": "Runs {first} to {last} make every run of the design again.",
         }
     out["new"] = pd.DataFrame(result["new_runs"], columns=names).to_numpy(dtype=float)
-    out["model"] = _largest_model(np.vstack([coded, out["new"]]), kinds)
+    out["model"] = _grown_model(spec, np.vstack([coded, out["new"]]), kinds)
     return out
 
 

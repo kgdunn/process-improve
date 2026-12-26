@@ -33,6 +33,26 @@ def _make(**change: object) -> Callable[[Example], dict]:
     return lambda _: {"design_type": "box_behnken", "factors": FACTORS, **change}
 
 
+def _cube_and_axial() -> dict:
+    """Return a study of a cube's corners in one block and the axial runs on its faces in another."""
+    corners = [[a, b, c] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]
+    faces = [[side if i == j else 0 for i in range(3)] for j in range(3) for side in (-1, 1)]
+    runs = [[1 + (i >= 8), *run, None] for i, run in enumerate([*corners, *faces])]
+    return {
+        "spec": {
+            "design_type": "given",
+            "factors": factors_named(*"ABC"),
+            "response": "y",
+            "response_info": {"goal": "maximize"},
+            "model": "quadratic",
+            "options": {"n_blocks": 2},
+        },
+        "columns": ["Std order", "Run order", "Block", *"ABC", "y"],
+        "rows": [[i, i, *run] for i, run in enumerate(runs, 1)],
+        "responses": [50.0 + (3 * i) % 7 for i in range(len(runs))],
+    }
+
+
 def _runs(**change: object) -> Callable[[Example], dict]:
     """Build a request about the runs the page holds, with the simulated results, changed."""
     return lambda ex: {**ex["held"], "responses": ex["simulated"]["responses"], **change}
@@ -1677,6 +1697,14 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         lambda _: {"factors": FACTORS, "model": "main_effects", "pace": 0.5},
         "pace must be a number from 1 to 100.",
     ),
+    "simpler model: every result fitted exactly": (
+        "api_simpler_model",
+        lambda ex: {**ex["held"], "responses": [60.0 + row[2] / 10 for row in ex["held"]["rows"]]},
+        (
+            "The model fits every result exactly, so these runs leave no noise to judge a simpler model by: take out "
+            "the terms whose coefficients are zero, in the list of terms."
+        ),
+    ),
     "suggested runs: a goal of learning": (
         "api_suggest_runs",
         lambda ex: {
@@ -1725,6 +1753,36 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_suggest_runs",
         _balanced(costs=[20.0] * 15, windows={"Cost": [None, 21]}),
         "The results of Cost are all the same, so no model can hold it inside a window.",
+    ),
+    "suggested runs: a curve that is one with the shift between the blocks": (
+        "api_suggest_runs",
+        lambda _: _cube_and_axial(),
+        (
+            "These runs cannot tell whether the response curves or the blocks differ: a curve over A, B and C and a "
+            "shift between the blocks give the same results, and each would send the next runs elsewhere. Center runs "
+            "in every block of the next study would settle it."
+        ),
+    ),
+    "suggested runs: a factor changed only between the blocks": (
+        "api_suggest_runs",
+        lambda _: {
+            "spec": {
+                "design_type": "given",
+                "factors": [{"name": "T", "low": 150, "high": 200}, {"name": "P", "low": 1, "high": 3}],
+                "response": "y",
+                "response_info": {"goal": "maximize"},
+                "model": "main_effects",
+                "options": {"n_blocks": 2},
+            },
+            "columns": ["Std order", "Run order", "Block", "T", "P", "y"],
+            "rows": [[i + 1, i + 1, 1 + i // 3, 150 + 50 * (i // 3), 1 + i % 3, None] for i in range(6)],
+            "responses": [1.0, 2.0, 4.0, 5.0, 7.0, 8.0],
+        },
+        (
+            "The shifts between the blocks cannot be told apart from what T and P do, since the factors change from "
+            "block to block and too little inside one. Make more runs inside a block first, at different settings, "
+            "and enter their results."
+        ),
     ),
     "given: no runs": (
         "api_make_design",
@@ -1887,6 +1945,15 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_add_runs",
         lambda _: {**HALF_FRACTION, "kind": "foldover"},
         "The runs of a fold-over would fall outside your limits on the settings.",
+    ),
+    "correlations: every run failed": (
+        "api_correlations",
+        lambda ex: {
+            **ex["held"],
+            "columns": [*ex["held"]["columns"], "Confirmation run"],
+            "rows": [[*row, "failed"] for row in ex["held"]["rows"]],
+        },
+        "Every run of the design failed, so there are no runs to draw this map of.",
     ),
     "add runs: every run failed": (
         "api_add_runs",
@@ -2345,14 +2412,14 @@ def _pattern(node: ast.expr) -> re.Pattern:
 
 
 def refusals_in_bootstrap() -> dict[str, re.Pattern]:
-    """Every message ``web/bootstrap.py`` raises ``ValueError`` with: its source, and the pattern its text matches."""
+    """Every message ``web/bootstrap.py`` raises a refusal with: its source, and the pattern its text matches."""
     tree = ast.parse((WEB / "bootstrap.py").read_text(encoding="utf-8"))
     return {
         ast.unparse(message): _pattern(message)
         for node in ast.walk(tree)
         if isinstance(node, ast.Raise)
         and isinstance(node.exc, ast.Call)
-        and getattr(node.exc.func, "id", None) == "ValueError"
+        and getattr(node.exc.func, "id", None) in ("ValueError", "StepToTakeError")
         for message in _messages(node.exc.args[0])
     }
 
@@ -2374,3 +2441,22 @@ def test_every_refusal_bootstrap_can_make_has_a_case_here(api, bootstrap, exampl
     assert len(patterns) >= 25, "the reading of web/bootstrap.py found its refusals"
     untested = [text for text, p in patterns.items() if not any(p.fullmatch(message) for message in shown)]
     assert not untested, f"no case in REFUSALS makes the page show: {untested}"
+
+
+def test_a_refusal_that_is_a_step_for_the_reader_is_marked_so(api, example):
+    """Of the runs a model of every run suggests: what to choose, enter or widen is ochre, and the rest is red."""
+    marked = {}
+    for name, (fn, request, _) in REFUSALS.items():
+        if fn == "api_suggest_runs":
+            marked[name.removeprefix("suggested runs: ")] = api.reply(fn, request(example)).get("todo", False)
+    assert marked == {
+        "a goal of learning": True,
+        "a categorical factor": False,
+        "too many": False,
+        "too few results": True,
+        "too few results for a response held in its window": True,
+        "a window of one value": True,
+        "a response held in its window with one result in every run": False,
+        "a curve that is one with the shift between the blocks": True,
+        "a factor changed only between the blocks": True,
+    }

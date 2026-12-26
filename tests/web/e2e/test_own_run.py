@@ -54,6 +54,45 @@ def test_the_model_is_fitted_on_the_run_with_the_rest(blank_page):
     assert runs.count() == len(run_sheet(page)), "a run of the fit like any other"
 
 
+def test_in_a_study_run_in_blocks_the_page_says_what_the_run_does_where_it_is_added_and_with_the_predictions(
+    blank_page,
+):
+    page = blank_page
+    generate(page, design_type="full_factorial", n_center_points=2, n_blocks=2)
+    practise(page)
+    reveal(page, "#response-goal")
+    page.select_option("#response-goal", "maximize")
+    settled(page)
+    reveal(page, "#own-run")
+    page.click("#own-run > summary")
+    hint = page.text_content("#own-run-hint")
+    assert "it changes no effect and does not help to judge the noise, but it moves every prediction" in hint
+    assert "with the rest" not in hint
+    page.click("#own-run > summary")
+    said = "Block 3 has one result."
+    assert said not in page.text_content("#what-if-said")
+    own_run(page, T=163, P=1.4, F=12.5)
+    page.wait_for_function("(said) => document.querySelector('#what-if-said').textContent.includes(said)", arg=said)
+    settled(page)
+    assert "by its result minus the prediction there without it, divided by 3." in page.text_content("#best-out")
+
+
+def test_an_interaction_left_to_the_center_runs_is_named_beside_the_predictions(blank_page):
+    """Learn's best corner predicted 62.8 where the truth was 58.5, and nothing there said what the model left out."""
+    page = blank_page
+    generate(page, design_type="full_factorial", n_center_points=4, n_blocks=4)
+    practise(page)
+    reveal(page, "#response-goal")
+    page.select_option("#response-goal", "maximize")
+    settled(page)
+    said = "The model leaves out T·P, T·F and P·F, which only the center runs tell from the differences between blocks."
+    for panel in ("#what-if-said", "#best-out"):
+        page.wait_for_function(
+            "([panel, said]) => document.querySelector(panel).textContent.includes(said)", arg=[panel, said]
+        )
+    assert "T·P, T·F and P·F are confounded with the blocks but for the center runs" in page.text_content("#analysis")
+
+
 def test_a_setting_left_blank_is_asked_for_and_nothing_is_added(blank_page):
     page = blank_page
     generate(page)

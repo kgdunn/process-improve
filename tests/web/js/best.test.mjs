@@ -335,6 +335,19 @@ describe("the checks under the answer", () => {
     assert.equal(by(checks).repeats.title, "No repeated runs");
   });
 
+  test("a fit of every result exactly is one these runs cannot judge, and its repeats are not called missing", () => {
+    const note = "The pure error is zero: the repeated runs agree exactly.";
+    const exact = {
+      summary: { r_squared: 1, r_squared_adj: 1, r_squared_pred: 1, df_residual: 4 },
+      findings: [{ kind: "exact", alike: false }, { kind: "fit", explained: 1, unseen: 1 }],
+      diagnostics: [{ run: 1, unusual: false }],
+      lack_of_fit: { df_pure_error: 2, f_statistic: null, p_value: null, note },
+    };
+    const { fit, repeats } = by(learnChecks(exact, null, WORDS));
+    assert.deepEqual([fit.state, fit.title], ["unknown", "No noise to judge by"]);
+    assert.deepEqual([repeats.state, repeats.title, repeats.says], ["unknown", "The repeats cannot judge the model", note]);
+  });
+
   test("with no settings to check there is no check of their reach", () => {
     assert.deepEqual(learnChecks(ANALYSIS, { goal: "learn", settings: null }, WORDS).map((check) => check.key), ["fit", "runs", "repeats"]);
   });
@@ -376,7 +389,7 @@ describe("what the panel says first", () => {
   test("with no runs left for the noise, no interval, and the page says why", () => {
     const saturated = { ...WORKED, confidence: null, prediction: null, extrapolating: false, leverage: 1, max_leverage: 1 };
     assert.deepEqual(intervalRows(saturated, WORDS).map((row) => row.value), ["1, within the runs': 1 at most"]);
-    assert.match(noIntervalSentence(saturated), /^No runs are left to estimate the noise/);
+    assert.match(noIntervalSentence(saturated), /^These runs leave no noise to judge by, so the model gives no interval here/);
   });
 
   test("without a goal, one line that asks for one", () => {
@@ -1298,7 +1311,7 @@ describe("what if", () => {
     assert.deepEqual(whatIfRows([bare])[0].slice(2, 4), ["none", "none"]);
     assert.deepEqual(whatIfSentences([{ ...FIT, at }, { ...bare, at: { ...bare.at, extrapolating: true } }]), [
       "These settings lie beyond the runs for the models of Yield and Cost: confirm their predictions with a run.",
-      "No runs are left to estimate the noise of Cost's model, so it gives no interval.",
+      "These runs leave no noise to judge by for Cost's model, so it gives no interval.",
     ]);
   });
 
@@ -1416,7 +1429,7 @@ describe("the settings that give a target", async () => {
     const open = { ...solved, solutions: [{ value: 175.3, interval: [null, 182.9] }, { value: 190, interval: null }] };
     const [first, second] = solveSentences(open, words);
     assert.match(first, /From the low end of its range to 182.9 degC/);
-    assert.match(second, /T = 190 degC gives Yield 62%, by the model. The fit uses every run, so it has no interval.$/);
+    assert.match(second, /T = 190 degC gives Yield 62%, by the model. These runs leave no noise to judge by, so it has no interval.$/);
     const none = { ...solved, target: 90, solutions: [], nearest: { value: 200, predicted: 65.9 } };
     assert.deepEqual(solveSentences(none, words), [
       "With P = 2 bar, F = 15 L/min held, no setting of T in its range gives Yield 90%, by the model. " +
@@ -1447,7 +1460,7 @@ describe("the settings that meet a specification", async () => {
     assert.match(windowChance(one), /^One new run meets its window with a chance of 90% or more at 8\.7% of the settings, and of 50% or more at 17%\./);
     assert.match(windowChance({ ...two, likely: { 0.5: 0.03, 0.9: 0 } }), /^At no setting does one new run meet every window with a chance of 90% or more; it does with 50% or more at 3% of them\./);
     assert.match(windowChance({ ...one, likely: { 0.5: 0, 0.9: 0 } }), /with a chance of 90% or more, nor of 50%\. The noise is wide/);
-    assert.equal(windowChance({ ...one, likely: null }), "No runs are left to estimate the noise, so the chance that a new run meets its window cannot be given.");
+    assert.equal(windowChance({ ...one, likely: null }), "These runs leave no noise to judge by, so the chance that a new run meets its window cannot be given.");
     assert.equal(windowChance({ ...one, fraction: 0 }), "");
   });
 
