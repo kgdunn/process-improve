@@ -354,6 +354,25 @@ def test_two_items_have_a_closed_form():
     assert found["log_likelihood_null"] == pytest.approx(n * math.log(0.5))
 
 
+@pytest.mark.parametrize("seed", range(5))
+def test_twice_the_difference_of_two_scores_is_the_log_of_the_odds(seed):
+    """The factor of 2 that the module's notes state, from the counts of 24,000 simulated sets and no model (#1991)."""
+    true = np.array([0.6, 0.2, -0.2, -0.6])
+    design = maxdiff_design(4, 4, 3, random_state=1)
+    data = simulate(design, true, 6000, np.random.default_rng(seed))
+    scores = maxdiff_analysis(data)["scores"]["score"].to_numpy()
+    items = data["item"].to_numpy()
+    best, worst = items[data["best"]], items[data["worst"]]  # one of each per set, in the order of the sets
+    assert len(best) == 24_000
+    for i, j in itertools.combinations(range(4), 2):
+        forward, reverse = ((best == a) & (worst == b) for a, b in ((i, j), (j, i)))
+        log_odds = math.log(forward.sum() / reverse.sum())
+        error = math.sqrt(1 / forward.sum() + 1 / reverse.sum())
+        assert log_odds == pytest.approx(2 * (true[i] - true[j]), abs=4 * error)
+        assert log_odds == pytest.approx(2 * (scores[i] - scores[j]), abs=4 * error)
+        assert log_odds > scores[i] - scores[j] + 4 * error  # the difference itself is not the log of the odds
+
+
 def test_the_scores_maximize_the_likelihood_written_from_its_definition(study):
     found = maxdiff_analysis(study)
     tasks = tasks_of(study, list("abcdef"))

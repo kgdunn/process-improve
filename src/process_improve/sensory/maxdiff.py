@@ -19,8 +19,9 @@ item equally often in each position of a set.
 
       P(i, j \mid S) = \frac{\exp(u_i - u_j)}{\sum_{p \ne q \in S} \exp(u_p - u_q)},
 
-  fitted by maximum likelihood with :math:`\sum_i u_i = 0`. A difference of two scores is the log
-  of the odds that the one is best and the other worst, to the reverse.
+  fitted by maximum likelihood with :math:`\sum_i u_i = 0`. Twice the difference of two scores,
+  :math:`2(u_i - u_j)`, is the log of the odds that :math:`i` is best and :math:`j` worst, to the
+  reverse, as both picks turn on the difference.
 
 References
 ----------
