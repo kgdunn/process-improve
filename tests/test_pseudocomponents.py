@@ -141,3 +141,35 @@ def test_the_u_simplex_check_agrees_with_its_vertices():
 def test_bad_bounds_are_refused(options, message):
     with pytest.raises(ValueError, match=message):
         to_pseudocomponents([0.3, 0.3, 0.4], **options)
+
+
+@pytest.mark.parametrize("bound", ["lower", "upper"])
+@pytest.mark.parametrize("total", [1.0, 100.0])
+def test_a_blend_that_does_not_add_up_to_the_total_is_refused_by_its_row(bound: str, total: float) -> None:
+    """0.5, 0.3 and 0.3 of a total of 1: a slip that gave pseudocomponents adding to 1.17, or 0.83."""
+    limits = {bound: np.array([0.2, 0.2, 0.0] if bound == "lower" else [0.6, 0.5, 0.4]) * total}
+    blends = np.array([[0.5, 0.3, 0.2], [0.5, 0.3, 0.3]]) * total
+    with pytest.raises(ValueError, match=rf"must add up to the total, {total:g}: .* row 1 adds up to {1.1 * total:g}"):
+        to_pseudocomponents(blends, total=total, **limits)
+    with pytest.raises(ValueError, match=r"row 'second' adds up to"):
+        to_pseudocomponents(pd.DataFrame(blends, index=["first", "second"]), total=total, **limits)
+    with pytest.raises(ValueError, match=r"row 0 adds up to"):
+        to_pseudocomponents(blends[1], total=total, **limits)
+
+
+def test_a_row_is_named_as_a_plain_number() -> None:
+    blends = pd.DataFrame([[0.5, 0.5], [0.5, 0.6]], index=[1, 2])
+    with pytest.raises(ValueError, match=r"row 2 adds up to 1\.1\."):
+        to_pseudocomponents(blends, [0.1, 0.1])
+
+
+def test_pseudocomponents_add_up_to_1_whatever_the_total() -> None:
+    """In percent a pseudocomponent is still a fraction: 100% of the first is 1, not 100."""
+    assert from_pseudocomponents([1.0, 0.0, 0.0], [20, 20, 0], total=100) == pytest.approx([80, 20, 0])
+    with pytest.raises(ValueError, match=r"must add up to 1, whatever the total of the blend: .* adds up to 100"):
+        from_pseudocomponents([100.0, 0.0, 0.0], [20, 20, 0], total=100)
+
+
+def test_proportions_printed_to_three_decimals_are_blends() -> None:
+    printed = [[0.333, 0.333, 0.333], [0.667, 0.167, 0.167]]
+    assert to_pseudocomponents(printed, [0.1, 0.1, 0.0]) == pytest.approx((np.array(printed) - [0.1, 0.1, 0]) / 0.8)
