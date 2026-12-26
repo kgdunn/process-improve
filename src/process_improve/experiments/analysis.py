@@ -878,7 +878,8 @@ def _resolve_coding(
 
     ``"auto"``, the default, is ``"coded"`` except for a fit analyzed as a mixture model
     (``mixture``, from :func:`_as_mixture`: a Scheffe model, or a formula over blends alone
-    that holds the constant), for data with mixture components beside process factors, and
+    that holds the constant), for data with mixture components beside process factors none
+    of which is recorded between 0 and 1 (see :func:`components_off_the_coded_scale`), and
     for a model ``rhs`` that is not a polynomial in the factors (see :func:`_polynomial_in`):
     components have no coded scale, and ``I(x ** 0.5)`` none where the coded ``x`` is
     negative, so these keep ``"actual"``. ``None`` means ``"auto"``.

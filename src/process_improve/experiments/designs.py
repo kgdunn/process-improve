@@ -1671,8 +1671,8 @@ def generate_design(  # noqa: PLR0913
         ``resolution`` describe the design built, and are ``None`` for a design
         without a defining relation. The metadata of a design of mixture components alone
         has ``pi_n_terms``, the terms of its Scheffé model that the region can estimate, and
-        ``pi_df_residual``, the runs less those terms: 0 leaves nothing to test the model with
-        (check blends or replicates do, see
+        ``pi_df_residual``, the runs less those terms: 0 leaves no error to test a term with.
+        Replicates give one, and check blends also test the fit of the model (see
         :func:`~process_improve.experiments.designs_mixture.dispatch_mixture`).
 
     Raises
