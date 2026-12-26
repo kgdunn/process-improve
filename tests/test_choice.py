@@ -127,6 +127,37 @@ def test_the_information_by_its_definition():
     assert _information(x, beta[None]).sum(axis=1)[0] == pytest.approx(total)
 
 
+def test_the_d_error_is_the_geometric_mean_of_the_variances_only_without_correlation():
+    """The K-th root of the determinant of the covariance, worked out here from the coded rows (#1991).
+
+    With no preference each profile of a set is as likely as the others, so the information of the set is
+    the covariance of its rows, each with the same weight.
+    """
+    two_levels = [{"name": name, "type": "categorical", "levels": ["-", "+"]} for name in "AB"]
+    foldover = pd.DataFrame({"set": [1, 1, 2, 2], "A": list("-+-+"), "B": list("-++-")})
+    three_levels = [{"name": "A", "type": "categorical", "levels": [1, 2, 3]}]
+    pairs = pd.DataFrame({"set": [1, 1, 2, 2, 3, 3], "A": [1, 2, 1, 3, 2, 3]})
+    signs, effects = {"-": [1.0], "+": [-1.0]}, dict(zip([1, 2, 3], EFFECTS.tolist(), strict=True))
+    for sets, attributes, code, uncorrelated in (
+        (foldover, two_levels, signs, True),
+        (pairs, three_levels, effects, False),
+    ):
+        names = [attribute["name"] for attribute in attributes]
+        rows = np.hstack([np.array([code[level] for level in sets[name]], dtype=float) for name in names])
+        information = sum(
+            np.cov(rows[(sets["set"] == number).to_numpy()].T, bias=True) for number in sets["set"].unique()
+        )
+        covariance = np.linalg.inv(information)
+        geometric_mean = np.prod(np.diag(covariance)) ** (1 / len(covariance))
+        d_error = choice_d_error(sets, attributes)
+        assert d_error == pytest.approx(np.linalg.det(covariance) ** (1 / len(covariance)), rel=1e-12)
+        if uncorrelated:
+            assert covariance[0, 1] == pytest.approx(0.0, abs=1e-12)
+            assert d_error == pytest.approx(geometric_mean, rel=1e-12)
+        else:
+            assert d_error < 0.95 * geometric_mean
+
+
 def test_sets_that_do_not_determine_a_part_worth_have_an_infinite_d_error():
     sets = published(MAIN_EFFECTS).assign(C=1)
     assert choice_d_error(sets, ABC) == np.inf

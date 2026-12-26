@@ -10,8 +10,11 @@ picked with probability :math:`p_j \propto \exp(x_j^\top \beta)`, and one answer
     M(\beta) = \sum_j p_j x_j x_j^\top - \Big(\sum_j p_j x_j\Big) \Big(\sum_j p_j x_j\Big)^\top
 
 to the information on the part-worths :math:`\beta`. The D-error of a design is
-:math:`\det(\sum_{\text{sets}} M)^{-1/K}` for :math:`K` part-worths: the geometric mean of the
-variances an efficient estimate would have from one answer to each set (Huber and Zwerina, 1996).
+:math:`\det(\sum_{\text{sets}} M)^{-1/K}` for :math:`K` part-worths (Huber and Zwerina, 1996): the
+:math:`K`-th root of the determinant of the covariance matrix an efficient estimate would have from
+one answer to each set. It is the geometric mean of the part-worths' variances when the estimates
+are uncorrelated. Otherwise it is less than that mean, so its square root is less than a typical
+standard error; the part-worths of one attribute's levels are nearly always correlated.
 The information depends on :math:`\beta`, so a design is made for the part-worths expected: for
 one guess (a *local* design; *utility-neutral* when the guess is zero), or on average over a prior
 distribution on them, the Bayesian D-error (Sandor and Wedel, 2001).
