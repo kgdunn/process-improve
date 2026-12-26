@@ -395,7 +395,7 @@ PLAN = "Center runs in every block of the next study would settle it."
         (("full_factorial", 3, 4), "A and B, A and D or B and D", AGAIN.format(8)),
         (("full_factorial", 4, 4), "B and D", PLAN),
         (("full_factorial", 5, 8), "B and G or D and E", PLAN),
-        (("full_factorial", 2, 2, {"n_replicates": 2}), "A and B", PLAN),
+        (("full_factorial", 2, 4, {"n_replicates": 2}), "A and B", PLAN),
         (("fractional_factorial", 5, 2, {"resolution": 5}), "E and G", AGAIN.format(16)),
         (
             ("fractional_factorial", 4, 2, {"resolution": 4}),
@@ -403,7 +403,7 @@ PLAN = "Center runs in every block of the next study would settle it."
             "Center runs in every block of the next study would part them from the shift.",
         ),
     ],
-    ids=["2^3 in 4", "2^4 in 4", "2^5 in 8", "2^2 twice in 2", "2^(5-1) in 2", "2^(4-1) in 2"],
+    ids=["2^3 in 4", "2^4 in 4", "2^5 in 8", "2^2 twice in 4", "2^(5-1) in 2", "2^(4-1) in 2"],
 )
 def test_the_interactions_the_blocks_are_one_with_are_named_and_the_rest_answers(api, design, pairs, settles):
     """The design's own blocking puts each block at one level of these interactions, as the correlation map lists."""
@@ -435,6 +435,17 @@ def settings_of(study: dict) -> tuple[np.ndarray, np.ndarray]:
     return coded(sheet, study["spec"]["factors"]).to_numpy().copy(), sheet["Block"].astype(float).to_numpy()
 
 
+def blocked_by_the_pair(study: dict) -> dict:
+    """Return a study of two factors with each block at one level of A:B: blocks chosen by hand.
+
+    The package's own two blocks of a replicated design are its replicates, which the pair is clear of.
+    """
+    x, _ = settings_of(study)
+    at = study["columns"].index("Block")
+    rows = [[*row[:at], 1 if a * b > 0 else 2, *row[at + 1 :]] for row, (a, b) in zip(study["rows"], x, strict=True)]
+    return {**study, "rows": rows}
+
+
 def beside_the_terms(bootstrap, study: dict, y: np.ndarray) -> tuple[float, float]:
     """Return statsmodels' shift of the second block beside the terms the page fits, and the page's own."""
     x, block = settings_of(study)
@@ -462,9 +473,10 @@ def off_plan(study: dict, off: float, where: str) -> dict:
 
 
 #: Layouts whose plan answers, with settings a little off it: the design, its blocks, center runs and replicates; and
-#: the interactions the plan's blocks are one with.
+#: the interactions the plan's blocks are one with. Two replicates in two blocks are a replicate each, and lose none.
 OFF_PLAN = {
-    "2^2 twice in 2": ((2, 2), {"n_replicates": 2}, ["A:B"]),
+    "2^2 twice in 2": ((2, 2), {"n_replicates": 2}, []),
+    "2^2 twice in 4": ((2, 4), {"n_replicates": 2}, ["A:B"]),
     "2^3 in 2": ((3, 2), {}, []),
     "2^3 in 4": ((3, 4), {}, ["A:B", "A:D", "B:D"]),
     "2^3 in 4, centers": ((3, 4), {"n_center_points": 4}, []),
@@ -479,6 +491,8 @@ OFF_PLAN = {
     [
         ("2^2 twice in 2", "all"),
         ("2^2 twice in 2", "two"),
+        ("2^2 twice in 4", "all"),
+        ("2^2 twice in 4", "two"),
         ("2^3 in 2", "one"),
         ("2^3 in 2", "all"),
         ("2^3 in 4", "two"),
@@ -562,11 +576,11 @@ def test_no_shift_known_only_by_the_settings_own_error_goes_without_a_word(api, 
     ],
 )
 def test_how_roughly_a_shift_is_known_is_its_widest_interval(api, design, terms, seed):
-    """At 10% of the range the pair the plan's blocks are one with joins the fit; a plan can know a square no better."""
+    """At 10% of the range the pair the blocks are one with joins the fit; a plan can know a square no better."""
     if seed is None:
         study = textbook(api, "ccd", 3, 2, n_center_points=1)
     else:
-        study = textbook(api, "full_factorial", 2, 2, n_replicates=2)
+        study = blocked_by_the_pair(textbook(api, "full_factorial", 2, 2, n_replicates=2))
         x, _ = settings_of(study)
         study = typed_at(study, x + np.random.default_rng(seed).normal(0, 0.2, x.shape))
     x, block = coded(run_sheet(study), study["spec"]["factors"]), run_sheet(study)["Block"].astype(float).to_numpy()
@@ -575,7 +589,7 @@ def test_how_roughly_a_shift_is_known_is_its_widest_interval(api, design, terms,
     half = float(np.diff(fit.conf_int().loc["Later"])[0]) / 2
     found = api.ok("api_suggest_runs", {**study, "responses": y.tolist()})
     assert found["unsure"] == (
-        f"The shift between the blocks is known only roughly, to within {half:.1f} either way: at these settings the "
+        f"The shift between the blocks is known only roughly, to within {half:.2g} either way: at these settings the "
         "runs hardly tell it from what the factors do. The best so far and the predictions share that doubt."
     )
 

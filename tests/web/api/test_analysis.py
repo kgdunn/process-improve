@@ -711,10 +711,11 @@ def test_the_blocks_absorb_a_shift_between_them(api):
 
 
 def test_an_interaction_confounded_with_the_blocks_is_left_out_with_a_note(api):
-    design = _blocked(api, FACTORS[:2], n_center_points=0, n_replicates=2)
+    """Two replicates of a 2^2 in four blocks: each replicate is halved by the interaction."""
+    design = _blocked(api, FACTORS[:2], n_center_points=0, n_replicates=2, n_blocks=4)
     responses = [float(i) ** 1.5 for i in range(design["n_runs"])]
     analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": responses, "model": "interactions"})
-    assert [c["term"] for c in analysis["coefficients"]] == ["Intercept", "Block1", "T", "P"]
+    assert [c["term"] for c in analysis["coefficients"]] == ["Intercept", "Block1", "Block2", "Block3", "T", "P"]
     assert analysis["notes"][0] == (
         "T·P is confounded with the blocks: it takes one value in each block, so its effect cannot be told apart from "
         "the differences between blocks, and the model leaves it out."
@@ -723,10 +724,24 @@ def test_an_interaction_confounded_with_the_blocks_is_left_out_with_a_note(api):
     assert analysis["formula"] == "Block + T + P"
 
 
+def test_two_replicates_in_two_blocks_are_a_replicate_each_and_keep_the_interaction(api):
+    """Each block holds every corner once, so the interaction is fitted beside the shift and no note is owed."""
+    design = _blocked(api, FACTORS[:2], n_center_points=0, n_replicates=2)
+    sheet = run_sheet(design)
+    assert sheet.groupby("Block")[["T", "P"]].apply(lambda runs: len(runs.drop_duplicates())).tolist() == [4, 4]
+    x = coded(sheet, FACTORS[:2])
+    y = 50 + 3 * x["T"] - 4 * x["T"] * x["P"] + 10 * (sheet["Block"] == 2) + np.random.default_rng(0).normal(0, 0.2, 8)
+    analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": y.tolist(), "model": "interactions"})
+    found = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}
+    assert found["T:P"] == pytest.approx(-4.0, abs=0.3)
+    assert found["Block1"] == pytest.approx(-5.0, abs=0.3), "block 1 lies half the shift below the average"
+    assert not any("confounded with the blocks" in note for note in analysis["notes"])
+
+
 #: Blocked designs with center runs, and the interactions that only those runs tell from the blocks.
 CENTERED = {
     "2^2 in 2": ("full_factorial", 2, {"n_blocks": 2, "n_center_points": 2}, ["A:B"]),
-    "2^2 twice in 2": ("full_factorial", 2, {"n_blocks": 2, "n_center_points": 2, "n_replicates": 2}, ["A:B"]),
+    "2^2 twice in 4": ("full_factorial", 2, {"n_blocks": 4, "n_center_points": 4, "n_replicates": 2}, ["A:B"]),
     "2^3 in 4": ("full_factorial", 3, {"n_blocks": 4, "n_center_points": 4}, ["A:B", "A:D", "B:D"]),
     "2^4 in 4": ("full_factorial", 4, {"n_blocks": 4, "n_center_points": 4}, ["B:D"]),
     "2^(5-1) in 2": ("fractional_factorial", 5, {"n_blocks": 2, "n_center_points": 2, "resolution": 5}, ["E:G"]),
