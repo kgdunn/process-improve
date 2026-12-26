@@ -114,6 +114,28 @@ def test_runs_without_a_region_say_what_limits_the_span() -> None:
     assert "Only the range that each single component takes in the runs limits a span" in found["effects_note"]
 
 
+def test_blends_written_over_are_not_read_inside_the_region_their_frame_carries() -> None:
+    """A frame keeps the region of its design when its blends are replaced: their centroid says it is not theirs."""
+    factors, limits, a, b = region("3, two limits")
+    runs = generate_design(factors, design_type="mixture", constraints=limits).design
+    whole_simplex = np.array(
+        [*np.eye(3), *(1 - np.eye(3)) / 2, [1 / 3] * 3, [2 / 3, 1 / 6, 1 / 6], [1 / 6, 2 / 3, 1 / 6]]
+    )
+    assert len(runs) >= len(whole_simplex)
+    runs[list("ABC")] = np.resize(whole_simplex, (len(runs), 3))
+    assert (a @ whole_simplex.mean(axis=0) - b).max() > 0.1  # A + B is 0.70 at the centroid, and its limit 0.6
+    assert [c["expression"] for c in runs.pi_region["constraints"]] == limits
+    runs = runs.assign(y=response(runs, "ABC"))
+    options = {"response_column": "y", "model": "scheffe_linear", "analysis_type": "effects"}
+    found = analyze_experiment(runs, **options)
+    bare = analyze_experiment(pd.DataFrame({c: runs[c].to_numpy() for c in [*"ABC", "y"]}), **options)
+    for key in ("effects", "effect_std_errors", "effect_range", "effect_reference"):
+        assert found[key] == bare[key]
+    assert found["effects"]["B"] != 0.0
+    assert "the centroid of the runs is outside the region their design was made for" in found["effects_note"]
+    assert "Each span lies inside" not in found["effects_note"]
+
+
 @pytest.mark.parametrize("direction", ["cox", "piepel"])
 def test_a_region_of_single_bounds_alone_gives_the_effects_of_the_runs_alone(direction: str) -> None:
     """To the last bit: the bounds already limit the span through the runs."""

@@ -466,12 +466,17 @@ def cox_reference(blends: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndar
     return reference, blends.min().to_numpy(), blends.max().to_numpy()
 
 
-def _span_note(limits: Limits | None, in_pieces: bool, unmoved: list[str]) -> str:
+def _span_note(limits: Limits | None, in_pieces: bool, unmoved: list[str], not_of_the_runs: bool = False) -> str:
     """Say what limits the spans the effects are over."""
     if limits is None:
+        why = (
+            "the centroid of the runs is outside the region their design was made for, so that region is not theirs"
+            if not_of_the_runs
+            else "the region of the design is not known here"
+        )
         return (
-            "Only the range that each single component takes in the runs limits a span: the region of the design is "
-            "not known here, so an end of a span can be a blend that a limit on several components together rules out."
+            f"Only the range that each single component takes in the runs limits a span: {why}, so an end of a span "
+            "can be a blend that a limit on several components together rules out."
         )
     note = "Each span lies inside the region the design was made for."
     if in_pieces:
@@ -501,8 +506,10 @@ def run_mixture_effects(
     takes in the design and, with the limits of the design's *region* (from
     :func:`component_limits`), inside that region. Without them a limit on several
     components together is not seen, and an end of a span can lie outside it; the note
-    of the effects says which holds. The effect is the fitted response at the end of
-    that span minus the response at its start.
+    of the effects says which holds. Runs whose blends were written over keep the region
+    of their design: where the reference blend is outside it, it is not the region of
+    these runs, and the effects are those of runs with none. The effect is the fitted
+    response at the end of that span minus the response at its start.
 
     For ``direction="piepel"`` the lower bounds are the least of each component in the design.
     """
@@ -520,6 +527,10 @@ def run_mixture_effects(
     std_errors: dict[str, float | None] = {}
     spans: dict[str, list[float]] = {}
     limits, in_pieces = region
+    # The centroid of blends inside straight limits is inside them; printing to two decimals can pass one by 0.01.
+    stale = limits is not None and float((limits[0] @ reference - limits[1]).max(initial=0.0)) > BLEND_SUM_TOLERANCE
+    if stale:
+        limits = None
     unmoved = []
     for i, component in enumerate(linear):
         start, stop = effect_span(reference, low, high, i, direction, limits)
@@ -540,7 +551,7 @@ def run_mixture_effects(
         "effects_note": (
             "Mixture model: each effect is the change in the fitted response as the component moves along "
             f"its {_DIRECTION_NOTES[direction]} through the "
-            f"reference blend, over the span listed in effect_range. {_span_note(limits, in_pieces, unmoved)} "
+            f"reference blend, over the span listed in effect_range. {_span_note(limits, in_pieces, unmoved, stale)} "
             "Non-linear blending terms are included. "
             "effect_std_errors gives each effect's standard error (from sigma or the error when one is given), "
             "None when there is no error variance or the design cannot estimate the effect."
