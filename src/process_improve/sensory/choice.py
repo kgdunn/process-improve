@@ -853,7 +853,13 @@ def _undetermined(model: _Model, x: np.ndarray, differences: np.ndarray) -> str:
             for level, row in zip(levels, code, strict=True)
             if not (continuous or (x[:, own] == row).all(axis=1).any())
         ]
-        if unseen:
+        if len(unseen) == len(levels) - 1:
+            shown = next(level for level in levels if level not in unseen)
+            reasons.append(
+                f"Attribute {name!r} is shown at one level only, {shown!r}, and never at {unseen}: leave it out of the "
+                "attributes."
+            )
+        elif unseen:
             reasons.append(f"The levels {unseen} of attribute {name!r} are never shown: leave them out of its levels.")
         elif not differences[:, own].any():
             reasons.append(f"Attribute {name!r} never differs within a task: leave it out of the attributes.")
@@ -871,9 +877,11 @@ def _undetermined(model: _Model, x: np.ndarray, differences: np.ndarray) -> str:
     contrasts, index = _contrasts(model)
     owner = index.get_level_values("attribute")[np.abs(contrasts).argmax(axis=0)]
     together = list(dict.fromkeys(owner[~is_negligible(size, size)]))
+    joined = {f"{model.names[a]}:{model.names[b]}" for a, b in model.pairs}
+    order = " An interaction is left out before an attribute it joins." if joined.intersection(together) else ""
     return (
         f"The part-worths of {together} cannot be told apart, as some of their levels change only together "
-        "within the tasks: leave one of them out."
+        f"within the tasks: leave one of them out.{order}"
     )
 
 

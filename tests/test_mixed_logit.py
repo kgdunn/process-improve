@@ -157,7 +157,7 @@ def test_the_standard_error_of_the_log_likelihood_is_its_spread_over_the_seeds(s
     """Twenty fits of one study, each with its own draws: their log-likelihoods spread as each fit says (#1991).
 
     Twenty fits give the spread to about 16 percent, so it is held to a factor of two. Independent draws would
-    have a standard error two to three times the spread of these quasi-random ones.
+    have a standard error about one and a half to two times the spread of these quasi-random ones.
     """
     data, _ = simulate(sets, 40, np.random.default_rng(seed))
     fits = [choice_mixed_logit(data, PRODUCT, n_draws=100, random_state=s) for s in range(20)]

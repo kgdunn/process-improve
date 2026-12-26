@@ -545,7 +545,7 @@ def test_the_intervals_hold_the_part_worths_and_the_willingness_to_pay_as_often_
         (
             {"pack": "small"},
             np.linalg.LinAlgError,
-            r"the data do not determine every coefficient.*\['large'\] of attribute 'pack' are never shown: leave them",
+            r"the data do not determine every coefficient.*Attribute 'pack' is shown at one level only.*leave it out",
         ),
     ],
 )
@@ -592,7 +592,7 @@ _UNDETERMINED = {
     "a price that follows the brand": (
         [[(b, float("abcd".index(b))) for b, _ in task] for task in _TASKS],
         {},
-        r"coefficient\. The part-worths of \['brand', 'price'\] cannot be told apart",
+        r"coefficient\. The part-worths of \['brand', 'price'\] cannot be told apart.*leave one of them out\.$",
     ),
     "a price that is one with none of these": (
         [[(b, 2.0) for b, _ in task] for task in _TASKS],
@@ -602,7 +602,7 @@ _UNDETERMINED = {
     "an interaction whose products never differ": (
         [[("a", 0), ("b", 0)], [("b", 0), ("c", 0)], [("c", 0), ("d", 0)], [("d", 0), ("d", 1)]],
         {"interactions": [("brand", "price")]},
-        r"coefficient\. The part-worths of .*'brand:price'.* cannot be told apart",
+        r"coefficient\. The part-worths of .*'brand:price'.* cannot be told apart.*An interaction is left out before",
     ),
 }
 
