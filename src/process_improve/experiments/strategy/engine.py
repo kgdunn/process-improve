@@ -20,8 +20,10 @@ from process_improve.experiments.designs_response_surface import dsd_run_count
 from process_improve.experiments.designs_screening import plackett_burman_runs
 from process_improve.experiments.factor import Constraint, Factor, Response
 from process_improve.experiments.strategy.budget import (
+    CCD_HALF_FRACTION_FROM,
     allocate_budget,
     estimate_confirmation_runs,
+    estimate_rsm_runs,
     estimate_screening_runs,
 )
 from process_improve.experiments.strategy.domain_templates import get_domain_template
@@ -632,6 +634,20 @@ def _optimal_rsm_design(spec: DOEProblemSpec, factors: list[Factor]) -> tuple[st
     return "d_optimal", params, reason
 
 
+def _box_behnken_reason(n_factors: int) -> str:
+    """Say what a Box-Behnken design avoids, and its runs beside those of the CCD the planner would build instead.
+
+    Both designs would have the same center runs, so the difference holds for any number of them.
+    """
+    more = estimate_rsm_runs(n_factors, "box_behnken") - estimate_rsm_runs(n_factors, "ccd")
+    runs = f"{abs(more)} {'more' if more > 0 else 'fewer'} runs than" if more else "as many runs as"
+    cube = "a half fraction of the" if n_factors >= CCD_HALF_FRACTION_FROM else "the full"
+    return (
+        "A Box-Behnken design has no run with every factor at an end of its range. It takes "
+        f"{runs} a face-centered CCD on {cube} 2^{n_factors} factorial with the same center runs."
+    )
+
+
 def _rsm_design(
     spec: DOEProblemSpec,
     factors: list[Factor],
@@ -658,11 +674,11 @@ def _rsm_design(
             "ranges."
         )
     elif 3 <= n_rsm <= 7 and (domain_pref == "box_behnken" or not has_screening):
-        return "box_behnken", params, "BBD for response surface modeling - fewer runs, avoids extreme corners."
+        return "box_behnken", params, _box_behnken_reason(n_rsm)
     else:
         reason = "Face-centered CCD keeps every run within the factor ranges."
     params["alpha"] = "face_centered"
-    if n_rsm >= 6:
+    if n_rsm >= CCD_HALF_FRACTION_FROM:
         params["cube"] = "fractional"  # a resolution V half fraction, not the full 2^k cube
     return "ccd", params, reason
 

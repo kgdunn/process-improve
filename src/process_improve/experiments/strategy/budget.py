@@ -37,12 +37,12 @@ _BBD_RUNS: dict[int, int] = {
 
 #: Factors from which a CCD's cube is the resolution V half fraction, ``generate_design(...,
 #: cube="fractional")``, which is what ``recommend_strategy`` asks for; fewer take the full 2^k cube.
-_CCD_HALF_FRACTION_FROM = 6
+CCD_HALF_FRACTION_FROM = 6
 
 
 def _ccd_factorial_runs(n_factors: int) -> int:
     """Return the runs in a CCD's cube: 2^k up to five factors, the 2^(k-1) half fraction from six."""
-    return 2 ** (n_factors - 1) if n_factors >= _CCD_HALF_FRACTION_FROM else 2**n_factors
+    return 2 ** (n_factors - 1) if n_factors >= CCD_HALF_FRACTION_FROM else 2**n_factors
 
 
 # ---------------------------------------------------------------------------

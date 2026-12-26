@@ -88,3 +88,32 @@ class TestAPlanConfirmsAModelItFits:
         plan = _plan(8, "none", "no response")
         assert [s["stage_name"] for s in plan["stages"]] == ["Screening", "Confirmation"]
         assert plan["stages"][1]["purpose"].startswith("No response is given, so no optimization stage is planned")
+
+
+class TestTheReasonForABoxBehnkenDesign:
+    """EX7B-09: "fewer runs" was the reason also at four factors (as many) and at six (four more)."""
+
+    @pytest.mark.parametrize("domain", ["general", "fermentation", "food_science"])
+    @pytest.mark.parametrize("k", [3, 4, 5, 6, 7])
+    def test_the_count_it_gives_is_that_of_the_designs_built(self, k: int, domain: str) -> None:
+        """Counted on the designs ``generate_design`` builds, with the plan's center runs in both."""
+        stage = _plan(k, "validated", domain=domain)["stages"][0]
+        assert stage["design_type"] == "box_behnken"
+        centers = stage["design_params"]["n_center_points"]
+        cube = "fractional" if "on a half fraction of the 2^" in stage["purpose"] else "full"
+        assert cube == "fractional" or f"on the full 2^{k} factorial" in stage["purpose"]
+        composite = generate_design(
+            _factors(k), design_type="ccd", n_center_points=centers, alpha="face_centered", cube=cube
+        )
+        difference = stage["estimated_runs"] - composite.n_runs
+        words = (
+            "as many runs as" if not difference else f"{abs(difference)} {'more' if difference > 0 else 'fewer'} runs"
+        )
+        assert f"It takes {words}" in stage["purpose"]
+
+    def test_no_run_is_at_a_corner(self) -> None:
+        stage = _plan(3, "validated")["stages"][0]
+        design = generate_design(_factors(3), design_type="box_behnken", **stage["design_params"])
+        coded = (design.design_actual[list("ABC")].to_numpy(dtype=float) - 20) / 10
+        assert "no run with every factor at an end of its range" in stage["purpose"]
+        assert np.abs(coded).sum(axis=1).max() == pytest.approx(2)  # one factor of three is at its middle in every run
