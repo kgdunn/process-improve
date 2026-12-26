@@ -1392,7 +1392,9 @@ def generate_design(  # noqa: PLR0913
         raises ``ValueError``. For a CCD, ``"uniform_precision"`` or ``"orthogonal"``
         sets the number by Box and Hunter's rule for a rotatable design in one block
         (:func:`~process_improve.experiments.designs_response_surface.ccd_center_points`),
-        and makes the design rotatable: four factors get 7 or 12 center runs. For a CCD in
+        and takes the rotatable axial distance: four factors get 7 or 12 center runs. With a
+        fractional cube below resolution V, or a Plackett-Burman one, the design is not rotatable, so the
+        rule does not hold, and a ``UserWarning`` says so. For a CCD in
         *n_blocks* blocks, a list gives the center runs of each block, the cube blocks
         first and the axial block last, as a source prints them: ``[2, 2, 2]`` for three
         blocks. The cube blocks take the same number. Without the list, half the total,
@@ -1466,7 +1468,9 @@ def generate_design(  # noqa: PLR0913
         levels from the lowest (see :mod:`~process_improve.experiments.designs_three_level`).
         Any other design type raises ``ValueError``.
     alpha : str, float, or None
-        Axial distance for CCD designs: ``"rotatable"``, ``"face_centered"``,
+        Axial distance for CCD designs: ``"rotatable"`` (which makes the design rotatable with a
+        full cube or a fraction of resolution V or more; another cube warns, and sets
+        ``metadata["rotatable"]`` to False), ``"face_centered"``,
         ``"inscribed"``, ``"spherical"`` (``k ** 0.5`` for ``k`` factors, the distance
         of the cube's corners), ``"orthogonal"`` (the default), or a positive number.
         Any other value raises ``ValueError``.

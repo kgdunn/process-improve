@@ -321,3 +321,51 @@ class TestPlackettBurmanCubePrecision:
         vif = evaluate_design(result, metric="vif", model="quadratic")["vif"]
         [worst] = result.metadata["largest_variance_inflation"].values()
         assert max(vif.values()) == pytest.approx(worst)
+
+
+def _sphere_variances(runs: np.ndarray, radius: float) -> np.ndarray:
+    """Return the prediction variance of the second-order model at 200 random points of a sphere, over sigma^2."""
+    points = np.random.default_rng(11).normal(size=(200, runs.shape[1]))
+    points *= radius / np.linalg.norm(points, axis=1)[:, None]
+    terms, at = _quadratic(runs), _quadratic(points)
+    return np.einsum("ij,ji->i", at, np.linalg.lstsq(terms.T @ terms, at.T, rcond=None)[0])
+
+
+@pytest.mark.parametrize(
+    ("k", "cube", "options"),
+    [
+        (2, "full", {}),
+        (3, "full", {}),
+        (4, "full", {"n_replicates": 2}),
+        (5, "fractional", {}),
+        (6, "fractional", {}),
+        (7, "fractional", {"resolution": 7}),
+        (2, "fractional", {}),
+        (3, "fractional", {}),
+        (3, "plackett_burman", {}),
+        (5, "plackett_burman", {}),
+        (7, "plackett_burman", {}),
+    ],
+)
+@pytest.mark.parametrize("centers", ["uniform_precision", "orthogonal", 3])
+def test_a_design_called_rotatable_is(k: int, cube: str, options: dict, centers: str | int) -> None:
+    """Its prediction variance is the same all over a sphere, or it warns and says ``rotatable: False``.
+
+    Seven factors on a Plackett-Burman cube with ``n_center_points="uniform_precision"`` had a variance from 6.6 to
+    201 over the sphere on which the rule makes it constant, and equal to the one at the center.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = generate_design(
+            _factors(k), design_type="ccd", cube=cube, alpha="rotatable", n_center_points=centers, **options
+        )
+    said = any("it is not rotatable: its" in str(w.message) for w in caught)
+    runs = _coded(result, k)
+    variances = [_sphere_variances(runs, radius) for radius in (0.5, 1.0, float(result.alpha))]
+    constant = all(np.ptp(v) < 1e-8 * v.max() for v in variances)
+    assert constant is not said
+    assert result.metadata.get("rotatable") is (False if said else None)
+    if centers == "uniform_precision" and constant and k > 2:
+        # Box and Hunter's unit of distance is a factor's root mean square over the runs. The number of runs is whole.
+        unit = float(np.sqrt((runs**2).sum(axis=0)[0] / len(runs)))
+        assert _sphere_variances(runs, unit).mean() == pytest.approx(_sphere_variances(runs, 0.0).mean(), rel=0.1)

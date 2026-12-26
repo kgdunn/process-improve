@@ -641,6 +641,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: generate_design(_coded("ABCDEFG"), "ccd", cube="plackett_burman", alpha="face_centered"),
         r"-run Plackett-Burman cube estimates \w:\w with 1\d\.\d times the variance",
     ),
+    "Design: a small composite design that is not rotatable": (
+        lambda: generate_design(_coded("ABC"), "ccd", cube="fractional", alpha="rotatable"),
+        r"it is not rotatable: its 4-run cube aliases A with B:C",
+    ),
     "Design: a supersaturated budget that aliases factors": (
         lambda: generate_design(_coded("ABCD"), "supersaturated", budget=4),
         r"pair\(s\) of factors are fully aliased",

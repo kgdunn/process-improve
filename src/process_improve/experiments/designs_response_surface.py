@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 from scipy import optimize
 
-from process_improve._linalg import one_blas_thread, relative_tolerance
+from process_improve._linalg import is_negligible, one_blas_thread, relative_tolerance
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._classical import bbdesign, ccdesign
 from process_improve.experiments._finite_fields import MAX_ORDER, conference_matrix, conference_order_at_least
@@ -111,7 +111,8 @@ def dispatch_ccd(  # noqa: PLR0913
         geometry (``"circumscribed"``, ``"faced"`` or ``"inscribed"``); and
         ``alpha_rule``, how alpha was chosen (``"orthogonal"``, ``"rotatable"``,
         ``"face_centered"``, ``"inscribed"``, ``"spherical"``, ``"orthogonal_blocks"``
-        or ``"user"``);
+        or ``"user"``); ``rotatable``, False when the rule ``"rotatable"`` does not make the design so, as
+        its cube is of resolution IV or less (a warning says it too);
         and ``axial_portion``, which rows are the axial runs and their center runs.
 
     Raises
@@ -173,6 +174,7 @@ def dispatch_ccd(  # noqa: PLR0913
             "alpha_value": distance,
             "face": _geometry(distance),
             "alpha_rule": rule,
+            **_warn_if_not_rotatable(rule, cube_runs, [f.name for f in factors]),
         }
         n_cube_runs = len(cube_runs)
     # Rows run cube, cube center runs, axial runs, axial center runs; mark the axial portion.
@@ -999,6 +1001,36 @@ def _warn_of_inflated_variance(meta: dict) -> None:
         UserWarning,
         stacklevel=user_stacklevel(),
     )
+
+
+def _warn_if_not_rotatable(rule: str, cube: np.ndarray, names: list[str]) -> dict[str, bool]:
+    """Warn when the rule ``"rotatable"`` does not make a composite design on this cube rotatable, and record it.
+
+    It does when no product of one to four different factors has a sum over the cube, as holds for a full
+    factorial and a fraction of resolution V (Box and Hunter 1957). A smaller cube aliases a main effect or an
+    interaction with an interaction, and the axial runs, each with one factor off its center, cannot undo that.
+    """
+    if rule != "rotatable":
+        return {}
+    k = cube.shape[1]
+    pairs = list(itertools.combinations(range(k), 2))
+    products = np.column_stack([np.ones(len(cube)), cube, *(cube[:, i] * cube[:, j] for i, j in pairs)])
+    sums = np.abs(products.T @ products[:, k + 1 :])  # of one to four different factors, as a square x_i^2 is 1
+    sums[k + 1 + np.arange(len(pairs)), np.arange(len(pairs))] = 0.0  # a product with itself
+    if is_negligible(sums, len(cube)).all():
+        return {}
+    effect, pair = np.unravel_index(int(sums.argmax()), sums.shape)
+    labels = ["the mean", *names, *(f"{names[i]}:{names[j]}" for i, j in pairs)]
+    warnings.warn(
+        f"This composite design has the axial distance that makes a design rotatable, {len(cube)} ** 0.25, but it is "
+        f"not rotatable: its {len(cube)}-run cube aliases {labels[int(effect)]} with {labels[k + 1 + int(pair)]}, "
+        "wholly or in part, so the variance of a prediction depends on the direction from the center as well as on the "
+        "distance. Box and Hunter's numbers of center runs ('uniform_precision' and 'orthogonal') hold for a "
+        "rotatable design only. Use cube='full', or a fraction of resolution V or more.",
+        UserWarning,
+        stacklevel=user_stacklevel(),
+    )
+    return {"rotatable": False}
 
 
 def _refuse_split_small_cube(cube: str, k: int, n_blocks: int | None) -> None:
