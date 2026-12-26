@@ -68,6 +68,21 @@ def test_generate_design_puts_the_regular_simplex_inside_the_ranges_with_center_
     assert design.metadata["scale"] == pytest.approx(1 / 3)
 
 
+@pytest.mark.parametrize("k", [3, 7, 11])
+def test_inside_the_ranges_a_slope_of_the_simplex_has_k_times_the_variance_of_a_two_level_design_s(k):
+    """The module said that it estimates every slope as precisely: that holds at the published scale alone."""
+
+    def slope_variances(runs):
+        model = np.column_stack([np.ones(len(runs)), runs])
+        return np.diag(np.linalg.inv(model.T @ model))[1:]
+
+    two_level = runs_of(generate_design(factors_of(k), design_type="plackett_burman", n_center_points=0))
+    simplex = runs_of(generate_design(factors_of(k), design_type="regular_simplex", n_center_points=0))
+    assert len(two_level) == len(simplex) == k + 1
+    assert slope_variances(simplex) == pytest.approx(k * slope_variances(two_level))
+    assert slope_variances(regular_simplex(k)) == pytest.approx(slope_variances(two_level))
+
+
 def test_generate_design_takes_no_center_run_for_the_regular_simplex():
     assert generate_design(factors_of(5), design_type="regular_simplex", n_center_points=0).n_runs == 6
 

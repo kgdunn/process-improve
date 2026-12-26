@@ -1257,7 +1257,7 @@ def dispatch_dsd(
         Coded design matrix (categorical factors at -1 / +1) and metadata:
         ``construction``, ``conference_order``, ``fake_factors`` and, with categorical
         factors, ``n_categorical`` and ``categorical_method``. Without a ``budget``, when
-        the order steps up (21, 22, 33 or 34 factors), a ``note`` says so and a
+        the order steps up (21, 22, 33, 34, 35 or 36 factors, say), a ``note`` says so and a
         ``UserWarning`` gives the same text.
 
     References

@@ -1315,7 +1315,8 @@ def generate_design(  # noqa: PLR0913
         ``"plackett_burman"``, ``"box_behnken"``, ``"doehlert"`` (a quadratic design of
         ``k^2 + k`` runs on a shell, plus center runs, that can be moved onto one of its runs or given
         another factor: see :mod:`~process_improve.experiments.designs_doehlert`),
-        ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs) and
+        ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs; inside the
+        ranges its slopes have ``k`` times the variance of a two-level design's in as many runs) and
         ``"koshal"`` (one factor at a time, a run per coefficient of ``model_type``): see
         :mod:`~process_improve.experiments.designs_saturated`, ``"three_level_screening"`` (27 runs in
         up to 13 factors, any five of which fit the full quadratic model: see
