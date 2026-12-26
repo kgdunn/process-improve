@@ -30,11 +30,11 @@ def _sets() -> pd.DataFrame:
 
 
 def segmented(sizes: tuple[int, ...] = SIZES, seed: int = 11) -> pd.DataFrame:
-    """Return the picks of respondents in two segments, each with the part-worths of ``SEGMENTS``, from ten sets."""
+    """Return the picks of respondents in the segments of ``SEGMENTS``, ``sizes`` of each, from ten sets."""
     sets = _sets()
     rng = np.random.default_rng(seed)
     parts, first = [], 0
-    for mean, size in zip(SEGMENTS, sizes, strict=True):
+    for mean, size in zip(SEGMENTS, sizes, strict=False):
         part, _ = simulate(sets, size, rng, spread=np.zeros(4), mean=mean)
         parts.append(part.assign(respondent=part["respondent"] + first))
         first += size
@@ -159,6 +159,43 @@ def test_the_start_with_the_largest_likelihood_is_kept() -> None:
     assert fit["log_likelihood"] == pytest.approx(largest, abs=1e-6)
     assert fit["starts_at_best"] >= 1
     assert (fit["membership"][3].iloc[-6:] > 0.9).all()
+
+
+def _rate_of_one_start(sizes: tuple[int, ...], n_classes: int, n: int, seed: int = 0) -> float:
+    """Return the fraction of ``n`` simulated studies whose fit warns that one start reached its likelihood.
+
+    The warning is raised when ``starts_at_best`` is 1, and only then.
+    """
+    warned = 0
+    for study in range(n):
+        data = segmented(sizes, seed=1000 * seed + study)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            found = choice_latent_class(data, PRODUCT, n_classes, random_state=study)
+        said = sum("Only one of the 10 random starts" in str(each.message) for each in caught)
+        assert said == (found["starts_at_best"] == 1)
+        warned += said
+    return warned / n
+
+
+@pytest.mark.slow
+def test_segments_far_apart_are_found_by_more_than_one_start() -> None:
+    """Two segments far apart, 40 respondents, 200 studies: a second start finds the same fit, and nothing is said.
+
+    None of 1,000 such studies (seeds 0 to 4) gave the warning; the bound is the 5 percent it may cost at most.
+    """
+    assert _rate_of_one_start((25, 15), 2, 200) <= 0.05
+
+
+@pytest.mark.slow
+def test_a_likelihood_that_one_start_reached_is_reported() -> None:
+    """Forty respondents of one segment, fitted with three classes: a start often finds what no other does (#1991).
+
+    The warning came in 30 percent of 200 such studies (28 to 35 percent of 40 for seeds 0 to 4), and in 42
+    percent of 125 fitted with four classes. In the others two or more starts agree, which is no proof that the
+    three classes are there: the information criteria judge that.
+    """
+    assert _rate_of_one_start((40,), 3, 40) > 0.1
 
 
 @pytest.mark.slow

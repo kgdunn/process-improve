@@ -117,7 +117,7 @@ def test_a_balanced_design_is_used_when_one_is_built():
 
 @pytest.mark.parametrize(
     ("n_items", "n_sets", "items_per_set"),
-    [(7, 8, 3), (10, 8, 5), (12, 9, 4), (5, 3, 2), (9, 12, 4), (20, 15, 5), (4, 2, 3), (16, 20, 4)],
+    [(7, 8, 3), (10, 8, 5), (12, 9, 4), (5, 4, 2), (9, 12, 4), (20, 15, 5), (4, 2, 3), (16, 20, 4)],
 )
 def test_every_design_is_as_even_as_its_sizes_allow(n_items, n_sets, items_per_set):
     design = maxdiff_design(n_items, n_sets, items_per_set, random_state=3)
@@ -216,13 +216,73 @@ def test_the_design_is_reproducible_from_a_seed():
         ((2, 2, 2), ValueError, "at least 3 items, not 2"),
         ((7, 7, 7), ValueError, "items_per_set must be from 2 to 6, not 7"),
         ((7, 7, 1), ValueError, "items_per_set must be from 2 to 6, not 1"),
-        ((10, 2, 3), ValueError, "2 sets of 3 show 6 items in all, fewer than the 10 items: n_sets must be at least 4"),
+        ((10, 2, 3), ValueError, "2 sets of 3 show 6 items in all, fewer than the 10 items: n_sets must be at least 5"),
+        ((10, 2, 3, 9), ValueError, "fewer than the 10 items: n_sets must be at least 4 to show every item"),
+        ((12, 3, 4), ValueError, "groups never shown together.*n_sets must be at least 4, or n_versions at least 2"),
         ((7, 7, 3, 0), ValueError, "n_versions must be at least 1, not 0"),
     ],
 )
 def test_sizes_that_cannot_be_a_study_are_refused(arguments, error, match):
     with pytest.raises(error, match=match):
         maxdiff_design(*arguments)
+
+
+def groups_of(sets: pd.DataFrame, n_items: int) -> list[set[int]]:
+    """Return the groups of items that the sets join, by a search outward from one item at a time."""
+    shown = [set(frame["item"]) for _, frame in sets.groupby(["version", "set"])]
+    left, groups = set(range(1, n_items + 1)), []
+    while left:
+        reached, ahead = set(), {min(left)}
+        while ahead:
+            reached |= ahead
+            ahead = set().union(*(s for s in shown if s & ahead)) - reached
+        groups.append(reached)
+        left -= reached
+    return groups
+
+
+@pytest.mark.parametrize("sizes", [(9, 4, 3), (13, 4, 4), (20, 7, 4), (12, 12, 2)])
+def test_the_items_of_a_small_design_are_connected_and_its_answers_are_analysed(sizes):
+    """Sizes of which about half the designs fell into groups, whose answers maxdiff_analysis then refused (#1991)."""
+    n_items, n_sets, items_per_set = sizes
+    for seed in range(5):
+        design = maxdiff_design(*sizes, random_state=seed)
+        assert groups_of(design["sets"], n_items) == [set(range(1, n_items + 1))]
+        shown = np.diag(design["concurrences"])
+        showings = n_sets * items_per_set
+        assert (shown.min(), shown.max()) == (showings // n_items, -(-showings // n_items))
+        data = simulate(design, np.linspace(-0.5, 0.5, n_items), 60, np.random.default_rng(seed))
+        assert np.isfinite(maxdiff_analysis(data)["scores"].to_numpy()).all()
+
+
+@pytest.mark.slow
+def test_every_design_connects_its_items_from_the_fewest_sets_that_can():
+    """A set of k joins at most k - 1 items to the others, so v items take (v - 1) / (k - 1) sets, not one less."""
+    for n_items, items_per_set in itertools.product(range(4, 31), range(2, 7)):
+        if items_per_set >= n_items:
+            continue
+        fewest = math.ceil((n_items - 1) / (items_per_set - 1))
+        for n_sets, seed in itertools.product((fewest, fewest + 1), range(5)):
+            design = maxdiff_design(n_items, n_sets, items_per_set, random_state=seed)
+            assert len(groups_of(design["sets"], n_items)) == 1, (n_items, n_sets, items_per_set, seed)
+        with pytest.raises(ValueError, match=f"n_sets must be at least {fewest}"):
+            maxdiff_design(n_items, fewest - 1, items_per_set)
+
+
+@pytest.mark.parametrize(
+    ("sizes", "n_versions"),
+    # two versions of (6, 3, 2) are pairings drawn at random: some need the labels of two items exchanged to join
+    [((6, 3, 2), 2), ((12, 3, 4), 2), ((13, 4, 4), 2), ((30, 4, 8), 2), ((20, 5, 4), 2), ((9, 3, 3), 4)],
+)
+def test_the_versions_together_connect_the_items_that_one_cannot(sizes, n_versions):
+    """Each respondent sees few of the pairs; over the versions every item is joined, each version alike."""
+    n_items, _, items_per_set = sizes
+    for seed in range(20):
+        design = maxdiff_design(*sizes, n_versions=n_versions, random_state=seed)
+        sets, balance = design["sets"], design["balance"]
+        assert len(groups_of(sets, n_items)) == 1
+        assert (sets.groupby(["version", "set"])["item"].nunique() == items_per_set).all()
+        assert all(balance.loc[1].equals(balance.loc[version]) for version in range(2, n_versions + 1))
 
 
 def test_positions_are_even_for_any_layout():
@@ -294,6 +354,25 @@ def test_two_items_have_a_closed_form():
     )
     assert found["log_likelihood"] == pytest.approx(first * math.log(p) + (n - first) * math.log(1 - p))
     assert found["log_likelihood_null"] == pytest.approx(n * math.log(0.5))
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_twice_the_difference_of_two_scores_is_the_log_of_the_odds(seed):
+    """The factor of 2 that the module's notes state, from the counts of 24,000 simulated sets and no model (#1991)."""
+    true = np.array([0.6, 0.2, -0.2, -0.6])
+    design = maxdiff_design(4, 4, 3, random_state=1)
+    data = simulate(design, true, 6000, np.random.default_rng(seed))
+    scores = maxdiff_analysis(data)["scores"]["score"].to_numpy()
+    items = data["item"].to_numpy()
+    best, worst = items[data["best"]], items[data["worst"]]  # one of each per set, in the order of the sets
+    assert len(best) == 24_000
+    for i, j in itertools.combinations(range(4), 2):
+        forward, reverse = ((best == a) & (worst == b) for a, b in ((i, j), (j, i)))
+        log_odds = math.log(forward.sum() / reverse.sum())
+        error = math.sqrt(1 / forward.sum() + 1 / reverse.sum())
+        assert log_odds == pytest.approx(2 * (true[i] - true[j]), abs=4 * error)
+        assert log_odds == pytest.approx(2 * (scores[i] - scores[j]), abs=4 * error)
+        assert log_odds > scores[i] - scores[j] + 4 * error  # the difference itself is not the log of the odds
 
 
 def test_the_scores_maximize_the_likelihood_written_from_its_definition(study):
@@ -428,6 +507,29 @@ def test_only_the_clustered_intervals_hold_when_respondents_differ():
             held[which] += ((scores["ci_low"] <= target) & (target <= scores["ci_high"])).mean()
     assert held[0] / n == pytest.approx(0.95, abs=0.02)
     assert held[1] / n < 0.90
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", range(3))
+def test_an_item_that_divides_the_respondents_is_ranked_too_low(seed):
+    """The limit that the docstring states: the item with the highest average score comes second (#1991).
+
+    Respondents differ about the first item alone, with a standard deviation of 3. Its true average is above
+    the second item's, its pooled score is below, and the spread of its counts over the respondents shows why.
+    """
+    average = np.array([0.55, 0.5, 0.3, 0.3, 0.3, 0.3])
+    design = maxdiff_design(6, 10, 3, random_state=seed)
+    spread = np.array([3.0, 0, 0, 0, 0, 0])
+    data = simulate(design, average, 20_000, np.random.default_rng(seed), spread=spread)
+    scores = maxdiff_analysis(data)["scores"]
+    error = np.hypot(*scores["std_error"].iloc[:2])
+    assert scores["score"].iloc[1] - scores["score"].iloc[0] > 2 * error
+    few = data[data["respondent"] < 200]
+    own = pd.DataFrame({who: maxdiff_counts(rows)["count_score"] for who, rows in few.groupby("respondent")})
+    each = own.std(axis=1)
+    assert each.iloc[0] > 1.5 * each.iloc[1:].max()
+    alike = maxdiff_analysis(simulate(design, average, 20_000, np.random.default_rng(seed)))["scores"]["score"]
+    assert alike.iloc[0] > alike.iloc[1]  # with one taste the order is right
 
 
 # --------------------------------------------------------------------------- refusals
