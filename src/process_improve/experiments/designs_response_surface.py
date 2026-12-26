@@ -95,7 +95,9 @@ def dispatch_ccd(  # noqa: PLR0913
     center_runs_per_block : list[int] or None
         The center runs of each block, the cube blocks first and the axial block last,
         summing to *n_center_points*. ``None`` puts half of *n_center_points*, rounded
-        down, with the cube runs and the rest with the axial runs.
+        down, with the cube runs and the rest with the axial runs; when the axial distance is chosen
+        to block the design orthogonally, the cube runs take the number nearest to half that
+        their blocks can share equally.
 
     Returns
     -------
@@ -126,10 +128,13 @@ def dispatch_ccd(  # noqa: PLR0913
         raise ValueError(f"cube must be 'full', 'fractional' or 'plackett_burman', got {cube!r}.")
     k = len(factors)
     _refuse_split_small_cube(cube, k, n_blocks)
-    # The center runs with the cube runs and with the axial runs: as given block by block, or half and half.
-    n_center_cube = n_center_points // 2 if center_runs_per_block is None else sum(center_runs_per_block[:-1])
-    centers = (n_center_cube, n_center_points - n_center_cube)
     blocked = n_blocks is not None and n_blocks > 1 and alpha is None
+    # The center runs with the cube runs and with the axial runs: as given block by block, or half and half.
+    if center_runs_per_block is not None:
+        n_center_cube = sum(center_runs_per_block[:-1])
+    else:
+        n_center_cube = _half_the_center_runs(n_center_points, (n_blocks or 2) - 1 if blocked else 1)
+    centers = (n_center_cube, n_center_points - n_center_cube)
 
     def axial_distance(n_cube_runs: int) -> tuple[float, str]:
         """Return the axial distance for a cube of *n_cube_runs* runs, and the rule that chose it."""
@@ -161,6 +166,20 @@ def dispatch_ccd(  # noqa: PLR0913
     # Rows run cube, cube center runs, axial runs, axial center runs; mark the axial portion.
     axial = np.arange(len(coded_matrix)) >= n_cube_runs + centers[0]
     return coded_matrix, {**meta, **cube_meta, "axial_portion": axial.tolist()}
+
+
+def _half_the_center_runs(n_center_points: int, n_cube_blocks: int) -> int:
+    """Return the center runs that go with the cube: half, rounded down, or the nearest number its blocks can share.
+
+    The blocks are orthogonal to the squares only when each cube block has as many center runs (Box and Hunter
+    1957). Of two numbers as near, the cube takes the larger: six center runs in two cube blocks and an axial
+    block are two in each.
+    """
+    half = n_center_points // 2
+    if half % n_cube_blocks == 0:
+        return half
+    shared = range(0, n_center_points + 1, n_cube_blocks)
+    return min(shared, key=lambda n: (abs(2 * n - n_center_points), -n))
 
 
 def _full_ccd(

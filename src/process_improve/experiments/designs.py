@@ -1393,7 +1393,9 @@ def generate_design(  # noqa: PLR0913
         *n_blocks* blocks, a list gives the center runs of each block, the cube blocks
         first and the axial block last, as a source prints them: ``[2, 2, 2]`` for three
         blocks. The cube blocks take the same number. Without the list, half the total,
-        rounded down, goes to the cube blocks and the rest to the axial block.
+        rounded down, goes to the cube blocks and the rest to the axial block; without *alpha*, the
+        cube blocks take the number nearest to half that they can share equally, as the
+        orthogonal blocks need: of three center runs in three blocks, each block has one.
     n_replicates : int
         Number of replicates of the design's runs, center runs excepted but for an
         ORTH-augment DSD's own (default 1 = no replication): a 2^3 factorial with ``n_center_points=3`` and

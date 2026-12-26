@@ -320,6 +320,7 @@ def test_a_replicated_cube_goes_to_blocks_whole(n_replicates: int, n_blocks: int
     """The cube blocks of a central composite design are those of a factorial: two replicates in two lost ABC."""
     result = _design(3, "ccd", n_replicates=n_replicates, n_blocks=n_blocks)
     assert result.metadata["blocking"]["confounded_with"] == confounded
+    assert result.metadata["blocking"]["orthogonal"]
     runs = _coded(result)
     cube = np.all(np.abs(runs) == 1, axis=1)
     explained = _explained(runs[cube], result.design["Block"].to_numpy()[cube], 3)
