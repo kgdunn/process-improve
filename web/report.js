@@ -6,7 +6,7 @@
 // The functions here turn the study's data into HTML and know nothing of the page; app.js adds what Learn shows,
 // copied from the page, and its charts as images.
 
-import { GOALS, escape, isCategorical, isSeveral, levelsOf, listNames, responsesOf } from "./logic.js";
+import { GOALS, dayOn, escape, isCategorical, isSeveral, levelsOf, listNames, responsesOf } from "./logic.js";
 import { marked } from "./numbers.js";
 
 /**
@@ -42,13 +42,12 @@ export async function sha256(text) {
 }
 
 /**
- * A moment as the stamp gives it: the date as the reader's browser writes dates, the minute on a 24-hour clock, and
- * the time zone, since a report is read elsewhere. ``locale`` and ``timeZone`` are for the tests.
+ * A moment as the stamp gives it: the day (logic.js dayOn), the minute on a 24-hour clock, and the time zone, since a
+ * report is read elsewhere. ``timeZone`` is for the tests.
  */
-export function whenWords(date, locale = undefined, timeZone = undefined) {
-  const day = date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone });
-  const time = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short", timeZone });
-  return `${day}, ${time}`;
+export function whenWords(date, timeZone = undefined) {
+  const time = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short", timeZone });
+  return `${dayOn(date, timeZone)}, ${time}`;
 }
 
 /** What the numbers were computed on: Python, Pyodide when the page ran in a browser, and the numeric packages. */

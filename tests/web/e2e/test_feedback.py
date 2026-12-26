@@ -294,8 +294,12 @@ def test_the_footer_and_a_report_name_the_version_the_app_was_built_from(context
     assert relay.reports[0]["context"]["commit"] == f"{commit}, 13 November 2026"
 
 
+@pytest.mark.parametrize("context_options", [{"locale": locale} for locale in ("en-US", "de-DE", "en-GB")])
 def test_the_footer_gives_the_time_of_the_version_in_the_reader_s_time_zone(context, site, plotly_js):
-    """A build that names the moment of its commit is dated to the minute, on a 24-hour clock, where the reader is."""
+    """A build that names the moment of its commit is dated to the minute, on a 24-hour clock, where the reader is.
+
+    The day comes first, in English, whatever the browser's language.
+    """
     moment = "2026-11-13T22:05:30+00:00"
     built = {"plotly_js": plotly_js[0], "commit": "88ccccbbe212e09c53d9f69b3ee7193262cc165a", "committed_at": moment}
     context.route(f"{site}wheels/manifest.json", lambda route: route.fulfill(json={**built, "committed": "2026-11-13"}))
@@ -303,15 +307,11 @@ def test_the_footer_gives_the_time_of_the_version_in_the_reader_s_time_zone(cont
     page.goto(f"{site}?example=worked")
     first_paint_done(page)
     said = page.locator("footer #version").text_content()
-    # The browser says how it writes that day and which hour it is here: 22:05 in a browser at UTC.
+    # The browser says which day and hour it is here: the 13th at 22:05 in a browser at UTC.
     day, hour, minute = page.evaluate(
-        """m => { const d = new Date(m);
-          const day = d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
-          return [day, d.getHours(), d.getMinutes()]; }""",
-        moment,
+        "m => { const d = new Date(m); return [d.getDate(), d.getHours(), d.getMinutes()]; }", moment
     )
-    assert said == f"Version 88ccccb, {day}, {hour:02d}:{minute:02d}."
-    assert "2026" in day
+    assert said == f"Version 88ccccb, {day} November 2026, {hour:02d}:{minute:02d}."
 
 
 def test_a_page_that_was_not_built_shows_no_version(page):

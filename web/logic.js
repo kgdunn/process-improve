@@ -181,17 +181,19 @@ export function dayWords(day) {
   return named && Number(date) >= 1 && Number(date) <= 31 ? `${Number(date)} ${named} ${year}` : null;
 }
 
+/** The day of a Date in words, day first whatever the browser's language: "13 November 2026", in ``timeZone`` or the reader's own. */
+export const dayOn = (date, timeZone = undefined) =>
+  date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone });
+
 /**
  * A moment in words, in the reader's own time zone and on a 24-hour clock, as the footer dates a version:
  * "13 November 2026, 16:42" for "2026-11-13T16:42:07+01:00" read in that zone; null for what is no moment.
  */
-export function momentWords(moment, locale = undefined) {
+export function momentWords(moment) {
   const at = new Date(typeof moment === "string" ? moment : Number.NaN);
   if (Number.isNaN(at.getTime())) return null;
-  // The date as the reader's browser writes dates (``locale`` is for the tests), and the time on a 24-hour clock.
-  const day = at.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
   const two = (n) => String(n).padStart(2, "0");
-  return `${day}, ${two(at.getHours())}:${two(at.getMinutes())}`;
+  return `${dayOn(at)}, ${two(at.getHours())}:${two(at.getMinutes())}`;
 }
 
 /**

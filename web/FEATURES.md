@@ -1270,8 +1270,8 @@ Also:
     for your new studies too, in this browser. With a comma, the page writes 1,5 in its
     sentences, tables, equations and charts, and reads 1,5 where you type a range; a new
     reader starts with the period, whatever the browser's language. The Python code, the
-    limits as you typed them, and the notes and reasons Python writes keep the period. Dates are written as your browser writes
-    them. A study with settings is saved in study format 12. A workbook
+    limits as you typed them, and the notes and reasons Python writes keep the period. Dates are written day first, 25 November 2026,
+    whatever the browser's language. A study with settings is saved in study format 12. A workbook
     carries them too. The Python shown names the study's color map where the code draws one
     itself, and redraws in it the surface of a figure the library draws in batlow.
     The significance level is 0.05 unless you change it, and the confidence of
