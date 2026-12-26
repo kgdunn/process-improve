@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import pathlib
 import pickle
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -2233,3 +2234,51 @@ def test_a_model_pickled_before_columns_were_left_out_reads_every_column(
     expected = model.transform(rows)
     del model._unobserved_columns
     pd.testing.assert_frame_equal(model.transform(rows), expected)
+
+
+def _new_row_t2_limit(level: float, a: int, n: int) -> float:
+    """Tracy, Young and Mason (1992): ``A (N^2 - 1) / (N (N - A))`` times the F quantile."""
+    return a * (n**2 - 1) / (n * (n - a)) * stats.f.ppf(level, a, n - a)
+
+
+@pytest.mark.parametrize("estimator", [AdaptivePCA, AdaptivePLS])
+def test_a_model_pickled_before_the_wider_limits_learns_up_to_those_it_would_have(
+    estimator: type, synthetic_pls_data: tuple[pd.DataFrame, pd.DataFrame]
+) -> None:
+    """A model pickled before #1971 kept no limits to learn up to (99.9% at the default 95%).
+
+    That of T2 is the limit for a new row, by hand; that of the SPE is the SPE limit the model has.
+    """
+    X, y = synthetic_pls_data
+    model = estimator(n_components=2).fit(*((X,) if estimator is AdaptivePCA else (X, y)))
+    expected = _new_row_t2_limit(0.999, 2, len(X))
+    assert model._t2_learn_limit == pytest.approx(expected, rel=1e-10)
+    del model._t2_learn_limit, model._spe_learn_limit_0
+    kept = pickle.dumps(model)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the rows it learns from are new ones, so no kind of row is left to the default
+        old = pickle.loads(kept)  # noqa: S301 - a model this test pickled
+    assert old._t2_learn_limit == pytest.approx(expected, rel=1e-10)
+    assert old._spe_learn_limit_0 == model._spe_limit_0
+
+
+def test_a_pickled_soft_sensor_keeps_the_xx_of_the_rows_with_a_response(
+    synthetic_pls_data: tuple[pd.DataFrame, pd.DataFrame],
+) -> None:
+    """Rows with no response part the two X'X (#1971): a restored model has both, and goes on as the original does.
+
+    One X'X serves for both until then, as no row has come without a response.
+    """
+    X, y = synthetic_pls_data
+    settings = {"forgetting_factor": 0.05, "update_when_out_of_control": True}
+    model = AdaptivePLS(n_components=2, **settings).fit(X[:150], y[:150])
+    model.update(X.iloc[150].to_numpy(), y.iloc[150].to_numpy())
+    assert model._XtX_at_responses is model.XtX_
+    for i in range(151, 160):
+        model.update(X.iloc[i].to_numpy())
+    assert not np.allclose(model._XtX_at_responses, model.XtX_, rtol=1e-3)
+    restored = pickle.loads(pickle.dumps(model))  # noqa: S301 - a model this test pickled
+    np.testing.assert_array_equal(restored._XtX_at_responses, model._XtX_at_responses)
+    for one in (model, restored):
+        one.update(X.iloc[160].to_numpy(), y.iloc[160].to_numpy())
+    np.testing.assert_array_equal(restored._beta_scaled, model._beta_scaled)

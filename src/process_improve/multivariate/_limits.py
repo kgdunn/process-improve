@@ -222,7 +222,8 @@ def spe_limit_for(
         spe = spe_as_new_rows(spe, t2, weights)
     spe, weights = _known(spe, spe, weights)
     if judged_rows == "new" and spe.size < 2:
-        return float("inf")  # as many components as the rows allow: no residual says what a new row's is
+        # As many components as the rows allow: no residual says what a new row's is
+        return float("inf")  # pragma: no mutate - float('INF') is the same value
     return spe_calculation(spe, conf_level=conf_level, weights=weights)
 
 
@@ -275,7 +276,12 @@ def spe_limit(model: BaseEstimator, conf_level: float = 0.95, *, judged_rows: Ju
     """
     check_is_fitted(model, "spe_")  # pragma: no mutate - None checks the same fitted state
 
-    if judged_rows == "new" and getattr(model, "_RECORDED_WHEN_NEW", False):
+    recorded_when_new = getattr(
+        model,
+        "_RECORDED_WHEN_NEW",
+        False,  # pragma: no mutate - the if below reads None as False
+    )
+    if judged_rows == "new" and recorded_when_new:
         judged_rows = "fitted"  # the rows of an adaptive model's spe_ were new to it when they were judged
     return spe_limit_for(
         judged_rows,

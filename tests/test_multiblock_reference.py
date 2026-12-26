@@ -3801,3 +3801,21 @@ def test_block_contribution_scalings_skip_the_missing_cells(estimator: str) -> N
     row_total = np.nansum(np.abs(stacked), axis=1, keepdims=True)
     for name in model.block_names_:
         np.testing.assert_allclose(within[name], raw[name].to_numpy() / row_total, rtol=1e-14)
+
+
+def test_the_randomization_test_fits_blocks_with_gaps_as_the_model_was_fitted() -> None:
+    """With missing cells the permuted fits are masked too: the first component's null is that of refitted models.
+
+    Each refit has the same blocks and the rows of Y permuted, so its first component is the one the test fits.
+    """
+    rng = np.random.default_rng(5)
+    blocks = {"a": pd.DataFrame(rng.standard_normal((12, 3))), "b": pd.DataFrame(rng.standard_normal((12, 2)))}
+    y = pd.DataFrame({"y": 0.3 * blocks["a"][0] + rng.standard_normal(12)})
+    blocks["a"].iloc[2, 1] = blocks["b"].iloc[7, 0] = np.nan
+    model = MBPLS(n_components=1).fit(blocks, y)
+    draws = np.random.default_rng(11)
+    refitted = [MBPLS(n_components=1).fit(blocks, y.iloc[draws.permutation(12)]) for _ in range(20)]
+    exceed = sum(_association(one)[0] >= _association(model)[0] for one in refitted)
+    assert 0 < exceed < 20
+    result = randomization_test_mbpls(model, blocks, y, n_permutations=20, random_state=11)
+    assert result.loc[1, "risk_pct"] == pytest.approx(100.0 * (exceed + 1) / 21, rel=1e-12)

@@ -16,6 +16,7 @@ from scipy import stats
 from process_improve.multivariate._limits import (
     ellipse_coordinates,
     hotellings_t2_limit,
+    spe_as_new_rows,
     spe_calculation,
     spe_limit,
     spe_limit_for,
@@ -256,7 +257,8 @@ def test_the_block_spe_limits_take_the_rows_they_judge(estimator):
     rows = pd.DataFrame(two_factor_rows(rng, 25, 9, rng.normal(size=(2, 9))), columns=list("abcdefghi"))
     blocks = {"one": rows[list("abcd")], "two": rows[list("efghi")]}
     y = pd.DataFrame({"y": rows.sum(axis=1)})
-    model = estimator(n_components=2).fit(*((blocks,) if estimator is MBPCA else (blocks, y)))
+    # Three components, so that the last is not the second too
+    model = estimator(n_components=3).fit(*((blocks,) if estimator is MBPCA else (blocks, y)))
     kept = 1 - 1 / 25 - model.super_hotellings_t2_.iloc[:, -1].to_numpy() / 24
     spe = {name: model.block_spe_[name].iloc[:, -1].to_numpy() for name in blocks}
     for name in blocks:
@@ -417,3 +419,21 @@ def test_the_ellipse_needs_the_component_count_and_the_row_count():
         ellipse_coordinates(1, 1, scaling_factor_for_scores=SCALES, n_rows=25)
     with pytest.raises(ValueError, match="n_rows must be positive; got 0"):
         ellipse_coordinates(1, 2, n_components=2, scaling_factor_for_scores=SCALES)
+
+
+def test_the_new_row_spe_reads_values_held_as_objects():
+    """A column of a frame that also holds text has object values, and None where a row has no SPE or T2."""
+    spe, t2 = pd.Series([2.0, None, 3.0, 1.0], dtype=object), pd.Series([1.5, 0.5, None, 0.0], dtype=object)
+    # By hand: the leverage of the first row is 1/4 + 1.5/3, and that of the last 1/4
+    expected = [2.0 / 0.25, np.nan, np.nan, 1.0 / 0.75]
+    np.testing.assert_allclose(spe_as_new_rows(spe, t2), expected, rtol=1e-12)
+    # The limits leave out the row with no SPE
+    t2 = pd.Series([0.5, None, 0.0, 0.0], dtype=object)
+    known = np.array([2.0, 3.0, 1.0])
+    assert spe_limit_for("fitted", spe, t2, 0.95) == pytest.approx(moment_matched_limit(known, 0.95), rel=1e-10)
+    by_hand = moment_matched_limit(known / (1 - 1 / 3 - np.array([0.5, 0.0, 0.0]) / 2), 0.95)
+    assert spe_limit_for("new", spe, t2, 0.95) == pytest.approx(by_hand, rel=1e-10)
+    # A T2 that is not a number is refused, whichever rows are judged
+    for judged_rows in ("fitted", "new"):
+        with pytest.raises(ValueError, match="could not convert string to float: 'low'"):
+            spe_limit_for(judged_rows, spe, ["low", 0.5, 0.0, 0.0], 0.95)

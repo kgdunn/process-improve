@@ -377,7 +377,11 @@ def _heldout_pass(folds: list[_Fold], y_values: np.ndarray, n_components: int) -
 
             residual = np.where(observed, residual_prev - np.outer(t, c_original), 0.0)
             press_y[a] += (residual**2).sum(axis=0)
-            squared_error[a, fold.test] = np.where(observed, residual**2, np.nan)
+            squared_error[a, fold.test] = np.where(
+                observed,
+                residual**2,
+                np.nan,  # pragma: no mutate - None reads as NaN in a float array
+            )
             residual_prev = residual
 
     with np.errstate(invalid="ignore"):  # no weight (every t or c~ is 0) leaves a numerator of 0: 0 / 0
