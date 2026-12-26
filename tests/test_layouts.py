@@ -150,6 +150,47 @@ class TestEstimateMissing:
         )
         assert residuals[runs["y"].isna()].to_numpy() == pytest.approx(0.0, abs=1e-9)
 
+    def test_estimates_that_use_up_the_error_are_refused(self):
+        """EX2-07: 6 runs in 2 blocks leave (2 - 1)(3 - 1) = 2 for error, and 2 estimates take them: F was 0.0."""
+        two, one = [[10.0, np.nan, 15.0], [11.0, 13.5, np.nan]], [[10.0, np.nan, 15.0], [11.0, 13.5, 16.0]]
+        with pytest.raises(ValueError, match="2 residual degrees of freedom and its estimates take 2, one each"):
+            estimate_missing(_two_way(two), "y ~ C(row) + C(column)")
+        table = estimate_missing(_two_way(one), "y ~ C(row) + C(column)")["approximate_anova"]
+        assert table[-1]["df"] == 1.0
+        assert all(0 < row["f"] < np.inf and 0 < row["p_value"] < 1 for row in table[:-1])
+
+    def test_a_level_with_no_observed_run_is_named(self):
+        """EX2-07: column 2 has no result at all, and patsy said that it could not convert data to categorical."""
+        runs = _two_way([[1.0, np.nan, 3.0, 5.0], [2.0, np.nan, 5.0, 4.0], [4.0, np.nan, 7.0, 9.0]])
+        runs = runs.assign(note=[f"n{i}" for i in range(12)]).set_index(pd.Index(range(101, 113)))
+        with pytest.raises(ValueError, match=r"of the runs \[102, 106, 110\]: no run with column = 2 was observed\."):
+            estimate_missing(runs, "y ~ C(row) + C(column)")
+
+    @pytest.mark.filterwarnings("ignore:The design matrix is rank-deficient")  # statsmodels 0.15 says so, 0.14 does not
+    def test_a_combination_with_no_observed_run_is_refused_in_a_model_with_the_interaction(self):
+        """Each level was run, but not the pair: 1.0 was the mean there, and the estimate was 3.0."""
+        cells = [(p, q) for p in "ab" for q in "cd" for _ in range(3)]
+        runs = pd.DataFrame(cells, columns=["p", "q"]).assign(y=np.arange(12.0))
+        runs.loc[:2, "y"] = np.nan
+        with pytest.raises(ValueError, match=r"of the runs \[0, 1, 2\]: too few runs like them were observed\."):
+            estimate_missing(runs, "y ~ C(p) * C(q)")
+        found = estimate_missing(runs, "y ~ C(p) + C(q)")["estimates"]
+        assert [row["y"] for row in found] == pytest.approx([4 + 7 - 10] * 3), "without it, the parallel lines' value"
+
+    def test_a_missing_run_with_no_setting_is_refused(self):
+        runs = _two_way([[10.0, 12.0, np.nan], [11.0, 13.5, 16.0], [9.0, 10.0, 12.0]]).astype({"row": object})
+        runs.loc[2, "row"] = None
+        with pytest.raises(ValueError, match=r"The runs \[2\] lack a factor setting as well as the response"):
+            estimate_missing(runs, "y ~ C(row) + C(column)")
+
+    @pytest.mark.parametrize("scale", [1e-9, 1.0, 1e9])
+    def test_a_numeric_term_is_estimated_past_the_runs_in_any_units(self, scale):
+        """A line through (0, 1), (1, 3), (2, 5) and one run off it by 0.4, read at x = 9, whatever x is measured in."""
+        x, y = np.array([0.0, 1.0, 2.0, 3.0, 9.0]), np.array([1.0, 3.0, 5.0, 7.4, np.nan])
+        slope, intercept = np.polyfit(x[:4], y[:4], 1)
+        found = estimate_missing(pd.DataFrame({"x": x * scale, "y": y}), "y ~ x")
+        assert found["estimates"][0]["y"] == pytest.approx(intercept + 9 * slope)
+
     def test_refusals(self):
         runs = _two_way([[1.0, 2.0], [3.0, 5.0]])
         with pytest.raises(ValueError, match="No run is missing"):
