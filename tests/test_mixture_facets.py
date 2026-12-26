@@ -44,6 +44,7 @@ def random_region(rng: np.random.Generator, redundant: bool) -> tuple[np.ndarray
     return a, b
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("redundant", [False, True])
 def test_every_face_centroid_is_of_a_facet(redundant: bool) -> None:
     rng = np.random.default_rng(20 + redundant)
