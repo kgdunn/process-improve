@@ -232,7 +232,7 @@ def test_too_few_respondents(sets: pd.DataFrame) -> None:
     """Refused before the pooled fit, which could fail first with an error that does not say why."""
     data, _ = simulate(sets, 8, np.random.default_rng(2))
     with (
-        mock.patch.object(module, "fit_conditional_logit", side_effect=AssertionError("the pooled fit ran")),
+        mock.patch.object(module, "_fitted", side_effect=AssertionError("the pooled fit ran")),
         pytest.raises(ValueError, match="8 means and spreads"),
     ):
         choice_mixed_logit(data, PRODUCT)

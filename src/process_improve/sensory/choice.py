@@ -52,6 +52,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import qmc
 
+from process_improve._linalg import is_negligible
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments.factor import Factor, FactorType
@@ -697,8 +698,8 @@ def choice_analysis(  # noqa: PLR0913
         or leaves no attribute outside one, or there are too few respondents to cluster on: the
         clustered standard errors need more respondents than part-worths.
     numpy.linalg.LinAlgError
-        If the answers do not determine every part-worth, as when an attribute never differs
-        within a set.
+        If the answers do not determine every part-worth, as when a level is never shown or an
+        attribute never differs within a set. The message names the attribute, and the level.
     NoFiniteEstimateError
         If the part-worths have no finite estimate: some weighting of the attributes puts the
         profile picked first in every set, or "none of these" is picked in every task or in none.
@@ -735,14 +736,7 @@ def choice_analysis(  # noqa: PLR0913
     alternatives, chosen = _alternatives(x, groups, _picked(data, choice, groups, task, model.opt_out), model)
     clusters, quantile = _clusters(data, respondent, tasks, np.arange(len(groups)), conflevel, len(model.parameters))
     starts = np.r_[0, np.cumsum([len(rows) for rows in alternatives])[:-1]]
-    try:
-        fit = fit_conditional_logit(np.vstack(alternatives), starts, np.concatenate(chosen), clusters)
-    except NoFiniteEstimateError as error:
-        raise NoFiniteEstimateError(
-            "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
-            'first in every task (a level picked every time it was shown does this, as does "none of these" '
-            "picked in every task or in none)."
-        ) from error
+    fit = _fitted(model, np.vstack(alternatives), starts, np.concatenate(chosen), clusters)
     beta, covariance = np.asarray(fit["coefficients"]), np.asarray(fit["covariance"])
     contrasts, index = _contrasts(model)
     worth, std_error = contrasts @ beta, np.sqrt(np.einsum("ik,kl,il->i", contrasts, covariance, contrasts))
@@ -819,6 +813,65 @@ def _alternatives(
     alternatives = [_with_opt_out(x[rows], model) for rows in groups]
     chosen = [np.append(picked[rows], not picked[rows].any()) if model.opt_out else picked[rows] for rows in groups]
     return alternatives, chosen
+
+
+def _fitted(
+    model: _Model, x: np.ndarray, starts: np.ndarray, picked: np.ndarray, clusters: np.ndarray | None = None
+) -> dict[str, np.ndarray | float]:
+    """Return the conditional logit fit of the model's rows; a refusal says which of its attributes is the cause."""
+    try:
+        return fit_conditional_logit(x, starts, picked, clusters)
+    except NoFiniteEstimateError as error:
+        raise NoFiniteEstimateError(
+            "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
+            'first in every task (a level picked every time it was shown does this, as does "none of these" '
+            "picked in every task or in none)."
+        ) from error
+    except np.linalg.LinAlgError as error:
+        differences = x - np.repeat(x[starts], np.diff(np.append(starts, len(x))), axis=0)
+        if is_determined(differences):  # the arithmetic failed, not the data
+            raise
+        raise np.linalg.LinAlgError(f"{error} {_undetermined(model, x, differences)}") from error
+
+
+def _undetermined(model: _Model, x: np.ndarray, differences: np.ndarray) -> str:
+    """Return which attributes' part-worths the rows ``x`` do not determine, why, and what to do.
+
+    ``differences`` are the rows less the first of their task. An attribute can be the cause by itself;
+    when none is, the differences leave some direction free that holds several of them.
+    """
+    reasons = []
+    first = 0
+    for name, levels, continuous, code in zip(model.names, model.levels, model.continuous, model.codes, strict=True):
+        own = slice(first, first + code.shape[1])
+        first = own.stop
+        unseen = [
+            level
+            for level, row in zip(levels, code, strict=True)
+            if not (continuous or (x[:, own] == row).all(axis=1).any())
+        ]
+        if unseen:
+            reasons.append(f"The levels {unseen} of attribute {name!r} are never shown: leave them out of its levels.")
+        elif not differences[:, own].any():
+            reasons.append(f"Attribute {name!r} never differs within a task: leave it out of the attributes.")
+        elif not is_determined(differences[:, own]):
+            reasons.append(
+                f"The levels {levels} of attribute {name!r} fall into groups, and no task shows levels of two "
+                "groups: fit each group's tasks by themselves."
+            )
+    if reasons:
+        return " ".join(reasons)
+    scale = np.abs(differences).max(axis=0)
+    scale[scale == 0] = 1.0  # an interaction whose products never differ
+    _, values, right = np.linalg.svd(np.linalg.qr(differences / scale, mode="r"))
+    size = np.abs(right[(~is_negligible(values, values)).sum() :]).max(axis=0)
+    contrasts, index = _contrasts(model)
+    owner = index.get_level_values("attribute")[np.abs(contrasts).argmax(axis=0)]
+    together = list(dict.fromkeys(owner[~is_negligible(size, size)]))
+    return (
+        f"The part-worths of {together} cannot be told apart, as some of their levels change only together "
+        "within the tasks: leave one of them out."
+    )
 
 
 def _contrasts(model: _Model) -> tuple[np.ndarray, pd.MultiIndex]:

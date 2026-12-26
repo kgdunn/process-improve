@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
 import warnings
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -12,7 +14,14 @@ from scipy import stats
 from statsmodels.discrete.conditional_models import ConditionalLogit
 
 from process_improve.experiments.factor import Factor
-from process_improve.sensory import NoFiniteEstimateError, choice_analysis, choice_d_error, choice_design
+from process_improve.sensory import (
+    NoFiniteEstimateError,
+    choice_analysis,
+    choice_d_error,
+    choice_design,
+    choice_latent_class,
+    choice_mixed_logit,
+)
 from process_improve.sensory.choice import _d_error, _exchange, _information, _is_allowed, _model, _rows, _start
 
 ABC = [{"name": name, "type": "categorical", "levels": [1, 2, 3]} for name in "ABC"]
@@ -502,12 +511,103 @@ def test_the_intervals_hold_the_part_worths_and_the_willingness_to_pay_as_often_
         ({"choice": 0}, ValueError, "240 of the 240 tasks do not show two or more profiles with one picked"),
         ({"brand": "z"}, ValueError, r"Attribute 'brand' has values that are not among its levels .*: \['z'\]"),
         ({"price": np.nan}, ValueError, "The continuous attribute 'price' must be a finite number on every row"),
-        ({"pack": "small"}, np.linalg.LinAlgError, "the data do not determine every coefficient"),
+        (
+            {"pack": "small"},
+            np.linalg.LinAlgError,
+            r"the data do not determine every coefficient.*\['large'\] of attribute 'pack' are never shown: leave them",
+        ),
     ],
 )
 def test_answers_that_cannot_be_fitted_are_refused(pilot, change, error, match):
     with pytest.raises(error, match=match):
         choice_analysis(pilot.assign(**change), PRODUCT)
+
+
+def answered(tasks: list[list[tuple[str, float]]]) -> pd.DataFrame:
+    """Return thirty respondents' picks, in turn, from tasks of (brand, price) profiles."""
+    rows = [
+        {
+            "respondent": who,
+            "set": number,
+            "brand": brand,
+            "price": price,
+            "choice": int(j == (who + number) % len(task)),
+        }
+        for who in range(30)
+        for number, task in enumerate(tasks)
+        for j, (brand, price) in enumerate(task)
+    ]
+    return pd.DataFrame(rows)
+
+
+#: tasks that determine a brand and a price, and changes of them that leave something undetermined
+_TASKS = [[("a", 1), ("b", 2)], [("b", 1), ("c", 3)], [("c", 2), ("d", 1)], [("d", 2), ("a", 3)]]
+_UNDETERMINED = {
+    "a level never shown": (
+        [[("d" if b == "b" else b, p) for b, p in task] for task in _TASKS],
+        {},
+        r"^The information matrix is singular: .* The levels \['b'\] of attribute 'brand' are never shown: leave",
+    ),
+    "a price that never differs within a task": (
+        [[(b, float(number)) for b, _ in task] for number, task in enumerate(_TASKS)],
+        {},
+        r"coefficient\. Attribute 'price' never differs within a task: leave it out of the attributes\.$",
+    ),
+    "brands in two groups": (
+        [[("a", 1), ("b", 2)], [("a", 2), ("b", 1)], [("c", 1), ("d", 2)], [("c", 3), ("d", 1)]],
+        {},
+        r"coefficient\. The levels \['a', 'b', 'c', 'd'\] of attribute 'brand' fall into groups, and no task shows",
+    ),
+    "a price that follows the brand": (
+        [[(b, float("abcd".index(b))) for b, _ in task] for task in _TASKS],
+        {},
+        r"coefficient\. The part-worths of \['brand', 'price'\] cannot be told apart",
+    ),
+    "a price that is one with none of these": (
+        [[(b, 2.0) for b, _ in task] for task in _TASKS],
+        {"opt_out": True},
+        r"coefficient\. The part-worths of \['price', 'opt_out'\] cannot be told apart",
+    ),
+    "an interaction whose products never differ": (
+        [[("a", 0), ("b", 0)], [("b", 0), ("c", 0)], [("c", 0), ("d", 0)], [("d", 0), ("d", 1)]],
+        {"interactions": [("brand", "price")]},
+        r"coefficient\. The part-worths of .*'brand:price'.* cannot be told apart",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _UNDETERMINED)
+def test_part_worths_the_answers_do_not_determine_are_named(case):
+    """The refusal names the attribute, and the level, from each of the three fits of a choice experiment (#1991)."""
+    tasks, model, match = _UNDETERMINED[case]
+    attributes = [
+        {"name": "brand", "type": "categorical", "levels": ["a", "b", "c", "d"]},
+        {"name": "price", "low": 1.0, "high": 3.0},
+    ]
+    if case != "a level never shown":
+        assert choice_analysis(answered(_TASKS), attributes)["n_tasks"] == 120  # the tasks before the change are fitted
+    fits = [choice_analysis, choice_mixed_logit]
+    if not model:  # the latent classes take neither
+        fits.append(functools.partial(choice_latent_class, n_classes=2))
+    for fit in fits:
+        with pytest.raises(np.linalg.LinAlgError, match=match):
+            fit(answered(tasks), attributes, **model)
+
+
+def test_a_level_never_shown_is_named_by_a_fit_that_can_do_without_it(pilot):
+    """Following the message works: without the level, the same answers are fitted."""
+    wider = [Factor(name="brand", type="categorical", levels=["a", "b", "c", "withdrawn"]), *PRODUCT[1:]]
+    with pytest.raises(np.linalg.LinAlgError, match=r"\['withdrawn'\] of attribute 'brand' are never shown"):
+        choice_analysis(pilot, wider)
+    assert np.isfinite(choice_analysis(pilot, PRODUCT)["coefficients"]).all()
+
+
+def test_a_failure_of_the_arithmetic_is_not_blamed_on_an_attribute(pilot, monkeypatch):
+    """Answers that determine every part-worth and a solve that fails all the same: the error stays as it was."""
+    failed = mock.Mock(side_effect=np.linalg.LinAlgError("Singular matrix"))
+    monkeypatch.setattr("process_improve.sensory.choice.fit_conditional_logit", failed)
+    with pytest.raises(np.linalg.LinAlgError, match="^Singular matrix$"):
+        choice_analysis(pilot, PRODUCT)
 
 
 def test_the_arguments_of_the_analysis_are_checked(pilot):

@@ -142,8 +142,9 @@ def choice_latent_class(
         ``level``, every respondent answers one task, or there are no more respondents than the
         model has part-worths and fractions.
     numpy.linalg.LinAlgError
-        If the answers do not determine every part-worth of the pooled fit, as when an attribute
-        never differs within a task.
+        If the answers do not determine every part-worth of the pooled fit, as when a level is
+        never shown or an attribute never differs within a task. The message names the attribute,
+        and the level.
     NoFiniteEstimateError
         If the pooled part-worths have no finite estimate, as for ``choice_analysis``.
     NotConvergedError

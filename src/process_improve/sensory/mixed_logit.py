@@ -54,8 +54,7 @@ from scipy.special import logsumexp
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
-from process_improve.sensory._conditional_logit import NoFiniteEstimateError, fit_conditional_logit
-from process_improve.sensory.choice import _alternatives, _contrasts, _model, _picked, _rows
+from process_improve.sensory.choice import _alternatives, _contrasts, _fitted, _model, _picked, _rows
 from process_improve.univariate.metrics import _check_probability
 
 if TYPE_CHECKING:
@@ -160,8 +159,9 @@ def choice_mixed_logit(  # noqa: PLR0913
         there are no more respondents than the model has means and spreads (and correlations), or
         ``n_draws`` is below 10.
     numpy.linalg.LinAlgError
-        If the answers do not determine every part-worth, or the simulated likelihood is not
-        curved like a maximum at the fit, so its information cannot be inverted.
+        If the answers do not determine every part-worth, as when a level is never shown (the
+        message names the attribute, and the level), or the simulated likelihood is not curved like
+        a maximum at the fit, so its information cannot be inverted.
     NoFiniteEstimateError
         If the pooled part-worths have no finite estimate, as for ``choice_analysis``.
     NotConvergedError
@@ -298,14 +298,7 @@ def _answers(
 
 def _pooled(answers: _Answers) -> dict[str, Any]:
     """Return the conditional logit fit to every task, from which the model of the respondents starts."""
-    try:
-        return fit_conditional_logit(answers.x, answers.starts, answers.picked)
-    except NoFiniteEstimateError as error:
-        raise NoFiniteEstimateError(
-            "The part-worths have no finite estimate: some weighting of the attributes puts the profile picked "
-            'first in every task (a level picked every time it was shown does this, as does "none of these" '
-            "picked in every task or in none)."
-        ) from error
+    return _fitted(answers.model, answers.x, answers.starts, answers.picked)
 
 
 def _on_one_scale(x: np.ndarray, starts: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
