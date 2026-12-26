@@ -54,6 +54,15 @@ def test_every_printed_number_is_reproduced(entry, expected, check):
     assert agrees, f"{entry['name']}: {expected['what']} {expected.get('term')}: printed {printed}, found {found}"
 
 
+def test_a_journal_s_society_is_named_as_it_was_in_the_year_of_the_article():
+    """The American Society for Quality Control became the American Society for Quality in 1997."""
+    named = {key: (s["year"], s.get("publisher") or "") for key, s in reference_sources().items()}
+    society = {key: (year, words) for key, (year, words) in named.items() if "American Society for Quality" in words}
+    assert {"piepel-1982", "snee-marquardt-1976"} <= society.keys()
+    for key, (year, words) in society.items():
+        assert ("Quality Control" in words) == (year < 1997), key
+
+
 def test_no_check_builds_a_design_by_search():
     """A run count of the OMARS frontier comes from omars_minimum_runs, not from building the design (seconds each)."""
     searched = [
