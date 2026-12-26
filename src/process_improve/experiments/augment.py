@@ -1560,6 +1560,50 @@ def _resolve_factor_names(design: pd.DataFrame, factor_names: list[str] | None) 
     return names
 
 
+#: The augmentations that take 0 as the middle of every numeric factor: they place runs there, or about it.
+_ABOUT_ZERO = frozenset({"add_axial_points", "add_center_points", "foldover", "semifold", "upgrade_to_rsm"})
+
+#: A two-level column whose middle is within this fraction of its range from 0 is centered: settings read off a
+#: plant's instruments miss the planned ones by a little.
+_OFF_CENTER = 0.1
+
+
+def _refuse_off_center(design: pd.DataFrame, augmentation_type: str) -> None:
+    """Refuse numeric factors whose levels are not centered on 0, for an augmentation that places runs about 0.
+
+    Levels of 0 and 1, say, put the middle of the factor at 0.5: a run at 0 repeats its low level, axial runs
+    around 0 are not around the design, and a change of sign is not a change of level.
+
+    Raises
+    ------
+    ValueError
+        If a numeric column has two levels whose middle is not 0, or more levels all on one side of 0. Mixture
+        blends are proportions, and are placed on their simplex instead.
+    """
+    if augmentation_type not in _ABOUT_ZERO or _are_blends(design):
+        return
+    found = []
+    for name in design.columns:
+        if not pd.api.types.is_numeric_dtype(design[name]):
+            continue
+        levels = np.unique(design[name].dropna().to_numpy(dtype=float).round(9)).tolist()
+        if len(levels) < 2:
+            continue
+        low, high = levels[0], levels[-1]
+        uneven = len(levels) == 2 and abs(low + high) / 2 > _OFF_CENTER * (high - low)
+        if uneven or low >= 0 or high <= 0:
+            found.append(f"{name} ({', '.join(f'{v:g}' for v in levels[:5])}{', ...' if len(levels) > 5 else ''})")
+    if found:
+        msg = (
+            f"{augmentation_type!r} places runs about 0, the middle of a factor in coded units (-1 to +1), and the "
+            f"levels of these columns are not centered on 0: {few_names(found)}. Pass each factor coded as "
+            "(value - middle of its range) / (half its range), so that a low of 0 and a high of 1 become -1 and +1. "
+            "If the columns are coded so already, and the runs do not reach both ends, pass region= with the "
+            "factors' ranges."
+        )
+        raise ValueError(msg)
+
+
 #: The augmentations that take a categorical factor. The others place runs between or beyond its levels.
 _FOR_LABELS = frozenset({"add_center_points", "foldover", "replicate", "semifold"})
 
@@ -1647,6 +1691,9 @@ def augment_design(  # noqa: PLR0913
     ----------
     existing_design : DataFrame
         The current design matrix with factor columns in coded units (-1/+1).
+        Levels not centered on 0, such as 0 and 1, are refused by the augmentations that
+        place runs about 0 (``"foldover"``, ``"semifold"``, ``"add_center_points"``,
+        ``"add_axial_points"`` and ``"upgrade_to_rsm"``), unless *region* gives the ranges.
         Only the factor columns are augmented and returned; see *factor_names*.
         A categorical factor, whose levels are labels, is taken by
         ``"replicate"``, ``"add_center_points"`` (the center runs are spread
@@ -1777,7 +1824,8 @@ def augment_design(  # noqa: PLR0913
     ValueError
         If *augmentation_type* is unknown, if required parameters are missing
         for the requested augmentation, if a column would be treated as a
-        factor without looking like one (see *factor_names*), if *hard_limits*
+        factor without looking like one (see *factor_names*), if a factor's levels
+        are not centered on 0 (see *existing_design*), if *hard_limits*
         names a column that is not a factor, if *fold_on* is given for an
         augmentation that folds no runs, names a factor twice or one that is not in
         the design, or names more than one for ``"semifold"``, if *new_runs_block*
@@ -1836,6 +1884,8 @@ def augment_design(  # noqa: PLR0913
             "pass the runs to generate_design(..., design_type='d_optimal', fixed_runs=...)."
         )
         raise ValueError(msg)
+    if region is None:  # a region's ranges say what the design's -1 and +1 are
+        _refuse_off_center(existing_design[factor_names], augmentation_type)
     if axial_distance is not None and augmentation_type != "add_axial_points":
         msg = f"axial_distance is for 'add_axial_points' only; got augmentation_type={augmentation_type!r}."
         raise ValueError(msg)

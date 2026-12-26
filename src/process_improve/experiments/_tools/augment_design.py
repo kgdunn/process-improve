@@ -25,6 +25,8 @@ class AugmentDesignInput(BaseModel):
             "and coded values (-1/+1) as values, or proportions for a mixture design. A categorical factor "
             "takes its labels: replicate, add_center_points (spread evenly over the labels), foldover and "
             "semifold (which swap a two-level factor's labels) take one; the others refuse it. "
+            "Levels not centered on 0, such as 0/1, are refused where the new runs are placed about 0 (foldover, "
+            "semifold, add_center_points, add_axial_points, upgrade_to_rsm): code them to -1/+1. "
             "Example: [{'A': -1, 'B': -1}, {'A': 1, 'B': -1}, ...]"
         ),
     )
