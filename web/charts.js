@@ -1561,7 +1561,7 @@ export function fdsFigure(fds, { region = false, hidden = new Set() } = {}) {
 }
 
 /**
- * One design's correlation map: |r| between its main effects, squares and two-factor
+ * One design's correlation map: r, with its sign, between its main effects, squares and two-factor
  * interactions, in that order, with lines between the three blocks. A term that does not
  * vary in the design has no correlation, and its row and column are blank.
  */

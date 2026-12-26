@@ -9587,9 +9587,9 @@ def correlations(request: dict) -> dict:
     """Return how far each pair of the runs' terms moves together: the comparison's correlation map, for one study.
 
     The terms are the main effects, the squares and the two-factor interactions, and the number for a pair is the
-    absolute correlation between their columns over the runs, as ``compare_designs`` reckons it: 0 for a pair the
-    runs tell apart in full, 1 for a pair they cannot tell apart at all. ``terms`` and ``matrix`` are the map; a
-    term that does not vary in the runs has no correlation, and ``constant`` lists those of the model the design
+    correlation between their columns over the runs, with its sign, as ``compare_designs`` reckons it: 0 for a pair
+    the runs tell apart in full, 1 or -1 for a pair they cannot tell apart at all. ``terms`` and ``matrix`` are the map;
+    a term that does not vary in the runs has no correlation, and ``constant`` lists those of the model the design
     estimates: the runs left once some have failed may all be at one setting of a factor.
 
     ``pairs`` lists the pairs that matter to the model the design estimates (``model``): two of its terms, which

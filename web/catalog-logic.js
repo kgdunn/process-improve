@@ -1131,8 +1131,14 @@ export function projectionText(summary, names) {
 }
 
 // ---------------------------------------------------------------- a design's correlations
+/** What the detail says over the correlation map charts.js correlationFigure draws: what its colors mean. */
+export const CORRELATION_CAPTION =
+  "The correlation r between each pair of the main effects, squares and two-factor interactions, from -1 to +1: blue " +
+  "for two terms that move opposite ways, red for two that move together, and the color of the page at 0. A term that " +
+  "does not vary, such as the square of a two-level factor, is blank.";
+
 /**
- * The absolute correlation between a design's main effects, squares and two-factor interactions, as
+ * The correlation, with its sign, between a design's main effects, squares and two-factor interactions, as
  * compare_designs reads them (its correlations) and names them: each column centered and scaled to
  * length 1, in that order. A column that does not vary, such as the square of a two-level factor, has
  * no correlation: its row and column are null, as the app's correlation map leaves them blank.

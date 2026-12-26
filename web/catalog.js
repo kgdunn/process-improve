@@ -27,6 +27,7 @@ import {
   checkedBadge,
   countSentence,
   compareRefusal,
+  CORRELATION_CAPTION,
   correlationMap,
   csvText,
   decodeGlyph,
@@ -1162,7 +1163,7 @@ function projections(design, detail) {
     element("h3", { text: "Correlations between its terms" }),
     element("p", {
       class: "hint",
-      text: "The absolute correlation |r| between the main effects, squares and two-factor interactions, from white at 0 to dark at 1, as compare_designs reads them. A term that does not vary, such as the square of a two-level factor, is blank.",
+      text: CORRELATION_CAPTION,
     }),
   );
   if (most !== null) out.push(element("p", { text: `The largest |r| between two second-order terms is ${hundredths(most)}.` }));
