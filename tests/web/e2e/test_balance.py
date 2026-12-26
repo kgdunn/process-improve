@@ -213,8 +213,9 @@ def test_confirmation_runs_at_the_balanced_settings_are_judged_response_by_respo
     assert verdict.count() == 1
     lines = verdict.locator("p").all_text_contents()
     assert lines[0].startswith("3 confirmation runs at T = ")
-    assert [line.split(":")[0] for line in lines[1:]] == ["Yield", "Cost", "Purity"]
-    assert all("95% prediction interval" in line for line in lines[1:]), "their results simulated, each judged"
+    assert lines[-1] == "Each response is judged alone, so the more there are, the likelier one is outside by chance."
+    assert [line.split(":")[0] for line in lines[1:-1]] == ["Yield", "Cost", "Purity"]
+    assert all("95% prediction interval" in line for line in lines[1:-1]), "their results simulated, each judged"
     assert page.is_hidden("#add-balance-confirmation"), "runs there already: their results are what is wanted"
     assert balanced(page)["coded"] == b["coded"], "the confirmation runs are not fitted"
 

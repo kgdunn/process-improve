@@ -373,6 +373,16 @@ export const flatSentence = ({ label }, { blend = false } = {}) =>
     : `No term of the model changes ${label}, so no setting is better than another.`;
 
 /**
+ * What an average of confirmation runs inside, or outside, its prediction interval says of the model there, in
+ * the words of the library's next step (next_step._stop and _after_a_miss). Neither is proof: a right model's average
+ * falls outside as often as the significance level says.
+ */
+const averageSays = (inside, there) =>
+  inside
+    ? `the runs agree with the model ${there}.`
+    : `the model misses something ${there}, or the miss is chance: about 1 average in ${Math.round(1 / significance())} falls outside when the model is right.`;
+
+/**
  * What the page says of one group of confirmation runs: where they are, and once their results are in, whether
  * their average falls inside the prediction interval for an average of that many runs, and what that means.
  * ``where`` names the place the runs test: "these settings", or "this blend" for a mixture's.
@@ -388,7 +398,7 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   if (!group.done) {
     const bounded = group.interval && group.interval.every((end) => end !== null);
     const between = group.interval ? (bounded ? `between ${rangeWords(group.interval, units, "and")}` : rangeWords(group.interval, units)) : null;
-    const expect = between ? ` When their average is ${between}, the model holds there.` : "";
+    const expect = between ? ` When their average is ${between}, the runs agree with the model there.` : "";
     return [`${head} Enter their results in [Run].${expect}`];
   }
   const some = group.done < group.runs ? ` ${group.done} of ${group.runs} results are in.` : "";
@@ -398,10 +408,10 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}, ${withUnit(group.mean, units)},`;
   const interval = `the ${confidencePercent()} prediction interval for the average of ${runs(group.done)}, ${range}`;
   return group.inside
-    ? [`${head}${some}`, `${average} is inside ${interval}: the model holds at ${where}.`]
+    ? [`${head}${some}`, `${average} is inside ${interval}: ${averageSays(true, `at ${where}`)}`]
     : [
         `${head}${some}`,
-        `${average} is outside ${interval}: the process differs from the model at ${where}, so the model misses something there. Look for a term it lacks, or a change in the process.`,
+        `${average} is outside ${interval}: ${averageSays(false, `at ${where}`)} Look for a term it lacks, or a change in the process.`,
       ];
 }
 
@@ -807,12 +817,12 @@ export function balanceConfirmation(group, factors, responses) {
     const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}, ${withUnit(v.mean, units)}`;
     const range = `${num(v.interval[0])} to ${withUnit(v.interval[1], units)}`;
     said.push(
-      v.inside
-        ? `${label}: ${average}, is inside the ${confidencePercent()} prediction interval, ${range}: the model holds here.`
-        : `${label}: ${average}, is outside the ${confidencePercent()} prediction interval, ${range}: the process differs from the model here.`,
+      `${label}: ${average}, is ${v.inside ? "inside" : "outside"} the ${confidencePercent()} prediction interval, ${range}: ` +
+        averageSays(v.inside, "here"),
     );
   }
   const judged = group.responses.filter((v) => v.inside !== null);
+  if (judged.length > 1) said.push("Each response is judged alone, so the more there are, the likelier one is outside by chance.");
   const state = judged.some((v) => !v.inside) ? "outside" : judged.length === group.responses.length ? "inside" : "waiting";
   return { said, state };
 }

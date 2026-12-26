@@ -99,6 +99,7 @@ import {
   whatIfSentences,
   whatIfStart,
 } from "../../../web/best.js";
+import { setSignificance } from "../../../web/numbers.js";
 import { findingWords, fmt, pval, percentWords as wholePercent } from "../../../web/logic.js";
 import { CONFIRMATION as PYTHON_CONFIRMATION, fittedRuns } from "../../../web/python.js";
 
@@ -678,25 +679,31 @@ describe("what the confirmation runs show", () => {
   test("before their results: where to make them, and what to expect", () => {
     assert.deepEqual(confirmationSentences(group, FACTORS, WORDS), [
       "3 confirmation runs at T = 200 degC, P = 1 bar and F = 18.04 L/min. Enter their results in [Run]. " +
-        "When their average is between 65.98 and 70.52%, the model holds there.",
+        "When their average is between 65.98 and 70.52%, the runs agree with the model there.",
     ]);
   });
 
-  test("their average inside the interval: the model holds", () => {
+  test("their average inside the interval: the runs agree with the model, which is no proof of it", () => {
     const done = { ...group, done: 3, mean: 67.9, inside: true };
     assert.equal(
       confirmationSentences(done, FACTORS, WORDS)[1],
       "The average of their 3 runs, 67.9%, is inside the 95% prediction interval for the average of 3 runs, 65.98 to 70.52%: " +
-        "the model holds at these settings.",
+        "the runs agree with the model at these settings.",
     );
   });
 
-  test("outside it: the process differs from the model there", () => {
+  test("outside it: the model misses something, or the miss is chance", () => {
     const off = { ...group, done: 2, mean: 61.5, inside: false };
     const said = confirmationSentences(off, FACTORS, WORDS);
     assert.match(said[0], /2 of 3 results are in\.$/);
     assert.match(said[1], /^The average of their 2 runs, 61.5%, is outside the 95% prediction interval for the average of 2 runs/);
-    assert.match(said[1], /the process differs from the model at these settings/);
+    assert.match(said[1], /: the model misses something at these settings, or the miss is chance: about 1 average in 20 falls outside /);
+    // An average falls outside a right model's interval as often as the study's level: 1 in 10 at 0.1, 1 in 100 at 0.01.
+    for (const [level, one] of [[0.1, 10], [0.01, 100]]) {
+      setSignificance(level);
+      assert.match(confirmationSentences(off, FACTORS, WORDS)[1], new RegExp(`about 1 average in ${one} falls`));
+    }
+    setSignificance(0.05);
   });
 
   test("a categorical factor's level, and no interval without runs left for the noise", () => {
@@ -793,7 +800,7 @@ describe("a mixture's best blend", () => {
     const group = { rows: [14], at: { A: 0.938, B: 0.062, C: 0 }, runs: 3, done: 3, mean: 54.2, predicted: 54.69, interval: [53, 56.4], inside: true };
     const said = confirmationSentences(group, factors, HARDNESS, "this blend");
     assert.equal(said[0], "3 confirmation runs at A = 0.938, B = 0.062 and C = 0.");
-    assert.match(said[1], /: the model holds at this blend\.$/);
+    assert.match(said[1], /: the runs agree with the model at this blend\.$/);
   });
 });
 
@@ -939,8 +946,10 @@ describe("the settings that balance the responses", () => {
     assert.equal(state, "outside");
     assert.deepEqual(said, [
       "3 confirmation runs at T = 169.3 degC, P = 2.016 bar and F = 15 L/min.",
-      "Yield: the average of 3 results, 58.5%, is inside the 95% prediction interval, 56.9 to 61%: the model holds here.",
-      "Purity: the average of 3 results, 95%, is outside the 95% prediction interval, 97.1 to 99%: the process differs from the model here.",
+      "Yield: the average of 3 results, 58.5%, is inside the 95% prediction interval, 56.9 to 61%: the runs agree with the model here.",
+      "Purity: the average of 3 results, 95%, is outside the 95% prediction interval, 97.1 to 99%: the model misses something here, " +
+        "or the miss is chance: about 1 average in 20 falls outside when the model is right.",
+      "Each response is judged alone, so the more there are, the likelier one is outside by chance.",
     ]);
     const waiting = { ...group, responses: [group.responses[0], { name: "Purity", done: 0, mean: null, predicted: 98, interval: [97, 99], inside: null }] };
     assert.equal(balanceConfirmation(waiting, FACTORS, BALANCE.responses).state, "waiting");

@@ -727,7 +727,8 @@ Also:
     a line for each chance reached, and a star at the surest blend. Its section shows its
     Python: the blends are drawn from the region the bounds allow.
 - **Check the answer.** One button adds three confirmation runs at the settings found, and the
-  app judges them when their results are in.
+  app judges them when their results are in: an average inside its prediction interval agrees
+  with the model, and one outside says the model misses something there, or the miss is chance.
   [Show me](https://factori.al/?example=worked&show=confirm)
 
 #### Data you have already

@@ -2022,8 +2022,8 @@ export function checkSentences(comparison) {
   const said = {
     "true,true": "also finds that the levels differ.",
     "true,false":
-      `finds that the levels differ, though ${anova} does not: one result far from the others widens the noise ` +
-      "more than it moves the ranks.",
+      `finds that the levels differ, though ${anova} does not, as can happen when one result far from the ` +
+      "others widens the noise more than it moves the ranks.",
     "false,true":
       `does not show that the levels differ, though ${anova} does: the ranks keep the order of the results, not ` +
       "how far apart they are.",
