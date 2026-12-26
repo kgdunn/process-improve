@@ -160,6 +160,10 @@ class SearchLimitError(ValueError):
     """The design exists, but finding its minimum-aberration generators would take too long."""
 
 
+class TooManyFactorsError(ValueError):
+    """No design exists: a two-level design of ``n`` runs has room for ``n - 1`` factors."""
+
+
 @lru_cache(maxsize=256)
 def minimum_aberration_generators(n_runs: int, n_factors: int) -> tuple[str, ...]:
     """Find the minimum-aberration generators for a ``2^(k-p)`` design.
@@ -212,12 +216,8 @@ def minimum_aberration_generators(n_runs: int, n_factors: int) -> tuple[str, ...
             f"{n_runs} runs accommodate a full 2^{n_base} factorial."
         )
 
+    _refuse_too_many_factors(n_runs, n_factors)
     candidates = _candidate_words(n_base)
-    if n_extra > len(candidates):
-        raise ValueError(
-            f"{n_runs} runs cannot accommodate {n_factors} factors: only "
-            f"{n_base + len(candidates)} factors fit into {n_runs} runs."
-        )
 
     n_sets = math.comb(len(candidates), n_extra)
     if n_sets > _MAX_CANDIDATE_SETS:
@@ -234,6 +234,13 @@ def minimum_aberration_generators(n_runs: int, n_factors: int) -> tuple[str, ...
         )
 
     return _search_minimum_aberration(n_base, n_factors)
+
+
+def _refuse_too_many_factors(n_runs: int, n_factors: int) -> None:
+    if n_factors >= n_runs:
+        raise TooManyFactorsError(
+            f"{n_runs} runs cannot accommodate {n_factors} factors: only {n_runs - 1} factors fit into {n_runs} runs."
+        )
 
 
 def _least_aberrant_if_it_splits(n_runs: int, n_factors: int, r: int) -> tuple[str, ...] | None:
@@ -623,6 +630,8 @@ def get_trade_off_table_entry(n_runs: int = 8, n_factors: int = 7, display: bool
     if n_factors < 2:
         raise ValueError(f"At least 2 factors are needed to design an experiment; got {n_factors}.")
 
+    if n_factors > n_base:
+        _refuse_too_many_factors(n_runs, n_factors)
     names = _factor_names(n_factors)
 
     if n_factors <= n_base:
@@ -688,13 +697,13 @@ def _format_entry(result: TradeOffTableEntry) -> str:
 
 
 def _cell_label(n_runs: int, n_factors: int) -> str:
-    """Label for one cell of the trade-off table; empty when no design exists, ``"?"`` when not searched."""
+    """Label for one cell of the trade-off table; empty when no design exists, ``"?"`` when it is not worked out."""
     try:
         return get_trade_off_table_entry(n_runs=n_runs, n_factors=n_factors, display=False).label
-    except SearchLimitError:
-        return "?"
-    except ValueError:
+    except TooManyFactorsError:
         return ""
+    except ValueError:  # the runs and factors are checked: too long a search, or too many factors to name
+        return "?"
 
 
 def trade_off_table(
@@ -713,7 +722,8 @@ def trade_off_table(
     at the cost of heavier aliasing. Blank cells are designs that do not
     exist (too many factors for that many runs). A ``"?"`` marks a design that
     exists but whose minimum-aberration generators are too costly to search
-    for and are not in the tabulated catalog.
+    for and are not in the tabulated catalog, or that has more than the 50
+    factors that single letters can name.
 
     Parameters
     ----------
@@ -731,7 +741,7 @@ def trade_off_table(
         Rows indexed by run count, columns by factor count. Each cell is a
         label such as ``"2^(5-2) III"``, ``"2^3 (full)"`` or ``"2^3 (twice)"``;
         impossible combinations are the empty string, and designs too costly to
-        search for are ``"?"``.
+        search for, or of more than 50 factors, are ``"?"``.
 
     Raises
     ------
