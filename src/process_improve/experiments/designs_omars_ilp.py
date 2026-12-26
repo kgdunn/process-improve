@@ -50,9 +50,12 @@ that keeps later solves away from every design sharing its rank deficiency
 order or factor signs are recognized as one (:func:`_canonical_key`).  When
 the selection is driven by D-efficiency, every design found is then improved by
 a local search over run swaps that keep the main effects orthogonal
-(:class:`_SwapIndex`).  The best design is chosen by a satisficing-and-dominance
-rule over D-efficiency and the maximum second-order correlation, following the
-selection philosophy of Nunez Ares and Goos (2020).  This makes the generator
+(:class:`_SwapIndex`).  By default the design of highest D-efficiency is
+returned, of those that clear any ``satisfice`` thresholds; the maximum
+second-order correlation only breaks an exact tie.  The multicriteria selection
+of Nunez Ares and Goos (2020) leaves the choice along the trade-off between the
+two to the experimenter: the thresholds and the other selection criteria are the
+ways to make it here.  The search makes the generator
 competitive with their enumerated catalog without consulting it.
 
 This realizes, for OMARS designs, the integer-programming construction of Nunez
@@ -921,7 +924,9 @@ def _select(candidates: list[_Candidate], criterion: str) -> _Candidate:
         # Minimum summed coefficient variance trace((X'X)^-1); ties broken towards
         # the smaller, lower-aliasing design.
         return min(candidates, key=lambda c: (c.a_optimality, c.n_runs, c.max_second_order_correlation))
-    # "dominance": keep the Pareto front, then prefer the smallest, most efficient design.
+    # "dominance": the smallest design of the Pareto front, then its highest D-efficiency. The design of highest
+    # D-efficiency is always on the front, so among designs of one size this is the "d_efficiency" choice, with an
+    # exact tie going to the lower correlation.
     front = [c for c in candidates if not _is_dominated(c, candidates)] or candidates
     return min(front, key=lambda c: (c.n_runs, -c.d_efficiency, c.max_second_order_correlation))
 
@@ -1275,8 +1280,8 @@ def _improves_front(candidate: _Candidate, retained: list[_Candidate]) -> bool:
     """Return True when no retained design is at least as good as *candidate* on both front criteria.
 
     The front is the Pareto front on D-efficiency (higher is better) and the
-    maximum second-order correlation (lower is better) that the ``"dominance"``
-    selection draws from.
+    maximum second-order correlation (lower is better); the ``"dominance"``
+    selection returns its member of highest D-efficiency.
     """
     return not any(
         other.d_efficiency >= candidate.d_efficiency
@@ -1493,7 +1498,7 @@ def _pick_exhaustive_winner(d_eff: np.ndarray, a_opt: np.ndarray, max_corr: np.n
         keys = (-d_eff, max_corr)
     elif criterion == "a_optimal":
         keys = (max_corr, a_opt)
-    else:  # "dominance": the Pareto-front member with the highest D-efficiency.
+    else:  # "dominance": the Pareto-front member of highest D-efficiency, which is the "d_efficiency" choice.
         keys = (max_corr, -d_eff)
     # np.lexsort sorts by the last key first, so the finiteness flag leads.
     return int(np.lexsort((*keys, np.isinf(max_corr)))[0])
@@ -2095,9 +2100,16 @@ def generate_omars(  # noqa: PLR0913
         ``search_mode="exhaustive"``.  Otherwise the criterion selects the best
         design among those found by the randomized multistart
         (``search_mode="multistart"``), which may miss the optimum.
-        ``"dominance"`` (default) keeps the Pareto front on D-efficiency and the
-        maximum second-order correlation, then prefers the smallest, most
-        efficient design.  ``"a_optimal"`` selects the design with the lowest
+        ``"d_efficiency"`` returns a design of the highest D-efficiency.
+        ``"dominance"`` (default) does the same: it keeps the designs that no
+        other one beats on both the D-efficiency and the maximum second-order
+        correlation, and takes the one of highest D-efficiency among them.  The
+        correlation so only settles an exact tie on the D-efficiency, which
+        ``"d_efficiency"`` settles by the correlation in the exhaustive search
+        and by the first design found in the multistart.  To weigh the
+        correlation, set a limit on it with *satisfice*, or use
+        ``"min_second_order_correlation"``, which returns the design where it is
+        lowest.  ``"a_optimal"`` selects the design with the lowest
         summed coefficient variance ``trace((X'X)^-1)`` of the sizing model
         (lower prediction variance on average), which is the natural choice when
         the design is judged on precision rather than on aliasing.  A design
