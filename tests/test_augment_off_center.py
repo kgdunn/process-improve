@@ -75,6 +75,19 @@ class TestWhatIsStillTaken:
         design = _square(-1, 1).assign(C=1.0, D=["low", "high", "high", "low"])
         assert augment_design(design, "foldover")["n_runs_after"] == 8
 
+    @pytest.mark.parametrize("kind", ["foldover", "semifold"])
+    def test_a_fold_on_a_named_factor_judges_that_factor_alone(self, kind: str) -> None:
+        """A factor that is not folded keeps its levels, whatever they are: C is absent or present, 0 or 1."""
+        design = _square(-1, 1).assign(C=[1.0, 0.0, 0.0, 1.0])
+        new = pd.DataFrame(augment_design(design, kind, fold_on="A")["new_runs"])
+        switched = {(-a, b, c) for a, b, c in design.to_numpy().tolist()}
+        assert {tuple(run) for run in new[["A", "B", "C"]].to_numpy().tolist()} <= switched
+        assert len(new) == (4 if kind == "foldover" else 2)
+        with pytest.raises(ValueError, match=r"not centered on 0: \['C \(0, 1\)'\]"):
+            augment_design(design, kind, fold_on="C")
+        with pytest.raises(ValueError, match=r"not centered on 0: \['C \(0, 1\)'\]"):
+            augment_design(design, "foldover")
+
     def test_copies_are_right_in_any_units(self) -> None:
         design = _square(0, 1)
         assert augment_design(design, "replicate")["new_runs"] == design.to_dict(orient="records")
