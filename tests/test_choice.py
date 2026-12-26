@@ -616,7 +616,8 @@ def test_part_worths_the_answers_do_not_determine_are_named(case):
         {"name": "price", "low": 1.0, "high": 3.0},
     ]
     if case != "a level never shown":
-        assert choice_analysis(answered(_TASKS), attributes)["n_tasks"] == 120  # the tasks before the change are fitted
+        fitted = choice_analysis(answered(_TASKS), attributes)  # the tasks before the change are fitted
+        assert fitted["n_tasks"] == 120
     fits = [choice_analysis, choice_mixed_logit]
     if not model:  # the latent classes take neither
         fits.append(functools.partial(choice_latent_class, n_classes=2))
@@ -630,7 +631,8 @@ def test_a_level_never_shown_is_named_by_a_fit_that_can_do_without_it(pilot):
     wider = [Factor(name="brand", type="categorical", levels=["a", "b", "c", "withdrawn"]), *PRODUCT[1:]]
     with pytest.raises(np.linalg.LinAlgError, match=r"\['withdrawn'\] of attribute 'brand' are never shown"):
         choice_analysis(pilot, wider)
-    assert np.isfinite(choice_analysis(pilot, PRODUCT)["coefficients"]).all()
+    without = choice_analysis(pilot, PRODUCT)
+    assert np.isfinite(without["coefficients"]).all()
 
 
 def test_a_failure_of_the_arithmetic_is_not_blamed_on_an_attribute(pilot, monkeypatch):
