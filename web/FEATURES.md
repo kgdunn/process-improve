@@ -1081,8 +1081,9 @@ Also:
     blocks with 1 center run says it on its plan. Where the curves leave no room for the
     interactions beside the shifts, the page says that it fits the curves. Where a curve is
     one with the shift, as in a cube and its axial runs before their center runs have
-    results, it suggests no run, and says what settles that. When the model expects less
-    than 1% more, it says to confirm the best settings instead. A window typed in Learn for
+    results, it suggests no run, and says what settles that. When the model expects to
+    gain less than 1% of the range of the results (for a target, of the best's distance from
+    it), it says to confirm the best settings instead. A window typed in Learn for
     another response steers the runs toward it: each response held has a model of its own,
     the gain at a run is weighted by the chance that every model's mean is inside its window
     there, and each run shows that chance. While by the models no run so far is inside the

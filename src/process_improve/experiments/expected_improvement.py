@@ -47,6 +47,7 @@ import pandas as pd
 from scipy import stats
 from scipy.special import log_ndtr
 
+from process_improve._linalg import is_negligible
 from process_improve._random import check_random_state
 from process_improve.experiments.factor import FactorType
 from process_improve.experiments.gaussian_process import GaussianProcessFit, fit_gaussian_process
@@ -93,10 +94,12 @@ class SuggestedRuns:
         expected improvement of each run chosen before one is believed to meet them, each of
         which goes where meeting them is most likely.
     improvement_ratio : float
-        The first run's expected improvement over the size of the best so far (over the range
-        of the outputs when the best is 0); for a target, over the best's distance from it.
-        Jones, Schonlau and Welch stop when it is below 1%: then confirmation runs at the best
-        setting are the next step.
+        The first run's expected improvement as a fraction of the range of the outputs, the largest
+        less the smallest, over every run so far; for a target, as a fraction of the best's distance
+        from it (of the range when the best is on it). Neither changes when a constant is added to the
+        output or its units change. Below 1% little is left to gain, and confirmation runs at the best
+        setting are the next step. Jones, Schonlau and Welch take their 1% of the best output, which
+        needs an output whose zero has a meaning: a temperature in degrees Celsius has none.
     fit : GaussianProcessFit
         The model of every run so far.
     """
@@ -217,7 +220,10 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
     if meets.any():
         best = float(at_runs[meets][int(np.argmin(aim.loss(at_runs[meets])))])
         least = float(aim.loss(np.array([best]))[0])
-        scale = (least if goal == "target" else abs(best)) or float(np.ptp(runs[response].to_numpy(dtype=float)))
+        # The range, not the size of the best: a constant added to the response then changes nothing (#1988).
+        scale = float(np.ptp(runs[response].to_numpy(dtype=float)))
+        if goal == "target" and not is_negligible(least, scale):
+            scale = least
     chosen, model = [], fit
     # Without a noise term a run where one was made or proposed gives its output again: no setting of these is run.
     # With steps, no two runs of the batch are one setting to the plant.
@@ -254,7 +260,7 @@ def suggest_next_runs(  # noqa: PLR0913 - the study, its goal, where to look and
         )
     proposed = pd.concat(chosen, ignore_index=True)
     # NaN while no run meets the limits: there is no best to scale by, nor an improvement on it.
-    ratio = float(proposed["expected_improvement"].iloc[0] / scale) if scale else 0.0
+    ratio = float(proposed["expected_improvement"].iloc[0] / scale)
     return SuggestedRuns(proposed, best, ratio, fit)
 
 
