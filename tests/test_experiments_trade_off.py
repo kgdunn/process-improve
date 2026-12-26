@@ -232,6 +232,15 @@ class TestMinimumAberrationGenerators:
         table = trade_off_table(runs=[256], factors=[12], display=False)
         assert table.loc[256, 12] == "?"
 
+    def test_a_design_of_more_factors_than_letters_is_not_blank(self):
+        """51 factors fit into 64 runs, which hold 63: the cell was blank, as for a design that does not exist."""
+        table = trade_off_table(runs=(32, 64, 128), factors=(31, 32, 51, 63, 64, 127, 128), display=False)
+        blank = {(runs, factors) for runs in table.index for factors in table.columns if table.loc[runs, factors] == ""}
+        assert blank == {(runs, factors) for runs in table.index for factors in table.columns if factors > runs - 1}
+        assert table.loc[128, 51] == table.loc[64, 63] == "?"
+        with pytest.raises(ValueError, match="only 31 factors fit into 32 runs"):
+            get_trade_off_table_entry(n_runs=32, n_factors=51, display=False)
+
     def test_messages_say_runs_and_factors(self):
         """The messages used to read '8 n_runs cannot accommodate 8 n_factors'."""
         with pytest.raises(ValueError, match=r"^8 runs cannot accommodate 8 factors: only 7 factors fit into 8 runs"):

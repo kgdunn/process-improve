@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 from scipy import optimize
 
+from process_improve._linalg import is_negligible, one_blas_thread, relative_tolerance
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._classical import bbdesign, ccdesign
 from process_improve.experiments._finite_fields import MAX_ORDER, conference_matrix, conference_order_at_least
@@ -72,11 +73,13 @@ def dispatch_ccd(  # noqa: PLR0913
         a Plackett-Burman design, which for five factors and for seven or more has fewer
         runs than Hartley's (Draper, 1985; Draper and Lin, 1990; Box and Draper's Table
         15.12), and in at most two blocks: the smallest such design with enough runs
-        for the full quadratic model, and the first ``k`` of its columns, in
-        lexicographic order, with which the composite design fits that model at its
-        axial distance and center runs. ``plackett_burman_runs`` and ``columns``
-        (counted from 1) in the metadata name them, and ``repeated_cube_runs`` counts
-        the cube's runs that repeat another, which can be left out.
+        for the full quadratic model, and ``k`` of its columns with which no coefficient
+        of that model has more than 10 times the variance it would have were its term
+        orthogonal to the others; when none of the sets tried does so well, the best of them,
+        with a warning. ``largest_variance_inflation`` in the metadata gives the term
+        with the largest such ratio, and the ratio; past 100, ``full_quadratic_estimable`` is
+        False. ``plackett_burman_runs`` and ``columns`` (counted from 1) name the columns, and
+        ``repeated_cube_runs`` counts the cube's runs that repeat another, which can be left out.
     generators : list[str] or None
         Explicit cube generators (e.g. ``["E=ABCD"]``), used only when
         ``cube="fractional"``.  When omitted, a minimum-aberration
@@ -95,7 +98,9 @@ def dispatch_ccd(  # noqa: PLR0913
     center_runs_per_block : list[int] or None
         The center runs of each block, the cube blocks first and the axial block last,
         summing to *n_center_points*. ``None`` puts half of *n_center_points*, rounded
-        down, with the cube runs and the rest with the axial runs.
+        down, with the cube runs and the rest with the axial runs; when the axial distance is chosen
+        to block the design orthogonally, the cube runs take the number nearest to half that
+        their blocks can share equally.
 
     Returns
     -------
@@ -106,7 +111,8 @@ def dispatch_ccd(  # noqa: PLR0913
         geometry (``"circumscribed"``, ``"faced"`` or ``"inscribed"``); and
         ``alpha_rule``, how alpha was chosen (``"orthogonal"``, ``"rotatable"``,
         ``"face_centered"``, ``"inscribed"``, ``"spherical"``, ``"orthogonal_blocks"``
-        or ``"user"``);
+        or ``"user"``); ``rotatable``, False when the rule ``"rotatable"`` does not make the design so, as
+        its cube is of resolution IV or less (a warning says it too);
         and ``axial_portion``, which rows are the axial runs and their center runs.
 
     Raises
@@ -126,10 +132,13 @@ def dispatch_ccd(  # noqa: PLR0913
         raise ValueError(f"cube must be 'full', 'fractional' or 'plackett_burman', got {cube!r}.")
     k = len(factors)
     _refuse_split_small_cube(cube, k, n_blocks)
-    # The center runs with the cube runs and with the axial runs: as given block by block, or half and half.
-    n_center_cube = n_center_points // 2 if center_runs_per_block is None else sum(center_runs_per_block[:-1])
-    centers = (n_center_cube, n_center_points - n_center_cube)
     blocked = n_blocks is not None and n_blocks > 1 and alpha is None
+    # The center runs with the cube runs and with the axial runs: as given block by block, or half and half.
+    if center_runs_per_block is not None:
+        n_center_cube = sum(center_runs_per_block[:-1])
+    else:
+        n_center_cube = _half_the_center_runs(n_center_points, (n_blocks or 2) - 1 if blocked else 1)
+    centers = (n_center_cube, n_center_points - n_center_cube)
 
     def axial_distance(n_cube_runs: int) -> tuple[float, str]:
         """Return the axial distance for a cube of *n_cube_runs* runs, and the rule that chose it."""
@@ -147,8 +156,13 @@ def dispatch_ccd(  # noqa: PLR0913
             cube_runs, cube_meta = _fractional_cube(factors, generators, resolution)
         elif cube == "plackett_burman":  # in two blocks, the cube portion and the axial portion
             cube_runs, cube_meta = _plackett_burman_cube(
-                k, centers, lambda n: axial_distance(n)[0], two_blocks=n_blocks == 2
+                [f.name for f in factors],
+                centers,
+                lambda n: axial_distance(n)[0],
+                two_blocks=n_blocks == 2,
+                n_replicates=n_replicates,
             )
+            _warn_of_inflated_variance(cube_meta)
         else:
             cube_runs = np.array(list(itertools.product((-1.0, 1.0), repeat=k)))[:, ::-1]
         distance, rule = axial_distance(len(cube_runs))
@@ -156,11 +170,30 @@ def dispatch_ccd(  # noqa: PLR0913
         if k == 2 and cube == "fractional":
             cube_portion = len(cube_runs) + centers[0] if n_blocks == 2 else None
             cube_meta["full_quadratic_estimable"] = _hartley_fits(coded_matrix, cube_portion)
-        meta = {"alpha_value": distance, "face": _geometry(distance), "alpha_rule": rule}
+        meta = {
+            "alpha_value": distance,
+            "face": _geometry(distance),
+            "alpha_rule": rule,
+            **_warn_if_not_rotatable(rule, cube_runs, [f.name for f in factors]),
+        }
         n_cube_runs = len(cube_runs)
     # Rows run cube, cube center runs, axial runs, axial center runs; mark the axial portion.
     axial = np.arange(len(coded_matrix)) >= n_cube_runs + centers[0]
     return coded_matrix, {**meta, **cube_meta, "axial_portion": axial.tolist()}
+
+
+def _half_the_center_runs(n_center_points: int, n_cube_blocks: int) -> int:
+    """Return the center runs that go with the cube: half, rounded down, or the nearest number its blocks can share.
+
+    The blocks are orthogonal to the squares only when each cube block has as many center runs (Box and Hunter
+    1957). Of two numbers as near, the cube takes the larger: six center runs in two cube blocks and an axial
+    block are two in each.
+    """
+    half = n_center_points // 2
+    if half % n_cube_blocks == 0:
+        return half
+    shared = range(0, n_center_points + 1, n_cube_blocks)
+    return min(shared, key=lambda n: (abs(2 * n - n_center_points), -n))
 
 
 def _full_ccd(
@@ -806,26 +839,44 @@ def _fractional_cube(
     }
 
 
-#: The sets of columns of one Plackett-Burman design tried for a small composite cube before a larger design.
-#: For 3 to 25 factors, 50 sets choose the same designs as 500, and in a tenth of the time.
+#: The first sets of columns of one Plackett-Burman design tried for a small composite cube before a larger design.
+#: For 3 to 25 factors, 50 sets find a cube of the same size as 500 do, and in a tenth of the time.
 _COLUMN_SETS_TRIED = 50
+#: The sets drawn at random that are tried after them, when all of the first inflate a variance past the limit below.
+_DRAWN_COLUMN_SETS_TRIED = 200
+
+#: The first set of columns that inflates no coefficient's variance past this is taken, and a design past it warns:
+#: the usual limit for a variance inflation factor.
+_LARGE_INFLATION = 10.0
+#: Past this inflation a coefficient counts as one the design does not estimate, as an effect is not clear in
+#: ``evaluate_design``: the other terms reproduce its column with a multiple correlation above 0.995.
+_INESTIMABLE_INFLATION = 100.0
 
 #: The Plackett-Burman designs tried for a small composite cube, the smallest first.
 _DESIGNS_TRIED = 4
 
 
 def _plackett_burman_cube(
-    k: int, centers: tuple[int, int], axial_distance: Callable[[int], float], *, two_blocks: bool = False
+    names: list[str],
+    centers: tuple[int, int],
+    axial_distance: Callable[[int], float],
+    *,
+    two_blocks: bool = False,
+    n_replicates: int = 1,
 ) -> tuple[np.ndarray, dict]:
-    """Return the cube of a small composite design: ``k`` columns of a Plackett-Burman design.
+    """Return the cube of a small composite design: a column of a Plackett-Burman design for each of *names*.
 
     The design is the smallest Plackett-Burman design with at least as many runs, with the
-    ``2k`` axial runs and the *centers*, as the full quadratic model has terms. Its columns are
-    the first ``k``, in lexicographic order, with which the composite design fits that model;
-    *axial_distance* gives the axial distance for a cube of that many runs, and *two_blocks*
-    adds a mean for the cube portion, as when the cube and axial portions are two blocks. A
-    larger design is tried when the first ``_COLUMN_SETS_TRIED`` sets of columns do not fit
-    it: the saturated 28-run design for eight factors is one.
+    ``2k`` axial runs and the *centers*, as the full quadratic model has terms. *axial_distance* gives
+    the axial distance for a cube of that many runs, *n_replicates* how often the cube and axial runs
+    are made, and *two_blocks* adds a mean for the cube portion, as when the cube and axial portions
+    are two blocks. A larger design is tried when none of the first ``_COLUMN_SETS_TRIED`` sets of columns
+    fits the model: the saturated 28-run design for eight factors is one.
+
+    The columns are chosen by the largest variance inflation of a coefficient of the quadratic model in the
+    composite design (:func:`_variance_inflation`), as a set that fits can still leave two terms almost alike:
+    the first set, in lexicographic order and then of those drawn at random, that inflates none past
+    ``_LARGE_INFLATION``, or else the set that inflates its worst one least.
 
     Raises
     ------
@@ -838,6 +889,7 @@ def _plackett_burman_cube(
         plackett_burman_runs,
     )
 
+    k = len(names)
     if k < 3:
         raise ValueError(
             "A Plackett-Burman cube needs at least 3 factors; for 2, cube='fractional' gives Hartley's design."
@@ -853,22 +905,132 @@ def _plackett_burman_cube(
                 f"Plackett-Burman cube lies on one sphere: the squares add up to {k} times the intercept, so the "
                 "full quadratic model does not fit. Add a center run, or give alpha another value."
             )
-        axial_and_centers = _stack_ccd(np.empty((0, k)), distance, centers)
-        for columns in itertools.islice(itertools.combinations(range(design.shape[1]), k), _COLUMN_SETS_TRIED):
+        star = _stack_ccd(np.empty((0, k)), distance, (0, 0))
+        cube_portion = n_replicates * n_runs + centers[0] if two_blocks else None
+
+        def finished(columns: tuple[int, ...], design: np.ndarray = design, star: np.ndarray = star) -> np.ndarray:
+            """Return the runs as they will be made: the cube, its center runs, the axial runs and theirs."""
+            cube, axial = (np.tile(runs, (n_replicates, 1)) for runs in (design[:, columns], star))
+            return np.vstack([cube, np.zeros((centers[0], k)), axial, np.zeros((centers[1], k))])
+
+        with one_blas_thread():
+            chosen = _least_inflated_columns(design.shape[1], names, finished, cube_portion)
+        if chosen is not None:
+            columns, worst, term = chosen
             cube = design[:, columns]
-            if _fits_the_quadratic(np.vstack([cube, axial_and_centers]), n_runs + centers[0] if two_blocks else None):
-                return cube, {
-                    "cube": "plackett_burman",
-                    "plackett_burman_runs": n_runs,
-                    "columns": [c + 1 for c in columns],
-                    "repeated_cube_runs": n_runs - len(np.unique(cube, axis=0)),
-                    "full_quadratic_estimable": True,
-                }
+            return cube, {
+                "cube": "plackett_burman",
+                "plackett_burman_runs": n_runs,
+                "columns": [c + 1 for c in columns],
+                "repeated_cube_runs": n_runs - len(np.unique(cube, axis=0)),
+                "full_quadratic_estimable": worst <= _INESTIMABLE_INFLATION,
+                "largest_variance_inflation": {term: worst},
+            }
         largest, n_runs = n_runs, plackett_burman_runs(n_runs)
     raise ValueError(
         f"No Plackett-Burman cube of up to {largest} runs tried here gives a composite design of {k} factors that "
         "fits the full quadratic model at this axial distance and these center runs; use cube='fractional'."
     )
+
+
+def _least_inflated_columns(
+    n_columns: int, names: list[str], finished: Callable[[tuple[int, ...]], np.ndarray], cube_portion: int | None
+) -> tuple[tuple[int, ...], float, str] | None:
+    """Return the columns of a small composite cube, the largest variance inflation with them, and its term.
+
+    ``finished`` gives the composite design's runs for a set of columns. The first set that inflates no variance
+    past ``_LARGE_INFLATION`` is taken: the first in lexicographic order, then sets drawn at random. When none
+    does, the set of the smallest largest inflation is. None says that no set of the first ones fits the model.
+    """
+    k, rng = len(names), np.random.default_rng(0)  # a fixed seed: the same call takes the same columns
+    first = itertools.islice(itertools.combinations(range(n_columns), k), _COLUMN_SETS_TRIED)
+    drawn = (tuple(sorted(rng.choice(n_columns, k, replace=False).tolist())) for _ in range(_DRAWN_COLUMN_SETS_TRIED))
+    best = None
+    for sets in (first, drawn):
+        for columns in sets:
+            inflation = _largest_inflation(finished(columns), names, cube_portion)
+            if inflation is None:
+                continue
+            if best is None or inflation[0] < best[1] - relative_tolerance(best[1]):  # by more than rounding
+                best = (columns, *inflation)
+            if inflation[0] <= _LARGE_INFLATION + relative_tolerance(_LARGE_INFLATION):
+                return best
+        if best is None:
+            return None
+    return best
+
+
+def _largest_inflation(runs: np.ndarray, names: list[str], cube_portion: int | None) -> tuple[float, str] | None:
+    """Return the largest variance inflation of a coefficient of the full quadratic model, and its term, or None.
+
+    A coefficient's variance inflation is its variance over what it would be were its column orthogonal to the
+    others: ``1 / (1 - R^2)`` of its column on theirs, and on the mean of the first *cube_portion* runs if given.
+    None says that the runs do not fit the model.
+    """
+    if not _fits_the_quadratic(runs, cube_portion):
+        return None
+    k = len(names)
+    pairs = list(itertools.combinations(range(k), 2))
+    terms = [runs, *(runs[:, [i]] * runs[:, [j]] for i, j in pairs), runs**2]
+    if cube_portion is not None:
+        terms.append((np.arange(len(runs)) < cube_portion).astype(float)[:, None])
+    columns = np.hstack(terms)
+    columns = columns - columns.mean(axis=0)
+    labels = [*names, *(f"{names[i]}:{names[j]}" for i, j in pairs), *(f"{name}^2" for name in names)]
+    inflation = (np.linalg.pinv(columns / np.linalg.norm(columns, axis=0)) ** 2).sum(axis=1)[: len(labels)]
+    # Terms alike by symmetry differ by rounding: the first of them is named.
+    worst = int(np.flatnonzero(inflation >= inflation.max() - relative_tolerance(inflation))[0])
+    return float(inflation[worst]), labels[worst]
+
+
+def _warn_of_inflated_variance(meta: dict) -> None:
+    """Warn when a composite design on a Plackett-Burman cube estimates a coefficient of the quadratic model poorly."""
+    [(term, inflation)] = meta["largest_variance_inflation"].items()
+    if inflation <= _LARGE_INFLATION + relative_tolerance(_LARGE_INFLATION):
+        return
+    consequence = (
+        "The full quadratic model fits, but with that much less precision."
+        if meta["full_quadratic_estimable"]
+        else "The other terms almost reproduce its column, so the full quadratic model is not usefully estimable."
+    )
+    warnings.warn(
+        f"This composite design on a {meta['plackett_burman_runs']}-run Plackett-Burman cube estimates {term} with "
+        f"{inflation:.3g} times the variance it would have were it orthogonal to the other terms of the full "
+        f"quadratic model, the most of any term, with the best of the sets of columns tried. {consequence} Use "
+        "cube='fractional' or 'full' for a more precise design.",
+        UserWarning,
+        stacklevel=user_stacklevel(),
+    )
+
+
+def _warn_if_not_rotatable(rule: str, cube: np.ndarray, names: list[str]) -> dict[str, bool]:
+    """Warn when the rule ``"rotatable"`` does not make a composite design on this cube rotatable, and record it.
+
+    It does when no product of one to four different factors has a sum over the cube, as holds for a full
+    factorial and a fraction of resolution V (Box and Hunter 1957). A smaller cube aliases a main effect or an
+    interaction with an interaction, and the axial runs, each with one factor off its center, cannot undo that.
+    """
+    if rule != "rotatable":
+        return {}
+    k = cube.shape[1]
+    pairs = list(itertools.combinations(range(k), 2))
+    products = np.column_stack([np.ones(len(cube)), cube, *(cube[:, i] * cube[:, j] for i, j in pairs)])
+    sums = np.abs(products.T @ products[:, k + 1 :])  # of one to four different factors, as a square x_i^2 is 1
+    sums[k + 1 + np.arange(len(pairs)), np.arange(len(pairs))] = 0.0  # a product with itself
+    if is_negligible(sums, len(cube)).all():
+        return {}
+    effect, pair = np.unravel_index(int(sums.argmax()), sums.shape)
+    labels = ["the mean", *names, *(f"{names[i]}:{names[j]}" for i, j in pairs)]
+    warnings.warn(
+        f"This composite design has the axial distance that makes a design rotatable, {len(cube)} ** 0.25, but it is "
+        f"not rotatable: its {len(cube)}-run cube aliases {labels[int(effect)]} with {labels[k + 1 + int(pair)]}, "
+        "wholly or in part, so the variance of a prediction depends on the direction from the center as well as on the "
+        "distance. Box and Hunter's numbers of center runs ('uniform_precision' and 'orthogonal') hold for a "
+        "rotatable design only. Use cube='full', or a fraction of resolution V or more.",
+        UserWarning,
+        stacklevel=user_stacklevel(),
+    )
+    return {"rotatable": False}
 
 
 def _refuse_split_small_cube(cube: str, k: int, n_blocks: int | None) -> None:
@@ -1238,7 +1400,7 @@ def dispatch_dsd(
         Coded design matrix (categorical factors at -1 / +1) and metadata:
         ``construction``, ``conference_order``, ``fake_factors`` and, with categorical
         factors, ``n_categorical`` and ``categorical_method``. Without a ``budget``, when
-        the order steps up (21, 22, 33 or 34 factors), a ``note`` says so and a
+        the order steps up (21, 22, 33, 34, 35 or 36 factors, say), a ``note`` says so and a
         ``UserWarning`` gives the same text.
 
     References

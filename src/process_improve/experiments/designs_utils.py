@@ -18,11 +18,10 @@ from process_improve.experiments._blocking import (
     _estimable,
     _model_columns,
     ccd_blocks,
-    confounding_blocks,
     exchange_blocks,
     foldover_blocks,
     foldover_center_pairs,
-    is_regular_two_level,
+    two_level_blocks,
 )
 from process_improve.experiments.designs_three_level_screening import quadratic_projection
 from process_improve.experiments.structures import Column, Expt, c, gather
@@ -409,13 +408,11 @@ def _assign_blocks(
     half: int | None = None,
     n_replicates: int = 1,
 ) -> Blocking:
-    """Confound words with blocks in a regular two-level factorial, keep fold-over pairs together; exchange otherwise.
+    """Block a design by its fold-over pairs, or by exchange when it has none.
 
     ``half`` is :func:`foldover_half` of the design, whose ``n_replicates`` copies come first in ``matrix``.
     """
     numeric = _numeric_codes(matrix, factors)
-    if design_type in ("full_factorial", "fractional_factorial") and is_regular_two_level(numeric):
-        return confounding_blocks(numeric, n_blocks, [f.name for f in factors])
     if half:
         is_numeric = np.array([f.type.value != "categorical" for f in factors])
         return foldover_blocks(numeric, half, n_blocks, rng, is_numeric, n_replicates)
@@ -467,15 +464,27 @@ def _warn_if_blocks_drop_the_quadratic(design_type: str, blocking: Blocking, run
     )
 
 
-def _given_blocks(matrix: np.ndarray, factors: list[Factor], n_blocks: int, generators: list[str]) -> Blocking:
-    """Block a regular two-level factorial by the interaction words the user gives."""
+def _factorial_blocks(
+    matrix: np.ndarray,
+    factors: list[Factor],
+    n_blocks: int,
+    n_center_points: int,
+    generators: list[str] | None,
+    rng: np.random.Generator | None,
+) -> Blocking | None:
+    """Block a factorial of two-level factors (:func:`two_level_blocks`); None for one with a factor of more levels.
+
+    The center runs are the last ``n_center_points`` rows. They are found by position: a categorical factor is
+    at one of its levels there, not at 0, and a three-level factor is at 0 in ordinary runs too. With every
+    factor categorical they are ordinary runs.
+    """
     numeric = _numeric_codes(matrix, factors)
-    if not is_regular_two_level(numeric):
-        raise ValueError(
-            "block_generators confound interaction words with blocks, which needs a regular two-level "
-            "factorial; this design is not one."
-        )
-    return confounding_blocks(numeric, n_blocks, [f.name for f in factors], generators)
+    centered = any(f.type.value != "categorical" for f in factors)
+    centre = np.arange(len(matrix)) >= len(matrix) - (n_center_points if centered else 0)
+    if generators is None and not np.isin(numeric[~centre], (-1.0, 1.0)).all():
+        return None
+    rng = rng if rng is not None else np.random.default_rng()
+    return two_level_blocks(numeric, n_blocks, [f.name for f in factors], rng, centre, generators)
 
 
 def _projection_after_blocking(metadata: dict[str, Any], runs: np.ndarray, labels: np.ndarray) -> None:
@@ -508,6 +517,8 @@ def _blocking_metadata(blocking: Blocking) -> dict[str, Any]:
     }
     if blocking.aliases:
         info["aliases"] = blocking.aliases
+    if blocking.partly_confounded_with:
+        info["partly_confounded_with"] = blocking.partly_confounded_with
     if blocking.orthogonal is not None:
         info["orthogonal"] = blocking.orthogonal
     return info
@@ -721,11 +732,12 @@ def build_design_result(  # noqa: PLR0913
                 "n_blocks cannot be combined with fixed_runs here: the fixed runs were already made. A D-, A- or "
                 "I-optimal design from the built-in exchange puts them in a block of their own."
             )
-        elif block_generators is not None:
-            blocking = _given_blocks(matrix, factors, n_blocks, block_generators)
         else:
-            half = foldover_half(design_type, metadata, factors)
-            blocking = _assign_blocks(matrix, factors, design_type, n_blocks, rng, half, n_replicates)
+            if design_type in ("full_factorial", "fractional_factorial"):
+                blocking = _factorial_blocks(matrix, factors, n_blocks, n_center_points, block_generators, rng)
+            if blocking is None:
+                half = foldover_half(design_type, metadata, factors)
+                blocking = _assign_blocks(matrix, factors, design_type, n_blocks, rng, half, n_replicates)
     perm = _run_order(n_runs, blocking, rng, n_leading_fixed)
     matrix_randomized = matrix[perm]
     run_order = (perm + 1).tolist()

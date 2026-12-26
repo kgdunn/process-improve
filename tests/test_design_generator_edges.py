@@ -100,10 +100,13 @@ def test_more_blocks_than_the_main_effects_leave_room_for_are_refused() -> None:
 
 
 def test_block_generators_on_an_irregular_factorial_are_refused() -> None:
-    """Center runs at a label of a categorical factor leave the design not a regular two-level fraction."""
-    factors = [*_coded("AB"), Factor(name="S", type="categorical", levels=["p", "q"])]
+    """A three-level factor leaves the design not a two-level fraction; a categorical one with center runs does not."""
+    factors = [*_coded("AB"), Factor(name="S", type="categorical", levels=["p", "q", "r"])]
     with pytest.raises(ValueError, match="needs a regular two-level factorial; this design is not one"):
         generate_design(factors, "full_factorial", n_center_points=2, block_generators=["AB"])
+    factors[-1] = Factor(name="S", type="categorical", levels=["p", "q"])
+    result = generate_design(factors, "full_factorial", n_center_points=2, block_generators=["AB"])
+    assert result.metadata["blocking"]["confounded_with"] == ["AB"]
 
 
 # --------------------------------------------------------------------------- augmentation

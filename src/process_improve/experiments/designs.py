@@ -126,7 +126,7 @@ def _dispatch_fractional_factorial(
         resolution=kwargs.get("resolution"),
         generators=kwargs.get("generators"),
         n_runs=kwargs.get("fraction_runs"),
-        n_blocks=kwargs.get("blocks"),
+        n_blocks=kwargs.get("blocks_of_a_replicate"),
     )
 
 
@@ -872,7 +872,7 @@ def _center_points_by_rule(
 ) -> tuple[int | None, str | float | None]:
     """Turn a rule named for a CCD's center runs into their number, and the axial distance it assumes.
 
-    Box and Hunter's rules hold for a rotatable design in one block, so the design is made rotatable.
+    Box and Hunter's rules hold for a rotatable design in one block, so the design takes the rotatable axial distance.
     *ccd* holds the composite design's ``cube``, ``generators``, ``resolution``, ``n_replicates`` and
     ``n_blocks``. A number of center runs (or ``None``) passes through unchanged.
     """
@@ -897,8 +897,10 @@ def _center_points_by_rule(
     k = len(factors)
     if ccd["cube"] == "full":
         cube_runs = 2**k
-    elif ccd["cube"] == "plackett_burman":  # rotatable; the cube is the same for one center run or more
-        cube_runs = len(_plackett_burman_cube(k, (0, 1), lambda n_cube_runs: n_cube_runs**0.25)[0])
+    elif ccd["cube"] == "plackett_burman":  # rotatable; it has as many runs with one center run as with more
+        cube_runs = len(
+            _plackett_burman_cube([f.name for f in factors], (0, 1), lambda n_cube_runs: n_cube_runs**0.25)[0]
+        )
     else:
         cube_runs = len(_fractional_cube(factors, ccd["generators"], ccd["resolution"])[0])
     return int(ccd_center_points(n_center_points, cube_runs, k, ccd["n_replicates"])), "rotatable"
@@ -1315,7 +1317,8 @@ def generate_design(  # noqa: PLR0913
         ``"plackett_burman"``, ``"box_behnken"``, ``"doehlert"`` (a quadratic design of
         ``k^2 + k`` runs on a shell, plus center runs, that can be moved onto one of its runs or given
         another factor: see :mod:`~process_improve.experiments.designs_doehlert`),
-        ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs) and
+        ``"regular_simplex"`` (Box's first-order design in ``k + 1`` runs, plus center runs; inside the
+        ranges its slopes have ``k`` times the variance of a two-level design's in as many runs) and
         ``"koshal"`` (one factor at a time, a run per coefficient of ``model_type``): see
         :mod:`~process_improve.experiments.designs_saturated`, ``"three_level_screening"`` (27 runs in
         up to 13 factors, any five of which fit the full quadratic model: see
@@ -1389,11 +1392,15 @@ def generate_design(  # noqa: PLR0913
         raises ``ValueError``. For a CCD, ``"uniform_precision"`` or ``"orthogonal"``
         sets the number by Box and Hunter's rule for a rotatable design in one block
         (:func:`~process_improve.experiments.designs_response_surface.ccd_center_points`),
-        and makes the design rotatable: four factors get 7 or 12 center runs. For a CCD in
+        and takes the rotatable axial distance: four factors get 7 or 12 center runs. With a
+        fractional cube below resolution V, or a Plackett-Burman one, the design is not rotatable, so the
+        rule does not hold, and a ``UserWarning`` says so. For a CCD in
         *n_blocks* blocks, a list gives the center runs of each block, the cube blocks
         first and the axial block last, as a source prints them: ``[2, 2, 2]`` for three
         blocks. The cube blocks take the same number. Without the list, half the total,
-        rounded down, goes to the cube blocks and the rest to the axial block.
+        rounded down, goes to the cube blocks and the rest to the axial block; without *alpha*, the
+        cube blocks take the number nearest to half that they can share equally, as the
+        orthogonal blocks need: of three center runs in three blocks, each block has one.
     n_replicates : int
         Number of replicates of the design's runs, center runs excepted but for an
         ORTH-augment DSD's own (default 1 = no replication): a 2^3 factorial with ``n_center_points=3`` and
@@ -1401,15 +1408,24 @@ def generate_design(  # noqa: PLR0913
         axial distance allows for it. Cannot be combined with *fixed_runs*.
     n_blocks : int or None
         Number of blocks the runs are made in (days, batches, raw-material lots), with
-        a ``Block`` column on the design. A regular two-level factorial confounds chosen
-        interactions with the blocks. A fractional factorial whose fraction cannot be split
-        so, with every main effect clear of the blocks, takes the fraction of least
-        aberration, of the same number of runs, that can: five factors in 16 runs and 8
-        blocks are ``E=ABC``, of resolution IV. A ``UserWarning`` and
-        ``metadata["fraction_note"]`` name both fractions; with *resolution*, the fraction
-        must still reach it, and *generators* are never replaced. A CCD puts its axial runs in a block of their own
-        and its cube runs in the others (``n_blocks`` 2, 3, 5, ...), the cube split by
-        confounding as a factorial is; without *alpha* it takes the axial distance at
+        a ``Block`` column on the design. A replicated two-level factorial first gives whole replicates to the
+        blocks: three replicates in three blocks confound nothing, and two in four blocks split each replicate
+        in two. A replicate, or an unreplicated design, is split by confounding chosen interactions with
+        the blocks, the same in every replicate; ``metadata["blocking"]["confounded_with"]`` names them.
+        With a categorical factor, the center runs can also confound a little of its effects, and a two-level
+        factorial that no interactions split (one with a categorical factor in three blocks, say) is blocked as
+        any other design is, by an exchange. So is one whose center runs, at a categorical factor's levels, let an
+        exchange lose less than the interactions would: no more of the main effects, and less of the two-factor
+        interactions. ``metadata["blocking"]["partly_confounded_with"]`` then gives each effect that differs
+        between the blocks, and the fraction of its sum of squares that they explain (the main effects and the
+        two-factor interactions alone past eight factors; a Plackett-Burman design in blocks does not report
+        it). A fractional factorial
+        whose fraction cannot be split so, with every main effect clear of the blocks, takes the fraction of
+        least aberration, of the same number of runs, that can: five factors in 16 runs and 8 blocks are
+        ``E=ABC``, of resolution IV. A ``UserWarning`` and ``metadata["fraction_note"]`` name both fractions;
+        with *resolution*, the fraction must still reach it, and *generators* are never replaced. A CCD puts its
+        axial runs in a block of their own and its cube runs in the others (``n_blocks`` 2, 3, 5, ...), the cube
+        split as a factorial is; without *alpha* it takes the axial distance at
         which the blocks are orthogonal to every model term, squares included
         (``alpha_rule`` ``"orthogonal_blocks"``; Box and Hunter 1957), and
         ``metadata["blocking"]["orthogonal"]`` says whether they are. A D-, A- or I-optimal design from the built-in
@@ -1456,7 +1472,9 @@ def generate_design(  # noqa: PLR0913
         levels from the lowest (see :mod:`~process_improve.experiments.designs_three_level`).
         Any other design type raises ``ValueError``.
     alpha : str, float, or None
-        Axial distance for CCD designs: ``"rotatable"``, ``"face_centered"``,
+        Axial distance for CCD designs: ``"rotatable"`` (which makes the design rotatable with a
+        full cube or a fraction of resolution V or more; another cube warns, and sets
+        ``metadata["rotatable"]`` to False), ``"face_centered"``,
         ``"inscribed"``, ``"spherical"`` (``k ** 0.5`` for ``k`` factors, the distance
         of the cube's corners), ``"orthogonal"`` (the default), or a positive number.
         Any other value raises ``ValueError``.
@@ -1472,7 +1490,10 @@ def generate_design(  # noqa: PLR0913
         one interaction of each pair; ``metadata["aliased_interactions"]`` lists the pairs.
         ``"plackett_burman"`` (3 or more factors) takes ``k`` columns of a Plackett-Burman
         design, a small composite design that for five factors and for seven or more has fewer
-        runs than Hartley's (Draper and Lin, 1990); ``metadata["columns"]`` names the columns.
+        runs than Hartley's (Draper and Lin, 1990); ``metadata["columns"]`` names the columns, chosen for
+        the precision of the full quadratic model's coefficients, and
+        ``metadata["largest_variance_inflation"]`` gives the least precise term and how many times its
+        variance is inflated by the others. A ``UserWarning`` names it past 10 times.
     categorical_method : {"dsd", "orth"}
         For a DSD with two-level categorical factors, how they are added (Jones and
         Nachtsheim 2013): ``"dsd"`` (default), the DSD-augment method, two center runs
@@ -1556,7 +1577,9 @@ def generate_design(  # noqa: PLR0913
         2 to the power of their number. Words that confound a main effect, depend on
         each other, or lie in the fraction's defining relation are refused. For a
         fraction, ``metadata["blocking"]["aliases"]`` lists each confounded word's
-        aliases, which go with it to the blocks.
+        aliases, which go with it to the blocks: all of them up to 2,048 words in the defining
+        relation, and past that the main effects and two-factor interactions. The words
+        split every replicate of a replicated design alike.
     orthogonal_array : str or None
         For ``design_type="taguchi"``, the array to use in place of the smallest that
         holds the factors: a stored name such as ``"L8(2^7)"``, or the part before the
@@ -1759,6 +1782,11 @@ def generate_design(  # noqa: PLR0913
         "n_replicates": n_replicates,
         # A CCD is blocked by its portions, replicated or not; its axial distance depends on it.
         "blocks": n_blocks,
+        # Whole replicates go to blocks first, so a fraction is only split into the blocks that are left; given
+        # generators split every replicate.
+        "blocks_of_a_replicate": (
+            n_blocks if block_generators or not n_blocks else n_blocks // math.gcd(int(n_blocks), int(n_replicates))
+        ),
         "center_runs_per_block": center_runs_per_block,
         "orthogonal_array": orthogonal_array,
         "potential_terms": potential_terms,

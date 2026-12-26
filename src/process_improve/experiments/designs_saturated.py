@@ -3,9 +3,11 @@
 """Saturated designs: as many runs as the model has coefficients.
 
 - **The regular simplex** (Box 1952): ``k + 1`` runs for the first-order model in ``k`` factors, the
-  vertices of a regular simplex about the center. Its columns are orthogonal, so it estimates every
-  slope as precisely as a two-level design of ``k + 1`` runs can, and every run is as far from the
-  center as every other, and from every other run.
+  vertices of a regular simplex about the center. Its columns are orthogonal, and every run is as far
+  from the center as every other, and from every other run. At the published scale, with runs up to
+  ``k^(1/2)`` from the center on a factor, it estimates every slope as precisely as a two-level design
+  of ``k + 1`` runs at -1 and +1 can. ``generate_design`` shrinks it into the factors' ranges, and the
+  variance of a slope is then ``k`` times that of the two-level design in the same ranges.
 - **Koshal's designs** (Koshal 1933): one factor at a time from a base run, for a polynomial of
   order ``d``. Each run is a term's exponents read as levels (the term ``x1^2 x3`` is the run
   ``(2, 0, 1)``), so the model matrix is square and of full rank: the points of a set of exponents
@@ -145,7 +147,9 @@ def dispatch_regular_simplex(factors: list[Factor]) -> tuple[np.ndarray, dict]:
 
     The scale is ``1 / k``: every run is 1 from the center in coded units, inside every factor's range, and
     the last factor reaches its high in the last run. At the published scale (1) every factor goes past its
-    range.
+    range. The variance of each slope is ``k`` times that at the published scale, which is that of a
+    two-level design of as many runs with every setting at the ends of the ranges: a Plackett-Burman design,
+    where ``k + 1`` is a multiple of 4, is the more precise.
 
     Parameters
     ----------

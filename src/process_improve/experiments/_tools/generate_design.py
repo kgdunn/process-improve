@@ -113,9 +113,10 @@ class GenerateDesignInput(BaseModel):
         None,
         ge=2,
         description=(
-            "Number of blocks. A two-level factorial is blocked by confounding high-order interactions "
-            "(never a main effect); a fractional factorial whose fraction cannot be split so takes the best "
-            "fraction of its size that can, named in metadata['fraction_note']. "
+            "Number of blocks. A replicated two-level factorial gives whole replicates to the blocks where it can, "
+            "which confounds nothing; a replicate is split by confounding high-order interactions (never a main "
+            "effect), named in metadata['blocking']; a fractional factorial whose fraction cannot be split so takes "
+            "the best fraction of its size that can, named in metadata['fraction_note']. "
             "A CCD puts its axial runs in one block and its cube runs in the others "
             "(2, 3, 5, ... blocks), and without alpha takes the axial distance that blocks it orthogonally. "
             "Other designs are blocked by exchange. Runs are randomized within blocks."
