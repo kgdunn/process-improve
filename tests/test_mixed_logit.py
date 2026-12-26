@@ -8,6 +8,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve.experiments.factor import Factor
 from process_improve.sensory import NoFiniteEstimateError, choice_analysis, choice_design, choice_mixed_logit
@@ -148,6 +149,32 @@ def test_the_fit_is_reproducible_and_does_not_depend_on_the_order_of_the_rows(se
     pd.testing.assert_frame_equal(first["coefficients"], again["coefficients"], rtol=1e-5)
     other = choice_mixed_logit(data, PRODUCT, n_draws=100, random_state=6)
     assert not np.allclose(first["coefficients"]["mean"], other["coefficients"]["mean"], rtol=1e-8, atol=0)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", range(2))
+def test_the_standard_error_of_the_log_likelihood_is_its_spread_over_the_seeds(sets: pd.DataFrame, seed: int) -> None:
+    """Twenty fits of one study, each with its own draws: their log-likelihoods spread as each fit says (#1991).
+
+    Twenty fits give the spread to about 16 percent, so it is held to a factor of two. Independent draws would
+    have a standard error about three times the spread of these quasi-random ones.
+    """
+    data, _ = simulate(sets, 40, np.random.default_rng(seed))
+    fits = [choice_mixed_logit(data, PRODUCT, n_draws=100, random_state=s) for s in range(20)]
+    spread = np.std([fit["log_likelihood"] for fit in fits], ddof=1)
+    stated = np.sqrt(np.mean([fit["log_likelihood_std_error"] ** 2 for fit in fits]))
+    assert 0.5 < stated / spread < 2.0
+
+
+def test_the_standard_error_of_the_log_likelihood_leaves_the_callers_generator_alone(sets: pd.DataFrame) -> None:
+    """A generator shared by several fits gives each the draws it always has: the fit takes its own draws only."""
+    data, _ = simulate(sets, 30, np.random.default_rng(2))
+    shared, alone = np.random.default_rng(5), np.random.default_rng(5)
+    found = choice_mixed_logit(data, PRODUCT, n_draws=50, random_state=shared)
+    stats.qmc.Halton(d=4, scramble=True, rng=alone)
+    assert shared.bit_generator.state == alone.bit_generator.state
+    again = choice_mixed_logit(data, PRODUCT, n_draws=50, random_state=5)
+    assert found["log_likelihood_std_error"] == again["log_likelihood_std_error"] > 0
 
 
 def test_respondents_who_do_not_differ(sets: pd.DataFrame) -> None:
