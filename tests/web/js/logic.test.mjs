@@ -204,8 +204,10 @@ import {
   spacePoints,
   TOUR,
   WHY,
+  SEVERAL_LEVEL_DESIGNS,
 } from "../../../web/logic.js";
 import { num, withUnit } from "../../../web/best.js";
+import { GLOSSARY } from "../../../web/glossary.js";
 import { percentWords, setDecimalMark } from "../../../web/numbers.js";
 
 describe("the version of the app", () => {
@@ -866,6 +868,46 @@ describe("a row of the detailed comparison", () => {
     const ranked = [true, true, true, false];
     assert.deepEqual(texts(values, "lower", ranked), ["0.07", "0.61", "0.35", "1.00"], "the decimals of the ranked");
     assert.deepEqual(goods(values, "lower", ranked), [1, 0, 0.481, null], "(0.61 - 0.35) / (0.61 - 0.07)");
+  });
+});
+
+describe("the glossary's definitions of the model and the runs", () => {
+  test("a categorical factor of three levels or more: every design that takes one is named", () => {
+    const named = { full_factorial: "full factorial", taguchi: "Taguchi", d_optimal: "D-,", i_optimal: "I-", a_optimal: "A-optimal" };
+    const more = GLOSSARY.categorical.split(";")[1];
+    for (const design of SEVERAL_LEVEL_DESIGNS) assert.ok(more.includes(named[design]), design);
+  });
+
+  test("an interval's multiplier is Student's t, about 2 only with many runs to spare", () => {
+    // On two degrees of freedom the chance beyond t has a closed form, t / sqrt(2 + t²) being the chance within.
+    const two = Math.sqrt((2 * 0.95 ** 2) / (1 - 0.95 ** 2));
+    assert.ok(GLOSSARY.interval.includes(`${two.toFixed(1)} with two`), String(two));
+    // On five, the chance within t is (2/pi)(a + sin a cos a (1 + (2/3) cos² a)), a the arctangent of t / sqrt(5).
+    const within = (t) => {
+      const a = Math.atan(t / Math.sqrt(5));
+      return (2 / Math.PI) * (a + Math.sin(a) * Math.cos(a) * (1 + (2 / 3) * Math.cos(a) ** 2));
+    };
+    assert.ok(within(2.55) < 0.95 && within(2.65) > 0.95);
+    assert.match(GLOSSARY.interval, /2\.6 with five/);
+  });
+
+  test("aliased terms: the estimate is one plus or minus the other, by the runs of two half fractions", () => {
+    const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    for (const sign of [1, -1]) {
+      const runs = corners.map(([a, b]) => ({ ab: a * b, c: sign * a * b })); // C = AB, and C = -AB
+      const y = runs.map(({ ab, c }) => 5 * c + 2 * ab);
+      const estimate = y.reduce((sum, v, i) => sum + v * runs[i].c, 0) / 4;
+      assert.equal(estimate, 5 + sign * 2);
+    }
+    assert.match(GLOSSARY.aliasing, /one plus or minus the other/);
+    assert.match(GLOSSARY["model-terms"], /their sum or their difference/);
+  });
+
+  test("the quadratic model is the full second-order one, and a whole plot is set by the hardest factors to change", () => {
+    assert.match(GLOSSARY.quadratic, /the full second-order model/);
+    assert.doesNotMatch(GLOSSARY.quadratic, /simplest/, "squares alone place a maximum too, without the interactions");
+    assert.match(GLOSSARY["whole-plot"], /very hard to change where a design has both/);
+    assert.match(GLOSSARY["sub-plot"], /those that are very hard to change keep the whole plot's setting/);
   });
 });
 

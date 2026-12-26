@@ -20,8 +20,9 @@ export const GLOSSARY = {
     "Something you can change to influence the response, set differently from run to run, such as a temperature, " +
     "a speed or a supplier.",
   categorical:
-    "A factor with labels rather than numbers, such as supplier A, B or C: two to eight levels, in your order. A " +
-    "two-level design takes two levels, coded -1 and +1; a full factorial or a Taguchi array takes more.",
+    "A factor with labels rather than numbers, such as supplier A or B: two to eight levels, in your order. " +
+    "Two-level designs take two, coded -1 and +1; full factorials, Taguchi arrays and D-, I- and A-optimal designs " +
+    "take more.",
   limit:
     "Some combinations of settings are unsafe, infeasible or not of interest. A limit rules them out: an " +
     "inequality in the factors' own units, such as T + 25*P <= 250, which every run must meet.",
@@ -33,8 +34,8 @@ export const GLOSSARY = {
     "A factor's squared, or quadratic, term: it lets the factor's effect curve, so the best setting can lie " +
     "inside its range rather than at one end.",
   quadratic:
-    "The intercept, the main effects, every two-factor interaction and every square: the simplest model that can " +
-    "place a maximum, a minimum or a saddle inside the region.",
+    "The intercept, the main effects, every two-factor interaction and every square: the full second-order model, " +
+    "which can place a maximum, a minimum or a saddle inside the region.",
   coefficient:
     "The change in the response for a one-unit change in a term's coded value, the other terms held constant. " +
     "The intercept is the response predicted at the center of every range.",
@@ -60,7 +61,7 @@ export const GLOSSARY = {
     "material: a shift between groups is taken up by a block effect, not a factor's. 1 for none.",
   aliasing:
     "Two terms are aliased, or confounded, when the design changes them together, so their effects cannot be " +
-    "told apart: what is estimated is their sum.",
+    "told apart: what is estimated is one plus or minus the other, or a fraction of it where they move together in part.",
   "lattice-degree":
     "A simplex lattice of degree m gives each component a proportion of 0, 1/m, 2/m and so on up to 1: degree 1 " +
     "is the pure components, and degree 2 adds every 50:50 blend of two.",
@@ -73,8 +74,8 @@ export const GLOSSARY = {
     "The order to make the runs in, chosen at random, so that disturbances you cannot measure show up as noise " +
     "rather than biasing a factor's effect.",
   "whole-plot":
-    "A group of runs made one after another at one setting of the factors that are hard to change. Set those " +
-    "factors once for each whole plot, and again before the next, even to the same values.",
+    "Runs made one after another at one setting of the factors that are hard to change, or very hard to change where a " +
+    "design has both. Set them afresh for each whole plot, even to the same values.",
   "sub-plot":
     "A group of runs inside a whole plot, made at one setting of the factors that are hard to change, while " +
     "those that are very hard to change keep the whole plot's setting.",
@@ -99,12 +100,12 @@ export const GLOSSARY = {
     "Each factor centered and scaled, as its setting less the center, over half its range: it runs from -1 at " +
     "its low setting to +1 at its high one.",
   "model-terms":
-    "Press a term to put it in the model or to take it out: the ticked ones are fitted, and the intercept is " +
-    "always in. Terms the design cannot tell apart are listed as one, and estimated as their sum.",
+    "Press a term to put it in the model or to take it out: ticked terms are fitted, and the intercept always is. " +
+    "Terms the design cannot tell apart are listed as one: their sum or their difference is estimated.",
   "std-error": "How precisely the coefficient is estimated: the standard deviation of its estimate.",
   interval:
-    "The estimate plus or minus about two standard errors at 95% confidence: intervals made this way hold the true " +
-    "coefficient as often as the study's confidence level says, 95% unless Settings change it.",
+    "The estimate plus or minus t standard errors, a range that holds the true coefficient as often as the study's " +
+    "confidence level says. At 95%, t is near 2 with many runs to spare, 2.6 with five, 4.3 with two.",
   "p-value":
     "The probability of an estimate at least this far from zero if the true coefficient were zero. A small value " +
     "is evidence that it is not.",
