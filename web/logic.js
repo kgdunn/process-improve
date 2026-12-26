@@ -223,7 +223,7 @@ export function correlationWords(found, shown = (term) => term) {
     ? [`${listNames(constant.map(shown))} ${constant.length === 1 ? "does" : "do"} not change over these runs, so they say nothing of ${constant.length === 1 ? "its effect" : "their effects"}.`]
     : [];
   if (!count) {
-    return [...still, `Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${listed}.`];
+    return [...still, `Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${marked(String(listed))}.`];
   }
   const said = pairs.slice(0, 3).map(({ a, b, r, both, blocks }) => {
     const [first, second] = [shown(a), blocks ? THE_BLOCKS : shown(b)];
@@ -468,7 +468,7 @@ export function mixtureProblem(every, designType, label, most = 8, limited = fal
     );
   }
   const sum = (key) => factors.reduce((total, f) => total + f[key], 0);
-  const figures = (x) => Number(x.toPrecision(4));
+  const figures = (x) => marked(String(Number(x.toPrecision(4))));
   if (sum("low") > 1 - 1e-9) {
     return (
       `The lower proportions sum to ${figures(sum("low"))}, and must sum to less than 1: above 1 no blend gives every ` +
@@ -835,7 +835,7 @@ export function factorWords(factor) {
     return `${factor.name}: ${levels.slice(0, -1).join(", ")} or ${levels.at(-1)}`;
   }
   if (factor.low === null || factor.low === undefined || factor.high === null || factor.high === undefined) return factor.name;
-  return `${factor.name} ${factor.low} to ${factor.high}${factor.units ? ` ${factor.units}` : ""}`;
+  return `${factor.name} ${marked(`${factor.low} to ${factor.high}`)}${factor.units ? ` ${factor.units}` : ""}`;
 }
 
 /**
@@ -909,7 +909,7 @@ export function questionSentence(responses, factors, { blend = false } = {}) {
     if (r.goal === "maximize") return [`the highest ${r.label}`];
     if (r.goal === "minimize") return [`the lowest ${r.label}`];
     if (r.goal !== "target") return [];
-    const target = isFiniteNumber(r.target) ? ` of ${r.target}${r.units ? ` ${r.units}` : ""}` : "";
+    const target = isFiniteNumber(r.target) ? ` of ${marked(String(r.target))}${r.units ? ` ${r.units}` : ""}` : "";
     return [`${r.label} on its target${target}`];
   });
   if (!wanted.length) return `Learn how ${listNames(names)} change ${listNames(measured.map((r) => r.label))}.`;
@@ -1223,7 +1223,7 @@ export const percent = (p) => (p === null || p === undefined ? "" : percentWords
 export function changeWords(info) {
   const scale = powerScale(info);
   if (!scale) return "a change of two noise standard deviations";
-  return `a change of ${scale.change}${info.units ? ` ${info.units}` : ""}`;
+  return `a change of ${marked(String(scale.change))}${info.units ? ` ${info.units}` : ""}`;
 }
 
 /** The run sheet's progress, as the Run tab's badge shows it: "15 runs", or "9 of 15" once results come in. */
@@ -1524,7 +1524,7 @@ const FINDINGS = {
     (f.lenth ? "the effects are judged by Lenth's method." : "no effect can be tested."),
   // The ratio is cut to a tenth, never rounded up: one just under the library's 4 must not read as 4.
   imprecise: (f, { label }) =>
-    `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
+    `The model's predictions of ${label} change over these runs by only ${marked(String(Math.floor(f.precision * 10) / 10))} times ` +
     "their uncertainty: too little to trust the shape of the surface, or a best setting taken from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
   overdispersed: (f) =>

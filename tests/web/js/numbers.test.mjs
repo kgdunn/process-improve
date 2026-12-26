@@ -5,7 +5,9 @@ import { afterEach, describe, test } from "node:test";
 
 import { blendOverlayCaption, blendUnclearSaid, dWords, fractionWords, num, numPlain, targetFraction, unclearSaid, windowCaption, withUnit } from "../../../web/best.js";
 import { CURVE_LINES, levelAverage } from "../../../web/charts.js";
-import { CHARTS, fmt, heldWords, levelValue, percent, pval, severalSentence } from "../../../web/logic.js";
+import { holdsWords } from "../../../web/import.js";
+import { CHARTS, changeWords, correlationWords, factorWords, findingWords, fmt, heldWords, levelValue, percent, pval, questionSentence, severalSentence } from "../../../web/logic.js";
+import { briefHtml, resultWords, runSheetHtml } from "../../../web/report.js";
 import { leverageWords, runLossLine } from "../../../web/catalog-logic.js";
 import { percent as matching } from "../../../web/reproduced-logic.js";
 import {
@@ -51,6 +53,47 @@ describe("the decimal mark", () => {
     assert.equal(withUnit(68.25, "%"), "68,25%");
     assert.equal(withUnit(18.04, "L/min"), "18,04 L/min");
     assert.equal(numPlain(18.04), "18.04");
+  });
+
+  test("is in every number of a text, and in no point that is not a decimal point", () => {
+    const texts = {
+      "61.2 to 68.4%": "61,2 to 68,4%",
+      "-0.5, +1.25 and ×2.5": "-0,5, +1,25 and ×2,5",
+      "(0.031)": "(0,031)",
+      "1.235e-7": "1,235e-7",
+      "0.5 mm.": "0,5 mm.",
+      "x1.x2": "x1.x2",
+      "Yield_v1.2": "Yield_v1.2",
+      "Python 3.13.0": "Python 3.13.0",
+      "e.g. 3 runs. 5 more": "e.g. 3 runs. 5 more",
+      "T.1 and .5": "T.1 and .5",
+    };
+    for (const text of Object.keys(texts)) assert.equal(marked(text), text);
+    setDecimalMark("comma");
+    for (const [text, shown] of Object.entries(texts)) assert.equal(marked(text), shown);
+    assert.equal(markedEquation("y = 1.5 + 2.25·v1.2 - 0.5·x1.x2"), "y = 1,5 + 2,25·v1.2 - 0,5·x1.x2", "a factor's name is the reader's");
+  });
+
+  test("is in the ranges, targets and results of the brief, the import and the report", () => {
+    const factor = { name: "P", low: 0.5, high: 1.5, units: "bar" };
+    const spec = { factors: [factor], response: "y", response_info: { label: "Yield", goal: "target", target: 62.5 } };
+    const design = { columns: ["P", "y"], rows: [[0.5, null]] };
+    const written = () =>
+      [
+        factorWords(factor),
+        questionSentence([{ label: "Yield", goal: "target", target: 62.5 }], [factor]),
+        changeWords({ noise: 0.5, smallest_change: 1.5 }),
+        correlationWords({ pairs: [], n_pairs: 0, listed_from: 0.3 }).join(" "),
+        ...findingWords([{ kind: "imprecise", precision: 3.27 }], { label: "Yield" }),
+        holdsWords({ kind: "number", low: 0.5, high: 1.5, settings: 2 }),
+        briefHtml(spec),
+        runSheetHtml(design, { y: [61.2] }, { y: ["entered"] }),
+        resultWords({ y: [61.2] }, { y: ["simulated"] }, { label: "a process", sigma: 0.8, seed: 7 }, 1),
+      ].join("\n");
+    const points = written();
+    assert.equal(points.match(/\d\.\d/g).length, 14, points);
+    setDecimalMark("comma");
+    assert.equal(written(), points.replace(/(\d)\.(\d)/g, "$1,$2"));
   });
 
   test("is read in a number that is typed, while a label with a comma stays a label", () => {

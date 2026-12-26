@@ -6,6 +6,7 @@
 // The helpers above installImport need no document, so they are tested under Node.js.
 
 import { MAX_RESPONSES, nameProblem } from "./logic.js";
+import { marked } from "./numbers.js";
 
 /** What a column of the table can be in the study, and how the list names each. */
 export const ROLES = [
@@ -27,7 +28,7 @@ export const isWorkbook = (name) => /\.xlsx$/i.test(name);
 /** What a column holds, in a few words: "numbers, 150 to 200, at 2 settings" or "labels: A, B". */
 export function holdsWords(column) {
   if (column.kind === "number") {
-    const range = column.low === column.high ? `${column.low}` : `${column.low} to ${column.high}`;
+    const range = marked(column.low === column.high ? `${column.low}` : `${column.low} to ${column.high}`);
     return `numbers, ${range}, at ${column.settings} setting${column.settings === 1 ? "" : "s"}`;
   }
   if (column.kind === "text") {

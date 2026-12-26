@@ -7,6 +7,7 @@
 // copied from the page, and its charts as images.
 
 import { GOALS, escape, isCategorical, isSeveral, levelsOf, listNames, responsesOf } from "./logic.js";
+import { marked } from "./numbers.js";
 
 /**
  * The seed a design's runs are put in random order with when its specification names none: the worked example's,
@@ -83,7 +84,7 @@ export function resultWords(results, marks, simulation, runs) {
   if (!done.length) return "None yet.";
   const simulated = done.filter((i) => names.some((name) => given(name, i) && marks[name]?.[i] === "simulated")).length;
   const entered = done.length - simulated;
-  const from = simulation ? ` (${simulation.label}, noise ${simulation.sigma}, seed ${simulation.seed})` : "";
+  const from = simulation ? ` (${simulation.label}, noise ${marked(String(simulation.sigma))}, seed ${simulation.seed})` : "";
   const count = `${done.length} of ${runs} runs`;
   if (!simulated) return `${count}, entered.`;
   if (!entered) return `${count}, simulated for practice${from}.`;
@@ -142,7 +143,7 @@ export function tableHtml(heads, rows, classes = () => "") {
 }
 
 /** A response's goal in words: a target with its value. */
-const goalOf = (r) => (r.goal === "target" && r.target !== undefined ? `${GOALS.target}: ${r.target}` : (GOALS[r.goal] ?? ""));
+const goalOf = (r) => (r.goal === "target" && r.target !== undefined ? `${GOALS.target}: ${marked(String(r.target))}` : (GOALS[r.goal] ?? ""));
 
 /**
  * The brief: the factors (or a mixture's components) with their ranges, the responses with their goals, the aim in
@@ -153,11 +154,11 @@ export function briefHtml(spec, { aim = "", mixture = false } = {}) {
   const factors = spec.factors.some(isSeveral)
     ? tableHtml(
         ["Factor", "Levels", "Units"],
-        spec.factors.map((f) => (isCategorical(f) ? [f.name, levelsOf(f).join(", "), ""] : [f.name, `${f.low} to ${f.high}`, f.units ?? ""])),
+        spec.factors.map((f) => (isCategorical(f) ? [f.name, levelsOf(f).join(", "), ""] : [f.name, marked(`${f.low} to ${f.high}`), f.units ?? ""])),
       )
     : tableHtml(
         [mixture ? "Component" : "Factor", mixture ? "Least" : "Low", mixture ? "Most" : "High", "Units"],
-        spec.factors.map((f) => [f.name, String(f.low), String(f.high), isCategorical(f) ? "" : (f.units ?? "")]),
+        spec.factors.map((f) => [f.name, ...[f.low, f.high].map((end) => (typeof end === "number" ? marked(String(end)) : String(end))), isCategorical(f) ? "" : (f.units ?? "")]),
       );
   const responses = tableHtml(
     ["Response", "Units", "Goal"],
@@ -190,7 +191,7 @@ export function runSheetHtml(design, results, marks) {
   const rows = design.rows.map((row, i) =>
     design.columns.map((column, j) => {
       const value = names.has(column) ? results[column][i] : row[j];
-      return value === null || value === undefined ? "" : String(value);
+      return value === null || value === undefined ? "" : typeof value === "number" ? marked(String(value)) : String(value);
     }),
   );
   const sheet = tableHtml(design.columns, rows, (i, j) => (simulated(i, j) && rows[i][j] !== "" ? "simulated" : ""));

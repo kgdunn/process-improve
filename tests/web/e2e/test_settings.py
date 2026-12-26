@@ -126,6 +126,11 @@ def test_a_column_of_numbers_sorts_as_numbers_with_a_decimal_comma(blank_page):
         rows = table.locator("tbody tr").evaluate_all("(rows) => rows.map((row) => row.cells[0].textContent.trim())")
         assert rows == [c["label"] for c in sorted(found, key=lambda c: c[key])], heading
         assert table.locator("thead th", has_text=heading).get_attribute("aria-sort") == "ascending"
+    # What the page wrote once and kept is written again too: the true process, and the results beside the goals.
+    for kept in ("#truth-equation", "#target-goals", "#window-limits"):
+        words = page.locator(kept).text_content()
+        assert re.search(r"\d,\d", words), kept
+        assert not re.search(r"\d\.\d", words), kept
 
 
 def test_a_comma_as_the_decimal_mark_is_in_the_numbers_the_page_writes_and_the_study_keeps_it(blank_page):

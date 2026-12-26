@@ -20,6 +20,7 @@ import {
   listNames,
   settingLabel,
 } from "./logic.js";
+import { marked } from "./numbers.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -188,7 +189,7 @@ function cornerRow(row, probes) {
   if (row === probes.center) mark.append(" center");
   cell.append(mark);
   tr.append(cell);
-  for (const value of probes.rows[row]) tr.append(el("td", "", String(Number(Number(value).toPrecision(4)))));
+  for (const value of probes.rows[row]) tr.append(el("td", "", marked(String(Number(Number(value).toPrecision(4))))));
   tr.append(el("td", "corner__by"));
   return tr;
 }

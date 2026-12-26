@@ -18,8 +18,11 @@ export function setDecimalMark(name) {
 /** The name of the mark numbers are written with now: "period" or "comma". */
 export const decimalMark = () => (mark === "," ? "comma" : "period");
 
-/** A number written with a decimal point, as the page shows it: with the reader's mark. Text with no point is as it was. */
-export const marked = (text) => (mark === "." ? text : String(text).replace(".", ","));
+/** A number with a decimal point in a text: no part of a name (x1.x2, v1.2) or of a version (3.13.0). */
+const DECIMAL = /(^|[^\p{L}\p{N}_.])(\d+)\.(\d+)(?!\d*\.\d)/gu;
+
+/** A text whose numbers are written with a decimal point, as the page shows it: each with the reader's mark. */
+export const marked = (text) => (mark === "." ? text : String(text).replace(DECIMAL, "$1$2,$3"));
 
 /**
  * A quantity's name with its units, as a heading, an axis or a study's title shows it: "T [degC]", or the name
@@ -41,7 +44,7 @@ export function markedEquation(equation) {
   if (mark === ".") return equation;
   const at = String(equation).indexOf(" = ");
   if (at < 0) return equation;
-  return equation.slice(0, at) + equation.slice(at).replace(/(\d)\.(\d)/g, "$1,$2");
+  return equation.slice(0, at) + marked(equation.slice(at));
 }
 
 /** The significance levels a study's settings choose among, as bootstrap.py takes them. */

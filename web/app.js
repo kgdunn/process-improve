@@ -3428,7 +3428,7 @@ function renderComparison(result, made, notes, hidden) {
     el(
       "p",
       "",
-      `Model: ${result.terms.map(prettyTerm).join(", ")}. Power is for a coefficient of ${es} noise standard ` +
+      `Model: ${result.terms.map(prettyTerm).join(", ")}. Power is for a coefficient of ${inMark(String(es))} noise standard ` +
         `deviation${es === 1 ? "" : "s"}, at the ${Math.round(100 * result.significance_level)}% level.`,
     ),
     more,
@@ -3686,9 +3686,9 @@ function renderRuns() {
     if (typed.has(col)) {
       const f = typed.get(col);
       const planned = d.planned?.[i]?.[f.name];
-      const off = planned === undefined ? "" : ` off" title="Planned: ${escape(String(planned))}`;
+      const off = planned === undefined ? "" : ` off" title="Planned: ${escape(inMark(String(planned)))}`;
       const shown = escape(inMark(String(+Number(row[col]).toPrecision(6))));
-      const label = `${escape(f.name)}, run ${i + 1}: ${shown}${planned === undefined ? "" : `, planned ${escape(String(planned))}`}. Change it to the setting the run was made at`;
+      const label = `${escape(f.name)}, run ${i + 1}: ${shown}${planned === undefined ? "" : `, planned ${escape(inMark(String(planned)))}`}. Change it to the setting the run was made at`;
       // A button until it is pressed, then a box in its place (editSetting): the sheet's boxes are its results.
       return `<button type="button" class="setting${off}" data-index="${i}" data-factor="${escape(f.name)}" aria-label="${label}">${shown}</button>`;
     }
@@ -3951,7 +3951,7 @@ function renderOwnRun() {
     const box = el(isCategorical(f) ? "select" : "input", "", "");
     box.dataset.factor = f.name;
     if (isCategorical(f)) box.append(...levelsOf(f).map((level) => el("option", "", String(level))));
-    else Object.assign(box, { type: "number", step: "any", placeholder: `${f.low} to ${f.high}` });
+    else Object.assign(box, { type: "number", step: "any", placeholder: inMark(`${f.low} to ${f.high}`) });
     const held = el("span", "with-unit", "");
     held.append(box, ...(isCategorical(f) || !f.units ? [] : [el("span", "unit", f.units)]));
     label.append(el("span", "", f.name), held);
@@ -4275,7 +4275,7 @@ function describeSource() {
     let text = done ? `${done} of ${n} results in.` : `No results yet: type them into the ${label} column as the runs are made, or paste them from a spreadsheet.`;
     if (simulated && sim) {
       text =
-        `${simulated} of ${n} results simulated from "${sim.label}" (noise ${sim.sigma}${units ? ` ${units}` : ""}, ` +
+        `${simulated} of ${n} results simulated from "${sim.label}" (noise ${inMark(String(sim.sigma))}${units ? ` ${units}` : ""}, ` +
         `seed ${sim.seed}), in italics: type over any to enter your own.`;
     }
     $("#run-source").textContent = text;
@@ -11775,7 +11775,12 @@ function settingsChanged(event) {
 
 /** The decimal mark changed: what the page wrote with the old one is written again, from the study it holds. */
 function rewriteNumbers() {
+  renderQuestion();
+  renderCandidates();
+  // A panel whose words are kept until what they say changes (its data-key) writes them again.
+  for (const panel of document.querySelectorAll("[data-key]")) delete panel.dataset.key;
   if (!state.design) return;
+  renderTruth();
   renderDesign();
   renderRuns();
   if (anyResult(state.results)) analyseRuns();

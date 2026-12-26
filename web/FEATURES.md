@@ -1268,8 +1268,8 @@ Also:
     and a switch flips the chosen map. A study's own settings always win. A tick keeps them
     for your new studies too, in this browser. With a comma, the page writes 1,5 in its
     sentences, tables, equations and charts, and reads 1,5 where you type a range; a new
-    reader starts with the period, whatever the browser's language. The Python code and
-    the notes a design carries keep the period. Dates are written as your browser writes
+    reader starts with the period, whatever the browser's language. The Python code, the
+    limits as you typed them, and the notes and reasons Python writes keep the period. Dates are written as your browser writes
     them. A study with settings is saved in study format 12. A workbook
     carries them too. The Python shown names the study's color map where the code draws one
     itself, and redraws in it the surface of a figure the library draws in batlow.
