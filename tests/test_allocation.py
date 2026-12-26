@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from process_improve.experiments import allocate_runs
@@ -39,8 +41,26 @@ def test_every_split_is_listed_with_its_efficiency_relative_to_the_best():
         ({"variance_a": 0, "variance_b": 1}, "positive"),
         ({"variance_a": 1, "variance_b": 1, "cost_a": -1}, "positive"),
         ({"variance_a": 1, "variance_b": 1, "budget": 1}, "does not buy"),
+        ({"variance_a": 1, "variance_b": 1, "budget": 1e9}, "too large: at most 100,000 splits are tabulated"),
+        ({"variance_a": 1, "variance_b": 1, "budget": 100_002}, "too large: at most 100,000 splits"),
+        ({"variance_a": 1, "variance_b": 1, "cost_a": 1e-12}, "too large: at most 100,000 splits"),
     ],
 )
 def test_a_split_that_cannot_be_made_is_refused(kwargs, message):
     with pytest.raises(ValueError, match=message):
         allocate_runs(**kwargs)
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf])
+@pytest.mark.parametrize("name", ["variance_a", "variance_b", "cost_a", "cost_b", "budget"])
+def test_a_number_that_is_not_finite_is_refused_by_name(name, value):
+    """EX2-08: NaN gave StopIteration or an empty min(), and an infinite budget an OverflowError."""
+    with pytest.raises(ValueError, match=rf"must be finite numbers; got {name}={value}\.$"):
+        allocate_runs(**{"variance_a": 1.0, "variance_b": 1.0, name: value})
+
+
+def test_the_largest_budget_it_tabulates_gives_neyman_s_split():
+    """100,000 runs, four times the variance at B: a third of them at A."""
+    found = allocate_runs(variance_a=1, variance_b=4, budget=100_000)
+    assert len(found["splits"]) == 99_999
+    assert (found["best"]["runs_a"], found["best"]["runs_b"]) == (33_333, 66_667)
