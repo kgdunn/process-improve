@@ -4,9 +4,14 @@
 
 The constructive generator in :mod:`process_improve.experiments.designs_omars`
 (``dispatch_omars``) only builds the minimal conference-foldover member of the
-OMARS family (``2k + 1`` / ``2k + 3`` runs).  That design is saturated for a
-full second-order model, so :func:`process_improve.experiments.analyze_omars`
-has no error degrees of freedom to work with.  This module builds *larger*
+OMARS family: ``2k + 1`` runs for an even number of factors ``k``, ``2k + 3``
+for an odd one.  The intercept, the main effects and the quadratic effects are
+``1 + 2k`` terms, so an even ``k`` leaves that model saturated and an odd one
+leaves it 2 error degrees of freedom.  The full second-order model has
+``k(k - 1)/2`` interactions more, ``1 + 2k + k(k - 1)/2`` terms, which is more
+than the runs: the design cannot estimate it.  The terms the runs can tell apart
+leave :func:`process_improve.experiments.analyze_omars` no error degrees of
+freedom for an even ``k``, and one for an odd ``k``.  This module builds *larger*
 OMARS designs that leave error degrees of freedom, by selecting runs with an
 integer linear program (ILP).
 

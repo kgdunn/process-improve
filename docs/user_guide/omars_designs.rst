@@ -11,8 +11,9 @@ is kept *minimal*.
 :func:`~process_improve.experiments.generate_omars` constructs such designs on
 demand with an integer linear program (ILP).  Unlike the minimal
 conference-foldover member produced by ``generate_design(design_type="omars")``
-(which is saturated and leaves no error degrees of freedom), the designs from
-``generate_omars`` are sized to support a full second-order analysis with
+(which has fewer runs than the full second-order model has terms: with an even
+number of factors the main and quadratic effects alone use them all), the designs
+from ``generate_omars`` are sized to support a full second-order analysis with
 :func:`~process_improve.experiments.analyze_omars`.
 
 .. note::
