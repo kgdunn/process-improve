@@ -18,7 +18,13 @@ import numpy as np
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import count_rules
 from process_improve.experiments.designs_constrained import _first_of_best, _improves
-from process_improve.experiments.designs_mixture_constrained import SCHEFFE_DEGREE, scheffe_matrix, scheffe_model
+from process_improve.experiments.designs_mixture_constrained import (
+    SCHEFFE_DEGREE,
+    _estimable_columns,
+    candidate_blends,
+    scheffe_matrix,
+    scheffe_model,
+)
 from process_improve.experiments.factor import FactorType
 
 if TYPE_CHECKING:
@@ -278,23 +284,46 @@ def _cut_by(factors: list[Factor], constraints: list[Constraint] | None) -> str 
     return "min_when_used" if any(f.min_when_used is not None for f in factors) else None
 
 
-def refuse_model_the_blends_cannot_fit(blends: np.ndarray, model_type: str, design: str) -> str:
+def refuse_model_the_blends_cannot_fit(
+    blends: np.ndarray,
+    model_type: str,
+    design: str,
+    region: tuple[list[Factor], list[Constraint] | None] | None = None,
+) -> tuple[str, np.ndarray, list[str]]:
     """Return the Scheffé model for ``model_type``, after checking that ``blends`` can estimate it.
+
+    With the *region* the blends are from, its components and constraints, the blends need only
+    estimate the columns of the model that the region leaves estimable: limits that hold a
+    component, or the total of some, at one value cost the model a column or more whatever the
+    design. ``design_type="mixture"`` judges its regions in the same way.
+
+    Returns
+    -------
+    tuple[str, np.ndarray, list[str]]
+        The model, the columns of :func:`scheffe_matrix` that the blends estimate, and the labels
+        of the columns the region leaves inestimable.
 
     Raises
     ------
     ValueError
-        If the blends' model matrix has a rank below the model's number of terms.
+        If the blends' model matrix has a rank below the number of terms to estimate.
     """
     model = scheffe_model(model_type)
     columns = scheffe_matrix(blends, model)
-    if (rank := np.linalg.matrix_rank(columns)) < columns.shape[1]:
+    kept = np.arange(columns.shape[1])
+    lost: list[str] = []
+    rank = np.linalg.matrix_rank(columns)
+    if rank < len(kept) and region is not None:
+        kept, lost = _estimable_columns(region[0], candidate_blends(*region), model)
+        rank = np.linalg.matrix_rank(columns[:, kept])
+    if rank < len(kept):
         raise ValueError(
-            f"The model matrix of the {len(blends)} blends has rank {rank}, fewer than the {columns.shape[1]} terms "
-            f"of the {model} model, so {design[0].lower()}{design[1:]} cannot estimate them all. "
+            f"The model matrix of the {len(blends)} blends has rank {rank}, fewer than the {len(kept)} terms "
+            f"of the {model} model{' that the region can estimate' if lost else ''}, so "
+            f"{design[0].lower()}{design[1:]} cannot estimate them all. "
             "Use a smaller model, or design_type='mixture', which sizes the design to the model."
         )
-    return model
+    return model, kept, lost
 
 
 def simplex_centroid_design(
@@ -345,7 +374,7 @@ def simplex_centroid_design(
         )
     low, span = _simplex_of_lower_bounds(factors, constraints, "A simplex-centroid design")
     blends = low + span * _simplex_centroid(len(factors))
-    model = refuse_model_the_blends_cannot_fit(blends, model_type, "A simplex-centroid design")
+    model, *_ = refuse_model_the_blends_cannot_fit(blends, model_type, "A simplex-centroid design")
     return blends, {"method": "simplex_centroid", "model_type": model}
 
 
@@ -414,7 +443,9 @@ def extreme_vertices_design(
         centroid, and metadata (``method``, ``model_type``, ``n_vertices``, ``n_facets``). With
         *face_dimension*, the vertices, then the face centroids by dimension, and
         ``n_faces_by_dimension``, the number of faces of each dimension from 1 to *face_dimension*,
-        in place of ``n_facets``.
+        in place of ``n_facets``. For limits that hold a component, or the total of some, at one
+        value, ``inestimable_columns`` names the columns of the model the region cannot estimate:
+        those of the component held.
 
     Raises
     ------
@@ -475,22 +506,28 @@ def extreme_vertices_design(
         by_dimension = _centroids_by_dimension(vertices, active, a_mat, face_dimension, most)
         blends = _unique_rows(np.vstack([vertices, *by_dimension]))
         design = f"An extreme-vertices design of face_dimension={face_dimension}"
+        model, _, lost = refuse_model_the_blends_cannot_fit(blends, model_type, design, (factors, constraints))
         return blends, {
             "method": "extreme_vertices_face_centroids_by_dimension",
             "face_dimension": face_dimension,
-            "model_type": refuse_model_the_blends_cannot_fit(blends, model_type, design),
+            "model_type": model,
             "n_vertices": len(vertices),
             "n_faces_by_dimension": [len(centroids) for centroids in by_dimension],
             "constraints": [c.expression for c in constraints or []],
             "constraints_enforced": True,
+            **({"inestimable_columns": lost} if lost else {}),
         }
-    # A facet's vertices share one bound beside sum(x) = 1, rank 2: a face of dimension q - 2.
-    on_a_facet = [on for on in active.T if on.any() and _face_rank(a_mat, active[on].all(axis=0)) == 2]
+    # A facet's vertices share one bound beside those the whole region meets with equality: sum(x) = 1, and what
+    # holds a component, or a total of some, at one value.
+    facet_rank = _face_rank(a_mat, active.all(axis=0)) + 1
+    on_a_facet = [on for on in active.T if on.any() and _face_rank(a_mat, active[on].all(axis=0)) == facet_rank]
     facets = _unique_rows(np.array([vertices[on].mean(axis=0) for on in on_a_facet]).reshape(-1, q))
     # With two components a facet is a single vertex: only the centroids that are not vertices are new blends.
     facets = facets[~(np.abs(facets[:, None] - vertices[None]).max(axis=2) <= 1e-9).any(axis=1)]
     blends = _unique_rows(np.vstack([vertices, facets, vertices.mean(axis=0, keepdims=True)]))
-    model = refuse_model_the_blends_cannot_fit(blends, model_type, "An extreme-vertices design")
+    model, _, lost = refuse_model_the_blends_cannot_fit(
+        blends, model_type, "An extreme-vertices design", (factors, constraints)
+    )
     return blends, {
         "method": "extreme_vertices_facet_centroids",
         "model_type": model,
@@ -498,6 +535,7 @@ def extreme_vertices_design(
         "n_facets": len(facets),
         "constraints": [c.expression for c in constraints or []],
         "constraints_enforced": True,
+        **({"inestimable_columns": lost} if lost else {}),
     }
 
 
@@ -563,14 +601,17 @@ def mixture_screening_design(
         (``method="simplex_screening"``). The blends for a cut region that is not a simplex are its
         chosen vertices, then the centroid
         (``method="extreme_vertices_screening"``, with ``n_vertices``, the vertices the region has,
-        ``vertices_sampled``, ``max_prediction_variance`` and ``g_efficiency``).
+        ``vertices_sampled``, ``max_prediction_variance`` and ``g_efficiency``). For limits that
+        hold a component, or the total of some, at one value, ``inestimable_columns`` names the
+        components whose coefficients the region cannot estimate, the held component among them, and
+        the design is that of the others: ``q`` above is then their number.
 
     Raises
     ------
     ValueError
         For fewer than three components, a factor that is not a mixture component, a region that is
-        empty, one blend or in pieces, a budget below ``q + 2`` for a cut region, or vertices that
-        cannot estimate the linear model.
+        empty, one blend or in pieces, one whose limits leave fewer than three components free to
+        vary, or a budget below ``q + 2`` for a cut region.
 
     References
     ----------
@@ -629,8 +670,21 @@ def _vertex_screening_design(
             f"The bounds and constraints leave one blend only, {vertices[0].round(6).tolist()}, so there is no room "
             "to vary it: a mixture screening design needs a region of more than one blend."
         )
-    refuse_model_the_blends_cannot_fit(vertices, "scheffe_linear", "A mixture screening design")
-    region = {"constraints": [c.expression for c in constraints or []], "constraints_enforced": True}
+    _, kept, lost = refuse_model_the_blends_cannot_fit(
+        vertices, "scheffe_linear", "A mixture screening design", (factors, constraints)
+    )
+    region: dict = {"constraints": [c.expression for c in constraints or []], "constraints_enforced": True}
+    points = vertices
+    if lost:  # a component, or a total of some, is held at one value: the design is that of the others
+        region["inestimable_columns"] = lost
+        q, points = len(kept), vertices[:, kept]
+        if q < _SCREENING_MIN_COMPONENTS:
+            raise ValueError(
+                f"A mixture screening design is for 3 components or more, and the limits leave {q} of the "
+                f"{len(factors)} free to vary: {', '.join(lost)} cannot be told from the others. Remove a component "
+                "that is held at one value, and give the others as fractions of what it leaves; use "
+                "design_type='mixture' for two components."
+            )
     if len(vertices) == q:  # the region is a simplex itself: the simplex design, in its own coordinates
         blends = _simplex_screening_blends(q) @ vertices
         return blends, {"method": "simplex_screening", "model_type": "scheffe_linear", **region}
@@ -641,10 +695,13 @@ def _vertex_screening_design(
             f"more for {q} components: the centroid, and one vertex more than the linear model has coefficients, "
             f"which leaves a check of its fit; got budget={budget}."
         )
-    chosen = vertices[_distinct_d_optimal(vertices, min(n_runs - 1, len(vertices)), rng)]
+    chosen = vertices[_distinct_d_optimal(points, min(n_runs - 1, len(vertices)), rng)]
     blends = np.vstack([chosen, chosen.mean(axis=0, keepdims=True)])
-    refuse_model_the_blends_cannot_fit(blends, "scheffe_linear", "A mixture screening design")
-    variance = float(np.einsum("ij,jk,ik->i", vertices, np.linalg.inv(blends.T @ blends), vertices).max())
+    refuse_model_the_blends_cannot_fit(
+        blends, "scheffe_linear", "A mixture screening design", (factors, constraints) if lost else None
+    )
+    rows = blends[:, kept] if lost else blends
+    variance = float(np.einsum("ij,jk,ik->i", points, np.linalg.inv(rows.T @ rows), points).max())
     return blends, {
         "method": "extreme_vertices_screening",
         "model_type": "scheffe_linear",

@@ -121,6 +121,13 @@ class Factor(BaseModel):
         low, high = float(self.low), float(self.high)  # type: ignore[arg-type]
         if not (math.isfinite(low) and math.isfinite(high)):
             raise ValueError(f"Factor '{self.name}': 'low' ({low}) and 'high' ({high}) must be finite numbers.")
+        if low == high and self.type == FactorType.mixture and 0 < low < 1:
+            raise ValueError(
+                f"Factor '{self.name}': 'low' ({low}) must be less than 'high' ({high}). A component that every blend "
+                "holds in the same amount is not a factor: remove it, and give the others as fractions of the "
+                f"{1 - low:.6g} it leaves. To keep it in the blends, leave its bounds at 0 and 1 and hold it with the "
+                f"constraint '{low} <= {self.name} <= {high}'."
+            )
         if low >= high:
             raise ValueError(f"Factor '{self.name}': 'low' ({low}) must be less than 'high' ({high}).")
 
