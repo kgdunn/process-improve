@@ -107,9 +107,10 @@ class TestTheStepReadsTheNoiseOfOneRun:
         """One effect of 1.25 sigma, 100 studies: 59 moved with the runs made once and 23 with them made twice.
 
         The region is now moved in 31 of the 100 with the runs made once, and still in 23 with them made twice.
+        The limit is two standard errors of a difference of two such fractions from the 8 in 100 that is left.
         """
-        once, twice = self._moves(_two_level(5, 5), "A", 1.25, 60)
-        assert abs(once.mean() - twice.mean()) <= 0.15
+        once, twice = self._moves(_two_level(5, 5), "A", 1.25, 100)
+        assert abs(once.mean() - twice.mean()) <= 0.20
 
     @staticmethod
     def _moves(design: pd.DataFrame, active: str, slope: float, studies: int) -> tuple[np.ndarray, np.ndarray]:
@@ -181,6 +182,29 @@ class TestTheIntervalAnnouncedIsTheOneTheRunsAreJudgedAgainst:
         assert step["action"] == "confirm"
         assert f"between {coefficients.sum() - half:.4g} and {coefficients.sum() + half:.4g}," in step["after"]
 
+    @pytest.mark.slow
+    def test_the_interval_holds_a_new_mean_less_often_than_it_states_and_the_step_says_so(self) -> None:
+        """A 2^3 with effects of 1.5 and 1.2 sigma, 600 studies: the terms are chosen on the runs that fit them.
+
+        Of the 204 studies that reach ``confirm``, the 95% interval holds the mean of three runs from the same process
+        in 80 of 100; an independent check of 957 such studies gave 81 of 100. The limits are over three standard
+        errors from that.
+        """
+        design, held = _two_level(3), []
+        for seed in range(600):
+            rng = np.random.default_rng([seed, 8, 15])
+            y = 50 + 1.5 * design["A"] + 1.2 * design["B"] + rng.normal(0, 1, 8)
+            step = recommend_next_step(_coded(list("ABC")), design.assign(y=y), "y", ranges_can_move=False)
+            if step["action"] != "confirm":
+                continue
+            assert (
+                "chosen on these same runs, so the interval holds such a mean somewhat less often" in step["reasons"][1]
+            )
+            at, (low, high) = step["evidence"]["optimum"]["coded"], step["evidence"]["optimum"]["interval_for_mean"]
+            held.append(low < 50 + 1.5 * at["A"] + 1.2 * at["B"] + rng.normal(0, 1, 3).mean() < high)
+        assert len(held) > 150
+        assert 0.70 < np.mean(held) < 0.92
+
     def test_the_words_keep_the_ends_apart_where_the_response_is_large(self) -> None:
         """A response near 20000 with a noise of 2: both ends were written 2.002e+04, and so was the runs' mean."""
         factors, runs = _study_to_confirm("center runs")
@@ -191,6 +215,9 @@ class TestTheIntervalAnnouncedIsTheOneTheRunsAreJudgedAgainst:
         for text in (step["reasons"][1], step["after"]):
             said = [float(v) for v in re.search(pattern, text).groups()]
             assert said == pytest.approx([low, high], abs=0.01 * (high - low))
+        predicted = float(re.search(r"The model predicts ([\d.]+) at", step["reasons"][0]).group(1))
+        assert predicted == pytest.approx(step["evidence"]["optimum"]["predicted"], abs=0.01 * (high - low))
+        assert low < predicted < high, "the prediction read 2.002e+04 beside ends of 20016.4 and 20023.5"
         for mean, action in (((low + high) / 2, "stop"), (high + 1, "augment_to_rsm")):
             made = pd.DataFrame([step["evidence"]["optimum"]["settings"]] * 3).assign(y=mean)
             judged = recommend_next_step(factors, runs, "y", ranges_can_move=False, confirmation_runs=made)

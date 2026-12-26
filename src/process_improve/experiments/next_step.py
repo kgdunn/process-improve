@@ -312,7 +312,9 @@ class _Model:
     none, and records 0 for an effect beyond its margin of error and 1 for one within it.
     ``signal`` says whether anything stands out from the noise once the number of terms
     judged is allowed for. ``noise_sd`` is the standard deviation of one run, whichever
-    method judged the terms, on ``noise_df`` degrees of freedom. ``terms`` is the model for
+    method judged the terms, on ``noise_df`` degrees of freedom. It is an estimate: Lenth's
+    method takes most contrasts for noise, and reads several times too large where about
+    half of them are real effects. ``terms`` is the model for
     prediction: the active terms and the main effects their interactions and squares are
     built on. ``fit`` is that model's fit, with the curvature column when the design has
     center runs among two-level runs.
@@ -1244,7 +1246,9 @@ class _Context:
         """Return the prediction interval at the optimum for the mean of ``n`` new runs.
 
         It is the interval :func:`_judge` judges those runs against, on the degrees of freedom for error of
-        the model for prediction, not of the method that judged the terms.
+        the model for prediction, not of the method that judged the terms. The terms of that model were chosen
+        on the runs that fit it, which the interval does not allow for: at a stated 95% it held the mean of three
+        new runs in 81% to 93% of simulated two-level studies of 8 to 32 runs (see the user guide).
         """
         frame = self.model.fit.get_prediction(_points(self.study, self.optimum)).summary_frame(alpha=self.alpha).iloc[0]
         half = mean_half_width(self.model.fit, float(frame["mean_se"]), n, self.alpha)
@@ -1306,13 +1310,14 @@ def _names(ctx: _Context, indices: list[int]) -> str:
 def _confirm(ctx: _Context) -> _Step:
     n = ctx.n_confirmation_runs
     low, high = ctx.mean_interval(n)
-    ends = _beside(low, high)
+    ends = _beside(low, high, ctx.predicted())
     left_out = [j for j in range(ctx.k) if j not in _model_factor_indices(ctx)]
-    reasons = [f"The model predicts {_g(ctx.predicted())} at these settings."]
+    reasons = [f"The model predicts {ends[2]} at these settings."]
     if np.isfinite(low):
         reasons.append(
             f"The mean of {n} runs there should fall between {ends[0]} and {ends[1]} "
-            f"({100 * (1 - ctx.alpha):.0f}% prediction interval for a mean of {n} runs)."
+            f"({100 * (1 - ctx.alpha):.0f}% prediction interval for a mean of {n} runs). The model's terms were "
+            "chosen on these same runs, so the interval holds such a mean somewhat less often than that."
         )
     if left_out:
         reasons.append(

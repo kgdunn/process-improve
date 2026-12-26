@@ -101,7 +101,12 @@ The rules, in order
 
 1. **Confirmation runs** are judged by their mean against the prediction interval for a mean of
    that many runs, the interval that the ``confirm`` step gave. It is worked from the model for
-   prediction, with that model's degrees of freedom for error. Inside it, the study stops, unless the goal still improves past an edge of a
+   prediction, with that model's degrees of freedom for error. The terms of that model were
+   chosen on the same runs, which the interval does not allow for, so it holds the mean less
+   often than its confidence says: at a stated 95%, in 81% to 93% of simulated two-level
+   studies of 8 to 32 runs with two real effects and three confirmation runs, and least often
+   in the smallest design with effects near the noise. The step says so beside the interval.
+   Inside it, the study stops, unless the goal still improves past an edge of a
    range that may move. A miss first gets the runs that show what the design could not (axial
    runs, a fold-over); else, when the model chosen again with the missed runs among its data
    has its optimum elsewhere, that optimum is confirmed; else a miss that may be chance is
