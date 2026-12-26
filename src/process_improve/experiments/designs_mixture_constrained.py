@@ -502,6 +502,17 @@ def _centroids_by_dimension(
     return centroids
 
 
+def facets(active: np.ndarray, a_mat: np.ndarray) -> list[np.ndarray]:
+    """Return which vertices lie on each facet, a face of one dimension less than the region, by the row that cuts it.
+
+    A row that touches the region on a smaller face than that cuts no facet, although vertices meet it with
+    equality: one that the others imply, as ``x1 + x2 + x3 <= 0.8`` beside ``x4 >= 0.1`` and ``x5 >= 0.1``.
+    """
+    # Every vertex meets sum(x) = 1, and the rows that hold a component, or a total of some, at one value.
+    rank = _face_rank(a_mat, active.all(axis=0)) + 1
+    return [on for on in active.T if on.any() and _face_rank(a_mat, active[on].all(axis=0)) == rank]
+
+
 def _adjacency(active: np.ndarray, a_mat: np.ndarray) -> np.ndarray:
     """Which vertices share an edge: the constraints active at both leave a line (rank ``q - 1`` with the sum).
 
@@ -547,8 +558,8 @@ def mixture_candidates(a_mat: np.ndarray, b_vec: np.ndarray) -> dict[str, np.nda
     way along each edge (``edge_third``, the points the ``x_i x_j (x_i - x_j)`` terms of
     a full cubic model need), centroids of the 2-dimensional faces (``plane_centroid``,
     the points the ``x_i x_j x_k`` terms of a special cubic model need), centroids of the
-    facets (``face_centroid``), the overall centroid, and axial blends halfway from each
-    vertex to it. Two vertices share an edge when the
+    facets (``face_centroid``; a facet that is an edge has its ``edge_midpoint`` alone), the
+    overall centroid, and axial blends halfway from each vertex to it. Two vertices share an edge when the
     constraints active at both, together with ``sum(x) = 1``, have rank ``q - 1``: the
     set of points satisfying them is a line.
 
@@ -569,7 +580,7 @@ def mixture_candidates(a_mat: np.ndarray, b_vec: np.ndarray) -> dict[str, np.nda
     pairs = list(zip(*np.nonzero(np.triu(adjacent)), strict=True))
     edges = [(vertices[i] + vertices[j]) / 2 for i, j in pairs]
     thirds = [(w * vertices[i] + (3 - w) * vertices[j]) / 3 for i, j in pairs for w in (1, 2)]
-    faces = [vertices[active[:, r]].mean(axis=0) for r in range(a_mat.shape[0]) if active[:, r].sum() > 2]
+    faces = [vertices[on].mean(axis=0) for on in facets(active, a_mat) if on.sum() > 2]
     centroid = vertices.mean(axis=0, keepdims=True)
     return {
         "vertex": vertices,

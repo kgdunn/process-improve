@@ -467,9 +467,9 @@ def extreme_vertices_design(
     from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
         TooManyVertices,
         _centroids_by_dimension,
-        _face_rank,
         _unique_rows,
         extreme_vertices,
+        facets,
         mixture_inequalities,
     )
 
@@ -517,14 +517,10 @@ def extreme_vertices_design(
             "constraints_enforced": True,
             **({"inestimable_columns": lost} if lost else {}),
         }
-    # A facet's vertices share one bound beside those the whole region meets with equality: sum(x) = 1, and what
-    # holds a component, or a total of some, at one value.
-    facet_rank = _face_rank(a_mat, active.all(axis=0)) + 1
-    on_a_facet = [on for on in active.T if on.any() and _face_rank(a_mat, active[on].all(axis=0)) == facet_rank]
-    facets = _unique_rows(np.array([vertices[on].mean(axis=0) for on in on_a_facet]).reshape(-1, q))
+    middles = _unique_rows(np.array([vertices[on].mean(axis=0) for on in facets(active, a_mat)]).reshape(-1, q))
     # With two components a facet is a single vertex: only the centroids that are not vertices are new blends.
-    facets = facets[~(np.abs(facets[:, None] - vertices[None]).max(axis=2) <= 1e-9).any(axis=1)]
-    blends = _unique_rows(np.vstack([vertices, facets, vertices.mean(axis=0, keepdims=True)]))
+    middles = middles[~(np.abs(middles[:, None] - vertices[None]).max(axis=2) <= 1e-9).any(axis=1)]
+    blends = _unique_rows(np.vstack([vertices, middles, vertices.mean(axis=0, keepdims=True)]))
     model, _, lost = refuse_model_the_blends_cannot_fit(
         blends, model_type, "An extreme-vertices design", (factors, constraints)
     )
@@ -532,7 +528,7 @@ def extreme_vertices_design(
         "method": "extreme_vertices_facet_centroids",
         "model_type": model,
         "n_vertices": len(vertices),
-        "n_facets": len(facets),
+        "n_facets": len(middles),
         "constraints": [c.expression for c in constraints or []],
         "constraints_enforced": True,
         **({"inestimable_columns": lost} if lost else {}),
