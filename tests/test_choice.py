@@ -606,7 +606,7 @@ def test_a_failure_of_the_arithmetic_is_not_blamed_on_an_attribute(pilot, monkey
     """Answers that determine every part-worth and a solve that fails all the same: the error stays as it was."""
     failed = mock.Mock(side_effect=np.linalg.LinAlgError("Singular matrix"))
     monkeypatch.setattr("process_improve.sensory.choice.fit_conditional_logit", failed)
-    with pytest.raises(np.linalg.LinAlgError, match="^Singular matrix$"):
+    with pytest.raises(np.linalg.LinAlgError, match=r"^Singular matrix$"):
         choice_analysis(pilot, PRODUCT)
 
 

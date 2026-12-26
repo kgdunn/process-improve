@@ -469,11 +469,18 @@ def maxdiff_analysis(
 
     One set of scores is fitted to every respondent's choices. When respondents differ in taste,
     these pooled scores are flatter than the average of the respondents' own scores, as a logit
-    model averaged over people is not the logit model of the average person; the order of the items
-    is what they keep. The standard errors must then allow one respondent's choices to be alike,
-    which is why they are clustered on the respondent by default: in a simulation of 30 respondents
-    whose scores differ, the 95% interval that takes every set as independent held the pooled
-    scores 85% of the time, and the clustered one 95%.
+    model averaged over people is not the logit model of the average person. An item is flattened
+    more the more the respondents differ about it, so the pooled scores rank the items as the
+    average scores do only when the respondents differ about equally on every item. An item that
+    some love and others reject can rank below one that all like a little, though its average score
+    is higher, and its standard error does not show it. The spread over the respondents of an
+    item's ``count_score``, from :func:`maxdiff_counts` on each respondent's rows, does: it is
+    larger for such an item than for the others.
+
+    The standard errors must allow one respondent's choices to be alike, which is why they are
+    clustered on the respondent by default: in a simulation of 30 respondents whose scores differ,
+    the 95% interval that takes every set as independent held the pooled scores 85% of the time,
+    and the clustered one 95%.
 
     Parameters
     ----------

@@ -488,6 +488,29 @@ def test_only_the_clustered_intervals_hold_when_respondents_differ():
     assert held[1] / n < 0.90
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", range(3))
+def test_an_item_that_divides_the_respondents_is_ranked_too_low(seed):
+    """The limit that the docstring states: the item with the highest average score comes second (#1991).
+
+    Respondents differ about the first item alone, with a standard deviation of 3. Its true average is above
+    the second item's, its pooled score is below, and the spread of its counts over the respondents shows why.
+    """
+    average = np.array([0.55, 0.5, 0.3, 0.3, 0.3, 0.3])
+    design = maxdiff_design(6, 10, 3, random_state=seed)
+    spread = np.array([3.0, 0, 0, 0, 0, 0])
+    data = simulate(design, average, 20_000, np.random.default_rng(seed), spread=spread)
+    scores = maxdiff_analysis(data)["scores"]
+    error = np.hypot(*scores["std_error"].iloc[:2])
+    assert scores["score"].iloc[1] - scores["score"].iloc[0] > 2 * error
+    few = data[data["respondent"] < 200]
+    own = pd.DataFrame({who: maxdiff_counts(rows)["count_score"] for who, rows in few.groupby("respondent")})
+    each = own.std(axis=1)
+    assert each.iloc[0] > 1.5 * each.iloc[1:].max()
+    alike = maxdiff_analysis(simulate(design, average, 20_000, np.random.default_rng(seed)))["scores"]["score"]
+    assert alike.iloc[0] > alike.iloc[1]  # with one taste the order is right
+
+
 # --------------------------------------------------------------------------- refusals
 def changed(study: pd.DataFrame, **columns) -> pd.DataFrame:
     out = study.copy()
