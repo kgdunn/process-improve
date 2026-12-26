@@ -20,7 +20,7 @@ import warnings
 import numpy as np
 import pytest
 
-from process_improve.experiments import Factor, generate_design, trade_off
+from process_improve.experiments import Factor, _blocking, generate_design, trade_off
 from process_improve.experiments._blocking import (
     _any_clear_words,
     _sets_of_blocks,
@@ -282,53 +282,59 @@ def test_fractions_past_the_old_limit_are_found(n_runs, k, n_blocks, generators,
 
 
 # --------------------------------------------------------------------------- the block words
-def _classes(runs: np.ndarray) -> dict[int, int]:
-    """Return each alias class of a two-level fraction, keyed by its column, with its shortest word's length.
+def _classes(runs: np.ndarray) -> dict[int, tuple[int, int]]:
+    """Return each alias class of a two-level fraction, by its column: its shortest word's length, and its interactions.
+
+    The interactions are the two-factor ones aliased together in the class.
 
     A word's column is the product of its factors' columns, held as the bit mask of the runs at -1, with
     the sign of the first run taken away: two words are aliased when their columns are equal or opposite.
     """
     minus = [sum(1 << int(i) for i in np.flatnonzero(column < 0)) for column in runs.T]
     every_run = (1 << len(runs)) - 1
-    shortest: dict[int, int] = {}
+    classes: dict[int, tuple[int, int]] = {}
     for word in range(1, 2 ** runs.shape[1]):
         column = 0
         for j in range(runs.shape[1]):
             if word >> j & 1:
                 column ^= minus[j]
         column = column ^ every_run if column & 1 else column
-        shortest[column] = min(shortest.get(column, word.bit_count()), word.bit_count())
-    return shortest
+        shortest, interactions = classes.get(column, (word.bit_count(), 0))
+        classes[column] = min(shortest, word.bit_count()), interactions + (word.bit_count() == 2)
+    return classes
 
 
-def _key(lengths: list[int]) -> tuple[int, list[int]]:
+def _key(contrasts: list[tuple[int, int]]) -> tuple[int, int, list[int]]:
     """Return the search's order of sets of blocks: fewest two-factor interactions, then the longest words."""
-    return lengths.count(2), sorted((-length for length in lengths), reverse=True)
+    lengths = [length for length, _ in contrasts]
+    interactions = sum(count for _, count in contrasts)
+    return interactions, lengths.count(2), sorted((-length for length in lengths), reverse=True)
 
 
-def _best_by_enumeration(runs: np.ndarray, n_blocks: int) -> tuple[int, list[int]]:
+def _best_by_enumeration(runs: np.ndarray, n_blocks: int) -> tuple[int, int, list[int]]:
     """Try every set of ``log2(n_blocks)`` alias classes clear of the main effects, and return the best key."""
-    shortest = _classes(runs)
-    clear = [column for column, length in shortest.items() if column and length >= 2]
+    classes = _classes(runs)
+    clear = [column for column, (length, _) in classes.items() if column and length >= 2]
+    none = (0, 0)
     keys = []
     for combo in itertools.combinations(clear, n_blocks.bit_length() - 1):
         contrasts = _span(combo) - {0}
-        if len(contrasts) == n_blocks - 1 and all(shortest.get(c, 0) >= 2 for c in contrasts):
-            keys.append(_key([shortest[c] for c in contrasts]))
+        if len(contrasts) == n_blocks - 1 and all(classes.get(c, none)[0] >= 2 for c in contrasts):
+            keys.append(_key([classes[c] for c in contrasts]))
     return min(keys)
 
 
-def _chosen(runs: np.ndarray, n_blocks: int) -> tuple[int, list[int]]:
+def _chosen(runs: np.ndarray, n_blocks: int) -> tuple[int, int, list[int]]:
     """Return the key of the blocks the library chooses, its words read back as alias classes."""
-    shortest = _classes(runs)
+    classes = _classes(runs)
     names = [chr(ord("A") + j) for j in range(runs.shape[1])]
     blocking = confounding_blocks(runs, n_blocks, names)
-    lengths = []
+    contrasts = []
     for word in blocking.confounded_with:
         column = np.prod(runs[:, [names.index(letter) for letter in word]], axis=1)
         mask = sum(1 << int(i) for i in np.flatnonzero(column * column[0] < 0))
-        lengths.append(shortest[mask])
-    return _key(lengths)
+        contrasts.append(classes[mask])
+    return _key(contrasts)
 
 
 @pytest.mark.parametrize(
@@ -362,17 +368,17 @@ def test_eleven_factors_in_64_runs_and_16_blocks_confound_fewer_interactions() -
     """
     runs = _design("ABCDEFGHJKL", budget=64).design.iloc[:, 1:].to_numpy(dtype=float)
     best = _best_by_enumeration(runs, 16)
-    assert best[0] == 12
+    assert best[:2] == (15, 12)
     assert _chosen(runs, 16) == best
 
 
 def test_fifteen_factors_in_64_runs_and_16_blocks() -> None:
     """Scored word by word, all 194,580 sets of four alias classes took 100 s; the same best is found at once.
 
-    The fraction of least aberration splits so, with 10 block contrasts that hold a two-factor interaction.
+    The fraction of least aberration splits so, with 10 block contrasts that hold 30 two-factor interactions.
     """
     runs = _design("ABCDEFGHJKLMNOP", budget=64).design.iloc[:, 1:].to_numpy(dtype=float)
-    assert _chosen(runs, 16) == (10, [-2] * 10 + [-3] * 5)
+    assert _chosen(runs, 16) == (30, 10, [-2] * 10 + [-3] * 5)
 
 
 # --------------------------------------------------------------------------- the design
@@ -507,6 +513,26 @@ def test_the_search_for_any_split_takes_words_that_leave_the_main_effects_clear(
     contrasts = _span(tuple(words)) - {0}
     assert len(contrasts) == 31
     assert min(min((c ^ d).bit_count() for d in subgroup) for c in contrasts) >= 2
+
+
+@pytest.mark.parametrize(("k", "n_runs", "n_blocks"), [(6, 16, 4), (8, 32, 8), (10, 32, 8)])
+def test_the_sets_of_words_find_the_best_blocks_too(
+    monkeypatch: pytest.MonkeyPatch, k: int, n_runs: int, n_blocks: int
+) -> None:
+    """Past the limit on sets of blocks, sets of words are scored, by the same order."""
+    runs = _design("ABCDEFGHJKLMNOP"[:k], budget=n_runs).design.iloc[:, 1:].to_numpy(dtype=float)
+    monkeypatch.setattr(_blocking, "_MAX_BLOCK_CONTRASTS", 0)
+    assert _chosen(runs, n_blocks) == _best_by_enumeration(runs, n_blocks)
+
+
+def test_a_split_is_found_when_the_words_scored_hold_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With one set of words scored, any split that leaves the main effects clear is looked for, and found."""
+    monkeypatch.setattr(_blocking, "_MAX_BLOCK_CONTRASTS", 0)
+    monkeypatch.setattr(_blocking, "_MAX_GENERATOR_SETS", 1)
+    design = _design("ABCDEFGHJ", generators=["F=ABC", "G=ABD", "H=ACE", "J=ADE"], n_blocks=16)
+    runs = design.design
+    assert runs.groupby("Block").size().tolist() == [2] * 16
+    assert (runs.groupby("Block")[list("ABCDEFGHJ")].sum() == 0).all().all()
 
 
 def test_the_tool_makes_the_design() -> None:

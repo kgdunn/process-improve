@@ -87,16 +87,16 @@ def test_a_model_the_design_cannot_estimate_in_one_block_is_passed_over() -> Non
     assert blocking.model == "interactions"
 
 
-def test_a_factorial_with_a_categorical_factor_is_blocked_for_the_model_it_can_estimate() -> None:
-    """Center runs at one of a categorical factor's labels make the design irregular, so the exchange blocks it.
+def test_a_factorial_with_a_categorical_factor_keeps_its_model_beside_the_blocks() -> None:
+    """Center runs hold a categorical factor at a label, but the other runs are a regular factorial all the same.
 
-    Blocked for its interactions, it keeps nearly all of their information: an odd block of
-    nine runs cannot balance the supplier. The blocks picked for the singular quadratic kept 92%.
+    Its two replicates are the two blocks, which keep nearly all of the interactions model's information: with one
+    center run in each block, the supplier's label there differs between them.
     """
     factors = [*_factors(2), Factor(name="supplier", type="categorical", levels=["A", "B"])]
     result = generate_design(factors, "full_factorial", n_blocks=2, n_replicates=2, n_center_points=2, random_state=42)
-    assert result.metadata["blocking"]["method"] == "exchange"
-    assert result.metadata["blocking"]["model"] == "interactions"
+    assert result.metadata["blocking"]["method"] == "whole_replicates"
+    assert result.metadata["blocking"]["partly_confounded_with"] == {"supplier": pytest.approx(1 / 81)}
     x = result.design[["x0", "x1"]].to_numpy(dtype=float)
     supplier = result.design["supplier"].map({"A": -1.0, "B": 1.0}).to_numpy(dtype=float)
     x = np.column_stack([x, supplier])

@@ -126,7 +126,7 @@ def _dispatch_fractional_factorial(
         resolution=kwargs.get("resolution"),
         generators=kwargs.get("generators"),
         n_runs=kwargs.get("fraction_runs"),
-        n_blocks=kwargs.get("blocks"),
+        n_blocks=kwargs.get("blocks_of_a_replicate"),
     )
 
 
@@ -1401,15 +1401,20 @@ def generate_design(  # noqa: PLR0913
         axial distance allows for it. Cannot be combined with *fixed_runs*.
     n_blocks : int or None
         Number of blocks the runs are made in (days, batches, raw-material lots), with
-        a ``Block`` column on the design. A regular two-level factorial confounds chosen
-        interactions with the blocks. A fractional factorial whose fraction cannot be split
-        so, with every main effect clear of the blocks, takes the fraction of least
-        aberration, of the same number of runs, that can: five factors in 16 runs and 8
-        blocks are ``E=ABC``, of resolution IV. A ``UserWarning`` and
-        ``metadata["fraction_note"]`` name both fractions; with *resolution*, the fraction
-        must still reach it, and *generators* are never replaced. A CCD puts its axial runs in a block of their own
-        and its cube runs in the others (``n_blocks`` 2, 3, 5, ...), the cube split by
-        confounding as a factorial is; without *alpha* it takes the axial distance at
+        a ``Block`` column on the design. A replicated two-level factorial first gives whole replicates to the
+        blocks: three replicates in three blocks confound nothing, and two in four blocks split each replicate
+        in two. A replicate, or an unreplicated design, is split by confounding chosen interactions with
+        the blocks, the same in every replicate; ``metadata["blocking"]["confounded_with"]`` names them.
+        With a categorical factor, the center runs can also confound a little of its effects, and a two-level
+        design that no interactions split (one with a categorical factor in three blocks, say) is blocked as any
+        other design is: ``metadata["blocking"]["partly_confounded_with"]`` then gives each effect that differs
+        between the blocks, and the fraction of its sum of squares that they explain. A fractional factorial
+        whose fraction cannot be split so, with every main effect clear of the blocks, takes the fraction of
+        least aberration, of the same number of runs, that can: five factors in 16 runs and 8 blocks are
+        ``E=ABC``, of resolution IV. A ``UserWarning`` and ``metadata["fraction_note"]`` name both fractions;
+        with *resolution*, the fraction must still reach it, and *generators* are never replaced. A CCD puts its
+        axial runs in a block of their own and its cube runs in the others (``n_blocks`` 2, 3, 5, ...), the cube
+        split as a factorial is; without *alpha* it takes the axial distance at
         which the blocks are orthogonal to every model term, squares included
         (``alpha_rule`` ``"orthogonal_blocks"``; Box and Hunter 1957), and
         ``metadata["blocking"]["orthogonal"]`` says whether they are. A D-, A- or I-optimal design from the built-in
@@ -1556,7 +1561,9 @@ def generate_design(  # noqa: PLR0913
         2 to the power of their number. Words that confound a main effect, depend on
         each other, or lie in the fraction's defining relation are refused. For a
         fraction, ``metadata["blocking"]["aliases"]`` lists each confounded word's
-        aliases, which go with it to the blocks.
+        aliases, which go with it to the blocks: all of them up to 2,048 words in the defining
+        relation, and past that the main effects and two-factor interactions. The words
+        split every replicate of a replicated design alike.
     orthogonal_array : str or None
         For ``design_type="taguchi"``, the array to use in place of the smallest that
         holds the factors: a stored name such as ``"L8(2^7)"``, or the part before the
@@ -1759,6 +1766,11 @@ def generate_design(  # noqa: PLR0913
         "n_replicates": n_replicates,
         # A CCD is blocked by its portions, replicated or not; its axial distance depends on it.
         "blocks": n_blocks,
+        # Whole replicates go to blocks first, so a fraction is only split into the blocks that are left; given
+        # generators split every replicate.
+        "blocks_of_a_replicate": (
+            n_blocks if block_generators or not n_blocks else n_blocks // math.gcd(int(n_blocks), int(n_replicates))
+        ),
         "center_runs_per_block": center_runs_per_block,
         "orthogonal_array": orthogonal_array,
         "potential_terms": potential_terms,

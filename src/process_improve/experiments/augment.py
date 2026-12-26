@@ -33,7 +33,7 @@ from patsy import dmatrix
 
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
-from process_improve.experiments._blocking import confounding_blocks, exchange_blocks, is_regular_two_level
+from process_improve.experiments._blocking import exchange_blocks, two_level_blocks
 from process_improve.experiments._formula import (
     one_line,
     pairwise_rhs,
@@ -1345,7 +1345,8 @@ def _augment_upgrade_to_rsm(ctx: _AugmentContext) -> dict[str, Any]:
 def _augment_add_blocks(ctx: _AugmentContext) -> dict[str, Any]:
     """Assign existing runs to blocks: by confounding interaction words in a regular two-level design, else by exchange.
 
-    See :mod:`process_improve.experiments._blocking`. In a two-level factorial the block
+    See :mod:`process_improve.experiments._blocking`. A replicated two-level factorial gives whole
+    replicates to the blocks where it can. In a two-level factorial the block
     contrasts are chosen so that no main effect is confounded with blocks (and as few
     two-factor interactions as possible); every block contrast, including the products
     of the generators, is reported.
@@ -1355,8 +1356,14 @@ def _augment_add_blocks(ctx: _AugmentContext) -> dict[str, Any]:
     if n_blocks < 2:
         raise ValueError("Number of blocks must be at least 2.")
     numeric = df.to_numpy(dtype=float)
-    if is_regular_two_level(numeric):
-        blocking = confounding_blocks(numeric, n_blocks, ctx.factor_names)
+    rng = check_random_state(ctx.random_state)
+    if np.isin(numeric[~np.all(numeric == 0, axis=1)], (-1.0, 1.0)).all():
+        blocking = two_level_blocks(numeric, n_blocks, ctx.factor_names, rng)
+    else:
+        blocking = exchange_blocks(numeric, n_blocks, rng)
+    if blocking.method == "whole_replicates":
+        notes = [f"Assigned {n_blocks} blocks of whole replicates: no effect is confounded with blocks."]
+    elif blocking.method == "confounding":
         notes = [
             f"Assigned {n_blocks} blocks with generators {', '.join(blocking.generators)}.",
             f"Confounded with blocks: {', '.join(blocking.confounded_with)} (no main effect).",
@@ -1365,7 +1372,6 @@ def _augment_add_blocks(ctx: _AugmentContext) -> dict[str, Any]:
             chains = "; ".join(f"{word} = {' = '.join(chain)}" for word, chain in blocking.aliases.items())
             notes.append(f"In this fraction the blocks also take the words aliased with them: {chains}.")
     else:
-        blocking = exchange_blocks(numeric, n_blocks, check_random_state(ctx.random_state))
         notes = [
             (
                 f"Assigned {n_blocks} blocks by exchange, keeping the {blocking.model} model estimable with a "
@@ -1381,6 +1387,7 @@ def _augment_add_blocks(ctx: _AugmentContext) -> dict[str, Any]:
         "n_runs_after": len(augmented),
         "n_blocks": n_blocks,
         "confounded_with": blocking.confounded_with,
+        **({"partly_confounded_with": blocking.partly_confounded_with} if blocking.partly_confounded_with else {}),
         "explanation": "\n".join(notes),
     }
 
