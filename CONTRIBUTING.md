@@ -538,7 +538,7 @@ estimator's public surface updates that file in the same change:
 - **`pi_` prefix on attributes** stands for **"process-improve"** and marks
   library-managed metadata on `Expt` (and related) objects: `pi_title`,
   `pi_source`, `pi_units`, `pi_range`, `pi_lo`, `pi_hi`, `pi_center`,
-  `pi_name`. The prefix exists to keep these reserved names from colliding
+  `pi_name`, `pi_region`. The prefix exists to keep these reserved names from colliding
   with column names from a user-supplied DataFrame. Treat `pi_*` attributes
   as part of the public API surface; new metadata fields should use the
   same prefix.

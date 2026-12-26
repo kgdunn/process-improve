@@ -175,6 +175,9 @@ class Expt(pd.DataFrame):
     - ``pi_title``  -- short human-readable name for the dataset
     - ``pi_source`` -- provenance string (file path, URL, ...)
     - ``pi_units``  -- units string for the numeric columns
+    - ``pi_region`` -- the region a design was made for, as
+      :meth:`~process_improve.experiments.region.DesignRegion.to_dict` writes it:
+      its factors with their types, and its constraints
 
     Other ``pi_*`` attributes (``pi_range``, ``pi_lo``, ``pi_hi``,
     ``pi_center``, ``pi_name``) are set by the experiments factory helpers
@@ -190,7 +193,7 @@ class Expt(pd.DataFrame):
     _internal_names_set: ClassVar[set[str]] = set(_internal_names)
 
     # Properties which survive subsetting, etc
-    _metadata: ClassVar[list[str]] = ["pi_source", "pi_title", "pi_units"]
+    _metadata: ClassVar[list[str]] = ["pi_source", "pi_title", "pi_units", "pi_region"]
 
     # Defaults, so an Expt built directly (or by pd.concat) has no metadata rather than
     # raising AttributeError from repr() or get_title(); gather() and the design builders
@@ -198,6 +201,7 @@ class Expt(pd.DataFrame):
     pi_source: dict | None = None
     pi_title: str | None = None
     pi_units: dict | None = None
+    pi_region: dict | None = None
 
     @property
     def _constructor(self) -> type[Expt]:

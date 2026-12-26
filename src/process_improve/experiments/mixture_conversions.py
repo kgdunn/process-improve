@@ -64,6 +64,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE
+from process_improve.experiments.designs_utils import off_the_total
 
 #: A kept amount this small, as a fraction of the total, is none: the blend of the kept components is undefined.
 _NO_AMOUNT = 1e-9
@@ -289,7 +290,7 @@ def project_mixture(
     if not (np.isfinite(values).all() and (values >= 0).all()):
         raise ValueError("Every component of a blend must be a finite number of at least zero.")
     sums = values.sum(axis=1)
-    off = np.flatnonzero(np.abs(sums - total) > BLEND_SUM_TOLERANCE * total)
+    off = off_the_total(sums, total)
     if off.size:
         raise ValueError(
             f"The components {names} of each blend of design must add up to the total, {total}: the blend in "
