@@ -49,7 +49,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 import pandas as pd
 
-from process_improve.experiments.designs_utils import BLEND_SUM_TOLERANCE
+from process_improve.experiments.designs_utils import off_the_total
 
 Blends = pd.DataFrame | np.ndarray | Sequence[float] | Sequence[Sequence[float]]
 Bounds = Mapping[str, float] | Sequence[float]
@@ -88,13 +88,14 @@ def to_pseudocomponents(
         If not exactly one of *lower* and *upper* is given, a bound is negative or not a finite
         number, the bounds leave no room (:math:`\sum_j L_j \ge T`, or :math:`\sum_j U_j \le T`),
         the bounds do not match the components, or a blend has a value that is not a finite number
-        or does not add up to *total*, to within 1% of it (proportions printed to three decimals add
-        up to 0.999).
+        or does not add up to *total*, to within 1% of it (thirds printed to two decimals add up
+        to 0.99).
     TypeError
         If the bounds name the components but ``blends`` is not a DataFrame.
     """
     values, bounds, span, sign = _prepare(blends, lower, upper, total)
-    _refuse_wrong_sum(blends, values, float(total), "blend", f"the total, {total:g}")
+    sums = np.atleast_2d(values).sum(axis=1)
+    _refuse_wrong_sum(blends, sums, off_the_total(sums, float(total)), f"blend must add up to the total, {total:g}")
     return _like(blends, sign * (values - bounds) / span)
 
 
@@ -125,10 +126,15 @@ def from_pseudocomponents(
     Raises
     ------
     ValueError
-        As :func:`to_pseudocomponents`; the pseudocomponents of a blend add up to 1, whatever *total*.
+        As :func:`to_pseudocomponents`; the pseudocomponents of a blend add up to 1, whatever *total*. The
+        1% is of the blend they stand for, so whatever :func:`to_pseudocomponents` returns is taken back.
     """
     values, bounds, span, sign = _prepare(pseudocomponents, lower, upper, total)
-    _refuse_wrong_sum(pseudocomponents, values, 1.0, "blend of pseudocomponents", "1, whatever the total of the blend")
+    sums = np.atleast_2d(values).sum(axis=1)
+    # A blend's sum is off by `span` times what the sum of its pseudocomponents is off by.
+    off = off_the_total(sums, 1.0, wider=abs(float(total)) / span)
+    must = "blend of pseudocomponents must add up to 1, whatever the total of the blend"
+    _refuse_wrong_sum(pseudocomponents, sums, off, must)
     return _like(pseudocomponents, bounds + sign * span * values)
 
 
@@ -205,16 +211,14 @@ def _prepare(
     return values, bounds, span, sign
 
 
-def _refuse_wrong_sum(blends: Blends, values: np.ndarray, expected: float, what: str, of: str) -> None:
-    """Raise when a blend does not add up to *expected*, naming the first by its label or its position.
+def _refuse_wrong_sum(blends: Blends, sums: np.ndarray, off: np.ndarray, must: str) -> None:
+    """Raise when some blends are *off* their sum, naming the first by its label or its position.
 
     The tolerance is that of :func:`~process_improve.experiments.mixture_conversions.project_mixture`.
     """
-    sums = np.atleast_2d(values).sum(axis=1)
-    off = np.flatnonzero(np.abs(sums - expected) > BLEND_SUM_TOLERANCE * abs(expected))
     if off.size:
         row = blends.index[off[:1]].tolist()[0] if isinstance(blends, pd.DataFrame) else int(off[0])
-        msg = f"Each {what} must add up to {of}: the one in row {row!r} adds up to {sums[off[0]]:.6g}."
+        msg = f"Each {must}: the one in row {row!r} adds up to {sums[off[0]]:.6g}."
         raise ValueError(msg)
 
 

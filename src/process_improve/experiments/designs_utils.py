@@ -54,6 +54,17 @@ PLOT_COLUMNS = {"whole_plot": WHOLE_PLOT_COL, "subplot": SUB_PLOT_COL, "row": RO
 #: a mixture, so that a design is evaluated without loading what a model is fitted with.
 BLEND_SUM_TOLERANCE = 1e-2
 
+
+def off_the_total(sums: np.ndarray, total: float, wider: float = 1.0) -> np.ndarray:
+    """Return the positions of the *sums* that are not within ``BLEND_SUM_TOLERANCE`` of *total*, as a fraction of it.
+
+    Thirds printed to two decimals sum to 0.99: 1% from 1 and, as a float, past it by its last bit. The limit is
+    a part in a billion wider, so that "within 1%" holds as it is written. *wider* multiplies the limit, for sums
+    that are on another scale than the blends.
+    """
+    return np.flatnonzero(np.abs(sums - total) > BLEND_SUM_TOLERANCE * abs(total) * wider * (1 + 1e-9))
+
+
 #: Columns that ``build_design_result`` adds to a design, so no factor may use these names:
 #: ``RunOrder`` on every design, ``Block`` on a blocked one and ``WholePlot`` on a split-plot one.
 RESERVED_COLUMN_NAMES = ("RunOrder", BLOCK_COL, WHOLE_PLOT_COL)

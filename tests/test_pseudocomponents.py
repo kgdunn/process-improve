@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments import from_pseudocomponents, to_pseudocomponents, u_simplex_check
+from process_improve.experiments import from_pseudocomponents, project_mixture, to_pseudocomponents, u_simplex_check
 from process_improve.experiments.reference_catalogue import reference_experiments
 
 
@@ -173,3 +173,45 @@ def test_pseudocomponents_add_up_to_1_whatever_the_total() -> None:
 def test_proportions_printed_to_three_decimals_are_blends() -> None:
     printed = [[0.333, 0.333, 0.333], [0.667, 0.167, 0.167]]
     assert to_pseudocomponents(printed, [0.1, 0.1, 0.0]) == pytest.approx((np.array(printed) - [0.1, 0.1, 0]) / 0.8)
+
+
+@pytest.mark.parametrize("span", [0.05, 0.1, 0.3])
+@pytest.mark.parametrize("total", [1.0, 100.0])
+@pytest.mark.parametrize("side", ["lower", "upper"])
+def test_what_one_conversion_returns_the_other_takes_back(span: float, total: float, side: str) -> None:
+    """Blends printed to two decimals: a sum 1% off is ``1 / span`` times further off in pseudocomponents."""
+    rng = np.random.default_rng(0)
+    room = rng.dirichlet(np.ones(3), size=500) * span
+    if side == "lower":
+        bounds = np.array([0.4, 0.3, 0.3 - span])
+        printed = ((bounds + room).round(2)) * total
+    else:
+        bounds = np.array([0.4, 0.4, 0.2 + span])
+        printed = ((bounds - room).round(2)) * total
+    limits = {side: bounds * total}
+    assert np.ptp(printed.sum(axis=1)) > 0.015 * total  # some of the sums are off, by the printing
+    coded = to_pseudocomponents(printed, total=total, **limits)
+    assert from_pseudocomponents(coded, total=total, **limits) == pytest.approx(printed)
+
+
+def test_thirds_printed_to_two_decimals_are_blends() -> None:
+    """0.33 three times is 0.99: within 1% of 1 as written, and past it by the last bit of a float."""
+    thirds = [0.33, 0.33, 0.33]
+    assert abs(sum(thirds) - 1.0) > 0.01  # the last bit
+    coded = to_pseudocomponents(thirds, [0.2, 0.2, 0.0])
+    assert coded == pytest.approx((np.array(thirds) - [0.2, 0.2, 0.0]) / 0.6)
+    assert from_pseudocomponents(thirds, [0.0, 0.0, 0.0]) == pytest.approx(thirds)
+    assert to_pseudocomponents([0.34, 0.34, 0.33], [0.2, 0.2, 0.0]).sum() == pytest.approx(1 + 0.01 / 0.6)
+    projected = project_mixture(pd.DataFrame([thirds, [0.5, 0.25, 0.25]], columns=["a", "b", "c"]), ["c"])
+    assert projected["amounts"]["total"].tolist() == pytest.approx([0.66, 0.75])
+
+
+@pytest.mark.parametrize(("coded", "message"), [([0.6, 0.3, 0.3], "adds up to 1.2"), ([0.3, 0.3, 0.2], "to 0.8")])
+def test_pseudocomponents_of_a_blend_more_than_1_percent_off_are_refused(coded: list[float], message: str) -> None:
+    """Lower bounds that leave 0.1: pseudocomponents adding to 1.2 are a blend adding to 1.02."""
+    lower = [0.4, 0.3, 0.2]
+    assert from_pseudocomponents([0.5, 0.3, 0.29], lower).sum() == pytest.approx(1.009)
+    with pytest.raises(ValueError, match=message):
+        from_pseudocomponents(coded, lower)
+    with pytest.raises(ValueError, match=r"adds up to 1\.0101"):
+        to_pseudocomponents([0.5, 0.3, 0.2101], lower)
