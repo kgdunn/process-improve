@@ -872,7 +872,7 @@ def _center_points_by_rule(
 ) -> tuple[int | None, str | float | None]:
     """Turn a rule named for a CCD's center runs into their number, and the axial distance it assumes.
 
-    Box and Hunter's rules hold for a rotatable design in one block, so the design is made rotatable.
+    Box and Hunter's rules hold for a rotatable design in one block, so the design takes the rotatable axial distance.
     *ccd* holds the composite design's ``cube``, ``generators``, ``resolution``, ``n_replicates`` and
     ``n_blocks``. A number of center runs (or ``None``) passes through unchanged.
     """
@@ -897,8 +897,10 @@ def _center_points_by_rule(
     k = len(factors)
     if ccd["cube"] == "full":
         cube_runs = 2**k
-    elif ccd["cube"] == "plackett_burman":  # rotatable; the cube is the same for one center run or more
-        cube_runs = len(_plackett_burman_cube(k, (0, 1), lambda n_cube_runs: n_cube_runs**0.25)[0])
+    elif ccd["cube"] == "plackett_burman":  # rotatable; it has as many runs with one center run as with more
+        cube_runs = len(
+            _plackett_burman_cube([f.name for f in factors], (0, 1), lambda n_cube_runs: n_cube_runs**0.25)[0]
+        )
     else:
         cube_runs = len(_fractional_cube(factors, ccd["generators"], ccd["resolution"])[0])
     return int(ccd_center_points(n_center_points, cube_runs, k, ccd["n_replicates"])), "rotatable"
@@ -1480,7 +1482,10 @@ def generate_design(  # noqa: PLR0913
         one interaction of each pair; ``metadata["aliased_interactions"]`` lists the pairs.
         ``"plackett_burman"`` (3 or more factors) takes ``k`` columns of a Plackett-Burman
         design, a small composite design that for five factors and for seven or more has fewer
-        runs than Hartley's (Draper and Lin, 1990); ``metadata["columns"]`` names the columns.
+        runs than Hartley's (Draper and Lin, 1990); ``metadata["columns"]`` names the columns, chosen for
+        the precision of the full quadratic model's coefficients, and
+        ``metadata["largest_variance_inflation"]`` gives the least precise term and how many times its
+        variance is inflated by the others. A ``UserWarning`` names it past 10 times.
     categorical_method : {"dsd", "orth"}
         For a DSD with two-level categorical factors, how they are added (Jones and
         Nachtsheim 2013): ``"dsd"`` (default), the DSD-augment method, two center runs
