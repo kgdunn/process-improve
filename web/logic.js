@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { VERDICT_WORDS, confidencePercent, heldWords, hundredths, marked, percentWords, pointed, pval, significance, termSpan, withUnits } from "./numbers.js";
+import { VERDICT_WORDS, confidencePercent, decimalMark, heldWords, hundredths, marked, percentWords, pointed, pval, significance, termSpan, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -1383,14 +1383,30 @@ export function fitStatistics(s, completed, pending = [], failed = []) {
 /** Blank cells (an unfilled response) sort last in either direction. */
 export const isBlank = (v) => v === null || v === undefined || v === "";
 
-/** A cell's number for sorting, including text that leads with one ("< 0.0001", "4.623 to 5.300"). */
-export const sortNumber = (v) => (typeof v === "number" ? v : parseFloat(String(v).replace(/^[<>≤≥]\s*/, "")));
+/** What a cell's text can lead with before its number: a sign or words that make the number a bound, or the sign of a ratio. */
+const LEAD = /^(?:([<≤]|less than|at most)|([>≥]|more than|at least)|×)\s*/i;
 
-/** Order two non-blank cells: numbers numerically, then everything else alphabetically, numbers within text in order. */
+/** A cell's number for sorting, including text that leads with one in the reader's decimal mark ("< 0.0001", "4,623 to 5,300"). */
+export function sortNumber(v) {
+  if (typeof v === "number") return v;
+  const text = String(v).replace(LEAD, "");
+  return parseFloat(decimalMark() === "comma" ? text.replace(/^([-+]?\d*),(?=\d)/, "$1.") : text);
+}
+
+/** Which side of its number a cell's text says it is on: -1 under it, 1 over it, 0 at it. */
+function sideOf(v) {
+  const [, under, over] = LEAD.exec(String(v)) ?? [];
+  return under ? -1 : over ? 1 : 0;
+}
+
+/**
+ * Order two non-blank cells: numbers numerically, a bound such as "< 0.0001" on its side of the number itself, then
+ * everything else alphabetically, numbers within text in order.
+ */
 export function compareCells(a, b) {
   const na = sortNumber(a);
   const nb = sortNumber(b);
-  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb || sideOf(a) - sideOf(b);
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 

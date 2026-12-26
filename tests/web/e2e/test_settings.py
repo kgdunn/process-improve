@@ -6,7 +6,7 @@ import base64
 import re
 from typing import Any
 
-from tests.web.e2e._page import generate, practise, reveal, saved_studies, settled
+from tests.web.e2e._page import generate, last_reply, practise, reveal, saved_studies, settled
 
 #: The color a contour chart gives its lowest value, on a light page, in each map: the map's light end.
 LOW = {"batlow": "#faccfa", "devon": "#eae8fb", "lajolla": "#fffecb", "grayC": "#dcdcdc"}
@@ -101,6 +101,31 @@ def test_the_switch_on_the_chosen_map_s_line_flips_it_and_the_study_keeps_that(b
         page, lambda studies: bool(studies) and "colour_map_flipped" not in studies[0].get("settings", {})
     )
     assert kept[0]["settings"] == {"colour_map": "batlow"}
+
+
+def choose_mark(page: Any, name: str) -> None:  # noqa: ANN401 - a Playwright Page
+    """Choose a decimal mark in Settings, from the Studies menu, and close the settings."""
+    page.click("#study-button")
+    page.click("#menu-settings")
+    page.select_option("#decimal-mark", name)
+    page.click("#settings-close")
+    settled(page)
+
+
+def test_a_column_of_numbers_sorts_as_numbers_with_a_decimal_comma(blank_page):
+    """The coefficients were left in the order they came in, under a heading that said "ascending"."""
+    page = blank_page
+    generate(page)
+    practise(page)
+    page.click("#go-learn")
+    choose_mark(page, "comma")
+    table = page.locator("#analysis table").first
+    found = last_reply(page, "api_analyze_runs")["result"]["coefficients"]
+    for heading, key in (("Coefficient", "coefficient"), ("p-value", "p_value")):
+        table.locator("thead button.sort", has_text=heading).click()
+        rows = table.locator("tbody tr").evaluate_all("(rows) => rows.map((row) => row.cells[0].textContent.trim())")
+        assert rows == [c["label"] for c in sorted(found, key=lambda c: c[key])], heading
+        assert table.locator("thead th", has_text=heading).get_attribute("aria-sort") == "ascending"
 
 
 def test_a_comma_as_the_decimal_mark_is_in_the_numbers_the_page_writes_and_the_study_keeps_it(blank_page):

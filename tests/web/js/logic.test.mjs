@@ -205,6 +205,8 @@ import {
   TOUR,
   WHY,
 } from "../../../web/logic.js";
+import { num, withUnit } from "../../../web/best.js";
+import { percentWords, setDecimalMark } from "../../../web/numbers.js";
 
 describe("the version of the app", () => {
   const commit = "88ccccbbe212e09c53d9f69b3ee7193262cc165a";
@@ -865,6 +867,24 @@ describe("sorting a table", () => {
     assert.equal(sortNumber("< 0.0001"), 0.0001);
     assert.equal(sortNumber("4.623 to 5.300"), 4.623);
     assert.deepEqual([10, 9, "< 0.0001", 2.5].sort(compareCells), ["< 0.0001", 2.5, 9, 10]);
+  });
+
+  test("numbers sort as numbers in either decimal mark", () => {
+    const numbers = [0.72, 0.031, 0.25, 0.0004, 0.9, -3.5, 3.9, 12.25, 3.1, 0.00001, 1234567, 0.0001];
+    const inOrder = [...numbers].sort((a, b) => a - b); // the numbers themselves, which no text went into
+    for (const mark of ["period", "comma"]) {
+      setDecimalMark(mark);
+      for (const write of [fmt, num, (x) => withUnit(x, "L/min"), (x) => `${fmt(x)} to ${fmt(x + 1)}`, (x) => `×${num(x)}`]) {
+        const sorted = [...numbers].map(write).sort(compareCells);
+        assert.deepEqual(sorted, inOrder.map(write), `${mark}: ${sorted.join("; ")}`);
+      }
+      const probable = numbers.filter((x) => x > 0 && x < 1);
+      const chances = [1, 0.996, 0.5, 0.004, 0, 0.01, 0.99];
+      const up = (values) => [...values].sort((a, b) => a - b);
+      assert.deepEqual(probable.map(pval).sort(compareCells), up(probable).map(pval), "the bound before the number it bounds");
+      assert.deepEqual(chances.map(percentWords).sort(compareCells), up(chances).map(percentWords));
+    }
+    setDecimalMark("period");
   });
 
   test("text sorts alphabetically, numbers within it in order", () => {

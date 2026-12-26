@@ -11482,12 +11482,15 @@ function link(href, text, target = BOOK_TAB) {
 /**
  * A table of results; `terms` names the glossary entry of a column whose heading is a term. `sortedBy` names the
  * column the rows arrive sorted on, smallest first, and `looks` gives a column its look (style.css: dim, strong).
+ * `key` gives what a cell sorts by, from its row and column, where the caller has the number it was written from;
+ * else a cell sorts by the number its text leads with (logic.sortNumber).
  */
-function table(columns, rows, terms = {}, { sortedBy = null, looks = {}, run = null } = {}) {
+function table(columns, rows, terms = {}, { sortedBy = null, looks = {}, run = null, key = null } = {}) {
   const wrap = el("div", "scroll", "");
   const t = el("table", "data", "");
   t._looks = columns.map((c) => looks[c] ?? "");
   t._run = run; // for a table with a row a run: the run of a row, which marks it on every chart (fillBody)
+  t._key = key;
   renderTable(t, columns, rows, sortedBy, [], terms);
   wrap.append(t);
   return wrap;
@@ -11559,7 +11562,7 @@ function coefficientsTable(coefficients, { ratio, vif, simulated }) {
       VIF: "vif",
       "True value": "true-value",
     },
-    { looks: { [`${confidencePercent()} low`]: "dim", Coefficient: "strong", [`${confidencePercent()} high`]: "dim" } },
+    { looks: { [`${confidencePercent()} low`]: "dim", Coefficient: "strong", [`${confidencePercent()} high`]: "dim" }, key: (row, col) => inFull.get(row)[col] },
   );
   const save = el("button", "button", "Download this table (.csv)");
   save.type = "button";
