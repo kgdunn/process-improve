@@ -20,7 +20,7 @@ MAX_TOOL_LIMITS = 3
 #: A response's limits, [low, high], null for no limit on that side.
 _Limit = Annotated[list[float | None], Field(min_length=2, max_length=2)]
 
-#: Below this improvement ratio little is left to gain, and confirmation runs are the next step (Jones et al., 1998).
+#: Below this improvement ratio little is left to gain, and confirmation runs are the next step.
 LITTLE_TO_GAIN = 0.01
 
 
@@ -101,7 +101,8 @@ class SuggestNextRunsInput(BaseModel):
         "experiment in rounds, recommend_next_step decides the next design. Returns 'runs' (each factor in its "
         "own units, with the 'predicted' response, its 'std_error' and the 'expected_improvement'), 'best' (the "
         "best so far: the best predicted response at the runs made, with noise; for a target, the one closest to "
-        "it), 'improvement_ratio' and "
+        "it), 'improvement_ratio' (the first run's expected improvement as a fraction of the range of the "
+        "responses in runs; for a target, of the best's distance from it) and "
         "'little_to_gain' (true below 1%: then make confirmation runs at the best settings instead), and the "
         "model's 'theta' and 'noise_ratio'. The loop: make the runs, append them with their results to runs, "
         "and call again. Every run keeps the factors' ranges and the constraints. With response_limits each run "

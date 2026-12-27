@@ -1362,7 +1362,8 @@ def generate_design(  # noqa: PLR0913
         ``"halton"``, ``"maximin"``, ``"audze_eglais"``, ``"maximum_entropy"``,
         ``"imse"`` (least integrated mean squared prediction error of a Gaussian process),
         ``"maxpro"`` and ``"clustered_maxpro"`` (``budget`` runs,
-        default ``10 * k``; the last also takes categorical factors).
+        default ``10 * k``; the last also takes categorical factors). A ``"sobol"`` design is
+        balanced when ``budget`` is a power of two, such as 16, 32 or 64, in a region with no limits.
         If ``None``, the design type is chosen automatically based on the
         factor count, budget, and constraints, so that the design, center points
         and replicates included, fits within *budget* (a warning is logged when no

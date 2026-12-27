@@ -14331,7 +14331,8 @@ def _inside_possible(spec: dict, name: str, low: float, high: float, *, keep_wid
 SUGGESTED = "suggested"
 MAX_SUGGESTED = 8
 
-#: The fraction of the best result so far below which the expected improvement says there is little left to gain.
+#: The ``improvement_ratio`` below which there is little left to gain: the expected improvement as a fraction of the
+#: range of the results, or of the best's distance from a target.
 LITTLE_TO_GAIN = 0.01
 
 

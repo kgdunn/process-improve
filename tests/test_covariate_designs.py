@@ -129,6 +129,7 @@ def test_the_docstring_example_prints_what_it_shows():
 
 # --------------------------------------------------------------------------- what is refused
 UNITS = pd.DataFrame({"t": np.linspace(-1, 1, 8)})
+LOTS = pd.DataFrame({"t": np.linspace(-1, 1, 8), "lot": list("abababab")}, index=list("stuvwxyz"), dtype=object)
 
 
 @pytest.mark.parametrize(
@@ -139,8 +140,37 @@ UNITS = pd.DataFrame({"t": np.linspace(-1, 1, 8)})
         (UNITS, 6, CovariateOptions(n_starts=0), "at least one start"),
         (UNITS, 4, CovariateOptions(), "cannot estimate the 5 terms"),
         (UNITS.rename(columns={"t": "x1"}), 6, CovariateOptions(), r"factors \['x1'\] are also covariates"),
+        (UNITS.iloc[:0], 6, CovariateOptions(), "The list of units is empty"),
+        (UNITS.assign(ph=7.0), 7, CovariateOptions(), "The covariate 'ph' is the same for every unit"),
     ],
 )
 def test_choices_the_search_cannot_make_are_refused(units, n_runs, options, message):
     with pytest.raises(ValueError, match=message):
         covariate_design(units, CODED, n_runs, options)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("t", np.nan), ("t", np.inf), ("t", None), ("lot", None), ("lot", np.nan)], ids=str
+)
+def test_a_missing_covariate_is_refused_by_its_name_and_its_unit(name, value):
+    """EX2-06: a missing number failed in the linear algebra, and a missing label was a level of its own."""
+    units = LOTS.copy()
+    units.loc["v", name] = value
+    units["t"] = units["t"].astype(float)
+    with pytest.raises(ValueError, match=rf"covariate '{name}' is missing or not finite for the units \['v'\]"):
+        covariate_design(units, CODED, 7, CovariateOptions(), random_state=0)
+
+
+def test_a_missing_value_of_a_nullable_column_is_refused_too():
+    units = UNITS.assign(t=pd.array([1, 2, 3, None, 5, 6, 7, 8], dtype="Int64"))
+    with pytest.raises(ValueError, match=r"covariate 't' is missing or not finite for the units \[3\]"):
+        covariate_design(units, CODED, 7, CovariateOptions(), random_state=0)
+
+
+def test_units_with_nothing_measured_on_them_get_the_design_of_the_factors_alone():
+    """EX2-06: such a list was refused with a message on n_runs. The best design is the 2^3: log|M| is 4 log 8."""
+    units = pd.DataFrame(index=[f"u{i}" for i in range(8)])
+    design, meta = covariate_design(units, CODED, 8, CovariateOptions(), random_state=1)
+    assert meta["log_det_information"] == pytest.approx(4 * np.log(8))
+    assert design.index.tolist() == units.index.tolist()
+    assert design.drop_duplicates().shape == (8, 3)

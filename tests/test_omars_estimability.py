@@ -19,10 +19,12 @@ attained. None of it needs a solver.
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 
-from process_improve.experiments import Factor
+from process_improve.experiments import Factor, designs_omars_ilp, generate_design
 from process_improve.experiments.designs_omars_ilp import (
     _d_efficiency,
     _foldover,
@@ -38,6 +40,29 @@ from process_improve.experiments.designs_omars_ilp import (
 # The frontier, N = k^2 + k + 1, spelled out so a change to the formula has to
 # disagree with a written-down table rather than with itself.
 FRONTIER_FULL_SECOND_ORDER = {3: 13, 4: 21, 5: 31, 6: 43, 7: 57}
+
+
+@pytest.mark.filterwarnings("ignore:This 'omars' design leaves no degrees of freedom")
+@pytest.mark.parametrize("k", range(3, 13))
+def test_the_definitive_screening_design_is_saturated_for_the_squares_and_too_small_for_the_interactions(k):
+    """EX2-12: the terms counted one by one: 1 + k + k with the squares, and k(k - 1)/2 interactions more."""
+    factors = [Factor(name=f"x{j}", low=-1, high=1) for j in range(k)]
+    made = generate_design(factors, design_type="omars", n_center_points=1).design
+    x = made[[f.name for f in factors]].to_numpy(dtype=float)
+    with_squares = [np.ones(len(x)), *x.T, *(x**2).T]
+    full = [*with_squares, *(x[:, i] * x[:, j] for i, j in itertools.combinations(range(k), 2))]
+    assert (len(x), len(with_squares)) == (2 * k + (1 if k % 2 == 0 else 3), 1 + 2 * k)
+    assert np.linalg.matrix_rank(np.column_stack(with_squares)) == 1 + 2 * k, "main and quadratic effects: estimable"
+    assert len(x) - len(with_squares) == (0 if k % 2 == 0 else 2), "and an even number of factors leaves no error"
+    assert len(full) == 1 + 2 * k + k * (k - 1) // 2 > len(x), "the full second-order model has more terms than runs"
+    left = len(x) - np.linalg.matrix_rank(np.column_stack(full))
+    assert left == k % 2, "error degrees of freedom once every term the runs can tell apart is fitted"
+
+
+def test_the_generator_s_documentation_does_not_call_that_design_saturated_for_the_full_model():
+    said = " ".join(designs_omars_ilp.__doc__.split())
+    assert "saturated for a full second-order model" not in said
+    assert "the design cannot estimate it" in said
 
 
 def rank_bound(n_factors: int, n_half: int) -> int:

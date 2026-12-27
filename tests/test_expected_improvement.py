@@ -75,7 +75,48 @@ def test_the_best_so_far_with_noise_is_the_best_predicted_mean_at_the_runs_made(
     found = suggest_next_runs(FACTORS, pd.concat([lucky, lucky.iloc[:4]]), "y", goal="minimize", random_state=1)
     means = found.fit.predict(lucky[["x1", "x2"]])["predicted"]
     assert found.best == pytest.approx(means.min())
-    assert found.improvement_ratio == pytest.approx(found.runs["expected_improvement"].iloc[0] / abs(found.best))
+    results = pd.concat([lucky, lucky.iloc[:4]])["y"]
+    spread = results.max() - results.min()
+    assert found.improvement_ratio == pytest.approx(found.runs["expected_improvement"].iloc[0] / spread)
+
+
+#: The same results with a constant added, and in other units.
+_ORIGINS_AND_UNITS = [(0.0, 1.0), (1000.0, 1.0), (-7.0, 1.0), (0.0, 1000.0), (0.0, 7.0), (0.0, 0.1), (1000.0, 3.0)]
+
+
+@pytest.mark.parametrize("noise", [True, False])
+@pytest.mark.parametrize(
+    ("goal", "target", "little"), [("minimize", None, True), ("maximize", None, False), ("target", 0.1, False)]
+)
+def test_a_constant_added_or_other_units_leave_the_ratio_and_the_verdict(goal, target, little, noise):
+    """EX3-04: ten runs of a bowl, whose lowest is nearly found and whose highest is not, wherever its zero is.
+
+    Over the size of the best, the ratio for the lowest was 0.98 as given and 0.0000025 with 1,000 added.
+    """
+    factors = [Factor(name=n, low=0.0, high=1.0) for n in "ab"]
+    runs = pd.DataFrame(np.random.default_rng(3).uniform(size=(10, 2)), columns=["a", "b"])
+    y = (runs["a"] - 0.3) ** 2 + (runs["b"] - 0.6) ** 2
+    ratios = []
+    for add, times in _ORIGINS_AND_UNITS:
+        sought = None if target is None else times * target + add
+        found = suggest_next_runs(
+            factors, runs.assign(y=times * y + add), "y", goal=goal, target=sought, noise=noise, random_state=42
+        )
+        ratios.append(found.improvement_ratio)
+    np.testing.assert_allclose(ratios, ratios[0], rtol=1e-4)
+    assert [ratio < 0.01 for ratio in ratios] == [little] * len(ratios)
+
+
+@pytest.mark.parametrize(("add", "times"), _ORIGINS_AND_UNITS)
+def test_with_the_best_on_the_target_to_rounding_the_ratio_is_over_the_range(add, times):
+    """The run at 0.3 is on the target; in other units it misses it by rounding error, which is no distance."""
+    runs = pd.DataFrame({"x": [0.0, 0.3, 0.6, 1.0]}).assign(y=lambda d: times * d["x"] + add)
+    target = add + 0.3 * times * (1 + 1e-13)
+    found = suggest_next_runs(
+        [Factor(name="x", low=0.0, high=1.0)], runs, "y", goal="target", target=target, noise=False
+    )
+    assert found.improvement_ratio == pytest.approx(found.runs["expected_improvement"].iloc[0] / times)
+    assert found.improvement_ratio < 0.01
 
 
 def test_a_maximum_is_sought_by_default():
@@ -266,12 +307,25 @@ def test_the_tool_proposes_a_batch_inside_the_limit_with_why_each_run_is_there()
     assert found["little_to_gain"] is (found["improvement_ratio"] < 0.01)
 
 
-def test_the_tool_says_when_little_is_left_to_gain():
-    """Hundredths to gain on a response near 1000: confirmation runs at the best settings are the next step."""
-    near = pd.DataFrame(_tool_input()["runs"]).assign(y=lambda d: 1000 + 0.01 * d["x1"]).to_dict("records")
-    found = execute_tool_call("suggest_next_runs", _tool_input(runs=near, noise=False))
+@pytest.mark.parametrize("add", [0.0, 1000.0])
+def test_the_tool_says_when_little_is_left_to_gain(add):
+    """A bowl with a run at its foot: confirmation runs at the best settings are the next step, wherever its zero is."""
+    bowl = pd.DataFrame([*_tool_input()["runs"], {"x1": 2.5, "x2": 7.5}])
+    bowl["y"] = add + ((bowl["x1"] - 2.5) ** 2 + (bowl["x2"] - 7.5) ** 2) / 100
+    found = execute_tool_call("suggest_next_runs", _tool_input(runs=bowl.to_dict("records"), noise=False))
     assert found["improvement_ratio"] < 0.01
     assert found["little_to_gain"] is True
+
+
+@pytest.mark.parametrize("add", [0.0, 1000.0])
+def test_the_tool_goes_on_while_a_tenth_of_the_range_is_left_to_gain(add):
+    """The largest of a slope lies past the runs. With 1,000 added the tool said to stop (EX3-04)."""
+    slope = pd.DataFrame({"x1": [-5.0, -2.0, 1.0, 4.0], "x2": [3.0, 9.0, 0.0, 12.0]})
+    slope["y"] = add + 0.01 * slope["x1"]
+    asked = _tool_input(runs=slope.to_dict("records"), noise=False, goal="maximize")
+    found = execute_tool_call("suggest_next_runs", asked)
+    assert found["improvement_ratio"] > 0.1
+    assert found["little_to_gain"] is False
 
 
 @pytest.mark.parametrize(

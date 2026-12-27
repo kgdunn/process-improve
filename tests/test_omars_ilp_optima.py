@@ -13,10 +13,12 @@ no ILP solve.
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 
-from process_improve.experiments import Factor, generate_omars
+from process_improve.experiments import Factor, designs_omars_ilp, generate_omars
 
 
 def _factors(k: int) -> list[Factor]:
@@ -40,6 +42,13 @@ def _a_value(design: np.ndarray) -> float:
     model_matrix = _main_quadratic_matrix(design)
     gram = model_matrix.T @ model_matrix
     return float(np.trace(np.linalg.inv(gram)) / gram.shape[0])
+
+
+def _full_d_value(design: np.ndarray) -> float:
+    """Compute D = det(X'X)^(1/p) / N for the full second-order model, which these designs are sized for."""
+    products = [design[:, i] * design[:, j] for i, j in itertools.combinations(range(design.shape[1]), 2)]
+    x = np.column_stack([_main_quadratic_matrix(design), *products])
+    return float(np.exp(np.linalg.slogdet(x.T @ x)[1] / x.shape[1]) / len(x))
 
 
 def _d_value(design: np.ndarray) -> float:
@@ -171,3 +180,36 @@ def test_dominance_shares_the_exact_d_axis() -> None:
     """The default criterion picks its winner from the exact Pareto front (#498)."""
     design = _generate(3, 17, 1, "dominance")
     assert _d_value(design) == pytest.approx(7.401203, abs=5e-6)
+
+
+@pytest.mark.parametrize("n_runs", [13, 15, 17, 19, 21])
+def test_the_default_returns_the_design_of_highest_d_efficiency_as_its_docstring_says(n_runs: int) -> None:
+    """EX2-02: "dominance" was described as a balance of two criteria; it takes the highest D-efficiency."""
+    default = generate_omars(_factors(3), n_runs=n_runs)
+    by_d = generate_omars(_factors(3), n_runs=n_runs, selection_criterion="d_efficiency")
+    np.testing.assert_array_equal(_design(default), _design(by_d))
+    assert '``"dominance"`` (default) does the same' in " ".join(generate_omars.__doc__.split())
+
+
+def test_a_limit_on_the_correlation_is_how_the_default_weighs_it() -> None:
+    """19 runs in 3 factors: 0.457 and 0.267 are the correlations of the highest D and of the lowest correlation."""
+    asked = (
+        {"selection_criterion": "min_second_order_correlation"},
+        {"satisfice": {"max_second_order_correlation": 0.35}},
+        {},
+    )
+    lowest, limited, free = (_design(generate_omars(_factors(3), n_runs=19, **given)) for given in asked)
+    correlations = [_max_abs_second_order_correlation(d) for d in (lowest, limited, free)]
+    assert correlations[0] < correlations[1] <= 0.35 < correlations[2]
+    d_efficiencies = [_full_d_value(d) for d in (lowest, limited, free)]
+    assert d_efficiencies[0] < d_efficiencies[1] < d_efficiencies[2]
+
+
+def test_an_exact_tie_on_the_d_efficiency_goes_to_the_lower_correlation_by_default() -> None:
+    """Five factors in 21 runs have two such designs: "d_efficiency" keeps the first one found (EX2-02)."""
+    first, second, less = (
+        designs_omars_ilp._Candidate(np.zeros((1, 5)), 21, [], d, 1.0, correlation, "Optimal")
+        for d, correlation in ((40.0, 0.75), (40.0, 0.65), (39.0, 0.5))
+    )
+    assert designs_omars_ilp._select([first, second, less], "dominance") is second
+    assert designs_omars_ilp._select([first, second, less], "d_efficiency") is first
