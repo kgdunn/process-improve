@@ -352,11 +352,15 @@ def find_predictive_descriptors(  # noqa: PLR0913, PLR0915
     n_components : int
         Latent components for the in-sample selectivity-ratio fit.
     alpha : float
-        Target false-discovery rate for the permutation family.
+        Family-wise error rate of the permutation test within one attribute: a
+        descriptor passes when its ``p_value_fwer`` is ``alpha`` or less. It is not a
+        false-discovery rate. ``1 - alpha`` is also the level of the jackknife
+        intervals.
     n_permutations : int
         Number of label permutations for the selectivity-ratio null.
     random_state : int
-        Seed for the permutations and the cross-validation folds.
+        Seed for the permutations. The cross-validation leaves out one product at a
+        time, so it draws nothing.
     cluster_threshold : float
         Absolute-correlation threshold for the collinear clustering.
     max_components_cv : int
@@ -858,14 +862,15 @@ def analyze_descriptive(  # noqa: PLR0913
     conf_level : float
         Confidence level for the product-mean intervals.
     alpha : float
-        Target false-discovery rate for the relate step.
+        Target false-discovery rate for the marginal associations, and the family-wise
+        error rate within each attribute for the predictive descriptors.
     find_predictive : bool
         Whether to run the per-attribute predictive-descriptor search
         (:func:`find_predictive_descriptors`) in the observational relate step.
     n_permutations : int
         Permutations for the selectivity-ratio null.
     random_state : int
-        Seed for the permutations and cross-validation folds.
+        Seed for the permutations.
     influence_deletions : int
         How many observations the marginal-association jackknife removes together
         (default 1, ordinary leave-one-out). Raising it to 2 also demotes a

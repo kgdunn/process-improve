@@ -1043,6 +1043,26 @@ def _null_case(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
     return agg, cov
 
 
+def test_find_predictive_draws_nothing_for_its_cross_validation_and_scales_in_each_fold():
+    """Q-squared is that of leaving out one product at a time, each fold with its own mean and scale, for any seed."""
+    agg, cov = _null_case()
+    y, x = agg["A"].to_numpy(), cov.to_numpy()
+    press = 0.0
+    for i in range(len(y)):
+        kept = np.arange(len(y)) != i
+        center, scale = x[kept].mean(axis=0), x[kept].std(axis=0, ddof=1)
+        block, response = (x[kept] - center) / scale, y[kept] - y[kept].mean()
+        weights = block.T @ response
+        weights /= np.linalg.norm(weights)
+        scores = block @ weights
+        predicted = y[kept].mean() + (x[i] - center) / scale @ weights * (response @ scores) / (scores @ scores)
+        press += (y[i] - predicted) ** 2
+    q_squared = 1 - press / np.sum((y - y.mean()) ** 2)
+    for seed in (0, 1):
+        found = find_predictive_descriptors(agg, cov, n_components=1, n_permutations=1, random_state=seed)
+        assert found["per_attribute"][0]["q2_cv"] == pytest.approx(q_squared, rel=1e-6)
+
+
 @pytest.mark.slow
 def test_permutation_null_flags_drivers_over_noise():
     """Genuine drivers clear the permuted-column null; noise columns fall below them."""

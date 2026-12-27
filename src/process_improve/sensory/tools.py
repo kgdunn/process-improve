@@ -95,11 +95,13 @@ class _ReshapeInput(BaseModel):
         "the tool melts if needed and verifies round-trip invariants (grand mean, per-attribute and "
         "per-panelist means, and cell count are identical before and after), so no score is lost. It "
         "cannot tell whether the mapping is right: swapped roles, such as products read as panelists, pass. "
-        "Check the panelists, products and attributes of the result against the source. Run this before sensory_validate_descriptive. "
+        "Check the panelists, products and attributes of the result against the source. Run this before "
+        "sensory_validate_descriptive. "
         "Returns: on success {ok: true, checks, long}, where 'long' is the reshaped rows in the "
         "descriptive_long schema and 'checks' holds the round-trip invariants (ok, grand_mean_before, "
         "grand_mean_after, grand_mean_diff, per_attribute_max_diff, per_panelist_max_diff, "
-        "n_cells_before, n_cells_after). When a mapped column is missing or a check fails it returns {ok: false, errors: [str]}."
+        "n_cells_before, n_cells_after). When a mapped column is missing or a check fails it returns {ok: false, "
+        "errors: [str]}."
     ),
     input_model=_ReshapeInput,
     category="sensory",
@@ -227,7 +229,15 @@ class _AnalyzeInput(BaseModel):
     model: str = Field("main_effects", description="Design model for the designed relate step.")
     n_components: int = Field(2, ge=1, description="Components for the PLS relate step and PCA map.")
     conf_level: float = Field(0.95, gt=0, lt=1, description="Confidence level for product-mean intervals.")
-    alpha: float = Field(0.05, gt=0, lt=1, description="Target false-discovery rate for the relate step.")
+    alpha: float = Field(
+        0.05,
+        gt=0,
+        lt=1,
+        description=(
+            "Target false-discovery rate for the associations, and family-wise error rate within each "
+            "attribute for the predictive descriptors."
+        ),
+    )
     find_predictive: bool = Field(
         True,
         description=(
@@ -237,7 +247,7 @@ class _AnalyzeInput(BaseModel):
         ),
     )
     n_permutations: int = Field(199, ge=1, description="Permutations for the selectivity-ratio null.")
-    random_state: int = Field(0, description="Seed for the permutations and CV folds.")
+    random_state: int = Field(0, description="Seed for the permutations.")
     score_min: float | None = Field(None, description="Optional lower bound for the score scale.")
     score_max: float | None = Field(None, description="Optional upper bound for the score scale.")
 
