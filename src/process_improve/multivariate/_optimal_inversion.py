@@ -1224,7 +1224,7 @@ def _result(problem: _Problem, solution: _Solution) -> Bunch:
     x = solution.z[: problem.n]
     bounds = problem.continuous_bounds(solution.on)
     table, residual = _constraint_table(problem, solution.z[problem.keep()], bounds)
-    settled = residual < 1e-3 or _proven_by_planes(problem, solution.z[problem.keep()], bounds)
+    settled = residual < _KKT_TOLERANCE or _proven_by_planes(problem, solution.z[problem.keep()], bounds)
     used = {
         g: [n for n in names if abs(x[problem.names.index(n)]) > 1e-9]
         for g, names in _all_groups(affine, problem.rules).items()

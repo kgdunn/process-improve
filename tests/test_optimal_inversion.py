@@ -367,6 +367,21 @@ def test_a_restart_that_finds_nothing_better_keeps_the_point_in_hand(
     assert oi._settled(problem, search, point, rows) is point
 
 
+@pytest.mark.parametrize(("residual", "proven"), [(5e-7, True), (2e-6, False), (9e-4, False)])
+def test_an_answer_is_proven_by_the_tolerance_the_search_stops_at(
+    cheese: PLS, monkeypatch: pytest.MonkeyPatch, residual: float, proven: bool
+) -> None:
+    """A residual the search does not take for an optimum is not reported as one: up to 1e-3 was (#1986)."""
+    multipliers = oi._multipliers
+    monkeypatch.setattr(oi, "_multipliers", lambda *args: (multipliers(*args)[0], residual))
+    monkeypatch.setattr(oi, "_proven_by_planes", lambda *_: False)
+
+    result = cheese.optimal_inversion(InversionRules(costs=CHEESE_COSTS, windows={"Taste": (20.0, 30.0)}))
+
+    assert result.kkt_residual == residual
+    assert result.proven_optimal is proven
+
+
 def test_a_search_that_never_settles_says_so(cheese: PLS, monkeypatch: pytest.MonkeyPatch) -> None:
     """Should no point the search ends at pass the final check, the answer says the search did not settle."""
     monkeypatch.setattr(oi, "_meets", lambda *_: False)
