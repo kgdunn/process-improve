@@ -1,7 +1,7 @@
 Projection to Latent Structures (PLS)
 ======================================
 
-PLS finds directions in **X** that are maximally correlated with **Y**. It
+PLS finds directions in **X** that have maximal covariance with **Y**. It
 is the method of choice when you have predictor variables and response
 variables that you want to relate to each other.
 
