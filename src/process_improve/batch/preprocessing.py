@@ -550,7 +550,7 @@ def dtw_core(
     :func:`~process_improve.batch.alignment_helpers.resolve_band`. The default
     ``None`` places no constraint.
     """
-    nt = test.shape[0]  # 'test' data; will be align to the 'reference' data
+    # The 'test' data will be aligned to the 'reference' data
     nr = ref.shape[0]
     if test.shape[1] != ref.shape[1]:
         raise ValueError(
@@ -573,7 +573,10 @@ def dtw_core(
         md_path,
         warping_path,
         distance,
-        normalized_distance=distance / (nr + nt),
+        # Each step of the path, a diagonal one too, adds one local distance (see
+        # `_banded_distance_matrix`), so the steps are what to divide by. `nr + nt` is the sum of the
+        # step weights when a diagonal step counts twice (Sakoe and Chiba's symmetric form).
+        normalized_distance=distance / len(md_path),
     )
 
 
@@ -613,8 +616,8 @@ def _batch_weights(aligned_batches: dict, batch_weighting: str) -> np.ndarray:
     and depresses their weights for every other batch. ``"huber"`` downweights such a
     batch in proportion to how far its alignment distance sits from the rest.
 
-    The distance used is each batch's ``normalized_distance``, which divides by the
-    summed path length and so compares across batches of unequal duration. It is turned
+    The distance used is each batch's ``normalized_distance``, the mean local distance along
+    its warping path, which compares across batches of unequal duration. It is turned
     into a robust z-score against the median and the MAD of the batch set, then passed
     through Huber's function: weight 1 inside the cutoff, falling off as ``1 / |z|``
     outside it.
@@ -984,8 +987,9 @@ def batch_dtw(
 
         ``distances`` is a DataFrame indexed by batch identifier, with the ``Distance``
         and ``Normalized distance`` of each batch to the reference on the final
-        iteration. ``Normalized distance`` divides by the summed path length, so it is
-        comparable across batches of unequal duration. Use it to see which batches
+        iteration. ``Distance`` is the sum of the local distances along the warping path, and
+        ``Normalized distance`` is that sum divided by the number of steps of the path: the
+        mean local distance, so it is comparable across batches of unequal duration. Use it to see which batches
         aligned poorly, for instance ``outputs["distances"]["Normalized distance"]
         .nlargest(5)``.
 

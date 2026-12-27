@@ -897,7 +897,7 @@ class TestBatchDtwDistancesOutput:
             assert outputs["distances"].loc[batch_id, "Normalized distance"] == result.normalized_distance
 
     def test_normalizing_changes_the_ranking_of_unequal_length_batches(self, dryer_data: dict) -> None:
-        """The normalized column divides by path length, so it is the comparable one."""
+        """The normalized column divides by the steps of the path, so it is the comparable one."""
         distances = self._run(dryer_data)["distances"]
         lengths = {bid: df.shape[0] for bid, df in dryer_data.items()}
 
@@ -1203,8 +1203,10 @@ class TestBatchDtwBandSetting:
         ]
 
         assert worst == sorted(worst), f"expected monotone degradation, got {worst}"
-        assert worst[0] == pytest.approx(0.0714267, rel=1e-4)
-        assert worst[-1] == pytest.approx(0.235022, rel=1e-4)
+        # Batch 23 is the worst in each run: 137 samples against the reference's 129. The distances are
+        # those pinned before, divided by the 185 and 142 steps of the two paths, not by 137 + 129.
+        assert worst[0] == pytest.approx(0.0714267 * (137 + 129) / 185, rel=1e-4)
+        assert worst[-1] == pytest.approx(0.235022 * (137 + 129) / 142, rel=1e-4)
 
     def test_a_band_of_the_wrong_kind_is_rejected_once(self, dryer_data: dict) -> None:
         with pytest.raises(TypeError, match="is not a band constraint"):
@@ -1851,6 +1853,14 @@ class TestScaleOfAFlatBatch:
         with pytest.warns(UserWarning, match="16 of 71"):
             scaling = determine_scaling(dryer_data, columns_to_align=[tag], settings={"robust": False})
         assert scaling.loc[tag, "Range"] == pytest.approx(per_batch[per_batch > 0].mean(), rel=1e-12)
+
+
+@pytest.mark.parametrize("n_test", [25, 50, 100, 200])
+def test_the_normalized_distance_does_not_depend_on_the_length_of_the_batch(n_test: int) -> None:
+    """A batch that is 0.1 off a flat reference at every sample has a mean local distance of 0.01 (BAT-03)."""
+    result = dtw_core(pd.DataFrame({"a": np.full(n_test, 0.1)}), pd.DataFrame({"a": np.zeros(50)}), np.eye(1))
+    assert result.normalized_distance == pytest.approx(0.01, rel=1e-12)
+    assert result.distance == pytest.approx(0.01 * max(n_test, 50), rel=1e-12)
 
 
 @pytest.mark.parametrize("cap", [3, 5])
