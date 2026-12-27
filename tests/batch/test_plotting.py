@@ -1,3 +1,4 @@
+import ast
 import pathlib
 from functools import partial
 
@@ -6,6 +7,7 @@ import pandas as pd
 import pytest
 
 from process_improve.batch.plotting import (
+    MultiTagPlotSettings,
     colors_per_batch_id,
     get_rgba_from_triplet,
     plot_all_batches_per_tag,
@@ -336,3 +338,42 @@ def test_plot_multitags_pause_button_targets_current_animation(nylon_data: dict)
     buttons = fig.layout.updatemenus[0].buttons
     pause_button = next(button for button in buttons if button.label == "Pause")
     assert pause_button.args[0] == (None,)
+
+
+@pytest.mark.parametrize("highlight", [None, {'{"width": 4}': [2]}], ids=["plain", "highlighted"])
+def test_a_time_column_missing_from_a_batch_is_refused(highlight: dict | None) -> None:
+    """The batch was drawn against its sample numbers instead, on one axis with the times of the others (REST-08)."""
+    batches = _two_batches()
+    with pytest.raises(KeyError, match="The time_column 'minutes' was not found in the batch with id 1"):
+        plot_all_batches_per_tag(batches, "temp", time_column="minutes", batches_to_highlight=highlight)
+    batches[2] = batches[2].drop(columns="t")
+    with pytest.raises(KeyError, match="The time_column 't' was not found in the batch with id 2"):
+        plot_all_batches_per_tag(batches, "temp", time_column="t", batches_to_highlight=highlight)
+    for settings in ({}, {"animate": True, "animate_batches_to_highlight": [2]}):
+        with pytest.raises(KeyError, match="The time_column 't' was not found in the batch with id 2"):
+            plot_multitags(batches, tag_list=["temp"], time_column="t", settings=settings)
+    # A batch that is not drawn need not have it, and without a time column the samples count from 0.
+    assert list(plot_multitags(batches, batch_list=[1], tag_list=["temp"], time_column="t").data[0].x) == [
+        0,
+        0.5,
+        1,
+        1.5,
+    ]
+    assert list(plot_all_batches_per_tag(batches, "temp").data[0].x) == [0, 1, 2, 3]
+
+
+def test_the_docs_of_plot_multitags_list_every_setting_with_its_default() -> None:
+    """The listing is read back and compared with the model, so a listed default is one that works (REST-09)."""
+    listing = plot_multitags.__doc__.split("MultiTagPlotSettings`::")[1].split("}")[0]
+    listed = {
+        key: value.split("#")[0].strip().removesuffix(",")
+        for key, value in (line.strip()[1:].split('": ', 1) for line in listing.splitlines() if line.strip()[:1] == '"')
+    }
+    defaults = MultiTagPlotSettings().model_dump()
+    assert set(listed) == set(defaults)
+    # The two that are not literals.
+    assert (listed["color_map"], defaults["color_map"]) == ("seaborn.husl_palette", sns.husl_palette)
+    assert (listed["html_aspect_ratio_w_over_h"], defaults["html_aspect_ratio_w_over_h"]) == ("16/9", 16 / 9)
+    literals = set(listed) - {"color_map", "html_aspect_ratio_w_over_h"}
+    assert {key: ast.literal_eval(listed[key]) for key in literals} == {key: defaults[key] for key in literals}
+    assert len(plot_multitags(_two_batches(), settings={"ncols": 0}).data) == 6

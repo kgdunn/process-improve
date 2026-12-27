@@ -8,6 +8,7 @@ against filtering a concatenated frame and against a moving average.
 
 from __future__ import annotations
 
+import sys
 import warnings
 
 import numpy as np
@@ -15,7 +16,16 @@ import pandas as pd
 import pytest
 from scipy.signal import savgol_coeffs, savgol_filter
 
-from process_improve.batch import fill_gaps, smooth_trajectories
+from process_improve.batch import (
+    BatchFeatureExtractor,
+    BatchPCA,
+    BatchPLS,
+    batch_dtw,
+    fill_gaps,
+    resample_to_reference,
+    smooth_trajectories,
+)
+from process_improve.multivariate import PCA
 
 
 @pytest.fixture
@@ -380,3 +390,45 @@ def test_fill_then_smooth_is_the_intended_order() -> None:
     # raw counterpart to be better or worse than.
     measured = np.isfinite(values) & smoothed.notna().to_numpy()
     assert np.std(smoothed.to_numpy()[measured] - clean[measured]) < np.std(values[measured] - clean[measured])
+
+
+def test_the_docs_of_fill_gaps_say_which_methods_read_the_index() -> None:
+    """Its worked numbers, run: two samples at 1 and 2 between 0 at time 0 and 100 at time 100 (BAT-26)."""
+    frame = pd.DataFrame({"x": [0.0, np.nan, np.nan, 100.0]}, index=[0.0, 1.0, 2.0, 100.0])
+    text = " ".join(fill_gaps.__doc__.split())
+    assert 'filled with 33.3 and 66.7 by ``"linear"``, 1 and 2 by ``"pchip"``, and 0 and 0 by ``"nearest"``' in text
+    stated = {"linear": [33.3, 66.7], "pchip": [1.0, 2.0], "nearest": [0.0, 0.0]}
+    for method, values in stated.items():
+        filled = fill_gaps({"B": frame}, method=method)[0]["B"]["x"].iloc[1:3]
+        assert filled.to_numpy() == pytest.approx(values, abs=0.05), method
+
+    # "time" joins the ends by a straight line in time, and needs time stamps.
+    assert "needs a :class:`~pandas.DatetimeIndex`" in text
+    stamps = frame.set_index(pd.Timestamp("2026-01-01") + pd.to_timedelta(frame.index, unit="min"))
+    assert fill_gaps({"B": stamps}, method="time")[0]["B"]["x"].to_numpy() == pytest.approx([0.0, 1.0, 2.0, 100.0])
+    with pytest.raises(ValueError, match="DatetimeIndex"):
+        fill_gaps({"B": frame}, method="time")
+
+
+def test_the_docs_of_the_gaps_say_what_the_batch_models_do_with_one() -> None:
+    """They refuse it, and a PCA on a table of features takes it (BAT-25)."""
+    rng = np.random.default_rng(3)
+    batches = {i: pd.DataFrame(rng.normal(size=(8, 3)), columns=list("abc")) for i in range(6)}
+    batches[2].iloc[0, 1] = np.nan  # at the edge, so fill_gaps leaves it
+    left, _ = fill_gaps(batches)
+    module = " ".join(sys.modules[fill_gaps.__module__].__doc__.split())
+    assert "refuse a missing value" in module
+    assert "missing-data paths" not in module
+    refusing = [
+        lambda: BatchPCA(n_components=1).fit(left),
+        lambda: BatchPLS(n_components=1).fit(left, pd.DataFrame({"q": rng.normal(size=6)}, index=range(6))),
+        lambda: resample_to_reference(left, list("abc"), 0),
+        lambda: batch_dtw(left, list("abc"), 0, {"show_progress": False}),
+    ]
+    for call in refusing:
+        with pytest.raises(ValueError, match="missing values"):
+            call()
+    table = BatchFeatureExtractor(features=("mean", "std")).fit_transform(left)
+    assert not table.isna().to_numpy().any()
+    table.iloc[0, 0] = np.nan
+    assert PCA(n_components=1).fit(table - table.mean()).scores_.notna().to_numpy().all()

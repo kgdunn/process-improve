@@ -133,6 +133,15 @@ def plot_to_HTML(filename: str, fig: dict) -> str:  # noqa: N802
     )
 
 
+def _time_values(batch_id: object, batch: pd.DataFrame, time_column: str | None) -> pd.Series:
+    """Return a batch's x-axis: its ``time_column``, or its samples numbered from 0 when none is named."""
+    if time_column is None:
+        return pd.Series(range(batch.shape[0]), index=batch.index)
+    if time_column not in batch.columns:
+        raise KeyError(f"The time_column '{time_column}' was not found in the batch with id {batch_id}.")
+    return batch[time_column]
+
+
 def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
     df_dict: dict,
     tag: str,
@@ -163,7 +172,7 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
         are dashed, unless ``batches_to_highlight`` gives that batch a ``dash`` of its own.
     time_column : str, optional
         Which tag on the x-axis. If not specified, creates sequential integers, starting from 0
-        if left as the default, `None`.
+        if left as the default, `None`. A batch without this column is refused.
     extra_info : str, optional
         Used in the plot title to add any extra details, by default ""
     batches_to_highlight : dict, optional
@@ -238,7 +247,7 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
             raise KeyError(f"Tag '{tag}' not found in the batch with id {batch_id}.")
         if tag_y2 and tag_y2 not in batch_df.columns:
             raise KeyError(f"Tag '{tag_y2}' not found in the batch with id {batch_id}.")
-        time_data = batch_df[time_column] if time_column in batch_df.columns else list(range(batch_df.shape[0]))
+        time_data = _time_values(batch_id, batch_df, time_column)
 
         if batch_id in highlight_list:
             continue  # come to this later
@@ -269,7 +278,7 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
     # Add the highlighted batches last: therefore, sadly, we have to do another run-through.
     # Plotly does not yet support z-orders.
     for batch_id, batch_df in df_dict.items():
-        time_data = batch_df[time_column] if time_column in batch_df.columns else list(range(batch_df.shape[0]))
+        time_data = _time_values(batch_id, batch_df, time_column)
 
         if batch_id in highlight_list:
             fig.add_trace(
@@ -421,7 +430,7 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
 
     time_column : str, optional
         Which tag on the x-axis. If not specified, creates sequential integers, starting from 0
-        if left as the default, `None`.
+        if left as the default, `None`. A batch without this column is refused.
 
     batches_to_highlight : dict, optional
         Keys are JSON strings parseable by ``json.loads`` into a Plotly line specifier.
@@ -432,11 +441,11 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
         will plot the batch identifiers in ``redlist`` with that color and linewidth.
 
     settings : dict
-        Default settings::
+        Default settings, all of those of :class:`MultiTagPlotSettings`::
 
             {
                 "nrows": 1,                             # int: number of subplot rows
-                "ncols": None,                          # int or None: columns (None = auto)
+                "ncols": 0,                             # int: number of columns (0 = as many as needed)
                 "x_axis_label": "Time, grouped per tag",# str: x-axis label
                 "title": "",                            # str: overall plot title
                 "show_legend": True,                    # bool: show legend
@@ -444,6 +453,17 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
                                                         #      e.g. "lines+markers"
                 "html_image_height": 900,               # int: image height in pixels
                 "html_aspect_ratio_w_over_h": 16/9,     # float: width as ratio of height
+                "default_line_width": 2,                # float: line width, unless highlighted
+                "color_map": seaborn.husl_palette,      # callable: number of colors -> that many colors
+                "animate": False,                       # bool: draw the batches named below as time passes
+                "animate_batches_to_highlight": [],     # list: batches to animate; none = no animation
+                "animate_show_slider": True,            # bool: show the slider under the plot
+                "animate_show_pause": True,             # bool: show the pause button
+                "animate_slider_prefix": "Index: ",     # str: text before the slider's value
+                "animate_slider_vertical_offset": -0.3, # float: slider position, fraction of the height
+                "animate_line_width": 4,                # float: line width of the animated batches
+                "animate_n_frames": None,               # int or None: frames (None = one per sample)
+                "animate_framerate_milliseconds": 0,    # int: duration of a frame
             }
 
     fig : go.Figure
@@ -539,7 +559,7 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
         batch_df = df_dict[batch_id]
 
         # Time axis values
-        time_data = batch_df[time_column] if time_column in batch_df.columns else list(range(batch_df.shape[0]))
+        time_data = _time_values(batch_id, batch_df, time_column)
 
         longest_time_length = max(longest_time_length, len(time_data))
         if batch_id in config.animate_batches_to_highlight:
@@ -732,7 +752,7 @@ def _fix_axis_ranges(
         margin = padding * (high - low) or 0.5 * (low == high)
         return [low - margin, high + margin]
 
-    times = [df[time_column] if time_column in df.columns else range(len(df)) for df in batches]
+    times = [range(len(df)) if time_column is None else df[time_column] for df in batches]
     fig.update_xaxes(range=limits(times, 0.0))
     for position, tag in enumerate(tag_list):
         row, col = divmod(position, max_columns)
@@ -777,11 +797,7 @@ def generate_one_frame(  # noqa: PLR0913
     row = col = 1
     for tag in tag_list:
         for batch_id in batch_ids_to_animate:
-            # These 4 lines are duplicated from the outside function
-            if time_column in df_dict[batch_id].columns:
-                time_data = df_dict[batch_id][time_column].iloc[0:up_to_index]
-            else:
-                time_data = list(range(df_dict[batch_id].shape[0]))[0:up_to_index]
+            time_data = _time_values(batch_id, df_dict[batch_id], time_column).iloc[0:up_to_index]
 
             output.append(
                 go.Scatter(
