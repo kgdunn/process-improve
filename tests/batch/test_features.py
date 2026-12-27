@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.integrate import trapezoid
 
 from process_improve.batch import features
 from process_improve.batch.features import cross
@@ -613,3 +614,73 @@ class TestFRupture:
         for breaks in found["DryerTemp_rupture"]:
             assert len(breaks) > 0
             assert all(0 < position < len(subset) for position in breaks)
+
+
+# Missing samples, phases, and the names of what is asked for
+# ------------------------------------------
+def _by_group(frame: pd.DataFrame) -> pd.Series:
+    return frame.iloc[:, 0]
+
+
+@pytest.mark.parametrize("units", [1.0, 1000.0])
+def test_f_area_joins_the_measured_samples_across_a_gap(units: float) -> None:
+    """The oracle is the trapezoidal rule over the measured samples alone, on an uneven time axis (BAT-20)."""
+    time = np.array([0.0, 1.0, 1.5, 4.0, 5.0, 9.0])
+    temp = units * np.array([2.0, 5.0, np.nan, np.nan, 3.0, 4.0])
+    data = pd.DataFrame({"batch": 1, "time": time, "temp": temp, "flow": np.arange(6.0)})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        area = features.f_area(data, "time", ["temp", "flow"], "batch")
+    seen = ~np.isnan(temp)
+    assert area["temp_area"].iloc[0] == pytest.approx(trapezoid(temp[seen], time[seen]), rel=1e-12)
+    assert area["flow_area"].iloc[0] == pytest.approx(trapezoid(np.arange(6.0), time), rel=1e-12)
+
+    stamps = data.assign(time=pd.Timestamp("2026-01-01") + pd.to_timedelta(time, unit="min"))
+    in_seconds = features.f_area(stamps, "time", ["temp"], "batch")
+    assert in_seconds["temp_area"].iloc[0] == pytest.approx(60 * area["temp_area"].iloc[0], rel=1e-12)
+
+
+def test_f_area_says_when_it_covers_a_part_of_the_batch() -> None:
+    """A tag with no value at an end of the batch has the area of the part that was measured, and is named."""
+    data = pd.DataFrame(
+        {
+            "batch": ["A"] * 4 + ["B"] * 4 + ["C"] * 4,
+            "time": [0.0, 1.0, 2.0, 3.0] * 3,
+            "temp": [np.nan, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, np.nan, *[np.nan] * 4],
+        }
+    )
+    with pytest.warns(RuntimeWarning, match=r"measured part only: 'temp' \(2 batches\)"):
+        area = _by_group(features.f_area(data, "time", ["temp"], "batch"))
+    assert area.iloc[:2].tolist() == [4.0, 4.0]
+    assert np.isnan(area.iloc[2])  # never measured
+
+
+def test_f_area_of_the_phases_adds_up_to_the_batch() -> None:
+    """The interval between two phases goes to the one that ends; a phase that comes back is not bridged (BAT-20)."""
+    data = pd.DataFrame(
+        {"batch": 1, "time": np.arange(10.0), "temp": 1.0, "phase": ["heat"] * 5 + ["hold"] * 3 + ["heat"] * 2}
+    )
+    by_phase = _by_group(features.f_area(data, "time", ["temp"], "batch", "phase"))
+    assert by_phase.to_dict() == {(1, "heat"): 6.0, (1, "hold"): 3.0}  # heat: 0 to 5 and 8 to 9; hold: 5 to 8
+
+    rng = np.random.default_rng(8)
+    many = pd.DataFrame(
+        {
+            "batch": np.repeat([1, 2], 40),
+            "time": np.r_[np.sort(rng.uniform(0, 9, 40)), np.sort(rng.uniform(0, 5, 40))],
+            "temp": rng.normal(size=80),
+            "phase": np.tile(np.repeat(["a", "b", "c", "d"], 10), 2),
+        }
+    )
+    many.loc[[12, 13, 19, 20, 21, 55], "temp"] = np.nan
+    parts = _by_group(features.f_area(many, "time", ["temp"], "batch", "phase")).groupby(level=0).sum()
+    whole = [trapezoid(g["temp"], g["time"]) for _, g in many.dropna().groupby("batch")]
+    assert parts.to_numpy() == pytest.approx(whole, rel=1e-12)
+
+
+def test_f_area_of_a_phase_that_was_never_measured_and_ends_the_batch_is_nan() -> None:
+    data = pd.DataFrame({"time": np.arange(4.0), "temp": [1.0, 1.0, np.nan, np.nan], "phase": list("aabb")})
+    with pytest.warns(RuntimeWarning, match="measured part"):
+        area = _by_group(features.f_area(data, "time", ["temp"], phase_col="phase"))
+    assert area.iloc[0] == 1.0
+    assert np.isnan(area.iloc[1])

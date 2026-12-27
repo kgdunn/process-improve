@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
@@ -323,39 +323,68 @@ def f_area(
     A datetime or timedelta time axis is measured in seconds, so the area is in the tag's
     units multiplied by seconds. A numeric time axis is used in its own units.
 
-    The area is calculated using the trapezoidal rule.
+    The area is calculated using the trapezoidal rule, with these rules at the edges of the data:
+
+    * Missing samples between two measured ones are joined by a straight line.
+    * Before the first and after the last measured sample of a tag there is no line to draw, so the
+      area is that of the measured part, and a ``RuntimeWarning`` names the tag. It is NaN when the
+      tag was never measured.
+    * With ``phase_col``, the interval between the last sample of one phase and the first sample of
+      the next belongs to the phase that ends, so the areas of the phases add up to the area of the
+      batch.
 
     See also: f_sum, f_cumsum
     """
     base_name = "area"
-    prepared, tags, output, _ = _prepare_data(data, tags, batch_col, phase_col, age_col=time_tag)
+    prepared, tags, output, by_time = _prepare_data(data, tags, batch_col, phase_col, age_col=time_tag)
     f_names = [(tag + "_" + base_name) for tag in tags]
 
     # We will overwrite all entries in this dataframe, one-by-one
     output = prepared.sum() * 0.0
-    for batch_id, this_batch in prepared:
-        # Average width of the base * height. For time series, the average width of the base is
-        # the same as the sampling intervals. Therefore the diff of the index.
+    batch_name, phase_name = output.index.names
+    partly: dict[str, int] = {}
+    for batch_id, this_batch in by_time.groupby(cast("str", batch_name)):
+        # The base of each trapezoid is the sampling interval: the diff of the index.
         time_axis = this_batch.index
         if isinstance(time_axis, pd.DatetimeIndex | pd.TimedeltaIndex):
             # A plain diff gives timedelta64 widths, which made the area a timedelta that a
             # float column cannot hold. Seconds keep it a number in a stated unit.
-            half_base_factor = np.asarray(pd.TimedeltaIndex(time_axis[1:] - time_axis[:-1]).total_seconds())
+            widths = np.asarray(pd.TimedeltaIndex(time_axis[1:] - time_axis[:-1]).total_seconds())
         else:
-            half_base_factor = np.diff(time_axis)
+            widths = np.diff(time_axis)
+        elapsed = np.concatenate([[0.0], np.cumsum(widths)])
+        phases = this_batch[phase_name].to_numpy()
         for tag in tags:
-            # Now the sum makes sense: gets the area under the curve by adding
-            # up the smaller trapezoids: consider the trapezoids as rotated by 90 degrees.
-            # The parallel edges are lying vertically. Area of each one is the average of the
-            # heights on the left and the right, multiplied by delta distance on the horizontal
-            # index axis. Area = average(parallel lengths) * height
-            # where height = delta distance on the horizontal axis.
-            left_vals = np.asarray(this_batch[tag].iloc[0:-1].to_numpy())
-            right_vals = np.asarray(this_batch[tag].iloc[1:].to_numpy())
-            area = ((left_vals + right_vals) / 2 * half_base_factor).sum()
-            output.loc[batch_id, tag] = area
+            heights = this_batch[tag].to_numpy(dtype=float, na_value=np.nan)
+            missing = np.isnan(heights)
+            if missing.any() and not missing.all():
+                heights = heights.copy()
+                heights[missing] = np.interp(
+                    elapsed[missing], elapsed[~missing], heights[~missing], left=np.nan, right=np.nan
+                )
+                partly[tag] = partly.get(tag, 0) + int(np.isnan(heights).any())
+            known = ~np.isnan(heights)
+            both_known = known[:-1] & known[1:]
+            trapezoids = (heights[:-1] + heights[1:]) / 2 * widths
+            for phase in this_batch[phase_name].dropna().unique():
+                in_phase = phases == phase
+                area = trapezoids[both_known & in_phase[:-1]].sum() if (known & in_phase).any() else np.nan
+                output.loc[(batch_id, phase), tag] = area
 
+    _warn_of_areas_in_part({tag: count for tag, count in partly.items() if count})
     return output.rename(columns=dict(zip(tags, f_names, strict=False)))
+
+
+def _warn_of_areas_in_part(partly: dict[str, int]) -> None:
+    """Warn, naming each tag, that an area leaves out the start or the end of a batch, where the tag was missing."""
+    if partly:
+        listed = ", ".join(f"{tag!r} ({count} batches)" for tag, count in partly.items())
+        warnings.warn(
+            "f_area: a tag has no value at the start or the end of a batch, so its area is that of the measured part "
+            f"only: {listed}.",
+            RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
 
 
 # Breakpoint detection:  rupture / breakpoint within a particular tag.
