@@ -202,6 +202,21 @@ def _term_monomials(
     return terms
 
 
+def _refuse_missing_coefficients(coefficients: list[dict[str, Any]], of: str = "the model") -> None:
+    """Refuse a coefficient that is missing or not a finite number, which would give a setting that is no answer."""
+    missing = {
+        entry["term"]: entry["coefficient"]
+        for entry in coefficients
+        if entry["coefficient"] is None or not math.isfinite(float(entry["coefficient"]))
+    }
+    if missing:
+        msg = (
+            f"The coefficients of {of} must be finite numbers; got {missing}. A fit that cannot estimate a term "
+            "gives such a coefficient: leave the term out of the model and fit it again."
+        )
+        raise ValueError(msg)
+
+
 def _parsed_terms(
     coefficients: list[dict[str, Any]],
     factor_names: list[str],
@@ -214,6 +229,7 @@ def _parsed_terms(
     ``I(A * B * (A - B))`` gives two, with the coefficient and its negative. The arguments and
     the refusals are those of :func:`_term_monomials`.
     """
+    _refuse_missing_coefficients(coefficients)
     terms = _term_monomials(coefficients, factor_names, max_order=max_order)
     return [
         (parts, sign * float(entry["coefficient"]))
@@ -3786,6 +3802,7 @@ def _check_fitted_models(fitted_models: list[dict[str, Any]], method: str) -> No
                 "analysis_type values, and pass its result."
             )
             raise ValueError(msg)
+        _refuse_missing_coefficients(model["coefficients"], repr(model.get("response_name", f"fitted_models[{i}]")))
         if "factor_names" not in model:
             msg = (
                 f"fitted_models[{i}] has no 'factor_names', the ordered factors its coefficients refer to "
@@ -4782,6 +4799,7 @@ def feasible_region(
         if low is not None and high is not None and low > high:
             msg = f"The window of {name!r} runs from {low} down to {high}: give its low end first."
             raise ValueError(msg)
+        _refuse_missing_coefficients(model["coefficients"], repr(name))
         matrix, coefficients = _matrix_over(model, points, name)
         predicted = matrix @ coefficients
         out[name] = predicted

@@ -10,10 +10,11 @@ import math
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from process_improve.experiments._desirability import composite_desirability
-from process_improve.experiments.optimization import optimize_responses
+from process_improve.experiments.optimization import evaluate_model, feasible_region, optimize_responses
 
 SCALES = (1e-15, 1e-9, 1e-6, 1e6)
 SECOND_ORDER = ("Intercept", "A", "B", "I(A ** 2)", "I(B ** 2)", "A:B")
@@ -169,3 +170,33 @@ def test_an_in_range_goal_holds_its_response_whatever_its_importance() -> None:
     assert math.isclose(found["predicted_responses"]["y"], 42.5, abs_tol=1e-4)
     with pytest.raises(ValueError, match="at least one positive"):
         optimize_responses(models, goals=[goals[0] | {"importance": 0.0}, goals[1] | {"importance": 1.0}])
+
+
+# --- Numbers that are no numbers (EX7A-18) ---
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, None])
+@pytest.mark.parametrize("method", ["desirability", "pareto_front", "stationary_point", "ridge_analysis"])
+def test_a_missing_coefficient_is_refused_by_its_response_and_term(method: str, value: float | None) -> None:
+    """A gap in the coefficients gives no setting, but an error that names it."""
+    gap = second_order(PEAK)
+    gap["coefficients"][1]["coefficient"] = value
+    goals = [{"goal": "maximize", "low": 9.0, "high": 12.0}]
+    with pytest.raises(ValueError, match=r"coefficients of 'y' must be finite numbers; got \{'A':"):
+        optimize_responses([gap], goals=goals, method=method)
+    with pytest.raises(ValueError, match="coefficients of 'y' must be finite"):
+        feasible_region([gap], {"y": (0.0, None)}, pd.DataFrame({"A": [0.0], "B": [0.0]}))
+    with pytest.raises(ValueError, match="coefficients of the model must be finite"):
+        evaluate_model(gap["coefficients"], ["A", "B"], {"A": 0.0, "B": 0.0})
+
+
+@pytest.mark.parametrize("d", [1.5, -0.1, math.nan, 1.0 + 1e-6])
+def test_a_desirability_outside_0_to_1_is_refused(d: float) -> None:
+    """Such a value is no desirability, and gave a composite above 1."""
+    with pytest.raises(ValueError, match="each a number from 0 to 1; got"):
+        composite_desirability([d, 0.8])
+
+
+def test_a_desirability_past_1_by_rounding_is_1() -> None:
+    """0.1 + 0.2 + 0.7 and its like come out a digit past 1."""
+    assert composite_desirability([1.0 + 4e-16, 1.0]) == 1.0

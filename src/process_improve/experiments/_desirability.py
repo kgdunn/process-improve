@@ -78,6 +78,8 @@ AT_SPECIFICATION_LIMIT = float(np.exp(-1.0))
 AT_ACCEPTABLE_LIMIT = 0.99
 #: The keys that set a smooth curve, which a linear ramp does not take.
 _SMOOTH_KEYS = ("exponent", "desirability_at_low", "desirability_at_high")
+#: How far past 1 a desirability given may be, by rounding.
+_PAST_ONE = 1e-9
 #: ``exp`` overflows a float a little past this, long after ``exp(-exp(...))`` has reached 0.
 _LARGEST_EXPONENT = 700.0
 
@@ -466,9 +468,15 @@ def composite_desirability(d_values: list[float], importances: list[float] | Non
     Raises
     ------
     ValueError
-        If *importances* has the wrong length, a negative entry, or no positive one.
+        If *importances* has the wrong length, a negative entry, or no positive one,
+        or a value of *d_values* is not a number from 0 to 1.
     """
-    return _weighted_geometric_mean(d_values, importances)
+    # A value past 1 by the rounding of the sum or ratio it came from is 1.
+    outside = [float(d) for d in d_values if not 0.0 <= d <= 1.0 + _PAST_ONE]
+    if outside:
+        msg = f"d_values must be desirabilities, each a number from 0 to 1; got {outside}."
+        raise ValueError(msg)
+    return _weighted_geometric_mean([min(d, 1.0) for d in d_values], importances)
 
 
 def _weighted_geometric_mean(d_values: list[float], importances: list[float] | None) -> float:
