@@ -684,3 +684,19 @@ def test_f_area_of_a_phase_that_was_never_measured_and_ends_the_batch_is_nan() -
         area = _by_group(features.f_area(data, "time", ["temp"], phase_col="phase"))
     assert area.iloc[0] == 1.0
     assert np.isnan(area.iloc[1])
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda data: features.f_area(data, time_tag="tme", tags=["temp"]),
+        lambda data: features.f_slope(data, x_axis_tag="time", tags=["temp"], age_col="tme"),
+        lambda data: features.f_crossing(data, tag="temp", time_tag="tme", threshold=1),
+    ],
+    ids=["f_area", "f_slope", "f_crossing"],
+)
+def test_a_mistyped_time_axis_is_refused(call: object) -> None:
+    """The features were taken against the row number, in silence: an area of 9 where the truth is 90."""
+    data = pd.DataFrame({"time": 10 * np.arange(10.0), "temp": 1.0})
+    with pytest.raises(KeyError, match="The time axis 'tme' is neither a column nor a level of the index"):
+        call(data)

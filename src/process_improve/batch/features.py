@@ -84,6 +84,9 @@ def _prepare_data(  # noqa: C901, PLR0912
     missing_tags = [column_name for column_name in tags if column_name not in df.columns]
     if missing_tags:
         raise KeyError(f"Tag(s) not found in the dataframe columns: {missing_tags}.")
+    # Without this, a mistyped time axis gave numbers against the index: sample numbers, not times.
+    if age_col is not None and age_col not in df.columns and age_col not in df.index.names:
+        raise KeyError(f"The time axis {age_col!r} is neither a column nor a level of the index of the dataframe.")
 
     # First make a copy! else, it will repeatedly add these. Ensure it is
     # a unique list too.
