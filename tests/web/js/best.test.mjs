@@ -438,6 +438,26 @@ describe("where the best settings lie", () => {
     assert.equal(ascentSentence(low, FACTORS), "A next study could move the ranges along the steepest descent: T down 25 degC, P up 0.5 bar.");
   });
 
+  test("the sentence says the move the ranges make, where a possible setting holds it", () => {
+    const said = (possible, ascent = WORKED.ascent) => ascentSentence({ ...WORKED, ascent }, FACTORS, possible);
+    const along = "A next study could move the ranges along the steepest ascent: ";
+    assert.equal(said({ T: [null, 300] }), `${along}T up 25 degC, P down 0.67 bar.`, "a limit out of reach holds nothing");
+    assert.equal(said({ T: [null, 210] }), `${along}T up 10 degC (as far as it can be set), P down 0.67 bar.`);
+    assert.equal(said({ T: [null, 200] }), `${along}T not at all (it is as far up as it can be set), P down 0.67 bar.`);
+    assert.equal(said({ P: [0.5, null] }), `${along}T up 25 degC, P down 0.5 bar (as far as it can be set).`);
+    assert.equal(said({ T: [null, 210] }, { T: 1 }), "A next study could move the range of T up (as far as it can be set).");
+    assert.equal(said({ T: [null, 200] }, { T: 1 }), "A next study cannot move the range of T up (it is as far up as it can be set).");
+    // The words and the ranges are one move: each range is shifted by what the sentence says.
+    for (const possible of [{}, { T: [null, 210] }, { T: [null, 200] }, { P: [0.5, null] }]) {
+      const [t, p] = nextRanges(WORKED, FACTORS, possible);
+      const sizes = [...said(possible).matchAll(/(T|P) (?:up|down) ([\d.]+)/g)].map((m) => [m[1], Number(m[2])]);
+      for (const [name, size] of sizes) {
+        const [now, was] = name === "T" ? [t, FACTORS[0]] : [p, FACTORS[1]];
+        assert.ok(Math.abs(Math.abs(now.low - was.low) - size) < 1e-9, `${name} by ${size}`);
+      }
+    }
+  });
+
   test("a stationary point inside the ranges", () => {
     const inside = {
       ...WORKED,
@@ -1139,6 +1159,21 @@ describe("what if", () => {
     // An inverse's interval can have no upper bound (null): a goal of at most 10 does not hold all of it.
     assert.equal(goalVerdict(8, [5, null], [null, 10], 0.6).word, "likely meets");
     assert.equal(goalVerdict(8, [5, null], [4, null], 0.99).word, "meets");
+  });
+
+  test("a square-root response with a goal from 0 counts the results of 0", () => {
+    // A count of defects: 0.3 on the root's scale, a run's standard error of 0.9 and 6 degrees of freedom. A root
+    // below 0 is a result of 0 (putBack), which a band from 0 holds: "0 to 1" and "at most 1" are one goal.
+    const fit = { ...FIT, terms: [[]], coefficients: [0.3], inverse: [[0]], mse: 0.81, transform: "sqrt" };
+    const atMostOne = chanceOfT(-Infinity, 0.7 / 0.9, 6);
+    assert.ok(Math.abs(atMostOne - 0.766874) < 1e-5, "scipy.stats.t.cdf(0.7 / 0.9, 6)");
+    for (const least of [null, 0, -2]) {
+      assert.ok(Math.abs(chanceInside(fit, {}, [least, 1]) - atMostOne) < 1e-6, `from ${least}`);
+    }
+    assert.equal(goalVerdict(0.09, [0, 6.25], [0, 1], chanceInside(fit, {}, [0, 1])).word, "likely inside");
+    // The other end keeps the results of 0, and a band from above 0 leaves them out.
+    assert.ok(Math.abs(chanceInside(fit, {}, [null, 0]) - 0.375111) < 1e-5, "scipy.stats.t.cdf(-0.3 / 0.9, 6)");
+    assert.ok(Math.abs(chanceInside(fit, {}, [0.25, 1]) - 0.18263) < 1e-5, "the root of 0.25 is 0.5");
   });
 
   test("a prediction against its goal: inside, likely inside, probably outside, outside", () => {

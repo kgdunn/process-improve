@@ -1019,7 +1019,7 @@ const correlationMap = [
 ];
 
 /**
- * The design's own correlation map, after step 2's ``X``: the absolute correlation between each pair of terms over
+ * The design's own correlation map, after step 2's ``X``: the correlation, with its sign, between each pair of terms over
  * the runs, as the comparison reckons it. ``factors`` names the columns of ``X`` that are factors, and ``failed``
  * holds the places of the runs that failed (failedPlaces), which no model is fitted to.
  */

@@ -261,19 +261,35 @@ export const extrapolationSentence = (best) =>
  * down, by its fraction of half its range, to two significant figures, as a direction is, not a setting. ``factors``
  * are the spec's, for their ranges and units.
  */
-export function ascentSentence(best, factors) {
+export function ascentSentence(best, factors, possible = {}) {
   const slopes = Object.entries(best.ascent ?? {});
   if (!slopes.length) return "";
   const range = Object.fromEntries(factors.map((f) => [f.name, f]));
   const step = ([name, slope]) => {
     const f = range[name];
-    const size = Number(((Math.abs(slope) * (f.high - f.low)) / 2).toPrecision(2));
-    return { name, slope, size: withUnit(size, f.units ?? "") };
+    const { full, held } = moveAlong(f, slope, possible);
+    const way = slope > 0 ? "up" : "down";
+    // What the range can be set to may hold the move short of the path's, or leave it none (nextRanges).
+    const short = Math.abs(held) < Math.abs(full) ? (held ? " (as far as it can be set)" : ` (it is as far ${way} as it can be set)`) : "";
+    return { name, slope, way, short, moves: held !== 0, size: withUnit(rounded(Math.abs(held)), f.units ?? "") };
   };
   const steps = slopes.map(step).sort((a, b) => Math.abs(b.slope) - Math.abs(a.slope));
-  const way = (s) => (s.slope > 0 ? "up" : "down");
-  if (steps.length === 1) return `A next study could move the range of ${steps[0].name} ${way(steps[0])}.`;
-  return `A next study could move the ranges along the ${climb(best)}: ${steps.map((s) => `${s.name} ${way(s)} ${s.size}`).join(", ")}.`;
+  if (steps.length === 1) {
+    const [only] = steps;
+    return `A next study ${only.moves ? "could" : "cannot"} move the range of ${only.name} ${only.way}${only.short}.`;
+  }
+  const said = (s) => (s.moves ? `${s.name} ${s.way} ${s.size}${s.short}` : `${s.name} not at all${s.short}`);
+  return `A next study could move the ranges along the ${climb(best)}: ${steps.map(said).join(", ")}.`;
+}
+
+/**
+ * How far the steepest ascent (or descent) moves a factor's range: ``full``, the slope's fraction of half the range to
+ * two significant figures, and ``held``, the same kept where the range would pass a possible setting.
+ */
+function moveAlong(f, slope, possible) {
+  const full = Number(((slope * (f.high - f.low)) / 2).toPrecision(2));
+  const [lowest, highest] = possibleEnds(possible, f.name);
+  return { full, held: Math.max(lowest - f.low, Math.min(highest - f.high, full)) };
 }
 
 /** The way the goal improves fastest, as a sentence names it: the steepest descent to minimize or to come down to a target, else the steepest ascent. */
@@ -301,9 +317,7 @@ export function nextRanges(best, factors, possible = {}) {
   const slopes = best.ascent ?? {};
   return factors.map((f) => {
     if (!(f.name in slopes) || typeof f.low !== "number") return { ...f };
-    const step = Number(((slopes[f.name] * (f.high - f.low)) / 2).toPrecision(2));
-    const [lowest, highest] = possibleEnds(possible, f.name);
-    const held = Math.max(lowest - f.low, Math.min(highest - f.high, step));
+    const { held } = moveAlong(f, slopes[f.name], possible);
     return { ...f, low: rounded(f.low + held), high: rounded(f.high + held) };
   });
 }
@@ -343,7 +357,7 @@ const SHAPES = {
  * settings are on, a stationary point inside the ranges, a target that other settings reach too, and the factors
  * the model leaves out. The rest (each factor at an end, and past it) the table says.
  */
-export function whereSentences(best, factors, { label }) {
+export function whereSentences(best, factors, { label }, possible = {}) {
   const said = [];
   const settings = best.settings ?? [];
   if (best.goal === "target" && best.reached) {
@@ -358,7 +372,7 @@ export function whereSentences(best, factors, { label }) {
           : `These settings are on your ${which}.`,
       );
     }
-    if (movesOn(best)) said.push(ascentSentence(best, factors));
+    if (movesOn(best)) said.push(ascentSentence(best, factors, possible));
     if (best.stationary?.inside) said.push(`These settings are a stationary point: ${SHAPES[best.stationary.kind]}.`);
   }
   for (const s of settings.filter((s) => !s.in_model)) {
@@ -968,7 +982,9 @@ export function chanceInside(fit, columns, [least, most]) {
   const { predicted, leverage } = modelAt(fit, columns);
   const single = Math.sqrt(fit.mse * (1 + leverage));
   const below = (end) => atMostT((onScale(end, fit.transform) - predicted) / single, fit.df);
-  return Math.max(0, (most === null ? 1 : below(most)) - (least === null ? 0 : below(least)));
+  // A square root fitted below 0 is a result of 0 (putBack), and 0 is inside a band that starts there.
+  const open = least === null || (fit.transform === "sqrt" && least <= 0);
+  return Math.max(0, (most === null ? 1 : below(most)) - (open ? 0 : below(least)));
 }
 
 /**

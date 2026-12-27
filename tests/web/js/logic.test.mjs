@@ -87,6 +87,7 @@ import {
   nameProblem,
   planVerdict,
   percent,
+  percentCell,
   pickCandidate,
   pickSentence,
   pastedCells,
@@ -856,6 +857,16 @@ describe("a row of the detailed comparison", () => {
     assert.deepEqual(goods([0.2143, 0.2141, 0.3], "lower"), [1, 1, 0], "values printed alike score alike");
   });
 
+  test("a value that is not 0 or 1 is not printed as 0.00 or 1.00", () => {
+    // The powers of five designs at a large change: the design list says "more than 99%" for 0.996.
+    assert.deepEqual(texts([0.996, 0.71], "higher"), ["0.996", "0.71"]);
+    assert.deepEqual(texts([0.004, 0.5], "higher"), ["0.004", "0.50"]);
+    assert.deepEqual(texts([0.99997, 0.5], "higher"), ["more than 0.9999", "0.50"]);
+    assert.deepEqual(texts([1, 0, 0.47], "higher"), ["1.0", "0.0", "0.5"], "what is 0 or 1 is written so");
+    assert.deepEqual(texts([0.96, 1, 0.47], "higher"), ["0.96", "1.00", "0.47"], "values 1% apart get a decimal first");
+    assert.deepEqual(goods([0.996, 0.71], "higher"), [1, 0], "and the score is the printed number's, as before");
+  });
+
   test("leaves unscored a missing value, a row with no direction, and a row where every design prints the same", () => {
     assert.deepEqual(comparedRow([0.2, null], "lower"), [{ text: "0.20", good: null }, { text: "", good: null }]);
     assert.deepEqual(goods([9, 11, 15], ""), [null, null, null]);
@@ -1351,6 +1362,9 @@ describe("the designs that can learn the brief", () => {
 
   test("power reads as a percentage, for the change in the reader's units", () => {
     assert.deepEqual([0.4626, 1, null].map(percent), ["46%", "100%", ""]);
+    // A cell of the table of designs is too narrow for the words of a power that is not quite all or none.
+    assert.deepEqual([0.996, 0.004].map(percent), ["more than 99%", "less than 1%"]);
+    assert.deepEqual([0.4626, 1, 0, null, 0.996, 0.004].map(percentCell), ["46%", "100%", "0%", "", "> 99%", "< 1%"]);
     assert.equal(changeWords({ units: "%", noise: 1, smallest_change: 2 }), "a change of 2 %");
     assert.equal(changeWords({ noise: 1 }), "a change of two noise standard deviations");
   });
@@ -2218,6 +2232,8 @@ describe("what the correlation map of a study's runs says", () => {
     assert.equal(said, "A is aliased with B·C, which the model leaves out (|r| = 1): an effect of B·C shows as A's.");
     const [nearly] = correlationWords(found([{ a: "A", b: "B:C", r: 0.96, both: false }]), shown);
     assert.equal(nearly, "A is nearly aliased with B·C, which the model leaves out (|r| = 0.96): almost all of an effect of B·C shows as A's.");
+    const [almost] = correlationWords(found([{ a: "A", b: "B:C", r: 0.99997, both: false }]), shown);
+    assert.match(almost, /\(\|r\| more than 0\.9999\)/, "words take no equals sign");
   });
 
   test("a term of the model that moves with the blocks is said as a pair of the model's own", () => {

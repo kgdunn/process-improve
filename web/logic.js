@@ -229,7 +229,8 @@ export function correlationWords(found, shown = (term) => term) {
   }
   const said = pairs.slice(0, 3).map(({ a, b, r, both, blocks }) => {
     const [first, second] = [shown(a), blocks ? THE_BLOCKS : shown(b)];
-    const size = `(|r| = ${r > 1 - 1e-9 ? "1" : hundredths(r)})`;
+    const written = r > 1 - 1e-9 ? "1" : hundredths(r);
+    const size = `(|r| ${/^\d/.test(written) ? "= " : ""}${written})`; // "|r| = 0.996", and "|r| more than 0.9999"
     if (both) {
       if (r > ONE_COLUMN) return `${first} and ${second} cannot be told apart over these runs ${size}: the model can hold one of them, not both.`;
       if (r >= inseparable) return `${first} and ${second} can hardly be told apart over these runs ${size}: with both in the model, neither is known precisely.`;
@@ -1218,6 +1219,9 @@ export function leftOutSentences(leftOut, k, categorical = [], several = []) {
 /** A power as the page prints it: a whole percentage, and nothing for one there is none of. */
 export const percent = (p) => (p === null || p === undefined ? "" : percentWords(p));
 
+/** ``percent`` for a cell of a table, where the words would wrap: "> 99%" and "< 1%". */
+export const percentCell = (p) => percent(p).replace("more than ", "> ").replace("less than ", "< ");
+
 /**
  * The change the designs' power is for, in the reader's words: the smallest change worth finding in
  * the response's units, else two noise standard deviations, which the comparison's default is.
@@ -1286,8 +1290,10 @@ export function comparedRow(values, direction, ranked = values.map(() => true)) 
   const low = Math.min(...scored);
   const spread = Math.max(...scored) - low;
   const directed = spread > 0 && (direction === "higher" || direction === "lower");
+  // A power or a correlation that is not 0 or 1 is not written as if it were (hundredths).
+  const notQuite = (v, j) => (v === 0 || v === 1) && values[j] > 0 && values[j] < 1;
   return printed.map((v, j) => ({
-    text: v === null ? "" : marked(v.toFixed(decimals)),
+    text: v === null ? "" : notQuite(v, j) ? hundredths(values[j]) : marked(v.toFixed(decimals)),
     good: v === null || !ranked[j] || !directed ? null : direction === "higher" ? (v - low) / spread : 1 - (v - low) / spread,
   }));
 }

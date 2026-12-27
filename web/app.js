@@ -304,6 +304,7 @@ import {
   partialRuns,
   partialSentence,
   percent,
+  percentCell,
   leftOutSentences,
   pickCandidate,
   pickSentence,
@@ -3139,7 +3140,7 @@ function candidateList(c, current) {
       label.append(radio, term(r.label, { definition: designHint(r.design_type), concept }));
       name.append(label);
       tr.append(name, el("td", "", String(r.runs)), el("td", r.spare < SPARE_FOR_NOISE ? "low" : "", String(r.spare)));
-      for (const [kind] of kinds) tr.append(el("td", "", kind in r.power ? percent(r.power[kind]) : ""));
+      for (const [kind] of kinds) tr.append(el("td", "", kind in r.power ? percentCell(r.power[kind]) : ""));
       if (leads) tr.append(el("td", "stands", (best[r.design_type] ?? []).map((b) => b.words).join(", ")));
       if (current) tr.onclick = () => pickDesign(r.design_type);
       tbody.append(tr);
@@ -3204,7 +3205,7 @@ function levelPlan(c, current) {
     label.append(radio, String(row.n));
     const first = el("td", "", "");
     first.append(label);
-    tr.append(first, el("td", "", String(row.runs)), el("td", row.power < plan.power ? "low" : "", percent(row.power)));
+    tr.append(first, el("td", "", String(row.runs)), el("td", row.power < plan.power ? "low" : "", percentCell(row.power)));
     if (current) tr.onclick = () => pickLevelRuns(row.n);
     tbody.append(tr);
   }
@@ -7009,7 +7010,7 @@ function renderBest(reply) {
     table(["Factor", "Best setting", "Where it lies"], rows),
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
-    ...noteList(whereSentences(best, factors, words)),
+    ...noteList(whereSentences(best, factors, words, state.design.spec.possible)),
     ...blockNotes(),
     ...noteList(cautions, "warnings"),
   );
@@ -10043,7 +10044,7 @@ async function startMovedStudy(factors, widened = false, note = "") {
   if (given) designChosen = false;
   showPhase("plan");
   saveDraft();
-  setStatus(`A new study, its ranges ${widened ? "widened" : "moved"}: check they are safe to run, then make its run sheet.${note ? ` ${note}` : ""}`);
+  setStatus(`A new study, its ranges ${widened ? "widened" : "moved"}: check they are safe to run, then make its run sheet.${note ? ` ${note}` : ""}`, note ? "todo" : "ok");
 }
 
 // ---------------------------------------------------------------- the worked example

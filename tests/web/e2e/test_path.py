@@ -117,8 +117,9 @@ def test_a_study_centred_on_a_run_near_a_possible_limit_stays_inside_it_and_says
     settled(page)
     temperature = factor_table(page)[0]
     assert (float(temperature["low"]), float(temperature["high"])) == pytest.approx((best - 25, 230))
-    said, _ = status(page)
+    said, state = status(page)
     assert said.endswith(f"it can be set to, so the page cut it there: run {called} is not at its middle.")
+    assert state == "todo", "the sentence stays until something else is said"
     assert "The range of Temperature " in said
     generate(page)
     assert status(page)[1] != "error", "its run sheet can be made"
