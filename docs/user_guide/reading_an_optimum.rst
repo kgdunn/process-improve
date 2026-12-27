@@ -87,8 +87,8 @@ The plot is over two factors, and has four parts:
 
 - **A contour for each limit**, in the response's own color, named in the legend. A response's
   contour is where it is exactly at its limit.
-- **The sweet spot**, shaded: the settings where every response is within its limits. Its edge is
-  made of the limit contours.
+- **The sweet spot**, shaded: the settings where every predicted response, a mean about which single
+  runs scatter, is within its limits. Its edge is made of the limit contours.
 - **The best settings**, as a diamond. Its tooltip gives the settings and the response predicted
   for each.
 - **The factor not plotted** is held at its best setting (``time`` at -0.7 here), so the plot is the
@@ -227,7 +227,7 @@ Two things to know about a smooth goal:
 - Its best setting is proven where a linear goal's is: when every model and every constraint is a
   straight line in the factors, ``proven_optimal`` is True. The exception is a ``"target"`` with an
   ``exponent`` below 1, whose setting is searched for from starting points.
-- The overlay plot still shades where every response is within ``low`` and ``high``. The
+- The overlay plot still shades where every predicted response is within ``low`` and ``high``. The
   desirability contour plot is above 0 outside that shading.
 
 Another slice
@@ -355,3 +355,11 @@ type does not take:
        visualize_doe(plot_type="overlay", analysis_results=found, colour="red")
    except TypeError as error:
        print(error)                              # plot_type 'overlay' takes no option 'colour'.
+
+References
+----------
+
+- Derringer, G. and Suich, R. (1980). Simultaneous optimization of several response variables.
+  *Journal of Quality Technology*, 12(4), 214-219.
+- Harrington, E. C. (1965). The desirability function. *Industrial Quality Control*, 21(10),
+  494-498.
