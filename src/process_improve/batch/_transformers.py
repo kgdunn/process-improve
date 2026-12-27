@@ -424,7 +424,7 @@ class BatchFeatureExtractor(TransformerMixin, BaseEstimator):
     Notes
     -----
     A missing value is skipped, as each extractor skips it: ``"mean"`` averages the samples
-    that were measured, ``"last"`` is the last measured value, and ``"count"`` counts the
+    that were measured, ``"last"`` is the last measured value in the order of the rows, and ``"count"`` counts the
     measured samples.
 
     Examples

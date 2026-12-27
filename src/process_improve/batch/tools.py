@@ -58,6 +58,27 @@ def _time_axis_kwargs(feature_name: str, time_column: str) -> dict[str, str]:
     return {"time_tag": time_column}
 
 
+def _in_time_order(df: pd.DataFrame, time_column: str) -> pd.DataFrame:
+    """Return the rows in the order of their times: numbers, or ISO 8601 dates as text.
+
+    A row without a time comes first, so that it is never taken for the end of a batch.
+    """
+    if time_column not in df:
+        raise KeyError(f"time_column {time_column!r} is not a column of the data.")
+    given = df[time_column]
+    times = pd.to_numeric(given, errors="coerce")
+    if times.notna().sum() < given.notna().sum():
+        times = pd.to_datetime(given, errors="coerce", format="ISO8601", utc=True)
+    if times.notna().sum() < given.notna().sum():
+        raise ValueError(
+            f"time_column {time_column!r} holds values that are neither numbers nor ISO 8601 dates, so the 'last' "
+            "value of each batch cannot be found. Give the times as one of those, or give the rows in time order "
+            "and leave time_column out."
+        )
+    in_order = times.reset_index(drop=True).sort_values(kind="stable", na_position="first").index
+    return df.iloc[in_order]
+
+
 # ---------------------------------------------------------------------------
 # extract_batch_features
 # ---------------------------------------------------------------------------
@@ -106,7 +127,10 @@ class ExtractBatchFeaturesInput(BaseModel):
     )
     time_column: str | None = Field(
         None,
-        description="Column name for the time/age axis. Required for 'area' and 'slope' features.",
+        description=(
+            "Column name for the time/age axis. Required for 'area' and 'slope' features. 'last' takes the last row "
+            "by this column; without it, give the rows of each batch in time order."
+        ),
     )
 
 
@@ -153,6 +177,8 @@ def extract_batch_features(spec: ExtractBatchFeaturesInput) -> dict[str, Any]:
 
     try:
         df = pd.DataFrame(spec.data)
+        if "last" in features and spec.time_column is not None:
+            df = _in_time_order(df, spec.time_column)
 
         results: list[pd.DataFrame] = []
         for feature_name in features:

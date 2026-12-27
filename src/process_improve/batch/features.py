@@ -714,6 +714,9 @@ def f_last(
     for each unique batch in the ``batch_col`` indicator column, and
     within each unique phase, per batch, of the ``phase_col`` column.
 
+    The rows of each batch are taken in the order given, so give them in time order. A missing
+    value is skipped: the final value is the last one measured.
+
     If you want to know *how many* rows [i.e. the last row], then consider
     using the `f_count` feature.
 
