@@ -34,16 +34,17 @@ Five common applications drive their use:
 2. **Troubleshooting** - after a problem occurs, screen variables to isolate
    the most relevant ones using contribution plots.
 3. **Optimization** - move along favorable directions in the latent variable
-   space to improve yield, quality, or throughput.
+   space to improve yield, quality, or throughput, with a model of data in
+   which those variables were changed on purpose.
 4. **Predictive modeling** - build inferential sensors that predict
    hard-to-measure quality variables from readily available process data.
-5. **Process monitoring** - extend univariate control charts (Shewhart, CUSUM)
+5. **Process monitoring** - extend the univariate Shewhart control chart
    to the multivariate case with SPE and Hotelling's T² charts.
 
 Available Methods
 -----------------
 
-This package provides three multivariate methods, each suited to different
+These multivariate methods have a page in this guide, each suited to different
 data structures and goals:
 
 .. list-table::

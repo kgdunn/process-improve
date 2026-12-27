@@ -270,9 +270,9 @@ Outlier Detection
 The ``detect_outliers()`` method combines two complementary approaches:
 
 1. **Statistical limits** - SPE and T² limits at a specified confidence level
-2. **Robust ESD test** - Generalized Extreme Studentized Deviate test using
-   median and MAD, which is robust to masking effects where multiple outliers
-   hide each other
+2. **Generalized ESD test** - the Extreme Studentized Deviate test on the SPE
+   and T² values, using their mean and standard deviation, for up to one fifth
+   of the observations
 
 Results are returned as a list of dicts sorted by severity (most severe
 first):
@@ -403,15 +403,15 @@ Missing Data
 
 Real process data often has missing values - sensor failures, skipped lab
 analyses, or variables recorded at different frequencies. The PCA
-implementation supports several iterative algorithms for fitting models in
+implementation supports two iterative algorithms for fitting models in
 the presence of missing data:
 
-- **TSR** (Trimmed Scores Regression) - generally the best default choice;
+- **TSR** (Trimmed Scores Regression) - generally the best choice, but not the default;
   uses the available data to estimate scores, then reconstructs missing
   values.
-- **NIPALS** - the classical algorithm; handles moderate amounts of missing
-  data well.
-- **SCP** - Single Component Projection; a simpler alternative.
+- **NIPALS** - the classical algorithm, and the one the default
+  ``algorithm="auto"`` uses on incomplete data; handles moderate amounts of
+  missing data well.
 
 Choose the algorithm with ``algorithm=``, and its convergence settings with
 ``tol`` and ``max_iter``:
@@ -434,10 +434,10 @@ A new row with missing cells is scored from the cells it has. ``transform``,
 ``diagnose`` and, for PLS, ``predict`` use trimmed score regression, the default
 of ``model.project(X_new)``, and take the row's SPE over its observed cells; the
 contribution plots split those same scores, T² and SPE. A row with nothing
-observed is NaN. ``project`` adds the choice of estimator (``method="scp"`` or
-``"pmp"``), a ``ridge`` for a row with very few observed cells, and each row's
-``condition_number``. Nothing in the result marks a row as estimated, so find
-such rows with ``X_new.isna().any(axis=1)``.
+observed is NaN. ``project`` adds the choice of estimator (``method="scp"``,
+single component projection, or ``"pmp"``), a ``ridge`` for a row with very few
+observed cells, and each row's ``condition_number``. Nothing in the result marks
+a row as estimated, so find such rows with ``X_new.isna().any(axis=1)``.
 
 Troubleshooting
 ---------------
@@ -448,10 +448,10 @@ Troubleshooting
 
    * - Symptom
      - Likely cause and remedy
-   * - ``LinAlgError: Singular matrix``
-     - One or more columns are constant (zero variance) or are exact linear
-       combinations of other columns. Remove constant columns and check for
-       duplicate or perfectly correlated variables.
+   * - ``UserWarning``: columns with no variance
+     - One or more columns are constant. The model is fitted; when the data were
+       centered, each of them has a loading of zero. Remove them, or check for a
+       stuck sensor. Collinear columns do not give this warning.
    * - Missing-data algorithm does not converge
      - Increase ``max_iter`` or relax ``tol``. If the fraction of
        missing data is very large (>40 %), the algorithm may struggle - try

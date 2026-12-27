@@ -2277,7 +2277,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
 
         1. **Statistical limits** - observations exceeding the SPE or T² limit
            at ``conf_level`` are flagged.
-        2. **Robust ESD test** - the generalized ESD test identifies
+        2. **ESD test** - the generalized ESD test identifies
            observations that are unusual *relative to the rest of the data*,
            even if they fall below the statistical limit. The mean/std variant
            is used here; the underlying ``detect_outliers_esd`` also offers an
@@ -2337,7 +2337,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         # What the warning said, for a caller that reads the records rather than the warnings.
         note = judged_rows_note(conf_level, self.n_components_, N, judged_rows)
 
-        # Robust ESD outlier detection on each series
+        # Generalized ESD outlier detection on each series
         max_outliers = max(1, N // 5)
         alpha = 1 - conf_level
 
