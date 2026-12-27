@@ -19,6 +19,7 @@ plots are specific to the batch (unfolded) structure:
 
 from __future__ import annotations
 
+import numbers
 import typing
 
 import numpy as np
@@ -44,6 +45,15 @@ _UNFOLDED_INDEX_ERROR = (
     "needs the 2-level (tag, sequence) index that process_improve.batch.dict_to_wide produces. "
     "Fit the model to that matrix, or to MCUVScaler's output of it, which keeps the index."
 )
+
+
+def _sample_number(sequence: typing.Hashable) -> typing.Hashable:
+    """Return the number of a time sample in the plots: 1 for the first, as :class:`BatchMonitor` counts them.
+
+    :func:`process_improve.batch.dict_to_wide` numbers the ``sequence`` level from 0. A label that is
+    not a whole number, in a matrix unfolded by other means, is its own name.
+    """
+    return int(sequence) + 1 if isinstance(sequence, numbers.Integral) else sequence
 
 
 def _unfolded_loadings(model: BaseEstimator) -> pd.DataFrame:
@@ -94,8 +104,9 @@ def time_varying_loading_plot(
     The batchwise-unfolded model has a separate loading for every
     ``(tag, time)`` cell, so a component's loadings can be read as a set of
     time-varying weight profiles: how strongly each variable loads on the
-    component at each point in the batch. Initial-condition (Z) loadings, which
-    have no time axis, are drawn as a marker group to the left of time zero.
+    component at each point in the batch. The samples are numbered from 1, as in
+    :func:`online_monitoring_plot`. Initial-condition (Z) loadings, which have no
+    time axis, are drawn as a marker group at 0, to the left of the first sample.
 
     Parameters
     ----------
@@ -111,7 +122,7 @@ def time_varying_loading_plot(
         Figure to draw into; a new one is created when omitted.
     show_initial_conditions : bool, default=True
         Draw the initial-condition loadings (if the model has any) as a marker
-        group before time zero.
+        group before the first sample.
 
     Returns
     -------
@@ -128,7 +139,7 @@ def time_varying_loading_plot(
     for tag in grid.index:
         fig.add_trace(
             go.Scatter(
-                x=list(grid.columns),
+                x=[_sample_number(sequence) for sequence in grid.columns],
                 y=grid.loc[tag].to_numpy(),
                 mode="lines",
                 name=str(tag),
@@ -137,7 +148,7 @@ def time_varying_loading_plot(
     if show_initial_conditions and len(z_loadings) > 0:
         fig.add_trace(
             go.Scatter(
-                x=[-1] * len(z_loadings),
+                x=[0] * len(z_loadings),
                 y=z_loadings.to_numpy(),
                 mode="markers",
                 marker={"symbol": "diamond", "size": 9},
@@ -261,7 +272,7 @@ def unfolded_contribution_plot(
                     x=positions[mask],
                     y=values[mask],
                     name=str(tag),
-                    customdata=np.asarray(sequence[mask]),
+                    customdata=np.array([_sample_number(value) for value in sequence[mask]]),
                     hovertemplate="%{customdata}<br>%{y:.3g}<extra>" + str(tag) + "</extra>",
                 )
             )
@@ -302,7 +313,12 @@ def contribution_at_time_plot(
         ``t2_contributions``: one row per batch, a 2-level ``(tag, sequence)``
         column index.
     k : int
-        The time sample (sequence value) at which to show the contributions.
+        The time sample at which to show the contributions, counted from 1: the
+        number of samples observed when it comes in, as in the ``time`` of
+        :meth:`process_improve.batch.BatchMonitor.monitor`, on the axis of
+        :func:`online_monitoring_plot` and in the ``upto_k`` of ``predict_online``.
+        So the ``k`` of an alarm is the ``k`` to look at. In the columns of
+        ``contributions`` this sample has the ``sequence`` value ``k - 1``.
     batch_id : Hashable, optional
         Which batch (row) to plot. Defaults to the first row; required to be a
         valid row label when the matrix has more than one batch.
@@ -314,10 +330,15 @@ def contribution_at_time_plot(
     plotly.graph_objects.Figure
     """
     batch_id, row = _contribution_row(contributions, batch_id)
-    at_k = row[row.index.get_level_values("sequence") == k]
+    samples = [_sample_number(sequence) for sequence in row.index.get_level_values("sequence")]
+    at_k = row[[sample == k for sample in samples]]
     if at_k.empty:
-        raise ValueError(f"No contributions at time sample k={k}; available samples run over the batch length.")
-    tags = [str(label[0]) for label in at_k.index]
+        in_batch = [sample for sample in samples if sample != ""]
+        raise ValueError(
+            f"No contributions at time sample k={k}; the samples are counted from 1, and run from {in_batch[0]} to "
+            f"{in_batch[-1]} here."
+        )
+    tags = [str(tag) for tag in at_k.index.get_level_values("tag")]
     values = at_k.to_numpy(dtype=float)
 
     if fig is None:

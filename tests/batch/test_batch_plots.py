@@ -85,7 +85,7 @@ def test_contribution_at_time_plot_defaults_to_first_batch(fitted_model: BatchPC
     aligned = resample_to_reference(batches, columns_to_align=tags, reference_batch=1)
     scaled = fitted_model._scaled_wide(aligned, None)
     contributions = fitted_model.spe_contributions(scaled)
-    fig = contribution_at_time_plot(contributions, k=0)
+    fig = contribution_at_time_plot(contributions, k=1)
     assert len(fig.data[0].x) == fitted_model.n_tags_
 
 
@@ -231,7 +231,7 @@ def test_plots_draw_into_an_existing_figure(
     assert time_varying_loading_plot(fitted_model, fig=fig) is fig
     assert unfolded_contribution_plot(spe_contributions, 49, fig=fig) is fig
     assert unfolded_contribution_plot(spe_contributions, 49, by_tag=True, fig=fig) is fig
-    assert contribution_at_time_plot(spe_contributions, k=0, fig=fig) is fig
+    assert contribution_at_time_plot(spe_contributions, k=1, fig=fig) is fig
     good = {k: v for k, v in aligned_nylon.items() if 1 <= k <= 20}
     monitor = BatchMonitor(BatchPCA(n_components=2).fit(good), conf_level=0.95).fit(good)
     assert online_monitoring_plot(monitor, aligned_nylon[1], fig=fig) is fig
@@ -272,3 +272,62 @@ def test_unfolded_contribution_plot_handles_the_time_major_layout(aligned_nylon:
     for trace_a, trace_b in zip(fig_default.data, fig_interleaved.data, strict=True):
         assert trace_a.name == trace_b.name
         assert np.allclose(trace_a.y, trace_b.y)
+
+
+def _spiked_batches() -> tuple[dict, dict]:
+    """Eight batches of 12 samples and 3 tags, and the first with tag ``b`` raised at its eighth sample alone."""
+    rng = np.random.default_rng(4)
+    good = {f"g{i}": pd.DataFrame(rng.normal(size=(12, 3)), columns=["a", "b", "c"]) for i in range(8)}
+    spiked = good["g0"].copy()
+    spiked.iloc[7, 1] += 500.0
+    return good, {"spiked": spiked}
+
+
+@pytest.mark.parametrize("group_by_batch", [False, True])
+def test_the_three_plots_number_a_sample_alike(group_by_batch: bool) -> None:
+    """A fault put in the eighth sample is at 8 on every plot, whatever the unfolded layout (BAT-14, BAT-16)."""
+    good, faulty = _spiked_batches()
+    model = BatchPCA(n_components=1, group_by_batch=group_by_batch).fit(good)
+    monitor = BatchMonitor(model, spe_statistic="instantaneous").fit(good)
+
+    trace = {t.name: t for t in online_monitoring_plot(monitor, faulty["spiked"]).data}["SPE (instantaneous)"]
+    sample = int(trace.x[np.argmax(trace.y)])
+    assert sample == 8
+
+    contributions = model.spe_contributions(faulty)
+    bars = contribution_at_time_plot(contributions, k=sample)
+    assert list(bars.data[0].x) == ["a", "b", "c"]
+    assert np.argmax(np.abs(bars.data[0].y)) == 1
+    assert bars.layout.title.text == "Contributions at time 8 (batch spiked)"
+
+    # The loading drawn at 8 is that of the eighth sample, sequence value 7 of the unfolded matrix.
+    profile = {t.name: t for t in time_varying_loading_plot(model).data}["b"]
+    assert list(profile.x) == list(range(1, 13))
+    label = (7, "b") if group_by_batch else ("b", 7)
+    assert profile.y[profile.x.index(8)] == model.loadings_.loc[label].iloc[0]
+
+    cells = {t.name: t for t in unfolded_contribution_plot(contributions).data}["b"]
+    assert cells.customdata[np.argmax(np.abs(cells.y))] == 8
+
+
+def test_contribution_at_time_plot_says_that_samples_count_from_one() -> None:
+    """Sample 0 was the first one before; it is refused with the numbers there are."""
+    good, faulty = _spiked_batches()
+    contributions = BatchPCA(n_components=1).fit(good).spe_contributions(faulty)
+    with pytest.raises(ValueError, match=r"k=0; the samples are counted from 1, and run from 1 to 12 here"):
+        contribution_at_time_plot(contributions, k=0)
+
+
+def test_a_sequence_that_is_not_a_whole_number_is_its_own_name() -> None:
+    """A matrix unfolded by other means, on hours say, is drawn and picked by those hours."""
+    columns = pd.MultiIndex.from_product([["a", "b"], [0.5, 1.5]], names=["tag", "sequence"])
+    row = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], columns=columns)
+    assert list(contribution_at_time_plot(row, k=1.5).data[0].y) == [2.0, 4.0]
+
+
+def test_initial_conditions_are_drawn_before_the_first_sample() -> None:
+    good, _ = _spiked_batches()
+    z = pd.DataFrame({"charge": np.arange(8.0)}, index=list(good))
+    fig = time_varying_loading_plot(BatchPCA(n_components=1).fit(good, initial_conditions=z))
+    assert list(fig.data[-1].x) == [0]
+    assert min(fig.data[0].x) == 1
