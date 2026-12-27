@@ -121,8 +121,10 @@ responses the model was fitted to, which the result of ``analyze_experiment`` ho
 ``model_summary`` as ``response_min`` and ``response_max``: the least and the greatest of them, so the
 worst result is at one limit and the best at the other. With a ``target``, a limit left out is as far from the
 target as the result farthest from it, so with both left out the range is centered on the target. A ``target``
-left out is the midpoint of the limits. Such limits are on the scale the model was fitted on: a transformed
-response's are its transformed values. The ``responses`` of the result list the limits used. Such limits compare a setting with the runs made;
+left out is the midpoint of the limits. Limits, given or left out, are on the scale the model was
+fitted on: a transformed response's are its transformed values, and the result names that scale under
+``prediction_scale``. The ``responses`` of the result list the limits used. Limits left out compare a
+setting with the runs made;
 they do not say what is acceptable, so give ``low`` and ``high`` when you know them.
 
 **A categorical factor of two levels**, such as a catalyst, is coded -1 and +1 by ``analyze_experiment``,

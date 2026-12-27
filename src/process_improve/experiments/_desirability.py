@@ -78,6 +78,8 @@ AT_SPECIFICATION_LIMIT = float(np.exp(-1.0))
 AT_ACCEPTABLE_LIMIT = 0.99
 #: The keys that set a smooth curve, which a linear ramp does not take.
 _SMOOTH_KEYS = ("exponent", "desirability_at_low", "desirability_at_high")
+#: How far past 1 a desirability given may be, by rounding.
+_PAST_ONE = 1e-9
 #: ``exp`` overflows a float a little past this, long after ``exp(-exp(...))`` has reached 0.
 _LARGEST_EXPONENT = 700.0
 
@@ -446,7 +448,8 @@ def composite_desirability(d_values: list[float], importances: list[float] | Non
     A single zero drives the composite to zero, whatever the other responses
     do. That is the defining property of the geometric mean here: a setting
     that fails one specification outright cannot be rescued by excelling
-    elsewhere.
+    elsewhere. A response of importance 0 has no say at all: its desirability
+    is left out, also when it is zero.
 
     Parameters
     ----------
@@ -460,24 +463,35 @@ def composite_desirability(d_values: list[float], importances: list[float] | Non
     -------
     float
         Composite desirability in [0, 1]. Zero for an empty input or for any
-        zero individual value.
+        zero individual value whose importance is positive.
 
     Raises
     ------
     ValueError
-        If *importances* has the wrong length, a negative entry, or no positive one.
+        If *importances* has the wrong length, a negative entry, or no positive one,
+        or a value of *d_values* is not a number from 0 to 1.
     """
+    # A value past 1 by the rounding of the sum or ratio it came from is 1.
+    outside = [float(d) for d in d_values if not 0.0 <= d <= 1.0 + _PAST_ONE]
+    if outside:
+        msg = f"d_values must be desirabilities, each a number from 0 to 1; got {outside}."
+        raise ValueError(msg)
+    return _weighted_geometric_mean([min(d, 1.0) for d in d_values], importances)
+
+
+def _weighted_geometric_mean(d_values: list[float], importances: list[float] | None) -> float:
+    """Return the composite of desirabilities known to be in [0, 1], or NaN where a prediction was NaN."""
     if not d_values:
         return 0.0
 
     weights = importances if importances is not None else [1.0] * len(d_values)
     check_importances(weights, len(d_values))
+    counted = [(d, w) for d, w in zip(d_values, weights, strict=True) if w > 0]
 
-    if any(d == 0.0 for d in d_values):
+    if any(d == 0.0 for d, _ in counted):
         return 0.0
 
-    log_d = sum(w * np.log(d) for d, w in zip(d_values, weights, strict=True))
-    return float(np.exp(log_d / sum(weights)))
+    return float(np.exp(sum(w * np.log(d) for d, w in counted) / sum(weights)))
 
 
 def overall_desirability(
@@ -508,7 +522,7 @@ def overall_desirability(
         return 0.0
     scored = [i for i, g in enumerate(goals) if g["goal"] != "in_range"]
     weights = None if importances is None else [importances[i] for i in scored]
-    return composite_desirability([d_values[i] for i in scored], weights)
+    return _weighted_geometric_mean([d_values[i] for i in scored], weights)
 
 
 def check_importances(importances: list[float], n_responses: int) -> None:

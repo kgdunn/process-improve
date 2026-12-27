@@ -46,7 +46,7 @@ import pandas as pd
 from patsy import PatsyError
 from scipy import optimize, special, stats
 
-from process_improve._linalg import is_negligible
+from process_improve._linalg import DEFAULT_RTOL, is_negligible, relative_tolerance
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._desirability import (
@@ -55,6 +55,7 @@ from process_improve.experiments._desirability import (
     check_importances,
     individual_desirability,
     overall_desirability,
+    smooth_scale,
 )
 from process_improve.experiments._exact_optimum import StraightRegion, exact_optimum
 from process_improve.experiments._uniform_sampling import UniformSampler, _affine_form
@@ -136,6 +137,26 @@ def _monomials(term: str) -> list[tuple[tuple[str, ...], int]]:
     return monomials
 
 
+#: A contrast between the levels of a factor, as patsy names it: ``supplier[S.a]``, ``C(supplier)[T.b]``.
+_CONTRAST = re.compile(r"(?:C\((\w+)[^\[]*\)|(\w+))\[[^\]]*\]")
+
+
+def _refuse_contrasts(terms: list[str]) -> None:
+    """Refuse terms that are contrasts of a categorical factor, saying what they are and what to do instead."""
+    found = [match for term in terms for match in _CONTRAST.finditer(term)]
+    if not found:
+        return
+    names = sorted({match.group(1) or match.group(2) for match in found})
+    msg = (
+        f"Cannot evaluate the model term(s) {terms}: they are contrasts between the levels of {names}, taken as "
+        "categorical, and there is no setting between two levels to search or to step through. A categorical factor "
+        "is taken with two levels only, named in the model as it is and not in C(). For one of three levels or more, "
+        f"fit the runs of each level on their own, without {names}, find the best settings of each fit, and compare "
+        "what they predict."
+    )
+    raise ValueError(msg)
+
+
 def _term_monomials(
     coefficients: list[dict[str, Any]],
     factor_names: list[str],
@@ -179,6 +200,7 @@ def _term_monomials(
         if any(not set(parts) <= known for parts, _ in term)
     ]
     if unknown:
+        _refuse_contrasts(unknown)
         msg = (
             f"Cannot evaluate the model term(s) {unknown}: a term must be the intercept, a factor, or a product of "
             "factors and their whole powers such as 'A:B', 'I(A ** 2)' or 'A:I(B ** 2)', or the full cubic "
@@ -202,6 +224,21 @@ def _term_monomials(
     return terms
 
 
+def _refuse_missing_coefficients(coefficients: list[dict[str, Any]], of: str = "the model") -> None:
+    """Refuse a coefficient that is missing or not a finite number, which would give a setting that is no answer."""
+    missing = {
+        entry["term"]: entry["coefficient"]
+        for entry in coefficients
+        if entry["coefficient"] is None or not math.isfinite(float(entry["coefficient"]))
+    }
+    if missing:
+        msg = (
+            f"The coefficients of {of} must be finite numbers; got {missing}. A fit that cannot estimate a term "
+            "gives such a coefficient: leave the term out of the model and fit it again."
+        )
+        raise ValueError(msg)
+
+
 def _parsed_terms(
     coefficients: list[dict[str, Any]],
     factor_names: list[str],
@@ -214,6 +251,7 @@ def _parsed_terms(
     ``I(A * B * (A - B))`` gives two, with the coefficient and its negative. The arguments and
     the refusals are those of :func:`_term_monomials`.
     """
+    _refuse_missing_coefficients(coefficients)
     terms = _term_monomials(coefficients, factor_names, max_order=max_order)
     return [
         (parts, sign * float(entry["coefficient"]))
@@ -761,7 +799,7 @@ def _surface_shape(
     scale = float(np.abs(eigenvalues).max())
     flat = np.abs(eigenvalues) <= flat_tolerance * scale
     slope = float(np.linalg.norm(eigenvectors[:, flat].T @ b))
-    drifts = slope > max(_FLAT_EIGENVALUE_TOL * max(1.0, float(np.linalg.norm(b))), flat_tolerance * scale)
+    drifts = slope > max(_FLAT_EIGENVALUE_TOL * float(np.linalg.norm(b)), flat_tolerance * scale)
     curved = eigenvalues[~flat]
     if np.all(curved < 0):
         kind, ridge_of = "maximum", "maxima"
@@ -890,8 +928,7 @@ def _find_stationary_point(
     frame = _Frame.of(simplex if blend is not False and restrictions is None else restrictions, len(factor_names))
     b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
 
-    # Check that B has quadratic terms (not purely first-order)
-    if np.allclose(B, 0):
+    if _no_curvature(B, coefficients):
         return {
             "error": "Model has no quadratic or interaction terms - cannot find stationary point."
             if restrictions is None and blend is False
@@ -963,6 +1000,15 @@ def _inside_design_space(
         return bool(blend.feasible(x_s[None, columns])[0])
     region = _resolve_search_bounds(search_bounds, factor_names)
     return bool(all(low <= value <= high for value, (low, high) in zip(x_s, region, strict=True)))
+
+
+def _no_curvature(B: np.ndarray, coefficients: list[dict[str, Any]]) -> bool:
+    """Whether *B*, written in a frame's coordinates, is what rounding leaves beside the model's coefficients.
+
+    Judged beside them and not against a fixed size, a response in small units keeps its curvature.
+    """
+    sizes = [float(entry["coefficient"]) for entry in coefficients]
+    return bool(is_negligible(B, sizes, rtol=_FITTED_ZERO).all())
 
 
 #: What a second-order analysis under restrictions says when the surface has no curvature in the directions left.
@@ -1074,7 +1120,7 @@ def _canonical_analysis(
     frame = _Frame.of(restrictions, len(factor_names))
     b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
 
-    if np.allclose(B, 0):
+    if _no_curvature(B, coefficients):
         return {
             "error": "Model has no quadratic or interaction terms - canonical analysis not applicable."
             if restrictions is None
@@ -1087,9 +1133,10 @@ def _canonical_analysis(
     axes = frame.basis.T @ eigenvectors  # each canonical axis's direction in the factors
 
     desc_parts = []
+    digits = ".4f" if np.abs(eigenvalues).max() >= 0.01 else ".4g"  # four decimals show a small one as 0
     for i, (ev, is_flat) in enumerate(zip(eigenvalues, shape.flat, strict=True)):
         direction = "flat" if is_flat else ("concave" if ev < 0 else "convex")
-        desc_parts.append(f"W{i + 1}: eigenvalue={ev:.4f} ({direction})")
+        desc_parts.append(f"W{i + 1}: eigenvalue={ev:{digits}} ({direction})")
 
     result: dict[str, Any] = {
         "eigenvalues": [float(e) for e in eigenvalues],
@@ -1462,7 +1509,7 @@ def _align_goals_to_models(
 _LEFT_OUT_TOL = 1e-9
 #: SLSQP iterations spent on a neighboring set of factors before it is searched in full (if it is better by then).
 _SET_SCREEN_ITERATIONS = 8
-#: A coefficient of a fitted straight constraint this small, beside its largest, is rounding and is taken as 0.
+#: A coefficient of a fitted model or straight constraint this small, beside its largest, is rounding: taken as 0.
 #: Left in a gradient (as 1e-15, say), it gave the limit of an ingredient that a search leaves out a slope on the
 #: ingredients in use, and SLSQP then stopped at its start.
 _FITTED_ZERO = 1e-12
@@ -1899,6 +1946,34 @@ def _multistart_results(
     return sorted(results, key=lambda res: res.fun)
 
 
+#: The gain, as a fraction of what D varies over the starts, from which a search is taken to have stopped short.
+_STOPPED_SHORT = 0.01
+
+
+def _searched_to_the_end(
+    objective: Callable[[np.ndarray], float],
+    space: _SearchSpace,
+    accept: Callable[[np.ndarray], bool],
+    tight: dict[str, Any],
+) -> list[optimize.OptimizeResult]:
+    """Search on the composite desirability, and again with *tight* options where the first search stopped short.
+
+    SLSQP stops at a change of 1e-6 in D. Limits far beyond what a response can reach leave D nearly level over
+    the whole region, and that is then met anywhere. Going on from the best setting tells: where that gains more than
+    :data:`_STOPPED_SHORT` of what D varies over the starts, they are searched with *tight*. A smaller gain, along a
+    factor of small effect, leaves the results as found: a kept study opens with the settings it showed.
+    """
+    results = _multistart_results(objective, space, accept)
+    if not results or results[0].fun <= _TIED - 1.0:
+        return results
+    best = results[0]
+    further = _multistart_results(objective, replace(space, starts=[best.x]), accept, tight)
+    varies = float(np.ptp([objective(start) for start in space.starts]))
+    if further and best.fun - further[0].fun > _STOPPED_SHORT * varies:
+        return _multistart_results(objective, space, accept, tight)
+    return results
+
+
 def _best_set_of_factors(
     objective: Callable[[np.ndarray], float],
     space: _SearchSpace,
@@ -1997,6 +2072,8 @@ class _SetSearch:
     factor_names: list[str]
     goals: list[dict[str, Any]]
     importances: list[float] | None
+    #: Whether the time limit of the exact search ended one of those over the tangents.
+    out_of_time: bool = False
 
     def best(
         self,
@@ -2033,8 +2110,15 @@ class _SetSearch:
             return overall_desirability(d_values, self.goals, self.importances)
 
         assert space.straight is not None
-        found = exact_optimum(space.straight, tangents, self.goals, self.importances, desirability)
-        return None if found is None else found.x
+        try:
+            found = exact_optimum(space.straight, tangents, self.goals, self.importances, desirability)
+        except TimeoutError:
+            self.out_of_time = True
+            return None
+        if found is None:
+            return None
+        self.out_of_time = self.out_of_time or found.out_of_time
+        return found.x
 
 
 def _tangent(coefficients: list[dict[str, Any]], factor_names: list[str], x: np.ndarray) -> tuple[np.ndarray, float]:
@@ -2185,6 +2269,53 @@ def _check_desirability_goals(goals: list[dict[str, Any]]) -> None:
         raise ValueError(msg)
 
 
+def _log_shortfall(
+    evaluators: list[Callable[[np.ndarray], float]], goals: list[dict[str, Any]], importances: list[float] | None
+) -> Callable[[np.ndarray], float] | None:
+    """Return the logarithm of ``-log D`` to search for its lowest, or None where D itself is searched.
+
+    Every goal of smooth shape to maximize or minimize has ``d = exp(-exp(-u))``, with ``u`` a straight line
+    in the response. As D comes near 1 its slope vanishes, and a search on D stops wherever it is, a factor well
+    inside its bound. ``log(-log D) = log(sum w exp(-u))`` falls where D rises and keeps its slope at any height:
+    for one response it is ``-u``. A target or a linear ramp reaches 1, where this has no value.
+    """
+    if any(g["goal"] not in ("maximize", "minimize") or g.get("shape", "linear") != "smooth" for g in goals):
+        return None
+    at_zero, per_unit = np.array([smooth_scale(goal) for goal in goals]).T
+    weights = np.ones(len(goals)) if importances is None else np.array(importances, dtype=float)
+
+    def log_shortfall(x: np.ndarray) -> float:
+        exponents = -(at_zero + per_unit * np.array([f(x) for f in evaluators]))
+        largest = exponents.max()  # taken out of the sum, whose terms can be past a float's range
+        return float(largest + np.log(weights / weights.sum() @ np.exp(exponents - largest)))
+
+    return log_shortfall
+
+
+def _with_a_say(
+    fitted_models: list[dict[str, Any]],
+    evaluators: list[Callable[[np.ndarray], float]],
+    goals: list[dict[str, Any]],
+    importances: list[float] | None,
+) -> tuple[list[dict[str, Any]], list[Callable[[np.ndarray], float]], list[dict[str, Any]], list[float] | None]:
+    """Return the models, evaluators, goals and importances without the scored responses of importance 0.
+
+    Such a response is left out of the composite, so its limits must not steer the search either. An
+    ``"in_range"`` goal holds its response whatever its importance.
+    """
+    if importances is None:
+        return fitted_models, evaluators, goals, None
+    weights = [w for w, goal in zip(importances, goals, strict=True) if goal["goal"] != "in_range"]
+    check_importances(weights, len(weights))
+    kept = [i for i, goal in enumerate(goals) if goal["goal"] == "in_range" or importances[i] > 0]
+    return (
+        [fitted_models[i] for i in kept],
+        [evaluators[i] for i in kept],
+        [goals[i] for i in kept],
+        [importances[i] for i in kept],
+    )
+
+
 def _no_optimum(region: DesignRegion | None, limits: list[dict[str, Any]]) -> Exception:
     """Return the error for a search in which no start ended at an accepted point."""
     if limits:
@@ -2245,18 +2376,21 @@ class _Scored:
         return point | _levels_at(self.labels, point["optimal_coded"])
 
 
-def _alternatives(results: list[optimize.OptimizeResult], n_alternatives: int) -> list[np.ndarray]:
+def _alternatives(
+    results: list[optimize.OptimizeResult], neg_composite: Callable[[np.ndarray], float], n_alternatives: int
+) -> list[np.ndarray]:
     """Return up to ``n_alternatives`` other optima of a search: nearly as good as the best, and far from it.
 
     The results are taken best first. One is kept when its composite desirability is at least
     :data:`_ALTERNATIVE_FRACTION` of the best's and it lies at least :data:`_ALTERNATIVE_DISTANCE`
     from the best and from every alternative kept before it, so each is a different choice.
     """
-    if n_alternatives == 0 or not results or -results[0].fun <= 0.0:
+    best = -neg_composite(results[0].x)
+    if best <= 0.0:
         return []
     kept = [results[0].x]
     for res in results[1:]:
-        if -res.fun < _ALTERNATIVE_FRACTION * -results[0].fun or len(kept) > n_alternatives:
+        if -neg_composite(res.x) < _ALTERNATIVE_FRACTION * best or len(kept) > n_alternatives:
             break
         if min(float(np.linalg.norm(res.x - x)) for x in kept) >= _ALTERNATIVE_DISTANCE:
             kept.append(res.x)
@@ -2316,11 +2450,18 @@ def _optimize_desirability(  # noqa: PLR0913
         goals = _align_goals_to_models(fitted_models, goals)
     _check_desirability_goals(goals)
     evaluators = [_build_model_evaluator(m["coefficients"], factor_names) for m in fitted_models]
+    labels = _labels_of(fitted_models, factor_names)
+    names = [m.get("response_name", "response") for m in fitted_models]
+    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region, labels)
+    # What is reported at a setting is of every response; the search is over those that have a say in it.
+    fitted_models, evaluators, goals, importances = _with_a_say(fitted_models, evaluators, goals, importances)
 
     def neg_composite(x: np.ndarray) -> float:
         """Return the negated composite desirability at coded settings ``x``, for minimization."""
         d_vals = [individual_desirability(f(x), goal) for f, goal in zip(evaluators, goals, strict=True)]
         return -overall_desirability(d_vals, goals, importances)
+
+    objective = _log_shortfall(evaluators, goals, importances) or neg_composite
 
     # Multi-start: try center + random points.
     # SEC-33 (#282): the hard-coded ``42`` moved to the public signature
@@ -2336,49 +2477,204 @@ def _optimize_desirability(  # noqa: PLR0913
 
     # With straight models over straight constraints the best setting is found exactly, and proven. That
     # takes no starting points, which cost the most to find in a region whose factors can be left out.
-    labels = _labels_of(fitted_models, factor_names)
     space = _at_levels(_search_space(factor_names, search_bounds, region, rng, n_starts=0), labels, factor_names)
-    exact = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
+    exact, out_of_time = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
+    if exact is not None:
+        exact.fun = objective(exact.x)  # to be compared with the search's results
     if exact is not None and exact.found.proven and space.gaps and not n_alternatives:
         results = [exact]
+        space.constraints.extend(limits)
     else:
         # Start from the center of the searched region, then sample across it, so
         # that widening the bounds actually widens where the search looks.
         # Where factors can be left out a search keeps its start's set of them, so more sets are started from.
         n_starts = (_STARTS_OVER_SETS if region is not None and region.gaps else 10) + 10 * n_alternatives
-        space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=neg_composite)
+        space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=objective)
         space = _at_levels(space, labels, factor_names)
         space.constraints.extend(limits)
         space.starts[:0] = _first_starts(exact, evaluators, goals, space, accept)
-        results = _with_exact(_multistart_results(neg_composite, space, accept), exact, bool(space.gaps))
+        search = _searched_to_the_end if objective is neg_composite else _multistart_results
+        results = _with_exact(search(objective, space, accept, _SLSQP_OPTIONS), exact, bool(space.gaps))
     if not results:
         raise _no_optimum(region, limits)
-    proven = _is_proven(-results[0].fun, exact)
+    proven = _is_proven(-neg_composite(results[0].x), exact)
     if space.gaps and not proven:
-        search = _SetSearch(fitted_models, factor_names, goals, importances)
+        over_sets = _SetSearch(fitted_models, factor_names, goals, importances)
         leaders = _of_different_sets(results, space, _SET_SEARCHES)
         results = sorted(
-            [*(search.best(neg_composite, space, accept, res) for res in leaders), *results], key=lambda res: res.fun
+            [*(over_sets.best(objective, space, accept, res) for res in leaders), *results], key=lambda res: res.fun
         )
+        out_of_time = out_of_time or over_sets.out_of_time
 
     best_result = results[0]
-    composite_d = float(-best_result.fun)
+    composite_d = -neg_composite(best_result.x)
     if composite_d <= 0.0:
-        warnings.warn(
-            "No setting in the search region was found where every response has a desirability above 0, so "
-            "the composite desirability is 0. The setting reported is the one that came closest to meeting every "
-            "goal's limits; widen search_bounds or relax the limits.",
-            UserWarning,
-            stacklevel=user_stacklevel(),
-        )
+        _warn_of_no_setting()
 
-    names = [m.get("response_name", "response") for m in fitted_models]
-    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region, labels)
     proven = proven or _is_proven(composite_d, exact)  # the search over the sets may have reached the bound
-    result = scored.at(best_result.x) | {"optimizer_success": bool(best_result.success), "proven_optimal": proven}
+    result = scored.at(best_result.x) | {
+        "optimizer_success": bool(best_result.success),
+        "proven_optimal": proven,
+        "stopped_by_time_limit": out_of_time,
+    }
+    unused = _factors_without_effect(fitted_models, factor_names)
+    result |= _Ties(evaluators, goals, space, accept, neg_composite, unused).fields(results, scored, result)
     if n_alternatives:
-        result["alternatives"] = [scored.at(x) for x in _alternatives(results, n_alternatives)]
+        result["alternatives"] = [scored.at(x) for x in _alternatives(results, neg_composite, n_alternatives)]
     return result
+
+
+#: Two settings whose composite desirabilities differ by no more than this do equally well: the search finds the best
+#: to about as much.
+_TIED = 1e-6
+#: Two settings closer together than this, in coded units, are taken as the same one. On a rounded top a search that
+#: is within _TIED of the best can be 0.01 from it.
+_SAME_SETTING = 0.05
+
+
+def _factors_without_effect(fitted_models: list[dict[str, Any]], factor_names: list[str]) -> list[int]:
+    """Return the positions of the factors that no term of any model uses, but for terms with a coefficient of 0."""
+    used = {
+        part
+        for model in fitted_models
+        for parts, coefficient in _parsed_terms(model["coefficients"], factor_names)
+        for part in parts
+        if coefficient != 0.0
+    }
+    return [j for j, name in enumerate(factor_names) if name not in used]
+
+
+@dataclass(frozen=True)
+class _Ties:
+    """Whether settings away from the best one do as well, so that the one reported is one of several, or of many."""
+
+    evaluators: list[Callable[[np.ndarray], float]]
+    goals: list[dict[str, Any]]
+    space: _SearchSpace
+    accept: Callable[[np.ndarray], bool]
+    neg_composite: Callable[[np.ndarray], float]
+    unused: list[int]
+
+    def fields(
+        self, results: list[optimize.OptimizeResult], scored: _Scored, reported: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return what the result says of other settings that do as well as the first of *results*."""
+        x, composite = results[0].x, reported["composite_desirability"]
+        as_good = any(self._as_good(res.x, x) for res in results[1:]) or self._reached_from(x)
+        said: dict[str, Any] = {"other_settings_as_good": as_good}
+        if as_good and composite > 0.0:
+            said["note"] = _note_of_ties(scored, reported, in_full=composite >= 1.0 - _TIED)
+        return said
+
+    def _reached_from(self, x: np.ndarray) -> bool:
+        """Whether moving one factor of ``x`` gives another setting that does as well.
+
+        A factor without an effect moves with nothing lost, and one with two levels, or that can be left out, is
+        put on its other side. Where every goal is met in full, each factor in turn is moved as far as the goals
+        stay met, and the others are moved to meet them again across such a gap.
+        """
+        in_full = self._in_full()
+        met = in_full is not None and -self.neg_composite(x) >= 1.0 - _TIED
+        for j, zero, least in self.space.gaps:
+            across = x.copy()
+            across[j] = least if self.space.left_out(x, j, zero) else zero
+            if self._as_good(across, x):
+                return True
+            if met and in_full is not None and self._as_good(self._met_from(across, in_full), x):
+                return True
+        bounds = self.space.bounds_at(x)
+        for j in self.unused:
+            for end in bounds[j]:
+                moved = x.copy()
+                moved[j] = end
+                if self._as_good(moved, x):
+                    return True
+        if in_full is None or not met:
+            return False
+        constraints = [*self.space.constraints_at(x), *in_full]
+        for j, sign in itertools.product(range(len(x)), (-1.0, 1.0)):
+            moved = optimize.minimize(
+                lambda z, j=j, sign=sign: sign * z[j],
+                x,
+                method="SLSQP",
+                bounds=bounds,
+                constraints=constraints,
+                options=_SLSQP_OPTIONS,
+            ).x
+            if self._as_good(moved, x):
+                return True
+        return False
+
+    def _met_from(self, start: np.ndarray, in_full: list[dict[str, Any]]) -> np.ndarray:
+        """Return the setting nearest ``start``, with the set of factors it uses, that meets every goal in full."""
+        return optimize.minimize(
+            lambda z: float(np.sum((z - start) ** 2)),
+            start,
+            method="SLSQP",
+            bounds=self.space.bounds_at(start),
+            constraints=[*self.space.constraints_at(start), *in_full],
+            options=_SLSQP_OPTIONS,
+        ).x
+
+    def _as_good(self, moved: np.ndarray, x: np.ndarray) -> bool:
+        """Whether *moved* is another setting than ``x``, allowed, and scores as much."""
+        apart = np.linalg.norm(moved - x) > _SAME_SETTING
+        return bool(apart and self.accept(moved) and self.neg_composite(moved) <= self.neg_composite(x) + _TIED)
+
+    def _in_full(self) -> list[dict[str, Any]] | None:
+        """Return constraints that hold each scored goal met in full, or None when one only comes near that."""
+        constraints: list[dict[str, Any]] = []
+        for f, goal in zip(self.evaluators, self.goals, strict=True):
+            low, high, kind = float(goal["low"]), float(goal["high"]), goal["goal"]
+            if kind == "in_range":  # held by the space's own constraints
+                continue
+            if kind != "target" and goal.get("shape", "linear") == "smooth":
+                return None
+            sign, limit = {"maximize": (1.0, high), "minimize": (-1.0, low)}.get(kind, (1.0, goal.get("target")))
+            constraints.append(
+                {
+                    "type": "eq" if kind == "target" else "ineq",
+                    "fun": lambda z, f=f, sign=sign, limit=limit, width=high - low: sign * (f(z) - limit) / width,
+                }
+            )
+        return constraints
+
+
+def _note_of_ties(scored: _Scored, result: dict[str, Any], *, in_full: bool) -> str:
+    """Say that other settings do as well as the one in *result*, and where every goal is met what that leaves open."""
+    if not in_full:
+        return (
+            "Other settings have the same composite desirability, as where a factor has no effect on the responses "
+            "scored: this is one of them."
+        )
+    limits = {"maximize": "high", "minimize": "low"}
+    beyond = [
+        f"{name!r} is predicted at {result['predicted_responses'][name]:.6g}, and its goal to {goal['goal']} is met "
+        f"from {limits[goal['goal']]} = {float(goal[limits[goal['goal']]]):.6g} on"
+        for name, goal in zip(scored.names, scored.goals, strict=True)
+        if goal["goal"] in limits and result["individual_desirability"][name] >= 1.0 - _TIED
+    ]
+    note = (
+        "Every goal is met in full, a composite desirability of 1, at other settings too: this is one of them, and "
+        "which one is reported can depend on where the search began (random_state)."
+    )
+    if not beyond:
+        return note
+    return (
+        f"{note} It need not be where a response is at its best: {'; '.join(beyond)}. For the best setting of the "
+        "model itself, give a limit that the model does not reach."
+    )
+
+
+def _warn_of_no_setting() -> None:
+    """Say that no setting scores above 0, and what the one reported is."""
+    warnings.warn(
+        "No setting in the search region was found where every response has a desirability above 0, so "
+        "the composite desirability is 0. The setting reported is the one that came closest to meeting every "
+        "goal's limits; widen search_bounds or relax the limits.",
+        UserWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 def _is_proven(desirability: float, exact: optimize.OptimizeResult | None) -> bool:
@@ -2411,7 +2707,8 @@ def _first_starts(
     return starts
 
 
-#: A searched setting whose composite desirability is within this fraction of the exact one's is as good.
+#: A searched setting whose objective, the composite desirability or its shortfall, is within this fraction of the
+#: exact one's is as good.
 _AS_GOOD = 1e-6
 
 
@@ -2433,7 +2730,7 @@ def _with_exact(
     """
     if exact is None or (searched and not left_out):
         return searched
-    if searched and searched[0].fun <= exact.fun * (1.0 - _AS_GOOD):
+    if searched and searched[0].fun <= exact.fun + _AS_GOOD * abs(exact.fun):
         return searched
     return [exact, *searched]
 
@@ -2446,8 +2743,10 @@ def _exact_result(
     space: _SearchSpace,
     neg_composite: Callable[[np.ndarray], float],
     accept: Callable[[np.ndarray], bool],
-) -> optimize.OptimizeResult | None:
+) -> tuple[optimize.OptimizeResult | None, bool]:
     """Return the exact optimum as a search result that holds what was ``found``, or None when it does not apply.
+
+    With it comes whether the time limit ended the exact search.
 
     It applies when every model is a straight line in the factors and every constraint of
     the space is one (see :mod:`~process_improve.experiments._exact_optimum`), and some
@@ -2455,11 +2754,15 @@ def _exact_result(
     """
     models = _straight_models(fitted_models, factor_names)
     if models is None or space.straight is None:
-        return None
-    found = exact_optimum(space.straight, models, goals, importances, lambda x: -neg_composite(x))
+        return None, False
+    try:
+        found = exact_optimum(space.straight, models, goals, importances, lambda x: -neg_composite(x))
+    except TimeoutError:
+        return None, True
     if found is None or not accept(found.x):
-        return None
-    return optimize.OptimizeResult(x=found.x, fun=neg_composite(found.x), success=True, found=found)
+        return None, found is not None and found.out_of_time
+    result = optimize.OptimizeResult(x=found.x, fun=neg_composite(found.x), success=True, found=found)
+    return result, found.out_of_time
 
 
 # ---------------------------------------------------------------------------
@@ -2630,8 +2933,11 @@ def _ridge_analysis(
         ``direction``, ``eigenvalues`` (of *B*, or of ``TBT'`` under restrictions,
         in ascending order: the values a multiplier is compared with),
         ``max_radius``, ``stationary_point_radius`` (the distance to the
-        unconstrained stationary point, beyond which the ridge stops moving because
-        the constraint no longer binds; ``None`` when *B* is singular), and
+        unconstrained stationary point: where that point is a maximum, the ridge of
+        maxima passes through it at that radius and goes on outward, the response
+        falling, since each entry is the best point on its sphere and not within it;
+        a ridge of minima passes through a minimum in the same way; ``None`` when *B*
+        is exactly singular, and very large when *B* is nearly so), and
         ``path``: one entry per radius, each carrying ``radius``, ``mu``, ``kind``,
         ``coded`` and ``predicted_response``. At radius 0 ``mu`` is infinite, plus
         on the ridge of maxima and minus on that of minima, the limit the multiplier
@@ -2683,7 +2989,7 @@ def _ridge_analysis(
     # The surface written about the focus, then in the directions the restrictions leave: x = focus + basis.T @ w.
     frame = _Frame(focus, basis)
     b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
-    if np.allclose(B, 0):
+    if _no_curvature(B, coefficients):
         return {
             "error": (
                 "Model has no quadratic or interaction terms - ridge analysis needs curvature to trace. "
@@ -2925,7 +3231,7 @@ def _ridge_points(
     if multipliers is not None:
         points = []
         for mu in map(float, multipliers):
-            if np.isnan(mu) or np.any(np.isclose(eigen[0], mu, rtol=1e-12, atol=1e-14)):
+            if np.isnan(mu) or np.any(is_negligible(eigen[0] - mu, eigen[0], rtol=_FITTED_ZERO)):
                 msg = (
                     "A ridge multiplier must be a number, not an eigenvalue of the second-order part (T B T' under "
                     f"restrictions) {eigen[0].tolist()}; got {mu}."
@@ -2966,7 +3272,7 @@ def _ridge_kind(w: np.ndarray, mu: float, B: np.ndarray, eigenvalues: np.ndarray
         return "degenerate"
     along = np.linalg.svd(w[None, :])[2][1:].T  # the directions at right angles to w
     curvature = np.linalg.eigvalsh(along.T @ (B - mu * np.eye(len(w))) @ along)
-    flat = 1e-9 * max(1.0, float(np.abs(eigenvalues).max()))
+    flat = relative_tolerance(eigenvalues, rtol=1e-9)
     if (curvature < -flat).all():
         return "local maximum"
     if (curvature > flat).all():
@@ -2997,7 +3303,7 @@ def _path_starts(b: np.ndarray, eigen: tuple[np.ndarray, np.ndarray]) -> list[tu
         # a few spacings at least, so that a gap of a few spacings does not round its ends onto the poles
         inner = max(1e-9 * (high - low), 4 * float(np.spacing(max(abs(low), abs(high)))))
         if high - low > 2 * inner and slope(low + inner) < 0 < slope(high - inner):
-            mu = float(optimize.brentq(slope, low + inner, high - inner, xtol=1e-15, rtol=8.9e-16))
+            mu = float(optimize.brentq(slope, low + inner, high - inner, xtol=np.finfo(float).tiny, rtol=8.9e-16))
             starts.append((mu, eigenvectors @ (-0.5 * g / (eigenvalues - mu)), [low, high]))
     return starts
 
@@ -3139,8 +3445,9 @@ def _first_bound(
 # Pareto front
 # ---------------------------------------------------------------------------
 
-#: Weight on the augmentation term in the Chebyshev scalarization. Small enough
-#: not to distort the front, large enough to reject weakly-dominated points.
+#: Weight on the augmentation term in the Chebyshev scalarization, the sum of the unweighted gaps. Small enough
+#: not to distort the front; of two settings with the same largest weighted gap it takes the one that the other does
+#: not beat on any response, also on one whose weight is 0.
 _PARETO_AUGMENT = 1e-4
 #: Two settings whose Chebyshev distances differ by no more than this are as good as each other.
 _SAME_DISTANCE = 1e-10
@@ -3405,10 +3712,11 @@ def _pareto_front(
     make progress. These objectives are low-order polynomials over a box,
     evaluated in microseconds and differentiable everywhere, so a gradient
     solver reaches each front point to solver tolerance rather than to whatever
-    a finite population converged to, with no random seed and no generation
-    count to tune. Chebyshev scalarization is used rather than a weighted sum
-    because a weighted sum can only ever find points on the convex hull of the
-    front, and quadratic models routinely produce non-convex fronts.
+    a finite population converged to, with no generation count to tune. Some of
+    its starts are drawn at random, from *random_state*. Chebyshev scalarization is
+    used rather than a weighted sum because a weighted sum can only ever find points
+    on the convex hull of the front, and quadratic models routinely produce
+    non-convex fronts.
 
     Parameters
     ----------
@@ -3455,6 +3763,7 @@ def _pareto_front(
         raise ValueError(msg)
 
     goals = _align_goals_to_models(fitted_models, goals)
+    _check_goal_scales(goals, fitted_models, ("target",))  # a front takes no limits
     senses = _objective_senses(goals)
     evaluators = [_build_model_evaluator(m["coefficients"], factor_names) for m in fitted_models]
     names = [str(m.get("response_name", f"response_{i + 1}")) for i, m in enumerate(fitted_models)]
@@ -3630,7 +3939,7 @@ def _intervals_at_point(
         coded = {name: (2.0 * point_coded[name] - low - high) / (high - low) for name, (low, high) in ends.items()}
         new_point = pd.DataFrame([{name: coded.get(name, point_coded[name]) for name in factor_names}])
         try:
-            record = _run_prediction(results_obj, new_point, alpha=significance_level)["predictions"][0]
+            record = _run_prediction(results_obj, new_point, significance_level, _transform_of(model))["predictions"][0]
         except (AttributeError, KeyError, TypeError, ValueError, PatsyError) as exc:
             logger.warning("Could not compute intervals for response %r: %s", resp_name, exc)
             intervals[resp_name] = {"error": str(exc)}
@@ -3641,6 +3950,7 @@ def _intervals_at_point(
             "confidence_interval": [record["ci_low"], record["ci_high"]],
             "prediction_interval": [record["pi_low"], record["pi_high"]],
             "confidence_level": 1.0 - significance_level,
+            **{key: record[key] for key in ("response_units",) if key in record},
         }
     return intervals
 
@@ -3657,6 +3967,11 @@ _SINGLE_RESPONSE_METHODS = {
 
 def _span(coding: dict[str, Any]) -> tuple[float, float]:
     return float(coding["low"]), float(coding["high"])
+
+
+def _same_span(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Whether two ranges of a factor are the same to rounding, whatever its units."""
+    return np.allclose(_span(one), _span(other), atol=relative_tolerance(_span(other), rtol=1e-8))
 
 
 #: The range under which a coded setting and an actual one are the same number.
@@ -3704,7 +4019,7 @@ def _ranges_from_coding(
             if not all(isinstance(how[end], numbers.Real) for end in ("low", "high")):
                 continue  # a categorical factor's two levels: its setting stays coded
             known = implied.setdefault(factor, {"low": float(how["low"]), "high": float(how["high"])})
-            if not np.allclose(_span(known), _span(how)):
+            if not _same_span(known, how):
                 msg = (
                     f"The models code {factor} from different ranges ({known['low']} to {known['high']}, and "
                     f"{how['low']} to {how['high']} for {name!r}), so a coded setting does not mean the same in "
@@ -3713,7 +4028,7 @@ def _ranges_from_coding(
                 raise ValueError(msg)
     ranges = {factor: _AS_GIVEN if factor in components else given for factor, given in (factor_ranges or {}).items()}
     for factor, given in ranges.items():
-        if factor in implied and not np.allclose(_span(given), _span(implied[factor])):
+        if factor in implied and not _same_span(given, implied[factor]):
             msg = (
                 f"factor_ranges gives {factor} from {given['low']} to {given['high']}, but the coefficients are coded "
                 f"with {factor} from {implied[factor]['low']} to {implied[factor]['high']}. Leave factor_ranges out, "
@@ -3746,6 +4061,7 @@ def _check_fitted_models(fitted_models: list[dict[str, Any]], method: str) -> No
                 "analysis_type values, and pass its result."
             )
             raise ValueError(msg)
+        _refuse_missing_coefficients(model["coefficients"], repr(model.get("response_name", f"fitted_models[{i}]")))
         if "factor_names" not in model:
             msg = (
                 f"fitted_models[{i}] has no 'factor_names', the ordered factors its coefficients refer to "
@@ -3818,6 +4134,234 @@ def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
     summary = model.get("model_summary") or {}
     found = {key: model.get(key, summary.get(key)) for key in _SCATTER_KEYS}
     return {key: value for key, value in found.items() if value is not None}
+
+
+class _Leaning(NamedTuple):
+    """How far a model leans on its runs: what its leverage at a setting is worked from, and the most any run has."""
+
+    name: str
+    model: dict[str, Any]
+    covariance: np.ndarray
+    of_runs: float
+    #: Whether ``of_runs`` is of the runs themselves, and not the 1 that no run exceeds.
+    known: bool
+
+    @classmethod
+    def of(cls, model: dict[str, Any], name: str, fitted: Any) -> _Leaning | None:  # noqa: ANN401 - statsmodels or None
+        """Return it for a model, with its statsmodels fit when there is one, or None when neither holds enough."""
+        covariance, runs = model.get("unscaled_covariance"), None
+        terms = [entry["term"] for entry in model["coefficients"]]
+        try:
+            own, rows = (np.asarray(m, dtype=float) for m in (fitted.normalized_cov_params, fitted.model.exog))
+            runs = float(np.einsum("ij,jk,ik->i", rows, own, rows).max())
+            covariance = own if covariance is None and list(fitted.params.index) == terms else covariance
+        except (AttributeError, TypeError, ValueError):  # no fit, or not one that holds its runs
+            # No run of an unweighted fit has a leverage above 1.
+            covariance = None if (model.get("model_summary") or {}).get("weights") else covariance
+        if covariance is None or np.shape(covariance) != (len(terms), len(terms)):
+            return None
+        return cls(name, model, np.asarray(covariance, dtype=float), 1.0 if runs is None else runs, runs is not None)
+
+    def at(self, coded: dict[str, float]) -> float:
+        """Return the model's leverage at a coded setting, ``x' (X'X)^-1 x``."""
+        row = _matrix_over(self.model, pd.DataFrame([coded]), self.name)[0][0]
+        return float(row @ self.covariance @ row)
+
+
+def _beyond_runs(coded: dict[str, float], leanings: Sequence[_Leaning | None], limit: float | None) -> dict[str, Any]:
+    """Say whether a coded setting lies beyond the runs the models were fitted to, and how that was judged.
+
+    *limit* is how far from the design center a design can have its runs, or None for a blend, which has no
+    such center. The distance is asked only where the leverages do not settle it.
+    """
+    said: dict[str, Any] = {"beyond_runs": None}
+    judged = [(leaning.at(coded), leaning) for leaning in leanings if leaning is not None]
+    if judged:
+        at, most = max(judged, key=lambda pair: pair[0] / pair[1].of_runs)
+        said["leverage"] = {"response": most.name, "at_setting": at, "of_runs": most.of_runs}
+        if at > most.of_runs * (1.0 + DEFAULT_RTOL):
+            why = f"the leverage of the model there is {at:.3g}, and no run has one above {most.of_runs:.3g}"
+            said |= {"beyond_runs": True, "beyond_runs_because": why}
+        elif len(judged) == len(leanings) and all(leaning.known for _, leaning in judged):
+            said["beyond_runs"] = False
+    if limit is not None:
+        said["distance_from_center"] = distance = float(np.linalg.norm(list(coded.values())))
+        if said["beyond_runs"] is None and distance > limit * (1.0 + 1e-3):  # a bound of 1.41 stands for 1.414
+            why = (
+                f"it is {distance:.3g} from the design center in coded units; the corners of the -1 to +1 cube and "
+                f"axial runs at the search bounds are no farther than {limit:.3g}"
+            )
+            said |= {"beyond_runs": True, "beyond_runs_because": why}
+    return said
+
+
+def _flag_beyond_runs(
+    result: dict[str, Any],
+    fitted_models: list[dict[str, Any]],
+    box: list[tuple[float, float]] | None,
+    fitted_results: list[Any] | None,
+) -> dict[str, Any]:
+    """Say of each setting that *result* recommends whether it lies beyond the runs the models were fitted to.
+
+    A model predicts anywhere, and how far its runs support it is its leverage there, the variance of the
+    predicted mean over that of the error: above that of every run, a setting is an extrapolation. *box* is
+    None for a blend.
+    """
+    fits = fitted_results
+    if fits is None or len(fits) != len(fitted_models):  # 'desirability' refuses such a list, the others do not use it
+        fits = [None] * len(fitted_models)
+    leanings = [
+        _Leaning.of(model, str(model.get("response_name", f"Response {i + 1}")), fit)
+        for i, (model, fit) in enumerate(zip(fitted_models, fits, strict=True))
+    ]
+    limit = None if box is None else max(math.sqrt(len(box)), *(abs(end) for ends in box for end in ends))
+    best = result.get("desirability", {})
+    front = result.get("pareto_front", {}).get("front", [])
+    for entry in [best, *best.get("alternatives", []), result.get("stationary_point", {}), *front]:
+        place = next((key for key in ("optimal_coded", "stationary_point_coded", "coded") if key in entry), None)
+        if place is not None:
+            entry.update(_beyond_runs(entry[place], leanings, limit))
+    return result
+
+
+def _transform_of(model: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return the transform of the response a model was fitted to, with its parameters, or None without one.
+
+    None also for a transform that is not one of ``analyze_experiment``'s, or whose parameter is missing, as a model
+    written by hand may have: its scale cannot be undone.
+    """
+    needs = {"box_cox": "box_cox_lambda", "power": "power_exponent", "angular": "angular_trials"}
+    for held in (model, model.get("model_summary") or {}):
+        name = held.get("transform")
+        if name in ("log", "log10", "sqrt", "inverse") or (name in needs and held.get(needs[name]) is not None):
+            return dict(held)
+    return None
+
+
+def _check_goal_scales(goals: list[dict[str, Any]], fitted_models: list[dict[str, Any]], keys: Sequence[str]) -> None:
+    """Check each goal against the scale of its model's response, by the limits that *keys* names."""
+    for goal, model in zip(goals, fitted_models, strict=True):
+        if (info := _transform_of(model)) is not None:
+            _warn_of_turned_goal(goal, info)
+            _check_limits_scale(goal, model, info, [key for key in keys if goal.get(key) is not None])
+
+
+def _of_response(goal: dict[str, Any]) -> str:
+    return f" for response {goal['response']!r}" if goal.get("response") is not None else ""
+
+
+def _turned(goal: dict[str, Any], info: dict[str, Any]) -> str | None:
+    """Return what a goal to maximize or minimize a transform asks of the response itself, where that is the other."""
+    turns = info["transform"] == "inverse" or info.get("power_exponent", 1.0) < 0
+    return {"maximize": "minimize", "minimize": "maximize"}.get(goal.get("goal", "")) if turns else None
+
+
+def _warn_of_turned_goal(goal: dict[str, Any], info: dict[str, Any]) -> None:
+    """Warn where a larger value on the model's scale is a smaller response."""
+    from process_improve.experiments._analyses.prediction import _scale_label  # noqa: PLC0415
+
+    if other_way := _turned(goal, info):
+        warnings.warn(
+            f"The goal{_of_response(goal)} is on the scale the model was fitted on, the {_scale_label(info)}, where a "
+            f"larger value is a smaller response: to {goal['goal']} there is to {other_way} the response itself.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
+def _check_limits_scale(goal: dict[str, Any], model: dict[str, Any], info: dict[str, Any], keys: list[str]) -> None:
+    """Refuse the limits of a goal that are in the units of a response the model was fitted to a transform of.
+
+    The model predicts the transformed response, so a goal is read on that scale. Limits that lie further beyond
+    every transformed response than those lie apart, and among them once transformed themselves, are in the
+    response's own units. Where only some lie that far nothing settles it, and there is a warning.
+
+    Raises
+    ------
+    ValueError
+        If the limits cannot be on the model's scale; the message gives them on it.
+    """
+    from process_improve.experiments._analyses.prediction import _scale_label  # noqa: PLC0415
+    from process_improve.experiments._analyses.transforms import to_model_scale  # noqa: PLC0415
+
+    summary = model.get("model_summary") or {}
+    least, most = (model.get(key, summary.get(key)) for key in ("response_min", "response_max"))
+    if not keys or least is None or most is None:  # a model written by hand may not hold its range
+        return
+    given = np.array([float(goal[key]) for key in keys])
+    try:
+        there = np.sort(to_model_scale(given, info))
+    except ValueError:  # outside the transform's domain, so not in the response's units
+        return
+    width = most - least
+    beyond = (given > most + width) | (given < least - width)
+    said = (
+        f"The goal{_of_response(goal)} gives {', '.join(f'{key}={v:g}' for key, v in zip(keys, given, strict=True))}, "
+        f"which is read on the scale the model was fitted on, the {_scale_label(info)}, whose values run from "
+        f"{least:.4g} to {most:.4g}"
+    )
+    converted = ", ".join(f"{key}={v:.6g}" for key, v in zip(keys, there, strict=True))
+    # A front and a smooth goal take an aspiration no run comes near, and a limit that every run meets is met: these
+    # have an answer as they are read. The others score 0 everywhere.
+    no_answer = (
+        "low" in keys
+        and goal.get("shape", "linear") != "smooth"
+        and {"maximize": given.min() > most, "minimize": given.max() < least}.get(goal.get("goal", ""), True)
+    )
+    one_side = (given > most).all() == (given > most).any()
+    if beyond.all() and no_answer and there[0] <= most and there[-1] >= least and one_side:
+        other_way = _turned(goal, info)
+        msg = f"{said}: it is in the response's own units. Give it on the model's scale, {converted}" + (
+            f", with a goal to {other_way}." if other_way else "."
+        )
+        raise ValueError(msg)
+    if beyond.any() and there[0] >= least - width and there[-1] <= most + width:
+        warnings.warn(
+            f"{said}. If it is in the response's own units, give it on the model's scale: {converted}.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
+def _in_response_units(result: dict[str, Any], fitted_models: list[dict[str, Any]]) -> dict[str, Any]:
+    """Label a result whose models were fitted to a transformed response, and put its predictions back in units.
+
+    ``prediction_scale`` names the scale of each such response. Beside each prediction,
+    ``predicted_in_response_units`` is the response there, its median and not its mean: a transform keeps the
+    order of the values and not their average.
+    """
+    from process_improve.experiments._analyses.prediction import _scale_label  # noqa: PLC0415
+    from process_improve.experiments._analyses.transforms import to_original_scale  # noqa: PLC0415
+
+    # A front names a response without a name by its place, and the other methods name it "response".
+    unnamed = "response_{}" if "pareto_front" in result else "response"
+    transforms = {
+        str(model.get("response_name", unnamed.format(i + 1))): _transform_of(model)
+        for i, model in enumerate(fitted_models)
+    }
+    if not any(transforms.values()):
+        return result
+    first = next(iter(transforms.values()))
+
+    def put_back(node: Any) -> None:  # noqa: ANN401 - any part of a result
+        if isinstance(node, list):
+            for part in node:
+                put_back(part)
+        elif isinstance(node, dict):
+            for part in list(node.values()):
+                put_back(part)
+            predicted = node.get("predicted_responses", node.get("responses") if "coded" in node else None)
+            if predicted is not None:
+                node["predicted_in_response_units"] = {
+                    name: float(to_original_scale(value, transforms.get(name) or {}))
+                    for name, value in predicted.items()
+                }
+            elif "predicted_response" in node:
+                node["predicted_in_response_units"] = float(to_original_scale(node["predicted_response"], first or {}))
+
+    put_back(result)
+    result["prediction_scale"] = {name: _scale_label(info) for name, info in transforms.items()}
+    return result
 
 
 def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
@@ -3910,6 +4454,7 @@ def _desirability_result(  # noqa: PLR0913
         can be passed straight to the overlay plot and the profiler.
     """
     aligned_goals = _align_goals_to_models(fitted_models, goals)
+    _check_goal_scales(aligned_goals, fitted_models, ("low", "target", "high"))
     aligned_goals = [_with_default_limits(g, m) for g, m in zip(aligned_goals, fitted_models, strict=True)]
     for goal in aligned_goals:
         check_goal(goal)
@@ -4038,10 +4583,11 @@ def optimize_responses(  # noqa: PLR0913
           or the greatest response observed, so the worst result is at one
           limit and the best at the other. With a ``target`` given, a limit
           left out is as far from the target as the result farthest from it,
-          so with both left out the range is centered on the target. Such
-          limits are on the scale the model was fitted on: a transformed
-          response's are its transformed values, as its predictions are.
-          The limits used are in the result's ``responses``. An
+          so with both left out the range is centered on the target. Limits
+          and target, given or left out, are on the scale the model was fitted
+          on: with ``transform="log"`` a limit of 40 is given as ``log(40)``.
+          Limits that can only be in the response's own units are refused,
+          with their values on the model's scale. The limits used are in the result's ``responses``. An
           ``"in_range"`` goal needs both.
         - ``"weight"`` (float, default 1) - the exponent shaping *this*
           response's desirability ramp between ``low`` and ``high``. Above 1
@@ -4072,7 +4618,9 @@ def optimize_responses(  # noqa: PLR0913
           form through those two points.
         - ``"importance"`` (float, default 1) - how much this response counts
           relative to the others when the composite is formed. Unlike
-          ``weight``, it has no effect on this response's own ramp.
+          ``weight``, it has no effect on this response's own ramp. With an
+          importance of 0 the response has no say: its limits do not hold
+          the search either, and its desirability is reported only.
 
     method : str
         Optimization method: ``"desirability"``,
@@ -4128,6 +4676,11 @@ def optimize_responses(  # noqa: PLR0913
         central composite design, or a mapping such as
         ``{"T": (-1.41, 1.41)}`` to widen one factor only. Factors left out of
         a mapping keep the (-1, 1) default.
+
+        That wider box also has corners, at 1.99 from the center, where such a
+        design has no run: its runs are all within 1.41. A best setting or
+        a stationary point there is inside the search bounds and beyond the runs,
+        which ``beyond_runs`` says (see Returns).
     ridge_direction : {"maximize", "minimize"}
         Which ridge ``method="ridge_analysis"`` traces.
     n_pareto_points : int
@@ -4187,8 +4740,8 @@ def optimize_responses(  # noqa: PLR0913
         factors.
 
         The desirability result also carries ``proven_optimal``: whether no
-        setting of the region scores higher than the one reported, to one
-        part in a million. When every model is a straight line in the factors
+        setting of the region has a higher composite desirability than the one
+        reported, to one part in a million. When every model is a straight line in the factors
         (no interaction or squared term) and every constraint is one, the
         best setting and that bound are found by mixed-integer linear
         programming. Where factors can be left out
@@ -4200,6 +4753,20 @@ def optimize_responses(  # noqa: PLR0913
         constraint, or a smooth target whose ``"exponent"`` is below 1, the
         optimum is searched for from starting points, and ``proven_optimal``
         is False unless the composite desirability reaches 1.
+
+        A setting that no other beats can still be one of many.
+        ``other_settings_as_good`` says whether another was found that scores as
+        much, to one part in a million, more than 0.05 away in coded units, and a
+        ``note`` then says why. False says that none was found, not that there is
+        none. A goal to maximize whose ``high`` the model can pass, as it often can
+        when ``high`` is left out, is met in full over a whole area.
+        The setting reported is then one of that area, not the model's maximum.
+
+        The exact search may take 20 seconds of the clock, far more than an ordinary
+        problem needs. ``stopped_by_time_limit`` is True when that limit cut it
+        short. ``proven_optimal`` is then True only where a bound found in time proves
+        the setting. Whether another call proves it, or, where factors can be left
+        out, finds a better one, depends on the speed and the load of the machine.
     random_state : int, Generator, or None
         Seed for the random starting points of the multistart search used by
         ``"desirability"`` and ``"pareto_front"``; the other methods are
@@ -4251,12 +4818,6 @@ def optimize_responses(  # noqa: PLR0913
         which bound the paths. The focus is moved onto the restrictions, with a
         warning if it is more than rounding away, and is their point nearest the
         design center when not given.
-    base : Mapping[str, float] or None
-        For ``"steepest_ascent"`` and ``"steepest_descent"``: the coded point the path
-        starts from, by factor name, in place of the design center; a factor not named is
-        at 0. The path leaves it along the model's gradient there. Start it here when the
-        center breaks one of the limits of *region*, which the base must keep, or to go on
-        from a step of an earlier path.
 
         For ``method="canonical_analysis"``: the same equalities, which the surface
         is reduced subject to (Box and Draper 2007, Section 20.4). With ``T`` from
@@ -4269,12 +4830,32 @@ def optimize_responses(  # noqa: PLR0913
         ``["x1 + x2 + x3 == 1"]``: its stationary blend is then judged against the
         mixture *region*, if one is given, or else inside when no component is
         negative.
+    base : Mapping[str, float] or None
+        For ``"steepest_ascent"`` and ``"steepest_descent"``: the coded point the path
+        starts from, by factor name, in place of the design center; a factor not named is
+        at 0. The path leaves it along the model's gradient there. Start it here when the
+        center breaks one of the limits of *region*, which the base must keep, or to go on
+        from a step of an earlier path.
 
     Returns
     -------
     dict[str, Any]
         Results keyed by method.  Always includes ``"method"`` and
-        ``"factor_names"``.
+        ``"factor_names"``. For a model that ``analyze_experiment`` fitted to a
+        transformed response, every prediction is on that scale, which
+        ``"prediction_scale"`` names for each response. Beside each prediction,
+        ``"predicted_in_response_units"`` is its value put back, the response's median
+        there.
+
+        Each best setting, alternative, stationary point and point of a front has
+        ``"beyond_runs"``: True where it lies beyond the runs of the models, with the
+        reason in ``"beyond_runs_because"``; False where the *fitted_results* show
+        that it does not; and None where what is given does not tell. It is judged by
+        the ``"leverage"``, the variance of the predicted mean there over that of the
+        error, for the model that leans on its runs the most, beside the largest of its
+        runs (1, which no run exceeds, without *fitted_results*). Where that does
+        not settle it, the ``"distance_from_center"`` does, in coded units: True past
+        the corners of the -1 to +1 cube and past axial runs at the *search_bounds*.
 
     Raises
     ------
@@ -4435,7 +5016,15 @@ def optimize_responses(  # noqa: PLR0913
         )
         result["pareto_front"] |= searched
 
-    return result
+    return _in_response_units(
+        _flag_beyond_runs(
+            result,
+            fitted_models,
+            None if components or blend is not False else _resolve_search_bounds(search_bounds, factor_names),
+            fitted_results,
+        ),
+        fitted_models,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -4740,6 +5329,7 @@ def feasible_region(
         if low is not None and high is not None and low > high:
             msg = f"The window of {name!r} runs from {low} down to {high}: give its low end first."
             raise ValueError(msg)
+        _refuse_missing_coefficients(model["coefficients"], repr(name))
         matrix, coefficients = _matrix_over(model, points, name)
         predicted = matrix @ coefficients
         out[name] = predicted
