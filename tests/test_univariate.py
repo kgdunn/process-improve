@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tracemalloc
 import warnings
 from collections.abc import Callable
 
@@ -152,6 +153,43 @@ def test_univariate_robust_scale() -> None:
     # Corner cases:
     assert np.isnan(univariate.Sn([]))
     assert univariate.Sn([13]) == 0.0
+
+
+def _sn_from_every_pair(x: np.ndarray) -> float:
+    """Sn as Rousseeuw and Croux define it, from the table of all n by n distances."""
+    n = len(x)
+    inner = np.sort(np.abs(x[:, None] - x[None, :]), axis=1)[:, n // 2]
+    small = {2: 0.743, 3: 1.851, 4: 0.954, 5: 1.351, 6: 0.993, 7: 1.198, 8: 1.005, 9: 1.131}
+    return 1.1926 * np.sort(inner)[(n + 1) // 2 - 1] * small.get(n, n / (n - 0.9) if n % 2 else 1.0)
+
+
+def test_sn_is_that_of_the_table_of_every_pair() -> None:
+    """400 samples of 2 to 60 values, odd and even: smooth, heavy-tailed, mostly tied, and with an infinite value."""
+    rng = np.random.default_rng(16)
+    for case in range(400):
+        n = int(rng.integers(2, 61))
+        x = [
+            rng.normal(1e3, 1e-3, n),
+            rng.standard_cauchy(n),
+            rng.integers(0, 4, n).astype(float),
+            np.append(rng.normal(size=n), np.inf),
+        ][case % 4]
+        with np.errstate(invalid="ignore"):  # the infinite value less itself
+            expected, found = _sn_from_every_pair(x), univariate.Sn(np.append(x, np.nan))
+        assert found == pytest.approx(expected, rel=1e-13, abs=0), (case, n)
+
+
+def test_sn_of_a_long_record_takes_little_memory() -> None:
+    """The table of every pair of 50 000 values is 20 GB; Sn estimates the standard deviation of normal data."""
+    x = np.random.default_rng(1).normal(20.0, 3.0, 50_000)
+    tracemalloc.start()
+    try:
+        found = univariate.Sn(x)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert found == pytest.approx(3.0, rel=0.02)
+    assert peak < 20e6
 
 
 def test_summary_stats_corner_case_with_robust_scale() -> None:
@@ -1130,6 +1168,31 @@ def test_ttest_from_df_forwards_equal_var() -> None:
     # Unequal group sizes and spreads, so the two families must not coincide.
     assert not np.allclose(welch["Degrees of freedom"], student["Degrees of freedom"])
     assert welch["Pooled std dev"].isna().all()
+
+
+@pytest.mark.parametrize("conflevel", [0.9, 0.95, 0.99])
+@pytest.mark.parametrize("n", [5, 10, 20, 50])
+def test_the_robust_interval_holds_the_median_as_often_as_it_says(n: int, conflevel: float) -> None:
+    """20 000 normal samples: at 95% the interval held the median 86.6% of the time at n = 5, and 92.2% at n = 10."""
+    x = np.random.default_rng(n).standard_normal((20_000, n))
+    median = np.median(x, axis=1)
+    mad = np.median(np.abs(x - median[:, None]), axis=1) / stats.norm.ppf(0.75)
+    margin = univariate._median_margin(n, mad, conflevel)
+    assert -0.006 < np.mean(np.abs(median) <= margin) - conflevel < 0.010
+    low, high = univariate.confidence_interval(pd.DataFrame({"x": x[0]}), "x", conflevel=conflevel)
+    assert (low, high) == pytest.approx((median[0] - margin[0], median[0] + margin[0]))
+    tool = execute_tool_call("confidence_interval", {"values": x[0].tolist(), "confidence_level": conflevel})
+    assert (tool["lower"], tool["upper"]) == pytest.approx((low, high))
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 6, 7, 8, 9])
+def test_the_corrections_of_the_robust_interval_are_those_of_normal_samples(n: int) -> None:
+    """The MAD, corrected, averages the standard deviation, 1, and the interval of a small sample is not too short."""
+    x = np.random.default_rng(100 + n).standard_normal((100_000, n))
+    median = np.median(x, axis=1)
+    mad = np.median(np.abs(x - median[:, None]), axis=1) / stats.norm.ppf(0.75)
+    assert np.mean(mad) * univariate._MAD_SMALL_SAMPLE[n] == pytest.approx(1.0, abs=0.015)
+    assert 0.945 < np.mean(np.abs(median) <= univariate._median_margin(n, mad, 0.95)) < (0.98 if n == 4 else 0.965)
 
 
 @pytest.mark.parametrize("style", ["Robust", "REGULAR", "regular", "robust"])

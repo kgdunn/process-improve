@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+import warnings
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -5,6 +9,21 @@ from sklearn.utils import Bunch
 
 from .._warnings import user_stacklevel
 from ..univariate.metrics import Sn
+
+
+def _absent_sides(specifications: dict[str, float | str | None]) -> dict[str, bool]:
+    """Say which sides have no specification, NaN (None asks for a limit from the data); warn when neither has one."""
+    absent = {
+        side: specification is not None and not isinstance(specification, str) and bool(np.isnan(specification))
+        for side, specification in specifications.items()
+    }
+    if all(absent.values()):
+        warnings.warn(
+            "Neither specification limit was given, so there is no Cpk to work out; returning NaN.",
+            category=RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return absent
 
 
 def calculate_cpk(  # noqa: C901
@@ -33,13 +52,17 @@ def calculate_cpk(  # noqa: C901
         * a numeric value, when the specification is constant over time;
         * a string, interpreted as a column name in ``df`` whose values give the
           per-row specification (use this when the specification changes over time);
-        * ``None``, in which case the corresponding spec is estimated from the data
-          using ``trim_percentile`` (a percentile-based robust limit).
+        * NaN, when that side has no specification: the Cpk is then that of the other side;
+        * ``None``, which takes the limit from a percentile of the data being judged (see
+          ``trim_percentile``). It states no requirement on the process, so the result is not a
+          capability: the distance to the 2.5th or 97.5th percentile of normal data is 1.96
+          standard deviations whatever their mean and spread, which makes the Cpk about
+          1.96 / 3 = 0.65 for every normal process, and ``defects_per_million`` about 50 000
+          with both limits taken so. For a side with no specification pass NaN.
 
-        Default is ``(np.nan, np.nan)``, which treats both specs as numeric NaN
-        and yields NaN for the corresponding side of the Cpk calculation.
+        Default is ``(np.nan, np.nan)``, no specification on either side: the Cpk is NaN.
     trim_percentile : float, optional
-        Controls two things. (1) When a specification limit is missing, ``trim_percentile`` is
+        Controls two things. (1) When a specification limit is ``None``, ``trim_percentile`` is
         used as a percentile on the data (in percent) to estimate that limit: the lower spec is
         set to ``np.nanpercentile(data, trim_percentile)`` and the upper spec to
         ``np.nanpercentile(data, 100 - trim_percentile)``. Default ``2.5`` therefore yields the
@@ -58,7 +81,10 @@ def calculate_cpk(  # noqa: C901
           sides tie.
         * ``spread``: the spread (standard deviation or Sn) of the limiting side.
         * ``rsd``: the relative standard deviation OF THE DATA COLUMN, as a
-          percentage: ``spread / center-of-the-data * 100``. (Earlier versions
+          percentage: ``spread / center-of-the-data * 100``, with Sn and the median
+          when ``trim_percentile > 0`` and with the standard deviation and the mean
+          when it is 0. The ``rsd`` of ``summary_stats`` is a fraction, not a
+          percentage. (Earlier versions
           divided by the distance-to-spec center, which is not an RSD of
           anything and changed value when the spec limit moved.)
         * ``defects_per_million``: the parts per million outside the specifications
@@ -101,7 +127,8 @@ def calculate_cpk(  # noqa: C901
     metric_upper = Cpk_upper_spec - df[which_column]
 
     if trim_percentile > 0:
-        center_lower, center_upper = float(metric_lower.median()), float(metric_upper.median())
+        # dropna: pandas before 3 warns of the "Mean of empty slice" for the median of a side with no specification.
+        center_lower, center_upper = (float(metric.dropna().median()) for metric in (metric_lower, metric_upper))
         spread_lower, spread_upper = float(Sn(metric_lower)), float(Sn(metric_upper))
         data_center, data_spread = float(df[which_column].median()), float(Sn(df[which_column]))
     else:
@@ -109,14 +136,16 @@ def calculate_cpk(  # noqa: C901
         spread_lower, spread_upper = float(metric_lower.std()), float(metric_upper.std())
         data_center, data_spread = float(df[which_column].mean()), float(df[which_column].std())
 
+    absent = _absent_sides({"lower": lower_spec, "upper": upper_spec})
+
     # A column with no spread (constant data, or only one non-NaN value)
     # makes Cpk undefined: a bare division would silently yield inf / NaN.
     # Emit a clear warning and return NaN per side -- callers can then
     # distinguish "Cpk could not be computed" from a numeric result. SEC-24
-    # (#273).
-    import warnings  # noqa: PLC0415
-
+    # (#273). A side with no specification has no Cpk by the caller's choice, and says nothing.
     def _safe_ratio(numer: float, denom: float, side: str) -> float:
+        if absent[side]:
+            return np.nan
         if not (denom > 0):
             warnings.warn(
                 f"Cpk_{side}: spread is zero or non-finite; returning NaN. "

@@ -23,7 +23,9 @@ def find_elbow_point(x: np.ndarray, y: np.ndarray, max_iter: int = 41) -> int | 
 
     The elbow is taken as the data point whose (x, y) location is closest to
     the median of the accumulated intersection points; the median location is
-    where the intersections should stabilize.
+    where the intersections should stabilize. When that point is outside the middle
+    third of the data, the points on each side of it are fitted by a line of their own,
+    and the elbow is moved to where the two lines meet, until it no longer moves.
 
     Both axes are first scaled to span 0 to 1, so that "closest" does not add up
     distances in two different units. The elbow is therefore the same whatever
@@ -62,13 +64,6 @@ def find_elbow_point(x: np.ndarray, y: np.ndarray, max_iter: int = 41) -> int | 
     """
     start = 5
     # assert divmod(max_iter, 2)[1]  # must be odd number; to ensure we calculate the median later
-
-    def calculate_line_length(x1: float, y1: float, x2: np.ndarray, y2: np.ndarray) -> float | np.ndarray:
-        r"""Return the length of the line between 2 points (x1, y1) and (x2, y2).
-
-        Defined as :math:`\sqrt{(x2 - x1)^2 + (y2 - y1)^2}`.
-        """
-        return np.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
 
     # Ensure it is a Numpy array: pandas objects and lists are correctly handled.
     x = np.array(x.copy())
@@ -114,7 +109,32 @@ def find_elbow_point(x: np.ndarray, y: np.ndarray, max_iter: int = 41) -> int | 
     if np.isnan(mid_x) or np.isnan(mid_y):
         return np.nan
 
-    return int(np.argmin(calculate_line_length(mid_x, mid_y, x, y)))
+    return _refit_near_an_end(_nearest(mid_x, mid_y, x, y), x, y, start)
+
+
+def _nearest(point_x: float, point_y: float, x: np.ndarray, y: np.ndarray) -> int:
+    """Return the index of the (x, y) pair closest to a point."""
+    return int(np.argmin(np.sqrt((x - point_x) ** 2 + (y - point_y) ** 2)))
+
+
+def _refit_near_an_end(found: int, x: np.ndarray, y: np.ndarray, fewest: int) -> int:
+    """Move an elbow outside the middle third of the data to where the lines of its two sides meet.
+
+    The windows of :func:`find_elbow_point` at the two ends are of one size. For an elbow near one end, most of the
+    windows there reach past it, their lines mix both sides, and the median intersection lies toward the middle. So
+    there each side of the elbow is fitted by itself, with at least ``fewest`` points, and the elbow is moved until it
+    stays. In the middle third most windows hold one side only, and the median stands.
+    """
+    elbow, tried = found, set()
+    while not len(x) / 3 <= elbow <= 2 * len(x) / 3 and elbow not in tried:
+        tried.add(elbow)
+        split = min(max(elbow, fewest), len(x) - fewest)
+        lft, rgt = fit_robust_lm(x[:split], y[:split]), fit_robust_lm(x[split:], y[split:])
+        meet_x, meet_y = find_line_intersection(lft[1], lft[0], rgt[1], rgt[0])
+        if np.isnan(meet_x):  # parallel sides do not meet, so they have no better elbow to give
+            return found
+        elbow = _nearest(meet_x, meet_y, x, y)
+    return elbow
 
 
 def _scale_to_unit_range(values: np.ndarray) -> np.ndarray:
