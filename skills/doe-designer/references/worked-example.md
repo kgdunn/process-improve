@@ -1,7 +1,7 @@
 # Worked example: screening seven factors
 
 A complete session, start to finish. Every number below came from actually
-running these commands; nothing is illustrative.
+running these commands on the files of `examples/`; nothing is illustrative.
 
 The situation: a chemist wants to raise the yield of a reaction. They can
 think of seven things that might matter and can afford about 40 runs.
@@ -25,7 +25,7 @@ not an optimization problem. Do not reach for a response surface here.
 ## 2. Strategy
 
 ```bash
-python scripts/doe_tool.py call recommend_strategy --input strategy_spec.json
+python scripts/doe_tool.py call recommend_strategy --input examples/strategy_spec.json
 ```
 
 Returned a three-stage plan:
@@ -44,7 +44,7 @@ It also returned transition rules worth quoting to the user, because they say
 in advance what to do with each outcome: 0-1 significant factors means the
 ranges were too narrow (or the measurement system is the problem); 2-5 means
 proceed to optimization; 6+ means split the factors into subgroups; curvature
-detected at the center points means augment to a CCD.
+detected at the center points means proceed to optimization as well.
 
 We chose a 16-run resolution IV fractional factorial for stage 1 instead of
 the plan's 20-run DSD. Both keep every main effect clear of the two-factor
@@ -57,7 +57,7 @@ inside budget.
 ## 3. Generate
 
 ```bash
-python scripts/doe_tool.py call generate_design --input design_spec.json --output design.json
+python scripts/doe_tool.py call generate_design --input examples/design_spec.json --output design.json
 ```
 
 with `design_type: "fractional_factorial"`, `resolution: 4`,
@@ -66,21 +66,25 @@ both `design_coded` and `design_actual` (real units), their rows already in the
 randomized order to run them. `run_order` gives each row's place in the standard
 order, for reference.
 
+The steps below use `examples/screen_coded.csv`, which an earlier version of the
+generator made. Its `pH` column is not the one returned today; the two
+designs have the same resolution and the same moment aberration pattern.
+
 ## 4. Verify
 
 Never skip this.
 
 ```bash
-$ python scripts/verify_design.py screen_coded.csv --require-resolution 4 --expect-runs 16 --expect-factors 7
+$ python scripts/verify_design.py examples/screen_coded.csv --require-resolution 4 --expect-runs 16 --expect-factors 7
 
-screen_coded.csv
+examples/screen_coded.csv
   16 runs x 7 factors
   Resolution IV (strength 3)
   Main effects are clear of each other and of two-factor interactions, but some
   pairs of two-factor interactions are aliased with each other. The standard
   screening choice.
   Moment aberration pattern: 3.267, 11.67, 42.47, 157.3, 591.3, 2252, 8666
-  First moment short of its lower bound: K_4
+  First moment above its lower bound: K_4
 
 PASSED: every requested check is satisfied.
 ```
@@ -107,7 +111,8 @@ rearranged for convenience: it is what protects the results against drift.
 python scripts/doe_tool.py call analyze_experiment --input analysis_spec.json --output analysis.json
 ```
 
-with `model: "interactions"` and
+with the runs of `examples/screen_results.csv` as `design_matrix`,
+`response_column: "Yield"`, `model: "interactions"` and
 `analysis_type: ["effects", "lenth_method", "residual_diagnostics"]`.
 
 Lenth's method rather than an F-test, because 16 runs fitting main effects
@@ -116,29 +121,31 @@ plus interactions leaves no clean degrees of freedom for error.
 Effects, largest first:
 
 ```
-Temperature                 13.140
-Catalyst                     8.782
-Temperature:Catalyst         1.773
-Time:Stir                    1.773
-Pressure:Solvent             1.773
-pH                           0.758
-Pressure                     0.470
-Time                         0.337
+Temperature                                          13.14
+Catalyst                                              8.78
+Temperature:Catalyst + Time:Stir + Pressure:Solvent   5.32
+pH                                                    0.76
+Temperature:Pressure + Time:pH + Catalyst:Solvent     0.53
 ```
 
-Lenth's method: PSE 0.198, margin of error 0.444, simultaneous margin 0.852.
-Temperature and Catalyst clear both thresholds comfortably. Nothing else does.
+The other nine are below 0.5.
+
+Lenth's method: PSE 0.540, margin of error 1.418, simultaneous margin 2.910.
+Temperature, Catalyst and the first of the interaction rows clear both
+thresholds comfortably. Nothing else clears either.
 
 ## 7. The teaching moment
 
-Look at those three interaction estimates. `Temperature:Catalyst`,
-`Time:Stir` and `Pressure:Solvent` are all exactly 1.773.
+Look at the name of the third effect. `Temperature:Catalyst`, `Time:Stir` and
+`Pressure:Solvent` share one row, and one number: 5.32.
 
-That is not a coincidence and it is not a bug. It is the resolution IV
+That is not a formatting choice and it is not a bug. It is the resolution IV
 aliasing showing up in the data: those three interactions sit in the same
 alias chain, so the design cannot distinguish them. The experiment measured
-their *sum*, and the analysis has no choice but to report the same number
-three times.
+their *sum*, and the analysis reports that sum once, under all three names.
+`alias_chains` in the result lists the interactions behind each such name.
+Never divide the number among the three, and never report it as the effect of
+one of them without saying that it is a choice.
 
 This is exactly what the verification step warned about, made concrete. Say
 so to the user in those terms, because it is the difference between a report
@@ -147,19 +154,21 @@ they can act on and one that quietly misleads them.
 Which of the three is real? Effect heredity says the interaction between two
 factors that both have large main effects is far more likely than one between
 four inert factors, so `Temperature:Catalyst` is the sensible bet. But it is a
-bet. Confirming it needs more runs: a fold-over via `augment_design`, or
-simply carrying all three candidates into a stage 2 design that separates them.
+bet. Confirming it needs more runs: a fold-over on Temperature via
+`augment_design` (`fold_on: "Temperature"`; folding every factor leaves the chain
+as it is), or simply carrying all three candidates into a stage 2 design that
+separates them.
 
 ## 8. Diagnostics
 
 `residual_diagnostics` returned Durbin-Watson 2.50 (no autocorrelation
 concern), no Breusch-Pagan test (its `note` says why: with one residual degree
-of freedom every residual has the same size), and adjusted
-R-squared 0.9996.
+of freedom every residual has the same size). `model_summary` gives an adjusted
+R-squared (`r_squared_adj`) of 0.9996.
 
-One caution: with a saturated model, every point has identical Cook's distance
-(1.0 here) and leverage. That is a property of the design, not a signal
-about the data, and the Shapiro-Wilk test on residuals from a saturated fit is
+One caution: with one residual degree of freedom, every point has identical
+Cook's distance (1.0 here) and leverage. That is a property of the design, not a
+signal about the data, and the Shapiro-Wilk test on residuals from such a fit is
 not meaningful either. Do not over-read diagnostics when there are barely any
 residual degrees of freedom; the half-normal plot is more informative.
 
@@ -170,22 +179,25 @@ python scripts/render_plot.py --analysis analysis.json --type pareto --output pa
 python scripts/render_plot.py --analysis analysis.json --type half_normal --output half_normal.png
 ```
 
-The half-normal plot is the one to show. Temperature and Catalyst sit far off
-the line; everything else falls on it. The three tied interactions appear as a
-single visual point, which makes the aliasing self-evident.
+The half-normal plot is the one to show. Temperature, Catalyst and the alias
+chain sit far off the line; the other eleven effects fall on it. The chain is a
+single point labeled with its three interactions, which makes the aliasing
+self-evident.
 
 ## 10. What to report
 
 > Two of the seven factors drive yield. Raising temperature from 150 to 180 C
-> increases yield by about 13 percentage points; raising catalyst from 0.5 to
-> 2.0 % adds about 9. The other five (time, pressure, stirring, pH, solvent)
-> had no detectable effect over the ranges tested, so they can be set for
-> convenience or cost.
+> increases yield by about 13 percentage points on average; raising catalyst
+> from 0.5 to 2.0 % adds about 9. The other five (time, pressure, stirring, pH,
+> solvent) had no detectable effect of their own over the ranges tested.
 >
-> There is a hint of an interaction of about 1.8 points, most plausibly
+> There is also a clear interaction of about 5.3 points, most plausibly
 > between temperature and catalyst, but this design cannot separate it from
-> two other interactions. It is small relative to the main effects and does
-> not change the direction of travel.
+> two others: time with stirring, and pressure with solvent. If it is
+> temperature with catalyst, raising the temperature adds about 18 points at
+> 2.0 % catalyst and about 8 at 0.5 %, so the size of the gain depends on the
+> catalyst, but not its direction. Until that is confirmed, hold the other
+> five factors fixed; after it, they can be set for convenience or cost.
 >
 > Sixteen of the forty-run budget are spent. Recommended next step: a central
 > composite design on temperature and catalyst alone, which will find the

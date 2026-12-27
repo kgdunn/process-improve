@@ -11,12 +11,14 @@ the same, or whether a main effect is aliased with an interaction. Those
 properties are what determine whether the experiment can answer its question,
 and they are invisible to inspection.
 
-Vazquez, Rother and Charles-Gonzalez (2026, arXiv:2512.17113) assessed how well
+Vazquez, Rother and Charles-Gonzalez (2026, arXiv:2512.17113v2) assessed how well
 this goes when a language model writes the matrix instead of a catalog. They
 had GPT and Gemini models construct two-level fractional factorial designs with
 8, 16 and 32 runs and 4 to 26 factors, and compared the results against the
-best-known designs on resolution and minimum aberration. The models construct
-optimal designs reliably up to about eight factors, and degrade beyond that.
+best-known designs on resolution and minimum aberration. At 16 runs with five to
+eight factors, both built the best design in at least eight of ten attempts.
+With more factors, or at 32 runs with seven or more, at most half of the
+attempts did.
 A design matrix that degrades this way does not look wrong on the page.
 
 So verify. It costs one command.
@@ -33,9 +35,14 @@ Or through the registry, which also gives you the other quality metrics:
 ```bash
 python scripts/doe_tool.py call evaluate_design --input '{
   "design_matrix": [...],
+  "model": "main_effects",
   "metric": ["moment_aberration", "resolution", "alias_structure", "d_efficiency", "vif"]
 }'
 ```
+
+Without `model` the design is judged for main effects and two-factor
+interactions. A resolution III or IV fraction cannot estimate them all, and
+`d_efficiency` and `vif` then come back null, with the reason under `notes`.
 
 ## Resolution, and how to explain it
 
@@ -77,9 +84,9 @@ smallest read left to right:
 python scripts/verify_design.py candidate_a.csv candidate_b.csv --compare
 ```
 
-The report also names the first moment that falls short of its lower bound.
-That order is where the design's aliasing begins, and it is one more than the
-strength.
+The report also names the first moment above its lower bound. That order is
+where the design's aliasing begins, and it is one more than the strength. A full
+factorial has none: every moment is at its bound, and nothing is aliased.
 
 ## Other metrics worth reporting
 
@@ -100,13 +107,16 @@ Pull these from `evaluate_design` when they are relevant:
   for a main effect.
 - **`power`** - the probability of detecting an effect of a given size. If the
   user can state the smallest effect worth finding and a noise estimate, this
-  is the metric that says whether the run budget is adequate. A design with
+  is the metric that says whether the run budget is adequate. `effect_size` is the
+  model coefficient: give half the change from the low to the high setting. A design with
   40% power will probably waste the whole budget. Report it *before* the runs
   happen, when it can still change the plan. `replicates_for_power` gives the
   copies of the design, and the runs, that each test needs to reach
-  `target_power` (0.8 by default). Pass `sigma_known=True` when the analysis will
-  be given sigma from past records rather than estimate it from the runs;
-  `compare_designs` and the `power_curve` plot take it too. For a split-plot
+  `target_power` (0.8 by default). Leave `sigma_known` false for an analysis with
+  the `analyze_experiment` tool, which takes no sigma and always estimates it from
+  the runs; pass true only when the Python function `analyze_experiment` will be
+  given a `sigma` known from past records. `compare_designs` and the `power_curve`
+  plot take `sigma_known` too. For a split-plot
   design pass `random_effects={"WholePlot": ratio}`, with the ratio the design
   records in `metadata["whole_plot_variance_ratio"]`; the `power_curve`,
   `fds_plot` and `prediction_variance` plots take it as `evaluate_design` does.

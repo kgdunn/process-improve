@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["process-improve>=1.98"]
+# dependencies = ["process-improve>=2.9.0"]
 # ///
 """Verify a two-level design before anyone runs it in a lab.
 
@@ -9,10 +9,11 @@ Why this exists
 ---------------
 A language model asked to write out a fractional factorial design will often
 produce one that looks right and is not. Vazquez, Rother and Charles-Gonzalez
-(2026, arXiv:2512.17113) had GPT and Gemini models construct two-level
-fractional factorial designs with 8, 16 and 32 runs and 4 to 26 factors, and
-found optimal results reliably only up to about eight factors, with degradation
-beyond that. Such failures are invisible by inspection and expensive in the
+(2026, arXiv:2512.17113v2) had GPT and Gemini models construct two-level
+fractional factorial designs with 8, 16 and 32 runs and 4 to 26 factors. At 16
+runs with five to eight factors, both built the best design in at least eight of
+ten attempts; with more factors, or at 32 runs with seven or more, at most half
+of the attempts did. Such failures are invisible by inspection and expensive in the
 lab.
 
 So: never trust a design matrix that was typed rather than generated. Run it
@@ -79,6 +80,21 @@ _MEANING = {
 }
 
 
+def _is_full_factorial(result: Any) -> bool:
+    """Whether every combination of the levels is run equally often, so that nothing is aliased."""
+    return result.strength == result.n_factors
+
+
+def _meaning(result: Any) -> str:
+    """Say what the resolution means for the person who will run the design."""
+    if _is_full_factorial(result):
+        return "A full factorial: no main effect or interaction is aliased with another."
+    return _MEANING.get(
+        result.resolution,
+        "Main effects and two-factor interactions are aliased only with interactions of four or more factors.",
+    )
+
+
 def _load(path: Path, factors: list[str] | None) -> Any:
     """Read a design CSV into a DataFrame of factor columns only."""
     import pandas as pd
@@ -105,25 +121,23 @@ def _describe(result: Any, label: str) -> list[str]:
         f"{label}",
         f"  {result.n_runs} runs x {result.n_factors} factors",
         f"  Resolution {roman} (strength {result.strength})",
-        f"  {_MEANING.get(result.resolution, 'No aliasing detectable within this many factors.')}",
+        f"  {_meaning(result)}",
         "  Moment aberration pattern: " + ", ".join(f"{k:.4g}" for k in result.pattern[:_PATTERN_PREVIEW]),
     ]
     if len(result.pattern) > _PATTERN_PREVIEW:
         lines[-1] += ", ..."
-    attained = len(result.lower_bounds) - 1
-    if attained < len(result.pattern):
-        lines.append(f"  First moment short of its lower bound: K_{attained + 1}")
+    # A moment is at its lower bound up to the strength and above it at the next order.
+    if result.strength < len(result.pattern):
+        lines.append(f"  First moment above its lower bound: K_{result.strength + 1}")
     return lines
 
 
 def _check(result: Any, args: argparse.Namespace, label: str) -> list[str]:
     """Return a list of failure messages; empty means the design passed."""
     failures = []
-    if args.require_resolution is not None and result.resolution < args.require_resolution:
-        failures.append(
-            f"{label}: resolution {result.resolution} is below the required "
-            f"{args.require_resolution}. {_MEANING.get(result.resolution, '')}".rstrip()
-        )
+    required = args.require_resolution
+    if required is not None and result.resolution < required and not _is_full_factorial(result):
+        failures.append(f"{label}: resolution {result.resolution} is below the required {required}. {_meaning(result)}")
     if args.expect_runs is not None and result.n_runs != args.expect_runs:
         failures.append(f"{label}: expected {args.expect_runs} runs, found {result.n_runs}.")
     if args.expect_factors is not None and result.n_factors != args.expect_factors:
@@ -154,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--require-resolution",
         type=int,
-        help="fail unless every design reaches at least this resolution",
+        help="fail unless every design reaches at least this resolution; a full factorial aliases nothing and passes",
     )
     parser.add_argument("--expect-runs", type=int, help="fail unless the run count matches")
     parser.add_argument("--expect-factors", type=int, help="fail unless the factor count matches")
