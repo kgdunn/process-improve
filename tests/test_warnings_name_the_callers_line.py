@@ -81,9 +81,11 @@ from process_improve.multivariate.methods import (
 from process_improve.regression import OLS, robust_regression
 from process_improve.sensory import (
     analyze_descriptive,
+    boundary_occupancy,
     choice_d_error,
     choice_latent_class,
     choice_mixed_logit,
+    detection_rate,
     mixed_assessor_model,
     validate_descriptive,
 )
@@ -875,6 +877,14 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Sensory: a panelist who left out a product, through analyze_descriptive": (
         _descriptive_analysis_of_an_incomplete_panel,
         r"a panelist did not score every product",
+    ),
+    "Sensory: scores off the assumed scale, to boundary_occupancy": (
+        lambda: boundary_occupancy(_panel(missing_cell=False).assign(score=lambda panel: 10 * panel["score"])),
+        r"boundary_occupancy: 24 of 24 scores lie outside the scale from lo=0 to hi=10",
+    ),
+    "Sensory: scores off the assumed scale, to detection_rate": (
+        lambda: detection_rate(_panel(missing_cell=False).assign(score=lambda panel: 10 * panel["score"])),
+        r"detection_rate: 24 of 24 scores lie outside the scale from lo=0 to hi=10",
     ),
     "Chemistry: a limit of detection above detected values, to apply_transform": (
         lambda: apply_transform(_LIMIT_IN_ANOTHER_UNIT, lod={"compound": 50.0}),
