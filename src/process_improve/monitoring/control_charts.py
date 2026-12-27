@@ -286,29 +286,12 @@ def _holt_winters_recursion(
         # Error = observed - predicted. Predicted = one-step-ahead prediction
         error_i = y[i] - (alpha_prev + beta_prev)
         if np.isnan(error_i):
-            # If there is an error, replace it with the median of the last 10 error estimates
-            # or as many points as available (row 0 has none), filtered to the finite ones so an
-            # all-NaN slice never reaches a median (which returns NaN but emits "Mean of empty
-            # slice"). (#557)
-            #
-            # Known limitation, kept for now: the imputed error is a median of ABSOLUTE errors,
-            # so it is never negative. Each missing row is treated as an observation above its
-            # prediction, which nudges the level up, and over a long gap the trend term
-            # compounds that into a drift (with lambdas 0.4 / 0.7, a 40-row gap in N(50, 2) noise
-            # took the level from about 49 to 550). Carrying the forecast forward for every
-            # missing row, as below, would remove the bias; later gaps keep the imputation so
-            # that their results do not change.
-            recent_errors = np.abs(error[max(i - 10, 1) : i])
-            recent_errors = recent_errors[np.isfinite(recent_errors)]
-            if not recent_errors.size:
-                # No finite error to impute from: a gap that starts at index 1, the first row
-                # with a one-step-ahead error. Imputing NaN used to spread through every later
-                # row and make the whole fit fail. Carry the forecast forward instead (the level
-                # follows the trend; trend and scale are held) and leave this row's error and
-                # cleaned value NaN, so nothing invented reaches the target or the scale.
-                alpha_hat[i], beta_hat[i], sigma_hat[i] = alpha_prev + beta_prev, beta_prev, sigma_prev
-                continue
-            error_i = float(np.median(recent_errors))
+            # A missing observation has no error. Carry the forecast forward (the level follows the trend; trend
+            # and scale are held) and leave this row's error and cleaned value NaN, so nothing invented reaches the
+            # target or the scale. An error imputed from the size of the ones before it, as here until 2.9.0, is
+            # never negative, and drove the level up along the gap.
+            alpha_hat[i], beta_hat[i], sigma_hat[i] = alpha_prev + beta_prev, beta_prev, sigma_prev
+            continue
         rho_i = error_i / sigma_prev
         prior_variance = np.power(sigma_prev, 2)
         sigma_i = np.sqrt(rho(rho_i) * ld_s * prior_variance + (1.0 - ld_s) * prior_variance)
@@ -526,13 +509,11 @@ class ControlChart:
 
         The keyword ``s`` is a deprecated alias for `sigma`.
 
-        Missing values (NaN) in `y` are bridged by imputing a one-step-ahead error equal
-        to the median absolute error of the previous 10 rows. That error is never negative,
-        so a gap pulls the Holt-Winters level upward, increasingly so for long gaps; fill or
-        drop long runs of missing values before fitting. A gap that starts at index 1, the
-        first row with a one-step-ahead error, has no earlier error to impute from: those
-        rows carry the forecast forward instead (the level follows the trend, the trend and
-        scale are held), and their error and cleaned value stay NaN.
+        A missing value (NaN) in `y` carries the Holt-Winters forecast forward: the level follows the
+        trend, the trend and the scale are held, and the error and the cleaned value of that row are
+        NaN, so the missing rows add nothing to the target or to ``s``. Across a long gap the level goes
+        on along the last trend, and comes back to the data in the rows after it; their errors, from a
+        forecast that far ahead, can raise ``s``.
 
         Every call starts afresh: nothing fitted by an earlier call on the same chart
         (target, ``s``, lambdas, warm-up statistics) is carried into this one.

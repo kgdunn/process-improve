@@ -156,8 +156,11 @@ class TestHoltWintersControlChart:
         # earlier pin of ~6.5 was measured with a biweight rho whose consistency
         # constant was conflated with the cutoff k = 2.52, shrinking every scale
         # estimate by sqrt(2.52 * 0.30612) = 0.878; the corrected value is the
-        # same estimate divided by that factor.
-        assert cc_missing.s == pytest.approx(7.45, abs=1)
+        # same estimate divided by that factor. It was 7.45 until 2.9.0, when the
+        # missing row 15 was given an error above its forecast, which happened to
+        # hold up a level that was falling after the 147.043 of row 10; the forecast
+        # now carries on down, and rows 16 to 18 lie further from it.
+        assert cc_missing.s == pytest.approx(8.957, abs=1e-3)
 
     def test_hw_short_length(self) -> None:
         """Ensures that short length sequences are also handled well."""
@@ -940,18 +943,36 @@ class TestControlChartMissingValues:
         assert cc.s == pytest.approx(2.237908, abs=1e-6)
         assert cc._delta_UCL_3sigma > cc._delta_LCL_3sigma
 
-    def test_a_gap_imputes_the_absolute_error_of_the_rows_before(self) -> None:
-        """With the target 100 given, the forecast of row 1 is 100, so its error is y[1] - 100.
+    def test_a_gap_carries_the_forecast_forward_and_the_next_error_is_from_it(self) -> None:
+        """From the target 100 with no trend, rows 1 and 4 are worked by hand from the recursion of the paper.
 
-        Row 2 is missing: its error is imputed as the median absolute error of the rows before it
-        that have one, which is row 1 alone (row 0 has no forecast to differ from).
+        Rows 2 and 3 are missing. Row 1 is within 2 scales of its forecast, so it is not cleaned: the level moves
+        0.4 of its error, and the trend is 0.7 of that move. The forecast of row 4 is the level three trends on.
         """
         y = self._series()
-        y[2] = np.nan
+        y[2:4] = np.nan
         cc = ControlChart(style="robust", variant="HW")
         cc.calculate_limits(y, target=100.0, sigma=2.0, ld_1=0.4, ld_2=0.7)
-        assert cc.df["error"][1] == y[1] - 100.0
-        assert cc.df["error"][2] == abs(y[1] - 100.0)
+        move = 0.4 * (y[1] - 100.0)
+        level, trend = 100.0 + move, 0.7 * move
+        assert cc.df["alpha_hat"][1:4].tolist() == pytest.approx([level, level + trend, level + 2 * trend])
+        assert cc.df["beta_hat"][1:4].tolist() == pytest.approx([trend] * 3)
+        assert cc.df[["error", "y_star"]][2:4].isna().all(axis=None)
+        assert cc.df["error"][4] == pytest.approx(y[4] - (level + 3 * trend))
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_a_long_gap_leaves_the_chart_of_the_series_without_it(self, seed: int) -> None:
+        """Forty of 300 rows missing: the level left the gap hundreds of units away, and was 35 away 20 rows on."""
+        y = np.random.default_rng(seed).normal(50, 2, 300)
+        with_gap = y.copy()
+        with_gap[80:120] = np.nan
+        whole, gapped = ControlChart(), ControlChart()
+        whole.calculate_limits(y, ld_1=0.4, ld_2=0.7)
+        gapped.calculate_limits(with_gap, ld_1=0.4, ld_2=0.7)
+        apart = (gapped.df["alpha_hat"] - whole.df["alpha_hat"]).abs()
+        assert apart[160:].max() < 0.1
+        assert gapped.target == pytest.approx(whole.target, abs=0.3)
+        assert gapped.s == pytest.approx(whole.s, rel=0.2)
 
     def test_no_finite_observation_to_forecast_still_raises(self) -> None:
         """Only y[0] is finite: the scale is undefined, reported as an error, not a warning."""
