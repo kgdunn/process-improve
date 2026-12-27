@@ -618,6 +618,11 @@ class ASCA(BaseEstimator):
         every subset's null statistic is a partial sum of it. The whole walk therefore costs the same
         ``n_permutations`` draws as the single-term test, rather than one run per subset size.
 
+        The published procedure (Camacho et al., 2023) ranks the variables by sum of squares too, on
+        autoscaled data, or by F ratio. Here the data are autoscaled only with ``scale=True``:
+        without it, a variable in large units ranks high whatever its effect. The published one also
+        selects the largest subset that is significant, with no correction across the subset sizes.
+
         The sums of squares are those tested. On an unbalanced design they are what the term adds to
         all the others, and not those of :attr:`effect_matrices_`.
 
