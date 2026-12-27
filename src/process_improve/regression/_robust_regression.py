@@ -690,7 +690,8 @@ def multiple_linear_regression(
 
     Notes and limitations:
         * does not handle weighting
-        * N >= K at least as many rows as columns in X
+        * N >= K at least as many rows as columns in X, the intercept counted as one; with exactly
+          as many, the standard errors and all that rests on them are NaN, with a RuntimeWarning
 
     Returns a dictionary of outputs. Keys always present::
 
@@ -767,6 +768,52 @@ def _fits_to_rounding(exog: np.ndarray, y: np.ndarray) -> bool:
     return bool(np.all(is_negligible(y - terms.sum(axis=1), np.append(terms, y), rtol=1e-12)))
 
 
+def _inference(results: Any, alpha: float) -> Bunch:  # noqa: ANN401 - statsmodels' results object
+    """Return what a fit says of its own errors; NaN for all of it, with a warning, when no row is left to judge them.
+
+    A fit with as many coefficients as rows passes through every row. The spread about the fit is then 0 / 0, and
+    statsmodels divides by zero on the way to it and to all that rests on it.
+
+    Parameters
+    ----------
+    results : statsmodels.regression.linear_model.RegressionResultsWrapper
+        The fit.
+    alpha : float
+        One less the confidence level of the intervals.
+
+    Returns
+    -------
+    sklearn.utils.Bunch
+        The coefficients' standard errors ``bse``, ``tvalues``, ``pvalues``, intervals ``conf`` and covariances
+        ``cov``, and the fit's ``se``, ``adj_r2``, ``f_statistic`` and ``f_pvalue``.
+    """
+    if results.df_resid == 0:
+        n_rows, k = np.shape(results.model.exog)
+        warnings.warn(
+            f"The fit has {k} coefficients and {n_rows} rows, so it passes through every row and none is left to "
+            "estimate the error from: the standard errors, t-values, p-values, intervals, adjusted R-squared, residual "
+            "standard error and F-statistic are NaN.",
+            category=RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
+        nan = float("nan")
+        each = {name: np.full(k, nan) for name in ("bse", "tvalues", "pvalues")}
+        one = dict.fromkeys(("se", "adj_r2", "f_statistic", "f_pvalue"), nan)
+        return Bunch(**each, conf=np.full((k, 2), nan), cov=np.full((k, k), nan), **one)
+    # np.asarray: statsmodels returns Series (indexed by column name) when fed a DataFrame.
+    return Bunch(
+        bse=np.asarray(results.bse, dtype=float),
+        tvalues=np.asarray(results.tvalues, dtype=float),
+        pvalues=np.asarray(results.pvalues, dtype=float),
+        conf=np.asarray(results.conf_int(alpha), dtype=float),
+        cov=np.asarray(results.cov_params(), dtype=float),
+        se=float(np.sqrt(results.scale)),
+        adj_r2=float(results.rsquared_adj),
+        f_statistic=float(results.fvalue) if results.fvalue is not None else float("nan"),
+        f_pvalue=float(results.f_pvalue) if results.f_pvalue is not None else float("nan"),
+    )
+
+
 class OLS(RegressorMixin, BaseEstimator):
     r"""Ordinary Least Squares regression with statistical diagnostics.
 
@@ -775,6 +822,11 @@ class OLS(RegressorMixin, BaseEstimator):
     intervals, F-statistic) and influence diagnostics (leverage, Cook's
     distance). Calling ``print(model)`` after fitting renders a summary
     similar to R's ``summary(lm(...))``.
+
+    A fit needs at least as many rows as coefficients, the intercept included. With exactly as
+    many it passes through every row, which leaves nothing to estimate the error from: a
+    ``RuntimeWarning`` says so, and the standard errors, t-values, p-values, intervals,
+    ``adj_r2_``, ``se_`` and the F-statistic are NaN.
 
     Parameters
     ----------
@@ -965,23 +1017,12 @@ class OLS(RegressorMixin, BaseEstimator):
             design.insert(0, "__constant__", 1.0)
 
         results = sm.OLS(y_, design).fit()
-        alpha = 1.0 - self.conflevel
-        conf = np.asarray(results._results.conf_int(alpha), dtype=float)
-
-        # se^2 * (X'X)^-1 for the design (intercept first, if fitted): needed to
+        # _cov_params_ is se^2 * (X'X)^-1 for the design (intercept first, if fitted): needed to
         # form prediction intervals at arbitrary new x via prediction_interval().
-        self._cov_params_ = np.asarray(results.cov_params(), dtype=float)
-
-        # statsmodels returns Series (indexed by column name) when fed a DataFrame,
-        # so always go through ``.values`` for positional access.
-        params = np.asarray(results.params.values if hasattr(results.params, "values") else results.params, dtype=float)
-        bse = np.asarray(results.bse.values if hasattr(results.bse, "values") else results.bse, dtype=float)
-        tvalues = np.asarray(
-            results.tvalues.values if hasattr(results.tvalues, "values") else results.tvalues, dtype=float
-        )
-        pvalues = np.asarray(
-            results.pvalues.values if hasattr(results.pvalues, "values") else results.pvalues, dtype=float
-        )
+        params = np.asarray(results.params, dtype=float)
+        inference = _inference(results, alpha=1.0 - self.conflevel)
+        bse, tvalues, pvalues, conf = inference.bse, inference.tvalues, inference.pvalues, inference.conf
+        self._cov_params_ = inference.cov
 
         # Populate attributes.
         self.n_samples_ = n_samples
@@ -1013,10 +1054,8 @@ class OLS(RegressorMixin, BaseEstimator):
 
         self.fitted_values_ = np.asarray(results.fittedvalues, dtype=float)
         self.r2_ = float(results.rsquared)
-        self.adj_r2_ = float(results.rsquared_adj)
-        self.se_ = float(np.sqrt(results.scale))
-        self.f_statistic_ = float(results.fvalue) if results.fvalue is not None else float("nan")
-        self.f_pvalue_ = float(results.f_pvalue) if results.f_pvalue is not None else float("nan")
+        self.adj_r2_, self.se_ = inference.adj_r2, inference.se
+        self.f_statistic_, self.f_pvalue_ = inference.f_statistic, inference.f_pvalue
 
         # Residuals are written into a vector of the original shape (NaN where rows were dropped).
         self.residuals_ = np.full(n_original, np.nan)

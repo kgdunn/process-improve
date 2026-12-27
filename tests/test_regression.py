@@ -132,14 +132,14 @@ def test_inconsistent_sizes() -> None:
         multiple_linear_regression(rng.normal(size=(5, 2)), rng.normal(size=7))
 
     # n = 5, k = 4 + intercept = 5: exactly saturated, so it fits, but there are no
-    # residual degrees of freedom. R2 is 1 by construction and the standard errors are
-    # infinite, so the coefficients carry no usable inference.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
+    # residual degrees of freedom. R2 is 1 by construction and the standard errors are 0 / 0:
+    # NaN, where they were infinite, so the coefficients carry no usable inference.
+    with pytest.warns(RuntimeWarning, match=r"5 coefficients and 5 rows") as record:
         saturated = multiple_linear_regression(rng.normal(size=(5, 4)), rng.normal(size=5))
 
+    assert len(record) == 1
     assert saturated["R2"] == pytest.approx(1.0)
-    assert np.isinf(np.asarray(saturated["standard_errors"])).all()
+    assert np.isnan(np.asarray(saturated["standard_errors"])).all()
 
     # n = 5, k = 5 + intercept = 6: more columns than rows, so it cannot be fitted.
     with pytest.raises(ValueError, match=r"N >= K"):
@@ -935,10 +935,32 @@ def test_ols_names_a_series_predictor_after_the_series() -> None:
     assert named.intercept_ == pytest.approx(plain.intercept_)
 
 
+@pytest.mark.parametrize("fit_intercept", [True, False])
+def test_ols_with_as_many_rows_as_coefficients_solves_them_and_says_what_it_cannot_estimate(
+    fit_intercept: bool,
+) -> None:
+    """The coefficients solve the equations, and nothing that rests on the error is given a value, or infinity."""
+    rng = np.random.default_rng(2)
+    k = 4
+    X, y = rng.normal(size=(k, k - fit_intercept)), rng.normal(size=k)
+    with pytest.warns(RuntimeWarning, match=r"^The fit has 4 coefficients and 4 rows") as record:
+        model = OLS(fit_intercept=fit_intercept).fit(X, y)
+    assert [w.filename for w in record] == [__file__], "one warning, and none of NumPy's"
+    solved = np.linalg.solve(np.column_stack([np.ones(k), X]) if fit_intercept else X, y)
+    np.testing.assert_allclose(model.coefficients_, solved[int(fit_intercept) :])
+    np.testing.assert_allclose(model.predict(X), y)
+    assert (model.r2_, model.df_resid_) == (pytest.approx(1.0), 0)
+    for name in ("standard_errors_", "t_values_", "p_values_", "conf_intervals_", "conf_interval_intercept_"):
+        assert np.isnan(getattr(model, name)).all(), name
+    for name in ("standard_error_intercept_", "adj_r2_", "se_", "f_statistic_", "f_pvalue_"):
+        assert np.isnan(getattr(model, name)), name
+    interval = model.prediction_interval(X)
+    assert np.isnan([interval["lower"], interval["upper"]]).all()
+
+
 def test_ols_summary_says_when_the_f_statistic_is_not_available() -> None:
     """A line through two points has no residual degrees of freedom, so there is no F-test to quote."""
-    # statsmodels divides by those zero degrees of freedom on the way; that is the case under test.
-    with np.errstate(divide="ignore", invalid="ignore"):
+    with pytest.warns(RuntimeWarning, match="none is left to estimate the error from"):
         model = OLS().fit([1.0, 2.0], [1.0, 3.0])
     assert model.is_fitted_
     assert "F-statistic: not available" in model.summary().splitlines()
