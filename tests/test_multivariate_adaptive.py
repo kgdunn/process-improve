@@ -1936,6 +1936,23 @@ def test_adaptive_pls_fits_arrays_with_missing_cells(synthetic_pls_data: tuple[p
     assert list(model.predict(x[:2]).columns) == [0]
 
 
+def test_adaptive_pls_refuses_a_component_the_data_cannot_give() -> None:
+    """Six columns built from two latent variables give two components: a third is refused by name, as PLS does.
+
+    The training fit is asked for the model's own number of components. Asked for as many as the data give
+    instead, it would end at two without a word, and the adaptive model would go on with a third that is
+    rounding error.
+    """
+    rng = np.random.default_rng(3)
+    latent = rng.standard_normal((60, 2))
+    X = pd.DataFrame(latent @ rng.standard_normal((2, 6)))
+    Y = pd.DataFrame(latent @ rng.standard_normal((2, 1)) + 0.1 * rng.standard_normal((60, 1)))
+    assert np.linalg.matrix_rank(X.to_numpy()) == 2
+    assert AdaptivePLS(n_components=2).fit(X, Y).n_components_ == 2
+    with pytest.raises(NotEnoughVarianceError, match=r"no variance left in the data array for X: .* component 2\.$"):
+        AdaptivePLS(n_components=3).fit(X, Y)
+
+
 def test_the_training_spe_limit_of_adaptive_pls_by_hand(synthetic_pls_data: tuple[pd.DataFrame, pd.DataFrame]) -> None:
     """The SPE of each training row after A components, its limit at conf_level, from the kernel model by hand."""
     X, Y = synthetic_pls_data
