@@ -20,8 +20,10 @@ from process_improve.experiments.designs_response_surface import dsd_run_count
 from process_improve.experiments.designs_screening import plackett_burman_runs
 from process_improve.experiments.factor import Constraint, Factor, Response
 from process_improve.experiments.strategy.budget import (
+    CCD_HALF_FRACTION_FROM,
     allocate_budget,
     estimate_confirmation_runs,
+    estimate_rsm_runs,
     estimate_screening_runs,
 )
 from process_improve.experiments.strategy.domain_templates import get_domain_template
@@ -539,7 +541,7 @@ def _screening_transition_rules() -> list[TransitionRule]:
         ),
         TransitionRule(
             condition="Curvature detected via center points",
-            action="augment_to_ccd",
+            action="proceed_to_optimization",
             fallback="proceed_to_optimization",
         ),
     ]
@@ -638,6 +640,20 @@ def _optimal_rsm_design(spec: DOEProblemSpec, factors: list[Factor]) -> tuple[st
     return "d_optimal", params, reason
 
 
+def _box_behnken_reason(n_factors: int) -> str:
+    """Say what a Box-Behnken design avoids, and its runs beside those of the CCD the planner would build instead.
+
+    Both designs would have the same center runs, so the difference holds for any number of them.
+    """
+    more = estimate_rsm_runs(n_factors, "box_behnken") - estimate_rsm_runs(n_factors, "ccd")
+    runs = f"{abs(more)} {'more' if more > 0 else 'fewer'} runs than" if more else "as many runs as"
+    cube = "a half fraction of the" if n_factors >= CCD_HALF_FRACTION_FROM else "the full"
+    return (
+        "A Box-Behnken design has no run with every factor at an end of its range. It takes "
+        f"{runs} a face-centered CCD on {cube} 2^{n_factors} factorial with the same center runs."
+    )
+
+
 def _rsm_design(
     spec: DOEProblemSpec,
     factors: list[Factor],
@@ -660,15 +676,15 @@ def _rsm_design(
     # Box-Behnken designs exist for 3 to 7 factors.
     if has_screening and domain_pref in ("ccd", "ccd_face_centered", None):
         reason = (
-            "A face-centered CCD adds axial and center runs to a two-level base, with every run inside the factor "
-            "ranges."
+            "The face-centered CCD is a new design, complete with its own two-level runs, and keeps every run inside "
+            "the factor ranges: no screening run is counted in it."
         )
     elif 3 <= n_rsm <= 7 and (domain_pref == "box_behnken" or not has_screening):
-        return "box_behnken", params, "BBD for response surface modeling - fewer runs, avoids extreme corners."
+        return "box_behnken", params, _box_behnken_reason(n_rsm)
     else:
         reason = "Face-centered CCD keeps every run within the factor ranges."
     params["alpha"] = "face_centered"
-    if n_rsm >= 6:
+    if n_rsm >= CCD_HALF_FRACTION_FROM:
         params["cube"] = "fractional"  # a resolution V half fraction, not the full 2^k cube
     return "ccd", params, reason
 
@@ -679,8 +695,12 @@ def _select_rsm_design(
     template: dict[str, Any],
     has_screening: bool,
 ) -> ExperimentalStage | None:
-    """Select the RSM optimization design."""
-    if not spec.goal_includes_optimization and classification["n_factors"] > 5:
+    """Select the RSM optimization design.
+
+    Six factors or more with no response get a screening stage only; without one, this stage is the plan's only
+    source of a model, and is always planned.
+    """
+    if has_screening and not spec.goal_includes_optimization and classification["n_factors"] > 5:
         return None
     stage_number = 2 if has_screening else 1
     if spec.has_mixture and spec.n_continuous == 0:
@@ -731,9 +751,19 @@ def _build_confirmation_stage(
     spec: DOEProblemSpec,
     stage_number: int,
     min_confirmation: int = 3,
+    *,
+    has_optimization: bool = True,
 ) -> ExperimentalStage:
-    """Build the confirmation stage (always included)."""
+    """Build the confirmation stage (always included), which names the model it confirms."""
     n_runs = estimate_confirmation_runs(min_confirmation)
+    confirmed = (
+        "Run replicates at the predicted optimum to verify the model predictions. "
+        if has_optimization
+        else (
+            "No response is given, so no optimization stage is planned (pass responses to plan one): run replicates "
+            "at the best settings that the model of the screening runs predicts, to verify that model. "
+        )
+    )
     return ExperimentalStage(
         stage_number=stage_number,
         stage_name="Confirmation",
@@ -742,7 +772,7 @@ def _build_confirmation_stage(
         factors=spec.factor_names,
         estimated_runs=n_runs,
         purpose=(
-            "Run replicates at the predicted optimum to verify the model predictions. "
+            f"{confirmed}"
             "Compare their mean with the prediction interval for the mean of that many runs (analyze_experiment "
             "with analysis_type='confirmation_test' reports the verdict as 'confirmed')."
         ),
@@ -1527,7 +1557,7 @@ def recommend_strategy(  # noqa: C901, PLR0913
 
     # Confirmation stage (always)
     min_conf = template.get("min_confirmation", 3)
-    confirmation = _build_confirmation_stage(spec, len(stages) + 1, min_conf)
+    confirmation = _build_confirmation_stage(spec, len(stages) + 1, min_conf, has_optimization=rsm is not None)
     stages.append(confirmation)
 
     # --- Apply modifiers ---

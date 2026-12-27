@@ -728,7 +728,7 @@ class TestAliasingExplanation:
         explanation = result["explanation"]
         assert "full resolution" not in explanation
         assert "independently estimable" not in explanation
-        assert "A:B with C:D (|r| = 0.33)" in explanation
+        assert "A:B with C:D (|r| = 0.33, variance inflation 1.50)" in explanation
         assert "not a regular fraction" in explanation
         assert abs(self._correlation(result["augmented_design"], "A:B", "C:D")) == pytest.approx(1 / 3)
 

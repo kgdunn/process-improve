@@ -81,8 +81,9 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
             ),
             "intermediate": (
                 "Fermentation has high biological variability, so extra center points (5+) are "
-                "recommended for reliable error estimation. Sequential CCD augmentation from "
-                "the factorial base is preferred over BBD because it reuses screening runs. "
+                "recommended for reliable error estimation. A CCD is preferred over BBD: its "
+                "two-level part can be the runs of a two-level screening design in the same factors, "
+                "though a plan counts every CCD as a new design. "
                 "Long experiment times (days to weeks) make run efficiency critical."
             ),
         },

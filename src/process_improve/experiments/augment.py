@@ -182,14 +182,64 @@ def _effect_columns(design: pd.DataFrame, factor_names: list[str]) -> dict[str, 
     return columns
 
 
-def _alias_changes(before: pd.DataFrame, after: pd.DataFrame, factor_names: list[str]) -> list[str]:
+def _estimable(columns: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """Say which of these centered, unit-length columns a model of them all estimates, and their variance inflation.
+
+    A term is estimable when no combination of the other columns gives its column. The variance inflation factor is
+    the variance of its coefficient over what it would be with the column uncorrelated with the others.
+    """
+    x = np.column_stack(columns)
+    inverse = np.linalg.pinv(x, rcond=1e-10)
+    return np.abs(np.diag(inverse @ x) - 1) < 1e-6, (inverse**2).sum(axis=1)
+
+
+def _separated_pairs(
+    columns: dict[str, np.ndarray],
+    pairs: dict[tuple[str, str], float],
+    factor_names: list[str],
+    block: list[np.ndarray],
+) -> list[str]:
+    """Say what the combined design gives of each pair of effects that were aliased and are now correlated.
+
+    ``pairs`` holds each pair's correlation. A pair is looked for in the model of every main effect and two-factor
+    interaction, and, where the runs do not estimate both effects there, in the model of the main effects and the pair.
+    ``block`` holds the contrast of the new runs' own block, or nothing: a shift between the two blocks is a term of
+    both models, and the last line then says so.
+    """
+    everywhere = dict(zip(columns, zip(*_estimable([*columns.values(), *block]), strict=True), strict=False))
+    groups: dict[str, list[str]] = {
+        "Now estimable together, in the model of every main effect and two-factor interaction": [],
+        "Now estimable together, in a model of the main effects and the pair, not of every interaction": [],
+        "Now correlated, no longer aliased in full, but not estimable together beside the main effects": [],
+    }
+    in_full, alone, neither = groups.values()
+    for (a, b), r in pairs.items():
+        found, group = [everywhere[a], everywhere[b]], in_full
+        if not all(estimable for estimable, _ in found):
+            terms = list(dict.fromkeys([a, b, *(n for n in factor_names if n in columns)]))
+            fits, inflation = _estimable([*(columns[n] for n in terms), *block])
+            found, group = list(zip(fits[:2], inflation[:2], strict=True)), alone if fits[:2].all() else neither
+        # rounded first, so that rounding error does not write one value, 1.875, as 1.87 and as 1.88
+        factors = list(dict.fromkeys(f"{round(inflation, 9):.2f}" for _, inflation in found))
+        precision = "" if group is neither else f", variance inflation {' and '.join(factors)}"
+        group.append(f"{a} with {b} (|r| = {r:.2f}{precision})")
+    lines = [f"  {words}: {'; '.join(group)}." for words, group in groups.items() if group]
+    if block:
+        lines.append("  Each of these models holds the shift between the existing runs and the block of the new runs.")
+    return lines
+
+
+def _alias_changes(
+    before: pd.DataFrame, after: pd.DataFrame, factor_names: list[str], *, blocked: bool = False
+) -> list[str]:
     """Describe how the aliasing among main effects and two-factor interactions changed.
 
     Pairs of effects whose columns are identical (up to sign) in the existing design
     are aliased; each pair is then looked up in the augmented design. A pair is only
-    reported as separated when the two columns are uncorrelated there: a pair that
-    is merely correlated (a semifold leaves ``|r| = 1/3``) still cannot be estimated
-    independently, and a pair the new runs do not touch stays fully aliased.
+    reported as uncorrelated when the two columns are so there. A pair that is
+    correlated (a semifold leaves ``|r| = 1/3``) is reported with the model in which the
+    runs estimate both effects, and their variance inflation (see
+    :func:`_separated_pairs`); a pair the new runs do not touch stays fully aliased.
     Interactions of three or more factors are not considered, and mixture blends get no
     lines: their proportions sum to 1, so they have no main effects to alias.
     """
@@ -208,7 +258,7 @@ def _alias_changes(before: pd.DataFrame, after: pd.DataFrame, factor_names: list
 
     r_after = {(a, b): abs(float(cols_after[a] @ cols_after[b])) for a, b in pairs}
     still = [f"{a} = {b}" for (a, b), r in r_after.items() if r > 1 - _ALIAS_TOL]
-    partial = [f"{a} with {b} (|r| = {r:.2f})" for (a, b), r in r_after.items() if _ALIAS_TOL < r <= 1 - _ALIAS_TOL]
+    partial = {pair: r for pair, r in r_after.items() if _ALIAS_TOL < r <= 1 - _ALIAS_TOL}
     involved = {name for pair in pairs for name in pair}
     cleared = [n for n in names if n in involved and all(r <= _ALIAS_TOL for pair, r in r_after.items() if n in pair)]
 
@@ -216,10 +266,9 @@ def _alias_changes(before: pd.DataFrame, after: pd.DataFrame, factor_names: list
     if cleared:
         lines.append(f"  Now uncorrelated with every effect they were aliased with: {', '.join(cleared)}.")
     if partial:
-        lines.append(
-            "  Partially de-aliased, still correlated and so not estimable independently of each other: "
-            f"{'; '.join(partial)}."
-        )
+        new = np.arange(len(after)) >= len(before)
+        contrast = (new - new.mean()) / np.linalg.norm(new - new.mean())
+        lines.extend(_separated_pairs(cols_after, partial, factor_names, [contrast] if blocked else []))
     if still:
         lines.append(f"  Still fully aliased: {'; '.join(still)}.")
     return lines
@@ -246,6 +295,8 @@ def _explain_changes(
     generators: list[str] | None = None,
     extra_notes: list[str] | None = None,
     resolution_after: int | str | None = None,
+    *,
+    blocked: bool = False,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """Generate before/after comparison narrative.
 
@@ -262,6 +313,8 @@ def _explain_changes(
     resolution_after : int, "full" or None
         The augmented design's resolution, ``"full"`` for a full factorial, or
         None when it is not a regular fraction (or not known).
+    blocked : bool
+        Whether the new runs are a block of their own, whose effect is then in each model.
 
     Returns
     -------
@@ -296,7 +349,7 @@ def _explain_changes(
     if "residual" in dof_before and "residual" in dof_after:
         lines.append(f"Residual degrees of freedom: {dof_before['residual']} -> {dof_after['residual']}.")
 
-    alias_lines = _alias_changes(before, after, factor_names)
+    alias_lines = _alias_changes(before, after, factor_names, blocked=blocked)
     lines.extend(alias_lines)
 
     # Extra notes from the handler
@@ -413,14 +466,14 @@ def _augment_semifold(ctx: _AugmentContext) -> dict[str, Any]:
             broken_strs = [_signed_word_str(w, s, ctx.factor_names) for w, s in broken]
             notes.append(
                 f"Words containing {fold_factor} ({', '.join(broken_strs)}) now hold in only part of the runs: "
-                "effects aliased through them are partially de-aliased, not independent. The combined design is "
+                "effects aliased through them are now correlated, no longer aliased in full. The combined design is "
                 "not a regular fraction, so it has no resolution in the usual sense."
             )
             if ctx.new_runs_block:
                 notes.append(_confounded_words_note(broken_strs))
 
     explanation, before_m, after_m = _explain_changes(
-        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
+        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes, blocked=ctx.new_runs_block
     )
 
     return {
@@ -554,7 +607,7 @@ def _augment_axial_check_blends(ctx: _AugmentContext, df: pd.DataFrame) -> dict[
         "They put runs inside the simplex, where the fit of the model can be checked.",
     ]
     explanation, before_m, after_m = _explain_changes(
-        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
+        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes, blocked=ctx.new_runs_block
     )
 
     return {
@@ -756,7 +809,7 @@ def _augment_add_axial_points(ctx: _AugmentContext) -> dict[str, Any]:
         notes.append(message)
         warnings.warn(message, UserWarning, stacklevel=user_stacklevel())
     explanation, before_m, after_m = _explain_changes(
-        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
+        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes, blocked=ctx.new_runs_block
     )
 
     return {
@@ -1057,7 +1110,7 @@ def _augment_add_runs_optimal(ctx: _AugmentContext) -> dict[str, Any]:
         limits = "; ".join(c.expression for c in ctx.region.constraints)
         notes.append(f"The new runs keep to the region's limits: {limits}.")
     explanation, before_m, after_m = _explain_changes(
-        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
+        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes, blocked=ctx.new_runs_block
     )
 
     return {
@@ -1111,7 +1164,7 @@ def _augment_add_runs_space_filling(ctx: _AugmentContext) -> dict[str, Any]:
         limits = "; ".join(c.expression for c in ctx.region.constraints)
         notes.append(f"The new runs keep to the region's limits: {limits}.")
     explanation, before_m, after_m = _explain_changes(
-        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
+        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes, blocked=ctx.new_runs_block
     )
 
     return {
@@ -1324,7 +1377,7 @@ def _augment_upgrade_to_rsm(ctx: _AugmentContext) -> dict[str, Any]:
         warnings.warn(message, UserWarning, stacklevel=user_stacklevel())
 
     explanation, before_m, after_m = _explain_changes(
-        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes
+        ctx.existing_design, augmented, ctx.factor_names, ctx.generators, notes, blocked=ctx.new_runs_block
     )
 
     return {
@@ -1567,6 +1620,51 @@ def _resolve_factor_names(design: pd.DataFrame, factor_names: list[str] | None) 
     return names
 
 
+#: The augmentations that take 0 as the middle of every numeric factor: they place runs there, or about it.
+_ABOUT_ZERO = frozenset({"add_axial_points", "add_center_points", "foldover", "semifold", "upgrade_to_rsm"})
+
+#: A two-level column whose middle is within this fraction of its range from 0 is centered: settings read off a
+#: plant's instruments miss the planned ones by a little.
+_OFF_CENTER = 0.1
+
+
+def _refuse_off_center(design: pd.DataFrame, augmentation_type: str, folded: tuple[str, ...] | None) -> None:
+    """Refuse numeric factors whose levels are not centered on 0, for an augmentation that places runs about 0.
+
+    Levels of 0 and 1, say, put the middle of the factor at 0.5: a run at 0 repeats its low level, axial runs
+    around 0 are not around the design, and a change of sign is not a change of level. A fold on named factors
+    (``folded``) changes the sign of those alone, so only they are judged.
+
+    Raises
+    ------
+    ValueError
+        If a numeric column has two levels whose middle is not 0, or more levels all on one side of 0. Mixture
+        blends are proportions, and are placed on their simplex instead.
+    """
+    if augmentation_type not in _ABOUT_ZERO or _are_blends(design):
+        return
+    found = []
+    for name in folded or design.columns:  # the factors that are not folded on keep their levels, whatever they are
+        if not pd.api.types.is_numeric_dtype(design[name]):
+            continue
+        levels = np.unique(design[name].dropna().to_numpy(dtype=float).round(9)).tolist()
+        if len(levels) < 2:
+            continue
+        low, high = levels[0], levels[-1]
+        uneven = len(levels) == 2 and abs(low + high) / 2 > _OFF_CENTER * (high - low)
+        if uneven or low >= 0 or high <= 0:
+            found.append(f"{name} ({', '.join(f'{v:g}' for v in levels[:5])}{', ...' if len(levels) > 5 else ''})")
+    if found:
+        msg = (
+            f"{augmentation_type!r} places runs about 0, the middle of a factor in coded units (-1 to +1), and the "
+            f"levels of these columns are not centered on 0: {few_names(found)}. Pass each factor coded as "
+            "(value - middle of its range) / (half its range), so that a low of 0 and a high of 1 become -1 and +1. "
+            "If the columns are coded so already, and the runs do not reach both ends, pass region= with the "
+            "factors' ranges."
+        )
+        raise ValueError(msg)
+
+
 #: The augmentations that take a categorical factor. The others place runs between or beyond its levels.
 _FOR_LABELS = frozenset({"add_center_points", "foldover", "replicate", "semifold"})
 
@@ -1654,6 +1752,10 @@ def augment_design(  # noqa: PLR0913
     ----------
     existing_design : DataFrame
         The current design matrix with factor columns in coded units (-1/+1).
+        Levels not centered on 0, such as 0 and 1, are refused by the augmentations that
+        place runs about 0 (``"foldover"``, ``"semifold"``, ``"add_center_points"``,
+        ``"add_axial_points"`` and ``"upgrade_to_rsm"``), unless *region* gives the ranges.
+        A fold with *fold_on* judges the factors it names, and no other.
         Only the factor columns are augmented and returned; see *factor_names*.
         A categorical factor, whose levels are labels, is taken by
         ``"replicate"``, ``"add_center_points"`` (the center runs are spread
@@ -1784,7 +1886,8 @@ def augment_design(  # noqa: PLR0913
     ValueError
         If *augmentation_type* is unknown, if required parameters are missing
         for the requested augmentation, if a column would be treated as a
-        factor without looking like one (see *factor_names*), if *hard_limits*
+        factor without looking like one (see *factor_names*), if a factor's levels
+        are not centered on 0 (see *existing_design*), if *hard_limits*
         names a column that is not a factor, if *fold_on* is given for an
         augmentation that folds no runs, names a factor twice or one that is not in
         the design, or names more than one for ``"semifold"``, if *new_runs_block*
@@ -1843,6 +1946,9 @@ def augment_design(  # noqa: PLR0913
             "pass the runs to generate_design(..., design_type='d_optimal', fixed_runs=...)."
         )
         raise ValueError(msg)
+    folded = _fold_factors(fold_on, augmentation_type, factor_names)
+    if region is None:  # a region's ranges say what the design's -1 and +1 are
+        _refuse_off_center(existing_design[factor_names], augmentation_type, folded)
     if axial_distance is not None and augmentation_type != "add_axial_points":
         msg = f"axial_distance is for 'add_axial_points' only; got augmentation_type={augmentation_type!r}."
         raise ValueError(msg)
@@ -1860,7 +1966,7 @@ def augment_design(  # noqa: PLR0913
         augmentation_type=augmentation_type,
         target_model=target_model,
         n_additional_runs=n_additional_runs,
-        fold_on=_fold_factors(fold_on, augmentation_type, factor_names),
+        fold_on=folded,
         alpha=alpha,
         generators=generators,
         random_state=random_state,

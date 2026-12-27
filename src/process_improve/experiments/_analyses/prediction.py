@@ -115,6 +115,17 @@ def _groups_of_settings(new_points: pd.DataFrame) -> list[list[int]]:
     return list(groups.values())
 
 
+def mean_half_width(ols_result: RegressionResultsWrapper, mean_se: float, n_runs: float, alpha: float) -> float:
+    """Return the half-width of the prediction interval for the mean of ``n_runs`` new runs at one setting.
+
+    It is ``q sqrt(mean_se**2 + s**2 / n_runs)``, with ``mean_se`` the standard error of the fitted mean
+    there, ``s**2`` the error variance of the fit and ``q`` its critical value
+    (:func:`~._shared.critical_value`). An interval announced before the runs are made and the one they
+    are judged against are both worked here, so they are the same interval.
+    """
+    return critical_value(ols_result, alpha) * float(np.sqrt(mean_se**2 + ols_result.scale / n_runs))
+
+
 def _mean_tests(
     ols_result: RegressionResultsWrapper,
     new_points: pd.DataFrame,
@@ -129,19 +140,18 @@ def _mean_tests(
     ``predicted +/- q sqrt(se_fit**2 + s**2 / m)``, with ``se_fit`` the standard error of the
     fitted mean there, ``s**2`` the error variance (the residual mean square, or the ``error``
     or ``sigma`` given in its place) and ``q`` the critical value that the interval for one run
-    has too (:func:`~._shared.critical_value`). ``observed`` holds the runs on the response's
+    has too (:func:`mean_half_width`). ``observed`` holds the runs on the response's
     own scale and on the model's. With ``weights`` the runs' mean is weighted and ``m`` is the
     sum of their weights.
     """
     raw, on_scale = observed
     counts = np.ones(len(new_points)) if weights is None else np.asarray(weights, dtype=float)
     settings = new_points if weights is None else new_points.drop(columns=weights.name)
-    critical = critical_value(ols_result, alpha)
     tests = []
     for members in _groups_of_settings(settings):
         first = summary.iloc[members[0]]
         predicted = float(first["mean"])
-        half = critical * float(np.sqrt(first["mean_se"] ** 2 + ols_result.scale / counts[members].sum()))
+        half = mean_half_width(ols_result, float(first["mean_se"]), counts[members].sum(), alpha)
         observed_mean = float(np.average(on_scale[members], weights=counts[members]))
         record: dict[str, Any] = {
             "settings": settings.iloc[members[0]].to_dict(),
