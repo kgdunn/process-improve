@@ -7,6 +7,7 @@ region, or the same call with every coefficient and limit multiplied by a consta
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -200,3 +201,54 @@ def test_a_desirability_outside_0_to_1_is_refused(d: float) -> None:
 def test_a_desirability_past_1_by_rounding_is_1() -> None:
     """0.1 + 0.2 + 0.7 and its like come out a digit past 1."""
     assert composite_desirability([1.0 + 4e-16, 1.0]) == 1.0
+
+
+# --- A smooth goal nearly fully met (EX7A-12) ---
+
+
+def straight(slopes: Sequence[float], intercept: float, name: str = "y") -> dict[str, Any]:
+    """Return a straight-line model in as many factors as there are slopes."""
+    factors = list("ABCDEF"[: len(slopes)])
+    terms = [{"term": "Intercept", "coefficient": intercept}]
+    terms += [{"term": f, "coefficient": s} for f, s in zip(factors, slopes, strict=True)]
+    return {"response_name": name, "factor_names": factors, "coefficients": terms}
+
+
+@pytest.mark.parametrize("low", [7.2, 7.9, 8.5, 9.5, 10.5, 11.1])
+def test_a_smooth_goal_of_a_straight_model_is_best_at_a_corner_however_well_it_is_met(low: float) -> None:
+    """The curve only rises as y falls, so the best setting is the corner with the lowest y, D = 0.9966 to 1."""
+    goal = {"goal": "minimize", "low": low, "high": 11.2, "shape": "smooth"}
+    found = optimize_responses([straight([1.571, -1.073, 0.419, 0.246], 9.576)], goals=[goal])["desirability"]
+    np.testing.assert_allclose(list(found["optimal_coded"].values()), [-1.0, 1.0, -1.0, -1.0], atol=1e-6)
+    assert math.isclose(found["predicted_responses"]["y"], 9.576 - 1.571 - 1.073 - 0.419 - 0.246, abs_tol=1e-6)
+    assert found["proven_optimal"] is True
+
+
+@pytest.mark.parametrize("seed", [1, 42])
+def test_a_smooth_goal_of_a_curved_model_is_best_at_its_peak_however_well_it_is_met(seed: int) -> None:
+    """With D above 0.99999 over an area, the setting is still the one of the highest y: 2 B x = -b."""
+    goal = {"goal": "maximize", "low": 20.0, "high": 30.0, "shape": "smooth"}
+    found = optimize_responses([second_order(PEAK)], goals=[goal], random_state=seed)["desirability"]
+    by_hand = np.linalg.solve([[-6.0, 1.5], [1.5, -3.0]], [-5.25, 2.0])
+    np.testing.assert_allclose(list(found["optimal_coded"].values()), by_hand, atol=1e-4)
+
+
+def test_two_smooth_goals_nearly_met_are_balanced_as_a_grid_balances_them() -> None:
+    """The setting's shortfall from 1, the weighted sum of exp(-u), is not beaten by a grid of 201 by 201."""
+    second = (30.0, 2.0, 4.0, 1.0, 2.0, 0.0)
+    models = [second_order(PEAK), second_order(second, name="z")]
+    goals = [
+        {"response": "y", "goal": "maximize", "low": 20.0, "high": 32.0, "shape": "smooth", "importance": 2.0},
+        {"response": "z", "goal": "minimize", "low": 40.0, "high": 50.0, "shape": "smooth"},
+    ]
+    found = optimize_responses(models, goals=goals)["desirability"]
+
+    def shortfall(a: Any, b: Any) -> Any:  # noqa: ANN401 - floats or arrays
+        at_limit, acceptable = 0.0, -math.log(-math.log(0.99))  # u where d is exp(-1), and where it is 0.99
+        up = at_limit + (acceptable - at_limit) * (surface(PEAK, a, b) - 20.0) / 12.0
+        down = acceptable + (at_limit - acceptable) * (surface(second, a, b) - 40.0) / 10.0
+        return (2.0 * np.exp(-up) + np.exp(-down)) / 3.0
+
+    axis = np.linspace(-1.0, 1.0, 201)
+    assert shortfall(*found["optimal_coded"].values()) <= shortfall(*np.meshgrid(axis, axis)).min() * (1.0 + 1e-6)
+    assert found["composite_desirability"] > 0.999

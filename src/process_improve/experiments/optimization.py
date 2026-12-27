@@ -55,6 +55,7 @@ from process_improve.experiments._desirability import (
     check_importances,
     individual_desirability,
     overall_desirability,
+    smooth_scale,
 )
 from process_improve.experiments._exact_optimum import StraightRegion, exact_optimum
 from process_improve.experiments._uniform_sampling import UniformSampler, _affine_form
@@ -2210,6 +2211,29 @@ def _check_desirability_goals(goals: list[dict[str, Any]]) -> None:
         raise ValueError(msg)
 
 
+def _log_shortfall(
+    evaluators: list[Callable[[np.ndarray], float]], goals: list[dict[str, Any]], importances: list[float] | None
+) -> Callable[[np.ndarray], float] | None:
+    """Return the logarithm of ``-log D`` to search for its lowest, or None where D itself is searched.
+
+    Every goal of smooth shape to maximize or minimize has ``d = exp(-exp(-u))``, with ``u`` a straight line
+    in the response. As D comes near 1 its slope vanishes, and a search on D stops wherever it is, a factor well
+    inside its bound. ``log(-log D) = log(sum w exp(-u))`` falls where D rises and keeps its slope at any height:
+    for one response it is ``-u``. A target or a linear ramp reaches 1, where this has no value.
+    """
+    if any(g["goal"] not in ("maximize", "minimize") or g.get("shape", "linear") != "smooth" for g in goals):
+        return None
+    at_zero, per_unit = np.array([smooth_scale(goal) for goal in goals]).T
+    weights = np.ones(len(goals)) if importances is None else np.array(importances, dtype=float)
+
+    def log_shortfall(x: np.ndarray) -> float:
+        exponents = -(at_zero + per_unit * np.array([f(x) for f in evaluators]))
+        largest = exponents.max()  # taken out of the sum, whose terms can be past a float's range
+        return float(largest + np.log(weights / weights.sum() @ np.exp(exponents - largest)))
+
+    return log_shortfall
+
+
 def _with_a_say(
     fitted_models: list[dict[str, Any]],
     evaluators: list[Callable[[np.ndarray], float]],
@@ -2294,18 +2318,21 @@ class _Scored:
         return point | _levels_at(self.labels, point["optimal_coded"])
 
 
-def _alternatives(results: list[optimize.OptimizeResult], n_alternatives: int) -> list[np.ndarray]:
+def _alternatives(
+    results: list[optimize.OptimizeResult], neg_composite: Callable[[np.ndarray], float], n_alternatives: int
+) -> list[np.ndarray]:
     """Return up to ``n_alternatives`` other optima of a search: nearly as good as the best, and far from it.
 
     The results are taken best first. One is kept when its composite desirability is at least
     :data:`_ALTERNATIVE_FRACTION` of the best's and it lies at least :data:`_ALTERNATIVE_DISTANCE`
     from the best and from every alternative kept before it, so each is a different choice.
     """
-    if n_alternatives == 0 or not results or -results[0].fun <= 0.0:
+    best = -neg_composite(results[0].x)
+    if best <= 0.0:
         return []
     kept = [results[0].x]
     for res in results[1:]:
-        if -res.fun < _ALTERNATIVE_FRACTION * -results[0].fun or len(kept) > n_alternatives:
+        if -neg_composite(res.x) < _ALTERNATIVE_FRACTION * best or len(kept) > n_alternatives:
             break
         if min(float(np.linalg.norm(res.x - x)) for x in kept) >= _ALTERNATIVE_DISTANCE:
             kept.append(res.x)
@@ -2376,6 +2403,8 @@ def _optimize_desirability(  # noqa: PLR0913
         d_vals = [individual_desirability(f(x), goal) for f, goal in zip(evaluators, goals, strict=True)]
         return -overall_desirability(d_vals, goals, importances)
 
+    objective = _log_shortfall(evaluators, goals, importances) or neg_composite
+
     # Multi-start: try center + random points.
     # SEC-33 (#282): the hard-coded ``42`` moved to the public signature
     # ``random_state=42`` (default preserves the previous deterministic
@@ -2392,6 +2421,8 @@ def _optimize_desirability(  # noqa: PLR0913
     # takes no starting points, which cost the most to find in a region whose factors can be left out.
     space = _at_levels(_search_space(factor_names, search_bounds, region, rng, n_starts=0), labels, factor_names)
     exact = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
+    if exact is not None:
+        exact.fun = objective(exact.x)  # to be compared with the search's results
     if exact is not None and exact.found.proven and space.gaps and not n_alternatives:
         results = [exact]
     else:
@@ -2399,23 +2430,24 @@ def _optimize_desirability(  # noqa: PLR0913
         # that widening the bounds actually widens where the search looks.
         # Where factors can be left out a search keeps its start's set of them, so more sets are started from.
         n_starts = (_STARTS_OVER_SETS if region is not None and region.gaps else 10) + 10 * n_alternatives
-        space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=neg_composite)
+        space = _search_space(factor_names, search_bounds, region, rng, n_starts, score=objective)
         space = _at_levels(space, labels, factor_names)
         space.constraints.extend(limits)
         space.starts[:0] = _first_starts(exact, evaluators, goals, space, accept)
-        results = _with_exact(_multistart_results(neg_composite, space, accept), exact, bool(space.gaps))
+        options = None if objective is neg_composite else _SLSQP_OPTIONS
+        results = _with_exact(_multistart_results(objective, space, accept, options), exact, bool(space.gaps))
     if not results:
         raise _no_optimum(region, limits)
-    proven = _is_proven(-results[0].fun, exact)
+    proven = _is_proven(-neg_composite(results[0].x), exact)
     if space.gaps and not proven:
         search = _SetSearch(fitted_models, factor_names, goals, importances)
         leaders = _of_different_sets(results, space, _SET_SEARCHES)
         results = sorted(
-            [*(search.best(neg_composite, space, accept, res) for res in leaders), *results], key=lambda res: res.fun
+            [*(search.best(objective, space, accept, res) for res in leaders), *results], key=lambda res: res.fun
         )
 
     best_result = results[0]
-    composite_d = float(-best_result.fun)
+    composite_d = -neg_composite(best_result.x)
     if composite_d <= 0.0:
         warnings.warn(
             "No setting in the search region was found where every response has a desirability above 0, so "
@@ -2428,7 +2460,7 @@ def _optimize_desirability(  # noqa: PLR0913
     proven = proven or _is_proven(composite_d, exact)  # the search over the sets may have reached the bound
     result = scored.at(best_result.x) | {"optimizer_success": bool(best_result.success), "proven_optimal": proven}
     if n_alternatives:
-        result["alternatives"] = [scored.at(x) for x in _alternatives(results, n_alternatives)]
+        result["alternatives"] = [scored.at(x) for x in _alternatives(results, neg_composite, n_alternatives)]
     return result
 
 
@@ -2462,7 +2494,8 @@ def _first_starts(
     return starts
 
 
-#: A searched setting whose composite desirability is within this fraction of the exact one's is as good.
+#: A searched setting whose objective, the composite desirability or its shortfall, is within this fraction of the
+#: exact one's is as good.
 _AS_GOOD = 1e-6
 
 
@@ -2484,7 +2517,7 @@ def _with_exact(
     """
     if exact is None or (searched and not left_out):
         return searched
-    if searched and searched[0].fun <= exact.fun * (1.0 - _AS_GOOD):
+    if searched and searched[0].fun <= exact.fun + _AS_GOOD * abs(exact.fun):
         return searched
     return [exact, *searched]
 
