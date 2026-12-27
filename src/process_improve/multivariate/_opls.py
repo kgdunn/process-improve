@@ -419,8 +419,10 @@ class OPLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator
             With keys:
 
             ``x_new`` : pd.Series of shape (n_features,)
-                Input vector (minimum-norm; zero orthogonal contribution) on the
-                original X scale.
+                Input vector whose orthogonal scores are zero, on the original X
+                scale. Of the inputs that differ along the orthogonal loadings, it
+                has the least score norm and Hotelling's T²; the shortest ``x``
+                with the same prediction is another point.
             ``predictive_score`` : float
                 The predictive score ``tau_p`` achieving the target.
             ``y_hat`` : float
@@ -453,7 +455,7 @@ class OPLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator
 
         tau_p = y_scaled / self._q_p  # single division (paper Eq. 28)
 
-        # Minimum-norm input: predictive contribution only, no orthogonal part.
+        # Predictive contribution only: every orthogonal score is 0. Not the shortest x (#1992).
         x_new_scaled = (tau_p * self._p_p).T  # (1, K)
         x_new_df = pd.DataFrame(x_new_scaled, columns=self._feature_names)
         if self._x_scaler is not None:

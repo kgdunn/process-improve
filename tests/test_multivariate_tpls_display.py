@@ -11,6 +11,7 @@ from __future__ import annotations
 import pathlib
 import re
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -136,3 +137,40 @@ def test_tpls_help_keeps_its_columns(tpls_pyphi_data: dict, monkeypatch: pytest.
 
     monkeypatch.setattr(TPLS.help, "__doc__", None)
     assert TPLS(n_components=2, d_matrix=tpls_pyphi_data["D"]).help() == ""
+
+
+@pytest.mark.parametrize("skip_f", [False, True], ids=["scaled-f", "f-as-given"])
+def test_tpls_display_results_gives_each_block_its_fraction_of_the_sum_of_squares(
+    tpls_pyphi_data: dict, skip_f: bool
+) -> None:
+    """#1992: a block's R2 is ``1 - SSQ(residual) / SSQ(start)`` over all its cells, not a mean of its groups' R2.
+
+    The start is scaled here from the raw data. With F scaled, three components explain 5.4% of it, where a
+    mean over its groups, of 162 to 9 columns each, printed 10.0.
+    """
+    raw = {**tpls_pyphi_data}
+    d_matrix = tpls_pyphi_data.pop("D")
+    start = {}
+    for block, groups in raw.items():
+        start[block] = 0.0
+        for frame in groups.values():
+            values = frame.to_numpy()
+            if not (block == "F" and skip_f):
+                values = (values - np.nanmean(values, axis=0)) / np.nanstd(values, axis=0, ddof=1)
+            start[block] += np.nansum(values**2) / (values.size if block == "D" else 1)
+    expected = []
+    for n_components in (1, 2, 3):
+        model = TPLS(n_components=n_components, d_matrix=d_matrix, skip_f_matrix_preprocessing=skip_f)
+        model.fit(DataFrameDict(tpls_pyphi_data))
+        residuals = {"D": model.d_mats, "Z": model.z_mats, "F": model.f_mats, "Y": model.y_mats}
+        left = {block: sum(np.sum(values**2) for values in groups.values()) for block, groups in residuals.items()}
+        expected.append([100 * (1 - left[block] / start[block]) for block in ("D", "Z", "F", "Y")])
+
+    def printed(cumulative: bool) -> np.ndarray:
+        lines = model.display_results(show_cumulative_stats=cumulative).splitlines()
+        rows = [line.split("|")[0].split()[2:] for line in lines if re.match(r"LV \d", line)]
+        return np.array(rows, dtype=float)
+
+    np.testing.assert_allclose(printed(cumulative=True), expected, atol=0.0501)
+    np.testing.assert_allclose(printed(cumulative=False), np.diff(expected, axis=0, prepend=0.0), atol=0.0501)
+    assert expected[-1][2] == pytest.approx(12.4 if skip_f else 5.4, abs=0.05)

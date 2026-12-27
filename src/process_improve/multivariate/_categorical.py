@@ -477,7 +477,7 @@ class MCA(CA):
     The raw eigenvalues of an indicator matrix are notoriously pessimistic: with
     :math:`Q` variables, much of the inertia is an artifact of the coding, and the
     first axes look as if they explain a small fraction when they explain nearly all of
-    the real association. ``correction`` reports that share honestly.
+    the real association. ``correction`` reports that fraction instead.
 
     Parameters
     ----------
@@ -678,7 +678,9 @@ class FAMD(TransformerMixin, BaseEstimator):
         One row per observation, one column per axis.
     column_coordinates_ : pd.DataFrame
         One row per numeric column and per categorical level (``"variable=level"``):
-        for a numeric column, its correlation with the axis.
+        for a numeric column, its correlation with the axis; for a level, the mean
+        coordinate of its rows times ``sqrt(p / eigenvalue)``, ``p`` being the fraction of
+        the rows that have it, so a rare level plots nearer the origin than its rows do.
     row_contributions_, column_contributions_ : pd.DataFrame
         Fraction of each axis's inertia from each observation, and from each numeric
         column or level; each column sums to 1.
@@ -928,8 +930,8 @@ class MFA(TransformerMixin, BaseEstimator):
     groups_ : dict[str, list[str]]
         The groups used: ``groups``, or the blocks' names and columns.
     group_weights_ : pd.Series
-        The weight each group's columns were multiplied by: one over its first
-        eigenvalue.
+        The weight of each group: one over its first eigenvalue. The group's columns were
+        multiplied by its square root.
     row_coordinates_ : pd.DataFrame
         One row per observation, one column per axis.
     partial_row_coordinates_ : dict[str, pd.DataFrame]
