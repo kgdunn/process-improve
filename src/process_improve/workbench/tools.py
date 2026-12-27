@@ -314,6 +314,24 @@ def _grown(loaded: _Loaded, spec: MvaFitInput) -> Model:
     )
 
 
+def _refuse_infinity(variant: Variant, table: pd.DataFrame, lost: list[dict[str, Any]]) -> None:
+    """Refuse a table with infinity in a column of the model, naming the column and the step that made it."""
+    for block in variant.blocks(table):
+        for name, values in ({} if block is None else block).items():
+            n_rows = int(np.isinf(values.to_numpy()).sum())
+            if n_rows:
+                made = [
+                    f"step {at['step']} ({at['description']})"
+                    for at in lost
+                    if at["column"] == name and at["n_infinite"]
+                ]
+                raise ValueError(
+                    f"The column {name!r} holds infinity in {n_rows} of {len(values)} rows, which a model cannot take. "
+                    + (f"It comes from {', '.join(made)}. " if made else "")
+                    + "Change the step, or leave those rows out with a drop_rows or filter_rows step after it."
+                )
+
+
 def _changes(parent: Model | None, model: Model) -> list[str]:
     """Say in words how a model differs from its parent."""
     if parent is None:
@@ -405,6 +423,9 @@ def _report(loaded: _Loaded, model: Model, fit: Fit, cv: CrossValidation | None,
         "Add a PCA or PLS model to a multivariate session and report its fit: R² (and Q² by cross-validation) "
         "per component, the T² and SPE limits, and the rows beyond them, each with the variables that set it apart; "
         "and each of its columns as fitted (after its steps, on its rows), to check that a transform worked. "
+        "`values_lost` lists each step that gave no number for some rows although the values it read are numbers, as "
+        "the logarithm of a negative value does: `n_missing` cells that the model then estimates, `n_infinite` "
+        "ones that no model takes. "
         "The report's `n_components` is the number fitted, which is lower than the number asked for when X has "
         "fewer columns; the session's model keeps the number asked for, in its `variant`. "
         "Grow a model from an earlier one with `parent` to change one thing at a time: leave rows out (they are "
@@ -432,8 +453,10 @@ def mva_fit(spec: MvaFitInput) -> dict[str, Any]:
     try:
         loaded = _load(spec.session)
         model = _grown(loaded, spec)
-        table = loaded.recipe_of(model).run(loaded.content)
+        recipe = loaded.recipe_of(model)
+        table, lost = recipe._applied(recipe.source.read(loaded.content))
         variant = Variant.from_dict(model.variant)
+        _refuse_infinity(variant, table, lost)
         cv = variant.cross_validate(table) if spec.cross_validate or spec.n_components == "auto" else None
         if spec.n_components == "auto" and cv is not None:
             variant = dataclasses.replace(variant, n_components=cv.n_components)
@@ -441,7 +464,10 @@ def mva_fit(spec: MvaFitInput) -> dict[str, Any]:
         fit = variant.fit(table)
         session = spec.session.model_copy(update={"models": [*spec.session.models, model]})
         return clean(
-            {"session": session.model_dump(mode="json"), "model": _report(loaded, model, fit, cv, spec.conf_level)}
+            {
+                "session": session.model_dump(mode="json"),
+                "model": _report(loaded, model, fit, cv, spec.conf_level) | {"values_lost": lost},
+            }
         )
     except EXPECTED as exc:
         return {"error": str(exc)}
@@ -521,8 +547,9 @@ class MvaPredictInput(BaseModel):
 def _new_table(loaded: _Loaded, model: Model, text: str) -> pd.DataFrame:
     """Read new rows as the source is read, then the model's steps."""
     source = dataclasses.replace(loaded.recipe.source, name="new rows", sha256=None)
-    table = dataclasses.replace(loaded.recipe_of(model), source=source).run(text.encode())
+    table, lost = loaded.recipe_of(model)._applied(source.read(text.encode()))
     _check_size(table)
+    _refuse_infinity(Variant.from_dict(model.variant), table, lost)
     return table
 
 

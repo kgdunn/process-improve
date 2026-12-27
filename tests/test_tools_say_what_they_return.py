@@ -451,3 +451,86 @@ def test_no_factor_of_a_generated_design_is_taken_for_a_response(design_type: st
     factors = [Factor(name=name, low=-1, high=1) for name in "ABC"]
     design = generate_design(factors, design_type=design_type, budget=20, random_state=1).design
     assert _responses_named(_evaluated(pd.DataFrame(design).to_dict("records"))) == []
+
+
+# ---------------------------------------------------------------------------
+# mva_fit: a recipe step that gives no number for some rows (INF-16, INF-17)
+# ---------------------------------------------------------------------------
+
+
+def _fitted_with(session: dict, *steps: dict, **options: object) -> dict:
+    """Return what ``mva_fit`` answers for a PCA of the session's table after ``steps``."""
+    request = {"session": session, "name": "M", "kind": "PCA", "cross_validate": False, "add_steps": list(steps)}
+    return execute_tool_call("mva_fit", request | options)
+
+
+@pytest.mark.parametrize("expression", ["1 / 0", "a + 1 / 0", "0 ** -1 * a"])
+def test_a_division_of_constants_by_zero_is_an_error_of_its_step(session: dict, expression: str) -> None:
+    """The tool answers with the step, where Python's ZeroDivisionError came out of it."""
+    error = _fitted_with(session, {"kind": "add_column", "name": "z", "expression": expression})["error"]
+    assert error.startswith(f"Step 1 (Add the column z = {expression}) failed")
+
+
+@pytest.mark.parametrize(
+    ("expression", "n_rows"),
+    [("a / c", 1), ("a / 0", 20), ("log(c)", 1)],  # c is 0 in the first row alone
+)
+def test_infinity_is_an_error_that_names_its_step(session: dict, expression: str, n_rows: int) -> None:
+    """The refusal gives the column, the rows and the step, not scikit-learn's "Input X contains infinity"."""
+    error = _fitted_with(session, {"kind": "add_column", "name": "z", "expression": expression})["error"]
+    assert f"'z' holds infinity in {n_rows} of 20 rows" in error
+    assert f"step 1 (Add the column z = {expression})" in error
+
+
+def test_rows_of_infinity_that_a_later_step_leaves_out_do_no_harm(session: dict) -> None:
+    """A division by a cell of 0 is reported and is not refused, so the row can be filtered out as before."""
+    divide = {"kind": "add_column", "name": "z", "expression": "abs(a) / c"}
+    leave_out = {"kind": "filter_rows", "expression": "z < 1e9", "reason": "c is 0"}
+    model = _fitted_with(session, divide, leave_out)["model"]
+    assert model["n_rows_fitted"] == 19
+    assert [(at["step"], at["n_infinite"], at["n_missing"]) for at in model["values_lost"]] == [(1, 1, 0)]
+
+
+@pytest.mark.parametrize("function", ["log10", "sqrt"])
+def test_values_outside_a_functions_domain_are_counted_and_named(session: dict, function: str) -> None:
+    """Each negative value of ``a`` becomes a missing cell, which the result counts and a warning names."""
+    a = np.random.default_rng(5).normal(size=(20, 2)).round(3)[:, 0]
+    result = _fitted_with(session, {"kind": "transform", "column": "a", "function": function})
+    (lost,) = result["model"]["values_lost"]
+    n_negative = int((a < 0).sum())
+    assert (lost["step"], lost["column"], lost["n_missing"], lost["n_infinite"]) == (1, "a", n_negative, 0)
+    (warning,) = result["library_warnings"]
+    assert f"Step 1 (Transform a with {function}) gave a missing cell in {n_negative} of 20 rows" in warning["message"]
+    assert "values_lost" in _description("mva_fit")
+
+
+def test_a_cell_that_was_missing_before_the_step_is_not_counted() -> None:
+    """Only a value that was a number is lost: a missing cell and a text are passed over, and so is an integer."""
+    text = "id,a,b,lot\n" + "\n".join(f"{i},{'' if i == 2 else i + 1},{(i * 7) % 5},x" for i in range(10))
+    opened = execute_tool_call("mva_open", {"source": {"csv": text}})["session"]
+    steps = [
+        {"kind": "transform", "column": "a", "function": "log"},
+        {"kind": "add_column", "name": "same", "expression": "lot == 'x'"},
+        {"kind": "add_column", "name": "one", "expression": "1 / 1"},
+    ]
+    result = _fitted_with(opened, *steps, x_columns=["a", "b"])
+    assert result["model"]["values_lost"] == []
+    assert "library_warnings" not in result
+
+
+def test_infinity_in_new_rows_is_refused_by_name(session: dict) -> None:
+    """New rows go through the steps of the model, and through the same check."""
+    transform = {"kind": "transform", "column": "c", "function": "log10", "constant": 1}
+    fitted = _fitted_with(session, transform)
+    request = {"session": fitted["session"], "model": "M", "csv": "id,a,b,c\nnew,0.1,0.2,-1\n"}
+    error = execute_tool_call("mva_predict", request)["error"]
+    assert "'c' holds infinity in 1 of 1 rows" in error
+
+
+def test_infinity_in_the_source_is_refused_without_blaming_a_step() -> None:
+    """A cell of the file that reads as infinity comes from no step."""
+    text = "id,a,b\n" + "\n".join(f"{i},{'inf' if i == 3 else i},{(i * 7) % 5}" for i in range(10))
+    opened = execute_tool_call("mva_open", {"source": {"csv": text}})["session"]
+    error = _fitted_with(opened)["error"]
+    assert "'a' holds infinity in 1 of 10 rows" in error
+    assert "It comes from" not in error

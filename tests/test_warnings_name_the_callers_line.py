@@ -49,6 +49,7 @@ from process_improve.experiments import (
     variance_dispersion,
     visualize_doe,
 )
+from process_improve.experiments._tools.evaluate_design import EvaluateDesignInput, evaluate_design_tool
 from process_improve.experiments.models import lm
 from process_improve.interactions import interaction_terms
 from process_improve.monitoring import ControlChart, calculate_cpk
@@ -89,6 +90,7 @@ from process_improve.sensory import (
 from process_improve.sensory import latent_class as _latent_class
 from process_improve.sensory import mixed_logit as _mixed_logit
 from process_improve.univariate import ttest_paired
+from process_improve.workbench import Recipe, SourceFile, Transform
 
 _RNG = np.random.default_rng(0)
 #: Thirty rows of four columns and one response that depends on three of them.
@@ -942,6 +944,20 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Tool safety: a DEFAULT_* name is deprecated": (
         lambda: tool_safety.DEFAULT_TIMEOUT_S,
         r"tool_safety\.DEFAULT_TIMEOUT_S is deprecated",
+    ),
+    "Workbench: a step that gives no number for some rows": (
+        lambda: Recipe(SourceFile("t.csv"), (Transform("a", "log10"),)).apply(pd.DataFrame({"a": [-1.0, 0.0, 10.0]})),
+        r"^Step 1 \(Transform a with log10\) gave a missing cell in 1 of 3 rows and infinity in 1 of 3 rows",
+    ),
+    "Tool evaluate_design: a response left in the design matrix": (
+        lambda: evaluate_design_tool(
+            EvaluateDesignInput(
+                design_matrix=[
+                    {"A": a, "B": b, "y": y} for a, b, y in [(-1, -1, 28), (1, -1, 36), (-1, 1, 18), (1, 1, 31)]
+                ]
+            )
+        ),
+        r"^Column 'y' has 4 different values in 4 runs",
     ),
     "Univariate: a renamed key of ttest_paired's result": (
         lambda: ttest_paired(pd.Series([0.5, 0.1, 0.6, 0.2]))["z value"],
