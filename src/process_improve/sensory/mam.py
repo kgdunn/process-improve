@@ -647,9 +647,15 @@ def mixed_assessor_model_reml(
        The p-value is half of SensMixed's: see the Notes.
 
     The fixed terms of the final model are tested in sequence (Type I), with
-    Satterthwaite's denominator degrees of freedom. For a balanced panel and a
-    one-factor product this reproduces the closed form of
-    :func:`mixed_assessor_model`; with several product factors each gets the error
+    Satterthwaite's denominator degrees of freedom. For a balanced panel, a
+    one-factor product and no replicate terms (``replication=None``), the product
+    test is that of the closed form, :func:`mixed_assessor_model`, as long as the
+    panelist and the product-by-panelist variances are both estimated above zero. A
+    variance estimated as zero is pooled with the residual, as REML does: for the
+    product-by-panelist term, the error of the product test is then the disagreement
+    and the replicates together, with the degrees of freedom of both, and F, its
+    degrees of freedom and its p-value differ from the closed form's. That is common
+    in a panel that agrees well. With several product factors each gets the error
     term the selected random effects imply, which the closed form cannot do.
 
     Parameters

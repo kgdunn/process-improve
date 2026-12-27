@@ -421,6 +421,29 @@ def _mean_squares(panel: pd.DataFrame) -> dict[str, tuple[float, int]]:
     }
 
 
+@pytest.mark.parametrize(("disagreement", "pooled"), [(0.4, False), (0.0, True)])
+def test_product_test_is_the_closed_forms_unless_the_disagreement_is_estimated_as_zero(
+    disagreement: float, pooled: bool
+) -> None:
+    """The error of the product test is the disagreement, or, at a variance of zero, that and the replicates."""
+    panel = _null_panel(np.random.default_rng(0), disagreement=disagreement)
+    squares = _mean_squares(panel)
+    ss_error, df_error = squares["disagreement"]
+    if pooled:
+        ss_error, df_error = ss_error + squares["replicates"][0], df_error + squares["replicates"][1]
+    f_value = squares["product"][0] / squares["product"][1] / (ss_error / df_error)
+
+    reml = mixed_assessor_model_reml(panel, replication=None)
+    variance = reml.variance_components.set_index("term")["variance"]
+    assert variance["panelist"] > 0
+    assert (variance["product:panelist"] == 0) == pooled
+    product = reml.anova.set_index("term").loc["product"]
+    assert product["f_value"] == pytest.approx(f_value, rel=1e-6)
+    assert product["den_df"] == pytest.approx(df_error, rel=1e-5)
+    closed = mixed_assessor_model(panel).ftests.iloc[0]
+    assert (closed["f_product_mam"] == pytest.approx(f_value, rel=1e-6)) != pooled
+
+
 def test_random_term_p_value_is_half_the_chi_square_tail() -> None:
     """The restricted likelihood ratio of a balanced panel, by hand: the logs of its mean squares, apart and pooled."""
     panel = _null_panel(np.random.default_rng(3), disagreement=0.4)
