@@ -241,3 +241,44 @@ def test_fit_pls_says_its_older_fields_are_of_the_scaled_data() -> None:
     assert result["rmse"][0][-1] == pytest.approx(np.sqrt(np.mean(left**2)), rel=1e-9)
     assert result["units_of_rmse_and_coefficients"].startswith("scaled data")
     assert "rmse_original_units" in _description("fit_pls")
+
+
+# ---------------------------------------------------------------------------
+# fit_linear_model: a fit of every run has no likelihood (INF-03)
+# ---------------------------------------------------------------------------
+
+#: The four runs of a 2^2 factorial, and the same four made again.
+_FACTORIAL = [{"A": a, "B": b, "y": y} for a, b, y in [(-1, -1, 28), (1, -1, 36), (-1, 1, 18), (1, 1, 31)]]
+_REPLICATED = _FACTORIAL + [
+    run | {"y": run["y"] + change} for run, change in zip(_FACTORIAL, (1, -2, 0.5, 1), strict=True)
+]
+
+
+def _criteria(summary_text: str) -> dict[str, str]:
+    """Return what the summary prints after each criterion's label."""
+    return {name: summary_text.split(f"{name}:")[1].split(maxsplit=1)[0] for name in ("Log-Likelihood", "AIC", "BIC")}
+
+
+@pytest.mark.parametrize(
+    ("formula", "runs"),
+    [
+        ("y ~ A*B", _FACTORIAL),  # as many terms as runs
+        ("y ~ A + B", [run | {"y": 0.1 + 0.7 * run["A"] + 0.3 * run["B"]} for run in _REPLICATED]),  # worked out
+    ],
+)
+def test_a_fit_of_every_run_has_no_likelihood_in_either_tool(formula: str, runs: list[dict]) -> None:
+    """The likelihood has no bound, so fit_linear_model prints no criterion where analyze_experiment gives None."""
+    printed = _criteria(execute_tool_call("fit_linear_model", {"formula": formula, "data": runs})["summary_text"])
+    assert printed == {"Log-Likelihood": "---", "AIC": "---", "BIC": "---"}
+    analysis = {"design_matrix": runs, "response_column": "y", "model": formula}
+    summary = execute_tool_call("analyze_experiment", analysis)["model_summary"]
+    assert [summary[key] for key in ("log_likelihood", "aic", "bic")] == [None, None, None]
+
+
+def test_a_fit_with_error_keeps_its_likelihood() -> None:
+    """The criteria of a fit that leaves a residual are those of the normal log-likelihood written out."""
+    result = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B", "data": _REPLICATED})
+    # Each setting's two runs lie half their difference either side of their mean.
+    sum_of_squares = sum(change**2 / 2 for change in (1, -2, 0.5, 1))
+    log_likelihood = -4 * (np.log(2 * np.pi * sum_of_squares / 8) + 1)
+    assert float(_criteria(result["summary_text"])["Log-Likelihood"]) == pytest.approx(log_likelihood, abs=1e-3)
