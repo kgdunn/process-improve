@@ -193,7 +193,8 @@ def _check_response(family: str, y: np.ndarray, trials: np.ndarray | None, label
     if outside.any():
         found = ", ".join(f"{value:g}" for value in y[outside][:5])
         raise ValueError(
-            f"A {name} response {rule}; {int(outside.sum())} of the runs have another, such as {found} "
+            f"{'An' if name.startswith('i') else 'A'} {name} response {rule}; in {int(outside.sum())} of the runs it "
+            f"is another, such as {found} "
             f"(labelled {_run_labels(labels[outside])[0][:5]}).{way_out}"
         )
     if family == "poisson" and not np.any(y):

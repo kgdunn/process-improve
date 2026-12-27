@@ -901,13 +901,13 @@ def test_a_true_model_is_rejected_by_hosmer_and_lemeshow_at_the_rate_stated(many
 @pytest.mark.parametrize(
     ("spec", "y", "said"),
     [
-        (GlmSpec("binomial", trials=20), [3, 9, 25, 8], r"from 0 to the run's number of trials; 1 of .* 25 \(labelled"),
+        (GlmSpec("binomial", trials=20), [3, 9, 25, 8], r"from 0 to the run's number of trials; in 1 of .* 25 \(lab"),
         (GlmSpec("binomial", trials=20), [3, 9, -1, 8], "from 0 to the run's number of trials"),
-        (GlmSpec("binomial"), [3, 9, 0, 8], "0 or 1 in each run without trials; 3 of .* give the number tested"),
+        (GlmSpec("binomial"), [3, 9, 0, 8], "0 or 1 in each run without trials; in 3 of .* give the number tested"),
         (GlmSpec("poisson"), [3, 9, -1, 8], r"poisson response is a count, 0 or more; .* -1 \(labelled \[12\]\)"),
         (GlmSpec("gamma", link="log"), [3, 9, 0, 8], "gamma response is above 0; .* use family='gaussian'"),
         (GlmSpec("gamma", link="log"), [3, 9, -1, 8], "gamma response is above 0"),
-        (GlmSpec("inverse_gaussian", link="log"), [3, 9, 0, 8], "inverse gaussian response is above 0"),
+        (GlmSpec("inverse_gaussian", link="log"), [3, 9, 0, 8], "An inverse gaussian response is above 0"),
     ],
 )
 def test_a_response_outside_the_range_of_its_family_is_refused_by_name(spec, y, said):
