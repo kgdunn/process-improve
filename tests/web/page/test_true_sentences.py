@@ -155,3 +155,39 @@ def test_a_split_plot_study_says_its_predictions_are_of_another_fit_than_its_equ
         "95% prediction interval for one new run, as if each run were set up afresh",
     ]
     assert note.startswith("T is set once for a group of runs. The equation allows for that. The predictions do not: ")
+
+
+# ----------------------------------------------------------------------------------------- the notes of a design
+def notes_of(api, **plan: object) -> tuple[dict, str]:
+    """Return a design and its note on what is aliased."""
+    design = api.ok("api_make_design", {"response": "y", **plan})
+    (note,) = [n for n in design["facts"]["notes"] if "two-factor interaction" in n]
+    return design, note
+
+
+def largest_partial(design: dict, names: list[str]) -> float:
+    """Return the largest correlation between a main effect and a two-factor interaction over a design's runs."""
+    x = coded(run_sheet(design), design["spec"]["factors"]).to_numpy()
+    products = [x[:, i] * x[:, j] for i in range(len(names)) for j in range(i + 1, len(names))]
+    return max(abs(np.corrcoef(x[:, m], p)[0, 1]) for m in range(len(names)) for p in products if np.std(p) > 0)
+
+
+def test_main_effects_are_clear_of_interactions_only_where_none_moves_with_one(api):
+    """A 10-run D-optimal design of 6 factors carries two thirds of an interaction into a main effect."""
+    names = [f"X{i}" for i in range(1, 7)]
+    factors = [{"name": n, "low": -1, "high": 1, "units": ""} for n in names]
+    plan = {"design_type": "d_optimal", "factors": factors, "model_type": "main_effects", "budget": 10}
+    design, note = notes_of(api, **plan)
+    assert largest_partial(design, names) == pytest.approx(2 / 3)
+    assert "Main effects are clear" not in note
+    assert note.startswith("No main effect is fully aliased with a two-factor interaction, but X")
+    assert "(correlation 0.67), so an effect of" in note
+
+    renamed = [{**f, "name": f["name"].replace("X", "Z")} for f in factors]
+    facts = {key: design[key] for key in ("spec", "columns", "rows", "facts", "outside_range")}
+    after = api.ok("api_relabel", {"design": facts, "factors": renamed})["facts"]["notes"]
+    assert note.replace("X", "Z") in after, "and a design renamed says it of its new names"
+
+    regular, clear = notes_of(api, design_type="fractional_factorial", factors=factors[:4], resolution=4)
+    assert largest_partial(regular, names[:4]) == pytest.approx(0, abs=1e-12)
+    assert clear.startswith("Main effects are clear of two-factor interactions, which are aliased with each other: ")

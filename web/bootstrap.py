@@ -2141,11 +2141,12 @@ def _given_design(spec: dict) -> dict:
     runs.insert(0, "Std order", range(1, len(runs) + 1))
     for response in responses:
         runs[response["name"]] = np.nan
-    groups = _aliased_groups(coded, names, [f["name"] for f in stored["factors"] if _several(f)])
+    several = [f["name"] for f in stored["factors"] if _several(f)]
+    groups = _aliased_groups(coded, names, several)
     said = (
         _levels_sentence(stored["factors"][0], coded[:, 0], given=True)
         if len(names) == 1
-        else _aliasing_sentence(groups)
+        else _aliasing_sentence(coded, names, several)
     )
     relation, words = _relation_of_runs(coded, names) if len(names) > 1 else ([], 0)
     notes = [
@@ -3439,12 +3440,15 @@ def _design_facts(result: Any, coded: np.ndarray, factors: list[dict], kwargs: d
     the page shows.
     """
     names = [f["name"] for f in factors]
-    groups = _aliased_groups(coded, names, [f["name"] for f in factors if _several(f)])
+    several = [f["name"] for f in factors if _several(f)]
+    groups = _aliased_groups(coded, names, several)
     notes = []
     if result.resolution:
         notes.append(_resolution_sentence(result.resolution, [_spaced(g, names) for g in result.generators or []]))
     replicates = kwargs.get("n_replicates", 1)
-    notes.append(_levels_sentence(factors[0], coded[:, 0]) if len(names) == 1 else _aliasing_sentence(groups))
+    notes.append(
+        _levels_sentence(factors[0], coded[:, 0]) if len(names) == 1 else _aliasing_sentence(coded, names, several)
+    )
     if replicates > 1 and len(names) > 1:
         notes.append(
             f"Each run other than the center runs appears {replicates} times, so the repeats estimate the pure error."
@@ -3518,6 +3522,26 @@ def _aliased_groups(coded: np.ndarray, names: list[str], several: Collection[str
     three levels or more (``several``) is no one column, and is left out; the designs that
     hold one, the full factorial and the Taguchi arrays, keep its main effect clear.
     """
+    labels, r = _effect_correlations(coded, names, several)
+    parallel = r > 1 - ALIAS_TOLERANCE
+    groups, placed = [], set()
+    for i in range(len(labels)):
+        if i in placed:
+            continue
+        members = np.flatnonzero(parallel[i]).tolist()
+        placed.update(members)
+        if len(members) > 1:
+            groups.append([labels[m] for m in members])
+    return groups
+
+
+def _effect_correlations(
+    coded: np.ndarray, names: list[str], several: Collection[str] = ()
+) -> tuple[list[str], np.ndarray]:
+    """Return the main effects and two-factor interactions that vary over the coded runs, and each pair's |r|.
+
+    The main effects come first, then the interactions (``A·B``); a factor of ``several`` levels is left out.
+    """
     keep = [j for j, n in enumerate(names) if n not in several]
     coded, names = coded[:, keep], [names[j] for j in keep]
     pairs = list(itertools.combinations(range(len(names)), 2))
@@ -3527,16 +3551,7 @@ def _aliased_groups(coded: np.ndarray, names: list[str], several: Collection[str
     norms = np.linalg.norm(centred, axis=0)
     varying = np.flatnonzero(norms > ALIAS_TOLERANCE)
     unit = centred[:, varying] / norms[varying]
-    parallel = np.abs(unit.T @ unit) > 1 - ALIAS_TOLERANCE
-    groups, placed = [], set()
-    for i in range(len(varying)):
-        if i in placed:
-            continue
-        members = np.flatnonzero(parallel[i]).tolist()
-        placed.update(members)
-        if len(members) > 1:
-            groups.append([labels[varying[m]] for m in members])
-    return groups
+    return [labels[v] for v in varying], np.abs(unit.T @ unit)
 
 
 def _levels_sentence(factor: dict, coded: np.ndarray, *, given: bool = False) -> str:
@@ -3672,8 +3687,14 @@ def _resolution_sentence(resolution: int, generators: list[str]) -> str:
     return f"Resolution {ROMAN.get(resolution, resolution)}, {label} {', '.join(generators)}."
 
 
-def _aliasing_sentence(groups: list[list[str]]) -> str:
-    """Say in one sentence what the alias groups mean for the analysis."""
+def _aliasing_sentence(coded: np.ndarray, names: list[str], several: Collection[str] = ()) -> str:
+    """Say what the alias groups of the coded runs mean for the analysis (see :func:`_aliased_groups`).
+
+    With interactions aliased with each other alone, the main effects are clear of them only when no main effect
+    moves with an interaction at all, as in a regular fraction of resolution IV. Runs that are no such fraction, as
+    an optimal design's, can leave one partly aliased: the pair that moves together most is then named.
+    """
+    groups = _aliased_groups(coded, names, several)
     if not groups:
         return "No main effect or two-factor interaction is fully aliased with another."
     mixed = [g for g in groups if any("·" not in term for term in g)]
@@ -3682,7 +3703,18 @@ def _aliasing_sentence(groups: list[list[str]]) -> str:
     more = f"; and {len(shown) - ALIASES_SHOWN} more" if len(shown) > ALIASES_SHOWN else ""
     if mixed:
         return f"Main effects are aliased with two-factor interactions: {listed}{more}."
-    return f"Main effects are clear of two-factor interactions, which are aliased with each other: {listed}{more}."
+    labels, r = _effect_correlations(coded, names, several)
+    mains = sum("·" not in label for label in labels)
+    between = r[:mains, mains:]
+    main, other = np.unravel_index(np.round(between, 9).argmax(), between.shape)  # of equals, the first
+    if between[main, other] <= ALIAS_TOLERANCE:
+        return f"Main effects are clear of two-factor interactions, which are aliased with each other: {listed}{more}."
+    first, second = labels[main], labels[mains + other]
+    return (
+        f"No main effect is fully aliased with a two-factor interaction, but {first} is partly aliased with {second} "
+        f"(correlation {_correlation_words(float(between[main, other]))}), so an effect of {second} shifts the "
+        f"estimate of {first}. Two-factor interactions are aliased with each other: {listed}{more}."
+    )
 
 
 def _spaced(word: str, names: list[str]) -> str:
@@ -7454,7 +7486,9 @@ def _moved_together(coded: pd.DataFrame) -> list[str]:
 
 
 def _correlation_words(size: float) -> str:
-    """Write the size of a correlation to two decimals, and one that would round to 1 as above 0.99."""
+    """Write the size of a correlation to two decimals: one that would round to 1 as above 0.99, to 0 as below 0.01."""
+    if size < 0.005:
+        return "below 0.01"
     return f"{size:.2f}" if size < 0.995 else "above 0.99"
 
 
@@ -9243,13 +9277,14 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
         return f"{left if identity else _renamed_word(left, names)} = {_renamed_word(right, names)}"
 
     generators = [spaced(g) for g in facts.get("generators") or []]
-    groups = _aliased_groups(coded, list(names.values()))
+    several = [f["name"] for f in spec["factors"] if _several(f)]
+    groups = _aliased_groups(coded, list(names.values()), several)
     notes = []
     for note in facts.get("notes") or []:
         if note.startswith("Resolution ") and facts.get("resolution"):
             notes.append(_resolution_sentence(facts["resolution"], generators))
         elif note.startswith(("No main effect", "Main effects are")):
-            notes.append(_aliasing_sentence(groups))
+            notes.append(_aliasing_sentence(coded, list(names.values()), several))
         elif note.startswith("The runs are made in "):
             notes.append(_relabelled_blocking(note, names))
         elif (plots := re.search(r" hard to change, so the runs are made in (\d+) groups", note)) is not None:
@@ -15016,7 +15051,8 @@ def add_runs(request: dict) -> dict:
     extended = _design_runs(sheet)
     coded = _coded(extended, spec["factors"])
     groups = _aliased_groups(coded.to_numpy(dtype=float), names)
-    notes = [made["said"].format(first=first_run, last=first_run + len(order) - 1), _aliasing_sentence(groups)]
+    aliasing = _aliasing_sentence(coded.to_numpy(dtype=float), names)
+    notes = [made["said"].format(first=first_run, last=first_run + len(order) - 1), aliasing]
     if n_blocks > 1:
         notes.append(_blocks_sentence(coded.to_numpy(dtype=float), extended[BLOCK].tolist(), stored))
         if len(order) == 1:
