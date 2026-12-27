@@ -75,6 +75,9 @@ class Model(OLS):
         self.data = None
         self.aliasing = aliasing
         self._stand_ins = {}
+        #: The aliases of each fitted column by its parameter's name, as ``aliasing`` has them by the term's factors:
+        #: a factor of labels has a column for each label but one, and each has aliases of its own. Set by "lm()".
+        self._column_aliases: dict[str, list[list[str]]] = {}
 
     def __str__(self) -> str:
         """Return the model specification as a string."""
@@ -197,9 +200,7 @@ class Model(OLS):
         for p_name in params.index.values:
             aliasing = f'<span style="font-size: 130%; font-weight: 700">{p_name}</span>' if websafe else p_name
             suffix = ""
-            # Stored under the term's factors, ("A", "B") for "A:B"; ``get`` rather than
-            # indexing, which on the defaultdict would add an empty entry per lookup.
-            for alias in self.aliasing.get(tuple(p_name.split(":")), []):
+            for alias in self._column_aliases.get(p_name, []):
                 # Subtract "-1" because the first list entry tracks the sign
                 if (len(alias) - 1) <= aliasing_up_to_level:
                     aliasing += f" {alias[0]} {':'.join(alias[1:])}"
@@ -243,7 +244,7 @@ def _alias_word(term: Any) -> list[str]:  # noqa: ANN401
     return [factor.name() for factor in term.factors] or ["Intercept"]
 
 
-def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple[dict, list[int]]:
+def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple[list[list[list[str]]], list[int]]:
     """Find the model columns that are aliases of one another, and the ones to drop.
 
     Two columns that vary are aliases when the absolute correlation of the centered
@@ -251,11 +252,13 @@ def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple
     the sign of an alias is the sign of that correlation, so it holds in actual units
     too (``E = 30 - A`` is ``-A``). Columns that do not vary (the intercept, or a word
     that is constant across a fraction, ``ABC = -1``) are aliases of one another,
-    signed by their levels. In each group the shortest word is kept, the first one on a
-    tie, and the others are dropped. ``terms`` holds each column's patsy term.
+    signed by their levels. The columns are taken shortest word first, the first one on a
+    tie, and one is dropped when it is an alias of a column that is kept. (With a
+    ``threshold`` below one A can be an alias of D and D of E, and A not of E: E, which has
+    no alias but D, then stays when D goes.) ``terms`` holds each column's patsy term.
 
-    Returns ``{word: [[sign, *alias word], ...]}``, each word a tuple of factor names
-    with its aliases shortest first and the intercept last, and the columns to drop.
+    Returns each column's aliases, ``[[sign, *alias word], ...]`` with the shortest first and
+    the intercept last, and the columns to drop.
     """
     exog = np.asarray(exog, dtype=float)
     centred = exog - exog.mean(axis=0)
@@ -265,23 +268,18 @@ def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple
     correlation = unit.T @ unit
     limit = min(threshold, _EXACT_ALIAS)
 
-    aliasing: dict = defaultdict(list)
-    drop: set[int] = set()
+    aliased = np.where(np.outer(varies, varies), np.abs(correlation) > limit, np.equal.outer(varies, varies))
+    np.fill_diagonal(aliased, val=False)
+    found = []
     for idx in range(exog.shape[1]):
-        if varies[idx]:
-            group = np.flatnonzero(varies & (np.abs(correlation[idx]) > limit))
-            signs = np.sign(correlation[idx])
-        else:
-            group = np.flatnonzero(~varies)
-            signs = np.sign(exog[0, idx] * exog[0])
-        ordered = sorted(group.tolist(), key=lambda col: (len(terms[col].factors), col))
-        drop.update(ordered[1:])
-        aliases = [["-" if signs[col] < 0 else "+", *_alias_word(terms[col])] for col in ordered if col != idx]
-        if aliases:
-            aliasing[tuple(_alias_word(terms[idx]))] = sorted(
-                aliases, key=lambda alias: (1e5 if alias[1] == "Intercept" else len(alias), alias)
-            )
-    return aliasing, sorted(drop)
+        signs = np.sign(correlation[idx]) if varies[idx] else np.sign(exog[0, idx] * exog[0])
+        aliases = [["-" if signs[col] < 0 else "+", *_alias_word(terms[col])] for col in np.flatnonzero(aliased[idx])]
+        found.append(sorted(aliases, key=lambda alias: (1e5 if alias[1] == "Intercept" else len(alias), alias)))
+    kept: list[int] = []
+    drop: list[int] = []
+    for idx in sorted(range(exog.shape[1]), key=lambda col: (len(terms[col].factors), col)):
+        (drop if aliased[idx, kept].any() else kept).append(idx)
+    return found, sorted(drop)
 
 
 def lm(
@@ -306,7 +304,8 @@ def lm(
         The model's name; defaults to the data's ``pi_title``, if it has one.
     alias_threshold : float or None
         Two model columns whose absolute correlation exceeds this are treated as
-        aliases, and the longer term is dropped from the fit and reported as an alias.
+        aliases, and the longer term is dropped from the fit and reported as an alias
+        of the one that is kept.
         The default detects only exact aliasing (a correlation of one up to rounding),
         as in a fractional factorial; a column that is merely highly correlated, such
         as a square in actual units, is kept. ``None`` drops nothing.
@@ -348,6 +347,7 @@ def lm(
         )
     if alias_threshold is None:
         aliasing: dict = {}
+        column_aliases: dict[str, list[list[str]]] = {}
         drop_column_names: list[str] = []
     else:
         # Map each model column to its patsy term: a categorical term spans several
@@ -356,14 +356,20 @@ def lm(
         column_terms: list[Any] = [None] * n_terms
         for term, columns in spec.term_slices.items():
             column_terms[columns] = [term] * (columns.stop - columns.start)
-        aliasing, drop_columns = _find_aliases(pre_model.exog, column_terms, alias_threshold)
+        found, drop_columns = _find_aliases(pre_model.exog, column_terms, alias_threshold)
+        column_aliases = dict(zip(pre_model.data.xnames, found, strict=True))
+        aliasing = defaultdict(list)
+        for term, aliases in zip(column_terms, found, strict=True):
+            for alias in aliases:  # those of every column of the term, a factor of labels having several
+                if alias not in aliasing[tuple(_alias_word(term))]:
+                    aliasing[tuple(_alias_word(term))].append(alias)
         drop_column_names = [pre_model.data.xnames[i] for i in drop_columns]
 
     post_model = smf.ols(fit_spec, data=fit_data, drop_cols=drop_column_names)
     if stand_ins:  # the coefficients, the summary and the aliases are read under the real names
         post_model.data.xnames = real_names(post_model.data.xnames, stand_ins)
         post_model.data.ynames = real_names(post_model.data.ynames, stand_ins)
-        aliasing = real_names(aliasing, stand_ins)
+        aliasing, column_aliases = real_names(aliasing, stand_ins), real_names(column_aliases, stand_ins)
 
     name = name or getattr(data, "pi_title", None)
     out = Model(
@@ -374,6 +380,7 @@ def lm(
     )
     out.data = data
     out._stand_ins = stand_ins
+    out._column_aliases = column_aliases
 
     return out
 

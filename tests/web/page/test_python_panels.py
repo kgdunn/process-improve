@@ -387,6 +387,44 @@ def test_the_spread_code_reproduces_the_page_s_settings_and_response_table(api, 
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("goal", ["target", "maximize", "minimize"])
+def test_the_spread_code_has_no_ratio_where_the_page_has_none(api, node, goal):
+    """Readings below zero, a reading of zero and readings that do not vary: the code gives the ratios the page gives.
+
+    The code squared a reading below zero as the page once did: for -5 and -11 it printed 16.17 dB to maximize,
+    beside a blank on the page.
+    """
+    settings = [[1, 1, 2], [2, 1, 1], [1, 2, 1], [2, 2, 2]]
+    factors = [{"name": n, "low": 1, "high": 2, "units": ""} for n in "ABC"]
+    spec = {
+        "design_type": "given",
+        "factors": factors,
+        "runs": [s for s in settings for _ in range(2)],
+        "response": "y",
+    }
+    held = held_of(api.ok("api_make_design", {**spec, "response_info": {"goal": goal, "target": 20}}))
+    responses = [20.0, 30.0, -5.0, -11.0, 0.0, 24.0, 15.0, 15.0]
+    analysis = api.ok("api_analyze_runs", {**held, "responses": responses})
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, responses]),
+        ("analyseCode", [analysis["formula"], False, held["spec"], None, {"spread": True}]),
+    )
+    shown = run(code)["settings"].reset_index()
+    without = []
+    for s in analysis["spread"]["settings"]:
+        row = shown[(shown[["A", "B", "C"]] == [s["settings"][n] for n in "ABC"]).all(axis=1)].iloc[0]
+        if s["sn"] is None:
+            assert np.isnan(row["sn"]), (s["settings"], row["sn"])
+            without.append(s["runs"])
+        else:
+            assert row["sn"] == pytest.approx(s["sn"]), s["settings"]
+    expected = {"target": [[3, 4], [7, 8]], "maximize": [[3, 4], [5, 6]], "minimize": [[3, 4]]}
+    assert sorted(without) == expected[goal]
+
+
+@pytest.mark.slow
 def test_the_yates_code_reproduces_the_page_s_table(api, node):
     """The pilot plant's 2^3, a corner run twice, a center run and a run still to do: the code's table is the page's."""
     cube = [[t, c, k] for k in (-1, 1) for c in (-1, 1) for t in (-1, 1)]

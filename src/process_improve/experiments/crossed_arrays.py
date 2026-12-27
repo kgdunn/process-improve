@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from process_improve._linalg import is_negligible
 from process_improve.experiments.designs_utils import BLOCK_COL, WHOLE_PLOT_COL
 from process_improve.experiments.factor import DesignResult
 
@@ -129,6 +130,27 @@ def _factors(design: DesignResult | pd.DataFrame, which: str, units: str) -> pd.
     return frame
 
 
+def _refuse_readings_without_a_ratio(table: pd.DataFrame, kind: str) -> None:
+    """Raise ``ValueError`` naming the first setting whose readings the ratio ``kind`` has no meaning for."""
+    lowest = table.min(axis=1)
+    if kind == "larger":
+        without = lowest <= 0
+        rule = "divides by each reading squared, so it needs readings above 0"
+    elif kind == "smaller":
+        without = (lowest < 0) | ((table.max(axis=1) == 0) & (lowest == 0))
+        rule = "squares each reading and takes a logarithm, so it needs readings of 0 or more that are not all 0"
+    else:
+        level = table.abs().max(axis=1)
+        alike = [bool(is_negligible(high - low, high)) for high, low in zip(table.max(axis=1), lowest, strict=True)]
+        without = (lowest < 0) | (level == 0) | (np.array(alike) & (table.count(axis=1) > 1))
+        rule = "divides the mean squared by the variance, so it needs readings of 0 or more that are not all alike"
+    if without.any():
+        row = int(np.flatnonzero(without)[0])
+        found = ", ".join(f"{value:g}" for value in table.iloc[row].dropna())
+        where = f" of row {row} (counted from 0)" if len(table) > 1 else ""
+        raise ValueError(f"The signal-to-noise ratio for kind={kind!r} {rule}; the readings{where} are {found}.")
+
+
 def signal_to_noise(readings: ArrayLike, kind: Literal["larger", "smaller", "nominal"]) -> float | np.ndarray:
     """Return Taguchi's signal-to-noise ratio of repeated readings, in decibels: the higher, the better.
 
@@ -151,12 +173,14 @@ def signal_to_noise(readings: ArrayLike, kind: Literal["larger", "smaller", "nom
     Raises
     ------
     ValueError
-        If ``kind`` is not one of the three, or ``readings`` is not one or two dimensional.
+        If ``kind`` is not one of the three, ``readings`` is not one or two dimensional, or the ratio
+        has no meaning for the readings of a setting: a negative reading, whose sign the square loses; a
+        reading of 0 for ``"larger"``; readings that are all 0 for ``"smaller"``; or readings
+        that do not vary for ``"nominal"``.
 
     Notes
     -----
-    Larger is better for a reading of 0 is -inf, and nominal is best for readings that do not vary
-    is +inf. Nominal is best needs two readings for the variance: with fewer it is NaN.
+    Nominal is best needs two readings for the variance: with one, or a row that is all blank, the ratio is NaN.
 
     For nominal is best, Taguchi's two-step optimization then picks the settings with the highest
     ratio and moves the mean to the target with a factor that changes the mean but not the ratio.
@@ -179,6 +203,7 @@ def signal_to_noise(readings: ArrayLike, kind: Literal["larger", "smaller", "nom
     if values.ndim not in (1, 2):
         msg = f"readings must be one setting's readings or a table of them, not an array of {values.ndim} dimensions."
         raise ValueError(msg)
-    with np.errstate(divide="ignore"):
-        ratios = np.asarray(_RATIOS[kind](pd.DataFrame(np.atleast_2d(values))), dtype=float)
+    table = pd.DataFrame(np.atleast_2d(values))
+    _refuse_readings_without_a_ratio(table, kind)
+    ratios = np.asarray(_RATIOS[kind](table), dtype=float)
     return float(ratios[0]) if values.ndim == 1 else ratios

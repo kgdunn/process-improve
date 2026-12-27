@@ -812,6 +812,15 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         ),
         r"The runs are not balanced",
     ),
+    "Marginal means: an interaction that is a third factor": (
+        lambda: marginal_means_prediction(
+            pd.DataFrame({"A": [1, 1, 2, 2], "B": [1, 2, 1, 2], "C": [1, 2, 2, 1]}),
+            [1.0, 2.0, 3.0, 4.0],
+            {"A": 1, "B": 2, "C": 1},
+            interactions=[("A", "B")],
+        ),
+        r"do not tell each interaction from the other terms",
+    ),
     "OMARS: a design without the OMARS structure": (
         lambda: analyze_omars(_two_level("ABC", replicates=2).iloc[:-1], np.linspace(1.0, 2.0, 15)),
         r"does not have the OMARS structure",

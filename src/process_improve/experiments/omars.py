@@ -143,6 +143,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from process_improve._linalg import DEFAULT_RTOL
 from process_improve._warnings import user_stacklevel
 
 if TYPE_CHECKING:
@@ -266,7 +267,9 @@ def _code_design(matrix: np.ndarray) -> np.ndarray:
     A column with levels ``{lo, mid, hi}`` is mapped with center
     ``(hi + lo) / 2`` and half-range ``(hi - lo) / 2`` so that the extreme
     levels become ``-1`` and ``+1`` and any symmetric middle level becomes
-    ``0``.
+    ``0``. A value that is one of the three but for rounding is made it: the arithmetic
+    leaves most pairs of levels in real units, 1.2 and 1.4 say, a last digit away from
+    ``-1`` or ``+1``, and a factor of two levels was then taken for one with a middle level.
     """
     coded = np.empty_like(matrix, dtype=float)
     for j in range(matrix.shape[1]):
@@ -276,7 +279,11 @@ def _code_design(matrix: np.ndarray) -> np.ndarray:
         if half == 0:
             msg = f"Factor column {j} is constant; it has no range to code."
             raise ValueError(msg)
-        coded[:, j] = (col - (hi + lo) / 2.0) / half
+        values = (col - (hi + lo) / 2.0) / half
+        nearest = np.round(values)
+        # Rounding beside the range, which is 2 here, or in the last digits of the levels as they were given.
+        tolerance = max(2 * DEFAULT_RTOL, 8 * np.finfo(float).eps * max(abs(hi), abs(lo)) / half)
+        coded[:, j] = np.where(np.abs(values - nearest) <= tolerance, nearest, values)
     return coded
 
 
@@ -1037,7 +1044,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         if second_order_p_values == "f":
             return from_f
         null = _noise_p_values(int(error_df), n_tested, alpha_main, df)
-        return float(np.searchsorted(null, from_f, side="right") / null.size)
+        return float((1 + np.searchsorted(null, from_f, side="right")) / (1 + null.size))  # never 0
 
     # --- Step 5: overall second-order F-gate -----------------------------
     cy_second = (second_projection @ cy).reshape(n_runs, 1)

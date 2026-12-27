@@ -178,6 +178,8 @@ Three cautions worth passing to the user every time:
   `all_within_PI` checks each run separately and fails a correct model about
   one time in seven with three runs. If `confirmed` is false, the model is
   wrong somewhere and the result should not be used until that is understood.
+  If it is null, read the `note`: after a study in blocks, runs made in a new
+  block can be judged only when three blocks or more say how much blocks differ.
 
 Show the optimum, do not only report it. Pass the result of
 `optimize_responses` as `analysis_results` to `visualize_doe`:

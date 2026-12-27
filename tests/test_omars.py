@@ -7,8 +7,10 @@ import itertools
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve.experiments import Factor, OmarsResult, analyze_omars, generate_design, omars
+from process_improve.experiments.omars import _code_design
 
 # ---------------------------------------------------------------------------
 # Fixtures / helpers
@@ -512,3 +514,49 @@ def test_swapping_terms_recovers_the_pair_a_greedy_start_misses() -> None:
 
     assert swapped == (0, 1)
     assert swapped_rss < 1e-20 < greedy[0]
+
+
+# --------------------------------------------------------------------------- factors in their own units (EX5-12, #1969)
+#: Pairs of levels whose coding misses -1 or +1 by a last digit.
+_PAIRS = {
+    "coded": [(-1.0, 1.0)] * 4,
+    "real units": [(1.2, 1.4), (5.1, 5.3), (0.1, 0.3), (20.7, 21.3)],
+    "small and large": [(1.2e-9, 1.4e-9), (5.1e9, 5.3e9), (1e6 + 0.1, 1e6 + 0.3), (-0.3, -0.1)],
+}
+
+
+@pytest.mark.parametrize("units", list(_PAIRS))
+def test_a_two_level_factor_has_no_square_in_any_unit(units):
+    """In the real units four squares made of rounding took the second-order test to 7 degrees of freedom, not 6.
+
+    The F ratio is worked from the contrasts of the 2^4: each is its column's product with the response over 4.
+    """
+    signs = np.array(list(itertools.product([-1.0, 1.0], repeat=4)))
+    y = 10 + 3 * signs[:, 0] + 2 * signs[:, 1] + 1.0 * signs[:, 0] * signs[:, 1]
+    y = y + np.random.default_rng(2).normal(size=16)
+    design = pd.DataFrame({name: np.where(signs[:, j] > 0, *_PAIRS[units][j][::-1]) for j, name in enumerate("ABCD")})
+    result = analyze_omars(design, y)
+    assert result.active_main_effects == ["A", "B"]
+    details = result.details
+    assert (details["full_second_order_terms"], details["full_second_order_rank"]) == (6, 6)
+    pairs = np.column_stack([signs[:, a] * signs[:, b] for a, b in itertools.combinations(range(4), 2)])
+    second = float(np.sum((pairs.T @ y / 4) ** 2))
+    mains = (signs.T @ y / 4) ** 2
+    error = float(np.sum((y - y.mean()) ** 2)) - second - mains.sum()  # on 15 - 4 - 6 degrees of freedom
+    expected = stats.f.sf((second / 6) / ((error + mains[2:].sum()) / 7), 6, 7)
+    assert result.second_order_overall_p_value == pytest.approx(expected, abs=1e-6)
+
+
+def test_a_middle_level_off_the_center_is_kept_as_it_is():
+    """Only a level that is -1, 0 or 1 but for rounding is made it."""
+    coded = _code_design(np.array([[1.2], [1.3], [1.4], [1.3 + 1e-4]]))
+    assert coded[:3, 0].tolist() == [-1.0, 0.0, 1.0]
+    assert coded[3, 0] == pytest.approx(1e-3)
+
+
+def test_a_simulated_second_order_p_value_is_never_zero():
+    """An effect far beyond every one of the 100,000 analyses of noise: 1 in 100,001 is the least they can show."""
+    signs = np.array(list(itertools.product([-1.0, 1.0], repeat=4)))
+    y = 1e4 * signs[:, 0] * signs[:, 1] + np.random.default_rng(0).normal(size=16)
+    result = analyze_omars(pd.DataFrame(signs, columns=list("ABCD")), y, second_order_p_values="simulated")
+    assert result.second_order_overall_p_value == pytest.approx(1 / 100_001, abs=1e-6)
