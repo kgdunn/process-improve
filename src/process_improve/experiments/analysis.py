@@ -1744,7 +1744,9 @@ def analyze_experiment(  # noqa: PLR0913
         ``"glm"`` fits a generalized linear model of the ``family`` given, for a response that
         is a count of defects (``"poisson"``), a number of successes out of a number of
         ``trials`` (``"binomial"``) or a positive amount whose spread grows with its size
-        (``"gamma"``). The coefficients are found by maximum likelihood and tested by Wald's z;
+        (``"gamma"``). The coefficients are found by maximum likelihood and have Wald
+        tests, which read the normal distribution where the dispersion is known, as for a count, and the t
+        on the residual degrees of freedom where it is estimated (``reference_distribution`` says which);
         the interval for a mean is worked on the linear predictor's scale and carried through the
         inverse link, so it stays in range. The result, under ``"glm"``, has the
         ``coefficients`` on the scale ``coding`` asks for, named as ``"coefficients"`` names them

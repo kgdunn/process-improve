@@ -13,7 +13,8 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
+from scipy import integrate, stats
+from statsmodels.formula import api as smf
 
 from process_improve.experiments import reference_catalogue
 from process_improve.experiments._analyses.glm import GlmSpec, _separation, run_glm
@@ -21,6 +22,9 @@ from process_improve.experiments._tools.analyze_experiment import AnalyzeExperim
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.tool_spec import execute_tool_call
 from tests._rates import assert_rate
+
+#: A 2^3 factorial, one run at each corner.
+CUBE = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
 
 
 def _runs(name: str) -> pd.DataFrame:
@@ -95,6 +99,62 @@ def test_gamma_intervals_follow_the_package_convention_asked_for():
     assert r_like["fitted"][0]["ci_low"] < first["ci_low"]  # a wider interval
     assert r_like["dispersion"] == pytest.approx(r_like["pearson_chi2"] / r_like["df_residual"])
     assert [row["coefficient"] for row in sas["coefficients"]] == pytest.approx([6.35, 0.84, -0.63, -0.39], abs=0.005)
+
+
+def test_a_gaussian_identity_model_is_least_squares_with_its_t_tests():
+    """Least squares by statsmodels on the same runs has 4 residual degrees of freedom, and its tests read the t."""
+    runs = CUBE.assign(y=np.random.default_rng(11).normal(50, 1, 8))
+    out = run_glm(runs, "y ~ A + B + C", "gaussian", new_points=pd.DataFrame({"A": [0.5], "B": [0.0], "C": [-1.0]}))
+    own = smf.ols("y ~ A + B + C", runs).fit()
+    assert out["reference_distribution"] == "t on 4 degrees of freedom"
+    limits = own.conf_int()
+    for row in out["coefficients"]:
+        term = row["term"]
+        assert (row["z_value"], row["p_value"]) == pytest.approx((own.tvalues[term], own.pvalues[term]), rel=1e-6)
+        assert (row["ci_low"], row["ci_high"]) == pytest.approx(tuple(limits.loc[term]), rel=1e-6)
+    mean = own.get_prediction(pd.DataFrame({"A": [0.5], "B": [0.0], "C": [-1.0]})).summary_frame().iloc[0]
+    predicted = out["predictions"][0]
+    assert (predicted["ci_low"], predicted["ci_high"]) == pytest.approx(
+        (mean["mean_ci_lower"], mean["mean_ci_upper"]), rel=1e-6
+    )
+
+
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_an_over_dispersed_count_is_tested_on_the_t_and_a_plain_one_on_the_normal(dispersion):
+    """The dispersion is what decides: a count with an estimated one is tested on t, as any other family."""
+    defects = _runs("montgomery-grill-defects-glm")
+    plain, over = (run_glm(defects, "c ~ D + F", GlmSpec("poisson", dispersion=d)) for d in (None, dispersion))
+    assert plain["reference_distribution"] == "normal"
+    assert over["reference_distribution"] == f"t on {len(defects) - 3} degrees of freedom"
+    for found, tail in ((plain, stats.norm), (over, stats.t(len(defects) - 3))):
+        for row in found["coefficients"]:
+            assert row["p_value"] == pytest.approx(2 * tail.sf(abs(row["z_value"])), rel=1e-9)
+
+
+def test_a_maximum_likelihood_dispersion_keeps_the_normal_and_says_how_far_that_is_from_the_level():
+    """The convention of the software it reproduces; its rate is a closed form for a gaussian response."""
+    runs = CUBE.assign(y=np.random.default_rng(11).normal(50, 1, 8))
+    out = run_glm(runs, "y ~ A + B + C", GlmSpec("gaussian", dispersion="ml"))
+    assert out["reference_distribution"] == "normal"
+    # The root of 8 / 4 times a t on 4 degrees of freedom is beyond 1.96: by numerical integration of its density.
+    beyond, _ = integrate.quad(stats.t(4).pdf, 1.959964 / np.sqrt(2), np.inf)
+    assert f"in about {200 * beyond:.0f}% of experiments" in out["dispersion_note"]
+    assert "dispersion_note" not in run_glm(runs, "y ~ A + B + C", "gaussian")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("n_factors", [3, 4], ids=["8 runs", "16 runs"])
+@pytest.mark.parametrize("family", ["gaussian", "gamma"])
+def test_a_null_factor_is_called_real_at_the_rate_stated_when_the_dispersion_is_estimated(family, n_factors):
+    """Read on the normal distribution the rate was 12% in 8 runs, with 4 residual degrees of freedom."""
+    design = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=n_factors)), columns=list("ABCD")[:n_factors])
+
+    def called(rng: np.random.Generator) -> bool:
+        y = rng.normal(50, 1, len(design)) if family == "gaussian" else rng.gamma(20, 1, len(design))
+        found = run_glm(design.assign(y=y), "y ~ A + B + C", GlmSpec(family, link="log" if family == "gamma" else None))
+        return found["coefficients"][1]["p_value"] < 0.05
+
+    assert_rate(called, 0.05, draws=1500)
 
 
 def test_observed_and_expected_information_agree_under_the_canonical_link():

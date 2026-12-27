@@ -11,16 +11,21 @@ failure that spreads in proportion to its size (gamma) does not. A generalized l
 
 with a link :math:`g` that keeps the fitted mean :math:`\mu` in range and a variance function
 :math:`V` of the family. The coefficients are found by maximum likelihood (iteratively reweighted
-least squares), and every test and interval is a Wald one, on the normal distribution: a
-coefficient's z is its estimate over its standard error, and the interval for a mean is worked on
-the scale of the linear predictor and carried through the inverse link, so it stays in range and
-is not symmetric about the fitted mean.
+least squares), and every test and interval is a Wald one: a coefficient's ``z_value`` is its
+estimate over its standard error, and the interval for a mean is worked on the scale of the linear
+predictor and carried through the inverse link, so it stays in range and is not symmetric about the
+fitted mean. With the dispersion fixed they read the normal distribution. With the dispersion
+estimated by Pearson's statistic or the deviance they read the t distribution on the residual degrees
+of freedom, as R's ``summary`` of a ``glm`` does: exact for a gaussian response with the identity link,
+which is least squares. On the normal distribution, a factor with no effect had p < 0.05 in 12% of
+eight-run designs with four residual degrees of freedom (#1969).
 
 Two conventions differ between packages, and both are offered:
 
 - The dispersion :math:`\phi` is 1 for the binomial and Poisson families. For the others it is
   estimated: by Pearson's statistic over the residual degrees of freedom (R's ``glm``, the
-  default), by the deviance over them, or by maximum likelihood (as some commercial software does).
+  default), by the deviance over them, or by maximum likelihood (as some commercial software does,
+  with the normal distribution for its tests, which is kept with it: right for many runs only).
 - The covariance of the coefficients is the inverse of the expected information (R, the default)
   or of the observed information (as some commercial software uses). They are the same for the canonical link of each
   family (logit, log, inverse), and differ otherwise, as for the gamma family with a log link.
@@ -390,6 +395,9 @@ def run_glm(
     -------
     dict[str, Any]
         ``family``, ``link``, ``dispersion`` and ``dispersion_method``, ``information``;
+        ``reference_distribution``, what the tests and intervals read: ``"normal"`` with the dispersion fixed,
+        or the t with its degrees of freedom where Pearson's statistic or the deviance estimates it. With
+        ``"ml"`` it is the normal, and ``dispersion_note`` says how far that is from the level stated;
         ``coefficients``, each with its ``std_error``, Wald ``z_value`` and ``p_value``, ``ci_low`` and
         ``ci_high`` (None where there is no finite estimate), and, under a log or logit link, the
         ``exp_coefficient`` with its interval (a rate ratio or an odds ratio per unit of the term);
@@ -449,14 +457,15 @@ def run_glm(
         exact=pearson <= _ZERO_PEARSON if family in _FIXED_DISPERSION else fits_exactly(proportion - mu, proportion),
         separated=bool(separation),
     )
+    reference, reference_text = _reference(method, float(fitted.df_resid))
+    critical = float(reference.ppf(1 - alpha / 2))
     scale = 1.0 if phi is None else phi  # without one, nothing that rests on it is reported
     params = fitted.params.to_numpy(dtype=float)
     cov = np.linalg.inv(-model.hessian(params, scale=scale, observed=information == "observed"))
-    z_crit = float(stats.norm.ppf(1 - alpha / 2))
 
     def means(matrix: np.ndarray) -> list[dict[str, float | None]]:
         eta = matrix @ params
-        half = z_crit * np.sqrt(np.einsum("ij,jk,ik->i", matrix, cov, matrix))
+        half = critical * np.sqrt(np.einsum("ij,jk,ik->i", matrix, cov, matrix))
         inverse = glm_family.link.inverse
         with np.errstate(over="ignore"):  # a run whose mean goes to 0 or 1 has the whole range as its interval
             middle = inverse(eta)
@@ -477,8 +486,15 @@ def run_glm(
         "dispersion": phi,
         "dispersion_method": method,
         "information": information,
+        "reference_distribution": reference_text,
         "coefficients": _coefficients(
-            list(exog.columns), params, cov, z_crit, link_name in ("log", "logit"), diverging, tested=phi is not None
+            list(exog.columns),
+            params,
+            cov,
+            (reference, critical),
+            link_name in ("log", "logit"),
+            diverging,
+            tested=phi is not None,
         ),
         "log_likelihood": log_likelihood,
         "deviance": float(fitted.deviance),
@@ -501,7 +517,10 @@ def run_glm(
         )
         if n is not None:
             result["log_likelihood_trials"] = _bernoulli_log_likelihood(y, n, mu)
-    result |= separation | ({"dispersion_note": _NO_DISPERSION} if phi is None else {})
+    note = (
+        _NO_DISPERSION if phi is None else _likelihood_note(len(y), float(fitted.df_resid)) if method == "ml" else None
+    )
+    result |= separation | ({"dispersion_note": note} if note else {})
     if new_points is not None:
         rows = build_design_matrices([exog.design_info], new_points, return_type="dataframe")[0]
         refuse_lost_points(rows.index, new_points)
@@ -553,6 +572,34 @@ def _dispersion(
     return (statistics[method] / df_resid if method in statistics else maximum_likelihood()), method
 
 
+def _reference(method: str, df_resid: float) -> tuple[Any, str]:
+    """Return the distribution the Wald statistics are referred to, and its name for the result.
+
+    The normal's for a ``method`` that takes the dispersion as known, and the t's on the residual degrees of
+    freedom for one that estimates it from these runs. ``"ml"`` is there to reproduce the software that prints
+    it, which refers its tests to the normal.
+    """
+    if method in ("fixed", "ml") or df_resid <= 0:
+        return stats.norm, "normal"
+    return stats.t(df_resid), f"t on {df_resid:g} degrees of freedom"
+
+
+def _likelihood_note(n_runs: int, df_resid: float) -> str:
+    """Say how far the tests are from the level they state when the dispersion is the maximum-likelihood one.
+
+    In a gaussian model with the identity link the statistic is t on the residual degrees of freedom times the
+    root of the runs over them, so its rate is exact there.
+    """
+    rate = 2 * stats.t.sf(stats.norm.isf(0.025) * np.sqrt(df_resid / n_runs), df_resid)
+    return (
+        "The maximum-likelihood dispersion is too small in a small design, and its tests and intervals read the normal "
+        "distribution, as the software that prints it does: they hold their level for many runs only. With "
+        f"{n_runs} runs and {df_resid:g} residual degrees of freedom, a term with no effect has a p-value below 0.05 "
+        f"in about {100 * rate:.0f}% of experiments with a gaussian response. Use dispersion='pearson' for tests on "
+        "the t distribution."
+    )
+
+
 def _refuse_aliased_terms(exog: pd.DataFrame) -> None:
     """Raise ``ValueError`` naming each term these runs cannot tell apart from the terms before it.
 
@@ -579,7 +626,7 @@ def _coefficients(
     terms: Sequence[str],
     params: np.ndarray,
     cov: np.ndarray,
-    z_crit: float,
+    reference: tuple[Any, float],
     exponentiate: bool,
     diverging: np.ndarray,
     *,
@@ -589,7 +636,9 @@ def _coefficients(
 
     A coefficient with no finite estimate, ``diverging``, has None for all of them and for itself: what the search
     gives is where it stopped. Without ``tested``, all but the coefficients and their exponentials are None.
+    ``reference`` is the distribution the Wald statistic is referred to, and its two-sided critical value.
     """
+    distribution, critical = reference
     rows = []
     for term, b, s, no_estimate in zip(terms, params, np.sqrt(np.diag(cov)), diverging, strict=True):
         row: dict[str, Any] = {
@@ -597,16 +646,16 @@ def _coefficients(
             "coefficient": float(b),
             "std_error": float(s),
             "z_value": float(b / s),
-            "p_value": float(2 * stats.norm.sf(abs(b / s))),
-            "ci_low": float(b - z_crit * s),
-            "ci_high": float(b + z_crit * s),
+            "p_value": float(2 * distribution.sf(abs(b / s))),
+            "ci_low": float(b - critical * s),
+            "ci_high": float(b + critical * s),
         }
         if exponentiate:  # an odds ratio (logit) or a rate ratio (log) per unit of the term
             with np.errstate(over="ignore"):  # of a coefficient with no finite estimate
                 row |= {
                     "exp_coefficient": float(np.exp(b)),
-                    "exp_ci_low": float(np.exp(b - z_crit * s)),
-                    "exp_ci_high": float(np.exp(b + z_crit * s)),
+                    "exp_ci_low": float(np.exp(b - critical * s)),
+                    "exp_ci_high": float(np.exp(b + critical * s)),
                 }
         if no_estimate or not tested:
             kept = {"term"} if no_estimate else {"term", "coefficient", "exp_coefficient"}
