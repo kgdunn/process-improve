@@ -1478,8 +1478,9 @@ def predictions_vs_observed_plot(
 
     Examples
     --------
-    >>> pls.predictions_vs_observed_plot(y_observed=Y_scaled)
-    >>> pls.predictions_vs_observed_plot(y_observed=Y_scaled, variable="quality")
+    >>> pls = PLS(n_components=2).fit(X, Y)
+    >>> pls.predictions_vs_observed_plot(y_observed=Y)
+    >>> pls.predictions_vs_observed_plot(y_observed=Y, variable="quality")
     """
     if not hasattr(model, "predictions_"):
         msg = "Model is not fitted. Call fit() before plotting predictions vs observed."
@@ -1570,9 +1571,10 @@ def coefficient_plot(
 ) -> go.Figure:
     """Generate a bar plot of the PLS regression coefficients.
 
-    Shows ``beta_coefficients_`` for one Y-variable: one bar per X-variable,
-    mapping the (preprocessed) X onto the predicted Y. Tall bars mark the
-    X-variables that most strongly drive the prediction.
+    Shows ``beta_coefficients_`` for one Y-variable: one bar per X-variable, in
+    units of Y per unit of X, for the X and Y passed to ``fit``. A bar's height
+    therefore follows the units of its column: heights compare the X-variables
+    only when the model was fitted to columns on one scale, such as autoscaled X.
 
     Parameters
     ----------
