@@ -50,8 +50,8 @@ def _time_axis_kwargs(feature_name: str, time_column: str) -> dict[str, str]:
     """Name the time axis the way each time-dependent feature function spells it.
 
     ``f_area`` takes it as ``time_tag``. ``f_slope`` takes ``x_axis_tag``, and
-    also needs the same column as ``age_col`` so that it is kept with each
-    batch's samples; passing ``time_tag`` to it raised a TypeError.
+    the same column as ``age_col``, which leaves it out of the tags when
+    ``value_columns`` names it; passing ``time_tag`` to it raised a TypeError.
     """
     if feature_name == "slope":
         return {"x_axis_tag": time_column, "age_col": time_column}
@@ -120,7 +120,9 @@ class ExtractBatchFeaturesInput(BaseModel):
         "analysis (e.g. PCA on batch data). "
         "Available features: 'mean', 'median', 'std', 'iqr', 'sum', "
         "'min', 'max', 'last', 'count'. "
-        "Time-dependent features (require time_column): 'area', 'slope'."
+        "Time-dependent features (require time_column): 'area', 'slope'. 'slope' is the robust "
+        "repeated-median slope, not the least-squares slope. 'last' is the last measured value in "
+        "time order when time_column is given, and in the order of the rows otherwise."
     ),
     input_model=ExtractBatchFeaturesInput,
     examples="""

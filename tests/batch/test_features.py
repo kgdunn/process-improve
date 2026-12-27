@@ -702,6 +702,31 @@ def test_a_mistyped_time_axis_is_refused(call: object) -> None:
         call(data)
 
 
+def test_f_slope_takes_an_x_axis_that_is_not_one_of_the_tags() -> None:
+    """With T = 2t and P = 3t + 1, dP/dT is 1.5, against a column, a time axis or the index (BAT-19)."""
+    time = np.arange(10.0)
+    data = pd.DataFrame({"batch": 1, "time": time, "T": 2 * time, "P": 3 * time + 1})
+    assert features.f_slope(data, "T", tags=["P"], batch_col="batch").to_dict("list") == {"P_slope": [1.5]}
+    assert features.f_slope(data, "T", tags="P", age_col="time").to_dict("list") == {"P_slope": [1.5]}
+    both = features.f_slope(data, "T", tags=["P", "T"], batch_col="batch")
+    assert both.to_dict("list") == {"P_slope": [1.5], "T_slope": [1.0]}
+    indexed = features.f_slope(data.set_index("T"), "T", tags=["P"], batch_col="batch")
+    assert indexed.to_dict("list") == {"P_slope": [1.5]}
+    with pytest.raises(KeyError, match="The x_axis_tag 'temp' is neither a column nor a level"):
+        features.f_slope(data, "temp", tags=["P"])
+
+
+def test_f_slope_is_the_repeated_median_slope_its_docstring_names() -> None:
+    """One wild value: Siegel's estimator, written out here, stays at 2; least squares does not."""
+    x = np.array([0.0, 1.0, 2.5, 3.0, 4.0, 6.0, 7.0])
+    y = 2 * x + np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 60.0])
+    by_hand = np.median([np.median([(y[j] - y[i]) / (x[j] - x[i]) for j in range(7) if j != i]) for i in range(7)])
+    slope = features.f_slope(pd.DataFrame({"x": x, "y": y}), "x", tags=["y"]).iloc[0, 0]
+    assert slope == pytest.approx(by_hand, rel=1e-12)
+    assert np.polyfit(x, y, 1)[0] > slope + 1
+    assert "repeated-median slope" in features.f_slope.__doc__
+
+
 @pytest.mark.parametrize(
     ("threshold", "name"),
     [

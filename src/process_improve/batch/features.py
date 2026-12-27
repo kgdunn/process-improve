@@ -27,6 +27,9 @@ from ..regression.methods import repeated_median_slope
 #: The copy of the ``age_col`` values that :func:`_age_at` groups by the batch.
 _AGE = "__batch_age__"
 
+#: The copy of the ``x_axis_tag`` values that :func:`f_slope` fits against.
+_X_AXIS = "__x_axis__"
+
 
 def _prepare_data(  # noqa: C901, PLR0912
     df: pd.DataFrame,
@@ -596,6 +599,21 @@ def _warn_of_labels_that_run_on(labels: pd.Index, batch_ids: pd.Series) -> None:
         )
 
 
+def _with_copy_of(data: pd.DataFrame | pd.Series, name: str, copy_as: str, argument: str) -> pd.DataFrame:
+    """Return ``data`` with its column, or level of the index, ``name`` as one more column ``copy_as``.
+
+    Under a name of its own, the copy leaves the column free to be one of the tags as well.
+    ``argument`` is the caller's name for it, for the message when it is not there.
+    """
+    if isinstance(data, pd.DataFrame) and name in data:
+        values = data[name].array
+    elif name in data.index.names:
+        values = data.index.get_level_values(name).array
+    else:
+        raise KeyError(f"The {argument} {name!r} is neither a column nor a level of the index of the dataframe.")
+    return (data if isinstance(data, pd.DataFrame) else data.to_frame()).assign(**{copy_as: values})
+
+
 def _age_at(
     data: pd.DataFrame,
     tags: list[str] | None = None,
@@ -614,14 +632,7 @@ def _age_at(
     A missing value among observed ones is skipped.
     """
     if age_col is not None:
-        if isinstance(data, pd.DataFrame) and age_col in data:
-            ages = data[age_col].array
-        elif age_col in data.index.names:
-            ages = data.index.get_level_values(age_col).array
-        else:
-            raise KeyError(f"The age_col {age_col!r} is neither a column nor a level of the index of the dataframe.")
-        # A copy under a name of its own, so the age column can be one of the tags as well.
-        data = (data if isinstance(data, pd.DataFrame) else data.to_frame()).assign(**{_AGE: ages})
+        data = _with_copy_of(data, age_col, _AGE, "age_col")
         age_col = _AGE
     prepared, tags, _, _ = _prepare_data(data, tags, batch_col, phase_col, age_col)
 
@@ -753,24 +764,35 @@ def f_slope(
     """
     Feature:    slope.
 
-    The slope of the given `tags` for each unique batch in the `batch_col` indicator column,
-    of the `phase_col` column.
+    The slope of the given `tags` for each unique batch in the `batch_col` indicator column, and
+    within each unique phase, per batch, of the `phase_col` column.
 
-    The slope is calculated against whichever variable is given by `x_axis_tag`. If this is the
-    `age_col` of the batch (i.e. time duration), ensure that `age_col` is also specified.
+    This is the repeated-median slope (Siegel's robust estimator, see
+    :func:`~process_improve.regression.repeated_median_slope`), not the least-squares slope: the
+    median, over the samples, of the median slope from that sample to every other one. The two
+    agree on a straight line; they differ when the tag curves, is noisy or has outliers.
 
+    The slope is calculated against whichever variable is given by `x_axis_tag`: a column of the
+    data, or a level of its index. It need not be one of the `tags`, and gets no slope of its own
+    unless it is. If `x_axis_tag` is the time axis of the batch, it can be named as `age_col` as
+    well; that column is left out of the tags.
+
+    See also: f_elbow
     """
     base_name = "slope"
-    prepared, tags, output, _ = _prepare_data(data, tags, batch_col, phase_col, age_col)
+    data = _with_copy_of(data, x_axis_tag, _X_AXIS, "x_axis_tag")
+    if tags is None:
+        tags = list(data.columns.drop(_X_AXIS))
+    tags = [tags] if isinstance(tags, str) else list(tags)
+    prepared, tags, output, _ = _prepare_data(data, [*tags, _X_AXIS], batch_col, phase_col, age_col)
+    tags.remove(_X_AXIS)
     f_names = [(tag + "_" + base_name) for tag in tags]
 
     # We will overwrite all entries in this dataframe, one-by-one
-    output = prepared.sum()
+    output = prepared[tags].sum()
     for batch_id, batch_data in prepared:
-        if x_axis_tag not in batch_data:
-            batch_data = batch_data.reset_index()  # noqa: PLW2901
+        x_vals = np.asarray(batch_data[_X_AXIS].to_numpy())
         for tag in tags:
-            x_vals = np.asarray(batch_data[x_axis_tag].to_numpy())
             output.loc[batch_id, tag] = repeated_median_slope(x_vals, np.asarray(batch_data[tag].to_numpy()))
 
     return output.rename(columns=dict(zip(tags, f_names, strict=False)))
