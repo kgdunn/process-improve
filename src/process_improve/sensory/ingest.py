@@ -12,9 +12,13 @@ mis-mapping on real-sized panels).
 an LLM, decides which column is which) and a ``layout`` flag, melts to long when
 needed, and verifies a set of round-trip invariants: the grand mean, the mean
 per attribute, the mean per panelist, and the count of non-missing cells must be
-identical before and after the reshape. A mismatch (for example product and
-attribute columns swapped) raises rather than silently corrupting every
-downstream statistic.
+identical before and after the reshape. A mismatch raises: the reshape lost,
+invented or moved a score.
+
+The check cannot tell whether the mapping is right. Both sides are read through the
+same mapping, so product and attribute columns that are swapped, or panelists and
+products, pass it. Look at the panelists, products and attributes of the long table
+to see that each is what it should be.
 """
 
 from __future__ import annotations
@@ -150,14 +154,15 @@ def reshape_to_long(  # noqa: C901, PLR0912, PLR0915
         Data in the canonical ``descriptive_long`` schema, sample-major sorted.
     checks : dict
         The round-trip invariants (grand mean, per-attribute and per-panelist
-        max differences, cell counts) and ``ok``.
+        max differences, cell counts) and ``ok``. They show that the reshape kept
+        every score, not that ``mapping`` gives each column its right role.
 
     Raises
     ------
     ValueError
         If required mapping columns are missing, the data is means-only (no
-        panelist column), or a round-trip invariant fails (which signals a
-        wrong column mapping).
+        panelist column), or a round-trip invariant fails (the reshape did not
+        keep every score).
     """
     if layout not in ("long", "wide_by_attribute", "wide_by_product"):
         raise ValueError(f"layout must be 'long', 'wide_by_attribute', or 'wide_by_product', got {layout!r}.")

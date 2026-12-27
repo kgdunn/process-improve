@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from process_improve import sensory
+from process_improve.recipes import get_recipe
 from process_improve.sensory import (
     DESCRIPTIVE_LONG_COLUMNS,
     align_scores,
@@ -42,6 +43,7 @@ from process_improve.sensory.panel import (
     _adjusted_eta_squared,
     _low_tail_outliers,
 )
+from process_improve.sensory.tools import get_sensory_tool_specs
 from process_improve.sensory.validation import is_validated
 from process_improve.univariate.metrics import benjamini_hochberg
 
@@ -1758,6 +1760,20 @@ _FIRST, _SECOND = 0, 1
 def test_round_trip_comparison_does_not_depend_on_label_order(before, after, expected):
     """A lost or invented label always fails the check; a label with no scores on either side never does."""
     assert _compare_maps(before, after) == expected
+
+
+def test_the_round_trip_check_passes_swapped_columns():
+    """Products read as attributes keep every score, so the check passes; only the labels show the mistake."""
+    panel = _panel()
+    mapping = {"panelist_id": "panelist_id", "product": "attribute", "attribute": "product", "score": "score"}
+    long_df, checks = reshape_to_long(panel, layout="long", mapping=mapping)
+    assert checks["ok"]
+    assert set(long_df["product"]) == {"A", "B"}
+    assert set(long_df["attribute"]) == set(PRODUCTS)
+    # The texts an agent reads say so, and send it to the labels.
+    spec = next(tool for tool in get_sensory_tool_specs() if tool["name"] == "sensory_reshape_to_long")
+    assert "cannot tell whether the mapping is right" in spec["description"]
+    assert "swapped roles" in get_recipe("sensory_intake").stages[1].directive
 
 
 def _by_product_matrices() -> pd.DataFrame:

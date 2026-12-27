@@ -70,8 +70,11 @@ _INTAKE = AnalysisRecipe(
             directive=(
                 "Reshape to the canonical descriptive_long schema with sensory_reshape_to_long, passing the "
                 "explicit column mapping and any nuisance columns to ignore. Confirm checks.ok is true (the "
-                "grand, per-attribute and per-panelist means and the cell count are preserved). If it is "
-                "false the mapping is wrong: fix the column roles and rerun rather than proceeding."
+                "grand, per-attribute and per-panelist means and the cell count are preserved): the reshape kept "
+                "every score. It does not show that the mapping is right, because swapped roles, such as "
+                "products read as panelists, pass it too. List the panelists, products and attributes found in "
+                "the long table and confirm them with the user before proceeding. If the tool returns an error, "
+                "fix what it names and rerun."
             ),
             tools=["sensory_reshape_to_long"],
             arg_hints={

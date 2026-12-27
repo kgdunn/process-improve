@@ -93,12 +93,13 @@ class _ReshapeInput(BaseModel):
         "session, product, attribute, replicate, score). Handles already-long data and the common "
         "wide-by-attribute layout (one column per attribute). You supply an explicit column mapping; "
         "the tool melts if needed and verifies round-trip invariants (grand mean, per-attribute and "
-        "per-panelist means, and cell count are identical before and after), failing if the mapping is "
-        "wrong rather than silently corrupting the data. Run this before sensory_validate_descriptive. "
+        "per-panelist means, and cell count are identical before and after), so no score is lost. It "
+        "cannot tell whether the mapping is right: swapped roles, such as products read as panelists, pass. "
+        "Check the panelists, products and attributes of the result against the source. Run this before sensory_validate_descriptive. "
         "Returns: on success {ok: true, checks, long}, where 'long' is the reshaped rows in the "
         "descriptive_long schema and 'checks' holds the round-trip invariants (ok, grand_mean_before, "
         "grand_mean_after, grand_mean_diff, per_attribute_max_diff, per_panelist_max_diff, "
-        "n_cells_before, n_cells_after). On a bad mapping it returns {ok: false, errors: [str]}."
+        "n_cells_before, n_cells_after). When a mapped column is missing or a check fails it returns {ok: false, errors: [str]}."
     ),
     input_model=_ReshapeInput,
     category="sensory",
