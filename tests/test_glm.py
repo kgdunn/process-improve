@@ -22,6 +22,7 @@ from process_improve.experiments._analyses.glm import (
     LINKS,
     GlmSpec,
     NotConvergedError,
+    _refuse_an_end,
     _refuse_unsettled,
     _separation,
     run_glm,
@@ -765,6 +766,16 @@ def test_a_mean_at_an_end_that_the_link_reaches_is_refused_by_name(spec, y, said
     runs = SQUARE.assign(y=y).rename(columns={"A": "B", "B": "A"})
     with pytest.raises(NotConvergedError, match=said):
         run_glm(runs, "y ~ A", spec)
+
+
+@pytest.mark.parametrize("size", [1e-3, 1.0, 1e6])
+def test_a_mean_that_the_search_left_just_short_of_an_end_is_at_it(size):
+    """The search creeps up to an end. For a count the end is told beside the largest mean, whatever its size."""
+    mu = size * np.array([5e-5, 1.0, 2.0])
+    with pytest.raises(NotConvergedError, match=r"labelled \[0\] to a mean count of 0"):
+        _refuse_an_end(mu, pd.RangeIndex(3), "poisson", "identity")
+    _refuse_an_end(mu + 0.01 * size, pd.RangeIndex(3), "poisson", "identity")
+    _refuse_an_end(mu, pd.RangeIndex(3), "poisson", "log")
 
 
 def test_a_search_that_fails_on_its_way_is_refused_with_a_way_out():

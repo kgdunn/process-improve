@@ -107,9 +107,10 @@ _REACHED_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
     ("binomial", "identity"): (0, 1),
     ("poisson", "identity"): (0,),
 }
-#: A mean this close to such an end, as a fraction of the range (of the largest mean, for a count), is at it. In
-#: 3,000 random fits those at an end came within 3e-8 of it, and no other came within 0.001.
-_AT_AN_END = 1e-6
+#: A mean this close to such an end, as a fraction of the range (of the largest mean, for a count), is at it: the
+#: search creeps up to an end, and a few fits stop on the way. Of 3,000 fits to random results, those at an end were
+#: within 6e-5 of it, and no other within 0.002.
+_AT_AN_END = 1e-4
 #: The most steps of the search: a slow one, as under the identity link, takes a few hundred.
 _MOST_STEPS = 1000
 #: The next step of a search that has settled moves the coefficients by less than this, in squared standard errors.
