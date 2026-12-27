@@ -199,7 +199,8 @@ class ProcessCapabilityInput(BaseModel):
         "limits, accounting for process centering. "
         "A Cpk >= 1.33 is generally considered capable; Cpk >= 1.67 is excellent. "
         "Cpk < 1.0 is by convention not capable: the nearer limit is less than three standard deviations "
-        "from the center, so that more than 0.13% of a normal process lies beyond it. "
+        "from the center, or the center is beyond it (a Cpk below 0), so that more than 0.13% of a normal process "
+        "lies beyond the limit. "
         "It is an expectation and not a count: no measurement need be out of specification. "
         "Provide at least one of lower_spec or upper_spec. "
         "Also returns rsd, the relative standard deviation of the measurements as a percentage: 100 x Sn / median, "
@@ -241,6 +242,8 @@ def process_capability(spec: ProcessCapabilityInput) -> dict[str, Any]:
             interpretation = f"Cpk = {cpk_float:.3f}. Good capability - process fits within spec limits."
         elif cpk_float >= 1.0:
             interpretation = f"Cpk = {cpk_float:.3f}. Marginal capability - process barely fits within spec limits."
+        elif cpk_float < 0:
+            interpretation = f"Cpk = {cpk_float:.3f}. Poor capability - the center of the process is out of spec."
         else:
             interpretation = (
                 f"Cpk = {cpk_float:.3f}. Poor capability - the nearer spec limit is within 3 standard deviations of "

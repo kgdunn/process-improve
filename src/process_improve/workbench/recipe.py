@@ -567,6 +567,8 @@ def _warn_of_values_lost(lost: dict[str, Any], step: Step) -> None:
     counts = " and ".join(f"{kind} in {n} of {lost['n_rows']} rows" for kind, n in kinds.items() if n)
     if isinstance(step, Transform) and step.function in _DOMAINS:
         why = f"{step.function} {_DOMAINS[step.function]}"
+        if lost["n_infinite"]:
+            why += ", and a result too large to hold is infinity"
     else:
         why = "a division by 0, a number too large to hold, or a value outside those a function takes"
     warnings.warn(

@@ -317,7 +317,7 @@ def test_fit_linear_model_returns_the_intercept_and_both_names_of_each_field() -
     }
     assert {row["term"]: row["coefficient"] for row in coefficients} == pytest.approx(by_hand)
     assert all(row["name"] == row["term"] and row["estimate"] == row["coefficient"] for row in coefficients)
-    assert "the intercept among them" in _description("fit_linear_model")
+    assert "the intercept last" in _description("fit_linear_model")
 
 
 def test_a_model_without_an_intercept_gets_none() -> None:
@@ -381,6 +381,22 @@ def test_a_fit_with_no_single_effect_says_so() -> None:
     assert chart["plotly"]["data"][0]["z"][0][0] == pytest.approx(_mean_at(_REPLICATED, A=-1, B=-1))
 
 
+@pytest.mark.parametrize("formula", ["y ~ 0 + A + B", "y ~ A + A:B"])
+def test_a_model_that_coding_would_change_has_no_effects(formula: str) -> None:
+    """Without its intercept, or a main effect of its interaction, the coded model is another one."""
+    runs = [run | {"A": 15 + 5 * run["A"], "B": 3 + 2 * run["B"]} for run in _REPLICATED]
+    result = execute_tool_call("fit_linear_model", {"formula": formula, "data": runs})
+    assert "effects" not in result
+    assert "not the one it is with them coded" in result["effects_note"]
+    assert "effects" in execute_tool_call("fit_linear_model", {"formula": formula, "data": _REPLICATED})
+
+
+def test_the_intercept_comes_after_the_terms() -> None:
+    """The position of each term in the list is the one it had before the intercept was among them."""
+    result = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B", "data": _REPLICATED})
+    assert [row["name"] for row in result["coefficients"]] == ["A", "B", "A:B", "Intercept"]
+
+
 def test_a_large_fit_is_returned_without_the_second_analysis() -> None:
     """A fit of many runs keeps its coefficients and units, and says why it has no effects."""
     a = np.random.default_rng(8).uniform(150, 200, 9_000)
@@ -390,7 +406,7 @@ def test_a_large_fit_is_returned_without_the_second_analysis() -> None:
     assert "effects" not in result
     assert "too large" in result["effects_note"]
     assert result["factor_coding"]["A"] == pytest.approx({"low": a.min(), "high": a.max()})
-    assert result["coefficients"][1]["coefficient"] == pytest.approx(2)
+    assert result["coefficients"][0]["coefficient"] == pytest.approx(2)
 
 
 # ---------------------------------------------------------------------------
@@ -408,7 +424,7 @@ def test_a_square_is_refused_with_a_way_that_works(formula: str) -> None:
     assert "put the power in a column of the data" in refusal
 
     fitted = execute_tool_call("fit_linear_model", {"formula": "y ~ A + A_squared", "data": runs})
-    np.testing.assert_allclose([row["coefficient"] for row in fitted["coefficients"]], np.polyfit(a, y, 2)[::-1])
+    np.testing.assert_allclose([row["coefficient"] for row in fitted["coefficients"]], np.polyfit(a, y, 2)[[1, 0, 2]])
     assert "a column of its own" in _description("fit_linear_model")
 
 
@@ -455,6 +471,13 @@ def test_no_factor_of_a_generated_design_is_taken_for_a_response(design_type: st
     """Neither a factor of many levels nor the run order is named."""
     factors = [Factor(name=name, low=-1, high=1) for name in "ABC"]
     design = generate_design(factors, design_type=design_type, budget=20, random_state=1).design
+    assert _responses_named(_evaluated(pd.DataFrame(design).to_dict("records"))) == []
+
+
+def test_the_one_continuous_factor_of_a_mixed_design_is_not_taken_for_a_response() -> None:
+    """A space-filling design of one continuous factor and one of labels has a value of the first in each run."""
+    factors = [Factor(name="T", low=-1, high=1), Factor(name="G", type="categorical", levels=["a", "b"])]
+    design = generate_design(factors, design_type="clustered_maxpro", budget=12, random_state=1).design
     assert _responses_named(_evaluated(pd.DataFrame(design).to_dict("records"))) == []
 
 
@@ -507,6 +530,16 @@ def test_values_outside_a_functions_domain_are_counted_and_named(session: dict, 
     (warning,) = result["library_warnings"]
     assert f"Step 1 (Transform a with {function}) gave a missing cell in {n_negative} of 20 rows" in warning["message"]
     assert "values_lost" in _description("mva_fit")
+
+
+def test_a_result_too_large_to_hold_is_not_blamed_on_the_values_a_function_takes() -> None:
+    """The square of 1e200 is infinity by its size: 1e200 is a value that ``power`` takes."""
+    from process_improve.workbench.recipe import Recipe, SourceFile, Transform
+
+    recipe = Recipe(SourceFile("t.csv"), (Transform("a", "power", constant=2.0),))
+    with pytest.warns(UserWarning, match="a result too large to hold is infinity"):
+        squared = recipe.apply(pd.DataFrame({"a": [1e200, 2.0]}))
+    assert squared["a"].tolist() == [np.inf, 4.0]
 
 
 def test_a_cell_that_was_missing_before_the_step_is_not_counted() -> None:
@@ -638,9 +671,17 @@ def test_a_low_cpk_is_not_called_out_of_spec_output() -> None:
     """Every measurement here is within its limits, and Cpk is below 1."""
     values = [1.0, 2.0, 3.0, 4.0, 5.0]
     result = execute_tool_call("process_capability", {"values": values, "lower_spec": 0.5, "upper_spec": 5.5})
-    assert result["cpk"] < 1
+    assert 0 < result["cpk"] < 1
     assert "within 3 standard deviations" in result["interpretation"]
     assert "out-of-spec" not in result["interpretation"] + _description("process_capability")
+
+
+def test_a_center_beyond_a_limit_is_not_called_near_it() -> None:
+    """Every measurement here is out of specification, 16 above a limit of 12."""
+    result = execute_tool_call("process_capability", {"values": [27.0, 28.0, 29.0, 28.5, 27.5], "upper_spec": 12.0})
+    assert result["cpk"] < 0
+    assert "out of spec" in result["interpretation"]
+    assert "within" not in result["interpretation"]
 
 
 # ---------------------------------------------------------------------------

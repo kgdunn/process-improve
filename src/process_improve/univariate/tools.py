@@ -148,7 +148,8 @@ class DetectOutliersInput(BaseModel):
         lt=1,
         description=(
             "Significance level of the test as a whole (default 0.05): the chance of finding any outlier in normal "
-            "data that have none, however many are searched for. It holds when robust_variant is false."
+            "data that have none, however many are searched for. It holds when robust_variant is false, and for about "
+            "25 values or more: with 10 values and a search for five, the chance is 13%, not 5%."
         ),
     )
     robust_variant: bool = Field(

@@ -57,21 +57,22 @@ def _warn_of_a_response(runs: pd.DataFrame, bookkeeping: set[str], model: str | 
     """Warn of each numeric column with the values of a measured response, not of a factor's settings.
 
     Such a column has a value of its own in three runs of four or more, and at least twice as many values as any
-    other column. A column that *model*, a formula, names is one the caller asked for. No design that
-    ``generate_design`` makes of numeric factors is taken for one: where a factor has as many values as runs, as in
-    a Latin hypercube, so do the others.
+    other numeric column. A column that *model*, a formula, names is one the caller asked for. A space-filling design
+    is not taken for one: where a factor has as many values as runs, so do the other numeric ones. A measured
+    covariate beside two-level factors has the values of a response, so the message says what to do with one.
     """
     named = set(re.findall(r"[^\W\d]\w*", model or ""))
     settings_of = runs[[name for name in runs if name not in bookkeeping]]
-    values = {str(name): int(n) for name, n in settings_of.nunique().items()}
-    for name in map(str, settings_of.select_dtypes("number")):
+    values = {str(name): int(n) for name, n in settings_of.select_dtypes("number").nunique().items()}
+    for name, n_values in values.items():
         most = max((n for other, n in values.items() if other != name), default=0)
-        if name in named or not most or values[name] < max(4, 0.75 * len(runs), 2 * most):
+        if name in named or not most or n_values < max(4, 0.75 * len(runs), 2 * most):
             continue
         warnings.warn(
-            f"Column {name!r} has {values[name]} different values in {len(runs)} runs, where no other column has more "
-            f"than {most}, as a measured response has. evaluate_design read it as a factor of the design: if it is "
-            "a response, leave it out of design_matrix and ask again.",
+            f"Column {name!r} has {n_values} different values in {len(runs)} runs, where no other numeric column has "
+            f"more than {most}, as a measured response has. evaluate_design read it as a factor of the design: if it "
+            "is a response, leave it out of design_matrix and ask again; if it is a covariate, name it in a formula "
+            "as model.",
             UserWarning,
             stacklevel=user_stacklevel(),
         )
