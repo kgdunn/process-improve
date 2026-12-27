@@ -12,6 +12,7 @@ import pytest
 from scipy import stats
 
 from process_improve.experiments import Factor, analyze_experiment, generate_design
+from process_improve.interactions import pair_coverage, stability_selection
 from process_improve.multivariate.methods import PCA, PLS, MCUVScaler
 from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call, get_tool_specs
@@ -631,3 +632,33 @@ def test_a_low_cpk_is_not_called_out_of_spec_output() -> None:
     assert result["cpk"] < 1
     assert "within 3 standard deviations" in result["interpretation"]
     assert "out-of-spec" not in result["interpretation"] + _description("process_capability")
+
+
+# ---------------------------------------------------------------------------
+# interactions: two docstrings held against what the functions do (INF-31)
+# ---------------------------------------------------------------------------
+
+
+def test_many_equal_values_split_unevenly_at_their_median() -> None:
+    """With 70% zeros the median is 0 and 30% of the rows are high, as the notes of ``pair_coverage`` say."""
+    a = np.r_[np.zeros(28), np.arange(1.0, 13.0)]
+    _, detail = pair_coverage(a, np.random.default_rng(2).normal(size=40))
+    assert detail["threshold_a"] == 0
+    assert (detail["low_low"] + detail["low_high"], detail["high_low"] + detail["high_high"]) == (28, 12)
+    assert "70% zeros" in pair_coverage.__doc__
+
+
+@pytest.mark.parametrize(("n_rows", "left_out"), [(8, 0), (9, 1)])
+def test_an_odd_row_is_left_out_of_each_split(n_rows: int, left_out: int) -> None:
+    """The halves of a split share no row, and hold every row only when their number is even."""
+    halves: list[list[int]] = []
+
+    def select(x: pd.DataFrame, _: pd.DataFrame) -> list[str]:
+        halves.append(x.index.tolist())
+        return ["a"]
+
+    stability_selection(select, pd.DataFrame({"a": range(n_rows)}), pd.DataFrame({"y": range(n_rows)}), n_iter=5)
+    for first, second in zip(halves[::2], halves[1::2], strict=True):
+        assert not set(first) & set(second)
+        assert n_rows - len(first) - len(second) == left_out
+    assert "odd" in stability_selection.__doc__

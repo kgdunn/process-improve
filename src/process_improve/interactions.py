@@ -107,9 +107,12 @@ def pair_coverage(
 
     Notes
     -----
-    Each variable is split at its own median, so the marginal split is balanced
-    by construction and only the *joint* distribution can fail. A value exactly
-    at the median counts as low.
+    Each variable is split at its own median, and a value exactly at the median
+    counts as low. Without ties the marginal split is therefore balanced, to one
+    row, and only the *joint* distribution can fail. With many equal values, such
+    as zeros for a compound below its detection limit, the split itself can be
+    uneven: 70% zeros give a median of 0, and 30% of the rows are high. A corner
+    can then be short of rows because of one variable alone.
 
     Examples
     --------
@@ -300,8 +303,10 @@ def stability_selection(
     on random halves, and reporting how often each name comes back, separates
     the choices the data supports from the ones that depended on which products
     happened to be in the set. The halves are complementary: each split is used
-    in both directions, so every product appears in exactly half of the
-    subsamples and the two runs of a split share no rows.
+    in both directions, so the two runs of a split share no rows. With an even
+    number of products each appears in exactly half of the subsamples; with an odd
+    number each split leaves one product out, at random, so each appears in slightly
+    fewer than half.
 
     Parameters
     ----------
