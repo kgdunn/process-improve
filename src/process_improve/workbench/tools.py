@@ -105,6 +105,9 @@ class Model(BaseModel):
         default_factory=list, max_length=500, description="Every recipe step of its table, after the session's."
     )
     variant: dict[str, Any] = Field(..., description="Its Variant: kind, n_components, columns, excluded rows.")
+    conf_level: float = Field(
+        0.95, gt=0.5, lt=1.0, description="The confidence level of the T² and SPE limits it was judged by."
+    )
 
 
 class Session(BaseModel):
@@ -306,7 +309,27 @@ def _grown(loaded: _Loaded, spec: MvaFitInput) -> Model:
     for step in spec.add_steps:
         step_from_dict(step)
     steps = [*(parent.steps if parent else []), *spec.add_steps]
-    return Model(name=spec.name, parent=spec.parent, reason=spec.reason, steps=steps, variant=variant)
+    return Model(
+        name=spec.name, parent=spec.parent, reason=spec.reason, steps=steps, variant=variant, conf_level=spec.conf_level
+    )
+
+
+def _refuse_infinity(variant: Variant, table: pd.DataFrame, lost: list[dict[str, Any]]) -> None:
+    """Refuse a table with infinity in a column of the model, naming the column and the step that made it."""
+    for block in variant.blocks(table):
+        for name, values in ({} if block is None else block).items():
+            n_rows = int(np.isinf(values.to_numpy()).sum())
+            if n_rows:
+                made = [
+                    f"step {at['step']} ({at['description']})"
+                    for at in lost
+                    if at["column"] == name and at["n_infinite"]
+                ]
+                raise ValueError(
+                    f"The column {name!r} holds infinity in {n_rows} of {len(values)} rows, which a model cannot take. "
+                    + (f"It comes from {', '.join(made)}. " if made else "")
+                    + "Change the step, or leave those rows out with a drop_rows or filter_rows step after it."
+                )
 
 
 def _changes(parent: Model | None, model: Model) -> list[str]:
@@ -400,6 +423,9 @@ def _report(loaded: _Loaded, model: Model, fit: Fit, cv: CrossValidation | None,
         "Add a PCA or PLS model to a multivariate session and report its fit: R² (and Q² by cross-validation) "
         "per component, the T² and SPE limits, and the rows beyond them, each with the variables that set it apart; "
         "and each of its columns as fitted (after its steps, on its rows), to check that a transform worked. "
+        "`values_lost` lists each step that gave no number for some rows although the values it read are numbers, as "
+        "the logarithm of a negative value does: `n_missing` cells that the model then estimates, `n_infinite` "
+        "ones that no model takes. "
         "The report's `n_components` is the number fitted, which is lower than the number asked for when X has "
         "fewer columns; the session's model keeps the number asked for, in its `variant`. "
         "Grow a model from an earlier one with `parent` to change one thing at a time: leave rows out (they are "
@@ -427,8 +453,10 @@ def mva_fit(spec: MvaFitInput) -> dict[str, Any]:
     try:
         loaded = _load(spec.session)
         model = _grown(loaded, spec)
-        table = loaded.recipe_of(model).run(loaded.content)
+        recipe = loaded.recipe_of(model)
+        table, lost = recipe._applied(recipe.source.read(loaded.content))
         variant = Variant.from_dict(model.variant)
+        _refuse_infinity(variant, table, lost)
         cv = variant.cross_validate(table) if spec.cross_validate or spec.n_components == "auto" else None
         if spec.n_components == "auto" and cv is not None:
             variant = dataclasses.replace(variant, n_components=cv.n_components)
@@ -436,7 +464,10 @@ def mva_fit(spec: MvaFitInput) -> dict[str, Any]:
         fit = variant.fit(table)
         session = spec.session.model_copy(update={"models": [*spec.session.models, model]})
         return clean(
-            {"session": session.model_dump(mode="json"), "model": _report(loaded, model, fit, cv, spec.conf_level)}
+            {
+                "session": session.model_dump(mode="json"),
+                "model": _report(loaded, model, fit, cv, spec.conf_level) | {"values_lost": lost},
+            }
         )
     except EXPECTED as exc:
         return {"error": str(exc)}
@@ -516,8 +547,9 @@ class MvaPredictInput(BaseModel):
 def _new_table(loaded: _Loaded, model: Model, text: str) -> pd.DataFrame:
     """Read new rows as the source is read, then the model's steps."""
     source = dataclasses.replace(loaded.recipe.source, name="new rows", sha256=None)
-    table = dataclasses.replace(loaded.recipe_of(model), source=source).run(text.encode())
+    table, lost = loaded.recipe_of(model)._applied(source.read(text.encode()))
     _check_size(table)
+    _refuse_infinity(Variant.from_dict(model.variant), table, lost)
     return table
 
 
@@ -526,8 +558,8 @@ def _new_table(loaded: _Loaded, model: Model, text: str) -> pd.DataFrame:
     description=(
         "Project rows through a model of a multivariate session: rows of its table (the ones it left out, say) "
         "or new rows as CSV text in the source's layout. Returns each row's scores, T², SPE and, for PLS, "
-        "predicted Y in its own units, with the model's limits: T² for the rows it was fitted to, T² new rows "
-        "for the rows it left out and new rows, and SPE."
+        "predicted Y in its own units, with the model's limits at conf_level, the level mva_fit was given for it: "
+        "T² for the rows it was fitted to, T² new rows for the rows it left out and new rows, and SPE."
     ),
     input_model=MvaPredictInput,
     examples="""
@@ -540,7 +572,7 @@ def mva_predict(spec: MvaPredictInput) -> dict[str, Any]:
     """Return each row's scores, T², SPE and prediction under the model."""
     try:
         loaded = _load(spec.session)
-        fit = loaded.fit(spec.model)
+        fit, conf_level = loaded.fit(spec.model), loaded.model(spec.model).conf_level
         if spec.csv is not None and spec.rows is not None:
             raise ValueError("Give rows of the table or new rows as CSV, not both.")
         if spec.csv is not None:
@@ -556,7 +588,7 @@ def mva_predict(spec: MvaPredictInput) -> dict[str, Any]:
             y_hat = fit.scalers[1].inverse_transform(y_scaled)  # type: ignore[union-attr]  # PLS has a Y scaler
             out = out.join(y_hat.set_axis([f"predicted {c}" for c in fit.variant.y_columns], axis=1))
         rows = [{"row": row, **values} for row, values in out.to_dict(orient="index").items()]
-        return clean({"limits": fit.limits(), "rows": rows})
+        return clean({"conf_level": conf_level, "limits": fit.limits(conf_level), "rows": rows})
     except EXPECTED as exc:
         return {"error": str(exc)}
 

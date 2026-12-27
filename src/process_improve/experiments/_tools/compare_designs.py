@@ -49,8 +49,9 @@ class CompareDesignsInput(BaseModel):
     sigma_known: bool = Field(
         False,
         description=(
-            "True when the analysis will be given the noise standard deviation from past records: each test of "
-            "the power then reads the normal, not the t, so a saturated design has a power too."
+            "True when the analysis will use a noise standard deviation known from past records, which the Python "
+            "function analyze_experiment can (its sigma argument) and the analyze_experiment tool cannot. Each test "
+            "of the power then reads the normal, not the t, so a saturated design has a power too."
         ),
     )
     include_correlations: bool = Field(

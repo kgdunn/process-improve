@@ -23,7 +23,7 @@ class TradeOffTableInput(BaseModel):
 
     runs: list[int] = Field(
         default=[4, 8, 16, 32, 64],
-        description=("Run budgets, one per row of the table. Each must be a power of two (4, 8, 16, 32, 64, 128)."),
+        description=("Run budgets, one per row of the table. Each must be a power of two from 2 to 128."),
         min_length=1,
         max_length=8,
     )

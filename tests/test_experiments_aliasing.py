@@ -20,7 +20,7 @@ from statsmodels.regression.linear_model import OLSResults, RegressionResultsWra
 from process_improve.experiments._analyses.aliasing import alias_chains, estimable_effects
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.models import Model, lm, summary
-from process_improve.experiments.structures import c, gather
+from process_improve.experiments.structures import Expt, c, gather
 from process_improve.experiments.visualization.plots.significance import ParetoPlot
 
 A = np.array([-1, 1, -1, 1, -1, 1, -1, 1.0])
@@ -312,3 +312,15 @@ class TestTheModelObject:
         model.data = gather(A=c(*A), y=c(*_half_fraction()["y"]), title="Feed rate trial")
         assert model.get_title() == "Feed rate trial"
         assert "OLS Regression Results: Feed rate trial" in str(model.summary())
+
+
+def test_two_columns_of_one_factor_with_the_same_alias_name_it_once() -> None:
+    """Labels that no run has give columns of zeros, each an alias of the intercept: the factor lists it once."""
+    runs = pd.DataFrame({"A": [-1, 1, -1, 1, -1, 1], "y": [1.0, 3.1, 0.9, 2.8, 1.2, 3.0]})
+    runs["G"] = pd.Categorical(["a"] * 6, categories=["a", "b", "c"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = lm("y ~ A + G", Expt(runs))
+    assert model.aliasing[("G",)] == [["+", "G"], ["+", "Intercept"]]
+    assert model.aliasing[("Intercept",)] == [["+", "G"]]
+    assert model.get_parameters(drop_intercept=False).index.tolist() == ["Intercept", "A"]

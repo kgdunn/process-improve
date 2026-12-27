@@ -16,11 +16,12 @@ analysis has to be honest about what the data can and cannot support.
 verify it.**
 
 This is not a stylistic preference. Vazquez, Rother and Charles-Gonzalez
-(2026, arXiv:2512.17113) had GPT and Gemini models construct two-level
+(2026, arXiv:2512.17113v2) had GPT and Gemini models construct two-level
 fractional factorial designs with 8, 16 and 32 runs and 4 to 26 factors, and
 compared the results against the best-known designs on resolution and minimum
-aberration. The models produce optimal designs reliably only up to about eight
-factors, and degrade beyond that. A degraded design still looks entirely
+aberration. At 16 runs with five to eight factors, both built the best design in
+at least eight of ten attempts. With more factors, or at 32 runs with seven or
+more, at most half of the attempts did. A degraded design still looks entirely
 plausible on the page. A resolution-2 design aliases one
 main effect with another, so the experiment cannot answer its own question, and
 nobody finds out until the results make no sense.
@@ -74,8 +75,9 @@ python scripts/doe_tool.py call recommend_strategy --input strategy.json
 
 Experiments are almost always staged: screen, then optimize, then confirm.
 Spending the whole budget on one big design is the most common expensive
-mistake. Aim to spend roughly a quarter to a third of the budget on the first
-stage and keep the rest for what the first stage teaches you.
+mistake. Take the split between the stages from the plan's `budget_allocation`,
+not from a rule of thumb: for seven factors and 40 runs it gives 20 to
+screening, 17 to optimization and 3 to confirmation.
 
 ### 3. Generate the design
 
@@ -85,9 +87,12 @@ python scripts/doe_tool.py call generate_design --input design_spec.json
 
 Design types available: `full_factorial`, `fractional_factorial`,
 `plackett_burman`, `box_behnken`, `doehlert`, `regular_simplex`, `koshal`, `three_level_screening`,
-`ccd`, `dsd`,
-`d_optimal`, `i_optimal`, `a_optimal`, `mixture`, `mixture_screening`, `simplex_centroid`,
-`extreme_vertices`, `taguchi`.
+`ccd`, `dsd`, `omars`, `omars_ilp`,
+`d_optimal`, `i_optimal`, `a_optimal`, `e_optimal`, `g_optimal`, `k_optimal`, `alias_optimal`,
+`mixture`, `mixture_screening`, `simplex_centroid`, `extreme_vertices`, `taguchi`,
+`main_effects_plan`, `supersaturated`, `go_ssd`, and the space-filling designs
+`latin_hypercube`, `maximin_lhs`, `uniform`, `sobol`, `halton`, `maximin`, `audze_eglais`,
+`maximum_entropy`, `imse`, `maxpro`, `clustered_maxpro`.
 Omit `design_type` to let the tool choose from the factors and budget.
 
 Always include center points (default 3) for continuous factors: they buy a
@@ -132,12 +137,12 @@ python scripts/doe_tool.py call analyze_experiment --input results.json
 Analysis types: `anova`, `effects`, `coefficients`, `significance`,
 `residual_diagnostics`, `lack_of_fit`, `curvature_test`, `model_selection`,
 `box_cox`, `lenth_method`, `confidence_intervals`, `prediction`,
-`confirmation_test`.
+`confirmation_test`, `split_plot`, `glm`.
 
 Always run `residual_diagnostics`. A model with a good R-squared and patterned
-residuals is worse than useless, because it is confidently wrong. For an
-unreplicated factorial there are no degrees of freedom for error, so use
-`lenth_method` rather than an F-test.
+residuals is worse than useless, because it is confidently wrong. An unreplicated
+factorial with every interaction in the model leaves no degrees of freedom for
+error, so use `lenth_method` rather than an F-test.
 
 `references/analysis-workflow.md` has the full sequence and the traps.
 
@@ -149,9 +154,11 @@ python scripts/render_plot.py --analysis analysis.json --type pareto --output pa
 
 Lead with a Pareto or half-normal plot of the effects, then main-effects and
 interaction plots for whatever turned out to matter. A fit with residual degrees
-of freedom gets a Pareto chart of t ratios: report a term past the simultaneous
-limit as active; one past only the individual limit may be one of the false
-alarms that testing many terms at once brings. Write `.png` for a
+of freedom, analyzed without `lenth_method`, gets a Pareto chart of t ratios;
+with `lenth_method` the chart shows the effects and Lenth's two margins. Report a
+term past the simultaneous limit (SME) as active; one past only the individual
+limit (ME) may be one of the false alarms that testing many terms at once brings.
+Write `.png` for a
 static image or `.html` for an interactive page that needs nothing installed.
 
 ### 8. Optimize and confirm
@@ -188,7 +195,7 @@ calling, rather than guessing at field names.
 |---|---|
 | `recommend_strategy` | "How should I plan this?" Staged plan from factors, budget, domain |
 | `doe_knowledge` | Definitions, design-type descriptions, diagnostics, decision logic |
-| `query_concept_graph` | How the textbook's terms connect, in Cypher: what remedies a symptom, what a method needs, how two ideas are related. Every answer carries the book line. Needs `pip install relate-db` |
+| `query_concept_graph` | How the textbook's terms connect, in Cypher: what remedies a symptom, what a method needs, how two ideas are related. Every term and link carries its book line as `evidence`. Needs `pip install relate-db` |
 | `generate_design` | Build a design matrix |
 | `write_run_sheet` | The runs as a CSV or Excel sheet for the lab or an upload: actual or coded units, columns named or X01..Xnn, empty response columns |
 | `read_run_sheet` | A filled sheet back into the factors' names and actual units. State `units` when you know them: `units_guessed` says the tool worked them out |
@@ -216,7 +223,7 @@ calling, rather than guessing at field names.
 | `fit_linear_model` | Explicit model formula when you need control |
 | `augment_design` | Add runs: fold-over, axial points, replicates, de-aliasing |
 | `optimize_responses` | Multi-response desirability optimization |
-| `visualize_doe` | 26 plot types, returns Plotly and ECharts specs |
+| `visualize_doe` | 27 plot types, returns Plotly and ECharts specs |
 | `trade_off_table` | Two-level runs-against-factors table: what each budget buys, and its aliasing |
 
 `doe_knowledge` is the right first call whenever the user asks a conceptual

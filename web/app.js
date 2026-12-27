@@ -12195,8 +12195,10 @@ new ResizeObserver(() => {
   }
   if (kept) {
     const { floating, ...box } = kept;
-    mapPlace = box;
     if (floating) floatMap(box);
+    // The box as the reader left it, not as the window holds it while the page starts: floatMap keeps the box it
+    // shows, and a room that is small for now (a window opened small, a bar not yet laid out) would shrink it for good.
+    mapPlace = box;
   }
 }
 whatIfBody.addEventListener("click", whatIfPressed);
