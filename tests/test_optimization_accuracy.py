@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+import statsmodels.formula.api as smf
 
 from process_improve.experiments import _exact_optimum, designs_omars_ilp
 from process_improve.experiments._desirability import composite_desirability
@@ -529,3 +530,93 @@ def test_a_categorical_factor_of_three_levels_is_refused_with_the_reason_and_a_w
     winner = max(best, key=lambda name: best[name]["composite_desirability"])
     assert winner == "b"  # 50 + 5 + 9 at T = -1
     assert math.isclose(best[winner]["optimal_coded"]["T"], -1.0, abs_tol=1e-6)
+
+
+# --- A best setting beyond the runs (EX7A-08) ---
+
+
+def leverage(a: float, b: float) -> float:
+    """Work the leverage of a quadratic at a setting from the runs of the composite design, by the normal equations."""
+    terms = lambda x, z: np.column_stack([np.ones_like(x), x, z, x**2, z**2, x * z])  # noqa: E731
+    rows, row = terms(*COMPOSITE_RUNS.to_numpy().T), terms(np.array([a]), np.array([b]))[0]
+    return float(row @ np.linalg.solve(rows.T @ rows, row))
+
+
+def climbing(noise: float = 0.05) -> pd.DataFrame:
+    """Return the composite design's runs of a surface that rises towards the corner (1.41, 1.41)."""
+    a, b = COMPOSITE_RUNS["A"], COMPOSITE_RUNS["B"]
+    error = np.random.default_rng(3).normal(0.0, noise, len(a))
+    return COMPOSITE_RUNS.assign(y=surface((80.0, 2.0, 1.5, -1.0, -0.5, 2.5), a, b) + error)
+
+
+GOAL = {"response": "y", "goal": "maximize", "low": 70.0, "high": 100.0}
+
+
+@pytest.mark.parametrize("bounds", [None, (-1.41, 1.41)])
+@pytest.mark.parametrize("what", ["model alone", "model and fit", "coefficients alone", "coefficients and fit"])
+def test_a_best_setting_in_a_corner_of_the_wider_box_is_said_to_be_beyond_the_runs(
+    bounds: tuple[float, float] | None, what: str
+) -> None:
+    """A rotatable design has its runs within 1.414 of the center; the corner is at 1.99, the cube's at 1.414."""
+    runs = climbing()
+    model = analyze_experiment(runs, response_column="y", model="quadratic", analysis_type="coefficients")
+    if what.startswith("coefficients"):
+        model = {key: model[key] for key in ("response_name", "factor_names", "coefficients")}
+    formula = model["coefficients"][1:]
+    fits = [smf.ols("y ~ " + " + ".join(c["term"] for c in formula), runs).fit()] if what.endswith("fit") else None
+    found = optimize_responses([model], goals=[GOAL], search_bounds=bounds, fitted_results=fits)["desirability"]
+    end = 1.0 if bounds is None else 1.41
+    np.testing.assert_allclose(list(found["optimal_coded"].values()), [end, end], atol=1e-6)
+    assert math.isclose(found["distance_from_center"], end * ALPHA, rel_tol=1e-9)
+    assert found["beyond_runs"] is (True if bounds else False if fits else None)
+    assert ("beyond_runs_because" in found) is (bounds is not None)
+    if what != "coefficients alone":
+        most = max(leverage(*run) for run in COMPOSITE_RUNS.to_numpy()) if fits else 1.0
+        assert found["leverage"]["response"] == "y"
+        assert math.isclose(found["leverage"]["at_setting"], leverage(end, end), rel_tol=1e-6)
+        assert math.isclose(found["leverage"]["of_runs"], most, rel_tol=1e-9)
+
+
+def test_a_stationary_point_and_a_front_say_where_they_leave_the_runs() -> None:
+    """The point at (1.28, 1.35) is inside the search box and 1.86 from the center, where the leverage is above 1."""
+    peak = (80.0, 7.4, 6.5, -3.0, -2.5, 0.2)
+    point = optimize_responses([second_order(peak)], method="stationary_point", search_bounds=(-1.41, 1.41))
+    point = point["stationary_point"]
+    assert (point["inside_design_space"], point["beyond_runs"]) == (True, True)
+    assert leverage(*point["stationary_point_coded"].values()) > 1.0
+    models = [second_order((80.0, 2.0, 1.5, 0.0, 0.0, 0.0)), second_order((0.0, 1.0, 0.0, 1.0, 1.0, 0.0), name="z")]
+    goals = [{"response": "y", "goal": "maximize"}, {"response": "z", "goal": "minimize"}]
+    front = optimize_responses(models, goals=goals, method="pareto_front", search_bounds=(-1.41, 1.41))["pareto_front"]
+    beyond = [entry["beyond_runs"] is True for entry in front["front"]]
+    assert beyond == [np.hypot(*entry["coded"].values()) > ALPHA * 1.001 for entry in front["front"]]
+    assert any(beyond)
+    assert not all(beyond)
+
+
+def test_the_leverage_of_a_blend_says_when_it_lies_beyond_the_blends_run() -> None:
+    """Runs with at most 0.4 of x1 say little of pure x1, the best of a model that rises with it."""
+    parts = pd.DataFrame(
+        [(p, q, 1.0 - p - q) for p in (0.1, 0.25, 0.4) for q in (0.2, 0.4, 0.5)], columns=["x1", "x2", "x3"]
+    )
+    y = 10.0 + 20.0 * parts["x1"] + parts["x2"]
+    fit = analyze_experiment(parts, y.rename("y"), model="scheffe_linear", analysis_type="coefficients")
+    found = optimize_responses([fit], goals=[{"response": "y", "goal": "maximize", "low": 10.0, "high": 40.0}])
+    found = found["desirability"]
+    assert math.isclose(found["optimal_coded"]["x1"], 1.0, abs_tol=1e-6)
+    rows = parts.to_numpy()
+    at_x1 = float(np.linalg.inv(rows.T @ rows)[0, 0])  # test code: the leverage at (1, 0, 0), by hand
+    assert math.isclose(found["leverage"]["at_setting"], at_x1, rel_tol=1e-6)
+    assert found["beyond_runs"] is (True if at_x1 > 1.0 else None)
+    assert at_x1 > 1.0
+    assert "distance_from_center" not in found  # proportions have no design center
+
+
+def test_a_covariance_that_does_not_fit_the_coefficients_or_is_of_a_weighted_fit_is_not_judged() -> None:
+    """A run of small weight can have a leverage above 1, so 1 says nothing of a weighted fit's runs."""
+    model = analyze_experiment(climbing(), response_column="y", model="quadratic", analysis_type="coefficients")
+    weighted = model | {"model_summary": model["model_summary"] | {"weights": "w"}}
+    fewer = model | {"coefficients": model["coefficients"][:3]}
+    for odd in (weighted, fewer):
+        found = optimize_responses([odd], goals=[GOAL], fitted_results=None)["desirability"]
+        assert found["beyond_runs"] is None
+        assert "leverage" not in found

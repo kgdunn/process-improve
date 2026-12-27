@@ -124,7 +124,8 @@ class OptimizeResponsesInput(BaseModel):
             "name to its own [low, high]. Defaults to the factorial cube, [-1, 1]. That default suits a "
             "two-level design but understates a central composite design, whose axial runs sit at plus "
             "or minus alpha: pass [-1.41, 1.41] for a two-factor rotatable central composite design so "
-            "the search covers the region the experiment actually explored."
+            "the search covers the region the experiment actually explored. The corners of that wider box lie beyond "
+            "the design's runs: 'beyond_runs' in the result says when a best setting or a stationary point is there."
         ),
     )
     ridge_direction: Literal["maximize", "minimize"] = Field(

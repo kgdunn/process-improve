@@ -46,7 +46,7 @@ import pandas as pd
 from patsy import PatsyError
 from scipy import optimize, special, stats
 
-from process_improve._linalg import is_negligible, relative_tolerance
+from process_improve._linalg import DEFAULT_RTOL, is_negligible, relative_tolerance
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._desirability import (
@@ -4083,6 +4083,94 @@ def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in found.items() if value is not None}
 
 
+class _Leaning(NamedTuple):
+    """How far a model leans on its runs: what its leverage at a setting is worked from, and the most any run has."""
+
+    name: str
+    model: dict[str, Any]
+    covariance: np.ndarray
+    of_runs: float
+    #: Whether ``of_runs`` is of the runs themselves, and not the 1 that no run exceeds.
+    known: bool
+
+    @classmethod
+    def of(cls, model: dict[str, Any], name: str, fitted: Any) -> _Leaning | None:  # noqa: ANN401 - statsmodels or None
+        """Return it for a model, with its statsmodels fit when there is one, or None when neither holds enough."""
+        covariance, runs = model.get("unscaled_covariance"), None
+        terms = [entry["term"] for entry in model["coefficients"]]
+        try:
+            own, rows = (np.asarray(m, dtype=float) for m in (fitted.normalized_cov_params, fitted.model.exog))
+            runs = float(np.einsum("ij,jk,ik->i", rows, own, rows).max())
+            covariance = own if covariance is None and list(fitted.params.index) == terms else covariance
+        except (AttributeError, TypeError, ValueError):  # no fit, or not one that holds its runs
+            # No run of an unweighted fit has a leverage above 1.
+            covariance = None if (model.get("model_summary") or {}).get("weights") else covariance
+        if covariance is None or np.shape(covariance) != (len(terms), len(terms)):
+            return None
+        return cls(name, model, np.asarray(covariance, dtype=float), 1.0 if runs is None else runs, runs is not None)
+
+    def at(self, coded: dict[str, float]) -> float:
+        """Return the model's leverage at a coded setting, ``x' (X'X)^-1 x``."""
+        row = _matrix_over(self.model, pd.DataFrame([coded]), self.name)[0][0]
+        return float(row @ self.covariance @ row)
+
+
+def _beyond_runs(coded: dict[str, float], leanings: Sequence[_Leaning | None], limit: float | None) -> dict[str, Any]:
+    """Say whether a coded setting lies beyond the runs the models were fitted to, and how that was judged.
+
+    *limit* is how far from the design center a design can have its runs, or None for a blend, which has no
+    such center. The distance is asked only where the leverages do not settle it.
+    """
+    said: dict[str, Any] = {"beyond_runs": None}
+    judged = [(leaning.at(coded), leaning) for leaning in leanings if leaning is not None]
+    if judged:
+        at, most = max(judged, key=lambda pair: pair[0] / pair[1].of_runs)
+        said["leverage"] = {"response": most.name, "at_setting": at, "of_runs": most.of_runs}
+        if at > most.of_runs * (1.0 + DEFAULT_RTOL):
+            why = f"the leverage of the model there is {at:.3g}, and no run has one above {most.of_runs:.3g}"
+            said |= {"beyond_runs": True, "beyond_runs_because": why}
+        elif len(judged) == len(leanings) and all(leaning.known for _, leaning in judged):
+            said["beyond_runs"] = False
+    if limit is not None:
+        said["distance_from_center"] = distance = float(np.linalg.norm(list(coded.values())))
+        if said["beyond_runs"] is None and distance > limit * (1.0 + 1e-3):  # a bound of 1.41 stands for 1.414
+            why = (
+                f"it is {distance:.3g} from the design center in coded units; the corners of the -1 to +1 cube and "
+                f"axial runs at the search bounds are no farther than {limit:.3g}"
+            )
+            said |= {"beyond_runs": True, "beyond_runs_because": why}
+    return said
+
+
+def _flag_beyond_runs(
+    result: dict[str, Any],
+    fitted_models: list[dict[str, Any]],
+    box: list[tuple[float, float]] | None,
+    fitted_results: list[Any] | None,
+) -> dict[str, Any]:
+    """Say of each setting that *result* recommends whether it lies beyond the runs the models were fitted to.
+
+    A model predicts anywhere, and how far its runs support it is its leverage there, the variance of the
+    predicted mean over that of the error: above that of every run, a setting is an extrapolation. *box* is
+    None for a blend.
+    """
+    fits = fitted_results
+    if fits is None or len(fits) != len(fitted_models):  # 'desirability' refuses such a list, the others do not use it
+        fits = [None] * len(fitted_models)
+    leanings = [
+        _Leaning.of(model, str(model.get("response_name", f"Response {i + 1}")), fit)
+        for i, (model, fit) in enumerate(zip(fitted_models, fits, strict=True))
+    ]
+    limit = None if box is None else max(math.sqrt(len(box)), *(abs(end) for ends in box for end in ends))
+    best = result.get("desirability", {})
+    front = result.get("pareto_front", {}).get("front", [])
+    for entry in [best, *best.get("alternatives", []), result.get("stationary_point", {}), *front]:
+        place = next((key for key in ("optimal_coded", "stationary_point_coded", "coded") if key in entry), None)
+        if place is not None:
+            entry.update(_beyond_runs(entry[place], leanings, limit))
+    return result
+
+
 def _transform_of(model: Mapping[str, Any]) -> dict[str, Any] | None:
     """Return the transform of the response a model was fitted to, with its parameters, or None without one."""
     for held in (model, model.get("model_summary") or {}):
@@ -4516,6 +4604,11 @@ def optimize_responses(  # noqa: PLR0913
         central composite design, or a mapping such as
         ``{"T": (-1.41, 1.41)}`` to widen one factor only. Factors left out of
         a mapping keep the (-1, 1) default.
+
+        That wider box also has corners, at 1.99 from the center, where such a
+        design has no run: its runs are all within 1.41. A best setting or
+        a stationary point there is inside the search bounds and beyond the runs,
+        which ``beyond_runs`` says (see Returns).
     ridge_direction : {"maximize", "minimize"}
         Which ridge ``method="ridge_analysis"`` traces.
     n_pareto_points : int
@@ -4681,6 +4774,16 @@ def optimize_responses(  # noqa: PLR0913
         ``"predicted_in_response_units"`` is its value put back, the response's median
         there.
 
+        Each best setting, alternative, stationary point and point of a front has
+        ``"beyond_runs"``: True where it lies beyond the runs of the models, with the
+        reason in ``"beyond_runs_because"``; False where the *fitted_results* show
+        that it does not; and None where what is given does not tell. It is judged by
+        the ``"leverage"``, the variance of the predicted mean there over that of the
+        error, for the model that leans on its runs the most, beside the largest of its
+        runs (1, which no run exceeds, without *fitted_results*). Where that does
+        not settle it, the ``"distance_from_center"`` does, in coded units: True past
+        the corners of the -1 to +1 cube and past axial runs at the *search_bounds*.
+
     Raises
     ------
     ValueError
@@ -4840,7 +4943,15 @@ def optimize_responses(  # noqa: PLR0913
         )
         result["pareto_front"] |= searched
 
-    return _in_response_units(result, fitted_models)
+    return _in_response_units(
+        _flag_beyond_runs(
+            result,
+            fitted_models,
+            None if components or blend is not False else _resolve_search_bounds(search_bounds, factor_names),
+            fitted_results,
+        ),
+        fitted_models,
+    )
 
 
 # ---------------------------------------------------------------------------
