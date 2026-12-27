@@ -63,13 +63,32 @@ describe("the digest of the study's inputs", () => {
   });
 });
 
+/** Run something as in a browser of another language: where the code names no locale, this one is taken. */
+function inLocale(locale, run) {
+  const own = {};
+  for (const name of ["toLocaleDateString", "toLocaleTimeString", "toLocaleString"]) {
+    own[name] = Date.prototype[name];
+    Date.prototype[name] = function (asked, options) {
+      return own[name].call(this, asked ?? locale, options);
+    };
+  }
+  try {
+    run();
+  } finally {
+    Object.assign(Date.prototype, own);
+  }
+}
+
 describe("the stamp", () => {
-  test("gives the moment as the reader's browser writes dates, to the minute, with its time zone", () => {
+  test("gives the moment day first in any browser's language, to the minute, with its time zone", () => {
     const moment = new Date(Date.UTC(2026, 9, 17, 21, 4, 59));
-    assert.equal(whenWords(moment, "en-GB", "UTC"), "17 October 2026, 21:04 UTC");
-    assert.equal(whenWords(moment, "en-US", "UTC"), "October 17, 2026, 21:04 UTC");
-    assert.equal(whenWords(moment, "de-DE", "Europe/Berlin"), "17. Oktober 2026, 23:04 MESZ");
-    assert.match(whenWords(moment), /2026/, "and in this machine's own form");
+    for (const locale of ["en-US", "de-DE", "en-GB", "ja-JP"]) {
+      inLocale(locale, () => {
+        assert.equal(whenWords(moment, "UTC"), "17 October 2026, 21:04 UTC", locale);
+        assert.equal(whenWords(moment, "Europe/Berlin"), "17 October 2026, 23:04 CEST", locale);
+        assert.match(whenWords(moment), /^1[678] October 2026, \d\d:04 /, "in this machine's own zone");
+      });
+    }
   });
 
   test("names Python, Pyodide in a browser, and the numeric packages' releases", () => {

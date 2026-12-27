@@ -76,7 +76,11 @@ def test_the_balance_says_how_good_it_is_and_where_to_run(practised):
     rows = balance_rows(page)
     assert rows[0] == ["Response", "Predicted", "95% prediction interval", "Desirability, d"]
     assert [row[0] for row in rows[1:4]] == ["Yield", "Cost", "Purity"]
-    assert [row[3] for row in rows[1:4]] == [f"{r['d']:.2f}" for r in b["responses"]]
+    # Two decimals, but a desirability short of 1 (the purity's, by the search's last step) is not written as 1.
+    assert all(r["d"] < 0.99 or r["d"] >= 0.99995 for r in b["responses"])
+    assert [row[3] for row in rows[1:4]] == [
+        f"{r['d']:.2f}" if r["d"] < 0.99 or 1 - r["d"] < 1e-9 else "more than 0.9999" for r in b["responses"]
+    ]
     assert rows[4] == ["Overall desirability, D", f"{b['composite']:.2f}"]
     limiting = next(r for r in b["responses"] if r["name"] == b["limiting"])
     assert (
@@ -209,8 +213,9 @@ def test_confirmation_runs_at_the_balanced_settings_are_judged_response_by_respo
     assert verdict.count() == 1
     lines = verdict.locator("p").all_text_contents()
     assert lines[0].startswith("3 confirmation runs at T = ")
-    assert [line.split(":")[0] for line in lines[1:]] == ["Yield", "Cost", "Purity"]
-    assert all("95% prediction interval" in line for line in lines[1:]), "their results simulated, each judged"
+    assert lines[-1] == "Each response is judged alone, so the more there are, the likelier one is outside by chance."
+    assert [line.split(":")[0] for line in lines[1:-1]] == ["Yield", "Cost", "Purity"]
+    assert all("95% prediction interval" in line for line in lines[1:-1]), "their results simulated, each judged"
     assert page.is_hidden("#add-balance-confirmation"), "runs there already: their results are what is wanted"
     assert balanced(page)["coded"] == b["coded"], "the confirmation runs are not fitted"
 

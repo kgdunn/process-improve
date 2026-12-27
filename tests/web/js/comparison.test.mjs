@@ -137,7 +137,7 @@ describe("the checks of a comparison of three levels or more", () => {
   test("says unequal spread makes the p-values approximate, and when the ranks and the averages disagree", () => {
     const [spread, ranks] = checkSentences(checked(0.2, 0.01, 0.03));
     assert.match(spread, /^Bartlett's test finds that the runs at some levels spread more than at others: .+ approximate here\.$/);
-    assert.match(ranks, /finds that the levels differ, though the one-way analysis of variance does not: /);
+    assert.match(ranks, /finds that the levels differ, though the one-way analysis of variance does not, as can happen when one result /);
     assert.match(checkSentences(checked(0.03, 0.5, 0.2))[1], /does not show that the levels differ, though the one-way /);
     assert.match(checkSentences(checked(0.3, 0.5, 0.2))[1], /does not show that the levels differ, nor does the one-way/);
   });

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.web.e2e._page import factor_table, reveal, settled
+from tests.web.e2e._page import factor_table, generate, practise, reveal, settled, status
 
 PATH = "#next-out .next__path"
 
@@ -97,6 +97,32 @@ def test_the_path_is_followed_to_the_first_run_that_does_worse_and_a_study_is_ce
     temperature = factor_table(page)[0]
     assert (float(temperature["low"]), float(temperature["high"])) == pytest.approx((centre - 25, centre + 25))
     assert page.input_value("#response") == "Yield", "the brief is this study's"
+
+
+def test_a_study_centred_on_a_run_near_a_possible_limit_stays_inside_it_and_says_so(page):
+    """Its range once passed the highest possible temperature, and its run sheet was then refused."""
+    page.click("#go-plan")
+    reveal(page, "#possible")
+    page.click("#possible summary")
+    page.get_by_label("Highest possible setting of Temperature").fill("230")
+    page.keyboard.press("Tab")
+    generate(page)
+    practise(page)
+    add_the_path(page)
+    runs = path_table(page)
+    called = page.text_content("#path-study").split("run ")[1]
+    [best] = [float(run[1].split()[0]) for run in runs if run[0] == called]
+    assert best + 25 > 230, "half a range past the run is past the limit"
+    page.click("#path-study")
+    settled(page)
+    temperature = factor_table(page)[0]
+    assert (float(temperature["low"]), float(temperature["high"])) == pytest.approx((best - 25, 230))
+    said, state = status(page)
+    assert said.endswith(f"it can be set to, so the page cut it there: run {called} is not at its middle.")
+    assert state == "todo", "the sentence stays until something else is said"
+    assert "The range of Temperature " in said
+    generate(page)
+    assert status(page)[1] != "error", "its run sheet can be made"
 
 
 def test_the_path_s_runs_come_off_the_run_sheet_in_one_press(page):

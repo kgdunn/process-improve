@@ -18,8 +18,11 @@ export function setDecimalMark(name) {
 /** The name of the mark numbers are written with now: "period" or "comma". */
 export const decimalMark = () => (mark === "," ? "comma" : "period");
 
-/** A number written with a decimal point, as the page shows it: with the reader's mark. Text with no point is as it was. */
-export const marked = (text) => (mark === "." ? text : String(text).replace(".", ","));
+/** A number with a decimal point in a text: no part of a name (x1.x2, v1.2) or of a version (3.13.0). */
+const DECIMAL = /(^|[^\p{L}\p{N}_.])(\d+)\.(\d+)(?!\d*\.\d)/gu;
+
+/** A text whose numbers are written with a decimal point, as the page shows it: each with the reader's mark. */
+export const marked = (text) => (mark === "." ? text : String(text).replace(DECIMAL, "$1$2,$3"));
 
 /**
  * A quantity's name with its units, as a heading, an axis or a study's title shows it: "T [degC]", or the name
@@ -41,7 +44,7 @@ export function markedEquation(equation) {
   if (mark === ".") return equation;
   const at = String(equation).indexOf(" = ");
   if (at < 0) return equation;
-  return equation.slice(0, at) + equation.slice(at).replace(/(\d)\.(\d)/g, "$1,$2");
+  return equation.slice(0, at) + marked(equation.slice(at));
 }
 
 /** The significance levels a study's settings choose among, as bootstrap.py takes them. */
@@ -61,6 +64,37 @@ export const significance = () => level;
 
 /** The confidence of every interval, one minus the significance level, as the page writes it: "95%". */
 export const confidencePercent = () => `${Math.round((1 - level) * 100)}%`;
+
+/** A fraction as a whole percentage: one that is not none or all of it is never "0%" or "100%", but "less than 1%" or "more than 99%". */
+export function percentWords(fraction) {
+  const whole = Math.round(100 * fraction);
+  if (whole >= 100 && fraction < 1) return "more than 99%";
+  return whole <= 0 && fraction > 0 ? "less than 1%" : `${whole}%`;
+}
+
+/**
+ * A number from 0 to 1 to two decimals, such as a desirability, a leverage or a correlation; to one or two more where
+ * two would write it as the 0 or the 1 it is not: "0.004", "0.996", "more than 0.9999". 0 and 1 are read past round-off.
+ */
+export function hundredths(x) {
+  const [value, whole] = [Number(x), Math.round(Number(x))];
+  if (Math.abs(value - whole) < 1e-9) return marked(whole.toFixed(2));
+  const text = [2, 3, 4].map((digits) => value.toFixed(digits)).find((one) => Number(one) !== whole);
+  return marked(text ?? (whole ? "more than 0.9999" : "less than 0.0001"));
+}
+
+/**
+ * A p-value to four decimals, or "< 0.0001"; to as many more as it takes where four would write it as the significance
+ * level it is judged against, or as 1, and it is neither: 0.04996 is a finding at 0.05, and "0.0500" would not say so.
+ */
+export function pval(p) {
+  if (p === null || p === undefined) return "";
+  if (p < 0.0001) return marked("< 0.0001");
+  const reads = (digits) => [level, 1].some((line) => Math.abs(p - line) > 1e-9 && Number(p.toFixed(digits)) === line);
+  let digits = 4;
+  while (reads(digits)) digits += 1; // ten decimals tell apart what is more than 1e-9 apart
+  return marked(p.toFixed(digits));
+}
 
 /** The components a triangle holds, in words: "D held at 0.25", "C at 0.2 and D at 0.1 held". */
 export function heldWords(held) {

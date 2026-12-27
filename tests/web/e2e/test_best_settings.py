@@ -280,20 +280,20 @@ def test_confirmation_runs_made_by_hand_say_whether_the_model_holds_there(blank_
     verdict = page.locator("#confirm-out .verdict")
     assert verdict.get_attribute("data-state") == "waiting"
     assert verdict.text_content().endswith(
-        f"When their average is between {num(low)} and {num(high)}%, the model holds there."
+        f"When their average is between {num(low)} and {num(high)}%, the runs agree with the model there."
     )
 
     inside = round(group["predicted"], 2)
     type_results(page, {15: inside, 16: inside + 0.1, 17: inside - 0.1})
     reveal(page, "#best")
     assert verdict.get_attribute("data-state") == "inside"
-    assert verdict.text_content().endswith("the model holds at these settings.")
+    assert verdict.text_content().endswith("the runs agree with the model at these settings.")
     assert "18 runs" not in page.text_content("#study-about"), "the study is the design's runs"
 
     type_results(page, {15: inside - 30, 16: inside - 31, 17: inside - 29})
     reveal(page, "#best")
     assert verdict.get_attribute("data-state") == "outside"
-    assert "the process differs from the model at these settings" in verdict.text_content()
+    assert "the model misses something at these settings, or the miss is chance" in verdict.text_content()
     saved = saved_studies(page, lambda kept: bool(kept) and "Confirmation run" in kept[0]["design"]["columns"])
     assert saved[0]["design"]["rows"][-1][-1] == "yes", "the study kept in this browser keeps them"
 

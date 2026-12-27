@@ -11,7 +11,7 @@ export const FRAME = { width: 360, height: 248, left: 38, right: 14, top: 26, bo
 /** The most factors drawn apart: a design with more is drawn at the edge, labeled "9+". */
 export const MOST_FACTORS = 9;
 
-/** The runs at each line of the vertical axis, doubling; fewer or more are drawn at the bottom or the top. */
+/** The runs at each line of the vertical axis, doubling: a design with more is drawn at the top, labeled "128+", and one with fewer at the bottom, "≤4". */
 export const RUN_LINES = [4, 8, 16, 32, 64, 128];
 
 /** The kinds of design, as the build names them (FIELD_GROUPS in scripts/build_web_app.py). */
@@ -34,6 +34,9 @@ export function chartY(runs) {
   const held = Math.min(Math.max(runs, RUN_LINES[0]), RUN_LINES.at(-1));
   return FRAME.top + (1 - (Math.log2(held) - low) / (high - low)) * inner;
 }
+
+/** The words at each line of the runs' axis: its ends hold the designs past them too, as the factors' "9+" does. */
+export const runLabel = (runs) => (runs === RUN_LINES.at(-1) ? `${runs}+` : runs === RUN_LINES[0] ? `≤${runs}` : String(runs));
 
 /** The marks for a field's points, each ``[factors, runs, kind, how many]``: a larger mark for more experiments. */
 export function chartMarks(points) {
@@ -73,7 +76,7 @@ export function drawFieldChart(svg, points, plan = null) {
   for (const runs of RUN_LINES) {
     const y = chartY(runs);
     parts.push(shape("line", { class: "field-chart__line", x1: left, x2: width - right, y1: y, y2: y }));
-    parts.push(shape("text", { class: "field-chart__tick", x: left - 6, y: y + 4, "text-anchor": "end" }, String(runs)));
+    parts.push(shape("text", { class: "field-chart__tick", x: left - 6, y: y + 4, "text-anchor": "end" }, runLabel(runs)));
   }
   for (let factors = 1; factors <= MOST_FACTORS; factors += 1) {
     const label = factors === MOST_FACTORS ? `${factors}+` : String(factors);

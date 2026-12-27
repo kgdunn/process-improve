@@ -85,6 +85,7 @@ import {
   termRowsHeight,
   startingEye,
 } from "../../../web/charts.js";
+import { CORRELATION_CAPTION, correlationMap } from "../../../web/catalog-logic.js";
 import { termSpan } from "../../../web/numbers.js";
 
 const COLOURS = { fg: "#111", muted: "#666", line: "#ddd", accent: "#06c" };
@@ -851,6 +852,15 @@ describe("a surface's colors, on a light page and on a dark one", () => {
     assert.ok(lightness(zero(divergingRamp(true))[1]) < 0.1, "and near black on a dark one");
     assert.match(drawn(LIGHT).hovertemplate, / r = %\{z:\.2f\}/, "the pointer reads the correlation with its sign");
     assert.deepEqual(Object.keys(DIVERGING_COLOUR_MAPS), ["vik", "berlin"]);
+    // The catalog's caption over the map names the colors and the ends that are drawn.
+    const hue = (hex) => (parseInt(hex.slice(1, 3), 16) > parseInt(hex.slice(5, 7), 16) ? "red" : "blue");
+    const { colorscale, zmin, zmax } = drawn(LIGHT);
+    assert.deepEqual([colorscale[1], colorscale.at(-2)].map(([, hex]) => hue(hex)), ["blue", "red"]);
+    assert.ok(CORRELATION_CAPTION.includes(`from ${zmin} to +${zmax}: blue for two terms that move opposite ways, red for two that move together`));
+    assert.match(CORRELATION_CAPTION, /the color of the page at 0/);
+    assert.doesNotMatch(CORRELATION_CAPTION, /absolute|\|r\||white|dark/);
+    // A pair that moves opposite ways, by hand: B is A with its sign turned.
+    assert.equal(correlationMap([[-1, 1], [1, -1], [-1, 1], [1, -1]], ["A", "B"]).matrix[0][1], -1);
   });
 });
 

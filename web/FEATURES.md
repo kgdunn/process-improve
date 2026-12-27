@@ -234,7 +234,8 @@ Also:
     three levels or more, the designs are listed with their runs, spare runs and power only.
 - **What each factor can be set to.** A pressure cannot go below zero, nor a fraction past 1.
   Type a factor's lowest or highest possible setting under the factors, and the path of
-  steepest ascent stops before it, and the next study's ranges stay inside it.
+  steepest ascent stops before it, and the next study's ranges stay inside it: a range
+  centered on a run near it is cut there, and the page says so.
   - *Details:* Optional, for each numeric factor; the study's range lies inside it. A design
     whose runs pass it, as a rotatable design's axial runs can, names those runs. A study
     with a possible range is saved in study format 15.
@@ -397,7 +398,9 @@ Also:
     goals it met, and how many goals the What-if row's settings meet or likely meet. A
     response's goal is the window typed for it, else its acceptable range in the balance:
     at least its low end to maximize, at most its high end to minimize. The word reads the
-    95% prediction interval for one new run against the goal shaded. Each picture has the 95%
+    95% prediction interval for one new run against the goal shaded: "inside" or "outside"
+    when all of it is, else "likely inside" only when a new run is at least as likely to be
+    inside the goal as not, by its t distribution. Each picture has the 95%
     confidence band, and its line is dashed where the settings lie beyond the runs; a
     response's pictures share one scale, said beside its name, and it holds still while you
     drag. A factor with levels has a dot for each, the level set filled. Buttons set the
@@ -725,7 +728,8 @@ Also:
     a line for each chance reached, and a star at the surest blend. Its section shows its
     Python: the blends are drawn from the region the bounds allow.
 - **Check the answer.** One button adds three confirmation runs at the settings found, and the
-  app judges them when their results are in.
+  app judges them when their results are in: an average inside its prediction interval agrees
+  with the model, and one outside says the model misses something there, or the miss is chance.
   [Show me](https://factori.al/?example=worked&show=confirm)
 
 #### Data you have already
@@ -1265,9 +1269,9 @@ Also:
     and a switch flips the chosen map. A study's own settings always win. A tick keeps them
     for your new studies too, in this browser. With a comma, the page writes 1,5 in its
     sentences, tables, equations and charts, and reads 1,5 where you type a range; a new
-    reader starts with the period, whatever the browser's language. The Python code and
-    the notes a design carries keep the period. Dates are written as your browser writes
-    them. A study with settings is saved in study format 12. A workbook
+    reader starts with the period, whatever the browser's language. The Python code, the
+    limits as you typed them, and the notes and reasons Python writes keep the period. Dates are written day first, 25 November 2026,
+    whatever the browser's language. A study with settings is saved in study format 12. A workbook
     carries them too. The Python shown names the study's color map where the code draws one
     itself, and redraws in it the surface of a figure the library draws in batlow.
     The significance level is 0.05 unless you change it, and the confidence of
