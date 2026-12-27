@@ -59,6 +59,7 @@ class SquarePlot(BasePlot):
             return ChartSpec(title="Square Plot - need exactly 2 factors")
 
         f1, f2 = factors[0], factors[1]
+        x_title, y_title = self._label(f1), self._label(f2)
 
         vertices = list(itertools.product([-1, 1], repeat=2))
         vertex_values = self._get_vertex_values(model, f1, f2, vertices)
@@ -79,8 +80,8 @@ class SquarePlot(BasePlot):
         vertex_layer = LayerSpec(
             mark=MarkType.scatter,
             data=vertex_data,
-            x=Encoding(field="x", title=f1),
-            y=Encoding(field="y", title=f2),
+            x=Encoding(field="x", title=x_title),
+            y=Encoding(field="y", title=y_title),
             name="Vertices",
             color=DOE_PALETTE["primary"],
             style={"size": 12},
@@ -116,8 +117,8 @@ class SquarePlot(BasePlot):
         panel = PanelSpec(
             layers=[edge_layer, vertex_layer, value_layer],
             title=title,
-            x_title=f1,
-            y_title=f2,
+            x_title=x_title,
+            y_title=y_title,
         )
 
         return ChartSpec(

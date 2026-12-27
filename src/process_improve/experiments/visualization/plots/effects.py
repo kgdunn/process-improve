@@ -126,7 +126,7 @@ class MainEffectsPlot(BasePlot):
     def _listed(self, factors: list[str]) -> str:
         """Write the first three of some factors' labels, and how many more there are."""
         more = f" and {len(factors) - 3} more" if len(factors) > 3 else ""
-        return ", ".join(self.factor_labels.get(f, f) for f in factors[:3]) + more
+        return ", ".join(map(self._label, factors[:3])) + more
 
     def _factor_panel(
         self, df: pd.DataFrame, factor: str, response: str, index: int, grand_mean: float, terms: list[pd.Series]
@@ -287,6 +287,8 @@ class InteractionPlot(BasePlot):
         if factor_a not in df.columns or factor_b not in df.columns:
             return ChartSpec(title=f"Interaction Plot - factors {factor_a}, {factor_b} not in data")
 
+        df = df[df[response].notna()]  # a run without a result has no average to give, nor a line of its own
+        label_a, label_b = self._label(factor_a), self._label(factor_b)
         levels_a = sorted(df[factor_a].unique())
         levels_b = sorted(df[factor_b].unique())
 
@@ -309,9 +311,9 @@ class InteractionPlot(BasePlot):
             layer = LayerSpec(
                 mark=MarkType.line,
                 data=data,
-                x=Encoding(field="level_b", title=factor_b, scale=ScaleType.category),
+                x=Encoding(field="level_b", title=label_b, scale=ScaleType.category),
                 y=Encoding(field="mean_response", title=f"Mean {response}"),
-                name=f"{factor_a} = {lv_a}",
+                name=f"{label_a} = {lv_a}",
                 color=color,
                 style={"show_points": True, "width": 2},
             )
@@ -319,14 +321,14 @@ class InteractionPlot(BasePlot):
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Interaction: {factor_a} x {factor_b}",
-            x_title=factor_b,
+            title=f"Interaction: {label_a} x {label_b}",
+            x_title=label_b,
             y_title=f"Mean {response}",
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Interaction Plot: {factor_a} x {factor_b}",
+            title=f"Interaction Plot: {label_a} x {label_b}",
             plot_type="interaction",
         )
 
@@ -393,7 +395,7 @@ class PerturbationPlot(BasePlot):
                 data=data,
                 x=Encoding(field="coded_level", title="Coded Factor Level"),
                 y=Encoding(field="predicted", title=y_title),
-                name=factor,
+                name=self._label(factor),
                 color=color,
                 style={"width": 2},
             )

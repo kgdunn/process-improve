@@ -396,6 +396,10 @@ class BasePlot(ABC):
         """
         return dict(self.analysis_results.get("lenth_method", {}))
 
+    def _label(self, factor: str) -> str:
+        """Return a factor's full name from ``factor_labels``, or its own name without one."""
+        return self.factor_labels.get(factor) or factor
+
     def _transformed_name(self) -> str | None:
         """Name the scale the model was fitted on, such as ``log(y)``, or None for a response as it was measured.
 

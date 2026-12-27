@@ -88,7 +88,7 @@ class CubePlot(BasePlot):
             return ChartSpec(title="Cube Plot - need exactly 3 factors")
 
         trio = (factors[0], factors[1], factors[2])
-        shown = [self.factor_labels.get(name) or name for name in trio]  # on the axes and in the tooltips
+        shown = [self._label(name) for name in trio]  # on the axes and in the tooltips
         corners = list(itertools.product([-1, 1], repeat=3))
         coefficients = self._get_coefficients()
         runs = self._design_points(trio)

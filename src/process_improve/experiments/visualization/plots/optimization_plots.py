@@ -219,6 +219,7 @@ class DesirabilityContourPlot(BasePlot):
             return ChartSpec(title="Desirability Contour - need at least 2 factors")
 
         pair = (factors[0], factors[1])
+        titles = (self._label(pair[0]), self._label(pair[1]))
         held, extents, on_slice = _slice(self, pair, best)
         models = [FittedModel(self, response) for response in responses]
         grids = [_compute_grid(model, pair, self.hold_values, extents, best) for model in models]
@@ -239,8 +240,8 @@ class DesirabilityContourPlot(BasePlot):
             LayerSpec(
                 mark=MarkType.contour,
                 data=[],
-                x=Encoding(field="x", title=pair[0]),
-                y=Encoding(field="y", title=pair[1]),
+                x=Encoding(field="x", title=titles[0]),
+                y=Encoding(field="y", title=titles[1]),
                 name="Composite Desirability",
                 style={
                     "x_grid": x_grid,
@@ -265,14 +266,14 @@ class DesirabilityContourPlot(BasePlot):
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Desirability: {pair[0]} x {pair[1]}",
-            x_title=pair[0],
-            y_title=pair[1],
+            title=f"Desirability: {titles[0]} x {titles[1]}",
+            x_title=titles[0],
+            y_title=titles[1],
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Desirability Contour: {pair[0]} x {pair[1]}",
+            title=f"Desirability Contour: {titles[0]} x {titles[1]}",
             plot_type="desirability_contour",
             metadata={
                 "factors": list(pair),
@@ -340,6 +341,7 @@ class OverlayPlot(BasePlot):
             return ChartSpec(title="Overlay Plot - need at least 2 factors")
 
         pair = (factors[0], factors[1])
+        titles = (self._label(pair[0]), self._label(pair[1]))
         held, extents, on_slice = _slice(self, pair, best)
         layers: list[LayerSpec] = []
         margins: list[np.ndarray] = []
@@ -356,7 +358,7 @@ class OverlayPlot(BasePlot):
             grid = (x_grid, y_grid)
             low, high = _limits(response, name)
             shown = _on_its_scale(self, response, name)
-            layers.append(self._response_layer(shown, position, (x_grid, y_grid, surface), (low, high), pair))
+            layers.append(self._response_layer(shown, position, (x_grid, y_grid, surface), (low, high), titles))
             predicted[name] = model.at({}, best)
             if math.isfinite(low) or math.isfinite(high):
                 z = np.asarray(surface, dtype=float)
@@ -366,20 +368,20 @@ class OverlayPlot(BasePlot):
         margin = np.min(margins, axis=0) if margins else None
         if margin is not None:
             # Drawn first so it sits behind the response contours.
-            layers.insert(0, self._sweet_spot_layer(margin, grid, pair))
+            layers.insert(0, self._sweet_spot_layer(margin, grid, titles))
         if best and on_slice:
             layers.append(_best_layer(best, pair, predicted))
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Overlay: {pair[0]} x {pair[1]}",
-            x_title=pair[0],
-            y_title=pair[1],
+            title=f"Overlay: {titles[0]} x {titles[1]}",
+            x_title=titles[0],
+            y_title=titles[1],
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Overlay Plot: {pair[0]} x {pair[1]}",
+            title=f"Overlay Plot: {titles[0]} x {titles[1]}",
             plot_type="overlay",
             metadata={
                 "factors": list(pair),
@@ -399,7 +401,7 @@ class OverlayPlot(BasePlot):
         position: int,
         grid: tuple[list[float], list[float], list[list[float]]],
         limits: tuple[float, float],
-        pair: tuple[str, str],
+        titles: tuple[str, str],
     ) -> LayerSpec:
         """Return one response's contour lines: at its limits, or at eight levels for a response with none."""
         style: dict[str, Any] = {
@@ -418,8 +420,8 @@ class OverlayPlot(BasePlot):
         return LayerSpec(
             mark=MarkType.contour,
             data=[],
-            x=Encoding(field="x", title=pair[0]),
-            y=Encoding(field="y", title=pair[1]),
+            x=Encoding(field="x", title=titles[0]),
+            y=Encoding(field="y", title=titles[1]),
             name=name,
             color=FACTOR_COLORS[position % len(FACTOR_COLORS)],
             style=style,
@@ -427,14 +429,14 @@ class OverlayPlot(BasePlot):
 
     @staticmethod
     def _sweet_spot_layer(
-        margin: np.ndarray, grid: tuple[list[float], list[float]], pair: tuple[str, str]
+        margin: np.ndarray, grid: tuple[list[float], list[float]], titles: tuple[str, str]
     ) -> LayerSpec:
         """Return the layer that shades the sweet spot: a constraint contour of the margin at zero."""
         return LayerSpec(
             mark=MarkType.contour,
             data=[],
-            x=Encoding(field="x", title=pair[0]),
-            y=Encoding(field="y", title=pair[1]),
+            x=Encoding(field="x", title=titles[0]),
+            y=Encoding(field="y", title=titles[1]),
             name="Sweet spot",
             style={
                 "x_grid": grid[0],
@@ -551,7 +553,7 @@ class RidgeTracePlot(BasePlot):
                 data=fdata,
                 x=Encoding(field="radius", title="Radius"),
                 y=Encoding(field="coded_level", title="Coded Level"),
-                name=f,
+                name=self._label(f),
                 color=color,
                 style={"width": 2},
             )
@@ -681,7 +683,7 @@ class SteepestAscentPathPlot(BasePlot):
                 data=fdata,
                 x=Encoding(field="step", title="Step"),
                 y=Encoding(field="coded_level", title="Coded Level"),
-                name=f,
+                name=self._label(f),
                 color=color,
                 style={"width": 2, "show_points": True},
             )
