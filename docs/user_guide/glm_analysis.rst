@@ -116,6 +116,9 @@ Packages differ in two choices, and both are offered:
 - ``dispersion``: the binomial and Poisson families fix it at 1. For the others it is
   estimated by Pearson's statistic over the residual degrees of freedom by default, as R's
   ``glm`` does, or by maximum likelihood with ``dispersion="ml"``, as some commercial software does.
+  With an estimated dispersion the tests and intervals read the t distribution on the residual
+  degrees of freedom; with ``"ml"`` they keep the normal distribution, and ``dispersion_note`` says
+  how far that is from the level stated. ``reference_distribution`` names the one in use.
 - ``information``: the covariance of the coefficients inverts the expected information by
   default, as R does, or the observed information with ``information="observed"``, as some commercial
   software does. The two agree under the canonical link, and differ otherwise.

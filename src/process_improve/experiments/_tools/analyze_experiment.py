@@ -162,7 +162,8 @@ class AnalyzeExperimentInput(BaseModel):
         None,
         description=(
             "For analysis_type='glm': how the dispersion is found. Omitted: 1 for binomial and Poisson, Pearson's "
-            "estimate otherwise (R's glm). 'ml' is the maximum-likelihood estimate."
+            "estimate otherwise (R's glm), with tests and intervals on the t distribution. 'ml' is the "
+            "maximum-likelihood estimate, whose tests keep the normal distribution: read dispersion_note with it."
         ),
     )
     information: Literal["expected", "observed"] = Field(
