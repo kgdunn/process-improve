@@ -3779,6 +3779,20 @@ def fixture_pls_ldpe_example() -> dict[str, pd.DataFrame | np.ndarray | float | 
     return out
 
 
+def _check_t2_limits_of_the_ldpe_reference(
+    model: PLS, data: dict[str, pd.DataFrame | np.ndarray | float | int]
+) -> None:
+    """Compare the T2 limits with the reference's, to its four decimals.
+
+    The reference takes ``A (N - 1) / (N - A) * F(A, N - A)``. The package's limit for a new row,
+    ``A (N^2 - 1) / (N (N - A)) * F(A, N - A)``, is that times ``(N + 1) / N``: 1.85% more with these 54 rows.
+    """
+    for level, reference in ((0.95, data["expected_t2_lim_95_a6"]), (0.99, data["expected_t2_lim_99_a6"])):
+        limit = model.hotellings_t2_limit(level, judged_rows="new")
+        assert limit / ((54 + 1) / 54) == pytest.approx(reference, abs=1e-4)
+        assert limit == pytest.approx(6 * (54**2 - 1) / (54 * (54 - 6)) * f_dist.ppf(level, 6, 54 - 6), rel=1e-9)
+
+
 def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.ndarray | float | int]) -> None:
     """Unit test for LDPE case study.
 
@@ -3796,9 +3810,7 @@ def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.nd
     Y_mcuv = MCUVScaler().fit(data["Y"])
     plsmodel.fit(X_mcuv.transform(data["X"]), Y_mcuv.transform(data["Y"]))
 
-    # Can only get these to very loosely match
-    assert data["expected_t2_lim_95_a6"] == pytest.approx(plsmodel.hotellings_t2_limit(0.95), rel=1e-1)
-    assert data["expected_t2_lim_99_a6"] == pytest.approx(plsmodel.hotellings_t2_limit(0.99), rel=1e-1)
+    _check_t2_limits_of_the_ldpe_reference(plsmodel, data)
 
     assert np.mean(np.abs(np.array(data["expected_T"])) - np.abs(plsmodel.scores_.values)) == pytest.approx(0, abs=1e-4)
     assert np.mean(np.abs(np.array(data["expected_P"])) - np.abs(plsmodel.x_loadings_.values)) == pytest.approx(
@@ -3852,9 +3864,7 @@ def test_pls_simca_ldpe_missing_data(
     X_mcuv = MCUVScaler().fit(data["X"])
     Y_mcuv = MCUVScaler().fit(data["Y"])
     plsmodel = plsmodel.fit(X_mcuv.transform(data["X"]), Y_mcuv.transform(pd.DataFrame(data["Y"])))
-    # Can only get these to very loosely match
-    assert data["expected_t2_lim_95_a6"] == pytest.approx(plsmodel.hotellings_t2_limit(0.95), rel=1e-1)
-    assert data["expected_t2_lim_99_a6"] == pytest.approx(plsmodel.hotellings_t2_limit(0.99), rel=1e-1)
+    _check_t2_limits_of_the_ldpe_reference(plsmodel, data)
 
     assert np.mean(np.abs(np.array(data["expected_T"])) - np.abs(plsmodel.scores_.values)) == pytest.approx(0, abs=1e-2)
     assert np.mean(np.abs(np.array(data["expected_P"])) - np.abs(plsmodel.x_loadings_.values)) == pytest.approx(
