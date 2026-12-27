@@ -22,8 +22,9 @@ The single most common mistake is trying to do both at once with eleven
 factors and a central composite design. That costs hundreds of runs to
 estimate quadratic terms for factors that turn out to be inert. Screen first.
 
-A useful budget split: about a third on screening, about half on optimization,
-the rest held back for confirmation and for the surprise that always turns up.
+Take the split of the budget between the stages from `recommend_strategy`
+(`budget_allocation`): it depends on the number of factors and the runs you
+have. Step 2 of `SKILL.md` has an example.
 
 ## Two-level designs (screening and factor effects)
 
@@ -72,8 +73,8 @@ resolution-III design are usually cheaper than the ambiguity they remove.
 | Optimal (D/I/A) | whatever you specify | Constrained regions, odd budgets, categorical factors |
 
 **CCD** is the default when the factor region is a cube and the corners are
-reachable. Its axial points sit outside the original ranges (unless
-`alpha="face_centered"`), so check the extended settings are physically
+reachable. Its axial points sit outside the original ranges (unless `alpha` is
+`"face_centered"` or `"inscribed"`), so check the extended settings are physically
 possible before handing over the run sheet.
 
 **Box-Behnken** never visits a corner, so it is the choice when "all factors
@@ -120,10 +121,11 @@ center points.
 
 Replication and center points are not the same thing. Replicates estimate
 error at the design points; center points estimate it at the middle. An
-unreplicated factorial has zero degrees of freedom for error, which forces
-`lenth_method` at analysis time instead of an F-test. That is fine and normal
-for screening, but if the user wants confidence intervals on effects they need
-either replication or center points.
+unreplicated factorial with every interaction in the model has zero degrees of
+freedom for error, which forces `lenth_method` at analysis time instead of an
+F-test. That is fine and normal for screening, but if the user wants confidence
+intervals on effects they need replication, center points, or a model with
+fewer terms than runs, which takes the terms left out to be inert.
 
 ## Augmenting rather than restarting
 

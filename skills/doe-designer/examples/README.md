@@ -7,7 +7,7 @@ The files behind `references/worked-example.md`. Run them in order from the
 |---|---|
 | `strategy_spec.json` | Input to `recommend_strategy`: 7 factors, one response, 40-run budget |
 | `design_spec.json` | Input to `generate_design`: the same factors, resolution IV, 16 runs |
-| `screen_coded.csv` | The generated design in coded units, ready for `verify_design.py` |
+| `screen_coded.csv` | A design from that input in coded units, ready for `verify_design.py`. An earlier version of the generator made it: step 2 now returns another `pH` column |
 | `screen_results.csv` | The same design with a simulated Yield column, ready to analyze |
 
 ```bash
@@ -39,7 +39,8 @@ python scripts/render_plot.py --analysis analysis.json --type half_normal --outp
 ```
 
 The Yield column in `screen_results.csv` is simulated, from a process where
-only Temperature and Catalyst matter (plus a small interaction between them).
+only Temperature and Catalyst matter (plus an interaction between them).
 That is what makes it useful as a teaching case: you already know the answer,
 so you can see whether the analysis recovers it, and you can watch the
-resolution IV aliasing produce three identical interaction estimates.
+resolution IV aliasing join that interaction to two others, as one effect under
+three names.
