@@ -30,6 +30,7 @@ from process_improve.sensory.analysis import (
     _collinear_clusters,
     _fit_pls_safe,
     _jackknife_correlation,
+    _permuted_columns,
     find_predictive_descriptors,
     permutation_column_null,
     product_means,
@@ -1122,6 +1123,20 @@ def test_permutation_null_ignore_drops_columns():
     assert "noise1" not in names
 
 
+def test_permuted_columns_keep_the_values_of_a_descriptor_and_not_its_correlations():
+    """So they are no knockoffs: a proxy follows its driver at 0.99, and no shuffled copy follows either."""
+    rng = np.random.default_rng(0)
+    driver = rng.normal(size=400)
+    block = pd.DataFrame({"driver": driver, "proxy": driver + 0.1 * rng.normal(size=400)})
+    assert block.corr().loc["driver", "proxy"] > 0.99
+    permuted = _permuted_columns(block, 20, rng)
+    sources = [np.sort(block[name]) for name in block]
+    for name in permuted:
+        assert any(np.array_equal(np.sort(permuted[name]), source) for source in sources)
+        # Four standard errors of the correlation of 400 unrelated pairs.
+        assert abs(np.corrcoef(permuted[name], driver)[0, 1]) < 4 / np.sqrt(400)
+
+
 def test_permutation_null_unknown_ignore_name_raises():
     """A descriptor name that is not in the block fails loudly rather than silently."""
     agg, cov = _null_case()
@@ -1151,7 +1166,7 @@ def test_permutation_null_validates_parameters():
 
 @pytest.mark.slow
 def test_permutation_null_max_knockoffs_caps_the_count():
-    """`max_knockoffs` bounds the knockoff count even when the fraction is larger."""
+    """`max_knockoffs` bounds the number of permuted columns even when the fraction is larger."""
     agg, cov = _null_case()
     result = permutation_column_null(agg, cov, fraction=0.9, max_knockoffs=3, n_iter=3, random_state=0)
     assert result["n_knockoffs"] == 3

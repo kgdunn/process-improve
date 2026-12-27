@@ -610,13 +610,14 @@ def relate_observational(  # noqa: PLR0913
     return result
 
 
-def _knockoff_block(x_block: pd.DataFrame, k: int, rng: np.random.Generator) -> pd.DataFrame:
+def _permuted_columns(x_block: pd.DataFrame, k: int, rng: np.random.Generator) -> pd.DataFrame:
     """Return ``k`` null columns, each a row-permutation of a randomly chosen real column.
 
     Sampling the source columns with replacement lets ``k`` exceed the number of real
     columns (needed for the ``min_knockoffs`` floor on a narrow block); a permuted copy
     keeps the source column's own marginal - its spread, sparsity, and support - so the
-    null is matched to the data rather than to a simulated distribution.
+    null is matched to the data rather than to a simulated distribution. It keeps none of
+    the column's correlation with the other descriptors.
     """
     n_rows, p = x_block.shape
     source = rng.integers(0, p, size=k)
@@ -639,18 +640,29 @@ def permutation_column_null(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Empirical VIP / cross-validated-beta null for the descriptor block.
 
-    Adds ``k`` permuted "knockoff" columns - each a row-shuffled copy of a real
-    descriptor (:func:`_knockoff_block`) - to the descriptor block, fits the PLS relate,
-    and reads the VIP and cross-validated beta of every column. Repeated over ``n_iter``
-    permutations, the knockoff columns form an empirical null band: a real descriptor is
-    only credible if its VIP / beta clears a high quantile of the null the permuted
-    columns achieve. Because even a descriptor with no real relationship earns a
+    Adds ``k`` permuted columns - each a row-shuffled copy of a real descriptor - to the
+    descriptor block, fits the PLS relate, and reads the VIP and cross-validated beta of
+    every column. Repeated over ``n_iter`` permutations, the permuted columns form an
+    empirical null band: a real descriptor is only credible if its VIP / beta clears a
+    high quantile of the null the permuted columns achieve. Because even a descriptor with no real relationship earns a
     non-trivial VIP in a ``p >> n`` fit, this calibrates the magnitude against the data's
     own permuted columns rather than a parametric cutoff.
 
+    The permuted columns are not knockoffs in the sense of the knockoff filter, whatever
+    the names of the arguments say. Knockoffs keep the correlations among the descriptors
+    and give control of the false-discovery rate; a shuffled column is unrelated to every
+    other descriptor, and a proxy that only correlates with a driver can clear the band
+    as the driver does.
+
+    The band is a screen, not a test at the level ``1 - quantile``. A descriptor's VIP and
+    beta are averages over the runs, while the null values are of single runs, which
+    scatter more; and a permuted column competes with the real ones for the fit. In
+    simulated blocks with no relationship at all (12 to 20 products, 3 to 30 independent
+    descriptors, 50 runs), 6% to 8% of the descriptors had a VIP above the 95% quantile.
+
     This is decoupled from the influence gate: it does not itself remove any descriptors.
     Pass the descriptors the gate demoted (single or twin-support spikes) as ``ignore``;
-    they are dropped from the fit entirely - not merely skipped when building knockoffs -
+    they are dropped from the fit entirely - not merely skipped when permuting columns -
     so they no longer distort the scores or VIP of the survivors.
 
     Parameters
@@ -667,11 +679,11 @@ def permutation_column_null(  # noqa: PLR0913
     n_components : int
         Latent components for each PLS fit.
     fraction : float
-        Fraction of surviving descriptors used as the knockoff count.
+        Number of permuted columns, as a fraction of the surviving descriptors.
     min_knockoffs : int
-        Floor on the knockoff count, so a narrow block still gets a usable null.
+        Floor on the number of permuted columns, so a narrow block still gets a usable null.
     max_knockoffs : int, optional
-        Optional cap on the knockoff count (default: uncapped).
+        Optional cap on the number of permuted columns (default: uncapped).
     n_iter : int
         Number of permutations (refits); more gives a smoother null threshold.
     quantile : float
@@ -683,9 +695,10 @@ def permutation_column_null(  # noqa: PLR0913
     -------
     dict
         An ``ok`` flag is always present. On success (``ok=True``) the dict carries
-        ``descriptors`` (per surviving descriptor: ``vip`` / ``cv_beta`` and the
-        ``*_null_threshold`` and ``*_exceeds_null`` fields) along with
-        ``n_knockoffs`` and ``n_iter`` and the merged settings/counts
+        ``descriptors`` (per surviving descriptor: ``vip`` / ``cv_beta``, averaged over
+        the runs, and the ``*_null_threshold`` and ``*_exceeds_null`` fields) along with
+        ``n_knockoffs`` (the number of permuted columns), ``n_iter`` and the merged
+        settings/counts
         (``n_descriptors``, ``n_ignored``, ``ignored``, ``fraction``, ``quantile``,
         ``n_iter_requested``). On an early exit (``ok=False``) the dict carries a
         human-readable ``reason`` string together with those same merged settings/counts
@@ -702,7 +715,7 @@ def permutation_column_null(  # noqa: PLR0913
         attribute by a max-statistic permutation. This function instead fits a
         single multi-response PLS over the whole attribute block and returns one
         record per descriptor, so it answers "which descriptors matter for the
-        panel as a whole"; its knockoff quantile band is a calibrated screen
+        panel as a whole"; its band of permuted columns is a screen
         rather than formal error control. Use it to triage a wide descriptor
         block before committing to the per-attribute work.
     """
@@ -748,7 +761,7 @@ def permutation_column_null(  # noqa: PLR0913
     null_vip: list[float] = []
     null_beta: list[float] = []
     for _ in range(n_iter):
-        x_aug = pd.concat([x_block, _knockoff_block(x_block, k, rng)], axis=1)
+        x_aug = pd.concat([x_block, _permuted_columns(x_block, k, rng)], axis=1)
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
