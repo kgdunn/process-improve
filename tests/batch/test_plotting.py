@@ -336,3 +336,25 @@ def test_plot_multitags_pause_button_targets_current_animation(nylon_data: dict)
     buttons = fig.layout.updatemenus[0].buttons
     pause_button = next(button for button in buttons if button.label == "Pause")
     assert pause_button.args[0] == (None,)
+
+
+@pytest.mark.parametrize("highlight", [None, {'{"width": 4}': [2]}], ids=["plain", "highlighted"])
+def test_a_time_column_missing_from_a_batch_is_refused(highlight: dict | None) -> None:
+    """The batch was drawn against its sample numbers instead, on one axis with the times of the others (REST-08)."""
+    batches = _two_batches()
+    with pytest.raises(KeyError, match="The time_column 'minutes' was not found in the batch with id 1"):
+        plot_all_batches_per_tag(batches, "temp", time_column="minutes", batches_to_highlight=highlight)
+    batches[2] = batches[2].drop(columns="t")
+    with pytest.raises(KeyError, match="The time_column 't' was not found in the batch with id 2"):
+        plot_all_batches_per_tag(batches, "temp", time_column="t", batches_to_highlight=highlight)
+    for settings in ({}, {"animate": True, "animate_batches_to_highlight": [2]}):
+        with pytest.raises(KeyError, match="The time_column 't' was not found in the batch with id 2"):
+            plot_multitags(batches, tag_list=["temp"], time_column="t", settings=settings)
+    # A batch that is not drawn need not have it, and without a time column the samples count from 0.
+    assert list(plot_multitags(batches, batch_list=[1], tag_list=["temp"], time_column="t").data[0].x) == [
+        0,
+        0.5,
+        1,
+        1.5,
+    ]
+    assert list(plot_all_batches_per_tag(batches, "temp").data[0].x) == [0, 1, 2, 3]
