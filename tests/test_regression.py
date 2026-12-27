@@ -6,6 +6,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 import pytest
+import statsmodels.api as sm
 from sklearn.exceptions import NotFittedError
 
 from process_improve import tool_safety
@@ -933,6 +934,21 @@ def test_ols_names_a_series_predictor_after_the_series() -> None:
     assert "formula: y ~ t" in named.summary()
     np.testing.assert_allclose(named.coefficients_, plain.coefficients_)
     assert named.intercept_ == pytest.approx(plain.intercept_)
+
+
+@pytest.mark.parametrize("model", ["intercept", "origin", "a constant among the columns"])
+def test_ols_reports_one_r_squared_the_one_of_statsmodels(model: str) -> None:
+    """Without an intercept, y = 53 + 2x gave an R-squared of 0.86, and beside it 28.4 and -18.9."""
+    rng = np.random.default_rng(9)
+    x = np.linspace(0, 10, 30)
+    y = 53 + 2 * x + rng.normal(size=30)
+    X = np.column_stack([x, np.full(30, 7.0)]) if model == "a constant among the columns" else x
+    expected = sm.OLS(y, sm.add_constant(x) if model == "intercept" else X).fit()
+    found = multiple_linear_regression(X, y, fit_intercept=model == "intercept")
+    for name in ("R2", "R2_regression_based", "R2_residual_based"):
+        assert found[name] == pytest.approx(expected.rsquared, rel=1e-9), name
+    by_hand = 1 - np.sum(expected.resid**2) / np.sum((y - (0 if model == "origin" else y.mean())) ** 2)
+    assert found["R2"] == pytest.approx(by_hand, rel=1e-9)
 
 
 @pytest.mark.parametrize("fit_intercept", [True, False])

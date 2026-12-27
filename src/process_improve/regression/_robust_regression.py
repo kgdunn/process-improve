@@ -703,9 +703,10 @@ def multiple_linear_regression(
                                   degenerate/unfitted path
         standard_errors:          a vector of K standard errors, one per column in X
         standard_error_intercept: standard error for the intercept
-        R2:                       the R^2 value
-        R2_regression_based:      R^2 computed as ``RegSS / TSS`` (added post-fit)
-        R2_residual_based:        R^2 computed as ``1 - RSS / TSS`` (added post-fit)
+        R2:                       the R^2 value; its sums of squares are about the mean of y, or
+                                  about zero without an intercept (see ``r2_`` of :class:`OLS`)
+        R2_regression_based:      the same R^2, computed as ``RegSS / TSS`` (added post-fit)
+        R2_residual_based:        the same R^2, computed as ``1 - RSS / TSS`` (added post-fit)
         k:                        the number of model parameters (added post-fit)
         SE:                       the model's standard error
         fitted_values:            the N predicted values, one per row in y
@@ -865,9 +866,13 @@ class OLS(RegressorMixin, BaseEstimator):
     conf_interval_intercept_ : np.ndarray of shape (2,)
         Lower and upper bounds of the intercept confidence interval.
     r2_ : float
-        Coefficient of determination.
+        Coefficient of determination, ``1 - RSS / TSS``. The total sum of squares is about the mean
+        of y. With ``fit_intercept=False`` it is about zero (the uncentered R-squared, as in
+        ``statsmodels`` and R), unless the columns of X add up to a constant: it then says how much
+        smaller the residuals are than y itself, and is not comparable with the R-squared of a model
+        that has an intercept. ``score`` is scikit-learn's R-squared, about the mean of y for either.
     adj_r2_ : float
-        Adjusted R-squared.
+        Adjusted R-squared, from the same total sum of squares.
     se_ : float
         Residual standard error (sqrt of residual variance).
     df_resid_ : int
@@ -1061,10 +1066,12 @@ class OLS(RegressorMixin, BaseEstimator):
         self.residuals_ = np.full(n_original, np.nan)
         self.residuals_[~missing_idx.to_numpy()] = results.resid
 
-        # R^2 reported two ways for backwards compatibility with the dict API.
-        mean_y = float(np.mean(y_.values))
-        total_ssq = float(np.sum(np.power(y_.values - mean_y, 2)))
-        regression_ssq = float(np.sum(np.power(self.fitted_values_ - mean_y, 2)))
+        # R^2 reported two ways for backwards compatibility with the dict API: both equal r2_. The sums of squares
+        # are about the mean of y when the model holds a constant and about zero when it does not, as in r2_: only
+        # so do the regression and the residual sums of squares add up to the total.
+        center_y = float(np.mean(y_.values)) if results.model.k_constant else 0.0
+        total_ssq = float(np.sum(np.power(y_.values - center_y, 2)))
+        regression_ssq = float(np.sum(np.power(self.fitted_values_ - center_y, 2)))
         residual_ssq = float(np.nansum(self.residuals_ * self.residuals_))
         self.r2_regression_based_ = regression_ssq / total_ssq if total_ssq > 0 else float("nan")
         self.r2_residual_based_ = 1.0 - residual_ssq / total_ssq if total_ssq > 0 else float("nan")
