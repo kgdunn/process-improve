@@ -16,10 +16,11 @@ consensus product means. The slope is the panelist's scaling coefficient
 * ``beta`` > 1: expands (wide range).
 
 What is left after removing the scaling part is the disagreement. Using the
-disagreement (rather than the inflated raw interaction) as the error term gives
-a more powerful product-effect F-test, and the ``beta`` coefficients let you
-*align* the panel: rescale each panelist onto a common scale instead of
-dropping them (:func:`align_scores`).
+disagreement (rather than the raw interaction) as the error term gives a more
+powerful product-effect F-test when the panelists differ in scaling. When they do
+not, it only costs degrees of freedom, one for each panelist but one. The ``beta``
+coefficients let you *align* the panel: rescale each panelist onto a common scale
+instead of dropping them (:func:`align_scores`).
 
 :func:`mixed_assessor_model` is the closed form on replicate-averaged cell means.
 :func:`mixed_assessor_model_reml` is the random-effects version SensMixed fits:
@@ -35,6 +36,13 @@ and Preference, 39, 156-166, 2015.
 
 Kuznetsova, Brockhoff and Christensen, "lmerTest package: tests in linear mixed
 effects models", Journal of Statistical Software, 82(13), 2017.
+
+Self and Liang, "Asymptotic properties of maximum likelihood estimators and
+likelihood ratio tests under nonstandard conditions", Journal of the American
+Statistical Association, 82(398), 605-610, 1987.
+
+Stram and Lee, "Variance components testing in the longitudinal mixed effects
+model", Biometrics, 50(4), 1171-1177, 1994.
 """
 
 from __future__ import annotations
@@ -94,7 +102,12 @@ class MAMResult:
         for an attribute where a panelist did not score every product. The
         ``note`` column says why an F-test is NaN (the panelists and products
         of the missing cells, or a panel too small to test), and is empty when
-        both F-tests are computed.
+        both F-tests are computed. The MAM F is the larger one in almost half of the
+        panels in which nobody scales differently, so that alone is no sign of
+        scaling differences. Their own test is
+        ``df_product * f_product_mam / f_product_classical - (df_product - 1)``, an F
+        with one degree of freedom less than there are panelists, and
+        ``df_disagreement``.
     """
 
     scaling: pd.DataFrame
@@ -285,8 +298,19 @@ def align_scores(panel: pd.DataFrame, *, method: AlignMethod = "both", robust: b
     For each attribute and panelist, the location lever removes the panelist's
     mean offset (so "rates everything high/low" goes away) and the scale lever
     divides by the panelist's scaling coefficient ``beta`` (so a compressor's
-    narrow range is stretched toward the panel's). This rescales the whole panel
-    (standard MAM practice), keeping panelists rather than dropping them.
+    narrow range is stretched toward the panel's). This rescales the whole panel,
+    keeping panelists rather than dropping them.
+
+    Dividing by ``beta`` divides the panelist's noise by it too. The replicates of a
+    panelist with ``beta`` 0.4 scatter 2.5 times as much after the alignment as
+    before, and up to 5 times as much is possible, at the smallest ``beta`` that is
+    used, 0.2. The aligned panelists therefore differ in noise, and a mean over the
+    panel gives the noisiest the same weight as the others. An analysis of variance on
+    the aligned scores does not hold its level: at a stated 5%, the classical product
+    test rejected in 1% to 2% of 2,000 simulated panels with no product effect (8
+    panelists, 6 products, 2 replicates). The Mixed Assessor Model itself keeps the
+    scores as they are and puts the scaling in the model: use
+    :func:`mixed_assessor_model` on the scores before alignment for the tests.
 
     When a panelist is flat or anti-correlated with the panel (``beta`` is not
     finite or below ``_MIN_SLOPE``), the scale lever is skipped for that
@@ -633,9 +657,15 @@ def mixed_assessor_model_reml(
        but always kept.
 
     The fixed terms of the final model are tested in sequence (Type I), with
-    Satterthwaite's denominator degrees of freedom. For a balanced panel and a
-    one-factor product this reproduces the closed form of
-    :func:`mixed_assessor_model`; with several product factors each gets the error
+    Satterthwaite's denominator degrees of freedom. For a balanced panel, a
+    one-factor product and no replicate terms (``replication=None``), the product
+    test is that of the closed form, :func:`mixed_assessor_model`, as long as the
+    panelist and the product-by-panelist variances are both estimated above zero. A
+    variance estimated as zero is pooled with the residual, as REML does: for the
+    product-by-panelist term, the error of the product test is then the disagreement
+    and the replicates together, with the degrees of freedom of both, and F, its
+    degrees of freedom and its p-value differ from the closed form's. That is common
+    in a panel that agrees well. With several product factors each gets the error
     term the selected random effects imply, which the closed form cannot do.
 
     Parameters
@@ -653,7 +683,8 @@ def mixed_assessor_model_reml(
         ``None`` (or a column with one level) fits the panelist terms only.
     alpha_random : float
         A random term is eliminated while its likelihood-ratio p-value exceeds this.
-        ``1.0`` keeps every term.
+        ``1.0`` keeps every term. The default is SensMixed's; the test it sets has about
+        half this rate: see the Notes.
 
     Returns
     -------
@@ -674,6 +705,16 @@ def mixed_assessor_model_reml(
     separate scaling per product factor), which runs lme4 and lmerTest. The test
     suite checks it against SensMixed on the TVbo panel. The estimates are exact
     REML optima, where lme4's are numerical; they agree to about 1e-6.
+
+    The p-values of the random terms are SensMixed's: the likelihood ratio referred
+    to a chi-square on 1 df. They are about twice too large. A variance of zero is at
+    the end of its range, where the ratio is zero half of the time and chi-square on
+    1 df otherwise (Self and Liang 1987; Stram and Lee 1994), so half the p-value is
+    the large-sample one. On 2,000 simulated panels without disagreement (8 panelists,
+    6 products, 2 replicates, ``replication=None``) the product-by-panelist term had a
+    p-value of 0.10 or less in 4.9%, and half of it was 0.10 or less in 9.1%. The
+    default ``alpha_random`` of 0.1 is therefore a test at about 0.05. The half is
+    approximate when several variances are near zero, or a term has few levels.
 
     Examples
     --------

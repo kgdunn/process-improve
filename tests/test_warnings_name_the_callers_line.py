@@ -37,6 +37,7 @@ from process_improve.batch import (
     smooth_trajectories,
 )
 from process_improve.batch.preprocessing import batch_dtw
+from process_improve.chemistry import apply_transform, classify_zero_states
 from process_improve.experiments import (
     DesignRegion,
     Factor,
@@ -83,9 +84,11 @@ from process_improve.multivariate.methods import (
 from process_improve.regression import OLS, robust_regression
 from process_improve.sensory import (
     analyze_descriptive,
+    boundary_occupancy,
     choice_d_error,
     choice_latent_class,
     choice_mixed_logit,
+    detection_rate,
     mixed_assessor_model,
     validate_descriptive,
 )
@@ -282,6 +285,10 @@ def _goals_without_names() -> list[dict]:
 
 #: Two factors in actual units, and a limit that the corner (150, 60) breaks.
 _REGION = DesignRegion([Factor(name="T", low=100, high=150), Factor(name="D", low=20, high=60)], ["3*T + 5*D <= 600"])
+
+
+#: One compound in mg/kg, for which a limit of 50 is one in ug/kg.
+_LIMIT_IN_ANOTHER_UNIT = pd.DataFrame({"compound": [0.0, 0.2, 0.5, 1.0, 2.0, 4.0]})
 
 
 def _panel(*, missing_cell: bool) -> pd.DataFrame:
@@ -915,6 +922,22 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Sensory: a panelist who left out a product, through analyze_descriptive": (
         _descriptive_analysis_of_an_incomplete_panel,
         r"a panelist did not score every product",
+    ),
+    "Sensory: scores off the assumed scale, to boundary_occupancy": (
+        lambda: boundary_occupancy(_panel(missing_cell=False).assign(score=lambda panel: 10 * panel["score"])),
+        r"boundary_occupancy: 24 of 24 scores lie outside the scale from lo=0 to hi=10",
+    ),
+    "Sensory: scores off the assumed scale, to detection_rate": (
+        lambda: detection_rate(_panel(missing_cell=False).assign(score=lambda panel: 10 * panel["score"])),
+        r"detection_rate: 24 of 24 scores lie outside the scale from lo=0 to hi=10",
+    ),
+    "Chemistry: a limit of detection above detected values, to apply_transform": (
+        lambda: apply_transform(_LIMIT_IN_ANOTHER_UNIT, lod={"compound": 50.0}),
+        r"the limit of detection is above detected values",
+    ),
+    "Chemistry: a limit of detection above detected values, to classify_zero_states": (
+        lambda: classify_zero_states(_LIMIT_IN_ANOTHER_UNIT, lod={"compound": 50.0}),
+        r"the limit of detection is above detected values",
     ),
     "Choice design: a prior so wide that a few points give most of the D-error": (
         lambda: choice_d_error(

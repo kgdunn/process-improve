@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import integrate, stats
 from scipy.stats import studentized_range
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
@@ -316,6 +317,71 @@ def test_dunnett_flags_only_the_true_treatment(panel: pd.DataFrame) -> None:
     assert attr_a.loc["T4", "meandiff"] > 2.0
     for other in ["T1", "T2", "T3"]:
         assert not bool(attr_a.loc[other, "reject"])
+
+
+@pytest.mark.slow
+def test_dunnett_p_values_are_the_same_in_every_call(panel: pd.DataFrame) -> None:
+    """SciPy integrates the multivariate t by a randomized rule, which was not seeded: p moved from call to call."""
+    options = {"factors": ["formulation", "condition"], "within": "condition", "control": "Control"}
+    first, second = (compare_products(panel, **options).dunnett for _ in range(2))
+    pd.testing.assert_frame_equal(first, second)
+
+    ref = panel[panel["condition"] == "REF"]
+    seeded = [
+        dunnett_vs_control(ref, factor="formulation", control="Control", random_state=seed)["p_value"]
+        for seed in (0, 0, np.random.default_rng(0), 1)
+    ]
+    assert seeded[0].tolist() == seeded[1].tolist() == seeded[2].tolist() != seeded[3].tolist()
+    assert first.loc[first["condition"] == "REF", "p_value"].tolist() == seeded[0].tolist()
+    np.testing.assert_allclose(seeded[0], seeded[3], atol=2e-3)
+
+
+def test_dunnett_p_values_are_those_of_the_multivariate_t() -> None:
+    """Each p-value is the chance that the largest of the comparisons is as large, by integration."""
+    rng = np.random.default_rng(4)
+    levels = np.repeat(["Control", "T1", "T2", "T3"], 8)
+    scores = rng.normal(0, 1, 32) + np.repeat([0.0, 0.4, 0.9, 1.3], 8)
+    panel = pd.DataFrame({"formulation": levels, "attribute": "A", "score": scores})
+    table = scores.reshape(4, 8)
+    df = 4 * 7
+    pooled = np.sqrt(table.var(axis=1, ddof=1).mean() * 2 / 8)
+    statistics = (table[1:].mean(axis=1) - table[0].mean()) / pooled
+
+    # Given the control mean and the estimated standard deviation, the three comparisons are independent.
+    nodes, weights = np.polynomial.hermite_e.hermegauss(80)
+    spread = np.linspace(1e-6, 3, 2001)[:, None]
+    density = stats.chi.pdf(spread[:, 0] * np.sqrt(df), df) * np.sqrt(df)
+
+    def tail(statistic: float) -> float:
+        reach = np.sqrt(2) * abs(statistic) * spread
+        within = (stats.norm.cdf(nodes + reach) - stats.norm.cdf(nodes - reach)) ** 3
+        return 1 - float(integrate.simpson(within @ weights / np.sqrt(2 * np.pi) * density, x=spread[:, 0]))
+
+    dunnett = dunnett_vs_control(panel, factor="formulation", control="Control")
+    np.testing.assert_allclose(dunnett["statistic"], statistics, rtol=1e-9)
+    np.testing.assert_allclose(dunnett["p_value"], [tail(value) for value in statistics], atol=1e-3)
+
+
+def test_the_residual_row_is_the_error_of_the_post_hoc_tests_with_one_factor_only() -> None:
+    """A second factor is left out of the post-hoc model, so its effect is in that error and not in the ANOVA's."""
+    rng = np.random.default_rng(3)
+    grid = np.indices((8, 3, 2)).reshape(3, -1)
+    panel = pd.DataFrame({"panelist_id": grid[0], "formulation": grid[1], "condition": grid[2], "attribute": "A"})
+    panel["score"] = 3.0 * panel["condition"] + rng.normal(0, 0.3, len(panel))
+    n_scores = 8 * 2  # behind each formulation's mean
+
+    def errors(**options: object) -> tuple[float, float]:
+        result = compare_products(panel, **options)
+        return result.anova.set_index("source").loc["Residual", "mean_sq"], n_scores * result.tukey["se"].iloc[0] ** 2
+
+    anova, post_hoc = errors(factors=["formulation"])
+    assert post_hoc == pytest.approx(anova, rel=1e-9)
+    anova, post_hoc = errors(factors=["formulation", "condition"])
+    table = panel["score"].to_numpy().reshape(8, 3, 2)
+    panelists, formulations = table.mean(axis=(1, 2)), table.mean(axis=(0, 2))
+    left = table - panelists[:, None, None] - formulations[None, :, None] + table.mean()
+    assert post_hoc == pytest.approx(np.sum(left**2) / (48 - 7 - 2 - 1), rel=1e-9)
+    assert post_hoc > 10 * anova
 
 
 def test_compare_products_simple_effects_capture_interaction(panel: pd.DataFrame) -> None:

@@ -85,8 +85,10 @@ long schema. :func:`~process_improve.sensory.reshape_to_long` turns a parsed
 table into ``descriptive_long`` from an explicit column mapping, melting the
 attribute columns when needed. It verifies round-trip invariants (the grand
 mean, the mean per attribute, the mean per panelist, and the cell count are
-identical before and after), so a wrong mapping fails loudly instead of
-corrupting the analysis silently.
+identical before and after), so a reshape that loses a score fails
+loudly. The check cannot see a wrong mapping, such as products read as
+panelists, because both sides are read through the same mapping: look at the
+panelists, products and attributes of the long table.
 
 .. code-block:: python
 
@@ -258,7 +260,7 @@ and cannot, rank descriptors within a collinear cluster.
 To screen a wide descriptor block *before* committing to this per-attribute
 work, :func:`~process_improve.sensory.permutation_column_null` fits a single
 multi-response PLS over the whole attribute block and returns one record per
-descriptor, against a knockoff null. It answers "which descriptors matter for
+descriptor, against a null of shuffled columns. It answers "which descriptors matter for
 the panel as a whole"; use it to triage, and this function when the answer has
 to name an attribute.
 
@@ -306,7 +308,8 @@ panel consensus; the slope is the panelist's scaling coefficient ``beta``:
 per panelist and attribute, plus two product-effect F-tests: the MAM one (using
 the leftover disagreement as the error term) and the classical one (using the
 raw interaction). Removing the scale-usage differences from the error makes the
-MAM F-test more powerful. The closed form needs every panelist to score every
+MAM F-test more powerful when the panelists differ in scaling; when they do not,
+it costs one degree of freedom for each panelist but one. The closed form needs every panelist to score every
 product: for an attribute with a missing cell the F-tests are NaN, a
 ``RuntimeWarning`` names the panelists and products of the missing cells, and so
 does the attribute's ``note`` column, which says why any F-test is NaN.
@@ -369,8 +372,13 @@ the R package SensMixed fits, and reproduces SensMixed's results:
 ``replication`` names the replicate column (``"replicate"`` by default). A
 replicate is taken to be a session the whole panel shares, so it gets random
 effects of its own; pass ``replication=None`` to model the panelists only. For
-a balanced panel and one product factor, the product F-test and the ``beta``
-coefficients equal the closed form's.
+a balanced panel and one product factor, the ``beta`` coefficients equal the
+closed form's. With ``replication=None`` the product F-test does too, while the
+panelist and the product-by-panelist variances are both estimated above zero. A
+variance estimated as zero is pooled with the residual, and the product test then
+has more degrees of freedom than the closed form's. With a replicate column, a
+product-by-replicate term that the selection keeps also enters the error of the
+product test, which the closed form does not have.
 
 The fit is exact REML, in Python, with no R needed. The test suite checks it
 against SensMixed 2.1 on the TVbo panel from the R package lmerTest: F, variance
@@ -471,11 +479,14 @@ claim across the whole family of comparisons), but over different families:
 - **Dunnett** compares **each treatment to one control**. Because those
   comparisons all share the control mean they are correlated, so the critical
   value comes from the multivariate-*t* distribution rather than the studentized
-  range. Guarding fewer comparisons makes Dunnett more powerful than Tukey for
-  the treatment-vs-control question, but it cannot compare two treatments to each
-  other. It does not remove the panelist block: ``meandiff`` in ``result.dunnett`` is
-  the difference of the plain means, not of the adjusted means that Tukey compares, so
-  the two can differ, in sign too, when a panelist missed a treatment.
+  range. On one error term, guarding fewer comparisons makes Dunnett more
+  powerful than Tukey for the treatment-vs-control question, but it cannot compare
+  two treatments to each other. It does not remove the panelist block: ``meandiff``
+  in ``result.dunnett`` is the difference of the plain means, not of the adjusted
+  means that Tukey compares, so the two can differ, in sign too, when a panelist
+  missed a treatment. The variance between the panelists also stays in its error, so
+  where the panelists sit at different levels it can miss a difference that Tukey
+  finds.
 
 A rule of thumb: use **Dunnett** when there is a genuine reference you are
 benchmarking against (a Control formulation, or REF for the aging axis), and
@@ -641,7 +652,9 @@ It narrows the sixteen marginal hits to twelve:
 - ``lab_humidity`` is demoted: although it correlates with Liking in-sample, it
   carries no predictive selectivity, so the permutation test does not keep it,
   while the genuine ``brix`` and ``price`` for Liking remain significant. This is
-  the coincidence caught.
+  the coincidence caught: the panel is simulated, so it is known to be one. On a
+  real panel a demoted descriptor is only not shown to be predictive, because with
+  few products a real driver is missed as easily.
 - ``brix``, ``refractive_index`` and ``specific_gravity`` all stay significant
   for Sweetness and share one ``cluster_id``. They are reported as a
   single inseparable group: from these data you cannot say which of the three is
