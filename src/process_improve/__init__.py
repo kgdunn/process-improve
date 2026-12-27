@@ -20,7 +20,7 @@ batch
 regression
     Robust regression methods.
 bivariate
-    Elbow detection, peak finding, area under curve.
+    Elbow detection, intersection of two lines.
 visualization
     General-purpose plotting utilities.
 

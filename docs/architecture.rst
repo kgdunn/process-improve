@@ -17,8 +17,8 @@ Package layout
        experiments/     # designed experiments: designs, analysis, optimization
        monitoring/      # control charts (Shewhart, EWMA, CUSUM, Holt-Winters)
        batch/           # batch data alignment (DTW), features, preprocessing
-       regression/      # robust regression (repeated median, Theil-Sen)
-       bivariate/       # elbow / peak detection, area-under-curve
+       regression/      # robust lines (repeated median, Huber), least squares, nonlinear fits
+       bivariate/       # elbow detection, intersection of two lines
        univariate/      # robust summary statistics, outlier detection
        visualization/   # shared plotting themes and helpers
        simulation/      # process simulators

@@ -226,7 +226,7 @@ when the process drifts, and they report how far it has moved from where it was 
 - **Process monitoring**: Shewhart, EWMA, CUSUM and Holt-Winters control charts, process capability.
 - **Batch data**: alignment, feature extraction, batch PCA and PLS, on-line batch monitoring.
 - **Sensory panels**: panel validation, the Mixed Assessor Model, attribute-to-product relations.
-- **Robust regression**: repeated-median and Theil-Sen estimators for data with outliers.
+- **Robust regression**: repeated-median and Huber fits of a straight line, for data with outliers.
 - **Interactive Plotly diagnostics** on every fitted model, and `pandas`-native outputs that
   keep your row and column labels.
 
