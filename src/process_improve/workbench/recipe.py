@@ -412,6 +412,7 @@ class SetIndex(Step):
         return cls(column=_text(data, "column"))
 
 
+#: The steps a recipe can hold, by the name a saved recipe gives each.
 STEPS: dict[str, type[Step]] = {
     cls.kind: cls
     for cls in (

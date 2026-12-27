@@ -22,6 +22,13 @@ PLS
    :undoc-members:
    :show-inheritance:
 
+OPLS
+~~~~
+
+.. autoclass:: OPLS
+   :members:
+   :show-inheritance:
+
 PLS-DA
 ~~~~~~
 
@@ -213,6 +220,22 @@ alone would produce. Takes the same dict-of-DataFrames input as :class:`MBPCA`;
    :members: fit, transform, consensus_test, configurations_from_long, map_plot
    :show-inheritance:
 
+AdaptivePCA
+~~~~~~~~~~~
+
+.. autoclass:: AdaptivePCA
+   :members:
+   :exclude-members: loadings_
+   :show-inheritance:
+
+AdaptivePLS
+~~~~~~~~~~~
+
+.. autoclass:: AdaptivePLS
+   :members:
+   :exclude-members: beta_coefficients_, beta_shift_, prediction_channels_
+   :show-inheritance:
+
 Analysis
 --------
 
@@ -229,6 +252,18 @@ tests of the latent structure itself; see :doc:`../user_guide/cross_validation`.
 .. autofunction:: compare_cv_criteria
 
 .. autofunction:: pseudo_validation_set
+
+.. Canonical entry lives in :doc:`/user_guide/permutation_nulls`. Repeated here so the API reference is
+   complete, without claiming the index entry.
+
+.. autofunction:: check_predictive_signal
+   :no-index:
+
+.. autofunction:: count_discoveries_under_null
+   :no-index:
+
+.. autofunction:: class_enrichment
+   :no-index:
 
 Containers
 ----------
@@ -292,6 +327,10 @@ also bound as a convenience method on the model after :meth:`fit`.
 
 .. autofunction:: score_contributions
 
+.. autofunction:: spe_contributions
+
+.. autofunction:: t2_contributions
+
 .. autofunction:: group_contributions
 
 .. autofunction:: meda
@@ -301,6 +340,18 @@ also bound as a convenience method on the model after :meth:`fit`.
 .. autofunction:: eigenvalue_summary
 
 .. autofunction:: project_variables
+
+.. autofunction:: hotellings_t2_limit
+
+.. autofunction:: spe_limit
+
+.. autofunction:: score_limit
+
+.. autofunction:: ellipse_coordinates
+
+.. autofunction:: selectivity_ratio
+
+.. autofunction:: target_projection
 
 Warnings
 --------

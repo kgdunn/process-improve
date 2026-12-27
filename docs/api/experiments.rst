@@ -134,6 +134,10 @@ Designed Experiments
 .. automodule:: process_improve.experiments.model_comparison
    :members: compare_models, group_test, compare_to_values
 
+.. autofunction:: process_improve.experiments.designs_omars.omars_properties
+
+.. autofunction:: process_improve.experiments.designs_omars.is_omars
+
 .. automodule:: process_improve.experiments.omars
    :members: analyze_omars, OmarsResult
 
@@ -158,6 +162,9 @@ Designed Experiments
 .. automodule:: process_improve.experiments.multistratum
    :members: multistratum_anova, error_terms
 
+.. automodule:: process_improve.experiments.random_effects
+   :members: variance_components, expected_mean_squares, intraclass_correlation_interval, sampling_scheme_variance
+
 .. automodule:: process_improve.experiments.visualization.api
    :members: visualize_doe, main_effects_plot
 
@@ -169,6 +176,15 @@ Designed Experiments
 .. automodule:: process_improve.experiments.compare
    :members:
    :show-inheritance:
+
+.. automodule:: process_improve.experiments.projections
+   :members: evaluate_projections
+
+.. automodule:: process_improve.experiments._moment_aberration
+   :members: moment_aberration, MomentAberrationResult, NotTwoLevelError
+
+.. automodule:: process_improve.experiments.allocation
+   :members: allocate_runs
 
 .. automodule:: process_improve.experiments.incomplete_blocks
    :members: balanced_incomplete_block_design, bibd_analysis
@@ -293,6 +309,9 @@ Simulated Studies
    :members:
    :undoc-members:
    :show-inheritance:
+
+.. automodule:: process_improve.experiments.knowledge.api
+   :members: doe_knowledge
 
 .. automodule:: process_improve.experiments.app_link
    :members: brief_link

@@ -47,6 +47,18 @@ Batch Data Analysis
    :undoc-members:
    :show-inheritance:
 
+.. automodule:: process_improve.batch._gaps
+   :members:
+   :show-inheritance:
+
+.. autofunction:: process_improve.batch.alignment_helpers.sakoe_chiba
+
+.. autofunction:: process_improve.batch.alignment_helpers.itakura
+
+.. autofunction:: process_improve.batch.alignment_helpers.sakoe_chiba_band
+
+.. autofunction:: process_improve.batch.alignment_helpers.itakura_band
+
 .. automodule:: process_improve.batch.plotting
    :members:
    :undoc-members:

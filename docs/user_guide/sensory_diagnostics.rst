@@ -75,7 +75,7 @@ never detected and never asked are different answers.
 Unequal assessor variance, mistaken for scale use
 -------------------------------------------------
 
-This is the highest-value check on the page. Grossmann et al. (2023) show that
+This is the highest-value check on the page. Großmann et al. (2023) show that
 the Mixed Assessor Model reads unequal assessor variance as a *scaling* effect:
 an assessor who is simply noisier than the rest loads onto the same term that a
 scale-compressor does, which shifts the MAM F-test so that real disagreement is
@@ -117,8 +117,9 @@ cause. The three functions on this page do the same.
 References
 ----------
 
-Grossmann, Ellis, Hopfer and others, "The effect of unequal assessor variance on
-the Mixed Assessor Model", *Food Quality and Preference*, 105, 104792, 2023,
+Großmann, J. L., Westerhuis, J. A., Næs, T. and Smilde, A. K. (2023). Critical
+evaluation of assessor difference correction approaches in sensory analysis.
+*Food Quality and Preference*, 106, 104792,
 `doi:10.1016/j.foodqual.2022.104792
 <https://doi.org/10.1016/j.foodqual.2022.104792>`_.
 
