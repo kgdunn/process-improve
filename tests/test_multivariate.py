@@ -11592,12 +11592,121 @@ def test_pls_invert_by_hand() -> None:
     assert moved.hotellings_t2 == pytest.approx(np.sum(shifted**2 / variances), rel=1e-10)
 
 
+def _three_responses(units: float = 1.0) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Thirty rows of five columns, and three responses that no two directions of X explain in full."""
+    rng = np.random.default_rng(5)
+    X = pd.DataFrame(rng.standard_normal((30, 5)), columns=[f"x{k}" for k in range(5)])
+    noise = 0.2 * rng.standard_normal((30, 3))
+    Y = pd.DataFrame(X.to_numpy() @ rng.standard_normal((5, 3)) + noise, columns=["y0", "y1", "y2"])
+    return X, (Y + np.array([0.0, 50.0, 1e6])) * units
+
+
+@pytest.mark.parametrize("units", [1.0, 3.0, 7.0, 0.1, 1e-9])
+@pytest.mark.parametrize("scale", [True, False], ids=["scaled", "centered"])
+def test_pls_invert_warns_of_a_target_it_cannot_reach(units: float, scale: bool) -> None:
+    """#1992: two components reach a plane of the three responses; another target gets the nearest point of it.
+
+    The nearest point is the least-squares fit of the scaled target on the two Y-loading vectors. ``y_hat``
+    was documented to equal the target, and nothing said that it did not.
+    """
+    X, Y = _three_responses(units)
+    center, spread = Y.mean(), Y.std(ddof=1) if scale else pd.Series(1.0, index=Y.columns)
+    offset = pd.Series(0.0 if scale else center, index=Y.columns)  # a fit that is not scaled gets centered blocks
+    pls = PLS(n_components=2, scale=scale).fit(X if scale else X - X.mean(), Y - offset)
+    wanted = center + Y.std(ddof=1) * [2.0, -1.0, 1.5]
+    C = pls.y_loadings_.to_numpy()
+    z = ((wanted - center) / spread).to_numpy()
+    nearest = C @ np.linalg.lstsq(C, z, rcond=None)[0]
+    given = (center + spread * nearest - offset).to_numpy()
+    worst = int(np.argmax(np.abs(nearest - z)))
+    asked = float((wanted - offset).iloc[worst])
+    assert abs(nearest - z)[worst] > 0.1 * float((Y.std(ddof=1) / spread).iloc[worst])
+    with pytest.warns(SpecificationWarning, match="cannot reach") as record:
+        result = pls.invert(wanted - offset)
+    np.testing.assert_allclose(result.y_hat.to_numpy(), given, rtol=1e-9)
+    expected = (
+        "The model cannot reach y_desired: its 2 component(s) reach only the responses of a 2-dimensional space, and "
+        "it has 3 targets. x_new gives the nearest response in that space, on the Y scale of the fit, where the "
+        f'largest miss is in "y{worst}": {asked:.6g} asked for, {given[worst]:.6g} predicted, '
+        f"{abs(given[worst] - asked):.3g} off. Compare y_hat with y_desired before using x_new."
+    )
+    assert [str(warning.message) for warning in record] == [expected]
+
+
+@pytest.mark.parametrize("units", [1.0, 3.0, 7.0, 0.1, 1e-9])
+@pytest.mark.parametrize("scale", [True, False], ids=["scaled", "centered"])
+def test_pls_invert_says_nothing_of_a_target_it_reaches(units: float, scale: bool) -> None:
+    """One response, as many components as responses, and a target in the plane of too few components: no warning.
+
+    The last includes the responses' means, 0 when scaled, and a miss of a billionth of a standard deviation;
+    a miss of a millionth is not rounding, and warns.
+    """
+    X, Y = _three_responses(units)
+    if not scale:
+        X, Y = X - X.mean(), Y - Y.mean()
+    sd = Y.std(ddof=1)
+    far = Y.mean() + sd * [2.0, -1.0, 1.5]
+    two = PLS(n_components=2, scale=scale).fit(X, Y)
+    C = two.y_loadings_.to_numpy()
+    off_plane = np.cross(C[:, 0], C[:, 1])
+    off_plane /= np.abs(off_plane).max()
+    unit = sd if scale else float(sd.max())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for n_components in (1, 2, 4):
+            one = PLS(n_components=n_components, scale=scale).fit(X, Y[["y0"]]).invert(far["y0"])
+            assert one.y_hat["y0"] == pytest.approx(far["y0"], rel=1e-9)
+        for n_components in (3, 4):
+            y_hat = PLS(n_components=n_components, scale=scale).fit(X, Y).invert(far).y_hat
+            np.testing.assert_allclose(y_hat, far, rtol=1e-9)
+        reached = two.predict(X.iloc[[3]]).iloc[0]
+        for target in (reached, Y.mean(), reached + 1e-9 * off_plane * unit):
+            np.testing.assert_allclose(two.invert(target).y_hat, target, rtol=1e-7, atol=1e-8 * float(sd.max()))
+    with pytest.warns(SpecificationWarning, match="cannot reach"):
+        two.invert(reached + 1e-6 * off_plane * unit)
+
+
+def test_pls_invert_names_the_miss_beside_a_response_left_out() -> None:
+    """A response with nothing observed is no target: it is not counted, and the miss is named past it."""
+    X, Y = _three_responses()
+    Y.insert(0, "empty", np.nan)
+    with pytest.warns(UserWarning, match="empty"):
+        one = PLS(n_components=1).fit(X, Y)
+    C = one.y_loadings_.to_numpy()[1:, 0]
+    z = np.array([0.1, 0.2, 4.0])
+    wanted = Y.mean() + Y.std(ddof=1) * [0.0, *z]
+    worst = int(np.argmax(np.abs(C * (C @ z) / (C @ C) - z)))
+    with pytest.warns(SpecificationWarning, match=rf'it has 3 targets\..* the largest miss is in "y{worst}": '):
+        one.invert(wanted)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        one.invert(Y.mean() + Y.std(ddof=1) * [0.0, *C])
+
+
+def test_pls_invert_reaches_a_target_past_loadings_that_are_rounding_error() -> None:
+    """Four responses, two of them combinations of the others: the model reaches the first row's four values.
+
+    Y has a mean of 100, so its last digits leave the Y-loadings a direction that is rounding error. The product
+    with an explicit pseudo-inverse missed the target by 5% of a standard deviation in one of these ten fits.
+    """
+    for seed in range(10):
+        rng = np.random.default_rng(seed)
+        X = rng.standard_normal((20, 6))
+        latent = X @ rng.standard_normal((6, 2)) + 0.3 * rng.standard_normal((20, 2))
+        Y = 100.0 + latent @ rng.standard_normal((2, 4))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            y_hat = PLS(n_components=4).fit(X, Y).invert(Y[0]).y_hat.to_numpy()
+        np.testing.assert_allclose((y_hat - Y[0]) / Y.std(axis=0), np.zeros(4), atol=1e-9)
+
+
 def test_pls_invert_null_space_has_numpys_rank_tolerance() -> None:
     """The null space is the dimensions past the rank of C', at numpy's ``matrix_rank`` tolerance.
 
     In units of 1e-4, two targets nearly proportional to each other give C' a second singular
     value about 1e-9 times the first: far above that tolerance (``3 * eps * s_1``), so the rank
-    is 2, though below ``3 * eps / s_1``.
+    is 2, though below ``3 * eps / s_1``. The model then reaches any two targets, so ``invert`` does
+    not warn of the rounding error that so small a singular value leaves in ``y_hat``.
     """
     X, _ = _pls_block(n=15)
     X = X - X.mean()
@@ -11608,7 +11717,9 @@ def test_pls_invert_null_space_has_numpys_rank_tolerance() -> None:
     singular = np.linalg.svd(Q, compute_uv=False)
     assert 3 * np.finfo(float).eps * singular[0] < singular[1] < 3 * np.finfo(float).eps / singular[0]
     assert np.linalg.matrix_rank(Q) == 2
-    assert pls.invert([1e-4, 2e-4]).null_space_dimension == 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert pls.invert([1e-4, 2e-4]).null_space_dimension == 1
 
 
 def test_pls_invert_refuses_a_target_or_a_move_it_cannot_use_in_full() -> None:
