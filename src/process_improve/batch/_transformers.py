@@ -115,7 +115,8 @@ class ResampleAligner(TransformerMixin, BaseEstimator):
         Passed to :func:`~process_improve.batch.resample_to_reference`, and to
         :func:`~process_improve.batch.find_reference_batch` when it chooses the reference.
         ``{"interpolate_kind": "cubic"}`` is the default; any ``kind`` of
-        :func:`scipy.interpolate.interp1d` is accepted.
+        :func:`scipy.interpolate.interp1d` is accepted. The cubic spline can go past the values a
+        batch had, most of all beside a step; ``"linear"`` stays inside their range.
 
     Attributes
     ----------
@@ -235,7 +236,9 @@ class DTWAligner(TransformerMixin, BaseEstimator):
         Passed to :func:`~process_improve.batch.batch_dtw`, whose docstring lists them and
         their defaults, and to :func:`~process_improve.batch.find_reference_batch` when it
         chooses the reference. :meth:`transform` uses the same ``subsample``, ``band`` and
-        time-axis settings. The default ``show_progress=True`` shows a progress bar of
+        time-axis settings. The default ``interpolate_method="cubic"`` can go past the values a
+        batch had, most of all beside a step; ``"linear"`` stays inside their range.
+        The default ``show_progress=True`` shows a progress bar of
         :meth:`fit` on stderr; pass ``{"show_progress": False}`` to hide it.
 
     Attributes

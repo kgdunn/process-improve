@@ -23,11 +23,16 @@ on trajectory data, and :func:`fill_gaps` fixes each one:
 
 The third point is why the default leaves leading and trailing gaps alone rather
 than extrapolating, and the second is why a filled gap is capped at *limit*
-samples. What is left over stays ``NaN`` on purpose: the estimators here
-(:class:`~process_improve.multivariate.methods.PCA`, ``PLS``,
-:class:`~process_improve.batch._batch_pca.BatchPCA`) all have NIPALS
-missing-data paths, so an honest hole is worth more to them than an invented
-number. Filling exists to remove the *short* gaps that only add noise.
+samples. What is left over stays ``NaN`` on purpose, so that it is dealt with by
+choice. The batch estimators and the alignment functions
+(:class:`~process_improve.batch._batch_pca.BatchPCA`, ``BatchPLS``,
+:func:`~process_improve.batch.batch_dtw`,
+:func:`~process_improve.batch.resample_to_reference`) refuse a missing value, so
+before them drop the tag or the batch that still has one, or fill it with a larger
+*limit*. The features that summarize a batch, such as
+:func:`~process_improve.batch.features.f_mean`, skip a missing value, and
+:class:`~process_improve.multivariate.methods.PCA` and ``PLS`` fit a table of them
+with gaps in it.
 
 **Smoothing.** :func:`smooth_trajectories` runs within each batch, never across
 the join between two of them. Concatenating batches and calling ``rolling()`` or
@@ -115,17 +120,23 @@ def fill_gaps(
         Batch identifier to that batch's trajectory frame, one row per sample.
     method : {"linear", "time", "pchip", "nearest"}
         How to interpolate across an interior gap. ``"linear"`` joins the two
-        observed ends. ``"time"`` does the same but weights by the index, which
-        is the one to use when samples are unevenly spaced in time and the index
-        carries that time. ``"pchip"`` is shape-preserving cubic: smoother than
-        linear, and unlike a plain cubic it will not overshoot into an impossible
-        value such as a negative concentration. ``"nearest"`` holds the closer of
-        the two ends, which is the old behavior, restricted to interior gaps.
+        observed ends in equal steps from row to row: it takes the rows as evenly
+        spaced and does not read the index. The other three read the index, so
+        they are the ones to use when the samples are unevenly spaced and the
+        index carries their time. ``"time"`` joins the two ends by a straight line
+        in time, and needs a :class:`~pandas.DatetimeIndex`. ``"pchip"`` and
+        ``"nearest"`` take any numeric index. ``"pchip"`` is shape-preserving
+        cubic: smoother than linear, and unlike a plain cubic it will not
+        overshoot into an impossible value such as a negative concentration.
+        ``"nearest"`` holds the closer of the two ends. With an index of 0, 1, 2
+        and 100, and the values 0 and 100 at its ends, the two samples between
+        are filled with 33.3 and 66.7 by ``"linear"``, 1 and 2 by ``"pchip"``,
+        and 0 and 0 by ``"nearest"``.
     limit : int or None
         The longest run of consecutive missing samples that may be filled.
-        Anything longer stays ``NaN``, because the estimators in this package
-        read ``NaN`` as "not measured" and an invented trajectory as fact.
-        ``None`` fills every interior gap, however long.
+        Anything longer stays ``NaN``, because a model reads an invented
+        trajectory as fact. The batch estimators refuse a ``NaN``, so deal with
+        what is left before fitting one. ``None`` fills every interior gap, however long.
     edge : {"leave", "nearest"}
         What to do with missing samples before the first or after the last
         observation in a column. ``"leave"`` keeps them missing, which is the

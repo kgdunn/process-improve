@@ -441,11 +441,11 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
         will plot the batch identifiers in ``redlist`` with that color and linewidth.
 
     settings : dict
-        Default settings::
+        Default settings, all of those of :class:`MultiTagPlotSettings`::
 
             {
                 "nrows": 1,                             # int: number of subplot rows
-                "ncols": None,                          # int or None: columns (None = auto)
+                "ncols": 0,                             # int: number of columns (0 = as many as needed)
                 "x_axis_label": "Time, grouped per tag",# str: x-axis label
                 "title": "",                            # str: overall plot title
                 "show_legend": True,                    # bool: show legend
@@ -453,6 +453,17 @@ def plot_multitags(  # noqa: PLR0912, PLR0915
                                                         #      e.g. "lines+markers"
                 "html_image_height": 900,               # int: image height in pixels
                 "html_aspect_ratio_w_over_h": 16/9,     # float: width as ratio of height
+                "default_line_width": 2,                # float: line width, unless highlighted
+                "color_map": seaborn.husl_palette,      # callable: number of colors -> that many colors
+                "animate": False,                       # bool: draw the batches named below as time passes
+                "animate_batches_to_highlight": [],     # list: batches to animate; none = no animation
+                "animate_show_slider": True,            # bool: show the slider under the plot
+                "animate_show_pause": True,             # bool: show the pause button
+                "animate_slider_prefix": "Index: ",     # str: text before the slider's value
+                "animate_slider_vertical_offset": -0.3, # float: slider position, fraction of the height
+                "animate_line_width": 4,                # float: line width of the animated batches
+                "animate_n_frames": None,               # int or None: frames (None = one per sample)
+                "animate_framerate_milliseconds": 0,    # int: duration of a frame
             }
 
     fig : go.Figure

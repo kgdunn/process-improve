@@ -1882,3 +1882,61 @@ def test_batch_dtw_that_converges_does_not_warn() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         batch_dtw(batches, ["a", "b"], "y", {"show_progress": False, "tolerance": 5, "maximum_iterations": 3})
+
+
+@pytest.mark.parametrize("function", ["resample_to_reference", "batch_dtw"])
+def test_the_docs_say_which_interpolation_stays_inside_the_range(function: str) -> None:
+    """The sentence, against a run of each kind on a valve that is 0 or 1 (BAT-07)."""
+    valve = {
+        name: pd.DataFrame({"v": np.r_[np.zeros(n // 3), np.ones(n - n // 3)], "w": np.linspace(0, 1, n)})
+        for name, n in {"A": 30, "B": 41, "C": 36}.items()
+    }
+    setting = {"resample_to_reference": "interpolate_kind", "batch_dtw": "interpolate_method"}[function]
+
+    def extremes(**chosen: str) -> tuple[float, float]:
+        if function == "batch_dtw":
+            settings = {"show_progress": False, "tolerance": 5, **chosen}
+            aligned = batch_dtw(valve, ["v", "w"], "A", settings)["aligned_batch_dfdict"]
+        else:
+            aligned = resample_to_reference(valve, ["v", "w"], "A", chosen)
+        values = np.concatenate([frame["v"].to_numpy() for frame in aligned.values()])
+        return float(values.min()), float(values.max())
+
+    low, high = extremes()
+    assert low < -0.03
+    assert high > 1.03
+    text = " ".join({"batch_dtw": batch_dtw, "resample_to_reference": resample_to_reference}[function].__doc__.split())
+    assert "can go past the values the batch had" in text
+    assert '``"linear"``, ``"nearest"`` and ``"previous"`` stay inside the range of the batch' in text
+    for kind in ("linear", "nearest", "previous"):
+        low, high = extremes(**{setting: kind})
+        assert low >= -1e-12
+        assert high <= 1 + 1e-12
+
+
+def test_the_docs_of_find_reference_batch_state_the_rule_it_applies(dryer_data: dict) -> None:
+    """A setting it never read is no longer listed, and is still accepted (BAT-27)."""
+    text = " ".join(find_reference_batch.__doc__.split())
+    assert "SPE is below the model's SPE limit at a confidence level of 50%" in text
+    assert "50% of the model limit" not in text
+    assert '"method"' not in text
+    few = {batch_id: dryer_data[batch_id] for batch_id in list(dryer_data)[:20]}
+    chosen = [
+        find_reference_batch(few, _DRYER_ALIGN_COLUMNS, {"judged_rows": "fitted", **extra})
+        for extra in ({}, {"subsample": 7})
+    ]
+    assert chosen[0] == chosen[1]
+
+
+def test_the_docs_of_the_itakura_band_state_the_flat_runs_it_admits() -> None:
+    """The two numbers in the docstring, counted cell by cell: 51 samples on one row, against 21 (REST-10)."""
+
+    def longest_flat_run(band: np.ndarray) -> int:
+        return max(sum(low <= row < high for low, high in band.tolist()) for row in range(101))
+
+    assert longest_flat_run(itakura_band(101, 101, 2.0)) == 51
+    assert longest_flat_run(sakoe_chiba_band(101, 101, 0.1)) == 21
+    text = " ".join(itakura_band.__doc__.split())
+    assert "``max_slope=2.0`` admits a flat run of 51 samples" in text
+    assert "``window=0.1`` one of 21" in text
+    assert "forbids" not in text

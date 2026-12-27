@@ -1,3 +1,4 @@
+import ast
 import pathlib
 from functools import partial
 
@@ -6,6 +7,7 @@ import pandas as pd
 import pytest
 
 from process_improve.batch.plotting import (
+    MultiTagPlotSettings,
     colors_per_batch_id,
     get_rgba_from_triplet,
     plot_all_batches_per_tag,
@@ -358,3 +360,20 @@ def test_a_time_column_missing_from_a_batch_is_refused(highlight: dict | None) -
         1.5,
     ]
     assert list(plot_all_batches_per_tag(batches, "temp").data[0].x) == [0, 1, 2, 3]
+
+
+def test_the_docs_of_plot_multitags_list_every_setting_with_its_default() -> None:
+    """The listing is read back and compared with the model, so a listed default is one that works (REST-09)."""
+    listing = plot_multitags.__doc__.split("MultiTagPlotSettings`::")[1].split("}")[0]
+    listed = {
+        key: value.split("#")[0].strip().removesuffix(",")
+        for key, value in (line.strip()[1:].split('": ', 1) for line in listing.splitlines() if line.strip()[:1] == '"')
+    }
+    defaults = MultiTagPlotSettings().model_dump()
+    assert set(listed) == set(defaults)
+    # The two that are not literals.
+    assert (listed["color_map"], defaults["color_map"]) == ("seaborn.husl_palette", sns.husl_palette)
+    assert (listed["html_aspect_ratio_w_over_h"], defaults["html_aspect_ratio_w_over_h"]) == ("16/9", 16 / 9)
+    literals = set(listed) - {"color_map", "html_aspect_ratio_w_over_h"}
+    assert {key: ast.literal_eval(listed[key]) for key in literals} == {key: defaults[key] for key in literals}
+    assert len(plot_multitags(_two_batches(), settings={"ncols": 0}).data) == 6

@@ -921,6 +921,12 @@ def batch_dtw(
         divide the maximum exactly: values such as ``0.3`` or ``7`` used to fail an
         assertion.
 
+        ``interpolate_method`` resamples each aligned batch onto that axis. The default, a cubic
+        spline, is smooth and can go past the values the batch had, most of all beside a step: a
+        valve that is 0 or 1 comes back between about -0.1 and 1.1. ``"linear"``, ``"nearest"``
+        and ``"previous"`` stay inside the range of the batch; choose one of them for set points,
+        valve positions and other tags that move in steps.
+
         ``weighting`` selects how a variable's deviation from the average trajectory is
         accumulated before the weight is taken as its reciprocal:
 
@@ -1241,6 +1247,11 @@ def resample_to_reference(
 
             {"interpolate_kind": "cubic"}  # any `kind` of scipy.interpolate.interp1d
 
+        The default, a cubic spline, is smooth and can go past the values the batch had, most of
+        all beside a step. ``"linear"``, ``"nearest"`` and ``"previous"`` stay inside the range of
+        the batch; choose one of them for set points, valve positions and other tags that move in
+        steps.
+
     Returns
     -------
     dict
@@ -1449,8 +1460,9 @@ def find_reference_batch(
     that duration. Unfolds that resampled data. Does PCA on the wide, unfolded data. Fits,
     by default, 4 components. Excludes all batches with Hotelling's T2 > 90% limit. Refits PCA
     with 4 components. Finds the batch which has the multivariate combination of scores which are
-    the smallest (i.e. closest to the model center) and ensures this batch has SPE < 50% of the
-    model limit.
+    the smallest (i.e. closest to the model center), among the batches whose SPE is below the
+    model's SPE limit at a confidence level of 50%, which is about the median SPE. When too few
+    batches pass, that level is raised in steps of 5%, up to 95%.
 
     Each PCA fits at most ``n - 2`` components to ``n`` batches, since with ``n - 1`` it passes
     through every batch and cannot rank them. With ``n - 2`` it leaves the residuals one direction,
@@ -1470,13 +1482,14 @@ def find_reference_batch(
         Default settings are::
 
             {
-                "robust": True,                    # use robust scaling
-                "subsample": 1,                    # use every sample
-                "method": "pca_most_average",      # most average batch from a crude PCA
+                "robust": True,                    # start from the batch of median, not mean, length
                 "n_components": 4,
                 "number_of_reference_batches": 1,  # only a single batch returned
                 "judged_rows": None,               # the T2 limit of the 90% screen
             }
+
+        ``"interpolate_kind"`` is passed to :func:`resample_to_reference`. Any other key, such as
+        the ``"subsample"`` of :func:`batch_dtw`, is accepted and has no effect here.
 
         ``"judged_rows"`` is passed to :meth:`PCA.hotellings_t2_limit` for the screen that
         leaves out the batches above the 90% T2 limit. Those are the batches the PCA was
@@ -1493,9 +1506,7 @@ def find_reference_batch(
 
     """
     default_settings: dict[str, int | float | str | bool] = {
-        "robust": True,  # use robust scaling
-        "subsample": 1,  # use every sample
-        "method": "pca_most_average",
+        "robust": True,  # start from the batch of median length
         "n_components": 4,
         "number_of_reference_batches": 1,
     }
@@ -1536,7 +1547,7 @@ def find_reference_batch(
         cast("str | None", settings.get("judged_rows")),
     )
 
-    # Finds batch with scores; and ensures this batch has SPE < 50% of the model limit.
+    # Finds batch with scores; and ensures this batch's SPE is below the limit at the 50% level.
     metrics = pd.DataFrame(
         {
             "HT2": pca_second.hotellings_t2_.iloc[:, -1],
