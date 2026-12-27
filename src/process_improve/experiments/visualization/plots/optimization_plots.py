@@ -138,7 +138,8 @@ def _resolve_goal_bounds(goal: dict[str, Any], surface: list[list[float]]) -> di
     A response with no stated specification has nothing to ramp between. Rather
     than defaulting to an arbitrary [0, 1] or to infinities (which make the
     desirability undefined), the ramp spans the range the fitted model actually
-    covers over the plotted region.
+    covers over the plotted region, and so changes with that region. A limit that is
+    given stands, and only the other end is the model's.
 
     Parameters
     ----------
@@ -168,6 +169,12 @@ def _resolve_goal_bounds(goal: dict[str, Any], surface: list[list[float]]) -> di
     z_min, z_max = float(min(flat)), float(max(flat))
     if z_min == z_max:
         z_min, z_max = z_min - 0.5, z_max + 0.5
+    # A limit that is given stands: the other end is the model's, or one span past it where the model is not beyond it.
+    span = z_max - z_min
+    if low is not None and np.isfinite(low):
+        z_min, z_max = float(low), z_max if z_max > low else float(low) + span
+    elif high is not None and np.isfinite(high):
+        z_min, z_max = z_min if z_min < high else float(high) - span, float(high)
     resolved["low"], resolved["high"] = z_min, z_max
     return resolved
 
@@ -280,6 +287,10 @@ class DesirabilityContourPlot(BasePlot):
                 "hold_values": held if best else self.hold_values,
                 "n_responses": len(responses),
                 "best_settings": found,
+                # The limits each desirability is worked between: given, or the ends of the model's range over the plot.
+                "limits": {
+                    _name(r, k): [g["low"], g["high"]] for k, (r, g) in enumerate(zip(responses, goals, strict=True))
+                },
             },
         )
 
@@ -595,7 +606,8 @@ class SteepestAscentPathPlot(BasePlot):
     Requires ``analysis_results`` with ``"coefficients"`` (first-order
     model) or ``"steepest_path"`` pre-computed results. A path of several
     responses (:func:`~process_improve.experiments.sequential.steepest_path`
-    given a model for each) draws one predicted line for each response.
+    given a model for each) draws one predicted line for each response. A step that
+    gives no prediction, or no setting of a factor, is a gap in its line.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -620,7 +632,7 @@ class SteepestAscentPathPlot(BasePlot):
 
         # Panel 1: Predicted response along path
         predicted_title = f"Predicted {self._transformed_name() or 'Response'}"
-        resp_data = [{"step": s["step"], "predicted": s.get("predicted_response", 0.0)} for s in steps]
+        resp_data = [{"step": s["step"], "predicted": s.get("predicted_response")} for s in steps]
         resp_layer = LayerSpec(
             mark=MarkType.line,
             data=resp_data,
@@ -676,7 +688,7 @@ class SteepestAscentPathPlot(BasePlot):
             path_factors = list(coded.keys())
 
         for i, f in enumerate(path_factors):
-            fdata = [{"step": s["step"], "coded_level": s.get("coded", {}).get(f, 0.0)} for s in steps]
+            fdata = [{"step": s["step"], "coded_level": s.get("coded", {}).get(f)} for s in steps]
             color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
             flayer = LayerSpec(
                 mark=MarkType.line,

@@ -57,3 +57,38 @@ def test_a_small_response_is_written_at_the_corners_of_the_square_as_on_the_cube
     assert [row["text"] for row in spec.panels[0].layers[2].data] == ["0.0007", "0.0015", "0.0009", "0.0017"]
     larger = _spec("square_plot", analysis_results=_fit(1234.5, 0.0, 1234.5), design_data=None)
     assert [row["text"] for row in larger.panels[0].layers[2].data] == ["0.00", "2469.00", "0.00", "2469.00"]
+
+
+def test_a_step_without_a_prediction_is_a_gap_in_the_line_and_not_a_zero() -> None:
+    steps = [
+        {"step": 0, "coded": {"A": 0.0}, "predicted_response": 10.0},
+        {"step": 1, "coded": {"A": 0.5}},
+        {"step": 2, "coded": {}, "predicted_response": 12.0},
+    ]
+    response, settings = (
+        create_plot("steepest_ascent_path", analysis_results={"steepest_path": {"steps": steps}}).to_spec().panels
+    )
+    assert [row["predicted"] for row in response.layers[0].data] == [10.0, None, 12.0]
+    assert [row["coded_level"] for row in settings.layers[0].data] == [0.0, 0.5, None]
+
+
+@pytest.mark.parametrize(
+    ("limits", "used"),
+    [
+        ({"low": 8.0}, (8.0, 15.0)),  # the surface runs from 5 to 15
+        ({"high": 12.0}, (5.0, 12.0)),
+        ({"low": 20.0}, (20.0, 30.0)),
+        ({"high": 1.0}, (-9.0, 1.0)),
+        ({}, (5.0, 15.0)),
+    ],
+)
+def test_a_limit_that_is_given_stands_and_the_other_is_the_model_s(limits: dict, used: tuple[float, float]) -> None:
+    """A response to maximize scores (y - low) / (high - low), held between 0 and 1."""
+    response = {**_fit(), "name": "y", "goal": "maximize", **limits}
+    found = {"optimization": {"responses": [response]}, "factor_names": ["A", "B"]}
+    spec = create_plot("desirability_contour", analysis_results=found).to_spec()
+    assert spec.metadata["limits"] == {"y": pytest.approx(list(used))}
+    low, high = used
+    corner = 10.0 + 1 + 4
+    drawn = spec.panels[0].layers[0].style["z_matrix"][-1][-1]
+    assert drawn == pytest.approx(min(max((corner - low) / (high - low), 0.0), 1.0))
