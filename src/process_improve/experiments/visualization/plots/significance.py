@@ -54,7 +54,7 @@ def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[floa
     analysis_alpha = float(lenth.get("significance_level", lenth.get("alpha", _LENTH_ANALYSIS_ALPHA)))
     pse = lenth.get("PSE")
     m = len(lenth.get("effects", []))
-    if abs(alpha - analysis_alpha) < 1e-12 or pse is None or m == 0 or lenth.get("margins") == "simulated":
+    if abs(alpha - analysis_alpha) < 1e-12 or not pse or m == 0 or lenth.get("margins") == "simulated":
         return lenth.get("ME"), lenth.get("SME"), f" (α={analysis_alpha:g})", False  # noqa: RUF001
     df = m / 3.0
     gamma = (1.0 + (1.0 - alpha) ** (1.0 / m)) / 2.0

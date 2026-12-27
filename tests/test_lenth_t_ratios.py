@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 import warnings
 
 import numpy as np
@@ -13,6 +14,9 @@ from patsy import dmatrix
 
 from process_improve.experiments import analyze_experiment
 from process_improve.experiments._analyses import lenth as lenth_module
+from process_improve.experiments._analyses.lenth import beyond
+from process_improve.experiments.effect_estimates import lenth
+from process_improve.experiments.visualization import visualize_doe
 
 FACTORS = list("ABCD")
 
@@ -175,3 +179,75 @@ def test_the_p_values_hold_their_level_for_every_term_of_a_design_with_squares()
     assert rates["individual"] == pytest.approx(0.05, abs=0.013)  # A, B, A:B, A^2, B^2 alike
     by_margin = rates["lenth_margin"]
     assert by_margin[2] > 2 * by_margin[3:].mean()  # A:B against the squares
+
+
+# --------------------------------------------------------------------------- a noise of zero, and few effects (EX5-13)
+@pytest.mark.parametrize("size", [1e-6, 1.0, 3.0, 1e6])
+@pytest.mark.parametrize("start", [0.0, 1000.0])
+def test_a_response_that_one_factor_alone_moves_sets_no_margin(size, start):
+    """The pseudo standard error was 1e-15, rounding, and every effect of that size was judged against it."""
+    runs = _two_to_the_four()
+    runs["y"] = size * (start + 5 * runs["A"])
+    found = analyze_experiment(runs, response_column="y", model="y ~ (A + B + C + D)**4", analysis_type="lenth_method")
+    lenth_method = found["lenth_method"]
+    assert (lenth_method["PSE"], lenth_method["ME"], lenth_method["SME"]) == (0.0, None, None)
+    assert lenth_method["effects"][0]["effect"] == pytest.approx(10 * size)
+    judged = ("active_ME", "active_SME", "t_ratio", "p_value", "p_value_simultaneous")
+    assert {row[key] for row in lenth_method["effects"] for key in judged} == {None}
+    # The effects given without their runs are refused by the same rule, in the same words.
+    with pytest.raises(ValueError, match=re.escape(found["lenth_note"])):
+        lenth({row["term"]: row["effect"] for row in lenth_method["effects"]})
+
+
+def test_a_small_real_noise_still_sets_the_margins():
+    runs = _two_to_the_four()
+    runs["y"] = 10 + 5 * runs["A"] + np.random.default_rng(0).normal(0, 1e-5, 16)
+    found = analyze_experiment(runs, response_column="y", model="y ~ (A + B + C + D)**4", analysis_type="lenth_method")
+    sizes = np.sort(np.abs([row["effect"] for row in found["lenth_method"]["effects"]]))
+    s0 = 1.5 * np.median(sizes)
+    assert found["lenth_method"]["PSE"] == pytest.approx(1.5 * np.median(sizes[sizes < 2.5 * s0]))
+    assert [row["term"] for row in found["lenth_method"]["effects"] if row["active_SME"]] == ["A"]
+    assert "lenth_note" not in found
+
+
+def test_the_plots_draw_effects_that_have_no_margins():
+    runs = _two_to_the_four()
+    runs["y"] = 10 + 5 * runs["A"]
+    analyses = ["effects", "lenth_method"]
+    found = analyze_experiment(runs, response_column="y", model="y ~ (A + B + C + D)**4", analysis_type=analyses)
+    for plot in ("pareto", "half_normal", "daniel"):
+        for level in (0.95, 0.9):
+            drawn = visualize_doe(plot_type=plot, analysis_results=found, confidence_level=level, backend="plotly")
+            assert "ME" not in str(drawn["plotly"]["layout"].get("annotations", "")), (plot, level)
+
+
+def test_a_simulated_p_value_counts_the_effect_among_the_draws():
+    """By hand: 2 of 4 draws at or beyond 3 is (2 + 1) / 5, and none beyond 9 is 1 / 5, not 0."""
+    assert beyond(np.array([1.0, 2.0, 3.0, 4.0]), np.array([3.0, 9.0, 0.5])).tolist() == [0.6, 0.2, 1.0]
+
+
+def test_no_p_value_is_zero_however_large_the_effect():
+    effects = dict(zip("abcdefghijklmno", [1e6, 1, 2, 3, -1, 2, 1, 4, 2, 1, 2, 3, 1, 2, 1], strict=True))
+    first = lenth(effects)["effects"].iloc[0]
+    assert first["p_value_simultaneous"] == pytest.approx(1 / 20_001)
+    assert first["p_value"] == pytest.approx(1 / (15 * 20_000 + 1))
+
+
+@pytest.mark.parametrize(("model", "named"), [("y ~ A", "one effect"), ("y ~ A + B", "two"), ("A + B + C", "three")])
+def test_with_three_effects_or_fewer_the_note_says_what_cannot_be_told(model, named):
+    """A is twelve standard errors from zero by the residual, and was "not active" without a word."""
+    runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)) * 2, columns=list("ABC"))
+    runs["y"] = 10 + 3 * runs["A"] + np.random.default_rng(0).normal(size=16)
+    note = analyze_experiment(runs, response_column="y", model=model, analysis_type="lenth_method")["lenth_note"]
+    assert f"only {named}" in note
+    spare = 16 - 1 - len(re.findall("[ABC]", model))
+    assert f"leaves {spare} residual degrees of freedom, which this method does not use" in note
+    saturated = runs.iloc[:4][["B", "C", "y"]]
+    without = analyze_experiment(saturated, response_column="y", model="interactions", analysis_type="lenth_method")
+    assert "only three effects" in without["lenth_note"]
+    assert "degrees of freedom" not in without["lenth_note"]
+
+
+def test_effects_given_alone_carry_the_note_too():
+    assert "only two effects" in lenth({"A": 5.0, "B": 1.0})["note"]
+    assert "note" not in lenth({"A": 5.0, "B": 1.0, "C": 0.5, "D": -1.0})

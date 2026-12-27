@@ -44,10 +44,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy import stats
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
-from ._shared import is_block_term
+from process_improve._linalg import is_negligible
+
+from ._shared import fits_exactly, is_block_term, residual_is_rounding
 from .aliasing import _chain_label, alias_chains, estimable_effects
 
 #: A column whose fraction left after the earlier ones is below this fraction of it adds no contrast.
@@ -74,6 +77,48 @@ def _pseudo_standard_error(sizes: np.ndarray) -> np.ndarray:
         warnings.simplefilter("ignore", RuntimeWarning)  # a row with nothing below the cut-off: its s0 stands
         trimmed = 1.5 * np.nanmedian(np.where(sizes < 2.5 * s0[:, None], sizes, np.nan), axis=1)
     return np.where(np.isnan(trimmed), s0, trimmed)
+
+
+def pseudo_standard_error(effects: ArrayLike, response: ArrayLike | None = None) -> float:
+    """Return Lenth's pseudo standard error of an analysis: 0.0 when it is no more than rounding.
+
+    More than half of the effects are then zero, as when one factor alone moves a response written in whole
+    numbers, and there is no noise to judge the others by: no margin and no t-ratio. Rounding is told beside
+    the ``response`` the effects were worked from, as for the residuals of a fit, or beside the effects themselves.
+    """
+    sizes = np.abs(np.asarray(effects, dtype=float))
+    found = float(_pseudo_standard_error(sizes[np.newaxis, :])[0])
+    rounding = is_negligible(found, sizes) if response is None else fits_exactly([found], response)
+    return 0.0 if rounding else found
+
+
+#: What both forms of Lenth's method say where :func:`pseudo_standard_error` is 0.
+NO_NOISE = (
+    "Lenth's pseudo standard error is 0, so it sets no margin: the median size of the effects, or of those left after "
+    "trimming the large ones, is 0, as when many of them are exactly 0. No effect can be judged."
+)
+#: With this many effects or fewer the median size that sets the pseudo standard error is that of an active effect as
+#: soon as one or two are active.
+FEW_EFFECTS = 3
+
+
+def few_effects_note(n_effects: int, df_residual: int = 0) -> str | None:
+    """Say what Lenth's method cannot do with one, two or three effects, or None when there are more."""
+    if n_effects > FEW_EFFECTS:
+        return None
+    named = ("one effect", "two effects", "three effects")[n_effects - 1]
+    said = (
+        f"Lenth's method estimates the noise from the effects themselves, taking most of them to be noise, and here "
+        f"there {'is' if n_effects == 1 else 'are'} only {named}. An active effect then counts as noise, or widens the "
+        "margins so far that a large one stays inside them, so an effect that is not called active here may well be "
+        "real."
+    )
+    if df_residual > 0:
+        said += (
+            f" The model leaves {df_residual} residual degrees of freedom, which this method does not use: they "
+            "estimate the noise itself, and analysis_type='coefficients' tests each term against it."
+        )
+    return said
 
 
 @dataclass(frozen=True)
@@ -265,8 +310,12 @@ def lenth_margins(pse: float, m: int, alpha: float) -> tuple[float, float]:
 
 
 def beyond(null: np.ndarray, values: np.ndarray) -> np.ndarray:
-    """Return the fraction of a sorted null sample at or beyond each value: its simulated p-value."""
-    return 1 - np.searchsorted(null, values) / len(null)
+    """Return each value's simulated p-value: the fraction at or beyond it of a sorted null sample and the value itself.
+
+    The value counts as one of the sample, ``(b + 1) / (m + 1)`` for ``b`` of ``m`` at or beyond it, so that the
+    p-value is never 0, which no number of draws can show.
+    """
+    return (len(null) - np.searchsorted(null, values) + 1) / (len(null) + 1)
 
 
 def _sorted_samples(null: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -310,6 +359,10 @@ def _run_lenth_method(
     variance (the coefficient times the length of its column). The effects of a design
     with squares do not have one variance, so one margin does not judge them all alike:
     the result then says so in ``lenth_note``, and the t-ratios are the ones to read.
+
+    Where the pseudo standard error is no more than rounding ``PSE`` is 0, and the margins, the t-ratios, their
+    p-values and ``active_ME`` and ``active_SME`` are None; ``lenth_note`` says why, and also what the method cannot
+    do with three effects or fewer.
     """
     rotation = _rotation(ols_result, blocks)
     rotated = rotation is not None and not rotation.orthogonal
@@ -333,10 +386,11 @@ def _run_lenth_method(
         term_names = [rotation.labels[j] for j in entered[0]]
         effects, changed = in_order[0], [bool(flag) for flag in was_changed[0]]
         contrasts = effects
-    abs_effects = np.abs(effects)
     m = len(effects)
-    pse = float(_pseudo_standard_error(abs_effects[None, :])[0])
-    t_ratios = contrasts / float(_pseudo_standard_error(np.abs(contrasts)[None, :])[0])
+    pse = pseudo_standard_error(effects, ols_result.model.endog)
+    contrast_pse = pseudo_standard_error(contrasts, ols_result.model.endog)
+    judged = pse > 0 and contrast_pse > 0
+    t_ratios = contrasts / contrast_pse if judged else np.full(m, np.nan)
 
     # The null of the t-ratios: of this same analysis when its order of entry was chosen from the data, else
     # of m independent contrasts.
@@ -351,19 +405,25 @@ def _run_lenth_method(
         {
             "term": str(name),
             "effect": float(effects[i]),
-            "active_ME": bool(abs(effects[i]) > me),
-            "active_SME": bool(abs(effects[i]) > sme),
-            "t_ratio": float(t_ratios[i]),
-            "p_value": float(beyond(one, abs(t_ratios[i]))),
-            "p_value_simultaneous": float(beyond(largest, abs(t_ratios[i]))),
         }
+        | (
+            {
+                "active_ME": bool(abs(effects[i]) > me),
+                "active_SME": bool(abs(effects[i]) > sme),
+                "t_ratio": float(t_ratios[i]),
+                "p_value": float(beyond(one, abs(t_ratios[i]))),
+                "p_value_simultaneous": float(beyond(largest, abs(t_ratios[i]))),
+            }
+            if judged
+            else dict.fromkeys(("active_ME", "active_SME", "t_ratio", "p_value", "p_value_simultaneous"))
+        )
         for i, name in enumerate(term_names)
     ]
     result: dict[str, Any] = {
         "lenth_method": {
-            "PSE": float(pse),
-            "ME": float(me),
-            "SME": float(sme),
+            "PSE": pse if judged else 0.0,
+            "ME": float(me) if judged else None,
+            "SME": float(sme) if judged else None,
             "significance_level": alpha,
             "effects": effect_list,
             "t_ratio_margins": {
@@ -373,8 +433,10 @@ def _run_lenth_method(
             },
         }
     }
+    df_residual = 0 if residual_is_rounding(ols_result) else int(ols_result.df_resid)
+    notes = [None if judged else NO_NOISE, few_effects_note(m, df_residual)]
     if not one_variance:
-        result["lenth_note"] = (
+        notes.append(
             "The effects of this design do not have one variance: its columns differ in length, as a square's does "
             "from a main effect's. ME and SME compare every effect with one margin, so they do not hold their level "
             "for all of them alike. Read t_ratio and its p-values, for which each contrast is put on one variance."
@@ -386,7 +448,7 @@ def _run_lenth_method(
         result["lenth_method"]["contrasts"] = "orthogonal"
         result["lenth_method"]["margins"] = "simulated" if simulated else "lenth"
         result["lenth_method"]["left_out"] = left_out
-        result["lenth_note"] = (
+        notes.append(
             "The model's columns are not orthogonal in this design, so its coefficients are not separate "
             "estimates and Lenth's method cannot judge them. The columns were rotated to orthogonal contrasts "
             "instead, entered in the order listed: main effects first, each time the one with the largest "
@@ -407,4 +469,6 @@ def _run_lenth_method(
                 else ""
             )
         )
+    if any(notes):
+        result["lenth_note"] = " ".join(filter(None, notes))
     return result
