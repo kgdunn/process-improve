@@ -449,6 +449,15 @@ describe("where the best settings lie", () => {
     assert.equal(ascentSentence(low, FACTORS), "A next study could move the ranges along the steepest descent: T down 25 degC, P up 0.5 bar.");
   });
 
+  test("a factor the runs do not tell from the noise is said to move by what may be noise", () => {
+    const quiet = " At the 5% level, these runs do not tell what P does from the noise, so its range may as well stay where it is.";
+    assert.ok(ascentSentence({ ...WORKED, ascent_unclear: ["P"] }, FACTORS).endsWith(`P down 0.67 bar.${quiet}`));
+    assert.equal(ascentSentence({ ...WORKED, ascent: { P: -1 }, ascent_unclear: ["P"] }, FACTORS), `A next study could move the range of P down.${quiet}`);
+    assert.match(ascentSentence({ ...WORKED, ascent_unclear: ["T", "P"] }, FACTORS), /what T and P do from the noise, so their ranges may as well stay where they are\.$/);
+    assert.doesNotMatch(ascentSentence({ ...WORKED, unclear: true, ascent_unclear: ["P"] }, FACTORS), /noise/, "the panel says it of every term");
+    assert.doesNotMatch(ascentSentence({ ...WORKED, ascent_unclear: ["P"] }, FACTORS, { P: [1, null] }), /noise/, "a range that cannot move is not told to stay");
+  });
+
   test("the sentence says the move the ranges make, where a possible setting holds it", () => {
     const said = (possible, ascent = WORKED.ascent) => ascentSentence({ ...WORKED, ascent }, FACTORS, possible);
     const along = "A next study could move the ranges along the steepest ascent: ";

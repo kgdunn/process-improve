@@ -4,7 +4,7 @@
 // touches the document, so tests/web/js runs it under Node.
 
 /** The run sheet's column marking a confirmation run, and what it holds for one; mirrors bootstrap.CONFIRMATION and CONFIRMS. */
-import { confidencePercent, heldWords, hundredths, marked, percentWords, significance } from "./numbers.js";
+import { confidencePercent, heldWords, hundredths, levelPercent, marked, percentWords, significance } from "./numbers.js";
 
 export const CONFIRMATION = "Confirmation run";
 export const CONFIRMS = "yes";
@@ -304,7 +304,8 @@ export const extrapolationSentence = (best) =>
 /**
  * The way a next study could move its ranges, along the steepest ascent (or descent): each factor that moves, up or
  * down, by its fraction of half its range, to two significant figures, as a direction is, not a setting. ``factors``
- * are the spec's, for their ranges and units.
+ * are the spec's, for their ranges and units. A factor whose effect the runs do not tell from the noise
+ * (``best.ascent_unclear``) is said to move by what may be noise, unless no term is clear, which the panel says already.
  */
 export function ascentSentence(best, factors, possible = {}) {
   const slopes = Object.entries(best.ascent ?? {});
@@ -319,12 +320,18 @@ export function ascentSentence(best, factors, possible = {}) {
     return { name, slope, way, short, moves: held !== 0, size: withUnit(rounded(Math.abs(held)), f.units ?? "") };
   };
   const steps = slopes.map(step).sort((a, b) => Math.abs(b.slope) - Math.abs(a.slope));
+  const quiet = best.unclear ? [] : steps.filter((s) => s.moves && (best.ascent_unclear ?? []).includes(s.name)).map((s) => s.name);
+  const one = quiet.length === 1;
+  const noise = quiet.length
+    ? ` At the ${levelPercent()} level, these runs do not tell what ${listed(quiet)} ${one ? "does" : "do"} from the noise, so ` +
+      `${one ? "its range" : "their ranges"} may as well stay where ${one ? "it is" : "they are"}.`
+    : "";
   if (steps.length === 1) {
     const [only] = steps;
-    return `A next study ${only.moves ? "could" : "cannot"} move the range of ${only.name} ${only.way}${only.short}.`;
+    return `A next study ${only.moves ? "could" : "cannot"} move the range of ${only.name} ${only.way}${only.short}.${noise}`;
   }
   const said = (s) => (s.moves ? `${s.name} ${s.way} ${s.size}${s.short}` : `${s.name} not at all${s.short}`);
-  return `A next study could move the ranges along the ${climb(best)}: ${steps.map(said).join(", ")}.`;
+  return `A next study could move the ranges along the ${climb(best)}: ${steps.map(said).join(", ")}.${noise}`;
 }
 
 /**

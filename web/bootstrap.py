@@ -10691,6 +10691,7 @@ def best_settings(request: dict) -> dict:
     gradient = _gradient(reduced, [f["name"] for f in numeric], x)
     tiny = 1e-9 * max(found["spread"], 1.0)
     in_model = _factors_in(coefficients, spec)
+    ascent = _ascent(numeric, sense * gradient, tiny) if sense else None
     reply |= {
         "predicted": predicted,
         "reached": reached,
@@ -10706,7 +10707,8 @@ def best_settings(request: dict) -> dict:
         "stationary": _stationary(reduced, numeric, x, sense * gradient, region, in_model, found["spread"])
         if sense
         else None,
-        "ascent": _ascent(numeric, sense * gradient, tiny) if sense else None,
+        "ascent": ascent,
+        "ascent_unclear": _in_the_noise(fitted.out["coefficients"], ascent or {}),
         "unclear": _unclear(fitted.out["coefficients"], names),
         "sensitivity": _sensitivity(reduced, numeric, x, region, in_model),
         "confirm_at": _practical(spec, point, region),
@@ -11317,6 +11319,16 @@ def _unclear(coefficients: list[dict], names: list[str]) -> bool:
     ]
     known = [p for p in p_values if p is not None and math.isfinite(p)]
     return bool(known) and all(p >= significance() for p in known)
+
+
+def _in_the_noise(coefficients: list[dict], names: Iterable[str]) -> list[str]:
+    """Return the factors among ``names`` that no real term holds: the fit moves them by what may be noise alone.
+
+    A term is real as the findings judge it (:func:`_real`). A fit that tests nothing judges no factor.
+    """
+    real = {c["term"]: _real(c, {}) for c in coefficients if c["term"] != "Intercept"}
+    judged = [n for n in names if any(is_real is not None and n in _factors_of(t) for t, is_real in real.items())]
+    return [n for n in judged if not any(is_real and n in _factors_of(t) for t, is_real in real.items())]
 
 
 def _sensitivity(

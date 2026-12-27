@@ -1060,7 +1060,9 @@ Also:
     for the model, runs where a model of every run expects the most to gain (when no quadratic
     fits the results), or every run again. The study is then analyzed with the largest model its
     runs fit, or with main effects and squares when it aims at those and its runs cannot fit the
-    full quadratic model. The new study's ranges move along the steepest ascent.
+    full quadratic model. The new study's ranges move along the steepest ascent. A factor whose
+    effect the runs do not tell from the noise moves with them, and the page says that its range
+    may as well stay.
 - **The path past your ranges, as runs to make.** When better results lie past the ranges, the
   app lists four runs along the path of steepest ascent, each with its settings. You make
   them one at a time and stop at the first that does worse than the run before it. One

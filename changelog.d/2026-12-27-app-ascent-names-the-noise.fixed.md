@@ -1,0 +1,4 @@
+- **factori.al: a range moved by what may be noise is said to be.** Learn could list a factor among the terms with no
+  clear effect and, a panel later, propose a next study with that factor's range moved ("F down 1.7 L/min"), with no
+  word on it. The sentence on the steepest ascent now adds that these runs do not tell what F does from the noise, so
+  its range may as well stay where it is. The direction and the ranges offered are as they were (#1975).

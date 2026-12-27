@@ -157,6 +157,21 @@ def test_a_split_plot_study_says_its_predictions_are_of_another_fit_than_its_equ
     assert note.startswith("T is set once for a group of runs. The equation allows for that. The predictions do not: ")
 
 
+def test_a_range_moved_by_what_may_be_noise_is_said_to_be(api, node):
+    """F does nothing in this process, and the steepest ascent of the whole fit moves it: the page says so."""
+    held, y = logged_study(api)
+    request = {**held, "responses": y, "model": "main_effects"}
+    best = api.ok("api_best_settings", request)
+    p = sm.OLS(np.log(y), sm.add_constant(coded(run_sheet(held), FACTORS))).fit().pvalues
+    assert p["F"] > 0.05 > max(p["T"], p["P"])
+    assert best["ascent_unclear"] == ["F"]
+    said = written(node, "best.js", [("ascentSentence", [best, FACTORS])])[0]
+    assert ", F down " in said
+    assert said.endswith(
+        "these runs do not tell what F does from the noise, so its range may as well stay where it is."
+    )
+
+
 # ----------------------------------------------------------------------------------------- the notes of a design
 def notes_of(api, **plan: object) -> tuple[dict, str]:
     """Return a design and its note on what is aliased."""
