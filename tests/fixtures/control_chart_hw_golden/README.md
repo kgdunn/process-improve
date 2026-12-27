@@ -46,6 +46,9 @@ per line, so `git log -p` on it shows the exact scope of every regeneration.
 - A gap that starts at index 1 carries the forecast forward instead of making the fit
   raise (`leading_nans_n40` and `leading_nans_fixed_lambdas_n40`, which were named
   `..._raise_...` while they recorded the `ValueError`).
+- Every missing value carries the forecast forward, where a later gap was given the median
+  absolute error of the 10 rows before it (`embedded_nans_n50`, `inf_then_nan_n40` and
+  `nan_run_longer_than_window_n50`).
 
 ## Regenerating
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import doctest
 import itertools
 import math
+import tracemalloc
 import warnings
 from fractions import Fraction
 
@@ -26,6 +27,7 @@ from process_improve.univariate import (
     one_way_power,
     one_way_sample_size,
     proportion_interval,
+    randomization_interval,
     randomization_test,
     rank_sum_test,
     rate_interval,
@@ -36,6 +38,7 @@ from process_improve.univariate import (
     z_value_cdf,
     ztest,
 )
+from tests._rates import assert_rate
 
 # Box, Hunter and Hunter's plant trial (Table 3.1): methods A and B, ten runs each.
 A = [89.7, 81.4, 84.5, 84.8, 87.3, 79.7, 85.1, 81.7, 83.7, 84.5]
@@ -90,6 +93,35 @@ def test_dunnett_for_treatments_of_unequal_runs_takes_each_one_s_correlation():
     assert dunnett_value(0.95, 3, 16, correlation=[0.5] * 3) == pytest.approx(dunnett_value(0.95, 3, 16), abs=1e-9)
 
 
+@pytest.mark.parametrize(
+    ("p", "df", "alternative"),
+    [
+        (0.99, 1, "two-sided"),  # 63.66: beyond the 50 the search stopped at
+        (0.9999, 2, "two-sided"),
+        (0.9999, 1, "two-sided"),  # 6366, where the quadrature passed over the narrow part that decides
+        (0.99, 1, "greater"),
+        (0.3, 10, "greater"),  # below 0, where the search did not look
+        (0.0001, 1, "greater"),
+        (1e-8, 10, "two-sided"),
+    ],
+)
+def test_dunnett_with_one_comparison_is_student_s_t_however_far_out(p: float, df: float, alternative: str) -> None:
+    expected = stats.t.ppf((1 + p) / 2 if alternative == "two-sided" else p, df)
+    assert dunnett_value(p, 1, df, alternative=alternative) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize(("p", "k", "df"), [(0.95, 3, 16), (0.99, 3, 1), (0.9999, 2, 2)])
+def test_dunnett_on_few_degrees_of_freedom_has_the_probability_asked_for(p: float, k: int, df: int) -> None:
+    """The probability by the trapezium rule on a grid of the common normal and of the log of the scale."""
+    d = dunnett_value(p, k, df)
+    log_s, z = np.linspace(-25, 6, 4000), np.linspace(-9, 9, 721)
+    s = np.exp(log_s)
+    limits = [stats.norm.cdf((sign * d * s[:, None] - math.sqrt(0.5) * z) / math.sqrt(0.5)) for sign in (1, -1)]
+    given_s = np.trapezoid((limits[0] - limits[1]) ** k * stats.norm.pdf(z), z, axis=1)
+    probability = np.trapezoid(given_s * stats.chi(df, scale=1 / math.sqrt(df)).pdf(s) * s, log_s)
+    assert probability == pytest.approx(p, abs=1e-8)
+
+
 def test_dunnett_refuses_what_it_cannot_compute():
     with pytest.raises(ValueError, match="alternative"):
         dunnett_value(0.95, 3, 16, alternative="less")
@@ -97,6 +129,8 @@ def test_dunnett_refuses_what_it_cannot_compute():
         dunnett_value(1.5, 3, 16)
     with pytest.raises(ValueError, match="one for each of the 3 treatments"):
         dunnett_value(0.95, 3, 16, correlation=[0.5, 0.5])
+    with pytest.raises(ValueError, match="too far out"):
+        dunnett_value(1 - 1e-14, 1, 1)
 
 
 def test_the_normal_distribution_function_inverts_z_value():
@@ -261,6 +295,27 @@ def test_more_arrangements_than_allowed_are_sampled_reproducibly():
     assert first["n_at_least"] == again["n_at_least"]
 
 
+def test_a_sampled_p_value_counts_the_observed_arrangement():
+    """Two groups 3 standard deviations apart: none of 2000 drawn is as extreme, and the p-value was 0."""
+    x = np.random.default_rng(1).normal(size=40)
+    found = randomization_test(x, x[::-1] + 3, max_arrangements=2000, random_state=1)
+    assert (found["exact"], found["n_arrangements"], found["n_at_least"]) == (False, 2000, 0)
+    for name in ("p_value", "p_value_two_sided"):
+        assert found[name] == pytest.approx(1 / 2001)
+    assert found["p_value_mid"] == pytest.approx(0.5 / 2001)
+    assert found["p_value_less"] == 1
+
+
+def test_a_sampled_p_value_rejects_a_true_hypothesis_no_more_often_than_it_says():
+    """With 20 arrangements drawn a p-value is 0.05 or less for 1 sample in 21; it was for 2 in 21."""
+
+    def rejected(rng: np.random.Generator) -> bool:
+        x, y = rng.normal(size=(2, 8))
+        return randomization_test(x, y, max_arrangements=20, random_state=rng)["p_value"] <= 0.05
+
+    assert_rate(rejected, 0.05, draws=4000, seed=8)
+
+
 def test_autocorrelation_of_a_record():
     x = np.array(list(itertools.chain.from_iterable([[1.0, -1.0]] * 10)))  # alternating: r1 near -1
     found = autocorrelation(x, [1, 2])
@@ -268,6 +323,101 @@ def test_autocorrelation_of_a_record():
     assert found["std_error"] == pytest.approx(1 / np.sqrt(20))
     with pytest.raises(ValueError, match="lag"):
         autocorrelation(x, 20)
+
+
+def test_the_sampled_arrangements_are_those_of_one_table_of_them_all() -> None:
+    """Drawn in blocks, the arrangements of a seed are the ones a single table of all of them holds."""
+    rng = np.random.default_rng(11)
+    x, y, differences = rng.normal(size=30), rng.normal(0.3, size=25), rng.normal(0.2, size=31)
+    drawn = 60_000  # more than one block for each
+
+    subsets = np.argsort(np.random.default_rng(5).random((drawn, 55)), axis=1)[:, :25]
+    sums = np.concatenate([x, y])[subsets].sum(axis=1)
+    apart = sums / 25 - (x.sum() + y.sum() - sums) / 30
+    found = randomization_test(x, y, max_arrangements=drawn, random_state=5)
+    assert (found["n_greater"], found["n_equal"]) == (np.sum(apart > y.mean() - x.mean()), 0)
+
+    signs = np.random.default_rng(5).choice((1.0, -1.0), size=(drawn, 31))
+    found = randomization_test(differences, max_arrangements=drawn, random_state=5)
+    expected = np.sum((signs * np.abs(differences)).mean(axis=1) > differences.mean())
+    assert (found["n_greater"], found["n_equal"]) == (expected, 0)
+
+
+def test_every_arrangement_is_counted_once_across_the_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Blocks of 7 values: scipy counts the same splits, and the same patterns of signs, by its own enumeration."""
+    monkeypatch.setattr(classical, "_BLOCK_VALUES", 7)
+    x, y = np.array([2.1, 3.4, 1.9, 5.6]), np.array([4.4, 6.1, 5.2, 3.3, 7.0])
+    for found, samples, kind in (
+        (randomization_test(x, y), (y, x), "independent"),
+        (randomization_test(y - 4.0), (y - 4.0,), "samples"),
+    ):
+        expected = stats.permutation_test(
+            samples,
+            lambda *groups, axis: groups[0].mean(axis=axis) - (groups[1].mean(axis=axis) if len(groups) > 1 else 0),
+            permutation_type=kind,
+            alternative="greater",
+            vectorized=True,
+            n_resamples=np.inf,
+        )
+        assert found["exact"] is True
+        assert found["n_arrangements"] == len(expected.null_distribution)
+        assert found["p_value"] == pytest.approx(expected.pvalue, abs=1e-12)
+
+
+@pytest.mark.parametrize("call", [randomization_test, randomization_interval], ids=["test", "interval"])
+def test_two_groups_of_fifty_take_little_memory(call, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One table of 200 000 splits of 100 values took 320 MB, and the 2 000 000 of the default 3.2 GB."""
+    monkeypatch.setattr(classical, "MOST_ARRANGEMENTS", 200_000)
+    limit = {"max_arrangements": 200_000} if call is randomization_test else {}
+    x, y = np.random.default_rng(0).normal(size=(2, 50))
+    tracemalloc.start()
+    try:
+        found = call(x, y, random_state=1, **limit)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert found["n_arrangements"] == 200_000
+    assert peak < 60e6
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (lambda: ttest_one_sample([3, 3, 3]), "Every value of x is 3: with no spread"),
+        (lambda: ttest_one_sample([0.1] * 3), "Every value of x is 0.1"),  # their mean rounds, and gave t = 1e16
+        (lambda: ztest([]), "x is empty"),
+        (lambda: ztest([1.0], []), "y is empty"),
+        (lambda: rank_sum_test([1, 1], [1, 1]), "Every observation of x and y is tied"),
+        (lambda: rank_sum_test([], [1, 2]), "x is empty"),
+        (lambda: rank_sum_test([1, 2], []), "y is empty"),
+        (lambda: bartlett_test([1, 1, 1], [1, 2, 3]), r"the same in group\(s\) \[1\]"),  # gave a p-value of 0
+        (lambda: bartlett_test([1, 2, 3], [0.1] * 3, [2, 2]), r"the same in group\(s\) \[2, 3\]"),
+        (lambda: autocorrelation([0.1] * 6), "Every value of x is 0.1"),  # gave 0.83
+        (lambda: autocorrelation([]), "at least two observations"),
+        (lambda: autocorrelation([1.0, 2.0, 4.0], 1.5), "whole number from 1 to 2"),
+        (lambda: randomization_test([], []), "needs a value"),
+        (lambda: randomization_test([1.0, 2.0], []), "needs a value"),
+        (lambda: randomization_test([1.0, math.nan], [2.0, 3.0]), "finite number"),  # gave a p-value of 0
+    ],
+)
+def test_data_with_no_answer_are_refused_by_name(call, message: str) -> None:
+    """Each failed with a bare arithmetic error, or returned an infinite statistic or a p-value of 0."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match=message):
+            call()
+
+
+def test_ranks_that_all_tie_have_a_z_value_of_zero_without_the_correction() -> None:
+    """Without the correction for ties the variance is that of untied ranks, so z is 0 and nothing is refused."""
+    assert rank_sum_test([1, 1], [1, 1], tie_correction=False)["z_value"] == 0
+
+
+@pytest.mark.parametrize("lags", [np.int64(2), np.array([2]), np.array(2, dtype=np.uint8), (2,), 2, {2}, {2: 0}.keys()])
+def test_a_lag_is_any_whole_number(lags: object) -> None:
+    x = np.array([2.0, 5.0, 3.0, 8.0, 6.0])  # about their mean, 4.8: -2.8, 0.2, -1.8, 3.2, 1.2
+    expected = (-2.8 * -1.8 + 0.2 * 3.2 + -1.8 * 1.2) / (2.8**2 + 0.2**2 + 1.8**2 + 3.2**2 + 1.2**2)
+    assert autocorrelation(x, lags)["autocorrelation"] == pytest.approx([expected])
 
 
 # Montgomery's plasma etching (Example 3.1): etch rate at four RF powers, five wafers each.

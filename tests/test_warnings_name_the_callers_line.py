@@ -77,7 +77,7 @@ from process_improve.multivariate.methods import (
     hotellings_t2_limit,
     randomization_test_mbpls,
 )
-from process_improve.regression import robust_regression
+from process_improve.regression import OLS, robust_regression
 from process_improve.sensory import (
     analyze_descriptive,
     choice_d_error,
@@ -850,9 +850,17 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: ControlChart().calculate_limits(np.random.default_rng(6).normal(size=30), s=1.0),
         r"calculate_limits\(s=\.\.\.\) is deprecated",
     ),
+    "OLS: as many rows as coefficients": (
+        lambda: OLS().fit([1.0, 2.0], [1.0, 3.0]),
+        r"none is left to estimate the error from",
+    ),
     "Cpk: a column with no spread": (
         lambda: calculate_cpk(pd.DataFrame({"x": [5.0] * 10}), "x", specifications=(4.0, 6.0)),
         r"spread is zero or non-finite",
+    ),
+    "Cpk: neither specification": (
+        lambda: calculate_cpk(pd.DataFrame({"x": [5.0, 6.0, 8.0]}), "x"),
+        r"Neither specification limit was given",
     ),
     # Sensory analysis
     "Sensory: a panelist who left out a product, to the MAM": (

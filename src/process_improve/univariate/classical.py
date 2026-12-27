@@ -32,8 +32,9 @@ from __future__ import annotations
 
 import itertools
 import math
+import numbers
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -46,6 +47,8 @@ from process_improve.univariate.metrics import _check_probability
 ALTERNATIVES = ("two-sided", "greater", "less")
 #: Beyond this many arrangements, a randomization test samples them instead of enumerating them all.
 MOST_ARRANGEMENTS = 2_000_000
+#: The values in one block of arrangements: 8 MB of them, so the memory a test takes does not grow with the groups.
+_BLOCK_VALUES = 2**20
 _TIES = 1e-9
 
 
@@ -226,7 +229,14 @@ def _dunnett_probability(d: float, fractions: np.ndarray, df: float, two_sided: 
     if math.isinf(df):
         return given_scale(1.0)
     density = stats.chi(df, scale=1 / math.sqrt(df))  # s, the estimated standard deviation over the true one
-    return float(integrate.quad(lambda s: given_scale(s) * density.pdf(s), 0, np.inf, limit=200)[0])
+    # Far out, the comparisons leave the limit only where s is below a few 1/d, too narrow a part of the range for
+    # the quadrature to find by itself, so it is given that part apart.
+    edges = [0, np.inf] if abs(d) <= 50 else [0, 10 / abs(d), np.inf]
+    parts = [
+        integrate.quad(lambda s: given_scale(s) * density.pdf(s), a, b, limit=200)[0]
+        for a, b in itertools.pairwise(edges)
+    ]
+    return float(sum(parts))
 
 
 def dunnett_value(
@@ -262,6 +272,12 @@ def dunnett_value(
     -------
     float
         The critical value ``d``.
+
+    Raises
+    ------
+    ValueError
+        If an argument is outside its range, or ``p`` is so close to 0 or 1 for these degrees of freedom that the
+        value is beyond about :math:`10^9`.
     """
     if alternative not in ("two-sided", "greater"):
         raise ValueError(f"alternative must be 'two-sided' or 'greater'; got {alternative!r}.")
@@ -274,7 +290,28 @@ def dunnett_value(
     if fractions.shape != (k,):
         raise ValueError(f"Give one correlation, or one for each of the {k} treatments; got {fractions.size}.")
     two_sided = alternative == "two-sided"
-    return float(optimize.brentq(lambda d: _dunnett_probability(d, fractions, df, two_sided) - p, 1e-6, 50, xtol=1e-10))
+
+    def excess(d: float) -> float:
+        return _dunnett_probability(d, fractions, df, two_sided) - p
+
+    low, high = 1e-6, 50.0
+    if excess(low) > 0:  # one-sided at a small p, where the value is below 0
+        low, high = 0.0 if two_sided else -high, low
+    # On 1 or 2 degrees of freedom the value can be far out: 63.7 at p = 0.99 for one comparison on 1. Both ends
+    # move out together, and neither passes the root.
+    while not excess(low) <= 0 <= excess(high):
+        low, high = 10 * low, 10 * high
+        if max(-low, high) > 1e10:
+            raise ValueError(f"The value at p = {p!r} on {df} degrees of freedom is too far out to be placed reliably.")
+    return float(optimize.brentq(excess, low, high, xtol=1e-10))
+
+
+def _filled(name: str, values: Sequence[float]) -> np.ndarray:
+    """Return ``values`` as a float array; raise ``ValueError``, naming the argument, when there are none."""
+    array = np.asarray(values, dtype=float)
+    if not array.size:
+        raise ValueError(f"{name} is empty: at least one observation is needed.")
+    return array
 
 
 def _p_values(statistic: float, distribution: Any) -> dict[str, float]:  # noqa: ANN401 - a frozen scipy distribution
@@ -302,12 +339,20 @@ def ttest_one_sample(x: Sequence[float], mu: float = 0.0, conflevel: float = 0.9
         ``n``, ``mean``, ``std_dev``, ``std_error`` (:math:`s / \sqrt{n}`), ``t_value``, ``df``, the
         two-sided ``p_value`` and the one-sided ``p_value_greater`` and ``p_value_less``, and
         ``ci_low`` and ``ci_high``.
+
+    Raises
+    ------
+    ValueError
+        If ``x`` has fewer than two observations, or they are all the same and so have no spread to
+        judge the mean by.
     """
     _check_probability("conflevel", conflevel)
     values = np.asarray(x, dtype=float)
     n = len(values)
     if n < 2:
         raise ValueError("A t-test needs at least two observations.")
+    if np.ptp(values) == 0:
+        raise ValueError(f"Every value of x is {values[0]:g}: with no spread, the t-value is not defined.")
     mean, std_dev = float(values.mean()), float(values.std(ddof=1))
     std_error = std_dev / math.sqrt(n)
     t_value = (mean - mu) / std_error
@@ -342,60 +387,89 @@ def ztest(
     """
     if not sigma > 0:
         raise ValueError(f"sigma must be positive; got {sigma!r}.")
-    first = np.asarray(x, dtype=float)
+    first = _filled("x", x)
     if y is None:
         difference, std_error = float(first.mean()), sigma / math.sqrt(len(first))
     else:
-        second = np.asarray(y, dtype=float)
+        second = _filled("y", y)
         difference = float(second.mean() - first.mean())
         std_error = sigma * math.sqrt(1 / len(first) + 1 / len(second))
     z = (difference - mu) / std_error
     return {"difference": difference, "std_error": std_error, "z_value": z, **_p_values(z, stats.norm())}
 
 
-def _arrangements(n: int, size: int, limit: int, rng: np.random.Generator) -> tuple[np.ndarray, bool]:
-    """Return every subset of ``size`` of ``range(n)``, one per row, or a random sample of ``limit`` of them."""
+def _blocks(n_rows: int, width: int) -> Iterator[int]:
+    """Split ``n_rows`` rows of ``width`` values into blocks of at most :data:`_BLOCK_VALUES`; yield each one's rows."""
+    most = max(1, _BLOCK_VALUES // max(1, width))
+    for start in range(0, n_rows, most):
+        yield min(most, n_rows - start)
+
+
+def _arrangements(n: int, size: int, limit: int, rng: np.random.Generator) -> tuple[Iterator[np.ndarray], bool]:
+    """Return every subset of ``size`` of ``range(n)``, or a random sample of ``limit`` of them.
+
+    The subsets come in blocks, a subset a row: a table of them all takes gigabytes at two groups of 50.
+    """
     total = math.comb(n, size)
     if total <= limit:
-        combos = np.fromiter(
-            itertools.chain.from_iterable(itertools.combinations(range(n), size)), dtype=np.int64, count=total * size
-        ).reshape(total, size)
-        return combos, True
-    return np.argsort(rng.random((limit, n)), axis=1)[:, :size], False
+        every = itertools.combinations(range(n), size)
+        return (_table(every, rows, size, np.int64) for rows in _blocks(total, size)), True
+    return (np.argsort(rng.random((rows, n)), axis=1)[:, :size] for rows in _blocks(limit, n)), False
+
+
+def _table(tuples: Iterator[tuple], rows: int, width: int, dtype: type) -> np.ndarray:
+    """Return the next ``rows`` tuples of ``width`` as an array."""
+    values = itertools.chain.from_iterable(itertools.islice(tuples, rows))
+    return np.fromiter(values, dtype=dtype, count=rows * width).reshape(rows, width)
 
 
 def _arrangement_sums(pooled: np.ndarray, size: int, limit: int, rng: np.random.Generator) -> tuple[np.ndarray, bool]:
     """Return the sum of every subset of ``size`` of the pooled values, or of a random sample of subsets."""
     subsets, exact = _arrangements(len(pooled), size, limit, rng)
-    return pooled[subsets].sum(axis=1), exact
+    return np.concatenate([pooled[block].sum(axis=1) for block in subsets]), exact
 
 
-def _sign_patterns(n: int, limit: int, rng: np.random.Generator) -> tuple[np.ndarray, bool]:
-    """Return every pattern of n signs, one per row, or a random sample of ``limit`` of them."""
+def _sign_patterns(n: int, limit: int, rng: np.random.Generator) -> tuple[Iterator[np.ndarray], bool]:
+    """Return every pattern of n signs, or a random sample of ``limit`` of them, in blocks with a pattern a row."""
     if 2**n <= limit:
-        return np.array(list(itertools.product((1.0, -1.0), repeat=n))).reshape(2**n, n), True
-    return rng.choice((1.0, -1.0), size=(limit, n)), False
+        every = itertools.product((1.0, -1.0), repeat=n)
+        return (_table(every, rows, n, float) for rows in _blocks(2**n, n)), True
+    return (rng.choice((1.0, -1.0), size=(rows, n)) for rows in _blocks(limit, n)), False
 
 
-def _counts(found: np.ndarray, observed: float, scale: float) -> dict[str, Any]:
-    """Count the arrangements above, at and below the observed statistic, and their p-values."""
+def _counts(found: np.ndarray, observed: float, scale: float, exact: bool) -> dict[str, Any]:
+    """Count the arrangements above, at and below the observed statistic, and their p-values.
+
+    The observed arrangement is one of all of them, but of a sample only by chance: beside a sample it is counted
+    apart, which makes each p-value at least 1 / (n + 1).
+    """
     tolerance = _TIES * max(1.0, scale)
     greater = int(np.count_nonzero(found > observed + tolerance))
     equal = int(np.count_nonzero(np.abs(found - observed) <= tolerance))
     less = len(found) - greater - equal
     extreme = int(np.count_nonzero(np.abs(found) >= abs(observed) - tolerance))
     n = len(found)
+    apart = 0 if exact else 1
     return {
         "n_arrangements": n,
         "n_greater": greater,
         "n_equal": equal,
         "n_less": less,
         "n_at_least": greater + equal,
-        "p_value": (greater + equal) / n,
-        "p_value_mid": (greater + equal / 2) / n,
-        "p_value_less": (less + equal) / n,
-        "p_value_two_sided": extreme / n,
+        "p_value": (greater + equal + apart) / (n + apart),
+        "p_value_mid": (greater + (equal + apart) / 2) / (n + apart),
+        "p_value_less": (less + equal + apart) / (n + apart),
+        "p_value_two_sided": (extreme + apart) / (n + apart),
     }
+
+
+def _finite_groups(x: Sequence[float], y: Sequence[float] | None) -> tuple[np.ndarray, np.ndarray | None]:
+    """Return the groups, or the differences alone, as float arrays; refuse an empty one or a value not finite."""
+    first = np.asarray(x, dtype=float)
+    second = None if y is None else np.asarray(y, dtype=float)
+    if not all(len(v) and np.isfinite(v).all() for v in (first, second) if v is not None):
+        raise ValueError("Each group, or the differences, needs a value, and every value must be a finite number.")
+    return first, second
 
 
 def randomization_test(
@@ -424,24 +498,30 @@ def randomization_test(
         ``n_at_least``, the first two together; the one-sided ``p_value`` (the fraction at least as large
         as the observed statistic, itself included), ``p_value_mid`` (the ties counted as half, as
         Box, Hunter and Hunter count them), ``p_value_less`` and ``p_value_two_sided`` (at least as
-        far from zero); and ``exact``, false when the arrangements were sampled.
+        far from zero); and ``exact``, false when the arrangements were sampled. The counts of a
+        sample are of the arrangements drawn, and its p-values count the observed one beside them:
+        :math:`(b + 1) / (m + 1)` for :math:`b` of :math:`m` as extreme, so none is 0.
+
+    Raises
+    ------
+    ValueError
+        If a group is empty, or a value is not a finite number.
     """
     rng = check_random_state(random_state)
-    first = np.asarray(x, dtype=float)
-    if paired or y is None:
-        differences = first if y is None else np.asarray(y, dtype=float) - first
+    first, second = _finite_groups(x, y)
+    if paired or second is None:
+        differences = first if second is None else second - first
         signs, exact = _sign_patterns(len(differences), max_arrangements, rng)
-        found = (signs * np.abs(differences)).mean(axis=1)
+        found = np.concatenate([(block * np.abs(differences)).mean(axis=1) for block in signs])
         observed = float(differences.mean())
         scale = float(np.abs(differences).max(initial=0.0))
     else:
-        second = np.asarray(y, dtype=float)
         pooled = np.concatenate([first, second])
         sums, exact = _arrangement_sums(pooled, len(second), max_arrangements, rng)
         found = sums / len(second) - (pooled.sum() - sums) / len(first)
         observed = float(second.mean() - first.mean())
         scale = float(np.abs(pooled).max(initial=0.0))
-    return {"statistic": observed, **_counts(found, observed, scale), "exact": exact}
+    return {"statistic": observed, **_counts(found, observed, scale, exact), "exact": exact}
 
 
 def randomization_interval(
@@ -466,8 +546,8 @@ def randomization_interval(
     plus the number of breakpoints at or below :math:`\delta`. So the limits are the
     :math:`m`-th smallest and the :math:`m`-th largest breakpoint, with
     :math:`m = \lfloor M (1 - \text{confidence}) / 2 \rfloor` (Hartigan, 1969, for pairs), and the
-    interval's own confidence, :math:`1 - 2m/M`, is the largest the arrangements allow that does
-    not exceed the one asked for. When there are more than
+    interval's own confidence, :math:`1 - 2m/M`, is the smallest the arrangements allow that is
+    not below the one asked for: 0.9512 for 0.95 in the example below. When there are more than
     :data:`MOST_ARRANGEMENTS` arrangements, that many are drawn at random instead.
 
     Parameters
@@ -510,20 +590,19 @@ def randomization_interval(
     if not 0 < confidence < 1:
         raise ValueError(f"confidence must be between 0 and 1; got {confidence!r}.")
     rng = check_random_state(random_state)
-    first = np.asarray(x, dtype=float)
-    second = None if y is None else np.asarray(y, dtype=float)
-    if not all(len(v) and np.isfinite(v).all() for v in (first, second) if v is not None):
-        raise ValueError("Each group, or the differences, needs a value, and every value must be a finite number.")
+    first, second = _finite_groups(x, y)
     if paired or second is None:
         differences = first if second is None else second - first
         signs, exact = _sign_patterns(len(differences), MOST_ARRANGEMENTS, rng)
-        moved, observed, n_arrangements = signs < 0, float(differences.mean()), len(signs)
-        breakpoints = _breakpoints(moved @ differences, moved.sum(axis=1))
+        observed = float(differences.mean())
+        moved = [((block < 0) @ differences, (block < 0).sum(axis=1)) for block in signs]
     else:
         pooled = np.concatenate([first, second])
         subsets, exact = _arrangements(len(pooled), len(second), MOST_ARRANGEMENTS, rng)
-        observed, n_arrangements = float(second.mean() - first.mean()), len(subsets)
-        breakpoints = _breakpoints(second.sum() - pooled[subsets].sum(axis=1), (subsets < len(first)).sum(axis=1))
+        observed = float(second.mean() - first.mean())
+        moved = [(second.sum() - pooled[block].sum(axis=1), (block < len(first)).sum(axis=1)) for block in subsets]
+    sums, counts = (np.concatenate(part) for part in zip(*moved, strict=True))
+    breakpoints, n_arrangements = _breakpoints(sums, counts), len(sums)
     m = math.floor(n_arrangements * (1 - confidence) / 2)
     if m < 1:
         most = 1 - 2 / n_arrangements
@@ -567,8 +646,13 @@ def rank_sum_test(
         ``p_value`` and one-sided ``p_value_greater`` and ``p_value_less``; and, when the groups are
         small enough, ``exact_p_value_less`` and ``exact_p_value_greater``, the fractions of splits
         whose rank sum for the first group is at most, or at least, the observed one.
+
+    Raises
+    ------
+    ValueError
+        If a group is empty, or every observation of the two groups is tied.
     """
-    first, second = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    first, second = _filled("x", x), _filled("y", y)
     ranks = stats.rankdata(np.concatenate([first, second]))
     n_x, n_y = len(first), len(second)
     n = n_x + n_y
@@ -577,6 +661,8 @@ def rank_sum_test(
     if tie_correction:
         _, counts = np.unique(ranks, return_counts=True)
         variance *= 1 - float(np.sum(counts**3 - counts)) / (n**3 - n)
+        if variance == 0:
+            raise ValueError("Every observation of x and y is tied, so the ranks do not vary and z is undefined.")
     z = (w_x - n_x * (n + 1) / 2) / math.sqrt(variance)
     result: dict[str, Any] = {
         "rank_sum_x": w_x,
@@ -622,6 +708,12 @@ def bartlett_test(*groups: Sequence[float]) -> dict[str, Any]:
         ``statistic`` (:math:`\chi^2_0`), ``df``, ``p_value``, ``q``, ``c``, ``pooled_variance`` and
         the groups' ``variances``.
 
+    Raises
+    ------
+    ValueError
+        If there are fewer than two groups, a group has fewer than two observations, or the
+        observations of a group are all the same: a variance of 0 has no logarithm.
+
     Examples
     --------
     Montgomery's etch rates at four RF powers (Example 3.4):
@@ -633,6 +725,12 @@ def bartlett_test(*groups: Sequence[float]) -> dict[str, Any]:
     (0.21, 1.1, 0.43, 0.933)
     """
     arrays = _groups(groups, 2)
+    constant = [i for i, group in enumerate(arrays, start=1) if np.ptp(group) == 0]
+    if constant:
+        raise ValueError(
+            f"Every observation is the same in group(s) {constant}, counted from 1: Bartlett's test takes the "
+            "logarithm of each group's variance, which a variance of 0 does not have."
+        )
     a, sizes = len(arrays), np.array([len(group) for group in arrays], dtype=float)
     variances = np.array([group.var(ddof=1) for group in arrays])
     dof = sizes - 1
@@ -948,12 +1046,26 @@ def autocorrelation(x: Sequence[float], lags: int | Sequence[int] = 1) -> dict[s
     -------
     dict[str, Any]
         ``autocorrelation``, one value per lag in ``lags`` (a list, in order), and ``std_error``.
+
+    Raises
+    ------
+    ValueError
+        If a lag is not a whole number from 1 to one less than the length of ``x``, or ``x`` has
+        fewer than two observations or only one value repeated.
     """
     values = np.asarray(x, dtype=float)
+    if len(values) < 2:
+        raise ValueError(f"x needs at least two observations for an autocorrelation; got {len(values)}.")
+    # Typed loosely: a lag that is no whole number is refused below, by name. `int` is listed for the type checker,
+    # which does not count it as a `numbers.Number`.
+    wanted: list[Any] = (
+        np.atleast_1d(lags).tolist() if isinstance(lags, (int, numbers.Number, np.ndarray)) else list(lags)
+    )
+    if any(not isinstance(k, numbers.Integral) or not 1 <= int(k) < len(values) for k in wanted):
+        raise ValueError(f"Each lag must be a whole number from 1 to {len(values) - 1}; got {wanted}.")
+    if np.ptp(values) == 0:
+        raise ValueError(f"Every value of x is {values[0]:g}: with no spread, it has no autocorrelation.")
     centred = values - values.mean()
-    wanted = [lags] if isinstance(lags, int) else list(lags)
-    if any(k < 1 or k >= len(values) for k in wanted):
-        raise ValueError(f"Each lag must be from 1 to {len(values) - 1}; got {wanted}.")
     total = float(centred @ centred)
     return {
         "autocorrelation": [float(centred[:-k] @ centred[k:]) / total for k in wanted],

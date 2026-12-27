@@ -140,6 +140,25 @@ def test__each_window_size_is_fitted_once(monkeypatch: pytest.MonkeyPatch) -> No
     assert len(calls) == 2 * 27
 
 
+@pytest.mark.parametrize("steeper", [False, True], ids=["flattens", "steepens"])
+@pytest.mark.parametrize("bend", [0.7, 1.0, 1.5, 2.0, 5.0, 8.0, 8.5, 9.0])
+def test__an_elbow_near_an_end_is_found_where_it_is(bend: float, steeper: bool) -> None:
+    """Two lines that meet at a known x, with a little noise: a bend at 1 was found at 2.0, and one at 9 at 8.0."""
+    x = np.linspace(0, 10, 101)
+    y = 2 * x + (1.0 if steeper else -1.7) * np.maximum(x - bend, 0) + np.random.default_rng(3).normal(0, 0.02, 101)
+    assert x[find_elbow_point(x, y)] == pytest.approx(bend, abs=0.101)
+
+
+@pytest.mark.filterwarnings("ignore::statsmodels.tools.sm_exceptions.ConvergenceWarning")
+def test__sides_that_are_parallel_leave_the_elbow_of_the_windows() -> None:
+    """A step from 0 to 1 has two flat sides, which meet nowhere: fitted by themselves they have no elbow to give.
+
+    The function answers with the point the windows gave, as it did before it fitted the sides.
+    """
+    y = np.array([0.0] * 9 + [3.0] + [1.0] * 5)
+    assert find_elbow_point(np.arange(15.0), y) == 14
+
+
 def test__corner_case() -> None:
     """Test corner case with all NaN input."""
     found_elbow = find_elbow_point(

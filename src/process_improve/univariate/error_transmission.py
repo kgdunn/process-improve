@@ -31,6 +31,7 @@ deviation of 0.01 about 2.0:
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -40,6 +41,11 @@ CHECK_SDS = 3.0
 #: The step of the central difference that gives each slope, as a fraction of the input's standard deviation.
 STEP = 1e-4
 
+#: The least step, as a fraction of the size of the input's mean: 1e5 times the spacing of the numbers there, so
+#: that the rounding of the mean leaves the slope good to about five digits. It is longer than :data:`STEP` of a
+#: standard deviation below 2.2e-7 of the mean.
+LEAST_STEP = 1e5 * sys.float_info.epsilon
+
 
 def error_transmission(
     func: Callable[..., float], means: Mapping[str, float], std_devs: Mapping[str, float]
@@ -48,8 +54,8 @@ def error_transmission(
 
     Each slope :math:`\partial f/\partial x_i` is a central difference at the means, over a step of
     :data:`STEP` of the input's standard deviation (or of its mean's size, for an input known
-    exactly). The transmitted variance is :math:`\sum_i (\partial f/\partial x_i)^2 \sigma_i^2`,
-    for inputs whose errors are independent.
+    exactly), and of at least :data:`LEAST_STEP` of its mean's size. The transmitted variance is
+    :math:`\sum_i (\partial f/\partial x_i)^2 \sigma_i^2`, for inputs whose errors are independent.
 
     Parameters
     ----------
@@ -118,6 +124,7 @@ def error_transmission(
     slopes = {}
     for name in names:
         step = STEP * (sigma[name] if sigma[name] > 0 else max(abs(mu[name]), 1.0))
+        step = max(step, LEAST_STEP * abs(mu[name]))
         slopes[name] = (at(**{name: mu[name] + step}) - at(**{name: mu[name] - step})) / (2 * step)
     contributions = {name: slopes[name] ** 2 * sigma[name] ** 2 for name in names}
     variance = math.fsum(contributions.values())

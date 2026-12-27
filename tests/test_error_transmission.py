@@ -37,6 +37,30 @@ def test_a_sum_adds_the_variances_and_a_product_weights_each_by_the_other_input(
     assert product["fractions"]["b"] == pytest.approx(0.36 / 0.52), "b's error matters most"
 
 
+@pytest.mark.parametrize("mean", [1e6, -1e6, 1e-6])
+@pytest.mark.parametrize("fraction", [1e-6, 1e-9, 1e-12])
+def test_a_standard_deviation_far_below_the_mean_keeps_the_slopes_of_a_product_and_a_ratio(mean, fraction):
+    """A mean of 1e6 known to 1e-3 is a fraction of 1e-9: a step of 1e-4 of 1e-3 was too near the mean's rounding.
+
+    For y = a b the slope in a is b; for y = b / a it is -b / a^2. The slope was wrong by 4e-4 of itself at
+    1e-9, and by 0.55 at 1e-12.
+    """
+    means, std_devs = {"a": mean, "b": 3.0}, {"a": abs(mean) * fraction, "b": 0.0}
+    product = error_transmission(lambda a, b: a * b, means=means, std_devs=std_devs)
+    assert product["slopes"]["a"] == pytest.approx(3.0, rel=2e-5)
+    assert product["std_dev"] == pytest.approx(3.0 * std_devs["a"], rel=2e-5)
+    ratio = error_transmission(lambda a, b: b / a, means=means, std_devs=std_devs)
+    assert ratio["slopes"]["a"] == pytest.approx(-3.0 / mean**2, rel=2e-5)
+    assert ratio["std_dev"] == pytest.approx(3.0 / mean**2 * std_devs["a"], rel=2e-5)
+
+
+def test_the_least_step_stays_where_the_function_is_straight():
+    """A time stamp of 1.7e9 s known to 0.1 s: exp(-(t - t0) / 10) has the slope -1/10 at t0, seen only near it."""
+    stamp = 1.7e9
+    found = error_transmission(lambda t: math.exp(-(t - stamp) / 10), means={"t": stamp}, std_devs={"t": 0.1})
+    assert found["slopes"]["t"] == pytest.approx(-0.1, rel=1e-4)
+
+
 def test_an_input_known_exactly_transmits_nothing_and_has_no_linearity_check():
     found = error_transmission(
         lambda d, h: math.pi * d**2 * h / 4, means={"d": 2.0, "h": 5.0}, std_devs={"d": 0.01, "h": 0.0}

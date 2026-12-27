@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from process_improve.tool_spec import clean, get_tool_specs, tool_spec
 from process_improve.univariate.metrics import (
     Sn,
+    _median_margin,
     detect_outliers_esd,
     median_absolute_deviation,
     summary_stats,
@@ -96,7 +97,10 @@ class RobustSummaryStatsInput(BaseModel):
         "Returns both classical (mean, std) and robust (median, Sn scale estimator) measures "
         "of location and spread, along with percentiles, IQR, and relative standard deviation. "
         "Use the 'robust' method (default) when data may contain outliers. "
-        "Use 'classical' only when you are certain the data are clean and normally distributed."
+        "Use 'classical' only when you are certain the data are clean and normally distributed. "
+        "rsd is spread / center and rsd_classical is standard deviation / mean, both fractions (0.05 for 5%). "
+        "When more than half of the values are equal, Sn is zero and the robust method reports the mean and "
+        "the standard deviation as center and spread."
     ),
     input_model=RobustSummaryStatsInput,
     examples="""
@@ -232,7 +236,8 @@ class RobustScaleSnInput(BaseModel):
         "Sn is an alternative to the standard deviation that is highly resistant to outliers "
         "and does not assume symmetry around the median, unlike MAD. "
         "For normally distributed data with no outliers, Sn ~ std. "
-        "A large Sn relative to the mean suggests high variability or outliers. "
+        "Returns sn; rsd, which is Sn / mean, a fraction (0.05 for 5%), with a mean that outliers do move; and n. "
+        "A large Sn relative to the mean suggests high variability. "
         "Reference: Rousseeuw & Croux (1993)."
     ),
     input_model=RobustScaleSnInput,
@@ -404,8 +409,8 @@ class ConfidenceIntervalInput(BaseModel):
     method: Literal["robust", "classical"] = Field(
         "robust",
         description=(
-            "'robust' (default): median +/- t * MAD * sqrt(pi/2) / sqrt(n); MAD estimates sigma, "
-            "and sqrt(pi/2) is the asymptotic standard error factor of the median. "
+            "'robust' (default): the interval of the median, from the median absolute deviation (MAD) and t on "
+            "(n - 1) / 2 degrees of freedom, corrected for small samples. "
             "'classical': mean +/- t * std / sqrt(n)."
         ),
     )
@@ -418,7 +423,8 @@ class ConfidenceIntervalInput(BaseModel):
         "The 'robust' method (default) uses the median as center and MAD as spread estimate, "
         "making it resistant to outliers. "
         "The 'classical' method uses the mean and standard deviation. "
-        "The interval is computed using the t-distribution to account for small samples."
+        "Both use the t-distribution, and for normal data hold the center about as often as the confidence level "
+        "says, or somewhat more often for 4 values."
     ),
     input_model=ConfidenceIntervalInput,
     examples="""
@@ -437,15 +443,11 @@ def confidence_interval_tool(spec: ConfidenceIntervalInput) -> dict:
     n = len(arr_clean)
     if spec.method == "robust":
         center = float(np.median(arr_clean))
-        # sqrt(pi/2): the asymptotic standard error of the MEDIAN is
-        # sigma * sqrt(pi/2) / sqrt(n); MAD("normal") estimates sigma.
-        # Mirrors univariate.metrics.confidence_interval.
-        spread = float(median_absolute_deviation(arr_clean)) * float(np.sqrt(np.pi / 2.0))
+        margin = float(_median_margin(n, float(median_absolute_deviation(arr_clean)), spec.confidence_level))
     else:
         center = float(np.mean(arr_clean))
-        spread = float(np.std(arr_clean, ddof=1))
-    ct = float(t_value(1 - (1 - spec.confidence_level) / 2, n - 1))
-    margin = ct * spread / np.sqrt(n)
+        ct = float(t_value(1 - (1 - spec.confidence_level) / 2, n - 1))
+        margin = ct * float(np.std(arr_clean, ddof=1)) / np.sqrt(n)
     return clean(
         {
             "lower": center - margin,
