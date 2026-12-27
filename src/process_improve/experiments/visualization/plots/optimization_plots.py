@@ -8,15 +8,17 @@ specifications from :func:`~process_improve.experiments.optimization.optimize_re
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
 from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
-from process_improve.experiments.visualization.plots.surfaces import _compute_grid, _extent
+from process_improve.experiments.visualization.plots.surfaces import _coded_runs, _compute_grid, _extent
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
     DOE_PALETTE,
@@ -24,12 +26,13 @@ from process_improve.visualization.colors import (
     SWEET_SPOT_FILL,
 )
 from process_improve.visualization.spec import (
+    Annotation,
     ChartSpec,
     Encoding,
     LayerSpec,
     PanelSpec,
 )
-from process_improve.visualization.types import MarkType
+from process_improve.visualization.types import AnnotationType, MarkType
 
 # ---------------------------------------------------------------------------
 # Helpers shared by the desirability and overlay plots
@@ -94,6 +97,26 @@ def _slice(
         if name not in pair
     )
     return held, extents, on_slice
+
+
+def _furthest_run(plot: BasePlot, factors: Sequence[str]) -> float | None:
+    """Return how far from the center the furthest run is, in coded units over some factors, or None without runs."""
+    runs = pd.DataFrame(_coded_runs(plot))
+    if not len(runs) or not set(factors) <= set(runs.columns):
+        return None
+    settings = runs[list(factors)].apply(pd.to_numeric, errors="coerce").dropna()
+    return float(np.linalg.norm(settings.to_numpy(float), axis=1).max()) if len(settings) else None
+
+
+def _end_of_the_runs(at: float) -> Annotation:
+    """Return the line on a path past which it is further from the center than every run."""
+    return Annotation(
+        annotation_type=AnnotationType.reference_line,
+        axis="x",
+        value=at,
+        label="furthest run",
+        style={"color": DOE_PALETTE["zero_line"], "dash": "dot", "width": 1},
+    )
 
 
 def _best_layer(best: dict[str, float], pair: tuple[str, str], found: dict[str, float]) -> LayerSpec:
@@ -477,7 +500,9 @@ class RidgeTracePlot(BasePlot):
     along spheres of increasing radius from the design center.  Useful for
     understanding how the optimum shifts as we move further from the
     center of the design space. The spheres are in the factors plotted; every other
-    factor stays at its ``hold_values`` entry, or at its center without one.
+    factor stays at its ``hold_values`` entry, or at its center without one. The radius goes
+    to 1.5 coded units; with ``design_data`` a line marks the furthest run, past which the ridge
+    is an extrapolation.
 
     Data sources
     ------------
@@ -528,6 +553,10 @@ class RidgeTracePlot(BasePlot):
             for j, f in enumerate(factors):
                 factor_traces[f].append(float(x_r[j]))
 
+        # Past the furthest run the ridge is an extrapolation, which each panel marks.
+        furthest = _furthest_run(self, factors)
+        marks = [_end_of_the_runs(furthest)] if furthest is not None and furthest < radii[-1] else []
+
         # Panel 1: Response vs radius
         predicted_title = f"Predicted {self._transformed_name() or 'Response'}"
         resp_data = [
@@ -546,6 +575,7 @@ class RidgeTracePlot(BasePlot):
 
         resp_panel = PanelSpec(
             layers=[resp_layer],
+            annotations=marks,
             title="Response vs Radius",
             x_title="Radius from Center",
             y_title=predicted_title,
@@ -572,6 +602,7 @@ class RidgeTracePlot(BasePlot):
 
         factor_panel = PanelSpec(
             layers=factor_layers,
+            annotations=marks,
             title="Factor Settings vs Radius",
             x_title="Radius from Center",
             y_title="Coded Factor Level",
@@ -584,7 +615,7 @@ class RidgeTracePlot(BasePlot):
             layout="column",
             columns=1,
             linked=True,
-            metadata={"factors": factors, "hold_values": self.hold_values},
+            metadata={"factors": factors, "hold_values": self.hold_values, "furthest_run_radius": furthest},
         )
 
 

@@ -110,3 +110,15 @@ def test_the_steepest_path_goes_the_way_the_model_rises_where_the_others_are_hel
     last = [layer.data[-1]["coded_level"] for layer in spec.panels[1].layers]
     assert last == pytest.approx([5 * slope / size for slope in slopes.values()]), "ten steps of half a coded unit"
     assert spec.panels[0].layers[0].data[-1]["predicted"] == pytest.approx(1 + 5 * size)
+
+
+def test_the_ridge_marks_where_it_passes_the_furthest_run() -> None:
+    """The corners of a 3 by 3 factorial are the square root of 2 from its center, and the ridge goes to 1.5."""
+    spec = _spec("ridge_trace")
+    assert spec.metadata["furthest_run_radius"] == pytest.approx(2**0.5)
+    assert [[line.value for line in panel.annotations] for panel in spec.panels] == [[pytest.approx(2**0.5)]] * 2
+    wide = _spec("ridge_trace", design_data=[{"A": 0, "B": 0, "y": 1}, {"A": 1.6, "B": 0, "y": 1}])
+    assert [panel.annotations for panel in wide.panels] == [[], []], "every radius drawn is within the runs"
+    without = _spec("ridge_trace", design_data=None)
+    assert (without.metadata["furthest_run_radius"], without.panels[0].annotations) == (None, [])
+    assert _spec("ridge_trace", design_data=[{"A": "x", "B": 0}]).metadata["furthest_run_radius"] is None
