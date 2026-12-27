@@ -52,7 +52,7 @@ from ._common import (
     refuse_empty_block,
     user_stacklevel,
 )
-from ._preprocessing import MCUVScaler
+from ._preprocessing import MCUVScaler, _warn_of_uncentred_blocks
 
 if typing.TYPE_CHECKING:
     from ._pls import DataMatrix
@@ -78,7 +78,8 @@ class OPLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator
         Mean-center and unit-variance-scale X and y internally before fitting
         (with :class:`MCUVScaler`). Predictions and ``beta_coefficients_`` are
         returned on the original data scale. Set ``False`` when the inputs are
-        already scaled.
+        already scaled: a block whose column means are large for their spreads then
+        gives an ``UncenteredDataWarning``, as for :class:`PLS`.
     copy : None
         Deprecated since 2.4.0 and removed in 3.0; it has no effect. OPLS never
         modifies the X or Y it is given, so there is nothing to copy.
@@ -247,6 +248,13 @@ class OPLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator
             X = self._x_scaler.transform(X)
             Y = self._y_scaler.transform(Y)
             units = self._y_scaler.scale_.to_numpy() / self._x_scaler.scale_.to_numpy()[:, np.newaxis]
+        else:
+            _warn_of_uncentred_blocks(
+                {"Y": Y, "X": X},
+                "OPLS(scale=False) fits no intercept and centers nothing",
+                "Center both blocks first (MCUVScaler().fit_transform(...), or X - X.mean()), or pass scale=True and "
+                "let the model do it. Fitting un-centered on purpose? Filter the category UncenteredDataWarning.",
+            )
 
         Xmat = X.to_numpy()
         y = Y.to_numpy()  # (N, 1)

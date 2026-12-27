@@ -178,18 +178,126 @@ def test_bayes_threshold_lands_where_the_densities_cross() -> None:
     assert _bayes_threshold(mean_in=1.0, sd_in=0.1, mean_out=0.0, sd_out=1.0, prior_in=1e-6) == pytest.approx(0.5)
 
 
-def test_plsda_bayes_rule_handles_a_class_with_one_member() -> None:
-    """A lone member has no spread, so the floor stands in for it, and it is still classified."""
+def _with_a_lone_member(classes: str = "ab") -> tuple[pd.DataFrame, np.ndarray]:
+    """Thirty rows of each class of *classes*, and one row of a class ``solo`` six units from them."""
     rng = np.random.default_rng(0)
-    X = pd.DataFrame(
-        np.vstack([rng.standard_normal((12, 4)), rng.standard_normal((12, 4)) + 3, rng.standard_normal((1, 4)) - 3])
-    )
-    y = np.array(["a"] * 12 + ["b"] * 12 + ["solo"])
-    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, y)
+    centres = 3.0 * np.eye(4)[: len(classes)]
+    X = np.vstack([rng.standard_normal((30, 4)) + centre for centre in centres] + [[0.0, 0.0, 0.0, 6.0]])
+    return pd.DataFrame(X), np.array([*np.repeat(list(classes), 30), "solo"])
 
-    assert model.class_statistics_.loc["solo", "sd_in"] == pytest.approx(np.sqrt(np.finfo(float).eps))
-    assert np.isfinite(model.thresholds_).all()
-    assert list(model.predict(X.iloc[[24]])) == ["solo"]
+
+def test_plsda_bayes_rule_reaches_a_class_with_one_member() -> None:
+    """A lone member has no spread of its own: the one pooled within the classes stands in for it (#1986).
+
+    With a floor of 1.5e-8 in its place, no row but one of the member's own indicator value could be given its class.
+    """
+    X, y = _with_a_lone_member()
+    model = PLSDA(n_components=3, decision_rule="bayes").fit(X, y)
+
+    column = model.predictions_["solo"].to_numpy()
+    squares = sum(np.sum((column[y == klass] - column[y == klass].mean()) ** 2) for klass in "ab")
+    assert model.class_statistics_.loc["solo", "sd_in"] == pytest.approx(np.sqrt(squares / (61 - 3)), rel=1e-12)
+    # The others keep their own spreads, and the lone member stays in the spread of what is not of their class.
+    a = model.predictions_["a"].to_numpy()
+    assert model.class_statistics_.loc["a", "sd_in"] == pytest.approx(np.std(a[y == "a"], ddof=1), rel=1e-12)
+    assert model.class_statistics_.loc["a", "sd_out"] == pytest.approx(np.std(a[y != "a"], ddof=1), rel=1e-12)
+
+    near = [[0.0, 0.0, 0.0, 6.0], [0.0, 0.0, 0.0, 6.05], [0.1, 0.0, 0.1, 5.9], [0.0, 0.0, 0.0, 7.0]]
+    assert model.predict(pd.DataFrame(near)).tolist() == ["solo"] * 4
+    assert model.predict(pd.DataFrame(3.0 * np.eye(4)[:2])).tolist() == ["a", "b"]
+
+
+def test_plsda_with_two_classes_one_of_one_member_is_linear_discriminant_analysis_on_the_indicator() -> None:
+    """One class's spread is then both classes' spread, so the rule changes class once, where LDA's does."""
+    X, y = _with_a_lone_member("a")
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, y)
+    column = model.predictions_["a"].to_numpy()
+    mean_a, mean_solo = column[y == "a"].mean(), column[-1]
+    variance = np.sum((column[y == "a"] - mean_a) ** 2) / (31 - 2)
+
+    new = pd.DataFrame(np.linspace([0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 6.5], 14))
+    values = model.decision_function(new)["a"].to_numpy()
+    log_odds = np.log(30) + (values - 0.5 * (mean_a + mean_solo)) * (mean_a - mean_solo) / variance
+    np.testing.assert_allclose(model.predict_proba(new)[:, 0], 1.0 / (1.0 + np.exp(-log_odds)), rtol=1e-9)
+    assert set(model.predict(new)) == {"a", "solo"}
+
+
+def test_plsda_of_two_classes_of_one_member_each_has_no_spread_to_pool() -> None:
+    """The floor stands in for the spread then, and each row is still given its own class."""
+    X = pd.DataFrame([[0.0, 1.0], [1.0, 0.5]])
+    model = PLSDA(n_components=1, decision_rule="bayes").fit(X, np.array(["a", "b"]))
+    np.testing.assert_allclose(model.class_statistics_[["sd_in", "sd_out"]], _FLOOR)
+    assert model.predict(X).tolist() == ["a", "b"]
+
+
+_DECISION_LAYER = ("class_statistics_", "confusion_matrix_", "accuracy_", "sensitivity_", "specificity_", "priors_")
+
+
+@pytest.mark.parametrize("n_classes", [2, 3])
+@pytest.mark.parametrize("weight", [1.0, 0.25])
+def test_plsda_rows_of_weight_0_are_left_out_of_the_decision_layer(n_classes: int, weight: float) -> None:
+    """The fit to the rows of one weight is the unweighted fit to those rows alone, its decision rule included.
+
+    Five rows far out in the first class, at weight 0, still set its mean and spread (#1986). A class of which every
+    row has weight 0 is no class of the model.
+    """
+    X, y = _with_a_lone_member("abc"[:n_classes])
+    X.iloc[:5] += 40.0
+    weights = np.full(len(y), weight)
+    weights[:5] = weights[-1] = 0.0
+    kept = weights > 0
+    weighted = PLSDA(n_components=2, decision_rule="bayes").fit(X, y, sample_weight=weights)
+    dropped = PLSDA(n_components=2, decision_rule="bayes").fit(X[kept], y[kept])
+
+    assert weighted.classes_.tolist() == dropped.classes_.tolist() == list("abc"[:n_classes])
+    for name in _DECISION_LAYER:
+        np.testing.assert_allclose(getattr(weighted, name), getattr(dropped, name), rtol=1e-6, err_msg=name)
+    np.testing.assert_array_equal(weighted.predict(X), dropped.predict(X))
+    np.testing.assert_allclose(weighted.predict_proba(X), dropped.predict_proba(X), atol=1e-6)
+
+
+def test_plsda_weights_the_decision_layer_by_hand() -> None:
+    """Weighted means and spreads of the indicators, priors by weight, and the same model for the weights times 7."""
+    X, labels = _three_classes()
+    weights = np.linspace(0.2, 3.0, len(labels))
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, labels, sample_weight=weights)
+    np.testing.assert_allclose(model.priors_, [weights[labels == k].sum() / weights.sum() for k in "abc"])
+    for position, klass in enumerate("abc"):
+        column = model.predictions_.iloc[:, position].to_numpy()
+        for rows, side in ((labels == klass, "in"), (labels != klass, "out")):
+            w, values = weights[rows], column[rows]
+            mean = np.sum(w * values) / np.sum(w)
+            unbiased = np.sum(w * (values - mean) ** 2) / (np.sum(w) - np.sum(w**2) / np.sum(w))
+            assert model.class_statistics_.loc[klass, f"mean_{side}"] == pytest.approx(mean, rel=1e-12)
+            assert model.class_statistics_.loc[klass, f"sd_{side}"] == pytest.approx(np.sqrt(unbiased), rel=1e-12)
+    scaled = PLSDA(n_components=2, decision_rule="bayes").fit(X, labels, sample_weight=7.0 * weights)
+    pd.testing.assert_frame_equal(scaled.class_statistics_, model.class_statistics_, rtol=1e-6)
+
+
+def test_plsda_of_two_weighted_classes_reads_one_weighted_gaussian_each() -> None:
+    """Two classes' columns mirror each other: the posterior is Bayes' rule on the first one's weighted statistics."""
+    X, y = _separable(n_per_class=12, separation=1.0, classes=("a", "b"), seed=4)
+    weights = np.random.default_rng(1).uniform(0.05, 3.0, len(y))
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, y, sample_weight=weights)
+    a = model.class_statistics_.loc["a"]
+    values = model.decision_function(X)["a"].to_numpy()
+    odds = a.prior * norm.pdf(values, a.mean_in, a.sd_in) / ((1 - a.prior) * norm.pdf(values, a.mean_out, a.sd_out))
+    np.testing.assert_allclose(model.predict_proba(X)[:, 0], odds / (1 + odds), rtol=1e-8)
+
+
+@pytest.mark.parametrize(
+    ("weights", "message"),
+    [
+        (np.ones(3), "sample_weight has 3 entries"),
+        (np.r_[-1.0, np.ones(14)], "sample_weight must be non-negative"),
+        (np.r_[np.nan, np.ones(14)], "sample_weight must be finite"),
+        (np.zeros(15), "at least 2 classes"),
+    ],
+)
+def test_plsda_refuses_the_weights_pls_refuses(weights: np.ndarray, message: str) -> None:
+    X, labels = _three_classes()
+    with pytest.raises(ValueError, match=message):
+        PLSDA(n_components=1).fit(X, labels, sample_weight=weights)
 
 
 def test_plsda_bayes_rule_recovers_the_rare_class() -> None:
@@ -654,7 +762,7 @@ def _crossing(mean_in: float, sd_in: float, mean_out: float, sd_out: float, prio
 
 
 def _class_statistics_by_hand(fitted: np.ndarray, labels: np.ndarray, priors: np.ndarray) -> pd.DataFrame:
-    """Fit the Gaussians of the decision layer to the in-sample indicators: sample sd, 0 for one member."""
+    """Fit the Gaussians of the decision layer to the in-sample indicators: sample sd."""
     classes = np.unique(labels)
     rows = []
     for position, klass in enumerate(classes):
