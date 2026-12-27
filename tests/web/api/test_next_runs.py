@@ -144,6 +144,24 @@ def test_a_saturated_design_is_offered_its_runs_again(api):
     assert replicate["why"].startswith("The main effects model leaves 0 runs to estimate the noise.")
 
 
+@pytest.mark.parametrize(("k", "n_blocks"), [(3, 1), (3, 2), (4, 4)])
+def test_the_runs_left_for_the_noise_are_those_the_analysis_counts(api, k, n_blocks):
+    """The shifts between the blocks are fitted too: a 2^3 in 2 blocks has no run left beside the interactions."""
+    plan = {"design_type": "full_factorial", "n_center_points": 0, "aim": "interactions", "n_blocks": n_blocks}
+    design = make(api, factors=factors_named(*"ABCD"[:k]), **plan)
+    y = np.random.default_rng(5).normal(50, 1, len(design["rows"])).round(3).tolist()
+    analysis = api.ok("api_analyze_runs", {**held_of(design), "responses": y, "model": design["model"]})
+    x = coded(run_sheet(design), design["spec"]["factors"]).to_numpy(dtype=float)
+    pairs = [x[:, i] * x[:, j] for i, j in itertools.combinations(range(k), 2)]
+    shifts = pd.get_dummies(run_sheet(design)["Block"], dtype=float).to_numpy()[:, 1:] if n_blocks > 1 else x[:, :0]
+    left = len(x) - np.linalg.matrix_rank(np.column_stack([np.ones(len(x)), x, *pairs, shifts]))
+    assert analysis["summary"]["df_residual"] == left
+    found = offers(api, design)
+    assert ("replicate" in found) == (left < 3), "offered when the runs left are too few to judge the noise by"
+    if "replicate" in found:
+        assert f" leaves {left} run{'' if left == 1 else 's'} to estimate the noise." in found["replicate"]["why"]
+
+
 def test_a_categorical_factor_rules_out_runs_between_its_levels(api):
     """A supplier has no center and no axial setting; a fold-over swaps its two labels, which it can."""
     factors = [*FACTORS[:2], {"name": "S", "low": "A", "high": "B", "units": ""}]

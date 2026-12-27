@@ -15212,6 +15212,14 @@ def _model_rank(coded: np.ndarray, kinds: list[str], model: str) -> tuple[int, i
     return matrix.shape[1], int(np.linalg.matrix_rank(matrix))
 
 
+def _spare_runs(coded: np.ndarray, kinds: list[str], model: str, blocks: pd.Series | None) -> int:
+    """Return how many runs a model leaves to estimate the noise: its fit holds a shift for each block as well."""
+    matrix = _model_columns_of(coded, kinds, model)
+    if blocks is not None:
+        matrix = np.column_stack([matrix, pd.get_dummies(blocks, dtype=float)])
+    return len(coded) - int(np.linalg.matrix_rank(matrix))
+
+
 def _model_columns_of(coded: np.ndarray, kinds: list[str], model: str) -> np.ndarray:
     """Return a named model's matrix over runs, coded: a column for the intercept and one for each term."""
     base = "quadratic" if model == "quadratic" else "interactions" if model == "interactions" else "main_effects"
@@ -15368,15 +15376,16 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
         }
     else:  # replicate
         model = spec["model"] if spec["model"] in MODEL_WORDS else MODELS[0]
-        _, rank = _model_rank(coded, kinds, model)
-        spare = len(coded) - rank
+        spare = _spare_runs(coded, kinds, model, design[BLOCK] if blocks > 1 else None)
         if spare >= SPARE_FOR_NOISE:
             return None
         result = augment_design(frame, "replicate", factor_names=names)
+        beside = ", with the blocks," if blocks > 1 else ""
         out |= {
             "label": f"Make the {len(coded)} runs again",
             "why": (
-                f"The {MODEL_WORDS[model]} model leaves {spare} run{'s' if spare != 1 else ''} to estimate the noise. "
+                f"The {MODEL_WORDS[model]} model{beside} leaves {spare} run{'s' if spare != 1 else ''} to "
+                "estimate the noise. "
                 "Every run made again estimates it from the repeats, and halves the variance of every coefficient."
             ),
             "said": "Runs {first} to {last} make every run of the design again.",
