@@ -102,7 +102,7 @@ export const TRUE_MARKER = { symbol: "diamond", size: 12, color: "#ffffff", line
 
 /**
  * A legend entry with nothing drawn on the plot: a line in the legend that says what a line on the
- * plot is, such as a 95% interval, so the chart needs no caption to explain it.
+ * plot is, such as an interval, so the chart needs no caption to explain it.
  */
 export const legendKey = (name, color, dash = "solid") => ({
   type: "scatter",
@@ -905,7 +905,7 @@ export function niceStep(raw) {
 }
 
 /**
- * The estimated coefficients with their 95% intervals, one row per term, and the true
+ * The estimated coefficients with their intervals at the study's level, one row per term, and the true
  * value beside each when the results were simulated. The intercept is left out: it sits
  * on another scale.
  */
@@ -1054,7 +1054,7 @@ export const pictureReach = (pictures) => Math.max(0, ...pictures.flat(3).map(([
 
 /**
  * The effects in the response's own units: how far each term moves the response over the factors' ranges, the
- * largest at the top, orange for a rise and blue for a fall, each with its 95% interval when the fit has one.
+ * largest at the top, orange for a rise and blue for a fall, each with its interval when the fit has one.
  * With the smallest change worth finding (``change``, in the response's units) a band marks the changes smaller
  * than it: an effect inside the band may be real, and still smaller than the reader cares about. A term's verdict
  * against that change (bootstrap._verdict), when it has one, is said where the pointer rests on its bar. ``label``
@@ -1134,7 +1134,7 @@ export function effectsFigure(coefficients, { simulated = false, change = null, 
 /**
  * The coefficients as the book's Pareto plot draws them: each one's size as a bar, the largest at
  * the top, orange for a positive coefficient and blue for a negative one. With residual degrees of
- * freedom each bar carries its 95% interval; with none, Lenth's margins of error (``lenth``, which
+ * freedom each bar carries its interval at the study's level; with none, Lenth's margins of error (``lenth``, which
  * the analysis gives on the effects' scale, twice the coefficients') are drawn on the coefficients'
  * scale, dashed for ME and dotted for SME. The true sizes are marked when the results were simulated.
  */
@@ -1470,7 +1470,7 @@ export const spreadOf = (run) => ((((run * 0.6180339887) % 1) + 1) % 1 - 0.5) * 
 
 /**
  * A study of one factor (``comparison``, as the analysis gives it): every run's result as a dot at its level, and
- * beside the dots the level's average with its 95% interval, from that level's runs alone. The spread of the dots
+ * beside the dots the level's average with its interval at the study's level, from that level's runs alone. The spread of the dots
  * within a level is the noise a difference between the levels is judged against.
  */
 export function levelsFigure(comparison, { response, units = "", factorUnits = "" }, colours = palette()) {
@@ -2268,7 +2268,7 @@ export function campaignMapFigure(rounds, { label, units = "", axes }, colours =
 
 /**
  * A curve predicted at the what-if panel's settings (best.js curveAt), over the ``points`` along it: the curve, the
- * 95% band at each point shaded, and the band over the whole curve dashed. ``words`` holds the curve's label and
+ * band at each point shaded, at the study's level, and the band over the whole curve dashed. ``words`` holds the curve's label and
  * units and the points' (``along``, ``alongUnits``). A ``target`` the reader gave, ``{points, values}``, is dotted,
  * with a gap where it has no value.
  */

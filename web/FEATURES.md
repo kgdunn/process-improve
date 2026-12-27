@@ -401,9 +401,9 @@ Also:
     goals it met, and how many goals the What-if row's settings meet or likely meet. A
     response's goal is the window typed for it, else its acceptable range in the balance:
     at least its low end to maximize, at most its high end to minimize. The word reads the
-    95% prediction interval for one new run against the goal shaded: "inside" or "outside"
+    prediction interval for one new run against the goal shaded: "inside" or "outside"
     when all of it is, else "likely inside" only when a new run is at least as likely to be
-    inside the goal as not, by its t distribution. Each picture has the 95%
+    inside the goal as not, by its t distribution. Each picture has the
     confidence band, and its line is dashed where the settings lie beyond the runs; a
     response's pictures share one scale, said beside its name, and it holds still while you
     drag. A factor with levels has a dot for each, the level set filled. Buttons set the
@@ -445,10 +445,10 @@ Also:
   settings, each as likely as the next. A run inside the goal is filled, and one outside it
   is a ring.
   - *Details:* The least and the greatest of the 20 are the two ends of the 95% prediction
-    interval drawn under them. A model with no run left to estimate the noise has no runs
+    interval drawn under them. A study judged at 0.10 has 10 runs there, and one at 0.01 has 100. A model with no run left to estimate the noise has no runs
     to draw, and its goal is judged by the prediction alone.
 - **Kept settings, side by side.** Settings kept under a name sit in one table: a row each,
-  with every factor's setting and every response as predicted there, over its 95%
+  with every factor's setting and every response as predicted there, over its
   prediction interval.
   - *Details:* A row puts its settings back in the What-if row, which then gives every number of
     them, adds confirmation runs there, or is deleted. Settings past a limit, or outside a
@@ -521,13 +521,13 @@ Also:
   [Show me](https://factori.al/?example=worked&show=analysis)
   - *Details:* The pictures share one scale, so a steeper line is a larger effect. Each is
     drawn from the fitted coefficients over the ranges you set, and is said in words to a
-    reader who does not see it. "Show the numbers" puts each finding's coefficient, its 95%
+    reader who does not see it. "Show the numbers" puts each finding's coefficient, its
     interval and its p-value under it. The report holds the pictures too.
 - **Each effect against the change worth finding.** With the smallest change worth finding in
   the brief, each effect has a verdict: Matters, Too small to matter, or Cannot tell yet. The
   findings name the effects that have each, and the table of the coefficients has a column for
   it.
-  - *Details:* The verdict reads the effect's 95% interval in the response's units over its
+  - *Details:* The verdict reads the effect's interval in the response's units over its
     factors' ranges, not its p-value: Matters when the whole interval is past the change, Too
     small to matter when all of it is within the change, and Cannot tell yet when it holds
     changes on both sides of it, which more runs would settle. "Show the numbers" puts each
@@ -568,7 +568,7 @@ Also:
     fitted keeps its terms on show, so a term can be put back.
 - **The size of each effect, and how sure it is.** A table of the effects, the surest
   first. With simulated results each stands beside its true value.
-  - *Details:* Coefficients with 95% intervals and p-values, ordered by p-value.
+  - *Details:* Coefficients with their intervals and p-values, ordered by p-value.
 - **How well the model fits.** The app also says whether repeated runs show that it misses
   something.
   - *Details:* Analysis of variance, a lack-of-fit test when runs are repeated, R², adjusted
@@ -661,7 +661,7 @@ Also:
   expect there and how far a single run may fall from it. The app warns when the answer leans
   on the model beyond the runs, and says how tightly to hold each factor.
   [Show me](https://factori.al/?example=worked&show=best)
-  - *Details:* The prediction with its 95% confidence and prediction intervals.
+  - *Details:* The prediction with its confidence and prediction intervals.
 - **More than one goal at once.** With two or more responses, the settings that serve them
   best together. You set each response's acceptable range and its importance, and a picture
   shows where every response is acceptable.
@@ -698,7 +698,7 @@ Also:
     app says when no setting gives the targets, and when the settings lie beyond the runs. A
     chart draws each response's line of settings over two factors of your choice, with the
     runs. The settings go to the what-if panel, or are tested with confirmation runs. One
-    factor can be solved for from the others, with the settings around it at which the 95%
+    factor can be solved for from the others, with the settings around it at which the
     confidence interval of the prediction still holds the target; a button sets the factor
     there under What if. The section and its chart show their Python. The targets typed are
     kept with the study, in this browser, in its link and in its file; the settings are found
@@ -871,7 +871,7 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
 - **Half-normal plot of the effects.** For a saturated two-level design: the effects that stand
   out from the noise. [Show me](https://factori.al/?book=saturated-screening&show=charts)
   ![](chart-pictures/half_normal.webp)
-- **Each factor's effect on the prediction.** One line for each factor, with a 95% band.
+- **Each factor's effect on the prediction.** One line for each factor, with a confidence band.
   *More charts.*
   ![](chart-pictures/perturbation.webp)
 - **Average result at each setting.** A panel for each factor, its runs drawn behind the
@@ -904,7 +904,7 @@ Also:
   and a predicted curve with its uncertainty.
   - *Details:* The settings for each pair of factors; the fraction-of-design-space curves and
     correlation maps of the designs compared; the correlation map of the study's runs; and a
-    predicted curve with its 95% bands.
+    predicted curve with its bands.
 
 #### Looking closely
 

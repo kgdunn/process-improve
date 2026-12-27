@@ -1556,7 +1556,7 @@ export const findingWords = (findings, response) =>
 
 /**
  * The numbers behind a finding, as the table of coefficients has them: for each term it is about, its coefficient
- * with the 95% interval and the p-value when the fit could test it. ``fmt`` and ``pval`` write them as the table does.
+ * with its interval at the study's level and the p-value when the fit could test it. ``fmt`` and ``pval`` write them as the table does.
  * A verdict judges an effect in the response's units, so its numbers are the effect and its interval, as the
  * coefficients' Effects view draws them.
  */
@@ -1956,7 +1956,7 @@ export const PAIRED_TESTS = {
 
 /**
  * A study of one factor's two levels in a sentence: how far apart their averages are and which way, and whether the
- * 95% interval for the difference, from the t-test with one variance for both levels (the model's own), holds zero.
+ * interval for the difference at the study's level, from the t-test with one variance for both levels (the model's own), holds zero.
  * Runs in pairs (``difference.paired``, the number of pairs) are compared within each pair, by the paired t-test.
  * ``words`` are the response's name and units and the factor's units; null without a difference to say.
  */
@@ -1996,7 +1996,7 @@ export function ranksSentence(several) {
 
 /**
  * What a comparison of three levels or more says (``comparison.several``), in a sentence: whether the one-way analysis
- * of variance finds that the levels' averages differ by more than the noise in the runs, at the 5% level. Null while
+ * of variance finds that the levels' averages differ by more than the noise in the runs, at the study's level. Null while
  * the runs leave no degree of freedom for the noise.
  */
 export function severalSentence(comparison, { response }) {
@@ -2022,7 +2022,7 @@ export const LEVEL_CHECKS = {
 
 /**
  * What each check of a comparison of three levels or more means for its one-way analysis of variance, a sentence a
- * check, at the 5% level: whether the levels' runs spread alike, as the noise pooled from them all takes them to,
+ * check, at the study's level: whether the levels' runs spread alike, as the noise pooled from them all takes them to,
  * and whether the ranks of the results, which assume no normal noise, say what the averages say. A sentence says
  * when Bartlett's test is left out. No sentence without a comparison of three levels or more.
  */

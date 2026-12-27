@@ -4837,8 +4837,8 @@ def _scale_words(name: str, transform: str | None) -> str:
 def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str | None) -> dict[str, Any] | None:
     """Say what Box-Cox's lambda, for this model fitted to the results as measured, makes of a transform.
 
-    ``lambda`` and its 95% interval ``ci``; ``suggests``, the transform of :data:`TRANSFORMS` the interval
-    holds nearest lambda (``log`` at 0, ``sqrt`` at 0.5, ``inverse`` at -1), or None when it holds 1, the
+    ``lambda`` and its interval ``ci`` at the study's level; ``suggests``, the transform of :data:`TRANSFORMS` the
+    interval holds nearest lambda (``log`` at 0, ``sqrt`` at 0.5, ``inverse`` at -1), or None when it holds 1, the
     results as they are, or none of them; and ``current``, the transform fitted. None when the method
     cannot be used: a result at 0 or below, or too few residual degrees of freedom to choose a power by,
     as the library judges.
@@ -5061,7 +5061,7 @@ def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: in
     found = randomization_test(differences, max_arrangements=ARRANGEMENTS, random_state=seed)
     interval: dict[str, Any] = {"ci_low": None, "ci_high": None, "confidence": None}
     if found["exact"]:
-        with contextlib.suppress(ValueError):  # too few patterns of signs for a 95% interval: 5 pairs make 32
+        with contextlib.suppress(ValueError):  # too few patterns of signs for the level: 5 pairs make 32
             made = randomization_interval(differences, confidence=confidence_level())
             interval = {k: made[k] for k in interval}
     tests.append(
@@ -5100,8 +5100,8 @@ def _several_levels(levels: list[dict], control: object = None, *, exact: bool) 
 
     Every test rests on the pooled standard deviation of the runs about their level's average. The
     F test asks whether the levels' averages differ at all. Tukey's intervals (``pairs``), one for
-    each pair of levels, hold every difference between pairs together 95% of the time, from the
-    studentized range of the k averages (Tukey and Kramer's, for levels of unequal runs). Dunnett's
+    each pair of levels, hold every difference between pairs together at the study's confidence
+    level, from the studentized range of the k averages (Tukey and Kramer's, for levels of unequal runs). Dunnett's
     intervals (``versus``) compare each level with the control alone, so there are fewer of them and
     each is narrower; the control is the level named, the first unless another is. ``checks`` test what
     they assume (:func:`_level_checks`). None when the runs leave no degree of freedom for the error. Where the runs
@@ -5244,7 +5244,7 @@ def _difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int, *, e
     found = randomization_test(low, high, max_arrangements=ARRANGEMENTS, random_state=seed)
     interval: dict[str, Any] = {"ci_low": None, "ci_high": None, "confidence": None}
     if found["exact"]:
-        with contextlib.suppress(ValueError):  # too few arrangements for a 95% interval: 3 runs at each make 20
+        with contextlib.suppress(ValueError):  # too few arrangements for the level: 3 runs each make 20
             made = randomization_interval(low, high, confidence=confidence_level())
             interval = {k: made[k] for k in interval}
     tests.append(
@@ -8015,7 +8015,7 @@ def _seen_through(colour: str, alpha: float = 0.16) -> str:
 
 
 def _interval_bands(figure: dict, fitted: _FittedModel, transform: str | None) -> None:
-    """Draw the 95% confidence interval of each line of the chart of each factor's effect, as a band around it.
+    """Draw the confidence interval, at the study's level, of each line of the chart of each factor's effect, as a band.
 
     A line alone says where the model puts the response and not how well it knows it there. The band is the
     interval of the prediction, from the fit's own covariance, put back in the response's units with the line;
@@ -10691,8 +10691,9 @@ def best_settings(request: dict) -> dict:
     :func:`_held_at`): every combination of levels is judged at a sample of settings, and the
     :data:`SEARCHED_LEVELS` best are searched in full.
 
-    At the best settings the reply gives the prediction with its 95% confidence interval for the
-    mean and prediction interval for one new run, from the fit's covariance and residual variance;
+    At the best settings the reply gives the prediction with its confidence interval for the
+    mean and prediction interval for one new run, at the study's level (``level``),
+    from the fit's covariance and residual variance;
     the leverage there against the largest leverage of the runs fitted; each factor at an end of its
     range and each limit the settings are on, with whether the goal improves beyond it, or the kind
     of stationary point when the settings are inside; and the change in the prediction when each
@@ -11853,9 +11854,9 @@ def balance(request: dict) -> dict:
 
     The reply lists each response's goal, as used and as the defaults would have it; the settings,
     coded and in their own units, with ``confirm_at`` rounded for the plant; at them, each response's
-    prediction with its 95% confidence and prediction intervals, its d, and D; the response that holds D
-    down most (``limiting``); the leverage there against the runs' for the model that leans furthest;
-    the limits the settings are on; the confirmation runs judged response by response; the
+    prediction with its confidence and prediction intervals at the study's level, its d, and D; the
+    response that holds D down most (``limiting``); the leverage there against the runs' for the model that
+    leans furthest; the limits the settings are on; the confirmation runs judged response by response; the
     ``overlay`` of the acceptable ranges over two factors (see :func:`_overlay`); and ``search``, what
     the code the page shows needs. With fewer than two responses with a goal it says so and holds no
     more. A mixture's responses are balanced over its blends, each fitted with its Scheffé model (see
@@ -12157,7 +12158,7 @@ def target_settings(request: dict) -> dict:
     by that setting and inside the ranges. It is kept when the limits allow where it ends and no response
     within reach of its target is moved out of it. A numeric factor in no response's model is at its center.
 
-    The reply lists each response's target, its prediction at the answer with its 95% intervals and
+    The reply lists each response's target, its prediction at the answer with its intervals at the study's level and
     whether it is within reach of its target (``given``); whether every one is (``reached``); the settings,
     coded and in their own units, with ``confirm_at`` rounded for the plant; the leverage there against the
     runs' for the model that leans furthest; ``fraction``, the part of the settings tried that give the targets;
@@ -12605,14 +12606,14 @@ def solve_for(request: dict) -> dict:
     """Find the setting of one factor at which a response is predicted at a target, the other factors held.
 
     ``response`` and ``target`` name the response and what it should be; ``factor`` is the numeric factor to
-    solve for; ``settings`` holds every other factor: a numeric one's setting in its own units, a
-    categorical one's level. The response's model is followed over :data:`SOLVE_POINTS` settings of the factor
-    across its range, and each place it crosses the target is a solution. With residual degrees of freedom a
-    solution has an interval: the settings around it at which the 95% confidence interval of the prediction
-    still holds the target, so the factor is known no better than that; an end of ``interval`` is None where
-    it runs to the end of the range. Without a solution, ``nearest`` is the setting at which the prediction
-    comes closest. A factor that does not change the prediction at these settings is refused: it is not in the
-    model, or its effect cancels there.
+    solve for; ``settings`` holds every other factor: a numeric one's setting in its own units, a categorical
+    one's level. The response's model is followed over :data:`SOLVE_POINTS` settings of the factor across its
+    range, and each place it crosses the target is a solution. With residual degrees of freedom a solution has
+    an interval: the settings around it at which the confidence interval of the prediction, at the study's
+    level, still holds the target, so the factor is known no better than that; an end of ``interval`` is None
+    where it runs to the end of the range. Without a solution, ``nearest`` is the setting at which the
+    prediction comes closest. A factor that does not change the prediction at these settings is refused: it is
+    not in the model, or its effect cancels there.
     """
     whole = _checked_spec(request.get("spec") or {})
     if _mixture(whole):
@@ -13684,8 +13685,8 @@ def predictors(request: dict) -> dict:
     without one) as Learn fits it (:func:`_fitted`). Its reply holds the formula fitted, for the code
     the page shows, and what :meth:`_FittedModel.at` needs: each term as the columns it multiplies
     (``I(T ** 2)`` as ``T`` twice), the coefficients, ``(X'X)^-1``, the residual mean square, the
-    t value of 95% intervals and the t values of :func:`predicted_runs` equally likely runs (all None
-    without residual degrees of freedom), and the largest leverage of the runs fitted. The page
+    t value of the intervals at the study's level and the t values of :func:`predicted_runs` equally likely runs
+    (all None without residual degrees of freedom), and the largest leverage of the runs fitted. The page
     (``predictAt`` and ``runsAt`` in ``web/best.js``) then gives the prediction, its intervals, its
     leverage and the runs a reader might get as the reader moves a setting, at once. A block
     contrast is 0 in the average block, where the page predicts, so its term, its coefficient and

@@ -8049,7 +8049,7 @@ const profiledResponse = (w) => profiledResponses(w).find((r) => r.name === stat
 
 /**
  * Draw a row of profiles for each fitted response (best.js profileOf): its prediction as each factor alone moves,
- * with the 95% confidence band, dashed where the settings lie beyond the runs, and a mark where the factor is set.
+ * with the confidence band at the study's level, dashed where the settings lie beyond the runs, and a mark where the factor is set.
  * The profiles of a response are drawn to one scale, its own. With no response fitted (a study of curves alone)
  * there is none to draw.
  */
@@ -8437,8 +8437,8 @@ function barScale(w, name, values) {
 }
 
 /**
- * Draw each fitted response against its goal at the What-if row's settings: the prediction and its 95% prediction
- * interval as a line over the goal shaded, with the 20 runs a reader might get there (best.js runsAt) above it, those
+ * Draw each fitted response against its goal at the What-if row's settings: the prediction and its prediction
+ * interval as a line over the goal shaded, with the runs a reader might get there (best.js runsAt) above it, those
  * inside the goal filled; and a word for how it stands (best.js goalVerdict), by the interval and the chance that a new run
  * is inside the goal. Then the headlines and the presets, which follow the goals.
  */
@@ -8717,7 +8717,7 @@ function keepWhatIf(e) {
 
 /**
  * List the settings kept with the study below the panel, side by side in one table: a row each, with each factor's
- * setting, each response as predicted there over its 95% prediction interval, or why there is none, and its buttons.
+ * setting, each response as predicted there over its prediction interval, or why there is none, and its buttons.
  */
 function renderKept() {
   const w = state.whatIf;
@@ -11533,7 +11533,7 @@ function builtTable(columns, rows) {
  * - The most significant comes first and the intercept last (logic.bySignificance), which the line above the table
  *   says. No heading is marked as the one the rows are sorted on: the intercept, last whatever its p-value, would
  *   make that untrue. A reader sorts by any column as in every table.
- * - Each estimate stands between the ends of its 95% interval, the low end on its left and the high end on its
+ * - Each estimate stands between the ends of its interval at the study's level, the low end on its left and the high end on its
  *   right, so the three read in the order of their size. The ends are dimmed and the estimate is bold.
  * - The file is the table as it is shown, its rows in the order the reader left them in, with each number in full:
  *   the page shows four figures, and a reader who works on with the numbers wants what was computed.

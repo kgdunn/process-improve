@@ -783,8 +783,8 @@ export function limitingSentence(b, { blend = false } = {}) {
 }
 
 /**
- * Each response at the balanced settings, a row each for a table: its name, its prediction, its 95% prediction
- * interval for one new run, and its desirability.
+ * Each response at the balanced settings, a row each for a table: its name, its prediction, its prediction
+ * interval for one new run at the study's level, and its desirability.
  */
 export function balanceRows(b) {
   return b.responses.map((r) => [
@@ -1059,7 +1059,7 @@ export function chanceInside(fit, columns, [least, most]) {
 }
 
 /**
- * How a prediction stands against its goal band, by ``interval`` (the 95% prediction interval for one new run) and
+ * How a prediction stands against its goal band, by ``interval`` (the prediction interval for one new run) and
  * ``chance`` (chanceInside, that one new run is inside the band); both null for a model with no runs left to estimate
  * the noise, which is judged by the prediction alone. ``level`` is 0 when the whole interval is inside, 3 when it is
  * all outside, and between them 1 when a new run is at least as likely inside as not, else 2: a prediction inside a
@@ -1133,7 +1133,7 @@ function putBackAt(at, transform) {
 
 /**
  * A curve predicted at the columns of some settings (see columnsAt), from its fit as bootstrap.functional sends it,
- * with the 95% bands the library's FunctionalFit.predict gives there. The curve is ``mean`` plus the model row times
+ * with the bands, at the study's level, that the library's FunctionalFit.predict gives there. The curve is ``mean`` plus the model row times
  * ``map``, at each of ``points``; each bootstrap replicate's is the same from its own. The band at each point is the
  * curve plus or minus ``t`` times the replicates' standard deviation there. The band over the whole curve takes the
  * ``level`` quantile of each replicate's largest departure, in those standard deviations, times ``widening``.
@@ -1442,8 +1442,8 @@ export function sliderStep(f) {
 }
 
 /**
- * Each response at the what-if settings, a row each for a table: its name, its prediction, its 95% confidence interval
- * for the mean, its 95% prediction interval for one new run, and its leverage beside the runs' largest. ``responses`` is
+ * Each response at the what-if settings, a row each for a table: its name, its prediction, its confidence interval
+ * for the mean and its prediction interval for one new run, both at the study's level, and its leverage beside the runs' largest. ``responses`` is
  * bootstrap.predictors' list, each with ``at``, what predictAt gave at the settings; one without results, or whose
  * model cannot be fitted, says so in its row.
  */

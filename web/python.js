@@ -1831,7 +1831,7 @@ export function windowOverlayCode(overlay, spec, seed = null) {
  * The curve the what-if panel draws, after step 2's ``X``: each run's curve (``curves``, a list per run of the
  * design of one value per point, null where it was not read, or null for a run not measured), reduced and modeled as the
  * page models it (``fit``: bootstrap.functional's reply, for its formula and its number of replicates), and the
- * curve predicted at the panel's settings (``at``, the columns of ``X``) with its 95% bands.
+ * curve predicted at the panel's settings (``at``, the columns of ``X``) with its bands at the study's level.
  */
 export function curveCode(design, curves, fit, at) {
   const { spec } = design;
@@ -2607,7 +2607,7 @@ function settingIn(f, value) {
 
 /**
  * What if: each response's prediction at the reader's settings, from its own model fitted to the runs that have its
- * result, with its 95% confidence interval for the mean and prediction interval for one new run. ``formulas`` holds
+ * result, with its confidence interval for the mean and prediction interval for one new run, at the study's level. ``formulas`` holds
  * each response's model as bootstrap.predictors fitted it, by its column; ``at`` the settings as the columns of ``X``
  * (best.js columnsAt), and ``settings`` as the reader set them, for the comment. ``kept`` holds the settings kept with
  * the study that the models predict at, each its ``name`` and its columns ``at``: each response is predicted at them
