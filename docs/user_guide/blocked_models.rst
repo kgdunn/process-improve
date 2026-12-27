@@ -18,7 +18,7 @@ data and answers three questions after each block:
   from the others. Fix the candidates before the data arrive, so the rule, not
   the data, makes the choice.
 - **How large is each block's shift?** ``block_shift`` gives each block's
-  offset from the average block, with its standard error.
+  offset from the average block, and ``block_shift_se`` its standard error.
 - **What will a new run give?** ``predict`` gives the prediction with a
   prediction interval in a block of the fit, in the average block, or in a
   coming block whose shift is read from the anchors tested in it.
@@ -45,7 +45,7 @@ data and answers three questions after each block:
         {"linear": "A + B", "quadratic": "A + B + I(A**2)", "full": "A + B + A:B + I(A**2) + I(B**2)"},
         block="day",
     )
-    fit.chosen_form  # "quadratic"
+    print(fit.chosen_form)  # quadratic
     fit.selection  # every candidate's leave-one-run-out RMSE, best first
     fit.block_shift  # each day's shift from the average day
 
@@ -57,7 +57,9 @@ With ``anchors``, the coming block's shift is the anchors' mean difference from
 the model, so the prediction for a new run :math:`x_0` is
 :math:`(x_0 - \bar{x}_a)\hat\beta + \bar{y}_a`. Its error variance is
 :math:`\sigma^2 \left(1 + 1/n_a + (x_0 - \bar{x}_a)^T (X^TX)^{-1} (x_0 - \bar{x}_a)\right)`,
-exact under the model. With neither a block nor anchors, the interval adds the
+exact under the model when the anchors' results are not in the fit. In the
+example they are, as day 3 is a block of the fit, so its interval is
+approximate. With neither a block nor anchors, the interval adds the
 spread of the fitted block shifts, which overstates the block-to-block variance
 a little, as it includes the shifts' own estimation error.
 
