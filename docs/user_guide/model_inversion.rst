@@ -74,7 +74,7 @@ response does not change; the recipe does.
 
     for step in (-1.0, 0.0, 1.0):
         moved = pls.invert(y_desired=20.9, null_space_coordinates=[step])
-        print(moved.x_new.round(2).to_list(), moved.hotellings_t2.round(2))
+        print(moved.x_new.round(2).to_list(), round(moved.hotellings_t2, 2))
     # [4.95, 6.1, 1.33]  1.63
     # [5.52, 5.56, 1.4]  0.06
     # [6.09, 5.02, 1.46] 2.44
@@ -277,6 +277,8 @@ A product developer rarely wants one answer. Alternatives that use different
 inputs protect against an input that becomes unavailable or restricted, and
 they make a more informative next round of experiments than several points near
 one optimum. With counting rules, ``alternatives`` asks for them:
+
+.. shortcut: tests/test_docs_doe_pages.py does not run this block: its mixture is the reader's own.
 
 .. code-block:: python
 

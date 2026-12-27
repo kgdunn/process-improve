@@ -109,8 +109,10 @@ multivariate generalization of a squared correlation:
    from process_improve.multivariate import rv_coefficient, rv2_coefficient
 
    rv_coefficient(X, Y)  # in [0, 1]; 1 means identical configurations
-   rv2_coefficient(X, Y)  # modified RV, unbiased for high-dimensional data
+   rv2_coefficient(X, Y)  # modified RV, less biased for high-dimensional data
 
-Use ``rv2_coefficient`` when the blocks have many more variables than
-observations: the ordinary RV coefficient is biased upwards in that regime
-and tends towards 1 even for unrelated blocks.
+The ordinary RV coefficient is biased upwards when the blocks have many more
+variables than observations, and tends towards 1 even for unrelated blocks.
+``rv2_coefficient`` is less biased: for unrelated blocks of K independent variables
+and N observations it is near :math:`K / (K + N^2)`, which is 0.06 for 400 variables
+and 80 observations, and 0.93 for 5000 variables and 20 observations.

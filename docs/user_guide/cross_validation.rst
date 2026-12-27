@@ -41,8 +41,9 @@ prediction and cannot select a component count, which is why the
 Choosing among the schemes
 --------------------------
 
-Four schemes keep the prediction independent of the value predicted. They
-differ in what they hold out and what they cost.
+Four schemes keep the prediction independent of the value predicted; a fifth,
+``"ckf"``, does so in the scores but not in the loadings. They differ in what
+they hold out and what they cost.
 
 .. list-table::
    :header-rows: 1
@@ -56,6 +57,11 @@ differ in what they hold out and what they cost.
      - Scattered cells, imputed by EM from a model that never saw them
      - ``n_folds * n_repeats * max_components`` decompositions
      - The default. The only one that takes a block with missing cells.
+   * - ``"ckf"``
+     - Groups of columns, predicted from scores of the other columns and
+       loadings fitted on the whole block
+     - One decomposition
+     - A number has to line up with a paper that uses it.
    * - ``"ek"``
      - Nothing directly: a score comes from a model without the cell's
        column, a loading from a model without its row
@@ -71,11 +77,11 @@ differ in what they hold out and what they cost.
      - One decomposition
      - Comparing against ``FactoMineR`` or ``missMDA``, whose default it is.
 
-The three new schemes factorize the matrix directly, so they raise on a block
-with missing cells, and they ignore ``scale_inside_folds``, ``n_repeats``,
-``ekf_max_iter`` and ``ekf_tol``. They hold nothing out in folds that could disagree, so
-they report no per-fold spread and ``selection_rule="1se"`` has nothing to work
-with.
+The schemes other than ``"ekf"`` factorize the matrix directly, so they raise on
+a block with missing cells, and they ignore ``scale_inside_folds``,
+``n_repeats``, ``ekf_max_iter`` and ``ekf_tol``. ``"ek"``, ``"sacv"`` and
+``"gcv"`` hold nothing out in folds that could disagree, so they report no
+per-fold spread and ``selection_rule="1se"`` has nothing to work with.
 
 Both leverage schemes are first-order approximations that degrade as the
 component count approaches the number of variables, because a column's leverage
@@ -84,13 +90,16 @@ that ceiling; ``FactoMineR`` defaults to five components for the same reason.
 At the ceiling itself no cell has a defined leave-one-out residual at all, and
 both schemes report ``NaN`` rather than a number there.
 
-They also lean on the residual having something left in it. On the LDPE data
-of 54 rows and 19 variables, whose fit reaches 99.98% by eleven components,
-``"ekf"`` and ``"ek"`` both turn over at two components, which is where commercial
-chemometrics software turns over on the same data. Neither ``"sacv"`` nor ``"gcv"`` turns over at all
+They also lean on the residual having something left in it. On the LDPE data of
+54 rows and 19 variables, whose fit reaches 99.98% by eleven components,
+``"ekf"`` and ``"ek"`` both choose two components with most random splits when
+up to five are evaluated, which is where commercial chemometrics software turns
+over on the same data; with up to ten, ``"ekf"`` chooses ten, as its curve falls
+after two and rises again, and ``"ek"`` does so with most splits. Neither
+``"sacv"`` nor ``"gcv"`` turns over at all
 within the first five: their curves rise at every count, so the number they
-return is the largest one evaluated rather than an optimum. Any scheme that
-does that now says so, through a :class:`SpecificationWarning`. Treat the
+return is the largest one evaluated rather than an optimum. When a curve rises at
+every count and the last one is returned, a :class:`SpecificationWarning` says so. Treat the
 warning as the answer: the criterion failed on that data, and a scheme that
 holds values out should be used instead.
 
@@ -204,8 +213,8 @@ can pass by chance.
 .. note::
 
    The original Wold PRESS-ratio cutoff, the ``threshold`` argument of
-   ``PCA.select_n_components``, is deprecated: passing it emits a
-   ``DeprecationWarning`` and the value is ignored. Use
+   ``PCA.select_n_components``, was removed in 2.0: passing it raises a
+   ``TypeError``. Use
    ``selection_rule="q2_increment"``, tuned with ``min_q2_increase``, for a
    comparable preference for parsimony.
 
@@ -270,7 +279,7 @@ is used as-is and ``n_repeats`` is then ignored.
 Comparing the fitted and the validated R2
 ------------------------------------------
 
-A fitted model's ``r2_y_cumulative_`` is computed on the scaled Y, where every
+A fitted ``PLS`` model's ``r2_cumulative_`` is computed on the scaled Y, where every
 target carries equal weight. ``r2y_validated["total"]`` is computed on the
 original Y scale, where a target with a wide range carries more weight than a
 narrow one. Read side by side on targets of unequal spread, the two can differ
@@ -285,7 +294,7 @@ variation *in its own units* the model predicts.
 .. code-block:: python
 
    fitted = PLS(n_components=result.n_components).fit(X, Y)
-   print(fitted.r2_y_cumulative_)  # fitted, equal weight
+   print(fitted.r2_cumulative_)  # fitted, equal weight
    print(result.r2y_validated["scaled_total"])  # held out, equal weight
    print(result.r2y_validated["total"])  # held out, original Y scale
 

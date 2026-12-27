@@ -1,7 +1,7 @@
 Projection to Latent Structures (PLS)
 ======================================
 
-PLS finds directions in **X** that are maximally correlated with **Y**. It
+PLS finds directions in **X** that have maximal covariance with **Y**. It
 is the method of choice when you have predictor variables and response
 variables that you want to relate to each other.
 
@@ -110,7 +110,7 @@ These diagnostics work identically to PCA (see :doc:`pca`):
 - ``model.score_contributions(X)`` - decompose a score back to original
   variables.
 - ``model.detect_outliers(judged_rows="fitted")`` - combined statistical +
-  robust ESD detection.
+  generalized ESD detection.
 - ``model.squared_cosine()`` - quality of representation of each observation,
   computed on the X-scores.
 - ``model.observation_contributions()`` - each observation's fraction of a
@@ -143,6 +143,8 @@ component :math:`a`.
   for removal.
 
 .. code-block:: python
+
+   from process_improve.multivariate import PLS
 
    pls = PLS(n_components=3).fit(X_scaled, Y_scaled)
    vip_scores = pls.vip()
@@ -249,8 +251,9 @@ After fitting, ``model.predict(X_new)`` returns the predicted Y values, and
   model's, to compare with ``model.hotellings_t2_limit(judged_rows="new")``.
 
 The underlying regression relationship is captured in
-``model.beta_coefficients_``, which maps directly from (preprocessed) X to
-predicted Y.
+``model.beta_coefficients_``. With the default ``scale=True`` the coefficients are in the
+original units: mean-centered but unscaled X, times the coefficients, plus the mean of Y is
+the predicted Y. With ``scale=False`` they map X as it was passed to predicted Y.
 
 Model Selection
 ---------------
@@ -352,5 +355,7 @@ intervals.
 Missing Data and Troubleshooting
 --------------------------------
 
-See the :doc:`pca` page - the same algorithms (TSR, NIPALS, SCP), settings,
-and troubleshooting advice apply to PLS models.
+``PLS`` fits incomplete data by the ``md_method`` in
+``missing_data_settings={"md_method": "tsr"}``: ``"nipals"`` (the default), ``"tsr"`` or
+``"pmp"``. The ``tol`` and ``max_iter`` settings and the troubleshooting advice of the
+:doc:`pca` page apply to PLS models too.
