@@ -7,15 +7,18 @@ region, or the same call with every coefficient and limit multiplied by a consta
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from process_improve.experiments import _exact_optimum, designs_omars_ilp
 from process_improve.experiments._desirability import composite_desirability
+from process_improve.experiments.factor import Factor
 from process_improve.experiments.optimization import evaluate_model, feasible_region, optimize_responses
+from process_improve.experiments.region import DesignRegion
 
 SCALES = (1e-15, 1e-9, 1e-6, 1e6)
 SECOND_ORDER = ("Intercept", "A", "B", "I(A ** 2)", "I(B ** 2)", "A:B")
@@ -252,3 +255,61 @@ def test_two_smooth_goals_nearly_met_are_balanced_as_a_grid_balances_them() -> N
     axis = np.linspace(-1.0, 1.0, 201)
     assert shortfall(*found["optimal_coded"].values()) <= shortfall(*np.meshgrid(axis, axis)).min() * (1.0 + 1e-6)
     assert found["composite_desirability"] > 0.999
+
+
+# --- The clock (EX7A-17) ---
+
+LEFT_OUT = DesignRegion([Factor(name="A", low=0, high=1, min_when_used=0.3), Factor(name="B", low=0, high=1)])
+
+
+def _clocked(monkeypatch: pytest.MonkeyPatch, stopped: Callable[[int], bool], *, keep: bool) -> None:
+    """Make the solver report its time limit (status 1) on the calls ``stopped`` names, with a setting or without."""
+    run, calls = designs_omars_ilp._run_milp, []
+
+    def limited(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - stands in for the solver
+        calls.append(1)
+        solved = run(*args, **kwargs)
+        if stopped(len(calls)):
+            solved.status = 1
+            solved.x = solved.x if keep else None
+        return solved
+
+    monkeypatch.setattr(designs_omars_ilp, "_run_milp", limited)
+
+
+@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize("curvature", [0.0, -0.5])
+def test_the_result_says_when_the_clock_ended_the_search(
+    monkeypatch: pytest.MonkeyPatch,
+    curvature: float,
+    keep: bool,
+) -> None:
+    """With every program stopped by its limit nothing is proven, and the setting still beats every grid point."""
+    model = straight([1.0, 0.5], 10.0)
+    model["coefficients"].append({"term": "I(A ** 2)", "coefficient": curvature})
+    model["coefficients"] = [entry for entry in model["coefficients"] if entry["coefficient"]]
+    goals = [{"goal": "maximize", "low": 8.0, "high": 14.0}]
+    free = optimize_responses([model], goals=goals, region=LEFT_OUT)["desirability"]
+    assert (free["proven_optimal"], free["stopped_by_time_limit"]) == (curvature == 0.0, False)
+    _clocked(monkeypatch, lambda _call: True, keep=keep)
+    found = optimize_responses([model], goals=goals, region=LEFT_OUT)["desirability"]
+    assert (found["proven_optimal"], found["stopped_by_time_limit"]) == (False, True)
+    axis = np.linspace(-1.0, 1.0, 201)
+    grid = 10.0 + axis + curvature * axis**2
+    used = (axis >= 2 * 0.3 - 1.0) | (axis == -1.0)
+    assert found["predicted_responses"]["y"] >= grid[used].max() + 0.5 - 1e-4
+
+
+def test_a_search_that_the_clock_ends_between_two_programs_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A compromise takes several rounds of tangents; with no seconds allowed the first is the last."""
+    monkeypatch.setattr(_exact_optimum, "_SECONDS", 0.0)
+    monkeypatch.setattr(_exact_optimum, "_AGREEMENT", 0.0)
+    models = [straight([1.0], 0.0, "up"), straight([-1.0], 0.0, "down")]
+    goals = [
+        {"response": "up", "goal": "maximize", "low": -1.0, "high": 1.0},
+        {"response": "down", "goal": "maximize", "low": -1.0, "high": 1.0, "weight": 3.0},
+    ]
+    found = optimize_responses(models, goals=goals)["desirability"]
+    assert (found["proven_optimal"], found["stopped_by_time_limit"]) == (False, True)
+    # log D = (log(1 + a) + 3 log(1 - a)) / 2 + const has its top where 1 / (1 + a) = 3 / (1 - a).
+    assert math.isclose(found["optimal_coded"]["A"], -0.5, abs_tol=1e-3)

@@ -2023,6 +2023,8 @@ class _SetSearch:
     factor_names: list[str]
     goals: list[dict[str, Any]]
     importances: list[float] | None
+    #: Whether the time limit of the exact search ended one of those over the tangents.
+    out_of_time: bool = False
 
     def best(
         self,
@@ -2059,8 +2061,15 @@ class _SetSearch:
             return overall_desirability(d_values, self.goals, self.importances)
 
         assert space.straight is not None
-        found = exact_optimum(space.straight, tangents, self.goals, self.importances, desirability)
-        return None if found is None else found.x
+        try:
+            found = exact_optimum(space.straight, tangents, self.goals, self.importances, desirability)
+        except TimeoutError:
+            self.out_of_time = True
+            return None
+        if found is None:
+            return None
+        self.out_of_time = self.out_of_time or found.out_of_time
+        return found.x
 
 
 def _tangent(coefficients: list[dict[str, Any]], factor_names: list[str], x: np.ndarray) -> tuple[np.ndarray, float]:
@@ -2420,7 +2429,7 @@ def _optimize_desirability(  # noqa: PLR0913
     # With straight models over straight constraints the best setting is found exactly, and proven. That
     # takes no starting points, which cost the most to find in a region whose factors can be left out.
     space = _at_levels(_search_space(factor_names, search_bounds, region, rng, n_starts=0), labels, factor_names)
-    exact = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
+    exact, out_of_time = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
     if exact is not None:
         exact.fun = objective(exact.x)  # to be compared with the search's results
     if exact is not None and exact.found.proven and space.gaps and not n_alternatives:
@@ -2445,23 +2454,33 @@ def _optimize_desirability(  # noqa: PLR0913
         results = sorted(
             [*(search.best(objective, space, accept, res) for res in leaders), *results], key=lambda res: res.fun
         )
+        out_of_time = out_of_time or search.out_of_time
 
     best_result = results[0]
     composite_d = -neg_composite(best_result.x)
     if composite_d <= 0.0:
-        warnings.warn(
-            "No setting in the search region was found where every response has a desirability above 0, so "
-            "the composite desirability is 0. The setting reported is the one that came closest to meeting every "
-            "goal's limits; widen search_bounds or relax the limits.",
-            UserWarning,
-            stacklevel=user_stacklevel(),
-        )
+        _warn_of_no_setting()
 
     proven = proven or _is_proven(composite_d, exact)  # the search over the sets may have reached the bound
-    result = scored.at(best_result.x) | {"optimizer_success": bool(best_result.success), "proven_optimal": proven}
+    result = scored.at(best_result.x) | {
+        "optimizer_success": bool(best_result.success),
+        "proven_optimal": proven,
+        "stopped_by_time_limit": out_of_time,
+    }
     if n_alternatives:
         result["alternatives"] = [scored.at(x) for x in _alternatives(results, neg_composite, n_alternatives)]
     return result
+
+
+def _warn_of_no_setting() -> None:
+    """Say that no setting scores above 0, and what the one reported is."""
+    warnings.warn(
+        "No setting in the search region was found where every response has a desirability above 0, so "
+        "the composite desirability is 0. The setting reported is the one that came closest to meeting every "
+        "goal's limits; widen search_bounds or relax the limits.",
+        UserWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 def _is_proven(desirability: float, exact: optimize.OptimizeResult | None) -> bool:
@@ -2530,8 +2549,10 @@ def _exact_result(
     space: _SearchSpace,
     neg_composite: Callable[[np.ndarray], float],
     accept: Callable[[np.ndarray], bool],
-) -> optimize.OptimizeResult | None:
+) -> tuple[optimize.OptimizeResult | None, bool]:
     """Return the exact optimum as a search result that holds what was ``found``, or None when it does not apply.
+
+    With it comes whether the time limit ended the exact search.
 
     It applies when every model is a straight line in the factors and every constraint of
     the space is one (see :mod:`~process_improve.experiments._exact_optimum`), and some
@@ -2539,11 +2560,15 @@ def _exact_result(
     """
     models = _straight_models(fitted_models, factor_names)
     if models is None or space.straight is None:
-        return None
-    found = exact_optimum(space.straight, models, goals, importances, lambda x: -neg_composite(x))
+        return None, False
+    try:
+        found = exact_optimum(space.straight, models, goals, importances, lambda x: -neg_composite(x))
+    except TimeoutError:
+        return None, True
     if found is None or not accept(found.x):
-        return None
-    return optimize.OptimizeResult(x=found.x, fun=neg_composite(found.x), success=True, found=found)
+        return None, found is not None and found.out_of_time
+    result = optimize.OptimizeResult(x=found.x, fun=neg_composite(found.x), success=True, found=found)
+    return result, found.out_of_time
 
 
 # ---------------------------------------------------------------------------
@@ -4292,6 +4317,12 @@ def optimize_responses(  # noqa: PLR0913
         constraint, or a smooth target whose ``"exponent"`` is below 1, the
         optimum is searched for from starting points, and ``proven_optimal``
         is False unless the composite desirability reaches 1.
+
+        The exact search may take 20 seconds of the clock, far more than an ordinary
+        problem needs. ``stopped_by_time_limit`` is True when that limit cut it
+        short. ``proven_optimal`` is then True only where a bound found in time proves
+        the setting. Whether another call proves it, or, where factors can be left
+        out, finds a better one, depends on the speed and the load of the machine.
     random_state : int, Generator, or None
         Seed for the random starting points of the multistart search used by
         ``"desirability"`` and ``"pareto_front"``; the other methods are
