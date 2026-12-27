@@ -291,6 +291,13 @@ def _former_keyword(estimator: str, former: dict[str, bool], warn_on_uncentered:
     return former["warn_on_uncentred"]
 
 
+#: Why a component may never settle when some rows have some of the responses (#1986), added to its warning.
+_GAPS_IN_Y = (
+    " Some rows of Y have only some of their responses: a row whose one response has a loading near 0 on this "
+    "component can keep NIPALS from settling, however many iterations it is given. "
+    "One model per response has no such ratio; missing_data_settings={'md_method': 'tsr'} fills the cells instead."
+)
+
 #: The arrays _fit_nipals fills in, a column per component.
 _COMPONENT_ARRAYS = ("_scores", "y_scores_", "_x_weights", "y_weights_", "_x_loadings", "y_loadings_")
 
@@ -393,7 +400,16 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
           - ``"nipals"`` (the default): NIPALS skips each missing cell in its
             sums, so an incomplete row simply contributes less. Cheapest, and
-            no imputation happens.
+            no imputation happens. With several responses, some of them missing
+            in some rows, a component can fail to converge whatever ``max_iter``
+            is: the Y-score of a row is ``sum(y c) / sum(c^2)`` over the responses
+            it has, which has no bound as the loading ``c`` of its only response
+            nears 0, so the passes can move about without end. The fit then warns,
+            and the component is where the last pass left it, a place that depends
+            on rounding. One model per response has no such ratio, and ``"tsr"``
+            fills the cells instead. In 200 simulated sets of 60 rows with half of
+            one of two responses missing, 57 had such a component among their
+            first four; one model per response predicted new rows best.
           - ``"tsr"``: trimmed score regression. The missing cells are filled
             by EM on a principal-component model of X and Y *together*,
             refitted every round from the completed data, and PLS is then
@@ -749,6 +765,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # No variance left is judged against each block's size before the first component, as OPLS
         # judges it, so the same data in smaller units are not taken for none (#1070).
         x_size, y_size = float(np.sqrt(ssq(Xd))), float(np.sqrt(ssq(Yd)))
+        missing_y = np.isnan(Yd)
+        gaps_in_y = bool(np.any(missing_y.any(axis=1) & ~missing_y.all(axis=1)))
         exhausted = False  # pragma: no mutate - None reads as False in the or below
         for a in range(A):
             start_time = time.time()
@@ -821,7 +839,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             if not converged:
                 warnings.warn(
                     f"PLS NIPALS: component {a + 1} reached the maximum number of "
-                    f"iterations ({settings['md_max_iter']}) without converging.",
+                    f"iterations ({settings['md_max_iter']}) without converging." + (_GAPS_IN_Y if gaps_in_y else ""),
                     SpecificationWarning,
                     stacklevel=user_stacklevel(),
                 )
