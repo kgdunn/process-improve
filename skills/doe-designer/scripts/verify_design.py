@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["process-improve>=1.98"]
+# dependencies = ["process-improve>=2.9.0"]
 # ///
 """Verify a two-level design before anyone runs it in a lab.
 

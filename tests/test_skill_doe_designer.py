@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from process_improve.tool_spec import discover_tools, execute_tool_call
+from process_improve.experiments.analysis import _ANALYSIS_REGISTRY
+from process_improve.tool_spec import discover_tools, execute_tool_call, get_tool_specs
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "doe-designer"
 EXAMPLES = SKILL / "examples"
@@ -218,3 +219,73 @@ def test_no_number_with_decimals_of_the_analysis_goes_unchecked(example, analysi
     unknown = [number for number in quoted if number not in settings and not any(_agrees(number, v) for v in returned)]
     assert quoted
     assert unknown == []
+
+
+# ---------------------------------------------------------------------------
+# The lists and the rules of SKILL.md
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def skill() -> str:
+    return _text("SKILL.md")
+
+
+@pytest.fixture(scope="module")
+def specs() -> dict[str, dict]:
+    discover_tools()
+    return {spec["name"]: spec for spec in get_tool_specs()}
+
+
+def _enum(spec: dict, field: str) -> list[str]:
+    """Return the values that the input model of a tool allows for ``field``."""
+    described = spec["input_schema"]["properties"][field]
+    return next(choice["enum"] for choice in [described, *described.get("anyOf", [])] if "enum" in choice)
+
+
+def test_the_skill_states_the_budget_split_the_tool_returns(skill, strategy):
+    said = re.search(
+        r"for seven factors and (\d+) runs it gives (\d+) to screening, (\d+) to optimization and (\d+) to confirmation",
+        _flat(skill),
+    )
+    inputs = json.loads(_text("examples", "strategy_spec.json"))
+    assert (len(inputs["factors"]), inputs["budget"]) == (7, int(said[1]))
+    split = {"Screening": int(said[2]), "Optimization": int(said[3]), "Confirmation": int(said[4])}
+    assert split == strategy["budget_allocation"]
+    # One rule in one place: no reference states a split of its own.
+    everywhere = _flat(skill + "".join(_text("references", path.name) for path in SKILL.glob("references/*.md")))
+    assert not re.search(r"\b(third|quarter|half)\b[^.]{0,30}\b(budget|screening|optimization)\b", everywhere)
+
+
+def test_the_skill_names_every_design_type(skill, specs):
+    listed = re.search(r"Design types available: (.*?)\. Omit `design_type`", _flat(skill))
+    assert sorted(re.findall(r"`(\w+)`", listed[1])) == sorted(_enum(specs["generate_design"], "design_type"))
+
+
+def test_the_skill_names_every_analysis_type(skill):
+    listed = re.search(r"Analysis types: (.*?)\. ", _flat(skill))
+    assert sorted(re.findall(r"`(\w+)`", listed[1])) == sorted(_ANALYSIS_REGISTRY)
+
+
+def test_the_skill_counts_and_names_every_plot_type(skill, specs):
+    plots = _enum(specs["visualize_doe"], "plot_type")
+    assert int(re.search(r"(\d+) plot types", skill)[1]) == len(plots)
+    listed = re.search(r"Plot types\n-+\n(.*?)\n\n", _text("scripts", "render_plot.py"), flags=re.DOTALL)
+    names = re.sub(r"^[A-Z][\w ]*:", "", listed[1], flags=re.MULTILINE)
+    assert sorted(re.findall(r"\w+", names)) == sorted(plots)
+
+
+def test_the_skill_names_only_tools_the_registry_has(skill, specs):
+    named = re.findall(r"^\| `(\w+)` \|", skill, flags=re.MULTILINE)
+    assert len(named) > 20
+    assert set(named) <= set(specs)
+
+
+def test_the_three_scripts_pin_one_release():
+    pins = {
+        name: re.search(r"process-improve(?:\[plotting\])?>=([\d.]+)", _text("scripts", name))[1]
+        for name in ("doe_tool.py", "render_plot.py", "verify_design.py")
+    }
+    assert len(set(pins.values())) == 1, pins
+    changelog = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"## [{pins['doe_tool.py']}] - " in changelog

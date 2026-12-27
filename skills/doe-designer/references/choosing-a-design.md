@@ -22,8 +22,9 @@ The single most common mistake is trying to do both at once with eleven
 factors and a central composite design. That costs hundreds of runs to
 estimate quadratic terms for factors that turn out to be inert. Screen first.
 
-A useful budget split: about a third on screening, about half on optimization,
-the rest held back for confirmation and for the surprise that always turns up.
+Take the split of the budget between the stages from `recommend_strategy`
+(`budget_allocation`): it depends on the number of factors and the runs you
+have. Step 2 of `SKILL.md` has an example.
 
 ## Two-level designs (screening and factor effects)
 

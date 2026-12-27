@@ -74,8 +74,9 @@ python scripts/doe_tool.py call recommend_strategy --input strategy.json
 
 Experiments are almost always staged: screen, then optimize, then confirm.
 Spending the whole budget on one big design is the most common expensive
-mistake. Aim to spend roughly a quarter to a third of the budget on the first
-stage and keep the rest for what the first stage teaches you.
+mistake. Take the split between the stages from the plan's `budget_allocation`,
+not from a rule of thumb: for seven factors and 40 runs it gives 20 to
+screening, 17 to optimization and 3 to confirmation.
 
 ### 3. Generate the design
 
@@ -85,9 +86,12 @@ python scripts/doe_tool.py call generate_design --input design_spec.json
 
 Design types available: `full_factorial`, `fractional_factorial`,
 `plackett_burman`, `box_behnken`, `doehlert`, `regular_simplex`, `koshal`, `three_level_screening`,
-`ccd`, `dsd`,
-`d_optimal`, `i_optimal`, `a_optimal`, `mixture`, `mixture_screening`, `simplex_centroid`,
-`extreme_vertices`, `taguchi`.
+`ccd`, `dsd`, `omars`, `omars_ilp`,
+`d_optimal`, `i_optimal`, `a_optimal`, `e_optimal`, `g_optimal`, `k_optimal`, `alias_optimal`,
+`mixture`, `mixture_screening`, `simplex_centroid`, `extreme_vertices`, `taguchi`,
+`main_effects_plan`, `supersaturated`, `go_ssd`, and the space-filling designs
+`latin_hypercube`, `maximin_lhs`, `uniform`, `sobol`, `halton`, `maximin`, `audze_eglais`,
+`maximum_entropy`, `imse`, `maxpro`, `clustered_maxpro`.
 Omit `design_type` to let the tool choose from the factors and budget.
 
 Always include center points (default 3) for continuous factors: they buy a
@@ -132,7 +136,7 @@ python scripts/doe_tool.py call analyze_experiment --input results.json
 Analysis types: `anova`, `effects`, `coefficients`, `significance`,
 `residual_diagnostics`, `lack_of_fit`, `curvature_test`, `model_selection`,
 `box_cox`, `lenth_method`, `confidence_intervals`, `prediction`,
-`confirmation_test`.
+`confirmation_test`, `split_plot`, `glm`.
 
 Always run `residual_diagnostics`. A model with a good R-squared and patterned
 residuals is worse than useless, because it is confidently wrong. For an
@@ -216,7 +220,7 @@ calling, rather than guessing at field names.
 | `fit_linear_model` | Explicit model formula when you need control |
 | `augment_design` | Add runs: fold-over, axial points, replicates, de-aliasing |
 | `optimize_responses` | Multi-response desirability optimization |
-| `visualize_doe` | 26 plot types, returns Plotly and ECharts specs |
+| `visualize_doe` | 27 plot types, returns Plotly and ECharts specs |
 | `trade_off_table` | Two-level runs-against-factors table: what each budget buys, and its aliasing |
 
 `doe_knowledge` is the right first call whenever the user asks a conceptual
