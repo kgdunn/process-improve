@@ -89,7 +89,10 @@ def _meaning(result: Any) -> str:
     """Say what the resolution means for the person who will run the design."""
     if _is_full_factorial(result):
         return "A full factorial: no main effect or interaction is aliased with another."
-    return _MEANING.get(result.resolution, "No aliasing detectable within this many factors.")
+    return _MEANING.get(
+        result.resolution,
+        "Main effects and two-factor interactions are aliased only with interactions of four or more factors.",
+    )
 
 
 def _load(path: Path, factors: list[str] | None) -> Any:
@@ -165,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--require-resolution",
         type=int,
-        help="fail unless every design reaches at least this resolution",
+        help="fail unless every design reaches at least this resolution; a full factorial aliases nothing and passes",
     )
     parser.add_argument("--expect-runs", type=int, help="fail unless the run count matches")
     parser.add_argument("--expect-factors", type=int, help="fail unless the factor count matches")

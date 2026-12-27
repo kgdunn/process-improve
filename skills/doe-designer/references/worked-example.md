@@ -66,8 +66,8 @@ both `design_coded` and `design_actual` (real units), their rows already in the
 randomized order to run them. `run_order` gives each row's place in the standard
 order, for reference.
 
-The steps below use `examples/screen_coded.csv`, which an earlier release made
-from the same input. Its `pH` column is not the one returned today; the two
+The steps below use `examples/screen_coded.csv`, which an earlier version of the
+generator made. Its `pH` column is not the one returned today; the two
 designs have the same resolution and the same moment aberration pattern.
 
 ## 4. Verify

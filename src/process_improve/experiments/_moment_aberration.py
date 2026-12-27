@@ -111,7 +111,7 @@ class MomentAberrationResult:
         orders. A design attains :math:`K'_t` exactly when it is an
         orthogonal array of strength :math:`t`, so this prefix covers every
         order that carries a verdict: the attained bounds, plus the single
-        order at which the design first falls short. Past that point the
+        order at which the design is first above its bound. Past that point the
         bound is still valid but increasingly slack (it can even go
         negative), because replacing each remaining sum of squares by its
         unconstrained minimum discards more and more of the structure that

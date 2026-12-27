@@ -339,6 +339,14 @@ def test_verify_design_says_that_a_full_factorial_aliases_nothing(tmp_path, caps
     assert "First moment" not in printed
 
 
+def test_verify_design_says_what_a_resolution_vi_fraction_aliases(tmp_path, capsys):
+    design = pd.DataFrame(itertools.product([-1, 1], repeat=5), columns=list("ABCDE"))
+    design["F"] = design.prod(axis=1)  # ABC = DEF, and AB = CDEF
+    code, printed = _verified(design, tmp_path, capsys, "--require-resolution", "6")
+    assert code == 0
+    assert "aliased only with interactions of four or more factors" in printed
+
+
 def test_verify_design_fails_a_design_below_the_resolution_asked_for(tmp_path, capsys):
     design = pd.DataFrame(itertools.product([-1, 1], repeat=2), columns=list("AB"))
     design["C"] = design["A"] * design["B"]

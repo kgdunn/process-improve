@@ -7,7 +7,7 @@ The files behind `references/worked-example.md`. Run them in order from the
 |---|---|
 | `strategy_spec.json` | Input to `recommend_strategy`: 7 factors, one response, 40-run budget |
 | `design_spec.json` | Input to `generate_design`: the same factors, resolution IV, 16 runs |
-| `screen_coded.csv` | A design from that input in coded units, ready for `verify_design.py`. An earlier release made it: step 2 now returns another `pH` column |
+| `screen_coded.csv` | A design from that input in coded units, ready for `verify_design.py`. An earlier version of the generator made it: step 2 now returns another `pH` column |
 | `screen_results.csv` | The same design with a simulated Yield column, ready to analyze |
 
 ```bash
