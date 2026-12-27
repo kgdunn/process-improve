@@ -22,7 +22,8 @@ from sklearn.pipeline import Pipeline
 from process_improve.multivariate._common import epsqrt
 from process_improve.multivariate._prm import _column_medians, _residual_weights, _robust_scaler
 from process_improve.multivariate._robust import fair_weights, l1_median
-from process_improve.multivariate.methods import PLS, PRM, MCUVScaler, NotEnoughVarianceError
+from process_improve.multivariate.methods import PLS, PRM, MCUVScaler, NotEnoughVarianceError, SpecificationWarning
+from tests._invariance import assert_unchanged
 
 
 def _cost(centre: np.ndarray, X: np.ndarray) -> float:
@@ -147,6 +148,25 @@ class TestL1Median:
         rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
         np.testing.assert_allclose(l1_median(X @ rotation.T), rotation @ l1_median(X), atol=1e-6)
 
+    @pytest.mark.parametrize("units", [1e-12, 1e-9, 1e-6, 0.1, 7.0, 1e6])
+    def test_the_same_rows_in_other_units_have_the_same_median(self, units: float) -> None:
+        """The tolerance is a fraction of the rows' spread (#1986).
+
+        It was a length in the units of X: with the rows in units of 1e-9 every one sat within it of the
+        coordinate-wise median, which came back in place of the L1 median, 0.12 away in the first units.
+        """
+        rng = np.random.default_rng(0)
+        X = rng.normal(size=(40, 3))
+        X[:6] += 15.0
+        reference = minimize(_cost, X.mean(axis=0), args=(X,), method="BFGS", options={"gtol": 1e-10}).x
+        np.testing.assert_allclose(l1_median(X * units) / units, reference, atol=1e-6)
+        assert_unchanged(lambda factor: l1_median(X * factor) / factor, 1.0, units, rtol=1e-7)
+
+    def test_rows_that_mostly_coincide_have_their_median_there(self) -> None:
+        """Four of seven rows on one point: that point minimizes the distances, whatever the other three are."""
+        X = np.array([[1.0, 2.0]] * 4 + [[1.5, 9.0], [-4.0, 2.5], [3.0, 3.0]])
+        np.testing.assert_array_equal(l1_median(X), [1.0, 2.0])
+
     def test_bad_input_rejected(self) -> None:
         with pytest.raises(ValueError, match=r"^X must be 2-dimensional \(n_samples, n_features\); got 1 dimension"):
             l1_median(np.zeros(5))
@@ -183,11 +203,15 @@ class TestL1MedianByHand:
         np.testing.assert_allclose(l1_median(self.ROWS + 10.0, tol=0.5), [10.0 + 2.0 / 7.0, 10.0], rtol=1e-15)
 
     def test_each_use_of_the_tolerance_includes_its_edge(self) -> None:
-        """A step, a pull and a distance equal to ``tol`` each count as within it."""
+        """A step, a pull and a distance equal to ``tol`` each count as within it.
+
+        The rows' median distance from the start is 1, so a step or a distance is judged against ``tol`` itself.
+        """
         step = 0.5 * (2.0 / 3.5)  # the first step, 2/7, exactly as the iteration computes it
         np.testing.assert_array_equal(l1_median(self.ROWS, tol=step), [step, 0.0])
-        # Scaled by 10 the pull is still 2: with tol = 2 the rows on the estimate hold it there.
-        np.testing.assert_array_equal(l1_median(10.0 * self.ROWS, tol=2.0), [0.0, 0.0])
+        # Four rows whose pulls cancel exactly, about a fifth on the estimate: a pull of 0 is within a tol of 0.
+        star = np.array([[0.0, 0.0], [1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]])
+        np.testing.assert_array_equal(l1_median(star, tol=0.0), [0.0, 0.0])
         # With tol = 1, the three rows at distance 1 sit on the estimate, and the one left pulls by 1.
         np.testing.assert_array_equal(l1_median(self.ROWS, tol=1.0), [0.0, 0.0])
 
