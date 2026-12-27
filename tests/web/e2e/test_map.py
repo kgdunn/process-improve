@@ -455,6 +455,24 @@ def test_a_map_left_floating_floats_there_on_the_next_visit(detached):
     assert floats(page)["box"] == left, "and Detach floats it where it last floated"
 
 
+@LAPTOP
+def test_a_floating_map_opened_in_a_small_window_goes_back_to_its_box_as_the_window_grows(detached):
+    """The box kept is the reader's: a window that is small as the page opens holds the map and does not shrink it."""
+    page = detached
+    drag(page, "#what-if-map-title", -300, 60)
+    drag(page, GRIP, 100, 40)
+    left = floats(page)["box"]
+    page.set_viewport_size({"width": 1440, "height": 420})
+    page.reload()
+    first_paint_done(page)
+    page.wait_for_selector(f"#what-if-map:not([hidden]) {PLOT}.js-plotly-plot", state="visible")
+    held = floats(page)
+    assert held["box"]["height"] < left["height"], "held inside the smaller window"
+    assert held["kept"] == {**left, "floating": True}, "what the browser keeps is where the reader put it"
+    page.set_viewport_size({"width": 1440, "height": 900})
+    assert floats(page)["box"] == left, "and with the room back, the map is where the reader put it"
+
+
 CAPTION = "#what-if-map figcaption"
 
 
