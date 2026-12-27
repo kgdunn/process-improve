@@ -90,6 +90,35 @@ def test_dunnett_for_treatments_of_unequal_runs_takes_each_one_s_correlation():
     assert dunnett_value(0.95, 3, 16, correlation=[0.5] * 3) == pytest.approx(dunnett_value(0.95, 3, 16), abs=1e-9)
 
 
+@pytest.mark.parametrize(
+    ("p", "df", "alternative"),
+    [
+        (0.99, 1, "two-sided"),  # 63.66: beyond the 50 the search stopped at
+        (0.9999, 2, "two-sided"),
+        (0.9999, 1, "two-sided"),  # 6366, where the quadrature passed over the narrow part that decides
+        (0.99, 1, "greater"),
+        (0.3, 10, "greater"),  # below 0, where the search did not look
+        (0.0001, 1, "greater"),
+        (1e-8, 10, "two-sided"),
+    ],
+)
+def test_dunnett_with_one_comparison_is_student_s_t_however_far_out(p: float, df: float, alternative: str) -> None:
+    expected = stats.t.ppf((1 + p) / 2 if alternative == "two-sided" else p, df)
+    assert dunnett_value(p, 1, df, alternative=alternative) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize(("p", "k", "df"), [(0.95, 3, 16), (0.99, 3, 1), (0.9999, 2, 2)])
+def test_dunnett_on_few_degrees_of_freedom_has_the_probability_asked_for(p: float, k: int, df: int) -> None:
+    """The probability by the trapezium rule on a grid of the common normal and of the log of the scale."""
+    d = dunnett_value(p, k, df)
+    log_s, z = np.linspace(-25, 6, 4000), np.linspace(-9, 9, 721)
+    s = np.exp(log_s)
+    limits = [stats.norm.cdf((sign * d * s[:, None] - math.sqrt(0.5) * z) / math.sqrt(0.5)) for sign in (1, -1)]
+    given_s = np.trapezoid((limits[0] - limits[1]) ** k * stats.norm.pdf(z), z, axis=1)
+    probability = np.trapezoid(given_s * stats.chi(df, scale=1 / math.sqrt(df)).pdf(s) * s, log_s)
+    assert probability == pytest.approx(p, abs=1e-8)
+
+
 def test_dunnett_refuses_what_it_cannot_compute():
     with pytest.raises(ValueError, match="alternative"):
         dunnett_value(0.95, 3, 16, alternative="less")
@@ -97,6 +126,8 @@ def test_dunnett_refuses_what_it_cannot_compute():
         dunnett_value(1.5, 3, 16)
     with pytest.raises(ValueError, match="one for each of the 3 treatments"):
         dunnett_value(0.95, 3, 16, correlation=[0.5, 0.5])
+    with pytest.raises(ValueError, match="too far out"):
+        dunnett_value(1 - 1e-14, 1, 1)
 
 
 def test_the_normal_distribution_function_inverts_z_value():

@@ -226,7 +226,14 @@ def _dunnett_probability(d: float, fractions: np.ndarray, df: float, two_sided: 
     if math.isinf(df):
         return given_scale(1.0)
     density = stats.chi(df, scale=1 / math.sqrt(df))  # s, the estimated standard deviation over the true one
-    return float(integrate.quad(lambda s: given_scale(s) * density.pdf(s), 0, np.inf, limit=200)[0])
+    # Far out, the comparisons leave the limit only where s is below a few 1/d, too narrow a part of the range for
+    # the quadrature to find by itself, so it is given that part apart.
+    edges = [0, np.inf] if abs(d) <= 50 else [0, 10 / abs(d), np.inf]
+    parts = [
+        integrate.quad(lambda s: given_scale(s) * density.pdf(s), a, b, limit=200)[0]
+        for a, b in itertools.pairwise(edges)
+    ]
+    return float(sum(parts))
 
 
 def dunnett_value(
@@ -262,6 +269,12 @@ def dunnett_value(
     -------
     float
         The critical value ``d``.
+
+    Raises
+    ------
+    ValueError
+        If an argument is outside its range, or ``p`` is so close to 0 or 1 for these degrees of freedom that the
+        value is beyond about :math:`10^9`.
     """
     if alternative not in ("two-sided", "greater"):
         raise ValueError(f"alternative must be 'two-sided' or 'greater'; got {alternative!r}.")
@@ -274,7 +287,20 @@ def dunnett_value(
     if fractions.shape != (k,):
         raise ValueError(f"Give one correlation, or one for each of the {k} treatments; got {fractions.size}.")
     two_sided = alternative == "two-sided"
-    return float(optimize.brentq(lambda d: _dunnett_probability(d, fractions, df, two_sided) - p, 1e-6, 50, xtol=1e-10))
+
+    def excess(d: float) -> float:
+        return _dunnett_probability(d, fractions, df, two_sided) - p
+
+    low, high = 1e-6, 50.0
+    if excess(low) > 0:  # one-sided at a small p, where the value is below 0
+        low, high = 0.0 if two_sided else -high, low
+    # On 1 or 2 degrees of freedom the value can be far out: 63.7 at p = 0.99 for one comparison on 1. Both ends
+    # move out together, and neither passes the root.
+    while not excess(low) <= 0 <= excess(high):
+        low, high = 10 * low, 10 * high
+        if max(-low, high) > 1e10:
+            raise ValueError(f"The value at p = {p!r} on {df} degrees of freedom is too far out to be placed reliably.")
+    return float(optimize.brentq(excess, low, high, xtol=1e-10))
 
 
 def _p_values(statistic: float, distribution: Any) -> dict[str, float]:  # noqa: ANN401 - a frozen scipy distribution
