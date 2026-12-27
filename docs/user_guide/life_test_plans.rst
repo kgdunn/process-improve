@@ -163,16 +163,17 @@ stand in for the results of the plan chosen above.
    results = units.assign(time=np.minimum(life, 5000), failed=(life < 5000).astype(int))
 
    fit = analyze_life_test(results, {"temperature": {"relationship": "arrhenius", "use": 50}})
-   print(fit["coefficients"][["estimate", "std_error", "ci_low", "ci_high"]].round(3))
+   rounded = fit["coefficients"].T.round({"life_at_use": -2, "temperature": 3, "sigma": 3}).T
+   print(rounded[["estimate", "std_error", "ci_low", "ci_high"]])
    #                estimate   std_error     ci_low     ci_high
    # coefficient
-   # life_at_use  241663.424  143431.759  75510.423  773419.199
+   # life_at_use  241700.000  143400.000  75500.000  773400.000
    # temperature       0.725       0.103      0.524       0.927
    # sigma             0.566       0.070      0.444       0.721
-   print(fit["coefficients"][["likelihood_ci_low", "likelihood_ci_high"]].round(3))
+   print(rounded[["likelihood_ci_low", "likelihood_ci_high"]])
    #              likelihood_ci_low  likelihood_ci_high
    # coefficient
-   # life_at_use          87025.464          945041.200
+   # life_at_use          87000.000          945000.000
    # temperature              0.545               0.958
    # sigma                    0.449               0.731
    print(round(fit["quantile_at_use"]["estimate"]), round(fit["quantile_at_use"]["precision_factor"], 2))
@@ -209,3 +210,8 @@ Limits
   ``expected_failures``.
 - The precision factor of the plan is for a large sample; after the test, compare the Wald and the
   likelihood-ratio intervals of the quantile to see how far the sample is from large.
+
+References
+----------
+
+- Meeker, W. Q. and Escobar, L. A. (1998). *Statistical Methods for Reliability Data*. Wiley.

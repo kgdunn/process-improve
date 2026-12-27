@@ -254,7 +254,7 @@ The function starts from the smallest of up to three arrays, and then removes ru
      - Runs
    * - Two-level factors, strength 2
      - The smallest there is when ``times`` is 1: 6 runs for up to 10 factors, 7 for up to 15, 8 for
-       up to 35
+       up to 35 (Katona, 1973; Kleitman and Spencer, 1973)
    * - At most ``q + 1`` factors of at most ``q`` levels, ``q`` a prime power
      - ``q ** strength``, the smallest there is when a set of ``strength`` factors has ``q`` levels each
    * - Any others, and all factors with ``disallowed``
@@ -277,3 +277,11 @@ Limits
   for ``times=1``: 354 runs against three copies of 117 for ten 10-level factors.
 - A covering array does not estimate the effect of a factor. Use
   :func:`~process_improve.experiments.generate_design` for that.
+
+References
+----------
+
+- Katona, G. O. H. (1973). Two applications (for search theory and truth functions) of Sperner type
+  theorems. *Periodica Mathematica Hungarica*, 3(1-2), 19-26.
+- Kleitman, D. J. and Spencer, J. (1973). Families of k-independent sets. *Discrete Mathematics*,
+  6(3), 255-262.

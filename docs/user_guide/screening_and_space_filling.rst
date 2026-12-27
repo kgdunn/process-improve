@@ -426,8 +426,8 @@ and the design then gives that factor more levels:
        random_state=0,
        theta={"T": 0.0016, "P": 0.0625},
    )
-   print(sorted(rough_in_t.design_actual["T"].round(0).unique()))  # [100.0, 129.0, 138.0, 162.0, 171.0, 200.0]
-   print(sorted(rough_in_t.design_actual["P"].round(0).unique()))  # [1.0, 5.0]
+   print(sorted(rough_in_t.design_actual["T"].round(0).unique().tolist()))  # [100.0, 129.0, 138.0, 162.0, 171.0, 200.0]
+   print(sorted(rough_in_t.design_actual["P"].round(0).unique().tolist()))  # [1.0, 5.0]
 
 Here the correlation between two runs 50 degrees apart is :math:`\exp(-0.0016 \times 50^2)
 = 0.02`, and between two runs 2 bar apart it is :math:`\exp(-0.0625 \times 2^2) = 0.78`.
@@ -675,3 +675,25 @@ Pass ``region=`` to keep the new runs to its limits, as for ``"add_runs_optimal"
 mixture design is filled in the simplex its blends span, and its distances are in
 proportions. The new runs are chosen from a uniform sample of the region, which
 ``random_state`` seeds, and then moved by a continuous search within the region.
+
+References
+----------
+
+- Audze, P. and Eglais, V. (1977). New approach for planning out of experiments. *Problems of
+  Dynamics and Strengths*, 35, 104-107.
+- Johnson, M. E., Moore, L. M. and Ylvisaker, D. (1990). Minimax and maximin distance designs.
+  *Journal of Statistical Planning and Inference*, 26(2), 131-148.
+- Jones, B., Lekivetz, R., Majumdar, D., Nachtsheim, C. J. and Stallrich, J. W. (2020).
+  Construction, properties, and analysis of group-orthogonal supersaturated designs.
+  *Technometrics*, 62(3), 403-414.
+- Joseph, V. R., Gul, E. and Ba, S. (2020). Designing computer experiments with multiple types of
+  factors: the MaxPro approach. *Journal of Quality Technology*, 52(4), 343-354.
+- Lekivetz, R. and Jones, B. (2015). Fast flexible space-filling designs for nonrectangular regions.
+  *Quality and Reliability Engineering International*, 31(5), 829-837.
+- Lin, D. K. J. (1993). A new class of supersaturated designs. *Technometrics*, 35(1), 28-31.
+- Sacks, J., Welch, W. J., Mitchell, T. J. and Wynn, H. P. (1989). Design and analysis of computer
+  experiments. *Statistical Science*, 4(4), 409-423.
+- Shewry, M. C. and Wynn, H. P. (1987). Maximum entropy sampling. *Journal of Applied Statistics*,
+  14(2), 165-170.
+- Xu, H. (2002). An algorithm for constructing orthogonal and nearly-orthogonal arrays with mixed
+  levels and small runs. *Technometrics*, 44(4), 356-368.

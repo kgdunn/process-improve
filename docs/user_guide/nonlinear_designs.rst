@@ -159,7 +159,7 @@ limit:
    kept = nonlinear_design(
        counts, machine, guess, n_runs=3, response="poisson", random_state=0, constraints=["speed + feed <= 3"]
    )
-   print(kept["support_points"].round(3).to_dict("list"))
+   print(kept["support_points"].round(3).sort_values(["speed", "feed"]).to_dict("list"))
    # {'speed': [0.0, 0.0, 2.0], 'feed': [0.0, 3.0, 0.0], 'n_runs': [1, 1, 1]}
 
 The model must still be defined over the whole of the factors' ranges, because the search tries
@@ -192,7 +192,7 @@ How good the design is
 The search is a coordinate exchange from several random designs, followed by a joint adjustment of
 all the settings. It finds a local optimum. ``d_efficiency_lower_bound`` says how far from the best
 design that can be: it is a lower bound on the D-efficiency of the runs against the best choice of
-that many runs, from the general equivalence theorem.
+that many runs, from the general equivalence theorem (Kiefer and Wolfowitz, 1960).
 
 .. code-block:: python
 
@@ -245,11 +245,20 @@ with ``response="binomial"`` or ``response="poisson"``.
 Limits
 ------
 
-- The factors are continuous, each between its ``low`` and ``high``. Constraints between them
-  are inequalities; a categorical factor is not taken.
+- A continuous factor lies between its ``low`` and ``high``. Constraints between the continuous
+  factors are inequalities; none can name a categorical factor.
 - There is one response.
 - A distribution is integrated over 256 parameter values. Pass a table of parameter values to use
   more, or to use an integration rule of your own.
-- The criterion is the expected log-determinant of the information matrix. With
+- The criterion is the expected log-determinant of the information matrix (Chaloner and
+  Verdinelli, 1995). With
   ``prior_information`` the prior's own information is that of a normal prior with the same
   covariance, whatever the prior's distribution.
+
+References
+----------
+
+- Chaloner, K. and Verdinelli, I. (1995). Bayesian experimental design: a review. *Statistical
+  Science*, 10(3), 273-304.
+- Kiefer, J. and Wolfowitz, J. (1960). The equivalence of two extremum problems. *Canadian Journal
+  of Mathematics*, 12, 363-366.

@@ -133,10 +133,16 @@ and carry the same names, so the two can be set side by side term by term. By de
 - a factor of two labels is one column, -1 at the first label in sorted order and +1 at the
   second, so the ratio between its two labels is the square of its ``exp_coefficient``;
 - a factor of three or more labels is effects coded, with a column such as ``M[S.x]`` for each
-  level but the last. Its ``exp_coefficient`` compares the mean at that level with the geometric
-  mean of the means over all the levels.
+  level but the last. The coefficient compares that level with the average over all the levels on
+  the scale of the link. Under the log link, ``exp_coefficient`` is then the mean at that level over
+  the geometric mean of the means.
 
 With ``coding="actual"`` the factors are taken as given, and a factor of labels is treatment
 coded: ``M[T.y]`` compares level y with the first level, the usual reading of an odds or rate
 ratio. The fitted means, the tests of fit and the predictions are the same under either coding.
 Before release 2.9.0 the generalized linear model always used ``coding="actual"``.
+
+References
+----------
+
+- Montgomery, D. C. (2013). *Design and Analysis of Experiments*, 8th edition. Wiley.

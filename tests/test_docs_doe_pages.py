@@ -3,10 +3,26 @@
 Each page is one script: its ``.. code-block:: python`` blocks run in order in a shared
 namespace, as a reader would paste them. A block that raises, or that triggers one of the
 library's own deprecation warnings, fails the page, so the documented examples cannot rot.
+
+A page shows an output in one of two places, and each is compared with what was printed there:
+
+- a comment on or directly under a top-level statement that prints, with what the statement prints.
+  A remark may follow the output after a comma or a colon (``# 0.6: vanillin is left out``);
+- a literal block (``::`` or ``.. code-block:: text``) directly after a Python block, with what the
+  statements of that block print that have no such comment.
+
+Runs of white space count as one space, and ``...`` stands for any text. A page on which nothing was
+compared fails. A comment on a statement that prints nothing is a remark, and is not compared. Nor is a
+literal block that an RST comment parts from its Python block: the comment says why (two blocks of
+``split_plot_analysis.rst``, whose design follows from a tie that the last digit of a sum decides).
 """
 
 from __future__ import annotations
 
+import ast
+import contextlib
+import doctest
+import io
 import re
 import textwrap
 import warnings
@@ -41,13 +57,47 @@ def python_blocks(path: Path) -> list[tuple[int, str]]:
     return found
 
 
+def shown_comment(code: list[str], statement: ast.stmt) -> str:
+    """Return the comment on the last line of ``statement`` and on the lines directly under it."""
+    last = statement.end_lineno
+    lines = [code[last - 1].encode()[statement.end_col_offset :].decode()]
+    while last < len(code) and code[last].lstrip().startswith("#"):
+        lines.append(code[last])
+        last += 1
+    return "\n".join(line.strip().removeprefix("#") for line in lines).strip()
+
+
+def shown_block(lines: list[str], start: int) -> tuple[int, str]:
+    """Return ``(line number, text)`` of the literal block directly after the Python block at ``start``."""
+
+    def end(i: int) -> int:
+        while i < len(lines) and (not lines[i].strip() or lines[i][0].isspace()):
+            i += 1
+        return i
+
+    first = end(start)
+    if first == len(lines) or not re.match(r"(?!\.\.).*::$|\.\. code-block:: text$", lines[first]):
+        return first, ""
+    return first + 1, "\n".join(lines[first + 1 : end(first + 1)]).strip()
+
+
+def same(shown: str, printed: str) -> bool:
+    """Whether ``shown`` is ``printed``, or is followed after a comma or a colon by a remark."""
+    printed = " ".join(printed.split())
+    flags = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
+    shown = " ".join(shown.split())
+    return shown.startswith((f"{printed}, ", f"{printed}: ")) or doctest.OutputChecker().check_output(
+        shown, printed, flags
+    )
+
+
 @pytest.mark.parametrize(
     "page",
     [
-        "constrained_designs.rst",
+        pytest.param("constrained_designs.rst", marks=pytest.mark.slow),
         "region_limits.rst",
-        "design_evaluation.rst",
-        "screening_and_space_filling.rst",
+        pytest.param("design_evaluation.rst", marks=pytest.mark.slow),
+        pytest.param("screening_and_space_filling.rst", marks=pytest.mark.slow),
         pytest.param("nonlinear_designs.rst", marks=pytest.mark.slow),
         pytest.param("life_test_plans.rst", marks=pytest.mark.slow),
         pytest.param("covering_arrays.rst", marks=pytest.mark.slow),
@@ -60,16 +110,44 @@ def python_blocks(path: Path) -> list[tuple[int, str]]:
         "reading_a_blend.rst",
         "reading_an_optimum.rst",
         pytest.param("omars_designs.rst", marks=pytest.mark.slow),
+        "interactions.rst",
+        "blocked_models.rst",
+        pytest.param("design_catalog.rst", marks=pytest.mark.slow),
+        "run_sheets.rst",
+        "glm_analysis.rst",
     ],
 )
-def test_page_examples_run(page: str) -> None:
+def test_page_examples_run(page: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _PAGES / page
+    lines = path.read_text(encoding="utf-8").splitlines()
     blocks = python_blocks(path)
     assert blocks, f"no Python blocks found in {page}"
+    monkeypatch.chdir(tmp_path)  # a page may write a file
     namespace: dict[str, object] = {}
-    for line, code in blocks:
+    compared, wrong = 0, []
+    for start, code in blocks:
+        rest = ""  # what the block prints that no comment shows
+        shown = []  # (line number, shown, printed)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            exec(compile(code, f"{path}:{line}", "exec"), namespace)  # noqa: S102
+            for statement in ast.parse(code).body:
+                ast.increment_lineno(statement, start)
+                compiled = compile(ast.Module([statement], []), str(path), "exec")
+                ast.increment_lineno(statement, -start)
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    exec(compiled, namespace)  # noqa: S102
+                printed = out.getvalue()
+                comment = shown_comment(code.splitlines(), statement) if printed else ""
+                if comment:
+                    shown.append((start + statement.end_lineno, comment, printed))
+                else:
+                    rest += printed
         ours = [w for w in caught if issubclass(w.category, DeprecationWarning) and "process_improve" in str(w.message)]
-        assert not ours, f"{page}:{line} uses deprecated API: {ours[0].message}"
+        assert not ours, f"{page}:{start} uses deprecated API: {ours[0].message}"
+        line, block = shown_block(lines, start)
+        if block:
+            shown.append((line, block, rest))
+        compared += len(shown)
+        wrong += [f"{page}:{at} shows\n{text}\nbut prints\n{got}" for at, text, got in shown if not same(text, got)]
+    assert not wrong, "\n\n".join(wrong)
+    assert compared, f"{page} shows no output that this test compares"

@@ -126,7 +126,7 @@ the pressure and the flow each have an allowed range, and the product of the two
 integrated over the temperature, to about 1e-10: the heat load removes 0.041404. A curved
 limit on three factors is counted over a fixed Sobol sample of 16384 points instead, the
 same on every run and within about 0.005 of the exact fraction. Beside straight limits, the
-sample counts only what the curved limit takes from the exact share the straight ones
+sample counts only what the curved limit takes from the exact fraction the straight ones
 leave, and when the straight limits leave too thin a region for any of the 16384 points,
 points spread uniformly through that region take their place, so its fraction does not read
 as 0.

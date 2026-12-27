@@ -4,8 +4,8 @@ Experimental Strategy Recommendation
 Before running any experiments, the most important question is: *"How should
 I plan my experimental program?"*  The ``recommend_strategy`` function answers
 this by generating a complete multi-stage experimental plan - screening,
-optimization, and confirmation - using deterministic decision rules from
-Montgomery, NIST, and the Stat-Ease SCOR framework.
+optimization, and confirmation - using deterministic decision rules collected
+from textbooks, the NIST e-Handbook and commercial software.
 
 The recommender is fully deterministic: identical inputs always produce
 identical outputs.  There is no randomness and no LLM - just ~50 codified
@@ -80,8 +80,8 @@ is followed by an optimization stage that is always run.
 Budget allocation
 ~~~~~~~~~~~~~~~~~
 
-When a budget is specified, runs are allocated across stages using the
-25-40-55-15 framework (Montgomery / Stat-Ease):
+When a budget is specified, runs are allocated across stages by this
+library's own rule of thumb:
 
 - **Screening**: 25–40% of the budget
 - **Optimization**: 40–55% of the budget
@@ -285,9 +285,10 @@ entirely:
 
    No prior: 2 stages
    Low confidence: 2 stages
-   High confidence: 1 stages
+   High confidence: 2 stages
 
-(With no response to optimize, seven factors get no optimization stage.)
+(With no response to optimize, the first two plans are a screening and a confirmation
+stage. The third is an optimization of the two factors named, and a confirmation.)
 
 Domain-Specific Strategies
 --------------------------
@@ -305,7 +306,7 @@ weights.  Eight domains are available:
      - Notes
    * - ``"fermentation"``
      - Plackett-Burman / CCD
-     - Extra center points (5+) for biological variability.
+     - Five center points in the CCD for biological variability, when the budget holds them.
    * - ``"cell_culture"``
      - DSD / Box-Behnken
      - Minimizes runs for expensive, slow experiments (14–21 days).
