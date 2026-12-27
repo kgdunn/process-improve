@@ -129,7 +129,7 @@ def test_asca_per_term_pca_is_capped_at_the_term_rank() -> None:
 
 
 def test_asca_add_residuals_restores_the_scatter() -> None:
-    """ASCA+ / APCA: the pure effect matrix has one point per cell; adding residuals back does not."""
+    """APCA: the pure effect matrix has one point per cell; adding residuals back does not."""
     X, design, _ = _two_factor_design()
     pure = ASCA(n_components=2).fit(X, design)
     plus = ASCA(n_components=2, add_residuals=True).fit(X, design)
@@ -622,7 +622,7 @@ def test_asca_decomposition_by_hand_on_a_balanced_design(scale: bool) -> None:
 
 
 def test_asca_adds_the_residuals_before_each_terms_pca_by_hand() -> None:
-    """ASCA+: each term's PCA is of its effect plus the residuals, at the default 2 components, or 3 asked for."""
+    """APCA: each term's PCA is of its effect plus the residuals, at the default 2 components, or 3 asked for."""
     X, design, _ = _two_factor_design(interaction=1.0)
     effects, residuals = _effects_by_cell_means(X - X.mean(), design)
     for asked, expected in ((None, 2), (3, 3)):
