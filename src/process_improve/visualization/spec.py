@@ -40,7 +40,8 @@ class Encoding:
     title : str
         Human-readable axis or legend label.
     scale : ScaleType
-        Axis scale (linear, log, category).
+        Axis scale (linear, log, category). A log axis takes positive numbers only, and is not
+        drawn for a contour, a heat map, or a layer in three dimensions.
     domain : tuple[float, float] or None
         Explicit axis min/max override.
     format_str : str

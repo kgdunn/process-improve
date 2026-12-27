@@ -15,7 +15,13 @@ from typing import Any
 
 import numpy as np
 
-from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order, refusal_lines
+from process_improve.visualization.adapters.base import (
+    AbstractAdapter,
+    axis_domain,
+    category_order,
+    is_log_axis,
+    refusal_lines,
+)
 from process_improve.visualization.colors import (
     CANNOT_RUN_FILL,
     DOE_PALETTE,
@@ -159,6 +165,7 @@ class EChartsAdapter(AbstractAdapter):
         From zero, a response far from it would be a flat sheet at the top of the box. A surface is colored by its
         height, in the library's scale, as in Plotly.
         """
+        is_log_axis(panel, "x")  # refuses a log scale, which no axis here has
         option["xAxis3D"] = {"name": panel.x_title, "scale": True}
         option["yAxis3D"] = {"name": panel.y_title, "scale": True}
         option["zAxis3D"] = {"name": panel.z_title, "scale": True}
@@ -1010,9 +1017,12 @@ def _share_y_axes(panels: list[PanelSpec], y_axes: list[dict[str, Any]]) -> None
             low, high = min(values), max(values)
             pad = 0.05 * (high - low) or 1.0
             low, high = _round_out(low - pad, high + pad)
+            ends = {"min": low, "max": high}
+            if any(y_axes[idx]["type"] == "log" for idx in shared):
+                ends = _whole_decades(values)
             for idx in shared:
                 if axis_domain(panels[idx], "y") is None:
-                    y_axes[idx].update(min=low, max=high)
+                    y_axes[idx].update(ends)
 
 
 def _split_at_gaps(series: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1174,6 +1184,12 @@ def _round_out(low: float, high: float) -> tuple[float, float]:
     return round(math.floor(low / step) * step, 1 - power), round(math.ceil(high / step) * step, 1 - power)
 
 
+def _whole_decades(values: list[float]) -> dict[str, float]:
+    """Return the ends of a log axis that holds some positive numbers: the powers of ten around them."""
+    low, high = math.floor(math.log10(min(values))), math.ceil(math.log10(max(values)))
+    return {"min": 10.0**low, "max": 10.0 ** max(high, low + 1)}
+
+
 def _value_axis(panel: PanelSpec, axis: str, title: str, *, second: bool = False) -> dict[str, Any]:
     """Build an axis of values that holds the panel's data and the lines drawn on it.
 
@@ -1182,15 +1198,19 @@ def _value_axis(panel: PanelSpec, axis: str, title: str, *, second: bool = False
     widens it, as Plotly does. The second y axis has no lines of its own.
     """
     layers = _on_axis(panel, axis, second=second)
-    result: dict[str, Any] = {"type": "value", "name": title}
-    if not any(layer.mark == MarkType.bar for layer in layers):
+    log = is_log_axis(panel, axis, second=second)
+    result: dict[str, Any] = {"type": "log" if log else "value", "name": title}
+    if not log and not any(layer.mark == MarkType.bar for layer in layers):
         result["scale"] = True
     domain = None if second else axis_domain(panel, axis)
     if domain is not None:
         return result | {"min": domain[0], "max": domain[1]}
     data = _axis_data(layers, axis)
     marks = [] if second else _marks_on(panel.annotations, axis)
-    if data and marks:
+    if data and marks and log:  # a log axis is fitted to its data by ECharts: widened to whole powers of ten
+        if min(marks) < min(data) or max(marks) > max(data):
+            result |= _whole_decades([*data, *marks])
+    elif data and marks:
         low, high = min(data), max(data)
         if "scale" not in result:
             low, high = min(low, 0.0), max(high, 0.0)
