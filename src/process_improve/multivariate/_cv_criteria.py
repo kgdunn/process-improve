@@ -544,9 +544,9 @@ def _covariance_permutation_pvalues(
     Component ``a`` is tested on the blocks deflated by the ``a - 1`` components before
     it. The statistic is the largest singular value of :math:`\mathbf{X}_a^\top
     \mathbf{Y}_a`, the covariance that NIPALS maximizes; the null permutes the rows of
-    the deflated :math:`\mathbf{Y}_a` while :math:`\mathbf{X}_a` stays fixed. Because
-    :math:`\mathbf{X}_a` is orthogonal to the earlier scores, this is the Freedman-Lane
-    scheme. A test on the undeflated :math:`\mathbf{X}^\top\mathbf{Y}` could not reach
+    the deflated :math:`\mathbf{Y}_a` while :math:`\mathbf{X}_a` stays fixed. It asks
+    whether covariance is left to model after ``a - 1`` components, not how many latent
+    variables the process has. A test on the undeflated :math:`\mathbf{X}^\top\mathbf{Y}` could not reach
     past the first component for a single response, since that matrix has rank one.
 
     A missing cell is held at zero through every deflation, so it adds nothing to the

@@ -12,7 +12,7 @@ that factor's effect is larger than chance, and which variables carry it.
 Two variants ride on the same decomposition:
 
 * ``add_residuals=True`` puts the residual matrix back on each effect before the PCA
-  (APCA / ASCA+), so a score plot shows the scatter around each factor level rather
+  (APCA), so a score plot shows the scatter around each factor level rather
   than the handful of coincident points a pure effect matrix produces.
 * :meth:`ASCA.vasca` ranks the variables by their contribution to a term and walks
   down the ranking, which is a far more powerful test when the effect lives in a few
@@ -166,7 +166,7 @@ class ASCA(BaseEstimator):
         for the coding.
     add_residuals : bool, optional
         If True, add the residual matrix back onto each effect matrix before its PCA
-        (APCA / ASCA+). The effect matrix alone has one distinct row per factor-level
+        (APCA; APCA+ on an unbalanced design). The effect matrix alone has one distinct row per factor-level
         combination, so a score plot of it is a handful of points; adding the residuals
         back restores the scatter and shows whether the levels actually separate.
         Default False.
@@ -212,7 +212,7 @@ class ASCA(BaseEstimator):
     not orthogonal: the split of the shared variation between correlated terms depends
     on how you choose to attribute it, which is the Type I / II / III question. This
     implementation fits every term simultaneously by least squares and reads each term's
-    fitted contribution off that single fit, which is the usual ASCA treatment. It warns
+    fitted contribution off that single fit, as ASCA+ does (Thiel et al., 2017). It warns
     when :attr:`ssq_` does not partition the total, to rounding; the gap is reported as
     ``ssq_["total"]`` minus the sum of the parts. A design whose terms are
     orthogonal without being balanced, such as a fraction fitted for its main effects,
@@ -237,9 +237,13 @@ class ASCA(BaseEstimator):
     ANOVA-simultaneous component analysis: a comparison. *J. Chemometrics*,
     25(10), 561-567.
 
-    Camacho, J., Vitale, R., Morales-Jimenez, D., & Gomez-Llorente, C. (2022).
+    Thiel, M., Féraud, B., & Govaerts, B. (2017). ASCA+ and APCA+: Extensions of ASCA
+    and APCA in the analysis of unbalanced multifactorial designs. *J. Chemometrics*,
+    31(6), e2895.
+
+    Camacho, J., Vitale, R., Morales-Jiménez, D., & Gómez-Llorente, C. (2023).
     Variable-selection ANOVA Simultaneous Component Analysis (VASCA).
-    *Bioinformatics*, 38(1), 295-298.
+    *Bioinformatics*, 39(1), btac795.
     """
 
     # Bound like the PCA / PLS plot methods (ENG-05): a real method on the class, so
@@ -613,6 +617,11 @@ class ASCA(BaseEstimator):
         shared across subset sizes: one rotation produces a per-variable sum of squares vector, and
         every subset's null statistic is a partial sum of it. The whole walk therefore costs the same
         ``n_permutations`` draws as the single-term test, rather than one run per subset size.
+
+        The published procedure (Camacho et al., 2023) ranks the variables by sum of squares too, on
+        autoscaled data, or by F ratio. Here the data are autoscaled only with ``scale=True``:
+        without it, a variable in large units ranks high whatever its effect. The published one also
+        selects the largest subset that is significant, with no correction across the subset sizes.
 
         The sums of squares are those tested. On an unbalanced design they are what the term adds to
         all the others, and not those of :attr:`effect_matrices_`.

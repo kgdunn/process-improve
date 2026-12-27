@@ -72,11 +72,11 @@ def _one_column(values: np.ndarray) -> np.ndarray:
 def _bayes_threshold(mean_in: float, sd_in: float, mean_out: float, sd_out: float, prior_in: float) -> float:
     """Where the in-class and out-of-class densities cross, weighted by the priors.
 
-    This is the classical PLS-DA decision threshold (Perez, Sanchez & Fernandez-Pierna,
-    2009): model the predicted indicator values of the members of a class as
-    ``N(mean_in, sd_in)`` and of everything else as ``N(mean_out, sd_out)``, then put the
-    threshold where ``prior_in * N_in(t) == (1 - prior_in) * N_out(t)``. Taking logs
-    turns that into a quadratic in ``t``::
+    This is a Bayes decision on the predictions of PLS-DA, as in Pérez, Ferré and Boqué (2009),
+    without their allowance for the uncertainty of each prediction: model the predicted
+    indicator values of the members of a class as ``N(mean_in, sd_in)`` and of everything
+    else as ``N(mean_out, sd_out)``, then put the threshold where
+    ``prior_in * N_in(t) == (1 - prior_in) * N_out(t)``. Taking logs turns that into a quadratic in ``t``::
 
         (A - B) t^2 + 2 (B m_in - A m_out) t + (A m_out^2 - B m_in^2 + K) = 0
 
@@ -234,6 +234,10 @@ class PLSDA(ClassifierMixin, PLS):
 
     Brereton, R.G. & Lloyd, G.R. (2014). Partial least squares discriminant analysis:
     taking the magic away. *Journal of Chemometrics* 28:213-225.
+
+    Pérez, N.F., Ferré, J. & Boqué, R. (2009). Calculation of the reliability of
+    classification in discriminant partial least-squares binary classification.
+    *Chemometrics and Intelligent Laboratory Systems* 95:122-128.
 
     Westerhuis, J.A. et al. (2008). Assessment of PLSDA cross validation.
     *Metabolomics* 4:81-89.

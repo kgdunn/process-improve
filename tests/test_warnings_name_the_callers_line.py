@@ -436,6 +436,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: PLS(n_components=2).fit(DESIGN, INTERACTION),
         r"nothing left in Y that X can explain",
     ),
+    "PLS: a target that its components cannot reach": (
+        lambda: PLS(n_components=1).fit(X, X[["a", "b"]]).invert([1.0, -1.0]),
+        r"The model cannot reach y_desired",
+    ),
     "PLS: centering and scaling outside the folds": (
         lambda: PLS.select_n_components(
             X, Y, max_components=2, cv=5, n_repeats=1, scale_inside_folds=False, random_state=0

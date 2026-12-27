@@ -36,10 +36,11 @@ Three design choices from the source method are reproduced:
    kernel makes up about ``gamma / (1 + gamma)`` of the current one. ``gamma = 0``
    recovers the textbook recursive update (Li et al., 2000), re-scaled to the
    training total variance.
-3. **A distance metric** ``distance_`` (after Krzanowski's between-group
+3. **An overlap metric** ``distance_`` (after Krzanowski's between-group
    comparison of principal components) reports, in units of components, how much
    the current subspace still overlaps the original one. It ranges from the
-   component count ``A`` (identical) down to ``0`` (orthogonal), is insensitive
+   component count ``A`` (identical) down to ``0`` (orthogonal), so it falls as the
+   model moves away: the drift is ``A - distance_``. It is insensitive
    to sign flips, and its rate of change over time helps tune ``forgetting_factor``.
 
 Adaptation is driven by two mechanisms, and the model exposes diagnostics for
@@ -65,7 +66,7 @@ so the existing plotting and limit helpers work unchanged.
 References
 ----------
 The kernel PLS recomputation follows Dayal and MacGregor, "Improved PLS
-algorithms", *Journal of Chemometrics*, 11, 73-85, 1997. The subspace distance
+algorithms", *Journal of Chemometrics*, 11, 73-85, 1997. The subspace overlap
 metric follows Krzanowski, "Between-groups comparison of principal components",
 *Journal of the American Statistical Association*, 74, 703-707, 1979. The
 chi-squared moment-matched SPE limit follows Nomikos and MacGregor, "Multivariate
@@ -184,7 +185,7 @@ def _kernel_pca(kernel: np.ndarray, n_components: int) -> tuple[np.ndarray, np.n
 
 
 def _subspace_distance(reference: np.ndarray, current: np.ndarray) -> float:
-    """Krzanowski's subspace-overlap distance between two loading/weight matrices.
+    """Krzanowski's measure of the overlap of two loading/weight subspaces.
 
     Returns ``trace(M0' M M' M0)`` with ``M0 = reference`` and ``M = current``,
     the sum of squared cosines of the angles between the two subspaces. For
@@ -642,7 +643,7 @@ class _AdaptiveModel(_LatentVariableModel):
 
     @property
     def distance_(self) -> pd.Series:
-        """Per-observation subspace overlap with the training model, in units of components."""
+        """Per-observation subspace overlap with the training model, in units of components; it falls with drift."""
         return pd.Series(self._hist_distance, index=self._hist_index, name="Subspace overlap (components)")
 
     @property
@@ -817,7 +818,7 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
     block). Each observation within the limits it learns up to (see
     ``update_when_out_of_control``) updates the EWMA centering / scaling
     vectors and the ``X'X`` kernel; the loadings are recomputed from the kernel
-    and the drift is tracked by :attr:`distance_`.
+    and :attr:`distance_` reports how far they still overlap the training ones.
 
     Parameters
     ----------
@@ -883,7 +884,7 @@ class AdaptivePCA(_AdaptiveModel, TransformerMixin, BaseEstimator):
         The current loadings ``P``.
     distance_ : pd.Series
         Per-update subspace overlap with the training model, in units of components
-        (``n_components`` = identical, ``0`` = orthogonal).
+        (``n_components`` = identical, ``0`` = orthogonal): it falls as the model drifts.
     center_shift_, scale_shift_ : pd.Series
         Preprocessing-drift diagnostics: center migration (training-SD units) and mean
         fractional scale change per observation.
@@ -1116,7 +1117,8 @@ class AdaptivePLS(_AdaptiveModel, RegressorMixin, TransformerMixin, BaseEstimato
     beta_coefficients_ : pd.DataFrame
         The current regression coefficients mapping raw X to raw Y.
     distance_ : pd.Series
-        Per-update subspace overlap (on the weights ``W``) with the training model.
+        Per-update subspace overlap (on the weights ``W``) with the training model, in units
+        of components (``n_components`` = identical, ``0`` = orthogonal): it falls as it drifts.
     center_shift_, scale_shift_ : pd.Series
         Preprocessing-drift diagnostics: X-center migration (training-SD units) and
         mean fractional scale change per observation.

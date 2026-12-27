@@ -66,7 +66,7 @@ __all__ = [
 #:
 #: ``"q2_increment"`` keeps adding components while each one raises the
 #: cumulative cross-validated :math:`Q^2` by at least ``min_q2_increase``;
-#: it is a Wold's-R-style heuristic with an absolute (not relative) threshold.
+#: it is a fixed threshold on the gain in Q2, not the PRESS ratio of Wold's R criterion.
 #:
 #: ``"randomization"`` is Van der Voet's (1994, *Chemom. Intell. Lab. Syst.*
 #: 25(2):313-323) randomization test: under the null that two PLS models have
@@ -942,8 +942,8 @@ def _recommend_n_components_q2(
     and the recommendation is the last component that passed (never fewer than
     one, since a model needs at least one component).
 
-    This is a Wold's-R-style heuristic: parsimonious and cheap, but the
-    threshold is absolute and hand-tuned. Prefer the 1-SE rule
+    This is parsimonious and cheap, but the threshold is absolute and hand-tuned; it is
+    not Wold's R criterion, which is a ratio of PRESS. Prefer the 1-SE rule
     (:func:`_recommend_n_components_one_se`) when per-fold errors are available.
     Entry ``i`` of the curve must belong to ``i + 1`` components; see
     :func:`_component_curve`.
@@ -1053,7 +1053,7 @@ def _vandervoet_randomization(
     is random, so the permutation distribution of ``T = sum_i D_i`` is
     obtained by flipping each ``D_i``'s sign with probability 1/2 over
     ``n_permutations`` draws. The *p*-value is the right-tail probability
-    of seeing a sum as large as the observed one (``T_obs >= T_perm``);
+    of seeing a sum as large as the observed one (``T_perm >= T_obs``);
     the recommendation is the smallest ``a`` whose ``p > alpha`` -
     statistically indistinguishable from the reference, but more
     parsimonious.
@@ -1234,7 +1234,7 @@ def _model_method(fn: Callable[..., Any]) -> Callable[..., Any]:
 def _scale_block_contributions(blocks: dict[str, np.ndarray], scaling: str) -> dict[str, np.ndarray]:
     """Apply a contribution-plot scaling jointly across every block.
 
-    The scalings are those of Miller, Swanson and Heckler (1994). Both are taken
+    The scalings are those of Miller, Swanson and Heckler (1998). Both are taken
     over the blocks together, not one block at a time: a super score pools all
     the blocks, so scaling each block separately would make bars from different
     blocks incomparable, which is the one thing a multi-block contribution plot

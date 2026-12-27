@@ -6418,9 +6418,9 @@ def _tpls_written_out(
     """TPLS written out, for any number of Z groups and one Y block: each component, and what it explains.
 
     ``stop`` is ``(max_iter, tol)``. Sums of squares and R2 are per column, R2 relative to the
-    block before the first component. The VIP of a block weights each component by the mean,
-    over the groups, of the mean R2 of each group's columns, and its width counts the columns
-    that vary (#913, #1144).
+    block before the first component. The VIP of a block weights each component by the fraction
+    it explains of the whole block's sum of squares, and its width counts the columns that vary
+    (#913, #1144).
     """
     scaling, seen, left = _tpls_prepared(d_matrix, blocks, skip_f)
 
@@ -6461,12 +6461,18 @@ def _tpls_written_out(
         for block, by_key in left.items()
     }
     for block, loadings in (("D", found["s"]), ("F", found["p_f"])):
-        weights = np.array([np.mean([np.nanmean(r2) for r2 in entry[block].values()]) for entry in found["r2"]])
+        weights = _tpls_block_r2(found, block)
         stacked = np.vstack(list(loadings.values()))
         vip = np.sqrt(_tpls_vip_width(scaling, block) * (stacked**2 @ weights) / weights.sum())
         ends = np.cumsum([len(values) for values in loadings.values()])
         found["vip", block] = dict(zip(loadings, np.split(vip, ends[:-1]), strict=True))
     return found
+
+
+def _tpls_block_r2(found: dict, block: str) -> np.ndarray:
+    """Each component's R2 of a whole block: the drop in the sum of squares of all its cells, over the first."""
+    left = [np.concatenate(list(entry[block].values())).sum() for entry in found["sums_of_squares"]]
+    return np.array([(before - after) / left[0] for before, after in itertools.pairwise(left)])
 
 
 def _tpls_vip_width(scaling: dict, block: str) -> int:
@@ -6684,15 +6690,12 @@ def _tpls_t2_limit(conf_level: float, n_components: int, n_rows: int) -> float:
 def _tpls_summary_by_hand(expected: dict, settings: tuple[int, bool], cumulative: bool, ms: float) -> str:
     """Write the text of ``display_results`` for a model written out, each component taking ``ms``.
 
-    Each block's R2 is the mean, over its groups, of the mean R2 of a group's columns, summed
-    over the components so far when ``cumulative``. ``settings`` is ``(max_iter, skip_f)``.
+    Each block's R2 is the fraction explained of the block's sum of squares, summed over the
+    components so far when ``cumulative``. ``settings`` is ``(max_iter, skip_f)``.
     """
     iterations, n_rows = expected["iterations"], len(expected["t"])
     n_components, with_z = len(iterations), bool(expected["r2"][0]["Z"])
-    r2 = {
-        block: np.array([np.mean([np.nanmean(v) for v in entry[block].values()] or [0.0]) for entry in expected["r2"]])
-        for block in "DZFY"
-    }
+    r2 = {block: _tpls_block_r2(expected, block) for block in ("DZFY" if with_z else "DFY")}
     if cumulative:
         r2 = {block: np.cumsum(values) for block, values in r2.items()}
         header = "LV #   sum(R2: D) sum(R2: Z) sum(R2: F) sum(R2: Y)|    ms [iter]"
@@ -7052,6 +7055,18 @@ class TestTPLSWrittenOut:
             assert model.display_results() == summary
         assert ("** (max iter reached)" in summary) == (max_iter < 500)
 
+    def test_the_summary_of_a_z_block_that_does_not_vary(self) -> None:
+        """No component explains a fraction of nothing: the R2 of such a Z is NaN, without a division warning."""
+        d_matrix, blocks = _t_shaped(gaps=False)
+        blocks["Z"]["C"][:] = 1.0
+        with pytest.warns(UserWarning, match="no variance"):
+            model = TPLS(n_components=2, d_matrix=d_matrix).fit(DataFrameDict(blocks))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            summary = model.display_results()
+        rows = [line.split() for line in summary.splitlines() if line.startswith("LV ")][1:]
+        assert [row[3] for row in rows] == ["nan", "nan"]
+
     def test_a_model_fitted_before_zero_weight_keeps_the_vip_width_it_had(self) -> None:
         """A VIP's width counts the columns that vary (#1144); a model fitted before then counts every column.
 
@@ -7081,7 +7096,7 @@ class TestTPLSWrittenOut:
         assert list(found) == ["D", "F", "Z", "Y"]
         assert found["Z"] == found["Y"] == {}
         for block, names in (("D", "columns"), ("F", "index")):
-            weights = np.array([np.mean([np.nanmean(r2) for r2 in entry[block].values()]) for entry in expected["r2"]])
+            weights = _tpls_block_r2(expected, block)
             vip = np.sqrt(_tpls_vip_width(expected["scaling"], block) * (direct[block] ** 2 @ weights) / weights.sum())
             ends = np.cumsum([d.shape[1 if block == "D" else 0] for d in d_matrix.values()])
             assert list(found[block]) == list(d_matrix)
@@ -7598,6 +7613,19 @@ def test_score_plot_3d_with_highlights(fixture_pca_for_plots: PCA) -> None:
     assert isinstance(fig, go.Figure)
     # Default scores trace + the highlighted trace (3D path has no ellipse).
     assert len(fig.data) >= 2
+
+
+@pytest.mark.parametrize("components", [(1, 2, 3), (3, 1, 2)])
+def test_score_plot_3d_names_the_component_on_each_axis(
+    fixture_pca_for_plots: PCA, components: tuple[int, int, int]
+) -> None:
+    """#1992: the second axis was given the title of the first, though it drew the second component."""
+    fig = fixture_pca_for_plots.score_plot(*components)
+    scene, scores = fig.layout.scene, fixture_pca_for_plots.scores_
+    titles = [axis.title.text for axis in (scene.xaxis, scene.yaxis, scene.zaxis)]
+    assert titles == [f"PC {component}" for component in components]
+    for drawn, component in zip((fig.data[0].x, fig.data[0].y, fig.data[0].z), components, strict=True):
+        np.testing.assert_array_equal(drawn, scores[component])
 
 
 @pytest.mark.parametrize("plot_method", ["score_plot", "spe_plot", "t2_plot"])
@@ -11577,12 +11605,164 @@ def test_pls_invert_by_hand() -> None:
     assert moved.hotellings_t2 == pytest.approx(np.sum(shifted**2 / variances), rel=1e-10)
 
 
+def _three_responses(units: float = 1.0) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Thirty rows of five columns, and three responses that no two directions of X explain in full."""
+    rng = np.random.default_rng(5)
+    X = pd.DataFrame(rng.standard_normal((30, 5)), columns=[f"x{k}" for k in range(5)])
+    noise = 0.2 * rng.standard_normal((30, 3))
+    Y = pd.DataFrame(X.to_numpy() @ rng.standard_normal((5, 3)) + noise, columns=["y0", "y1", "y2"])
+    return X, (Y + np.array([0.0, 50.0, 1e6])) * units
+
+
+@pytest.mark.parametrize("units", [1.0, 3.0, 7.0, 0.1, 1e-9])
+@pytest.mark.parametrize("scale", [True, False], ids=["scaled", "centered"])
+def test_pls_invert_warns_of_a_target_it_cannot_reach(units: float, scale: bool) -> None:
+    """#1992: two components reach a plane of the three responses; another target gets the nearest point of it.
+
+    The nearest point is the least-squares fit of the scaled target on the two Y-loading vectors. ``y_hat``
+    was documented to equal the target, and nothing said that it did not.
+    """
+    X, Y = _three_responses(units)
+    center, spread = Y.mean(), Y.std(ddof=1) if scale else pd.Series(1.0, index=Y.columns)
+    offset = pd.Series(0.0 if scale else center, index=Y.columns)  # a fit that is not scaled gets centered blocks
+    pls = PLS(n_components=2, scale=scale).fit(X if scale else X - X.mean(), Y - offset)
+    wanted = center + Y.std(ddof=1) * [2.0, -1.0, 1.5]
+    C = pls.y_loadings_.to_numpy()
+    z = ((wanted - center) / spread).to_numpy()
+    nearest = C @ np.linalg.lstsq(C, z, rcond=None)[0]
+    given = (center + spread * nearest - offset).to_numpy()
+    worst = int(np.argmax(np.abs(nearest - z)))
+    asked = float((wanted - offset).iloc[worst])
+    assert abs(nearest - z)[worst] > 0.1 * float((Y.std(ddof=1) / spread).iloc[worst])
+    with pytest.warns(SpecificationWarning, match="cannot reach") as record:
+        result = pls.invert(wanted - offset)
+    np.testing.assert_allclose(result.y_hat.to_numpy(), given, rtol=1e-9)
+    expected = (
+        "The model cannot reach y_desired: its 2 component(s) reach only some combinations of its 3 targets. "
+        "At x_new the largest miss, on the Y scale of the fit, is in "
+        f'"y{worst}": {asked:.6g} asked for, {given[worst]:.6g} predicted, '
+        f"{abs(given[worst] - asked):.3g} off. Compare y_hat with y_desired before using x_new."
+    )
+    assert [str(warning.message) for warning in record] == [expected]
+
+
+@pytest.mark.parametrize("units", [1.0, 3.0, 7.0, 0.1, 1e-9])
+@pytest.mark.parametrize("scale", [True, False], ids=["scaled", "centered"])
+def test_pls_invert_says_nothing_of_a_target_it_reaches(units: float, scale: bool) -> None:
+    """One response, as many components as responses, and a target in the plane of too few components: no warning.
+
+    The last includes the responses' means, 0 when scaled, and a miss of a billionth of a standard deviation;
+    a miss of a millionth is not rounding, and warns.
+    """
+    X, Y = _three_responses(units)
+    if not scale:
+        X, Y = X - X.mean(), Y - Y.mean()
+    sd = Y.std(ddof=1)
+    far = Y.mean() + sd * [2.0, -1.0, 1.5]
+    two = PLS(n_components=2, scale=scale).fit(X, Y)
+    C = two.y_loadings_.to_numpy()
+    off_plane = np.cross(C[:, 0], C[:, 1])
+    off_plane /= np.abs(off_plane).max()
+    unit = sd if scale else float(sd.max())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for n_components in (1, 2, 4):
+            one = PLS(n_components=n_components, scale=scale).fit(X, Y[["y0"]]).invert(far["y0"])
+            assert one.y_hat["y0"] == pytest.approx(far["y0"], rel=1e-9)
+        for n_components in (3, 4):
+            y_hat = PLS(n_components=n_components, scale=scale).fit(X, Y).invert(far).y_hat
+            np.testing.assert_allclose(y_hat, far, rtol=1e-9)
+        reached = two.predict(X.iloc[[3]]).iloc[0]
+        for target in (reached, Y.mean(), reached + 1e-9 * off_plane * unit):
+            np.testing.assert_allclose(two.invert(target).y_hat, target, rtol=1e-7, atol=1e-8 * float(sd.max()))
+    with pytest.warns(SpecificationWarning, match="cannot reach"):
+        two.invert(reached + 1e-6 * off_plane * unit)
+
+
+def test_pls_invert_names_the_miss_beside_a_response_left_out() -> None:
+    """A response with nothing observed is no target: it is not counted, and the miss is named past it."""
+    X, Y = _three_responses()
+    Y.insert(0, "empty", np.nan)
+    with pytest.warns(UserWarning, match="empty"):
+        one = PLS(n_components=1).fit(X, Y)
+    C = one.y_loadings_.to_numpy()[1:, 0]
+    z = np.array([0.1, 0.2, 4.0])
+    wanted = Y.mean() + Y.std(ddof=1) * [0.0, *z]
+    worst = int(np.argmax(np.abs(C * (C @ z) / (C @ C) - z)))
+    with pytest.warns(SpecificationWarning, match=rf'of its 3 targets\..* the largest miss, .* is in "y{worst}": '):
+        one.invert(wanted)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        one.invert(Y.mean() + Y.std(ddof=1) * [0.0, *C])
+
+
+def test_pls_invert_reaches_a_target_past_loadings_that_are_rounding_error() -> None:
+    """Four responses, two of them combinations of the others: the model reaches the first row's four values.
+
+    Y has a mean of 100, so its last digits leave the Y-loadings a direction that is rounding error. The product
+    with an explicit pseudo-inverse missed the target by 5% of a standard deviation in one of these ten fits.
+    """
+    for seed in range(10):
+        rng = np.random.default_rng(seed)
+        X = rng.standard_normal((20, 6))
+        latent = X @ rng.standard_normal((6, 2)) + 0.3 * rng.standard_normal((20, 2))
+        Y = 100.0 + latent @ rng.standard_normal((2, 4))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            y_hat = PLS(n_components=4).fit(X, Y).invert(Y[0]).y_hat.to_numpy()
+        np.testing.assert_allclose((y_hat - Y[0]) / Y.std(axis=0), np.zeros(4), atol=1e-9)
+
+
+def _responses_of_three_sizes(seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Centered X and three centered responses whose sizes are 1e-6, 1 and 1e6."""
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(40, 6))
+    Y = X @ rng.normal(size=(6, 3)) + 0.3 * rng.normal(size=(40, 3))
+    return X - X.mean(axis=0), (Y - Y.mean(axis=0)) * [1e-6, 1.0, 1e6]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_pls_invert_reaches_a_small_response_beside_a_large_one(seed: int) -> None:
+    """A target the model predicts for some row is reached in every response, however much their sizes differ.
+
+    The least-squares solve is accurate relative to the largest response: on unscaled responses of sizes 1e-6
+    and 1e6 it left the small one up to 1e-3 of a standard deviation off a target that is reached.
+    """
+    X, Y = _responses_of_three_sizes(seed)
+    pls = PLS(n_components=4, scale=False).fit(X, Y)
+    target = pls.predict(X[:1]).to_numpy()[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = pls.invert(target)
+    assert np.abs((result.y_hat.to_numpy() - target) / Y.std(axis=0)).max() < 1e-9
+
+
+def test_pls_invert_warns_of_a_miss_in_a_small_response_beside_a_large_one() -> None:
+    """A miss is judged at the size of its own response: 20 standard deviations of a small one are no rounding error.
+
+    Two components reach a plane of the three responses. The target is a point of that plane moved along its
+    normal until the smallest response is 20 of its standard deviations off, so the model cannot reach it; the
+    two larger responses then miss by far less than a standard deviation of theirs.
+    """
+    X, Y = _responses_of_three_sizes(0)
+    pls = PLS(n_components=2, scale=False).fit(X, Y)
+    C = pls.y_loadings_.to_numpy()
+    normal = np.linalg.svd(C)[0][:, -1]  # the direction of the responses that no score moves
+    off = 20 * Y.std(axis=0)[0] / abs(normal[0]) * normal
+    assert np.abs(off[1:] / Y.std(axis=0)[1:]).max() < 1e-3
+    target = pls.predict(X[:1]).to_numpy()[0] + off
+    with pytest.warns(SpecificationWarning, match=r'cannot reach y_desired.*largest miss.* is in "'):
+        result = pls.invert(target)
+    assert np.abs((result.y_hat.to_numpy() - target + off) / Y.std(axis=0)).max() < 1e-9  # the plane's nearest point
+
+
 def test_pls_invert_null_space_has_numpys_rank_tolerance() -> None:
     """The null space is the dimensions past the rank of C', at numpy's ``matrix_rank`` tolerance.
 
     In units of 1e-4, two targets nearly proportional to each other give C' a second singular
     value about 1e-9 times the first: far above that tolerance (``3 * eps * s_1``), so the rank
-    is 2, though below ``3 * eps / s_1``.
+    is 2, though below ``3 * eps / s_1``. The model then reaches any two targets, so ``invert`` does
+    not warn of the rounding error that so small a singular value leaves in ``y_hat``.
     """
     X, _ = _pls_block(n=15)
     X = X - X.mean()
@@ -11593,7 +11773,9 @@ def test_pls_invert_null_space_has_numpys_rank_tolerance() -> None:
     singular = np.linalg.svd(Q, compute_uv=False)
     assert 3 * np.finfo(float).eps * singular[0] < singular[1] < 3 * np.finfo(float).eps / singular[0]
     assert np.linalg.matrix_rank(Q) == 2
-    assert pls.invert([1e-4, 2e-4]).null_space_dimension == 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert pls.invert([1e-4, 2e-4]).null_space_dimension == 1
 
 
 def test_pls_invert_refuses_a_target_or_a_move_it_cannot_use_in_full() -> None:

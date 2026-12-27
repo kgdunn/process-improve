@@ -25,7 +25,7 @@ from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted, validate_data
 from tqdm import tqdm
 
-from .._linalg import relative_tolerance, safe_inverse
+from .._linalg import is_negligible, relative_tolerance, safe_inverse
 from .._random import sklearn_random_state
 from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
@@ -332,6 +332,24 @@ def _former_keyword(estimator: str, former: dict[str, bool], warn_on_uncentered:
 
 #: The arrays _fit_nipals fills in, a column per component.
 _COMPONENT_ARRAYS = ("_scores", "y_scores_", "_x_weights", "y_weights_", "_x_loadings", "y_loadings_")
+
+
+def _least_norm_scores(q: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Return the scores ``tau`` of least norm for which ``tau @ q`` is nearest ``y`` (least squares).
+
+    ``lstsq`` is accurate relative to the largest response. Solving again for what is left gives the digits
+    back to a response that is many decades smaller (unscaled Y); a step adds nothing when ``y`` is not reached.
+    """
+    tau = np.linalg.lstsq(q.T, y)[0]
+    for _ in range(2):
+        tau = tau - np.linalg.lstsq(q.T, tau @ q - y)[0]
+    return tau
+
+
+def _misses_a_target(miss: np.ndarray, y: np.ndarray, reach: np.ndarray) -> bool:
+    """Say whether a response's miss is more than rounding error at the size of that response's own target and reach."""
+    scales = np.vstack([y, reach]).T  # one row per target
+    return not all(is_negligible(off, scale) for off, scale in zip(miss, scales, strict=True))
 
 
 class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator):
@@ -1707,10 +1725,17 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         directions and the inversion is underdetermined: a whole
         ``(A - r)``-dimensional family of input vectors yields the same
         prediction. That family is the *null space*. This method returns the
-        minimum-norm (direct-inversion) solution together with an orthonormal
+        direct-inversion solution, whose scores have the smallest Euclidean norm
+        (not the smallest Hotelling's T²), together with an orthonormal
         basis for the null space, so callers can move along it to satisfy
         secondary criteria (cost, safety, operability) without changing the
         predicted response.
+
+        A model whose Y-loadings have a lower rank than there are responses (more
+        responses than components, for example) reaches only some targets. For any
+        other, the solution predicts the nearest response it can reach (least
+        squares, on the Y scale of the fit), and a ``SpecificationWarning`` gives
+        the largest miss.
 
         For a single response (``r = 1``), García-Carrión et al. (2025) proved
         that this null space is the same linear space as the *orthogonal space*
@@ -1731,8 +1756,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             null-space dimension). When given, the returned solution is
             ``tau_direct_inversion + null_space_basis @ null_space_coordinates``
             reconstructed into the input space. All such solutions yield the same
-            predicted response. When omitted, the minimum-norm (direct-inversion)
-            solution is returned.
+            predicted response. When omitted, the direct-inversion solution is
+            returned.
 
         Returns
         -------
@@ -1746,8 +1771,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
                 The score vector (tau) of the solution.
             ``y_hat`` : pd.Series of length n_targets
                 The model's prediction at ``x_new``; equals ``y_desired`` up to
-                numerical error, a check that the inversion is consistent. NaN
-                for a response the fit left out, as :meth:`predict` gives it.
+                numerical error when the model can reach it, and is the nearest
+                response it can reach otherwise. NaN for a response the fit left
+                out, as :meth:`predict` gives it.
             ``null_space_basis`` : pd.DataFrame of shape (A, A - r)
                 Orthonormal basis of the null space, in score coordinates. Empty
                 (zero columns) when ``A == r`` and the solution is unique.
@@ -1822,8 +1848,13 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
         # Score -> scaled-Y map: y_scaled = tau @ q_map, with q_map [A x M].
         q_map = np.asarray(self.y_loadings_).T
-        # Minimum-norm (direct-inversion) score, tau_DI [1 x A] (paper Eq. 9).
-        tau = y_des_scaled[:, targeted] @ np.linalg.pinv(q_map[:, targeted])
+        # Minimum-norm (direct-inversion) score, tau_DI [1 x A] (paper Eq. 9): least squares when no score gives y.
+        # An explicit pinv(Q) misses a target that is reached, by up to 8% of a standard deviation in simulations,
+        # where some responses are combinations of the others: Q then has a direction that is rounding error.
+        # numpy's default cut-off for such a direction is the one of the rank below.
+        q_targeted, y_targeted = q_map[:, targeted], y_des_scaled[0, targeted]
+        tau = _least_norm_scores(q_targeted, y_targeted)[np.newaxis, :]
+        miss = (tau @ q_targeted)[0] - y_targeted  # one value per target, in the units of the fit
 
         # Null-space basis: score directions g with g @ q_map = 0 (paper Eq. 14).
         # The left singular vectors of q_map for its zero singular values span it.
@@ -1834,7 +1865,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         null_space_basis = u_mat[:, rank:]  # [A x (A - rank)]
         null_space_dimension = null_space_basis.shape[1]
 
-        # Optionally move along the null space; every such point predicts y_desired.
+        # Optionally move along the null space; every such point has the same prediction.
         if null_space_coordinates is not None:
             coords = np.atleast_1d(np.asarray(null_space_coordinates, dtype=float))
             if coords.shape[0] != null_space_dimension:
@@ -1857,8 +1888,24 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         )
         x_new = np.where(left_out, np.nan, x_new)
 
-        # Prediction at the solution (should equal y_desired up to rounding); _in_y_units reads columns by position.
+        # Prediction at the solution; _in_y_units reads columns by position.
         y_hat = self._in_y_units(pd.DataFrame(tau @ q_map)).to_numpy()  # [1 x M]
+
+        # Each response's miss is judged against its own target and what one standard deviation of each score moves
+        # that response by, so that neither the units of Y, nor a target at its mean (0 when scaled), nor a response
+        # many decades larger makes rounding error look like a miss, or a miss like rounding error.
+        reach = self.scaling_factor_for_scores_.to_numpy()[:, np.newaxis] * q_targeted
+        if _misses_a_target(miss, y_targeted, reach):
+            worst = int(np.flatnonzero(targeted)[np.argmax(np.abs(miss))])
+            asked, given = float(y_des_df.to_numpy()[0, worst]), float(y_hat[0, worst])
+            warnings.warn(
+                f"The model cannot reach y_desired: its {len(component_names)} component(s) reach only some "
+                f"combinations of its {len(miss)} targets. At x_new the largest miss, on the Y scale of the fit, is in "
+                f'"{target_names[worst]}": {asked:.6g} asked for, {given:.6g} predicted, {abs(given - asked):.3g} off. '
+                "Compare y_hat with y_desired before using x_new.",
+                SpecificationWarning,
+                stacklevel=user_stacklevel(),
+            )
 
         # The T² diagnose would give x_new, by fit's rule for a component with no spread (#1026).
         t2 = float(np.sum((tau.ravel() / _t2_score_sd(self.scaling_factor_for_scores_.to_numpy())) ** 2))
@@ -1946,8 +1993,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             See :data:`~process_improve.multivariate._common.SelectionRule`
             for the rule semantics. ``"1se"`` is the default; ``"min"`` is the
             argmin RMSECV (the pre-1.28 default, prone to running to the
-            maximum component count); ``"q2_increment"`` is the Wold's-R-style
-            cumulative-Q² threshold; ``"randomization"`` is Van der Voet's
+            maximum component count); ``"q2_increment"`` is a threshold
+            on the gain in cumulative Q²; ``"randomization"`` is Van der Voet's
             (1994) permutation test (uses ``n_permutations`` and ``alpha``)
             that picks the smallest model whose predictive ability is
             statistically indistinguishable from the reference (argmin
@@ -2519,7 +2566,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               ``covariance_permutation``, ``subspace_stability``) with the recommended
               ``n_components``, the ``rule`` and the ``question`` it answers. The
               structural rules count leading components that pass, stopping at the first
-              failure, and can return 0. For ``subspace_stability``, a pair of components
+              failure, and can return 0. The predictive rules (the first three) do not compare
+              with a model of no components, so they return at least 1, also for a Y that X
+              does not predict. For ``subspace_stability``, a pair of components
               that swap inside a stable span (the span of the first fails, the span of
               both passes) counts as two. ``q2_1se`` and ``van_der_voet`` pool the errors of
               several responses after dividing each response's by its standard deviation, the

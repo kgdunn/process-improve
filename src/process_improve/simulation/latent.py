@@ -19,7 +19,7 @@ known in closed form (:meth:`LatentStructure.population_coefficients` and
 
 The loadings are columns of a Hadamard matrix scaled to unit length, so every entry is
 :math:`\pm 1/\sqrt{K}`. Every X column then has the same variance, and autoscaling, which
-PCA and PLS apply by default, is a uniform rescale that leaves the structure unchanged.
+PLS applies by default and the caller applies before PCA, is a uniform rescale that leaves the structure unchanged.
 With loadings of unequal row norms, autoscaling makes the noise heteroscedastic, and a
 PLS model of the autoscaled data then needs more components than there are latent
 variables to reach the best linear predictor, so the number of latent variables the
