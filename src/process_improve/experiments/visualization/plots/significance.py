@@ -16,6 +16,7 @@ import numpy as np
 from scipy import integrate, optimize, special, stats
 
 from process_improve.experiments._analyses.lenth import _pseudo_standard_error, lenth_margins
+from process_improve.experiments.effect_estimates import _plotting_positions
 from process_improve.experiments.visualization.plots.design_quality import _pretty_term
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DOE_PALETTE
@@ -462,7 +463,8 @@ def _noise_slope(lenth: dict[str, Any] | None, effects: list[float]) -> float:
 class HalfNormalPlot(BasePlot):
     """Half-normal probability plot of absolute effects.
 
-    Plots ordered absolute effects against half-normal quantiles.
+    Plots ordered absolute effects against half-normal quantiles, the ``i``-th smallest of
+    ``n`` at the probability ``(i - 1/2) / n``.
     The reference line leaves the origin with Lenth's pseudo standard error as
     its slope: the line that effects of noise alone fall along. Significant
     effects lie far above it, and are named beside their markers: those beyond
@@ -495,10 +497,7 @@ class HalfNormalPlot(BasePlot):
         names = [n for n, _ in sorted_items]
         abs_vals = [v for _, v in sorted_items]
 
-        n = len(abs_vals)
-        # Half-normal quantiles: use probabilities (i - 0.5) / n
-        probs = [(i + 0.5) / n for i in range(n)]
-        quantiles = [float(stats.halfnorm.ppf(p)) for p in probs]
+        quantiles = stats.halfnorm.ppf(_plotting_positions(len(abs_vals))).tolist()
 
         judged = _judged(lenth, effects, self.confidence_level) if self.highlight_significant else None
         significant_set = set(judged.active) if judged else set()
@@ -584,6 +583,7 @@ class DanielPlot(BasePlot):
 
     Non-zero (significant) effects deviate from the straight line
     through the origin, whose slope is Lenth's pseudo standard error.
+    The ``i``-th smallest of ``n`` effects is at the probability ``(i - 1/2) / n``.
     This is the full-normal variant of the half-normal plot: it colors and names the same
     effects, those beyond Lenth's margin of error at the plot's ``confidence_level``, and draws
     that margin on each side of zero.
@@ -611,9 +611,7 @@ class DanielPlot(BasePlot):
         names = [n for n, _ in sorted_items]
         vals = [v for _, v in sorted_items]
 
-        n = len(vals)
-        probs = [(i + 0.5) / n for i in range(n)]
-        quantiles = [float(stats.norm.ppf(p)) for p in probs]
+        quantiles = stats.norm.ppf(_plotting_positions(len(vals))).tolist()
 
         judged = _judged(lenth, effects, self.confidence_level) if self.highlight_significant else None
         significant_set = set(judged.active) if judged else set()

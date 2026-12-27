@@ -4254,7 +4254,7 @@
       "quote": "Point 1 Weight 171 Cumulative Probability 5%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4268,7 +4268,7 @@
       "quote": "Point 2 Weight 172 Cumulative Probability 15%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4282,7 +4282,7 @@
       "quote": "Point 3 Weight 188 Cumulative Probability 25%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4296,7 +4296,7 @@
       "quote": "Point 4 Weight 194 Cumulative Probability 35%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4310,7 +4310,7 @@
       "quote": "Point 5 Weight 199 Cumulative Probability 45%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4324,7 +4324,7 @@
       "quote": "Point 6 Weight 200 Cumulative Probability 55%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4338,7 +4338,7 @@
       "quote": "Point 7 Weight 206 Cumulative Probability 65%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4352,7 +4352,7 @@
       "quote": "Point 8 Weight 219 Cumulative Probability 75%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4366,7 +4366,7 @@
       "quote": "Point 9 Weight 234 Cumulative Probability 85%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     },
@@ -4380,7 +4380,7 @@
       "quote": "Point 10 Weight 235 Cumulative Probability 95%"
      },
      "check": {
-      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects at these positions and its residuals at scipy's (Filliben's), but has no probability plot of a sample's own values",
+      "manual": "a plotting position of the data, 100(i - 1/2)/n for the i-th smallest of n = 10; the library places a fit's effects and its residuals at these positions, but has no probability plot of a sample's own values",
       "cause": "library_gap"
      }
     }
@@ -10885,7 +10885,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
@@ -10900,7 +10900,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
@@ -10915,7 +10915,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
@@ -10930,7 +10930,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
@@ -10945,7 +10945,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
@@ -10960,7 +10960,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
@@ -10975,7 +10975,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
@@ -10990,7 +10990,7 @@
       "quote": "the P_i from the formula given earlier are 6.25, 18.75, 31.25, 43.75, 56.25, 68.75, 81.25, and 93.75 percent"
      },
      "check": {
-      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at scipy's (Filliben's) positions instead, and no check reads a plot",
+      "manual": "a plotting position of the residuals, 100(i - 1/2)/8 for the i-th smallest; the library's normal probability plot of residuals places them at these positions, and no check reads a plot",
       "cause": "library_gap"
      }
     },
