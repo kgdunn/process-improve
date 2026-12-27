@@ -149,13 +149,33 @@ def test_a_blank_reading_is_left_out():
     np.testing.assert_allclose(with_blank, [signal_to_noise([20.0, 30.0], "nominal"), 10 * np.log10(100)])
 
 
-def test_the_edges_are_infinite_or_undefined_without_a_warning():
+def test_a_reading_of_zero_is_read_where_the_ratio_has_a_value_and_one_reading_has_no_variance():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert signal_to_noise([0.0, 1.0], "larger") == -np.inf
-        assert signal_to_noise([0.0, 0.0], "smaller") == np.inf
-        assert signal_to_noise([5.0, 5.0], "nominal") == np.inf
+        assert signal_to_noise([0.0, 2.0], "smaller") == pytest.approx(-10 * np.log10(2.0))
+        assert signal_to_noise([0.0, 2.0], "nominal") == pytest.approx(10 * np.log10(1 / 2))
         assert np.isnan(signal_to_noise([5.0], "nominal"))
+        assert np.isnan(signal_to_noise([[5.0, 6.0], [np.nan, np.nan]], "larger")).tolist() == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("readings", "kind", "message"),
+    [
+        ([-5.0, -5.1], "larger", "kind='larger' .* needs readings above 0; the readings are -5, -5.1"),
+        ([[1.0, 2.0], [0.0, 5.0]], "larger", r"the readings of row 1 \(counted from 0\) are 0, 5"),
+        ([-1.0, 1.0], "smaller", "kind='smaller' .* 0 or more that are not all 0; the readings are -1, 1"),
+        ([0.0, 0.0], "smaller", "not all 0; the readings are 0, 0"),
+        ([5.0, 5.0], "nominal", "kind='nominal' .* not all alike; the readings are 5, 5"),
+        ([0.1 + 0.2, 0.3], "nominal", "not all alike"),
+        ([-1.0, 1.0], "nominal", "0 or more"),
+        ([0.0], "nominal", "0 or more"),
+        ([[5.0, 5.0, np.nan], [4.0, 5.0, 6.0]], "nominal", "row 0 .* are 5, 5"),
+    ],
+)
+def test_readings_the_ratio_has_no_meaning_for_are_refused_by_name(readings, kind, message):
+    """Readings of -5 and -5.1 scored 14.06 dB for larger is better, as +5 and +5.1 do."""
+    with pytest.raises(ValueError, match=message):
+        signal_to_noise(readings, kind)
 
 
 @pytest.mark.parametrize(

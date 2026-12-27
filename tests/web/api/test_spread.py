@@ -181,6 +181,13 @@ def test_larger_is_better_of_a_reading_of_zero_is_no_ratio(api):
     assert flat["mean"] == 5.5
 
 
+def test_a_setting_with_a_reading_below_zero_has_no_ratio_and_the_others_keep_theirs(api):
+    """Readings of -5 and -11 had the ratio of 5 and 11: the square loses the sign."""
+    readings = [[20, 30], [-5, -11], [26, 24], [15, 5]]
+    settings = analysed(api, "maximize", readings)["spread"]["settings"]
+    assert [s["runs"] for s in settings if s["sn"] is None] == [[3, 4]]
+
+
 # --------------------------------------------------------------------------- other designs
 def test_a_replicated_taguchi_array_at_three_levels_has_three_levels_a_factor(api):
     design = api.ok(

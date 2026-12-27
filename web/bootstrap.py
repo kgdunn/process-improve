@@ -5305,7 +5305,10 @@ def _std_dev(values: np.ndarray) -> float:
 def _readings_at(at: pd.Series, values: np.ndarray, runs: np.ndarray, spec: dict, kind: str | None) -> dict[str, Any]:
     """Sum up the readings at one setting: where it is, its runs, and its readings' mean, spread and ratio."""
     s = _std_dev(values)
-    ratio = None if kind is None else float(signal_to_noise(values, kind))  # type: ignore[arg-type]
+    try:
+        ratio = None if kind is None else float(signal_to_noise(values, kind))  # type: ignore[arg-type]
+    except ValueError:  # readings the ratio has no meaning for: all alike, negative, or 0 where it divides by them
+        ratio = None
     return {
         "settings": {f["name"]: _level_name(f, at[f["name"]]) for f in spec["factors"]},
         "runs": runs.tolist(),
