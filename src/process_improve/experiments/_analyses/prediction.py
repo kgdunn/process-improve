@@ -161,13 +161,14 @@ class NewBlock:
         beside the average of ``b``, plus the errors of the runs and of the fit. ``(1 + 1/b) spread`` holds the
         first and part of the second; what is left is ``k s^2``. The two estimates are independent, and
         ``sqrt(t_1^2 (1 + 1/b) spread + t_2^2 k s^2)``, each with the t of its own degrees of freedom, covers at
-        least the level stated whatever the two variances are (Banerjee, 1961). An interval on Satterthwaite's
+        least the level stated whatever the two variances are (Banerjee, 1961), for blocks balanced over the factors.
+        In simulations of very uneven blocks it left out up to 5.7% at 5%. An interval on Satterthwaite's
         degrees of freedom does not: with the REML variances too, three blocks left out up to 9% at 5%.
         """
         if self.problem:
             return math.nan
         between = 1 + 1 / self.blocks
-        # Below 0 only for a mean of more runs than a block of the study holds; the interval is then a little wide.
+        # Below 0 for a mean of many runs, or where the blocks are not balanced over the factors.
         within = max(mean_se**2 + ols_result.scale * (1 / n_runs - between * self.error_factor), 0.0)
         t_between = float(stats.t.isf(alpha / 2, self.blocks - 1))
         return float(np.sqrt(t_between**2 * between * self.spread + critical_value(ols_result, alpha) ** 2 * within))

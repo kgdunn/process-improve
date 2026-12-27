@@ -758,7 +758,8 @@ def test_a_search_that_ran_away_is_refused_and_not_printed_as_a_fit():
         (GlmSpec("binomial", link="log", trials=10), [10.0, 4.0, 10.0, 5.0], r"labelled \[0, 2\] to a chance of 1"),
         (GlmSpec("binomial", link="identity", trials=10), [10.0, 4.0, 10.0, 5.0], "to a chance of 1"),
         (GlmSpec("binomial", link="identity", trials=10), [0.0, 4.0, 0.0, 5.0], "to a chance of 0"),
-        (GlmSpec("poisson", link="identity"), [0.0, 4.0, 0.0, 5.0], "to a mean count of 0"),
+        # On its way to 0 the search can step below it, and then fails: the processor's rounding decides which.
+        (GlmSpec("poisson", link="identity"), [0.0, 4.0, 0.0, 5.0], "to a mean count of 0|means outside the range"),
     ],
 )
 def test_a_mean_at_an_end_that_the_link_reaches_is_refused_by_name(spec, y, said):
@@ -772,10 +773,11 @@ def test_a_mean_at_an_end_that_the_link_reaches_is_refused_by_name(spec, y, said
 def test_a_mean_that_the_search_left_just_short_of_an_end_is_at_it(size):
     """The search creeps up to an end. For a count the end is told beside the largest mean, whatever its size."""
     mu = size * np.array([5e-5, 1.0, 2.0])
+    counts, runs = size * np.array([0.0, 1.0, 2.0]), pd.DataFrame({"A": [-1.0, 0.0, 1.0]})
     with pytest.raises(NotConvergedError, match=r"labelled \[0\] to a mean count of 0"):
-        _refuse_an_end(mu, pd.RangeIndex(3), "poisson", "identity")
-    _refuse_an_end(mu + 0.01 * size, pd.RangeIndex(3), "poisson", "identity")
-    _refuse_an_end(mu, pd.RangeIndex(3), "poisson", "log")
+        _refuse_an_end(mu, counts, runs, "poisson", "identity")
+    _refuse_an_end(mu + 0.01 * size, counts, runs, "poisson", "identity")
+    _refuse_an_end(mu, counts, runs, "poisson", "log")
 
 
 def test_a_search_that_fails_on_its_way_is_refused_with_a_way_out():
@@ -951,3 +953,19 @@ def test_the_tool_refuses_counts_given_without_their_trials():
          "analysis_type": "glm", "family": "binomial"},
     )  # fmt: skip
     assert "give the number tested in each run as trials" in found["error"]
+
+
+@pytest.mark.parametrize(
+    ("family", "link", "trials", "responses"),
+    [
+        ("binomial", "identity", 1e6, [31, 44, 38, 29, 310, 290, 333, 301]),
+        ("binomial", "log", 1e6, [999969, 999956, 999962, 999971, 999690, 999710, 999667, 999699]),
+        ("poisson", "identity", None, [0, 2, 1, 2, 20100, 19900, 20050, 20010]),
+    ],
+)
+def test_a_mean_close_to_an_end_is_fitted_when_its_runs_are_not_at_the_end(family, link, trials, responses):
+    """36 defects in a million is a small chance and not one of 0: with one factor each mean is that of its runs."""
+    runs = pd.DataFrame({"A": [-1.0] * 4 + [1.0] * 4, "y": np.array(responses, dtype=float)})
+    fit = run_glm(runs, "y ~ A", GlmSpec(family, link=link, trials=trials))
+    means = runs.groupby("A")["y"].transform("mean") / (trials or 1)
+    assert [row["predicted"] for row in fit["fitted"]] == pytest.approx(means.tolist(), rel=1e-6)

@@ -224,11 +224,19 @@ def _find_maximum(model: sm.GLM, dispersion: str | float | None) -> GLMResultsWr
             ) from error
 
 
-def _refuse_an_end(mu: np.ndarray, labels: pd.Index, family: str, link: str) -> None:
-    """Raise when the fit puts a run's mean at an end of the family's range that the link reaches."""
+def _refuse_an_end(mu: np.ndarray, results: np.ndarray, exog: pd.DataFrame, family: str, link: str) -> None:
+    """Raise when the fit puts a run's mean at an end of the family's range that the link reaches.
+
+    ``results`` holds each run's response, as a fraction of its trials for a binomial one. A mean goes to an end only
+    where every run of its setting is there too: at the end, the likelihood of any other result is zero. A small mean
+    of runs with other results, 35 defects in a million, is an estimate like any other.
+    """
+    labels = exog.index
     size = 1.0 if family == "binomial" else float(mu.max())
+    settings = exog.groupby(list(exog.columns), sort=False).ngroup().to_numpy()
     for end in _REACHED_ENDS.get((family, link), ()):
         at = (mu <= _AT_AN_END * size) if end == 0 else (mu >= 1 - _AT_AN_END)
+        at &= ~np.isin(settings, settings[results != end])
         if at.any():
             what = f"a chance of {end}" if family == "binomial" else "a mean count of 0"
             canonical = FAMILIES[family][1]
@@ -628,8 +636,8 @@ def run_glm(
     _refuse_aliased_terms(exog)
     fitted = _find_maximum(model, dispersion)
     mu = np.asarray(fitted.mu, dtype=float)
-    _refuse_an_end(mu, exog.index, family, link_name)
     proportion = y if n is None else y / n
+    _refuse_an_end(mu, proportion, exog, family, link_name)
     pearson = float(np.sum(weights * (proportion - mu) ** 2 / glm_family.variance(mu)))
     open_ends = _OPEN_ENDS.get((family, link_name), ())
     separation, diverging = _separation_result(exog, given, proportion, open_ends, family)
