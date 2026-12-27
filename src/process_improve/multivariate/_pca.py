@@ -1953,9 +1953,9 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             GlobalMin criterion Bro 2008 pairs with ekf - the component
             count with the lowest pooled PRESS. ``"1se"`` is the one-
             standard-error rule (needs the per-fold spread that ``"ekf"`` and
-            ``"ckf"`` report). ``"q2_increment"`` is the Wold's-R-style
-            cumulative-:math:`Q^2` threshold from PR #371; ``min_q2_increase``
-            sets the threshold.
+            ``"ckf"`` report). ``"q2_increment"`` is the threshold
+            on the gain in cumulative :math:`Q^2` from PR #371;
+            ``min_q2_increase`` sets it.
         min_q2_increase : float, default 0.01
             Threshold used only when ``selection_rule="q2_increment"``.
         scale_inside_folds : bool, default True

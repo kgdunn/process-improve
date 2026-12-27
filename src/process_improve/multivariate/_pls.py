@@ -1975,8 +1975,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             See :data:`~process_improve.multivariate._common.SelectionRule`
             for the rule semantics. ``"1se"`` is the default; ``"min"`` is the
             argmin RMSECV (the pre-1.28 default, prone to running to the
-            maximum component count); ``"q2_increment"`` is the Wold's-R-style
-            cumulative-Q² threshold; ``"randomization"`` is Van der Voet's
+            maximum component count); ``"q2_increment"`` is a threshold
+            on the gain in cumulative Q²; ``"randomization"`` is Van der Voet's
             (1994) permutation test (uses ``n_permutations`` and ``alpha``)
             that picks the smallest model whose predictive ability is
             statistically indistinguishable from the reference (argmin
@@ -2548,7 +2548,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
               ``covariance_permutation``, ``subspace_stability``) with the recommended
               ``n_components``, the ``rule`` and the ``question`` it answers. The
               structural rules count leading components that pass, stopping at the first
-              failure, and can return 0. For ``subspace_stability``, a pair of components
+              failure, and can return 0. The predictive rules (the first three) do not compare
+              with a model of no components, so they return at least 1, also for a Y that X
+              does not predict. For ``subspace_stability``, a pair of components
               that swap inside a stable span (the span of the first fails, the span of
               both passes) counts as two. ``q2_1se`` and ``van_der_voet`` pool the errors of
               several responses after dividing each response's by its standard deviation, the
