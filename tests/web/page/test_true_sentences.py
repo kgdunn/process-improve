@@ -127,3 +127,31 @@ def test_a_prediction_in_a_blocked_study_is_said_to_be_for_the_average_block(api
     assert rows[1]["label"] == "95% prediction interval for one new run in the average block"
     assert "also differs by its own block, which the interval leaves out." in note
     assert "runs made on another day also differ by their own block, which alone can put their average" in judged[1]
+
+
+def test_a_split_plot_study_says_its_predictions_are_of_another_fit_than_its_equation(api, node):
+    """T is set for groups of runs that differ: the equation and the prediction part, and the page says so."""
+    plan = {"design_type": "d_optimal", "factors": FACTORS, "model_type": "interactions", "budget": 16}
+    info = {"response": "y", "response_info": {"goal": "maximize"}}
+    design = api.ok("api_make_design", {**plan, **info, "hard_to_change": ["T"]})
+    sheet = run_sheet(design)
+    x, plot = coded(sheet, FACTORS), sheet["Whole plot"]
+    rng = np.random.default_rng(2)
+    shift = dict(zip(sorted(plot.unique()), rng.normal(0, 3, plot.nunique()), strict=True))
+    y = 60 + 4 * x["T"] - 3 * x["P"] + 1.5 * x["T"] * x["P"] + plot.map(shift) + rng.normal(0, 1, len(x))
+    request = {**held_of(design), "responses": y.round(3).tolist()}
+    analysis, best = api.ok("api_analyze_runs", request), api.ok("api_best_settings", request)
+    at = best["coded"]
+    shown = {c["term"]: c["coefficient"] for c in analysis["coefficients"]}
+    equation = sum(b * np.prod([at[n] for n in t.split(":")] if t != "Intercept" else [1.0]) for t, b in shown.items())
+    assert abs(equation - best["predicted"]) > 0.1, (
+        "the reader who puts the settings in the equation gets another number"
+    )
+    (of,) = written(node, "best.js", [("intervalsOf", [analysis, design["spec"]])])
+    words = {"label": "y", "units": ""}
+    rows, note = written(node, "best.js", [("intervalRows", [best, words, of]), ("groupsLeftOut", [of])])
+    assert [row["label"] for row in rows[:2]] == [
+        "95% confidence interval for the mean, as if each run were set up afresh",
+        "95% prediction interval for one new run, as if each run were set up afresh",
+    ]
+    assert note.startswith("T is set once for a group of runs. The equation allows for that. The predictions do not: ")

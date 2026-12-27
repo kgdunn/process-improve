@@ -4340,7 +4340,8 @@ def _split_plot(data: pd.DataFrame, fit: dict, groups: dict[str, np.ndarray], sp
     says it in a sentence. While the results are too few for the spreads, the ordinary fit stands, ``told`` is
     None and the note says what that means.
 
-    shortcut: the residuals, the predictions and the settings Learn finds still come from the ordinary fit;
+    shortcut: the residuals, the predictions and the settings Learn finds still come from the ordinary fit, which
+    the page says beside each (best.js groupsLeftOut);
     use the split-plot fit there when its estimates differ from the ordinary ones by more than their errors.
     """
     options, columns = spec["options"], _plot_columns(spec)

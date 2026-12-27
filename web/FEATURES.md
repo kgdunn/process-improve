@@ -272,7 +272,9 @@ Also:
     the lack-of-fit test, which have one error, a table tests each term against its own
     spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts of the
     coefficients, their effects and verdicts, and the Python code that draws them, use this fit; the other charts,
-    the best settings and the predictions come from the ordinary fit. Learn adds no runs to such a design, and practice results
+    the best settings and the predictions come from the ordinary fit, which takes each run as set up afresh. The page
+    says so beside each prediction: it can differ from what the equation gives, and its intervals leave out how far one
+    group of runs differs from another. Learn adds no runs to such a design, and practice results
     have no spread between whole plots. A study with such a factor is saved in study
     format 11.
 - **Know what your runs can tell apart.** Before a run is made, the app names the effects that

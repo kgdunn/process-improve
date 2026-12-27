@@ -146,6 +146,7 @@ import {
   insideWindow,
   runsWords,
   goalBand,
+  groupsLeftOut,
   goalBandWords,
   goalVerdict,
   chanceInside,
@@ -6895,7 +6896,7 @@ function renderAnswer() {
   const shown = Boolean(state.analysis && state.design);
   const words = shown ? wordsOf(state.shown) : null;
   const blend = blendStudy();
-  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length), of: intervalsOf(state.analysis) }) : null;
+  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length), of: intervalsNow() }) : null;
   const first = !shown ? "" : best?.flat ? flatSentence(words, { blend }) : (findingWords(state.analysis.findings, words)[0] ?? "");
   box.hidden = !said && !first;
   // The checks say what Learn's findings say, in the same words: best.js stands alone, and is told them.
@@ -7010,7 +7011,7 @@ function renderBest(reply) {
   $("#best-out").replaceChildren(
     said("lead", leadSentence(best, words)),
     table(["Factor", "Best setting", "Where it lies"], rows),
-    knownTable(intervalRows(best, words, intervalsOf(state.analysis))),
+    knownTable(intervalRows(best, words, intervalsNow())),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(whereSentences(best, factors, words, state.design.spec.possible)),
     ...blockNotes(),
@@ -7036,7 +7037,7 @@ function renderBlend(best, words) {
   $("#best-out").replaceChildren(
     said("lead", blendLead(best, words, { limits: Boolean(state.design.spec.constraints?.length) })),
     table(heads, rows),
-    knownTable(intervalRows(best, words, intervalsOf(state.analysis))),
+    knownTable(intervalRows(best, words, intervalsNow())),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(blendSentences(best)),
     ...noteList(cautions, "warnings"),
@@ -7078,7 +7079,7 @@ function renderConfirmation(best, words) {
     ...groups.map((group) => {
       const box = el("div", "verdict", "");
       box.dataset.state = group.inside === null ? "waiting" : group.inside ? "inside" : "outside";
-      box.append(...confirmationSentences(group, factors, words, where, intervalsOf(state.analysis)).map((text) => said("", text)));
+      box.append(...confirmationSentences(group, factors, words, where, intervalsNow()).map((text) => said("", text)));
       return box;
     }),
   );
@@ -7767,7 +7768,7 @@ function renderBalanceConfirmation(b) {
   $("#balance-confirm-out").replaceChildren(
     ...(blend ? [said("hint", weighingSentence(b))] : []),
     ...b.confirmation.map((group) => {
-      const { said: sentences, state: verdict } = balanceConfirmation(group, factors, b.responses, intervalsOf(state.analysis));
+      const { said: sentences, state: verdict } = balanceConfirmation(group, factors, b.responses, intervalsNow());
       const box = el("div", "verdict", "");
       box.dataset.state = verdict;
       box.append(...sentences.map((text) => said("", text)));
@@ -9262,9 +9263,12 @@ async function findWindow() {
   renderWindow();
 }
 
-/** What the blocks do to every prediction, in a list, under each panel that gives one: what its interval leaves out, a block of one run, and a term left out that only the center runs tell from them. */
+/** What the intervals on the page are of: the analysis shown, on the design's runs (best.js intervalsOf). */
+const intervalsNow = () => intervalsOf(state.analysis, state.design?.spec);
+
+/** What the blocks do to every prediction, and a factor set once for a group of runs, in a list, under each panel that gives one: what its interval leaves out, a block of one run, and a term left out that only the center runs tell from them. */
 const blockNotes = () =>
-  noteList([blocksLeftOut(intervalsOf(state.analysis)), state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
+  noteList([blocksLeftOut(intervalsNow()), groupsLeftOut(intervalsNow()), state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
 
 /** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {

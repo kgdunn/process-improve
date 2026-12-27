@@ -51,6 +51,7 @@ import {
   withoutPathRuns,
   extrapolationSentence,
   flatSentence,
+  groupsLeftOut,
   intervalRows,
   intervalsOf,
   leadSentence,
@@ -777,6 +778,17 @@ describe("what the confirmation runs show", () => {
     const judged = { ...group, responses: [{ name: "y", done: 3, mean: 67.9, interval: [65.98, 70.52], inside: true }] };
     assert.match(balanceConfirmation(judged, FACTORS, responses, of).said[2], own);
     assert.equal(balanceConfirmation(judged, FACTORS, responses).said.length, 2, "nothing of blocks in a study with none");
+  });
+
+  test("runs made after one setting of a factor differ together, which the interval leaves out", () => {
+    const spec = { options: { very_hard_to_change: ["Oven"], hard_to_change: ["T"] } };
+    const of = intervalsOf({ split_plot: {} }, spec);
+    assert.deepEqual(of.hard, ["Oven", "T"]);
+    assert.match(confirmationSentences(group, FACTORS, WORDS, "these settings", of)[0], /takes each run as set up afresh: runs made after one setting of Oven and T differ together /);
+    assert.match(groupsLeftOut(of), /^Oven and T are set once for a group of runs\. The equation allows for that\. The predictions do not: /);
+    assert.match(groupsLeftOut(intervalsOf({}, spec)), /^Oven and T are set once for a group of runs\. The predictions take each run as set up afresh, so their intervals /);
+    assert.equal(groupsLeftOut(intervalsOf({}, { options: {} })), "");
+    assert.match(answerWords(WORKED, WORDS, { of }).expect, /95% confidence interval for the mean, as if each run were set up afresh: 66\.17 to 70\.33%/);
   });
 
   test("outside it: the model misses something, or the miss is chance", () => {

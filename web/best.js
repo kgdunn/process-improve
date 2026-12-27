@@ -108,11 +108,30 @@ const withinBounds = (limits) => (limits ? "within your bounds and limits" : "wi
  * median there, and so are its interval's ends, as the library says it (``prediction_scale`` and
  * ``predicted_in_response_units`` of optimize_responses). ``blocked`` says that the model holds the blocks: every
  * prediction is then for the average block, and its interval, where the fit gives one, leaves out how far blocks differ.
+ * ``hard`` names the factors of the design (its ``spec``) that are set once for a group of runs, null with none: every
+ * prediction and its intervals are of the ordinary fit, which takes each run as set up afresh, and the coefficients of
+ * the split-plot fit, ``split``, once the results are enough for one (bootstrap._split_plot).
  */
-export const intervalsOf = (analysis) => ({
+export const intervalsOf = (analysis, spec = null) => ({
   transform: analysis?.transform ?? null,
   blocked: Boolean(typeof analysis?.summary?.mse_residual === "number" && analysis.coefficients.some((c) => c.block)),
+  hard: spec?.options?.hard_to_change?.length ? [...(spec.options.very_hard_to_change ?? []), ...spec.options.hard_to_change] : null,
+  split: Boolean(analysis?.split_plot),
 });
+
+/** What an interval of the ordinary fit takes for granted where some factors are set once for a group of runs. */
+const setUpAfresh = ({ hard = null } = {}) => (hard ? ", as if each run were set up afresh" : "");
+
+/** Where a study's predictions come from when some factors are set once for a group of runs, in a sentence; "" with none. */
+export function groupsLeftOut({ hard = null, split = false } = {}) {
+  if (!hard) return "";
+  const once = `${listed(hard)} ${hard.length === 1 ? "is" : "are"} set once for a group of runs`;
+  const leaves = "leave out how far one group's results differ from another's.";
+  return split
+    ? `${once}. The equation allows for that. The predictions do not: they come from a second fit, which takes each run as set up ` +
+        `afresh, so they can differ from what the equation gives, and their intervals ${leaves}`
+    : `${once}. The predictions take each run as set up afresh, so their intervals ${leaves}`;
+}
 
 /** What the prediction intervals of a study in blocks leave out, in a sentence; "" for a study with none. */
 export const blocksLeftOut = ({ blocked = false } = {}) =>
@@ -152,7 +171,7 @@ export function answerWords(best, { label, units }, { blend = false, limits = fa
     value: setting.kind === "categorical" ? String(setting.value) : withUnit(setting.value, setting.units),
   }));
   const level = `${Math.round(100 * (best.level ?? 0.95))}%`;
-  const mean = best.confidence ? ` (${level} confidence interval for the ${middleOf(of)}: ${rangeWords(best.confidence, units)})` : "";
+  const mean = best.confidence ? ` (${level} confidence interval for the ${middleOf(of)}${setUpAfresh(of)}: ${rangeWords(best.confidence, units)})` : "";
   const predicted = `${withUnit(best.predicted, units)}${mean}`;
   const expect =
     best.goal !== "target"
@@ -262,11 +281,11 @@ export function intervalRows(best, { units }, of = {}) {
   const range = (pair) => rangeWords(pair, units);
   const rows = [];
   if (best.confidence) {
-    const label = `${level} confidence interval for the ${middleOf(of)}`;
+    const label = `${level} confidence interval for the ${middleOf(of)}${setUpAfresh(of)}`;
     rows.push({ label, term: "confidence interval", key: "confidence-interval", value: range(best.confidence) });
   }
   if (best.prediction) {
-    const label = `${level} prediction interval for one new run${of.blocked ? " in the average block" : ""}`;
+    const label = `${level} prediction interval for one new run${of.blocked ? " in the average block" : ""}${setUpAfresh(of)}`;
     rows.push({ label, term: "prediction interval", key: "prediction-interval", value: range(best.prediction) });
   }
   const value = `${lev(best.leverage)}, ${best.extrapolating ? "above" : "within"} the runs': ${lev(best.max_leverage)} at most`;
@@ -446,12 +465,16 @@ const averageSays = (inside, there) =>
     ? `the runs agree with the model ${there}.`
     : `the model misses something ${there}, or the miss is chance: about 1 average in ${Math.round(1 / significance())} falls outside when the model is right.`;
 
-/** What a group's average, judged against the average block, may owe to the block its runs were made in. */
-const besideBlocks = ({ blocked = false } = {}) =>
-  blocked
+/** What a group's average may owe to the block its runs were made in, or to being made after one setting of a factor. */
+const besideBlocks = ({ blocked = false, hard = null } = {}) =>
+  (blocked
     ? " The interval is for runs in the average block: runs made on another day also differ by their own block, which " +
       "alone can put their average outside it, or bring it inside."
-    : "";
+    : "") +
+  (hard
+    ? ` The interval takes each run as set up afresh: runs made after one setting of ${listed(hard)} differ together from ` +
+      "those of another group, which alone can put their average outside it."
+    : "");
 
 /**
  * What the page says of one group of confirmation runs: where they are, and once their results are in, whether
@@ -895,7 +918,7 @@ export function balanceConfirmation(group, factors, responses, of = {}) {
     );
   }
   const judged = group.responses.filter((v) => v.inside !== null);
-  if (judged.length && of.blocked) said.push(besideBlocks(of).trim());
+  if (judged.length && besideBlocks(of)) said.push(besideBlocks(of).trim());
   if (judged.length > 1) said.push("Each response is judged alone, so the more there are, the likelier one is outside by chance.");
   const state = judged.some((v) => !v.inside) ? "outside" : judged.length === group.responses.length ? "inside" : "waiting";
   return { said, state };
