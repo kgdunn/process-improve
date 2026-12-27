@@ -7463,6 +7463,10 @@ def _heading(column: dict) -> str:
     return str(column.get("heading") or "its column")[:120]
 
 
+#: How :func:`_moved_together` says it, in each of its notes.
+MOVED_SAID = re.compile(r" moved together( in these runs \(correlation |\.$)")
+
+
 def _moved_together(coded: pd.DataFrame) -> list[str]:
     """Say which factors moved together in the runs, strongest first: their effects are then hard to tell apart."""
     names = [name for name in coded.columns if coded[name].std() > 0]
@@ -9269,10 +9273,10 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
     """Write a design's facts again under new factor names and units, from the same runs.
 
     The alias groups are found again in the renamed runs, so they come out as the design would
-    have found them; the generators and the defining relation, written with their factors
-    apart, are renamed word by word. Each note that names factors is written again from its
-    parts, and a one-factor design's, which gives its settings in their units, from ``spec``'s
-    factor; the others name none, and stay as they are.
+    have found them, and so do the factors of an imported table that moved together; the generators
+    and the defining relation, written with their factors apart, are renamed word by word. Each note
+    that names factors is written again from its parts, and a one-factor design's, which gives its
+    settings in their units, from ``spec``'s factor; the others name none, and stay as they are.
     """
 
     def spaced(word: str, *, identity: bool = False) -> str:
@@ -9283,8 +9287,9 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
     generators = [spaced(g) for g in facts.get("generators") or []]
     several = [f["name"] for f in spec["factors"] if _several(f)]
     groups = _aliased_groups(coded, list(names.values()), several)
+    together = _moved_together(pd.DataFrame(coded, columns=list(names.values())).drop(columns=several))
     notes = []
-    for note in facts.get("notes") or []:
+    for note in _relabelled_together(facts.get("notes") or [], together):
         if note.startswith("Resolution ") and facts.get("resolution"):
             notes.append(_resolution_sentence(facts["resolution"], generators))
         elif note.startswith(("No main effect", "Main effects are")):
@@ -9301,7 +9306,7 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
         elif note.startswith(("The runs compare ", "The runs set ")) and len(spec["factors"]) == 1:
             notes.append(_levels_sentence(spec["factors"][0], coded[:, 0], given=spec["design_type"] == GIVEN))
         else:
-            notes.append(note)
+            notes.append(_relabelled_recommended(note, names))
     return {
         **facts,
         "generators": generators,
@@ -9309,6 +9314,26 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
         "aliases": groups,
         "notes": notes,
     }
+
+
+def _relabelled_together(notes: list[str], together: list[str]) -> list[str]:
+    """Return a design's notes with those on the factors that moved together, if any, as ``together`` has them."""
+    before = [i for i, note in enumerate(notes) if MOVED_SAID.search(note)]
+    if not before:
+        return notes
+    kept = [note for i, note in enumerate(notes) if i not in before]
+    return [*kept[: before[0]], *together, *kept[before[0] :]]
+
+
+def _relabelled_recommended(note: str, names: dict[str, str]) -> str:
+    """Return the note on the runs the results called for without its headline, when that names a factor renamed.
+
+    The headline is the library's own sentence, whose words are not told from the names in it. Any other note is
+    returned as it is.
+    """
+    head, said, headline = note.partition(RECOMMENDED_SAID)
+    renamed = [old for old, new in names.items() if old != new]
+    return head + said.rstrip() if any(re.search(rf"\b{re.escape(n)}\b", headline) for n in renamed) else note
 
 
 def _relabelled_blocking(note: str, names: dict[str, str]) -> str:
@@ -14119,6 +14144,8 @@ ADDED_STEPS = (
 #: The kind ``add_runs`` takes for the runs the results call for: :func:`_recommended`'s step, made again from the
 #: same request, which gives the same runs.
 RECOMMENDED = "recommended"
+#: What a study's note says of those runs, before the headline of the step that called for them.
+RECOMMENDED_SAID = "are the runs the results called for. "
 
 
 def _recommended_runs(request: dict, whole: dict, design: pd.DataFrame) -> dict[str, Any] | None:
@@ -14140,8 +14167,7 @@ def _recommended_runs(request: dict, whole: dict, design: pd.DataFrame) -> dict[
         "new": new,
         "label": f"Add these {len(new)} runs",
         "why": found["headline"],
-        "said": f"Runs {{first}} to {{last}} are the runs the results called for. {headline}"
-        + (f" {CENTER_SHIFT}" if centers else ""),
+        "said": f"Runs {{first}} to {{last}} {RECOMMENDED_SAID}{headline}" + (f" {CENTER_SHIFT}" if centers else ""),
         "model": _grown_model(whole, np.vstack([before, new]), kinds),
         "blocked": not centers,
     }
