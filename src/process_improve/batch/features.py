@@ -778,7 +778,7 @@ def f_slope(
 
 def cross(
     series: pd.Series,
-    threshold: int | None = 0,
+    threshold: float = 0,
     direction: str | None = "cross",
     only_index: bool | None = False,
     first_point_only: bool | None = False,
@@ -845,7 +845,7 @@ def f_crossing(  # noqa: PLR0913
     data: pd.DataFrame,
     tag: str,
     time_tag: str,
-    threshold: int = 0,
+    threshold: float = 0,
     direction: str = "cross",
     only_index: bool = False,
     batch_col: str | None = None,
@@ -868,12 +868,18 @@ def f_crossing(  # noqa: PLR0913
     other ``f_*`` features but is not consumed here: the crossing is looked
     up over the whole batch, not per phase.
 
-    `suffix`: what to add to the data tag, to name to this feature.
+    The feature is named after the tag and the threshold: `temp_cross-0` for a threshold of 0,
+    `temp_cross-0.5` for one of 0.5.
+
+    `suffix`: what to add to the data tag, to name this feature, in place of `cross-` and the
+    threshold. Use it to tell two features with the same threshold apart, such as the rising and
+    the falling edge.
 
     Note: NaN is returned for a given batch, if the crossing is not found.
 
     """
-    base_name = f"cross-{int(threshold)}" if suffix is None else str(suffix)
+    level = float(threshold)
+    base_name = f"cross-{int(level) if level.is_integer() else level}" if suffix is None else str(suffix)
 
     if not isinstance(tag, str):
         raise TypeError(f"tag must be a string; got {type(tag).__name__}.")

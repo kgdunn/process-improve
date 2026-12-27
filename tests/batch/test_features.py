@@ -700,3 +700,22 @@ def test_a_mistyped_time_axis_is_refused(call: object) -> None:
     data = pd.DataFrame({"time": 10 * np.arange(10.0), "temp": 1.0})
     with pytest.raises(KeyError, match="The time axis 'tme' is neither a column nor a level of the index"):
         call(data)
+
+
+@pytest.mark.parametrize(
+    ("threshold", "name"),
+    [
+        (0, "cross-0"),
+        (2.0, "cross-2"),
+        (-25, "cross--25"),
+        (1_000_000, "cross-1000000"),
+        (0.5, "cross-0.5"),
+        (0.9, "cross-0.9"),
+        (-0.5, "cross--0.5"),
+        (np.float64(0.1234567), "cross-0.1234567"),
+    ],
+)
+def test_f_crossing_names_each_threshold(threshold: float, name: str) -> None:
+    """A whole number keeps the name it had; 0.5 and 0.9 were both named cross-0 (BAT-21)."""
+    data = pd.DataFrame({"time": [0.0, 1.0], "temp": [0.0, 1.0]})
+    assert list(features.f_crossing(data, "temp", "time", threshold=threshold).columns) == [f"temp_{name}"]
