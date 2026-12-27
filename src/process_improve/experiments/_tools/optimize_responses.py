@@ -53,6 +53,8 @@ class OptimizeResponsesInput(BaseModel):
             "when its model is an analyze_experiment result: the limit is then the least or the greatest "
             "response observed (centered on the target when one is given), and a target left out is the "
             "midpoint of the limits. The limits used are in the result's 'responses'. "
+            "Limits and targets are on the scale the model was fitted on: for a model fitted with transform='log' "
+            "a limit of 40 is given as log(40), and the result names the scale under 'prediction_scale'. "
             "'in_range' holds that response between low and high and leaves it out of the composite; "
             "at least one goal must be of another kind. "
             "'weight' shapes that response's own desirability ramp; 'importance' sets how much the "
@@ -122,7 +124,8 @@ class OptimizeResponsesInput(BaseModel):
             "name to its own [low, high]. Defaults to the factorial cube, [-1, 1]. That default suits a "
             "two-level design but understates a central composite design, whose axial runs sit at plus "
             "or minus alpha: pass [-1.41, 1.41] for a two-factor rotatable central composite design so "
-            "the search covers the region the experiment actually explored."
+            "the search covers the region the experiment actually explored. The corners of that wider box lie beyond "
+            "the design's runs: 'beyond_runs' in the result says when a best setting or a stationary point is there."
         ),
     )
     ridge_direction: Literal["maximize", "minimize"] = Field(

@@ -61,7 +61,9 @@ _SAME_TANGENT = 1e-4
 #: The most rounds of tangents, and the seconds the search may take; one program is given what is left of them.
 _ROUNDS = 30
 _SECONDS = 20.0
-#: The status :func:`scipy.optimize.milp` gives a program that HiGHS could not solve ("Solve error").
+#: The statuses :func:`scipy.optimize.milp` gives a program that HiGHS had no time to finish, and one that it could
+#: not solve ("Solve error").
+_TIME_LIMIT = 1
 _SOLVE_ERROR = 4
 #: How far inside the limits of an ``"in_range"`` goal the setting is kept, as a fraction of their width. A setting
 #: on a limit is beyond it by rounding as often as not, and the goal then scores 0. HiGHS meets a row to about
@@ -109,6 +111,8 @@ class ExactOptimum:
     #: Whether HiGHS solved the program the bound is from to the end, and the setting found scores no less than
     #: the most that a setting the program leaves out could. A bound that does not hold is no bound.
     holds: bool
+    #: Whether the seconds allowed ended the search. A faster or less busy machine may then find, or prove, more.
+    out_of_time: bool = False
 
     def proves(self, score: float) -> bool:
         """Whether a setting that scores ``score`` is proven the best: it reaches the bound, which holds."""
@@ -257,6 +261,7 @@ class _Programme:
         importances: Sequence[float] | None,
     ) -> None:
         self.k, self.n_gaps, self.gaps = len(region.bounds), len(region.gaps), region.gaps
+        self.out_of_time = False  # whether HiGHS had to stop one of the programs before it was solved
         in_range: list[tuple[np.ndarray, float]] = []
         self.curves: list[_Curve] = []
         fractions: list[float] = []
@@ -388,6 +393,7 @@ class _Programme:
         if solved.x is None and solved.status == _SOLVE_ERROR:
             # HiGHS's presolve fails on a program now and then that HiGHS solves without it.
             solved = _run_milp(self.cost, rows, {**options, "presolve": False}, integrality=integrality, bounds=bounds)
+        self.out_of_time = self.out_of_time or solved.status == _TIME_LIMIT
         if solved.x is None:
             return None
         # HiGHS may stop within 1e-6 of the best objective: its own bound on that objective is the one that holds.
@@ -459,6 +465,11 @@ def exact_optimum(
         None when the program has no solution: the region is empty, or every setting
         leaves a linear desirability at 0. None also for a smooth target with an exponent
         below 1, and when the setting found scores 0 as a float.
+
+    Raises
+    ------
+    TimeoutError
+        If the seconds allowed (:data:`_SECONDS`) ended the search before it found any setting.
     """
     # shortcut: a smooth target with an exponent below 1 is searched for from starting points and its setting is
     # not proven; the logarithm of its curve is convex on each side of the target, so tangents do not bound it.
@@ -478,8 +489,14 @@ def exact_optimum(
         if best_x is None or score > best_score:
             best_x, best_score = x, score
         agree = bound - best_score <= _AGREEMENT * bound
-        if agree or not holds or left <= 0 or not programme.add_tangents(x):
+        if agree or not holds or not programme.add_tangents(x):
             break
+        if left <= 0:
+            programme.out_of_time = True
+            break
+    if best_x is None and programme.out_of_time:
+        msg = f"The exact search found no setting in the {_SECONDS:g} seconds it may take."
+        raise TimeoutError(msg)
     if best_x is None or best_score <= 0.0:  # a smooth curve so far from its limits that a float shows it as 0
         return None
     if holds and len(programme.kept_inside):
@@ -489,4 +506,6 @@ def exact_optimum(
         bound = bound if whole is None else whole[2]
     # The bound is of the settings in the program. It holds for those left out too only when the setting
     # found scores as much as any of them could.
-    return ExactOptimum(best_x, best_score, bound, holds and best_score >= programme.left_out)
+    return ExactOptimum(
+        best_x, best_score, bound, holds and best_score >= programme.left_out, out_of_time=programme.out_of_time
+    )
