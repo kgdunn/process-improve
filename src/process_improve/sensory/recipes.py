@@ -328,6 +328,9 @@ _VISUALISATION = AnalysisRecipe(
 )
 
 
+#: The analysis recipes this subpackage registers.
+#:
+#: :meta hide-value:
 SENSORY_RECIPES: list[AnalysisRecipe] = [
     _INTAKE,
     _PANEL_PROCESSING,

@@ -7,6 +7,10 @@ Visualization
    :show-inheritance:
    :exclude-members: Annotation, AnnotationType, ChartSpec, Encoding, LayerSpec, MarkType, PanelSpec, ScaleType
 
+.. autodata:: process_improve.visualization.themes.DEFAULT_THEME
+
+.. autodata:: process_improve.visualization.themes.THEME_NAMES
+
 Chart specification (IR)
 ------------------------
 

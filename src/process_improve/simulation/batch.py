@@ -153,7 +153,7 @@ from process_improve._random import check_random_state
 
 logger = logging.getLogger(__name__)
 
-# Names of the 11 upstream (initial-condition) variables in the Z block.
+#: Names of the 11 upstream (initial-condition) variables in the Z block.
 UPSTREAM_VARIABLE_NAMES: tuple[str, ...] = (
     "seed_viability_pct",
     "seed_age_h",
@@ -168,8 +168,8 @@ UPSTREAM_VARIABLE_NAMES: tuple[str, ...] = (
     "supplier_lot_score",
 )
 
-# Latent factor names, in order: they are the only directions in Z that
-# actually drive the process.
+#: Latent factor names, in order. They are the only directions in Z that
+#: actually drive the process.
 LATENT_FACTOR_NAMES: tuple[str, ...] = ("seed_viability", "medium_richness", "inhibitor_level")
 
 # Fixed loading matrix (3 latent factors x 11 standardized upstream

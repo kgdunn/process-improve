@@ -13,6 +13,8 @@ API Reference
    bivariate
    visualization
    sensory
+   chemistry
    simulation
    workbench
+   review
    tooling

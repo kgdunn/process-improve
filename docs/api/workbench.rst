@@ -9,7 +9,7 @@ Recipes
 
 .. automodule:: process_improve.workbench.recipe
    :members: Recipe, SourceFile, Step, DropColumns, KeepColumns, RenameColumns, DropRows, FilterRows, AddColumn,
-      Transform, ToNumeric, SetIndex, step_from_dict, TRANSFORMS, READ_OPTIONS
+      Transform, ToNumeric, SetIndex, step_from_dict, TRANSFORMS, READ_OPTIONS, STEPS
    :show-inheritance:
 
 Model variants
