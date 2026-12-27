@@ -135,8 +135,8 @@ def classify_zero_states(
         ``lod``
             The declared limit of detection, or ``NaN``.
         ``n_zero``, ``n_nonzero``, ``n_missing``
-            Cell counts, so a compound with no zeros at all (whose state is
-            therefore moot) is easy to spot.
+            Cell counts, which add up to the number of products, so a compound
+            with no zeros at all (whose state is therefore moot) is easy to spot.
 
     Raises
     ------
@@ -183,7 +183,7 @@ def classify_zero_states(
                 "source": source,
                 "lod": limit,
                 "n_zero": int((column == 0).sum()),
-                "n_nonzero": int((column != 0).sum()),
+                "n_nonzero": int((column.notna() & (column != 0)).sum()),
                 "n_missing": int(column.isna().sum()),
             }
         )

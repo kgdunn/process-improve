@@ -70,6 +70,12 @@ class TestClassifyZeroStates:
         assert states.loc["rare", "n_zero"] == 4
         assert states.loc["rare", "n_nonzero"] == 2
 
+    def test_a_missing_cell_is_neither_zero_nor_nonzero(self) -> None:
+        """Counted by hand: two zeros, two values and two missing cells in six products."""
+        block = pd.DataFrame({"compound": [0.0, 0.0, 1.2, np.nan, 3.0, np.nan]})
+        row = classify_zero_states(block).iloc[0]
+        assert (row["n_zero"], row["n_nonzero"], row["n_missing"]) == (2, 2, 2)
+
     def test_a_typo_in_declared_is_an_error(self, chem: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match="not columns of the block"):
             classify_zero_states(chem, declared={"widee": "essential"})
