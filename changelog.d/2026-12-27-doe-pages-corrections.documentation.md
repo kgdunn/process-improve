@@ -9,5 +9,5 @@
 - **Their examples show what they print.** The split-split-plot analysis, the simulated success table, two run orders
   and the plan of `recommend_strategy` with prior knowledge were out of date. The last block of the OMARS page printed
   other numbers than it showed, and the examples on the interactions and run-sheet pages failed. A test now runs 21 of
-  these pages and compares the outputs they show with the ones they print. The pages also list more of the sources that
-  they cite.
+  these pages and compares what the code prints with the output shown in a comment under a print or in the block
+  after the code. The pages also list more of the sources that they cite.

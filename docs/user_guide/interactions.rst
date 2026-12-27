@@ -39,7 +39,7 @@ fitted from three points of support and will report whatever noise lives there.
    print(covered, detail["low_high"], detail["high_low"], round(detail["correlation"], 2))
    # False 1 1 0.92
 
-Two variables that co-vary occupy only the agreeing corners and fail this check.
+Two variables that co-vary put nearly all their products in the agreeing corners and fail this check.
 **That is the correct answer, not a defect to work around.** Their interaction
 is not identifiable from these observations, and no amount of regularization
 makes it so. The returned ``correlation`` is nearly always the explanation.

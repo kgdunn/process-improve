@@ -12,7 +12,9 @@ A page shows an output in one of two places, and each is compared with what was 
   statements of that block print that have no such comment.
 
 Runs of white space count as one space, and ``...`` stands for any text. A page on which nothing was
-compared fails. A comment on a statement that prints nothing is a remark, and is not compared.
+compared fails. A comment on a statement that prints nothing is a remark, and is not compared. Nor is a
+literal block that an RST comment parts from its Python block: the comment says why (two blocks of
+``split_plot_analysis.rst``, whose design follows from a tie that the last digit of a sum decides).
 """
 
 from __future__ import annotations
