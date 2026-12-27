@@ -103,7 +103,7 @@ install_all_labels()
 plot_all_batches_per_tag(
     df_dict=melted_to_dict(dryer_raw, batch_id_col="batch_id"),
     tag=tag_to_plot,
-    time_column="ClockTime",
+    time_column="Pulse",
     x_axis_label="Time [hours]",
 )
 

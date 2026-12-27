@@ -40,7 +40,7 @@ from process_improve.batch.plotting import plot_all_batches_per_tag
 CONF_LEVEL = 0.95
 SPE_OUTLIER = 49
 SCORE_OUTLIERS = [50, 51, 52, 53, 54, 55]
-DIFFERENT_BUT_ACCEPTABLE = [37, 39, 43, 44, 45, 46, 47, 48]
+SECOND_GROUP = [37, 39, 43, 44, 45, 46, 47, 48]
 POOR_QUALITY_NOT_VISIBLE = [38, 40, 41, 42]
 HIGHLIGHT = '{"color": "red", "width": 4}'  # Plotly line style, JSON-encoded, for the highlighted batches
 LABELS = {"show_labels": True}
@@ -189,7 +189,7 @@ def diagnose_different_batch(model: BatchPCA, batches: dict, batch_id: int = 39)
 # -- section: model-c --
 def fit_model_c(batches: dict) -> BatchPCA:
     """Rebuild once more without the second cluster: the reference model."""
-    excluded = set(range(SPE_OUTLIER, 56)) | set(DIFFERENT_BUT_ACCEPTABLE)
+    excluded = set(range(SPE_OUTLIER, 56)) | set(SECOND_GROUP)
     kept = {batch_id: batch for batch_id, batch in batches.items() if batch_id not in excluded}
     model = BatchPCA(n_components=3).fit(kept)
     per_component = model.r2_per_component_.to_numpy()
@@ -203,7 +203,7 @@ def verify_left_out(model: BatchPCA, batches: dict) -> pd.DataFrame:
     The on-line projection at the last sample of a complete batch gives its scores, T2 and
     SPE against the center and scale of the model it was not part of.
     """
-    left_out = [SPE_OUTLIER, *SCORE_OUTLIERS, *DIFFERENT_BUT_ACCEPTABLE]
+    left_out = [SPE_OUTLIER, *SCORE_OUTLIERS, *SECOND_GROUP]
     projected = {b: model.predict_online(batches[b], upto_k=model.n_timesteps_) for b in left_out}
     table = pd.DataFrame(
         {b: (float(r.hotellings_t2), float(r.spe)) for b, r in projected.items()}, index=["T2", "SPE"]
