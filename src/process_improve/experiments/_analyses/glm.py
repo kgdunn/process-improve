@@ -123,6 +123,11 @@ _SETTLED = 1e-6
 _ZERO_PEARSON = 1e-10
 #: At most this many distinct runs are each their own Hosmer-Lemeshow group; more are put in ten.
 _HL_GROUPS = 10
+#: Ten groups are referred to chi-squared on 8 degrees of freedom when the statistic's average is at least this
+#: fraction of 8. For 12 to 400 different runs of two factors it was 0.93 to 1.05 of it, with 3.5% to 5.8% of true
+#: models rejected at 5%; for the 16 runs of a 2^4 it was 0.76 with the main effects and 0.33 with the interactions,
+#: with 1.3% and 0.1%.
+_HL_AVERAGE = 0.9
 
 
 class NotConvergedError(RuntimeError, ValueError):
@@ -252,16 +257,30 @@ def _bernoulli_log_likelihood(successes: np.ndarray, trials: np.ndarray, p: np.n
     return float(terms.sum())
 
 
-def _hosmer_lemeshow(successes: np.ndarray, trials: np.ndarray, p: np.ndarray, patterns: np.ndarray) -> dict:
+def _hosmer_lemeshow(
+    counts: tuple[np.ndarray, np.ndarray],
+    p: np.ndarray,
+    exog: np.ndarray,
+    link: sm.families.links.Link,
+    *,
+    separated: bool,
+) -> dict:
     """Return Hosmer and Lemeshow's test: observed against expected successes in groups of similar fitted risk.
 
-    With no more than ten distinct runs (settings), each is its own group; with more, the runs are
-    sorted by fitted probability and cut into ten groups of about equal numbers of trials. The
-    statistic is referred to chi-squared on the groups less two degrees of freedom.
+    ``counts`` holds the successes and the trials of each run, and ``p`` its fitted chance. With no more
+    than ten distinct runs (settings), each is its own group: the statistic is Pearson's on the settings, a
+    chi-squared on the settings less the terms of the model. With more, the runs are sorted by fitted
+    probability and cut into ten groups of about equal numbers of trials, and the statistic is referred to
+    chi-squared on the groups less two degrees of freedom, which Hosmer and Lemeshow found by simulation for
+    models of many different runs. In a designed experiment the terms can take up more than that, so the
+    average the statistic has when the model is true is worked out (:func:`_average_of_groups`), and there is
+    no p-value where it is not near the groups less two. Nor is there one for ``separated`` results, whose
+    separated runs are fitted exactly and add nothing to the statistic.
     """
-    keys = pd.Series([tuple(row) for row in patterns])
-    codes = pd.factorize(keys)[0]
-    if codes.max() + 1 <= _HL_GROUPS:
+    successes, trials = counts
+    codes = pd.factorize(pd.Series([tuple(row) for row in exog]))[0]
+    settings = int(codes.max()) + 1
+    if settings <= _HL_GROUPS:
         groups = codes
     else:
         order = np.argsort(p, kind="stable")
@@ -276,8 +295,52 @@ def _hosmer_lemeshow(successes: np.ndarray, trials: np.ndarray, p: np.ndarray, p
         # A group fitted at a chance of 0 or 1 to rounding adds nothing, and has no spread to divide by.
         if not is_negligible(observed - expected, n, rtol=1e-12):
             statistic += (observed - expected) ** 2 / (expected * (1 - expected / n))
-    df = len(labels) - 2
-    return {"statistic": float(statistic), "df": df, "p_value": float(stats.chi2.sf(statistic, df)) if df > 0 else None}
+    note = None
+    if settings <= _HL_GROUPS:
+        df = settings - exog.shape[1]
+        if df <= 0:
+            note = (
+                f"The model has as many terms as there are settings ({settings}), so it fits the fraction of each "
+                "exactly and nothing is left to test its fit by."
+            )
+    else:
+        df = len(labels) - 2
+        average = _average_of_groups(trials, p, exog, link, groups)
+        if average < _HL_AVERAGE * df:
+            note = (
+                f"The chi-squared distribution on {df} degrees of freedom does not hold for this statistic here: when "
+                f"the model is true it averages about {average:.1f}, as the terms of the model take up much of what "
+                "the groups could show, so a lack of fit would seldom be found. Read the pearson test, whose "
+                "degrees of freedom count the terms, if each run has several trials."
+            )
+    if separated:
+        note = (
+            "The results separate, so some runs are fitted exactly whatever the model lacks: the statistic is too "
+            "small for its degrees of freedom, and does not say how well the model fits."
+        )
+    p_value = None if note else float(stats.chi2.sf(statistic, df))
+    return {"statistic": float(statistic), "df": df, "p_value": p_value} | ({"note": note} if note else {})
+
+
+def _average_of_groups(
+    trials: np.ndarray, p: np.ndarray, exog: np.ndarray, link: sm.families.links.Link, groups: np.ndarray
+) -> float:
+    """Return the average of Hosmer and Lemeshow's statistic on these groups when the model is true.
+
+    Each run's residual over its standard deviation is, to first order, the noise less its projection on the
+    model's columns, weighted as the last step of the search weights them. A group's residual sums its runs'.
+    """
+    spread = np.sqrt(trials * p * (1 - p))
+    known = spread > 0  # a run fitted at a chance of 0 or 1 has no noise
+    slope = trials[known] / link.deriv(p[known]) / spread[known]
+    basis = _orthonormal(slope[:, None] * exog[known])
+    average = 0.0
+    for g in np.unique(groups[known]):
+        at = groups[known] == g
+        row = np.where(at, spread[known], 0.0)
+        expected, n = (trials[known] * p[known])[at].sum(), trials[known][at].sum()
+        average += (row @ row - np.sum((basis.T @ row) ** 2)) / (expected * (1 - expected / n))
+    return float(average)
 
 
 #: A run moves towards its bound when a direction of coefficients within -1 and 1 moves it by more than this, ten
@@ -495,6 +558,10 @@ def run_glm(
         given, which divides the statistic. For a family whose dispersion is estimated their
         ``p_value`` is None and ``goodness_of_fit_note`` says why. The chi-squared distribution is an
         approximation for large counts: with one trial per run the two tests say nothing of the fit.
+        ``hosmer_lemeshow`` puts each setting in a group of its own where there are ten or fewer, on the
+        settings less the terms as its degrees of freedom, and else makes ten groups, on eight. Where the
+        chi-squared distribution does not hold for the statistic its ``p_value`` is None and its ``note``
+        says why.
 
         When the terms of a binomial or Poisson model separate
         the results (see the module's text) there is also ``separation``: the
@@ -605,7 +672,11 @@ def run_glm(
         )
     if family == "binomial":
         result["goodness_of_fit"]["hosmer_lemeshow"] = _hosmer_lemeshow(
-            proportion * weights, weights, mu, exog.to_numpy(dtype=float)
+            (proportion * weights, weights),
+            mu,
+            exog.to_numpy(dtype=float),
+            glm_family.link,
+            separated=bool(separation),
         )
         if n is not None:
             result["log_likelihood_trials"] = _bernoulli_log_likelihood(y, n, mu)

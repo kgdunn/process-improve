@@ -70,8 +70,10 @@ def test_logistic_regression_reproduces_minitab(coupons):
         (1.53593, 3, 0.674), abs=5e-4
     )
     assert fit["deviance"]["statistic"] == pytest.approx(1.53602, abs=5e-5)
-    hosmer = fit["hosmer_lemeshow"]  # eight distinct runs, each its own group
-    assert (hosmer["statistic"], hosmer["df"], hosmer["p_value"]) == pytest.approx((1.53593, 6, 0.957), abs=5e-4)
+    # Eight distinct runs, each its own group: the statistic is Pearson's, and so is its reference, on the 8
+    # settings less the 5 terms. The source refers it to the groups less two, 6, for a p-value of 0.957.
+    hosmer = fit["hosmer_lemeshow"]
+    assert (hosmer["statistic"], hosmer["df"], hosmer["p_value"]) == pytest.approx((1.53593, 3, 0.674), abs=5e-4)
 
 
 def test_one_trial_per_row_gives_the_same_fit_as_the_counts(coupons):
@@ -832,3 +834,64 @@ def test_no_estimate_that_is_given_is_short_of_the_maximum():
         assert _lost_likelihood(start, *args) - best.fun < 1e-5, (family, link)
         given += 1
     assert given > 100
+
+
+# --------------------------------------------------------------------------- Hosmer and Lemeshow's test (EX5-04)
+def _hosmer(runs: pd.DataFrame, formula: str, trials: float = 1.0) -> dict:
+    return run_glm(runs, formula, GlmSpec("binomial", trials=trials))["goodness_of_fit"]["hosmer_lemeshow"]
+
+
+def test_replicates_of_a_setting_are_one_group_whose_test_is_pearson_s_on_the_settings():
+    """160 runs of one unit at 8 settings: the chi-squared of the 8 by 2 table, on the 8 less the 4 terms."""
+    runs = pd.concat([CUBE] * 20, ignore_index=True)
+    runs["y"] = (np.random.default_rng(4).random(160) < 0.5 + 0.2 * runs["A"]).astype(float)
+    at = runs.groupby(["A", "B", "C"], as_index=False)["y"].sum()
+    logit = sm.GLM(
+        np.column_stack([at["y"], 20 - at["y"]]), sm.add_constant(at[["A", "B", "C"]]), sm.families.Binomial()
+    )
+    expected = 20 * logit.fit().mu
+    statistic = float(((at["y"] - expected) ** 2 / (expected * (1 - expected / 20))).sum())
+    found = _hosmer(runs, "y ~ A + B + C")
+    assert (found["statistic"], found["df"]) == pytest.approx((statistic, 4), rel=1e-6)
+    assert found["p_value"] == pytest.approx(stats.chi2.sf(statistic, 4), rel=1e-6)
+    assert "note" not in found
+
+
+def test_a_model_with_a_term_for_every_setting_leaves_nothing_to_test_the_fit_by():
+    """Its p-value was 1.0 on two degrees of freedom, which reads as a model shown to be good."""
+    found = _hosmer(SQUARE.assign(y=[3.0, 9.0, 12.0, 8.0]), "y ~ A * B", trials=20)
+    assert (found["df"], found["p_value"]) == (0, None)
+    assert "nothing is left to test its fit by" in found["note"]
+
+
+def test_separated_results_have_no_hosmer_and_lemeshow_p_value():
+    found = _hosmer(pd.concat([SQUARE] * 3).assign(y=lambda d: (d["A"] > 0) * 1.0), "y ~ A + B")
+    assert found["p_value"] is None
+    assert found["note"].startswith("The results separate")
+
+
+@pytest.mark.parametrize("rhs", ["A + B + C + D", "(A + B + C + D) ** 2"])
+def test_ten_groups_of_a_factorial_s_settings_have_no_p_value_on_eight_degrees_of_freedom(rhs):
+    """The statistic averages 6 and 2.6 when the model is true, not 8, and 1.2% or none of true models were rejected."""
+    runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=4)), columns=list("ABCD"))
+    runs["y"] = np.random.default_rng(2).binomial(40, 1 / (1 + np.exp(-0.2 - 0.5 * runs["A"]))).astype(float)
+    found = _hosmer(runs, f"y ~ {rhs}", trials=40)
+    assert (found["df"], found["p_value"]) == (8, None)
+    assert "Read the pearson test" in found["note"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("many", [False, True], ids=["8 settings", "200 settings"])
+def test_a_true_model_is_rejected_by_hosmer_and_lemeshow_at_the_rate_stated(many):
+    """On the groups less two, 6 degrees of freedom, a true model of the 8 settings was rejected in 1.8% of draws."""
+    if many:
+        runs = pd.DataFrame(np.random.default_rng(1).normal(size=(200, 2)), columns=["A", "B"]).assign(C=0.0)
+    else:
+        runs = CUBE
+    chance = 1 / (1 + np.exp(-0.2 - 0.8 * runs["A"] + 0.4 * runs["B"]))
+    formula, trials = ("y ~ A + B", 1) if many else ("y ~ A + B + C", 40)
+
+    def rejected(rng: np.random.Generator) -> bool:
+        return _hosmer(runs.assign(y=rng.binomial(trials, chance).astype(float)), formula, trials)["p_value"] < 0.05
+
+    assert_rate(rejected, 0.05, draws=1500)
