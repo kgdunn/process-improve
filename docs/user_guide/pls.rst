@@ -249,8 +249,9 @@ After fitting, ``model.predict(X_new)`` returns the predicted Y values, and
   model's, to compare with ``model.hotellings_t2_limit(judged_rows="new")``.
 
 The underlying regression relationship is captured in
-``model.beta_coefficients_``, which maps directly from (preprocessed) X to
-predicted Y.
+``model.beta_coefficients_``. With the default ``scale=True`` the coefficients are in the
+original units: mean-centered but unscaled X, times the coefficients, plus the mean of Y is
+the predicted Y. With ``scale=False`` they map X as it was passed to predicted Y.
 
 Model Selection
 ---------------
