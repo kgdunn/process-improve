@@ -2569,9 +2569,19 @@ class _Ties:
     def _reached_from(self, x: np.ndarray) -> bool:
         """Whether moving one factor of ``x`` gives another setting that does as well.
 
-        A factor without an effect moves with nothing lost. Where every goal is met in full, each factor in turn
-        is moved as far as the goals stay met, so the answer does not depend on where the searches began.
+        A factor without an effect moves with nothing lost, and one with two levels, or that can be left out, is
+        put on its other side. Where every goal is met in full, each factor in turn is moved as far as the goals
+        stay met, and the others are moved to meet them again across such a gap.
         """
+        in_full = self._in_full()
+        met = in_full is not None and -self.neg_composite(x) >= 1.0 - _TIED
+        for j, zero, least in self.space.gaps:
+            across = x.copy()
+            across[j] = least if self.space.left_out(x, j, zero) else zero
+            if self._as_good(across, x):
+                return True
+            if met and in_full is not None and self._as_good(self._met_from(across, in_full), x):
+                return True
         bounds = self.space.bounds_at(x)
         for j in self.unused:
             for end in bounds[j]:
@@ -2579,8 +2589,7 @@ class _Ties:
                 moved[j] = end
                 if self._as_good(moved, x):
                     return True
-        in_full = self._in_full()
-        if in_full is None or -self.neg_composite(x) < 1.0 - _TIED:
+        if in_full is None or not met:
             return False
         constraints = [*self.space.constraints_at(x), *in_full]
         for j, sign in itertools.product(range(len(x)), (-1.0, 1.0)):
@@ -2595,6 +2604,17 @@ class _Ties:
             if self._as_good(moved, x):
                 return True
         return False
+
+    def _met_from(self, start: np.ndarray, in_full: list[dict[str, Any]]) -> np.ndarray:
+        """Return the setting nearest ``start``, with the set of factors it uses, that meets every goal in full."""
+        return optimize.minimize(
+            lambda z: float(np.sum((z - start) ** 2)),
+            start,
+            method="SLSQP",
+            bounds=self.space.bounds_at(start),
+            constraints=[*self.space.constraints_at(start), *in_full],
+            options=_SLSQP_OPTIONS,
+        ).x
 
     def _as_good(self, moved: np.ndarray, x: np.ndarray) -> bool:
         """Whether *moved* is another setting than ``x``, allowed, and scores as much."""
@@ -2635,8 +2655,8 @@ def _note_of_ties(scored: _Scored, result: dict[str, Any], *, in_full: bool) -> 
         if goal["goal"] in limits and result["individual_desirability"][name] >= 1.0 - _TIED
     ]
     note = (
-        "Every goal is met in full, a composite desirability of 1, at many settings: this is one of them, and which "
-        "one is reported depends on where the search began (random_state)."
+        "Every goal is met in full, a composite desirability of 1, at other settings too: this is one of them, and "
+        "which one is reported can depend on where the search began (random_state)."
     )
     if not beyond:
         return note
@@ -4205,9 +4225,15 @@ def _flag_beyond_runs(
 
 
 def _transform_of(model: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Return the transform of the response a model was fitted to, with its parameters, or None without one."""
+    """Return the transform of the response a model was fitted to, with its parameters, or None without one.
+
+    None also for a transform that is not one of ``analyze_experiment``'s, or whose parameter is missing, as a model
+    written by hand may have: its scale cannot be undone.
+    """
+    needs = {"box_cox": "box_cox_lambda", "power": "power_exponent", "angular": "angular_trials"}
     for held in (model, model.get("model_summary") or {}):
-        if held.get("transform"):
+        name = held.get("transform")
+        if name in ("log", "log10", "sqrt", "inverse") or (name in needs and held.get(needs[name]) is not None):
             return dict(held)
     return None
 
@@ -4275,7 +4301,15 @@ def _check_limits_scale(goal: dict[str, Any], model: dict[str, Any], info: dict[
         f"{least:.4g} to {most:.4g}"
     )
     converted = ", ".join(f"{key}={v:.6g}" for key, v in zip(keys, there, strict=True))
-    if beyond.all() and there[0] <= most and there[-1] >= least and (given > most).all() == (given > most).any():
+    # A front and a smooth goal take an aspiration no run comes near, and a limit that every run meets is met: these
+    # have an answer as they are read. The others score 0 everywhere.
+    no_answer = (
+        "low" in keys
+        and goal.get("shape", "linear") != "smooth"
+        and {"maximize": given.min() > most, "minimize": given.max() < least}.get(goal.get("goal", ""), True)
+    )
+    one_side = (given > most).all() == (given > most).any()
+    if beyond.all() and no_answer and there[0] <= most and there[-1] >= least and one_side:
         other_way = _turned(goal, info)
         msg = f"{said}: it is in the response's own units. Give it on the model's scale, {converted}" + (
             f", with a goal to {other_way}." if other_way else "."
@@ -4299,7 +4333,12 @@ def _in_response_units(result: dict[str, Any], fitted_models: list[dict[str, Any
     from process_improve.experiments._analyses.prediction import _scale_label  # noqa: PLC0415
     from process_improve.experiments._analyses.transforms import to_original_scale  # noqa: PLC0415
 
-    transforms = {model.get("response_name", "response"): _transform_of(model) for model in fitted_models}
+    # A front names a response without a name by its place, and the other methods name it "response".
+    unnamed = "response_{}" if "pareto_front" in result else "response"
+    transforms = {
+        str(model.get("response_name", unnamed.format(i + 1))): _transform_of(model)
+        for i, model in enumerate(fitted_models)
+    }
     if not any(transforms.values()):
         return result
     first = next(iter(transforms.values()))
@@ -4718,8 +4757,9 @@ def optimize_responses(  # noqa: PLR0913
         A setting that no other beats can still be one of many.
         ``other_settings_as_good`` says whether another was found that scores as
         much, to one part in a million, more than 0.05 away in coded units, and a
-        ``note`` then says why. A goal to maximize whose ``high`` the model can pass,
-        as it often can when ``high`` is left out, is met in full over a whole area.
+        ``note`` then says why. False says that none was found, not that there is
+        none. A goal to maximize whose ``high`` the model can pass, as it often can
+        when ``high`` is left out, is met in full over a whole area.
         The setting reported is then one of that area, not the model's maximum.
 
         The exact search may take 20 seconds of the clock, far more than an ordinary

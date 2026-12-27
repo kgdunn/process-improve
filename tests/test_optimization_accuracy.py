@@ -341,7 +341,7 @@ def test_a_goal_met_in_full_over_an_area_is_said_to_be(seed: int) -> None:
     assert found["composite_desirability"] == 1.0
     assert found["proven_optimal"] is True  # no composite is above 1
     assert found["other_settings_as_good"] is True
-    assert "at many settings" in found["note"]
+    assert "at other settings too" in found["note"]
     assert "its goal to maximize is met from high = 41 on" in found["note"]
 
 
@@ -392,6 +392,19 @@ def test_a_response_held_in_range_limits_the_settings_that_do_as_well() -> None:
     assert optimize_responses(models, goals=goals)["desirability"]["other_settings_as_good"] is False
 
 
+@pytest.mark.parametrize(
+    "goal",
+    [{"goal": "maximize", "low": 9.0, "high": 12.0}, {"goal": "target", "low": 9.0, "target": 10.0, "high": 12.0}],
+)
+def test_the_other_level_of_a_factor_that_does_as_well_is_found(goal: dict[str, Any]) -> None:
+    """A supplier without an effect does as well at both levels; a target is met at A = 0.5 or -0.5."""
+    effect = 0.5 if goal["goal"] == "target" else 0.0
+    model = straight([1.0, effect], 10.0) | {"factor_coding": {"B": {"low": "one", "high": "two"}}}
+    found = optimize_responses([model], goals=[goal])["desirability"]
+    assert found["proven_optimal"] is True
+    assert found["other_settings_as_good"] is True
+
+
 def test_settings_that_all_score_0_get_the_warning_and_no_note() -> None:
     """The warning says that no setting qualifies, which is what matters there."""
     with pytest.warns(UserWarning, match="No setting in the search region"):
@@ -423,7 +436,7 @@ def test_limits_in_the_responses_own_units_are_refused_with_their_values_on_the_
     goals = [{"response": "y", "goal": "maximize", "low": 40.0, "high": 70.0}]
     with pytest.raises(ValueError, match=r"Give it on the model's scale, low=3\.68888, high=4\.2485\.$"):
         optimize_responses([model], goals=goals)
-    with pytest.raises(ValueError, match=r"target=3\.91202\.$"):
+    with pytest.warns(UserWarning, match=r"target=3\.91202\.$"):  # a front may aim past what any run reached
         optimize_responses(
             [model, model | {"response_name": "z"}],
             method="pareto_front",
@@ -475,6 +488,36 @@ def test_a_front_gives_each_response_in_its_own_units() -> None:
         back = entry["predicted_in_response_units"]
         assert math.isclose(back["y"], math.exp(entry["responses"]["y"]), rel_tol=1e-9)
         assert back["z"] == entry["responses"]["z"]
+
+
+def test_a_front_of_models_without_a_name_gives_each_response_in_its_own_units() -> None:
+    """A front names such a model by its place, ``response_1``: its logarithm of 2.2 is a response of 9.03."""
+    by_hand = [
+        {"factor_names": ["A", "B"], "coefficients": [{"term": t, "coefficient": c} for t, c in terms.items()]}
+        for terms in ({"Intercept": 3.0, "A": 1.0, "B": 0.2}, {"Intercept": 5.0, "A": 1.0, "B": -1.0})
+    ]
+    models = [by_hand[0] | {"model_summary": {"transform": "log"}}, by_hand[1]]
+    goals = [{"goal": "maximize"}, {"goal": "minimize"}]
+    with pytest.warns(UserWarning, match="Matching goals to fitted models by position"):
+        result = optimize_responses(models, method="pareto_front", goals=goals, n_pareto_points=3)
+    assert result["prediction_scale"] == {"response_1": "log of the response", "response_2": "response"}
+    for entry in result["pareto_front"]["front"]:
+        back = entry["predicted_in_response_units"]
+        assert math.isclose(back["response_1"], math.exp(entry["responses"]["response_1"]), rel_tol=1e-9)
+        assert back["response_2"] == entry["responses"]["response_2"]
+
+
+@pytest.mark.parametrize("held", [{"transform": "none"}, {"transform": "cube root"}, {"transform": "box_cox"}])
+def test_a_model_written_by_hand_with_a_transform_that_cannot_be_undone_is_optimized_as_before(held: dict) -> None:
+    """No transform of that name, or one without its parameter: the optimum is given, with no label."""
+    plain = straight([1.0, 0.5], 3.0)
+    goals = [{"goal": "maximize", "low": 2.0, "high": 4.5}]
+    expected = optimize_responses([plain], goals=goals)["desirability"]
+    for model in (plain | held, plain | {"model_summary": held}):
+        result = optimize_responses([model], goals=goals)
+        assert "prediction_scale" not in result
+        assert result["desirability"]["optimal_coded"] == pytest.approx(expected["optimal_coded"])
+        assert result["desirability"]["predicted_responses"] == pytest.approx(expected["predicted_responses"])
 
 
 def test_a_response_fitted_as_it_is_gets_no_label() -> None:
