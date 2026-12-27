@@ -515,7 +515,7 @@ def test_a_cell_that_was_missing_before_the_step_is_not_counted() -> None:
     opened = execute_tool_call("mva_open", {"source": {"csv": text}})["session"]
     steps = [
         {"kind": "transform", "column": "a", "function": "log"},
-        {"kind": "add_column", "name": "same", "expression": "lot == 'x'"},
+        {"kind": "add_column", "name": "same", "expression": "(lot == 'x') * 2.0"},
         {"kind": "add_column", "name": "one", "expression": "1 / 1"},
     ]
     result = _fitted_with(opened, *steps, x_columns=["a", "b"])
@@ -609,6 +609,15 @@ def test_a_constant_sample_is_no_evidence_against_normality() -> None:
     assert "all equal" in result["interpretation"]
     assert "evidence that" not in result["interpretation"]
     assert "all equal" in _description("normality_test")
+
+
+@pytest.mark.parametrize(("shape", "is_normal"), [(1, True), (4, False)])
+def test_a_sample_that_varies_is_judged_as_before(shape: int, is_normal: bool) -> None:
+    """The text follows the Shapiro-Wilk test: normal scores pass it, and their fourth powers do not."""
+    values = stats.norm.ppf((np.arange(1, 31) - 0.5) / 30) ** shape
+    result = execute_tool_call("normality_test", {"values": values.tolist()})
+    assert result["is_normal"] is is_normal is bool(stats.shapiro(values).pvalue >= 0.05)
+    assert ("appear consistent" in result["interpretation"]) is is_normal
 
 
 @pytest.mark.parametrize(("chart_type", "reads_style"), [("holt_winters", False), ("shewhart", True), ("ewma", True)])
