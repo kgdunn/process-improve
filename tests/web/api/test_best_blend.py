@@ -522,3 +522,26 @@ def test_a_mixture_s_trade_offs_list_the_best_blend_as_another_when_the_chart_is
     first = found["alternatives"][0]["settings"]
     assert sum(first.values()) == pytest.approx(1.0, abs=1e-6)
     assert [first[n] for n in "ABC"] == pytest.approx([best[n] for n in "ABC"], abs=0.05)
+
+
+def test_bounds_that_leave_no_blend_far_enough_are_said_to_be_why_none_is_listed(api):
+    """Each of A, B and C from 0.2 to 0.5: swapping A and B gives as good a blend, 0.28 away, which no search lists."""
+    _, wide = two_blended(api)
+    whole = api.ok("api_trade_offs", {**wide, "at": api.ok("api_balance", wide)["coded"]})
+    assert whole["too_close"] is False, "with no bounds there is room"
+
+    factors = [{"name": n, "low": 0.2, "high": 0.5, "units": ""} for n in "ABC"]
+    responses = [{"name": "y", "goal": "maximize"}, {"name": "z", "goal": "minimize"}]
+    held = held_of(
+        api.ok("api_make_design", {"design_type": "extreme_vertices", "factors": factors, "responses": responses})
+    )
+    x = run_sheet(held)
+    y = 100 * (x["A"] - x["B"]) ** 2 - 40 * x["C"] + 0.3 * x["A"]
+    sent = {**held, "responses": y.tolist(), "more_responses": {"z": (10 * x["C"] + 0.1 * x["A"]).tolist()}}
+    at = api.ok("api_balance", sent)["coded"]
+    assert at == pytest.approx({"A": 0.3, "B": 0.5, "C": 0.2}, abs=1e-3)
+    found = api.ok("api_trade_offs", {**sent, "at": at})
+    assert (found["alternatives"], found["too_close"]) == ([], True)
+    blends, d = pd.DataFrame(found["candidates"]["settings"]), np.array(found["candidates"]["d"])
+    swapped = (blends["A"] > 0.45) & (blends["C"] < 0.23)
+    assert d[swapped].max() > 0.95 * d.max(), "there is one nearly as good, which the chart does show"

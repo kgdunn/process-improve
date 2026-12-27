@@ -12028,6 +12028,12 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
     The candidates are :data:`TRADE_OFF_DRAWN` blends drawn evenly from those the components' bounds allow, as a
     specification of a mixture draws them, each with every component's proportion (``settings``). ``at`` is the
     balanced blend, as the balance's reply has it in ``coded``. Nothing is held: a mixture has no level or block.
+    ``too_close`` says that the bounds leave no blend as far from the balanced one as another best must lie, so that
+    the page says why it lists none.
+
+    shortcut: that distance is one for factors coded from -1 to +1, and proportions between narrow bounds never lie
+    so far apart; the library's search asks the same one (``n_alternatives``), so scale both by the region's extent
+    once it can.
     """
     from process_improve.experiments import optimize_responses  # noqa: PLC0415 - loaded when a balance is asked for
 
@@ -12069,6 +12075,7 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
         },
         "held": [],
         "held_columns": {},
+        "too_close": bool(np.linalg.norm(tried - at, axis=1).max() < TRADE_OFF_APART),
         "alternatives": [
             {
                 "settings": dict(zip(names, (round(float(v), 9) for v in o["x"]), strict=True)),

@@ -681,7 +681,8 @@ Also:
     both responses; a paler point is further from the runs than any run lies, by its leverage.
     Settings chosen move the what-if panel there and can be tested with confirmation runs.
     Other bests of the search within 5% of the balanced settings' overall desirability are
-    listed. A mixture's chart is of 2,000 blends drawn evenly from those its bounds allow.
+    listed. A mixture's chart is of 2,000 blends drawn evenly from those its bounds allow; where
+    the bounds leave no blend far from the balanced one, the page says that it lists none for that.
     The chart shows its Python, but a mixture's. The study keeps the chart's axes, color, limits,
     levels and the settings chosen, in study format 14, and the report holds the chart and
     the settings chosen.

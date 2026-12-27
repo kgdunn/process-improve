@@ -65,6 +65,7 @@ import {
   BLEND_SENSITIVITY,
   blendUnclearSaid,
   CONFIRMATION,
+  BLENDS_TOO_CLOSE,
   NO_BLEND_OVERLAY,
   CONFIRMATION_RUNS,
   apartRows,
@@ -7539,12 +7540,12 @@ function tradeChosenPressed(e) {
   }
 }
 
-/** List the settings nearly as good as the balanced ones, each with a button that chooses it; nothing without any. */
+/** List the settings nearly as good as the balanced ones, each with a button that chooses it; without any, nothing, or why bounds leave none. */
 function renderTradeNearly() {
   const box = $("#trade-nearly");
-  const { alternatives, held } = state.trade.tried;
+  const { alternatives, held, too_close: tooClose } = state.trade.tried;
   if (!alternatives.length) {
-    box.replaceChildren();
+    box.replaceChildren(...(tooClose ? [said("hint", BLENDS_TOO_CLOSE)] : []));
     return;
   }
   const factors = tradeFactors();

@@ -931,6 +931,11 @@ export function balanceConfirmation(group, factors, responses, of = {}) {
   return { said, state };
 }
 
+/** What stands where other blends nearly as good would, when the bounds leave none far enough from the balanced one for the search to list. */
+export const BLENDS_TOO_CLOSE =
+  "The search lists another blend nearly as good only when it lies far from the balanced one, and your bounds leave no blend that far. " +
+  "Press a point on the chart to see what another blend gives.";
+
 // ---------------------------------------------------------------- what if: each model at the reader's settings
 /**
  * The columns the models are fitted on at the reader's settings: a numeric factor's setting coded from its range, -1 at
