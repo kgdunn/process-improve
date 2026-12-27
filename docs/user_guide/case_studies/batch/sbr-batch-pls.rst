@@ -72,9 +72,10 @@ quality block; the second adds 12.7% and 6.9%. The score plot flags both
 faulty batches, which is encouraging: batch 37 has the lowest :math:`t_1` of
 all batches, and batch 34 the highest :math:`t_2`. Both are far outside the
 Hotelling's :math:`T^2` limit. The SPE, on the other hand, flags neither.
-The SPE of a whole batch averages the residuals over 200 samples, so a
-deviation that the model can describe (a shift along the components) does
-not show up there. SPE and scores answer different questions.
+Both batches helped to fit this model, so its two components also describe
+how these two deviate. Projected onto a model of the other 51 batches,
+batch 34 has an SPE of 73.6 against a limit of 35.0, and batch 37 one of
+35.6. SPE and scores answer different questions.
 
 Where the model explains the trajectories
 -----------------------------------------
@@ -185,11 +186,13 @@ Predicted quality
 Both batches produced poor latex: batch 37 has the lowest branching,
 cross-linking and polydispersity of all 53 batches and batch 34 the smallest
 particle size. The fitted values from the PLS model place them at the same
-end of every attribute, so a quality prediction from the trajectories would
-have flagged both batches before the laboratory did. Batch 37 is predicted
-low on every attribute; batch 34 is predicted only mildly low on
-polydispersity, because the :math:`t_2` direction that carries its fault
-explains 6.9% of the quality block.
+end of every attribute, but both batches helped to fit that model. A model of
+the other 51 batches predicts branching, cross-linking and polydispersity for
+both below the lowest value measured in the 51, so a quality prediction from
+the trajectories would have flagged both batches before the laboratory did.
+In the fitted values, batch 37 is low on every attribute and batch 34 only
+mildly low on composition and polydispersity, because the :math:`t_2`
+direction that carries its fault explains 6.9% of the quality block.
 
 Predicting quality before the batch ends
 ----------------------------------------
@@ -300,64 +303,65 @@ and here it reacts to batch 34 after 112 samples instead of 105.
    batch 34: first 3 consecutive samples above the limit: T2 after 190 samples,
              SPE after 105 samples
    batch 37: first 3 consecutive samples above the limit: T2 after 23 samples,
-             SPE after 145 samples
-   normal batches: 0.17% of the T2 values and 1.24% of the SPE values above their limits
-   batch 34: fraction of the SPE after 105 samples per tag = ReactorTemp 40%, CoolingTemp 30%,
-             JacketTemp 16%, EnergyReleased 11%, Conversion 2%, LatexDensity 1%
-   batch 34: fraction of the SPE after 109 samples per tag = CoolingTemp 36%, JacketTemp 29%,
+             SPE after 15 samples
+   normal batches: 0.17% of the T2 values and 1.13% of the SPE values above their limits
+   batch 34: fraction of the SPE after 105 samples per tag = ReactorTemp 41%, CoolingTemp 31%,
+             JacketTemp 17%, EnergyReleased 11%, Conversion 1%, LatexDensity 0%
+   batch 34: fraction of the SPE after 109 samples per tag = CoolingTemp 36%, JacketTemp 30%,
              EnergyReleased 19%, ReactorTemp 12%, Conversion 2%, LatexDensity 1%
-   batch 37 Conversion, mean of the samples after 30: forecast 0.6472, actual 0.6420,
+   batch 37 Conversion, mean of the samples after 30: forecast 0.6538, actual 0.6420,
                         average of the normal batches 0.6609
-   batch 37 Conversion, mean of the samples after 60: forecast 0.6480, actual 0.6477,
+   batch 37 Conversion, mean of the samples after 60: forecast 0.6522, actual 0.6477,
                         average of the normal batches 0.6656
-   batch 34 CoolingTemp, mean of the samples after 60: forecast 46.6357, actual 46.7744,
+   batch 34 CoolingTemp, mean of the samples after 60: forecast 46.6150, actual 46.7744,
                          average of the normal batches 46.6152
-   batch 34 CoolingTemp, mean of the samples after 115: forecast 46.6366, actual 46.8173,
+   batch 34 CoolingTemp, mean of the samples after 115: forecast 46.6240, actual 46.8173,
                          average of the normal batches 46.6015
 
 An alarm counts once the statistic stays above its 99% limit for three
 consecutive samples. A single crossing is not informative: the normal
-batches put 0.17% of their :math:`T^2` values and 1.24% of their SPE values
+batches put 0.17% of their :math:`T^2` values and 1.13% of their SPE values
 above the limits, so a batch of 200 samples crosses the SPE limit now and
-then (batch 34 has one isolated crossing after 37 samples, and batch 4, the
-near-average batch, one after 26).
+then (batch 34 does after 37 and 38 samples, long before its fault begins).
 
-Batch 37 shows in the :math:`T^2` chart after 23 samples: its :math:`T^2`
-is 9.6 after 21 samples, 10.2 after 22, 10.7 after 23 and 11.9 after 25,
-against a limit of 10.54, and it stays above the limit for the rest of the
-batch. The impurity slowed the reaction from the first sample, and low
+Batch 37 shows in the SPE chart after 15 samples and in the :math:`T^2`
+chart after 23: its :math:`T^2` is 9.6 after 21 samples, 10.2 after 22, 10.7
+after 23 and 11.9 after 25, against a limit of 10.54, and it stays above the
+limit for the rest of the batch. The impurity slowed the reaction from the first sample, and low
 conversion and latex density is the direction the reference model's first
-component describes, so the score estimate moves along :math:`t_1` as soon
-as enough samples have been observed to estimate it. The instantaneous SPE
-of batch 37 does not react until sample 145; the deviation lies in the model
-plane and leaves little residual.
+component describes. Early in the batch the score estimate is still shrunk
+toward the average batch, which leaves part of that deviation in the residual.
+The SPE falls back below its limit after sample 21, as the estimate moves
+along :math:`t_1`, and is above it again from sample 144.
 
 Batch 34 shows in the SPE chart after 105 samples, within a couple of
 samples of the point where the cooling-water temperature, the jacket
 temperature and the energy released leave the band of the other batches in
 the raw data (samples 103 to 105). At the alarm sample the reactor
-temperature carries 40% of the squared residual and the cooling-water
-temperature 30%; four samples later the cooling-water temperature, the
-jacket temperature and the energy released carry 84% between them, the same
+temperature carries 41% of the squared residual and the cooling-water
+temperature 31%; four samples later the cooling-water temperature, the
+jacket temperature and the energy released carry 85% between them, the same
 three tags the whole-batch contribution plot named. The :math:`T^2` of
 batch 34 does not alarm until sample 190. None of the reference batches has
 a heat-balance deviation that starts midway, so the reference model has no
 component for it; the deviation is off the model plane and shows in the
 residual, not in the scores. The two charts answer different questions: the
 :math:`T^2` reacts to a deviation along the components the reference
-batches exhibited, the SPE to a direction the reference model never saw,
-and which chart catches a fault first depends on the fault.
+batches exhibited, the SPE to a direction the reference model never saw and,
+early in a batch, to a deviation the score estimate has yet to pick up, and
+which chart catches a fault first depends on the fault.
 
 The same distinction decides whether the model can forecast the rest of a
 running batch. ``predict_online`` also returns a ``forecast``: the batch's
 own values up to the newest sample, and beyond it the trajectories implied
 by the score estimate, Eq. 4 of Wold, Kettaneh-Wold, MacGregor and Dunn
 (2009). For batch 37 the forecast from 30 samples puts the mean conversion
-of the remaining samples at 0.6472, against 0.6420 observed and 0.6609 for
-the average normal batch; from 60 samples the forecast is 0.6480 against
-0.6477 observed. The scores had picked up the slow reaction, and the
-forecast follows it. For batch 34 the forecast of the cooling-water
-temperature stays at the average of the normal batches, 46.64 from 60
+of the remaining samples at 0.6538, against 0.6420 observed and 0.6609 for
+the average normal batch, over a third of the way from the average to the
+observed value; from 60 samples it is 0.6522 against 0.6477 observed, three
+quarters of the way. The scores pick up the slow reaction as the batch runs,
+and the forecast follows them. For batch 34 the forecast of the cooling-water
+temperature stays at the average of the normal batches, 46.62 from 60
 samples and again from 115 samples, while the batch ran at 46.77 and 46.82.
 The fault of batch 34 does not move the scores of the reference model, and a
 forecast made from the scores cannot see it.
