@@ -117,8 +117,8 @@ four mixture designs under a heading of their own.
 - **Space-filling (Latin hypercube).** For 2 to 8 factors. Runs spread evenly through the
   ranges, for a response whose shape is unknown, or for a machine-learning model.
   - *Details:* Maximin; up to 200 runs.
-- **Space-filling (Sobol sequence).** For 2 to 8 factors. Runs spread through the ranges so
-  that runs added later fall between the first.
+- **Space-filling (Sobol sequence).** For 2 to 8 factors. Runs spread through the ranges
+  evenly, quick at any size.
   - *Details:* Up to 200 runs.
 - **Simplex lattice (mixture).** For 3 to 6 factors. For a recipe whose parts add up to a
   whole: each part alone and the even blends of them.

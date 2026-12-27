@@ -306,8 +306,8 @@ DESIGNS: dict[str, dict[str, Any]] = {
     "sobol": {
         "label": "Space-filling (Sobol sequence)",
         "hint": (
-            "Runs laid through the ranges by a Sobol sequence, made for no model: quick at any size, and more runs "
-            "added later fall between the first. Evenest at 8, 16, 32 or 64 runs."
+            "Runs laid through the ranges by a Sobol sequence, made for no model: quick at any size. Evenest at 8, "
+            "16, 32 or 64 runs."
         ),
         "model": "quadratic",
         "options": ["budget", "n_replicates", "n_blocks"],
@@ -3332,7 +3332,7 @@ def _spread_sentence(design_type: str, runs: int) -> str:
     if design_type == "sobol":
         return (
             f"The {runs} runs follow a Sobol sequence, which fills the ranges evenly however many factors are "
-            "read together; runs added later from the same sequence fall between these."
+            "read together."
         )
     return (
         f"Each factor takes {runs} different settings, evenly spaced across its range, and the runs are placed so "
