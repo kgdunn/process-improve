@@ -3689,6 +3689,7 @@ def _pareto_front(
         raise ValueError(msg)
 
     goals = _align_goals_to_models(fitted_models, goals)
+    _check_goal_scales(goals, fitted_models, ("target",))  # a front takes no limits
     senses = _objective_senses(goals)
     evaluators = [_build_model_evaluator(m["coefficients"], factor_names) for m in fitted_models]
     names = [str(m.get("response_name", f"response_{i + 1}")) for i, m in enumerate(fitted_models)]
@@ -3864,7 +3865,7 @@ def _intervals_at_point(
         coded = {name: (2.0 * point_coded[name] - low - high) / (high - low) for name, (low, high) in ends.items()}
         new_point = pd.DataFrame([{name: coded.get(name, point_coded[name]) for name in factor_names}])
         try:
-            record = _run_prediction(results_obj, new_point, alpha=significance_level)["predictions"][0]
+            record = _run_prediction(results_obj, new_point, significance_level, _transform_of(model))["predictions"][0]
         except (AttributeError, KeyError, TypeError, ValueError, PatsyError) as exc:
             logger.warning("Could not compute intervals for response %r: %s", resp_name, exc)
             intervals[resp_name] = {"error": str(exc)}
@@ -3875,6 +3876,7 @@ def _intervals_at_point(
             "confidence_interval": [record["ci_low"], record["ci_high"]],
             "prediction_interval": [record["pi_low"], record["pi_high"]],
             "confidence_level": 1.0 - significance_level,
+            **{key: record[key] for key in ("response_units",) if key in record},
         }
     return intervals
 
@@ -4060,6 +4062,127 @@ def _scatter_of(model: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in found.items() if value is not None}
 
 
+def _transform_of(model: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return the transform of the response a model was fitted to, with its parameters, or None without one."""
+    for held in (model, model.get("model_summary") or {}):
+        if held.get("transform"):
+            return dict(held)
+    return None
+
+
+def _check_goal_scales(goals: list[dict[str, Any]], fitted_models: list[dict[str, Any]], keys: Sequence[str]) -> None:
+    """Check each goal against the scale of its model's response, by the limits that *keys* names."""
+    for goal, model in zip(goals, fitted_models, strict=True):
+        if (info := _transform_of(model)) is not None:
+            _warn_of_turned_goal(goal, info)
+            _check_limits_scale(goal, model, info, [key for key in keys if goal.get(key) is not None])
+
+
+def _of_response(goal: dict[str, Any]) -> str:
+    return f" for response {goal['response']!r}" if goal.get("response") is not None else ""
+
+
+def _turned(goal: dict[str, Any], info: dict[str, Any]) -> str | None:
+    """Return what a goal to maximize or minimize a transform asks of the response itself, where that is the other."""
+    turns = info["transform"] == "inverse" or info.get("power_exponent", 1.0) < 0
+    return {"maximize": "minimize", "minimize": "maximize"}.get(goal.get("goal", "")) if turns else None
+
+
+def _warn_of_turned_goal(goal: dict[str, Any], info: dict[str, Any]) -> None:
+    """Warn where a larger value on the model's scale is a smaller response."""
+    from process_improve.experiments._analyses.prediction import _scale_label  # noqa: PLC0415
+
+    if other_way := _turned(goal, info):
+        warnings.warn(
+            f"The goal{_of_response(goal)} is on the scale the model was fitted on, the {_scale_label(info)}, where a "
+            f"larger value is a smaller response: to {goal['goal']} there is to {other_way} the response itself.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
+def _check_limits_scale(goal: dict[str, Any], model: dict[str, Any], info: dict[str, Any], keys: list[str]) -> None:
+    """Refuse the limits of a goal that are in the units of a response the model was fitted to a transform of.
+
+    The model predicts the transformed response, so a goal is read on that scale. Limits that lie further beyond
+    every transformed response than those lie apart, and among them once transformed themselves, are in the
+    response's own units. Where only some lie that far nothing settles it, and there is a warning.
+
+    Raises
+    ------
+    ValueError
+        If the limits cannot be on the model's scale; the message gives them on it.
+    """
+    from process_improve.experiments._analyses.prediction import _scale_label  # noqa: PLC0415
+    from process_improve.experiments._analyses.transforms import to_model_scale  # noqa: PLC0415
+
+    summary = model.get("model_summary") or {}
+    least, most = (model.get(key, summary.get(key)) for key in ("response_min", "response_max"))
+    if not keys or least is None or most is None:  # a model written by hand may not hold its range
+        return
+    given = np.array([float(goal[key]) for key in keys])
+    try:
+        there = np.sort(to_model_scale(given, info))
+    except ValueError:  # outside the transform's domain, so not in the response's units
+        return
+    width = most - least
+    beyond = (given > most + width) | (given < least - width)
+    said = (
+        f"The goal{_of_response(goal)} gives {', '.join(f'{key}={v:g}' for key, v in zip(keys, given, strict=True))}, "
+        f"which is read on the scale the model was fitted on, the {_scale_label(info)}, whose values run from "
+        f"{least:.4g} to {most:.4g}"
+    )
+    converted = ", ".join(f"{key}={v:.6g}" for key, v in zip(keys, there, strict=True))
+    if beyond.all() and there[0] <= most and there[-1] >= least and (given > most).all() == (given > most).any():
+        other_way = _turned(goal, info)
+        msg = f"{said}: it is in the response's own units. Give it on the model's scale, {converted}" + (
+            f", with a goal to {other_way}." if other_way else "."
+        )
+        raise ValueError(msg)
+    if beyond.any() and there[0] >= least - width and there[-1] <= most + width:
+        warnings.warn(
+            f"{said}. If it is in the response's own units, give it on the model's scale: {converted}.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
+def _in_response_units(result: dict[str, Any], fitted_models: list[dict[str, Any]]) -> dict[str, Any]:
+    """Label a result whose models were fitted to a transformed response, and put its predictions back in units.
+
+    ``prediction_scale`` names the scale of each such response. Beside each prediction,
+    ``predicted_in_response_units`` is the response there, its median and not its mean: a transform keeps the
+    order of the values and not their average.
+    """
+    from process_improve.experiments._analyses.prediction import _scale_label  # noqa: PLC0415
+    from process_improve.experiments._analyses.transforms import to_original_scale  # noqa: PLC0415
+
+    transforms = {model.get("response_name", "response"): _transform_of(model) for model in fitted_models}
+    if not any(transforms.values()):
+        return result
+    first = next(iter(transforms.values()))
+
+    def put_back(node: Any) -> None:  # noqa: ANN401 - any part of a result
+        if isinstance(node, list):
+            for part in node:
+                put_back(part)
+        elif isinstance(node, dict):
+            for part in list(node.values()):
+                put_back(part)
+            predicted = node.get("predicted_responses", node.get("responses") if "coded" in node else None)
+            if predicted is not None:
+                node["predicted_in_response_units"] = {
+                    name: float(to_original_scale(value, transforms.get(name) or {}))
+                    for name, value in predicted.items()
+                }
+            elif "predicted_response" in node:
+                node["predicted_in_response_units"] = float(to_original_scale(node["predicted_response"], first or {}))
+
+    put_back(result)
+    result["prediction_scale"] = {name: _scale_label(info) for name, info in transforms.items()}
+    return result
+
+
 def _with_default_limits(goal: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
     """Return a scored goal with the limits and the target it leaves out.
 
@@ -4150,6 +4273,7 @@ def _desirability_result(  # noqa: PLR0913
         can be passed straight to the overlay plot and the profiler.
     """
     aligned_goals = _align_goals_to_models(fitted_models, goals)
+    _check_goal_scales(aligned_goals, fitted_models, ("low", "target", "high"))
     aligned_goals = [_with_default_limits(g, m) for g, m in zip(aligned_goals, fitted_models, strict=True)]
     for goal in aligned_goals:
         check_goal(goal)
@@ -4278,10 +4402,11 @@ def optimize_responses(  # noqa: PLR0913
           or the greatest response observed, so the worst result is at one
           limit and the best at the other. With a ``target`` given, a limit
           left out is as far from the target as the result farthest from it,
-          so with both left out the range is centered on the target. Such
-          limits are on the scale the model was fitted on: a transformed
-          response's are its transformed values, as its predictions are.
-          The limits used are in the result's ``responses``. An
+          so with both left out the range is centered on the target. Limits
+          and target, given or left out, are on the scale the model was fitted
+          on: with ``transform="log"`` a limit of 40 is given as ``log(40)``.
+          Limits that can only be in the response's own units are refused,
+          with their values on the model's scale. The limits used are in the result's ``responses``. An
           ``"in_range"`` goal needs both.
         - ``"weight"`` (float, default 1) - the exponent shaping *this*
           response's desirability ramp between ``low`` and ``high``. Above 1
@@ -4529,7 +4654,11 @@ def optimize_responses(  # noqa: PLR0913
     -------
     dict[str, Any]
         Results keyed by method.  Always includes ``"method"`` and
-        ``"factor_names"``.
+        ``"factor_names"``. For a model that ``analyze_experiment`` fitted to a
+        transformed response, every prediction is on that scale, which
+        ``"prediction_scale"`` names for each response. Beside each prediction,
+        ``"predicted_in_response_units"`` is its value put back, the response's median
+        there.
 
     Raises
     ------
@@ -4690,7 +4819,7 @@ def optimize_responses(  # noqa: PLR0913
         )
         result["pareto_front"] |= searched
 
-    return result
+    return _in_response_units(result, fitted_models)
 
 
 # ---------------------------------------------------------------------------

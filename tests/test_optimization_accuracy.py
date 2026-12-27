@@ -7,6 +7,7 @@ region, or the same call with every coefficient and limit multiplied by a consta
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -16,6 +17,7 @@ import pytest
 
 from process_improve.experiments import _exact_optimum, designs_omars_ilp
 from process_improve.experiments._desirability import composite_desirability
+from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.factor import Factor
 from process_improve.experiments.optimization import evaluate_model, feasible_region, optimize_responses
 from process_improve.experiments.region import DesignRegion
@@ -385,3 +387,120 @@ def test_settings_that_all_score_0_get_the_warning_and_no_note() -> None:
     with pytest.warns(UserWarning, match="No setting in the search region"):
         found = optimize_responses([straight([1.0], 10.0)], goals=[{"goal": "maximize", "low": 20.0, "high": 30.0}])
     assert "note" not in found["desirability"]
+
+
+# --- A transformed response (EX7A-10) ---
+
+ALPHA = math.sqrt(2.0)
+COMPOSITE_RUNS = pd.DataFrame(
+    [(-1, -1), (1, -1), (-1, 1), (1, 1), (-ALPHA, 0), (ALPHA, 0), (0, -ALPHA), (0, ALPHA), *[(0, 0)] * 5],
+    columns=["A", "B"],
+    dtype=float,
+)
+
+
+def fitted(transform: Any, analysis: str = "coefficients") -> tuple[pd.Series, dict[str, Any]]:  # noqa: ANN401
+    """Return responses between about 12 and 67, and their quadratic fit after ``transform``."""
+    a, b = COMPOSITE_RUNS["A"], COMPOSITE_RUNS["B"]
+    noise = np.random.default_rng(0).normal(0.0, 0.02, len(a))
+    y = np.exp(4.0 + 0.5 * a - 0.3 * b - 0.4 * a**2 - 0.2 * b**2 + noise).rename("y")
+    return y, analyze_experiment(COMPOSITE_RUNS, y, model="quadratic", analysis_type=analysis, transform=transform)
+
+
+def test_limits_in_the_responses_own_units_are_refused_with_their_values_on_the_models_scale() -> None:
+    """40 to 70 beside logarithms of 2.5 to 4.2 can only be the response; log(40) = 3.689 and log(70) = 4.248."""
+    _, model = fitted("log")
+    goals = [{"response": "y", "goal": "maximize", "low": 40.0, "high": 70.0}]
+    with pytest.raises(ValueError, match=r"Give it on the model's scale, low=3\.68888, high=4\.2485\.$"):
+        optimize_responses([model], goals=goals)
+    with pytest.raises(ValueError, match=r"target=3\.91202\.$"):
+        optimize_responses(
+            [model, model | {"response_name": "z"}],
+            method="pareto_front",
+            goals=[{"response": "y", "goal": "target", "target": 50.0}, {"response": "z", "goal": "maximize"}],
+        )
+
+
+@pytest.mark.parametrize(
+    ("transform", "there", "back"),
+    [
+        ("log", math.log, math.exp),
+        ("sqrt", math.sqrt, lambda v: v**2),
+        (("box_cox", 0.5), lambda y: 2.0 * (math.sqrt(y) - 1.0), lambda v: (v / 2.0 + 1.0) ** 2),
+    ],
+)
+def test_the_result_names_its_scale_and_gives_the_prediction_in_the_responses_units(
+    transform: str | tuple[str, float],
+    there: Callable[[float], float],
+    back: Callable[[float], float],
+) -> None:
+    """Limits on the model's scale work, and what is predicted is put back by the transform's inverse."""
+    y, model = fitted(transform)
+    goals = [{"response": "y", "goal": "maximize", "low": there(40.0), "high": there(90.0)}]
+    result = optimize_responses([model], goals=goals, n_alternatives=1)
+    found = result["desirability"]
+    name = transform if isinstance(transform, str) else transform[0]
+    assert result["prediction_scale"]["y"].startswith(name)
+    predicted = found["predicted_in_response_units"]["y"]
+    assert math.isclose(predicted, back(found["predicted_responses"]["y"]), rel_tol=1e-9)
+    assert 0.9 * y.max() < predicted < 1.2 * y.max()
+    assert found["composite_desirability"] > 0.0
+    peak = optimize_responses([model], method="stationary_point")["stationary_point"]
+    assert math.isclose(peak["predicted_in_response_units"], back(peak["predicted_response"]), rel_tol=1e-9)
+    ridge = optimize_responses([model], method="ridge_analysis")["ridge_analysis"]["path"]
+    assert all(
+        math.isclose(entry["predicted_in_response_units"], back(entry["predicted_response"]), rel_tol=1e-9)
+        for entry in ridge
+    )
+
+
+def test_a_front_gives_each_response_in_its_own_units() -> None:
+    """Only the response that was transformed is put back; the other is as it was."""
+    (_, log_model), (_, plain) = fitted("log"), fitted(None)
+    models = [log_model, plain | {"response_name": "z"}]
+    goals = [{"response": "y", "goal": "maximize"}, {"response": "z", "goal": "minimize"}]
+    result = optimize_responses(models, method="pareto_front", goals=goals, n_pareto_points=3)
+    assert result["prediction_scale"] == {"y": "log of the response", "z": "response"}
+    for entry in result["pareto_front"]["front"]:
+        back = entry["predicted_in_response_units"]
+        assert math.isclose(back["y"], math.exp(entry["responses"]["y"]), rel_tol=1e-9)
+        assert back["z"] == entry["responses"]["z"]
+
+
+def test_a_response_fitted_as_it_is_gets_no_label() -> None:
+    """Without a transform the predictions are in the response's units already."""
+    _, model = fitted(None)
+    result = optimize_responses([model], goals=[{"goal": "maximize"}])
+    assert "prediction_scale" not in result
+    assert "predicted_in_response_units" not in result["desirability"]
+
+
+def test_to_maximize_an_inverse_is_said_to_minimize_the_response() -> None:
+    """1 / y is largest where y is smallest."""
+    _, model = fitted("inverse")
+    with pytest.warns(UserWarning, match="to maximize there is to minimize the response itself"):
+        found = optimize_responses([model], goals=[{"response": "y", "goal": "maximize"}])["desirability"]
+    assert found["predicted_in_response_units"]["y"] < 15.0
+    with (
+        pytest.warns(UserWarning, match="to maximize there is"),
+        pytest.raises(ValueError, match=r"low=0\.0142857, high=0\.025, with a goal to minimize"),
+    ):
+        optimize_responses([model], goals=[{"response": "y", "goal": "maximize", "low": 40.0, "high": 70.0}])
+
+
+@pytest.mark.parametrize(
+    ("goal", "said"),
+    [
+        ({"goal": "target", "low": 5.0, "high": 50.0}, True),  # 50 is far beyond them
+        ({"goal": "target", "low": 4.0, "high": 8.0}, False),
+        ({"goal": "maximize", "low": 7.0, "high": 12.0}, False),  # a goal somewhat beyond the runs
+        ({"goal": "maximize", "low": -1.0, "high": 9.0}, False),  # no response is below 0
+    ],
+)
+def test_limits_that_may_be_on_either_scale_get_a_warning(goal: dict[str, Any], said: bool) -> None:
+    """The square roots run from 3.5 to 8.2: a limit of 50 beside them is most likely the response's own."""
+    _, model = fitted("sqrt")
+    with warnings.catch_warnings(record=True) as heard:
+        warnings.simplefilter("always")
+        optimize_responses([model], goals=[goal])
+    assert any("If it is in the response's own units" in str(w.message) for w in heard) is said

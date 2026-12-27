@@ -845,6 +845,20 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         ),
         r"cannot follow search_bounds",
     ),
+    "Optimize: a goal on the inverse of a response": (
+        lambda: optimize_responses(
+            [_quadratic_model() | {"model_summary": {"transform": "inverse"}}],
+            goals=[{"response": "y", "goal": "maximize", "low": 0.0, "high": 100.0}],
+        ),
+        r"a larger value is a smaller response",
+    ),
+    "Optimize: limits that may be in the response's own units": (
+        lambda: optimize_responses(
+            [_quadratic_model() | {"model_summary": {"transform": "sqrt", "response_min": 1.0, "response_max": 10.0}}],
+            goals=[{"response": "y", "goal": "target", "low": 5.0, "high": 50.0}],
+        ),
+        r"If it is in the response's own units, give it on the model's scale: low=2\.23607, high=7\.07107",
+    ),
     # Monitoring
     "Control chart: calculate_limits(s=...) is deprecated": (
         lambda: ControlChart().calculate_limits(np.random.default_rng(6).normal(size=30), s=1.0),
