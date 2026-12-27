@@ -395,7 +395,7 @@ cautious one of the two, and is never below the F-test's.
    # The blocked runs and their response, from the quick start.
    by_f = analyze_omars(blocked_runs, blocked_y)
    simulated = analyze_omars(blocked_runs, blocked_y, second_order_p_values="simulated")
-   print(by_f.second_order_overall_p_value, simulated.second_order_overall_p_value)  # 0.03282 0.07781
+   print(by_f.second_order_overall_p_value, simulated.second_order_overall_p_value)  # 0.03282 0.077819
 
 A main effect whose p-value is close to ``alpha_main`` is the sign to look for: if it is
 not real, the second-order terms found beside it may not be either.

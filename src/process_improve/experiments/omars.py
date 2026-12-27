@@ -1044,7 +1044,7 @@ def analyze_omars(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915
         if second_order_p_values == "f":
             return from_f
         null = _noise_p_values(int(error_df), n_tested, alpha_main, df)
-        return float(np.searchsorted(null, from_f, side="right") / null.size)
+        return float((1 + np.searchsorted(null, from_f, side="right")) / (1 + null.size))  # never 0
 
     # --- Step 5: overall second-order F-gate -----------------------------
     cy_second = (second_projection @ cy).reshape(n_runs, 1)
