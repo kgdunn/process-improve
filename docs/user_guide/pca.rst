@@ -448,10 +448,10 @@ Troubleshooting
 
    * - Symptom
      - Likely cause and remedy
-   * - ``LinAlgError: Singular matrix``
-     - One or more columns are constant (zero variance) or are exact linear
-       combinations of other columns. Remove constant columns and check for
-       duplicate or perfectly correlated variables.
+   * - ``UserWarning``: columns with no variance
+     - One or more columns are constant. The model is fitted, with a loading of
+       zero for each of them; remove them or check for a stuck sensor. Columns
+       that are exact linear combinations of others are fitted without a message.
    * - Missing-data algorithm does not converge
      - Increase ``max_iter`` or relax ``tol``. If the fraction of
        missing data is very large (>40 %), the algorithm may struggle - try
