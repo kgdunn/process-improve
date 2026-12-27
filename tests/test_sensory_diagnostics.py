@@ -7,6 +7,7 @@ caller rather than as a diagnosable error at the source.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 
 import numpy as np
@@ -14,6 +15,7 @@ import pandas as pd
 import pytest
 from scipy.stats import f_oneway
 
+from process_improve.multivariate import SpecificationWarning
 from process_improve.sensory import (
     assessor_variance_equality,
     boundary_occupancy,
@@ -192,6 +194,33 @@ class TestDetectionRate:
     def test_empty_panel_raises(self) -> None:
         with pytest.raises(ValueError, match="no rows"):
             detection_rate(pd.DataFrame(columns=PANEL_COLUMNS))
+
+
+class TestScaleOfTheScores:
+    """The ends of the scale are an assumption, 0 and 10 unless given, and scores that break it are pointed at."""
+
+    @staticmethod
+    def _zero_to_hundred() -> pd.DataFrame:
+        scores = [20.0, 35.0, 50.0, 65.0, 80.0]
+        return _panel(
+            [{"panelist_id": f"p{i}", "product": "A", "attribute": "x", "score": s} for i, s in enumerate(scores)]
+        )
+
+    @pytest.mark.parametrize("function", [boundary_occupancy, detection_rate])
+    def test_scores_outside_the_scale_warn(self, function: Callable) -> None:
+        """On a 0 to 100 scale the default puts every score at the ceiling, and every product is detected."""
+        message = rf"{function.__name__}: 5 of 5 scores lie outside the scale from lo=0 to hi=10 .*from 20 to 80"
+        with pytest.warns(SpecificationWarning, match=message):
+            function(self._zero_to_hundred())
+
+    @pytest.mark.parametrize("function", [boundary_occupancy, detection_rate])
+    def test_scores_on_the_stated_scale_are_quiet(self, function: Callable) -> None:
+        panel = self._zero_to_hundred()
+        panel.loc[0, "score"], panel.loc[4, "score"] = 0.0, 100.0  # the ends belong to the scale
+        panel.loc[1, "score"] = np.nan
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            function(panel, lo=0, hi=100)
 
 
 class TestAssessorVarianceEquality:

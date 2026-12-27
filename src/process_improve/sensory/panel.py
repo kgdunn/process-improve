@@ -13,7 +13,12 @@ Before any product conclusion is drawn, each panelist is scored on four axes:
   panel (correlation of the panelist's product means with those of the other
   panelists, over all the attributes, each attribute centred on its own mean;
   near 0 for a panelist with no product information, higher is better);
-* **scale use** - a location shift and a spread ratio relative to the panel;
+* **scale use** - a location shift and a spread ratio relative to the panel, of
+  all the panelist's scores together. Both pool the attributes, so the levels at
+  which the attributes sit are part of the spread, and a panelist who did not
+  score an attribute that sits high or low is shifted by that alone. The scaling
+  coefficients of :func:`~process_improve.sensory.mixed_assessor_model` measure,
+  per attribute, how much of the scale a panelist uses to separate the products;
 * **drift** - correlation of the panelist's mean score with the order of the
   sessions (only with three or more sessions: two always lie on a line).
 
@@ -82,7 +87,11 @@ class PanelScorecard:
     table : pandas.DataFrame
         One row per panelist, indexed by ``panelist_id``, with the columns
         ``discrimination``, ``agreement``, ``scale_shift``, ``scale_spread``,
-        and ``drift``.
+        and ``drift``. ``scale_shift`` is the mean of all the panelist's scores
+        less the mean of all the panel's, and ``scale_spread`` the standard
+        deviation of all the panelist's scores divided by that of all the
+        panel's, over every attribute together. A ``scale_spread`` near 1 does
+        not show that the panelist uses the scale like the panel.
     flagged : list of str
         Panelist ids flagged as anomalous.
     reasons : dict

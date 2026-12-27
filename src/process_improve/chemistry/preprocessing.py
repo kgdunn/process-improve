@@ -23,7 +23,10 @@ Three things in here are easy to get wrong, and each is wrong quietly:
   is genuinely absent (an *essential* zero). Those need opposite handling, and
   the distinction cannot be recovered from an exported table.
   :func:`classify_zero_states` therefore defaults to ``"unknown"`` and makes
-  the caller declare. It never defaults to censored.
+  the caller declare. It never defaults to censored. It is a record only:
+  :func:`apply_transform` does not read it, and treats every zero of a compound
+  that it takes to a log as a rounded one. Take the compounds whose zeros are
+  essential out of the block first, and carry them in the presence layer below.
 * **A trimmed compound is not a discarded compound.** For a rare compound the
   binary fingerprint of where it appears at all often carries more than its
   concentration does, so :func:`trim_by_prevalence` returns a presence layer
@@ -54,6 +57,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve._warnings import user_stacklevel
+from process_improve.multivariate._common import SpecificationWarning
 
 #: The three zero states. ``unknown`` is the default and is not a failure: it
 #: records that nobody has yet said which of the other two applies.
@@ -88,6 +92,27 @@ def _require_numeric_block(chem: pd.DataFrame, caller: str) -> pd.DataFrame:
     return numeric
 
 
+def _warn_of_values_below_their_limit(numeric: pd.DataFrame, lod: dict, caller: str) -> None:
+    """Warn when a compound was detected below its limit of detection: the two are then rarely in one unit."""
+    found = []
+    for compound, limit in lod.items():
+        detected = numeric[compound][numeric[compound] > 0]
+        n_below = int((detected < float(limit)).sum())
+        if n_below:
+            found.append(
+                f"{str(compound)!r} (limit {float(limit):g}, {n_below} of {len(detected)} detected values below it, "
+                f"the smallest {detected.min():g})"
+            )
+    if found:
+        warnings.warn(
+            f"{caller}: the limit of detection is above detected values of {'; '.join(found)}. Check that the limits "
+            "are in the unit of the data. A non-detect takes half the limit before a log, so a limit in a smaller "
+            "unit can place the non-detects above the detected values.",
+            category=SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def classify_zero_states(
     chem: pd.DataFrame,
     declared: dict | None = None,
@@ -106,6 +131,10 @@ def classify_zero_states(
     not a convenience. Declaring a detection limit for a compound *is* that
     claim, so passing one in ``lod`` classifies the compound as ``"rounded"``.
 
+    The table is a record for the reader: no other function takes it.
+    :func:`apply_transform` substitutes the zeros of every compound that it
+    log-transforms, whatever its state here.
+
     Parameters
     ----------
     chem : pandas.DataFrame
@@ -116,8 +145,8 @@ def classify_zero_states(
         block are an error, since a typo would otherwise silently leave the
         compound unknown.
     lod : dict or None
-        Per-compound limits of detection, ``{compound: float}``. A compound with
-        a finite, positive limit and no entry in ``declared`` is classified
+        Per-compound limits of detection, ``{compound: float}``, in the unit of
+        ``chem``. A compound with a finite, positive limit and no entry in ``declared`` is classified
         ``"rounded"``.
 
     Returns
@@ -135,8 +164,8 @@ def classify_zero_states(
         ``lod``
             The declared limit of detection, or ``NaN``.
         ``n_zero``, ``n_nonzero``, ``n_missing``
-            Cell counts, so a compound with no zeros at all (whose state is
-            therefore moot) is easy to spot.
+            Cell counts, which add up to the number of products, so a compound
+            with no zeros at all (whose state is therefore moot) is easy to spot.
 
     Raises
     ------
@@ -144,6 +173,12 @@ def classify_zero_states(
         If the block is empty, a declared state is not one of
         :data:`ZERO_STATES`, or ``declared`` / ``lod`` names a compound the
         block does not have.
+
+    Warns
+    -----
+    SpecificationWarning
+        If a compound was detected below its limit in ``lod``, which usually
+        means that the limit is in another unit than the data.
 
     Examples
     --------
@@ -165,6 +200,7 @@ def classify_zero_states(
     bad_states = {key: value for key, value in declared.items() if value not in ZERO_STATES}
     if bad_states:
         raise ValueError(f"declared states must be one of {list(ZERO_STATES)}; got {bad_states}.")
+    _warn_of_values_below_their_limit(numeric, lod, "classify_zero_states")
 
     rows: list[dict[str, object]] = []
     for compound in numeric.columns:
@@ -183,7 +219,7 @@ def classify_zero_states(
                 "source": source,
                 "lod": limit,
                 "n_zero": int((column == 0).sum()),
-                "n_nonzero": int((column != 0).sum()),
+                "n_nonzero": int((column.notna() & (column != 0)).sum()),
                 "n_missing": int(column.isna().sum()),
             }
         )
@@ -413,6 +449,13 @@ def apply_transform(
     10. A ``"linear"`` compound passes through untouched: a zero on a linear
     scale is a usable number and needs no substitution.
 
+    The substitution is for a rounded zero, a compound that is there below the
+    limit, and it is made for every zero of a log compound: this function does not
+    know the states of :func:`classify_zero_states`. A compound that is absent
+    would be modeled as present at half the smallest value seen. Leave a compound
+    with essential zeros out of ``chem``, and use its column of the presence layer
+    from :func:`trim_by_prevalence` instead.
+
     The substitution is an imputation, and it is the only imputation this module
     performs. It is what makes ``detected_only=True`` in :func:`center_and_scale`
     meaningful, and what makes it meaningless before this step has run.
@@ -423,8 +466,8 @@ def apply_transform(
         Products (rows) by compounds (columns). Trim first: see
         :func:`trim_by_prevalence`.
     lod : dict or None
-        Per-compound limits of detection, ``{compound: float}``. Used to set the
-        substitution value for a log-transformed compound.
+        Per-compound limits of detection, ``{compound: float}``, in the unit of
+        ``chem``. Used to set the substitution value for a log-transformed compound.
     ambiguous : {"linear", "log"}, default "linear"
         What to do with a compound whose range ratio decides nothing. The
         default keeps the values as they are, which is the smaller claim.
@@ -447,6 +490,12 @@ def apply_transform(
         If the block is empty, ``ambiguous`` is not ``"linear"`` or ``"log"``,
         ``lod`` names a compound the block does not have, or the two ratio
         thresholds overlap.
+
+    Warns
+    -----
+    SpecificationWarning
+        If a log-transformed compound was detected below its limit in ``lod``,
+        which usually means that the limit is in another unit than the data.
 
     Examples
     --------
@@ -491,6 +540,9 @@ def apply_transform(
         )
 
     transformed = pd.DataFrame(out, index=numeric.index, columns=numeric.columns)
+    logged = [compound for compound, row in zip(numeric.columns, rows, strict=True) if row["rule"] == "log"]
+    used = {compound: lod[compound] for compound in logged if compound in lod}
+    _warn_of_values_below_their_limit(numeric, used, "apply_transform")
     applied = pd.DataFrame(rows, columns=["compound", "rule", "offset", "range_ratio", "chosen_by"])
     return transformed, applied
 

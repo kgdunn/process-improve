@@ -93,12 +93,15 @@ class _ReshapeInput(BaseModel):
         "session, product, attribute, replicate, score). Handles already-long data and the common "
         "wide-by-attribute layout (one column per attribute). You supply an explicit column mapping; "
         "the tool melts if needed and verifies round-trip invariants (grand mean, per-attribute and "
-        "per-panelist means, and cell count are identical before and after), failing if the mapping is "
-        "wrong rather than silently corrupting the data. Run this before sensory_validate_descriptive. "
+        "per-panelist means, and cell count are identical before and after), so no score is lost. It "
+        "cannot tell whether the mapping is right: swapped roles, such as products read as panelists, pass. "
+        "Check the panelists, products and attributes of the result against the source. Run this before "
+        "sensory_validate_descriptive. "
         "Returns: on success {ok: true, checks, long}, where 'long' is the reshaped rows in the "
         "descriptive_long schema and 'checks' holds the round-trip invariants (ok, grand_mean_before, "
         "grand_mean_after, grand_mean_diff, per_attribute_max_diff, per_panelist_max_diff, "
-        "n_cells_before, n_cells_after). On a bad mapping it returns {ok: false, errors: [str]}."
+        "n_cells_before, n_cells_after). When a mapped column is missing or a check fails it returns {ok: false, "
+        "errors: [str]}."
     ),
     input_model=_ReshapeInput,
     category="sensory",
@@ -164,7 +167,8 @@ class _ValidateInput(BaseModel):
         "mode-specific covariate checks. Run this before sensory_analyze_descriptive. "
         "Returns: {ok: bool, mode, warnings: [str], errors: [str], content_hash: str, stats: object}. "
         "'ok' gates the rest of the pipeline; 'errors' is non-empty only when ok is false, while "
-        "'warnings' (for example panel-imbalance notes) can appear even when ok is true."
+        "'warnings' (for example panel-imbalance notes, or several scores for one panelist, session, product, "
+        "attribute and replicate, which are then read as replicates) can appear even when ok is true."
     ),
     input_model=_ValidateInput,
     category="sensory",
@@ -226,7 +230,15 @@ class _AnalyzeInput(BaseModel):
     model: str = Field("main_effects", description="Design model for the designed relate step.")
     n_components: int = Field(2, ge=1, description="Components for the PLS relate step and PCA map.")
     conf_level: float = Field(0.95, gt=0, lt=1, description="Confidence level for product-mean intervals.")
-    alpha: float = Field(0.05, gt=0, lt=1, description="Target false-discovery rate for the relate step.")
+    alpha: float = Field(
+        0.05,
+        gt=0,
+        lt=1,
+        description=(
+            "Target false-discovery rate for the associations, and family-wise error rate within each "
+            "attribute for the predictive descriptors."
+        ),
+    )
     find_predictive: bool = Field(
         True,
         description=(
@@ -236,7 +248,7 @@ class _AnalyzeInput(BaseModel):
         ),
     )
     n_permutations: int = Field(199, ge=1, description="Permutations for the selectivity-ratio null.")
-    random_state: int = Field(0, description="Seed for the permutations and CV folds.")
+    random_state: int = Field(0, description="Seed for the permutations.")
     score_min: float | None = Field(None, description="Optional lower bound for the score scale.")
     score_max: float | None = Field(None, description="Optional upper bound for the score scale.")
 
@@ -259,7 +271,9 @@ class _AnalyzeInput(BaseModel):
         "{ok: true, mode, warnings, flagged, flag_reasons, scorecard_notes, dropped, correction, mam, relate, "
         "product_means, pca}. 'flagged'/'dropped' are panelist-id lists; 'scorecard_notes' says why a part of the "
         "panel check could not be computed; 'mam' has 'scaling' and "
-        "'ftests' (as in sensory_panel_check); 'product_means' is rows of product, attribute, mean, "
+        "'ftests' (as in sensory_panel_check). 'mam' and 'flagged' are of the panel as given: they include the "
+        "dropped panelists and the scores before alignment, while 'relate', 'product_means' and 'pca' are of the "
+        "corrected panel. 'product_means' is rows of product, attribute, mean, "
         "ci_low, ci_high; 'pca' has 'explained_variance' and 'scores', of the product means with each "
         "attribute centred, not scaled. 'relate' (observational) holds "
         "{mode, n_components, alpha, vip, associations, predictive_descriptors}: 'vip' is rows of descriptor, vip; "
@@ -369,6 +383,9 @@ class _PanelCheckInput(BaseModel):
         "discrimination is the "
         "fraction of the panelist's score variance that is between products, adjusted for degrees of freedom: near "
         "0 for a panelist who cannot tell the products apart, null when no product was scored twice. "
+        "scale_shift and scale_spread compare the mean and the standard deviation of all the panelist's scores with "
+        "the panel's, over every attribute together, so they mix in the levels of the attributes: read beta for how "
+        "much of the scale a panelist uses. "
         "drift is the correlation of the panelist's mean score with the session order, null below three sessions "
         "or when the session labels give no order (numbers, 'S1' to 'S12' and dates with the year first do); "
         "'mam' has "

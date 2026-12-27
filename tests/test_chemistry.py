@@ -10,6 +10,8 @@ layer, and ``detected_only`` defaults to ``False``.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -24,6 +26,7 @@ from process_improve.chemistry import (
     normalization_check,
     trim_by_prevalence,
 )
+from process_improve.multivariate import SpecificationWarning
 
 
 @pytest.fixture
@@ -69,6 +72,12 @@ class TestClassifyZeroStates:
         assert states.loc["narrow", "n_zero"] == 0
         assert states.loc["rare", "n_zero"] == 4
         assert states.loc["rare", "n_nonzero"] == 2
+
+    def test_a_missing_cell_is_neither_zero_nor_nonzero(self) -> None:
+        """Counted by hand: two zeros, two values and two missing cells in six products."""
+        block = pd.DataFrame({"compound": [0.0, 0.0, 1.2, np.nan, 3.0, np.nan]})
+        row = classify_zero_states(block).iloc[0]
+        assert (row["n_zero"], row["n_nonzero"], row["n_missing"]) == (2, 2, 2)
 
     def test_a_typo_in_declared_is_an_error(self, chem: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match="not columns of the block"):
@@ -204,6 +213,16 @@ class TestApplyTransform:
         assert table.loc["wide", "offset"] == pytest.approx(0.5)
         assert transformed["wide"].iloc[0] == pytest.approx(np.log10(0.5))
 
+    def test_the_zeros_of_a_log_compound_are_substituted_whatever_their_declared_state(self) -> None:
+        """The docstring says so: an essential zero is modeled as half the smallest value, so leave it out."""
+        block = pd.DataFrame({"compound": [0.0, 0.0, 2.0, 20.0, 250.0]})
+        states = classify_zero_states(block, declared={"compound": "essential"})
+        assert states["zero_state"].tolist() == ["essential"]
+        transformed, _ = apply_transform(block)
+        np.testing.assert_allclose(transformed["compound"], np.log10([1.0, 1.0, 2.0, 20.0, 250.0]))
+        *_, presence = trim_by_prevalence(block)
+        assert presence["compound"].tolist() == [0.0, 0.0, 1.0, 1.0, 1.0]
+
     def test_detected_values_survive_the_log_exactly(self, chem: pd.DataFrame) -> None:
         transformed, _applied = apply_transform(chem)
         assert transformed["wide"].iloc[3] == pytest.approx(np.log10(400.0))
@@ -229,6 +248,30 @@ class TestApplyTransform:
     def test_a_bad_ambiguous_value_raises(self, chem: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match="ambiguous must be"):
             apply_transform(chem, ambiguous="whatever")
+
+    def test_a_limit_in_another_unit_than_the_data_warns(self) -> None:
+        """A limit of 0.05 mg/kg given as 50 ug/kg, for data in mg/kg, puts the non-detect above every value."""
+        block = pd.DataFrame({"compound": [0.0, 0.2, 0.5, 1.0, 2.0, 4.0]})
+        message = r"'compound' \(limit 50, 5 of 5 detected values below it, the smallest 0\.2\)"
+        with pytest.warns(SpecificationWarning, match=message):
+            transformed, _ = apply_transform(block, lod={"compound": 50.0})
+        assert transformed["compound"].idxmax() == 0  # what the warning is about
+        with pytest.warns(SpecificationWarning, match=message):
+            classify_zero_states(block, lod={"compound": 50.0})
+
+    @pytest.mark.parametrize("limit", [0.05, 0.2, 0.0, np.nan])
+    def test_a_limit_at_or_below_every_detected_value_is_quiet(self, limit: float) -> None:
+        block = pd.DataFrame({"compound": [0.0, 0.2, 0.5, 1.0, 2.0, 4.0]})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            apply_transform(block, lod={"compound": limit})
+            classify_zero_states(block, lod={"compound": limit})
+
+    def test_a_limit_that_a_linear_compound_does_not_use_is_not_checked(self) -> None:
+        block = pd.DataFrame({"compound": [0.0, 1.0, 1.5, 2.0]})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            apply_transform(block, lod={"compound": 50.0})
 
     def test_a_typo_in_lod_raises(self, chem: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match="not columns of the block"):

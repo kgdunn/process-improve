@@ -43,6 +43,8 @@ from scipy.special import gammaln
 from scipy.stats import f_oneway
 
 from process_improve._linalg import is_negligible
+from process_improve._warnings import user_stacklevel
+from process_improve.multivariate._common import SpecificationWarning
 
 #: Columns every function in this module reads.
 _REQUIRED_COLUMNS: tuple[str, ...] = ("panelist_id", "product", "attribute", "score")
@@ -85,6 +87,19 @@ def _band_edges(lo: float, hi: float, band: float) -> tuple[float, float]:
     return lo + width, hi - width
 
 
+def _warn_of_scores_off_the_scale(scores: pd.Series, lo: float, hi: float, caller: str) -> None:
+    """Warn when scores lie outside the scale from ``lo`` to ``hi``, which is then not the panel's."""
+    n_outside = int(((scores < lo) | (scores > hi)).sum())
+    if n_outside:
+        warnings.warn(
+            f"{caller}: {n_outside} of {scores.count()} scores lie outside the scale from lo={lo:g} to hi={hi:g} (they "
+            f"run from {scores.min():g} to {scores.max():g}), so its ends are probably not those of the panel's scale. "
+            "Pass the panel's own ends as lo= and hi=.",
+            category=SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def boundary_occupancy(
     panel: pd.DataFrame,
     lo: float = 0.0,
@@ -105,15 +120,20 @@ def boundary_occupancy(
     will look floor-pinned when it is not, and the ``exact_zero`` column is what
     distinguishes the two.
 
+    The ends of the scale are not read from the scores: they are taken to be 0 and
+    10 unless you pass others. Scores outside them give a warning. Scores on another
+    scale that happen to lie between 0 and 10, such as a 1 to 5 scale, cannot be
+    noticed. Name the arguments: :func:`detection_rate` takes them in another order.
+
     Parameters
     ----------
     panel : pandas.DataFrame
         Long-format panel data with ``panelist_id``, ``product``, ``attribute``
         and ``score`` columns.
     lo : float, default 0.0
-        Lower bound of the rating scale.
+        Lower bound of the panel's rating scale.
     hi : float, default 10.0
-        Upper bound of the rating scale.
+        Upper bound of the panel's rating scale.
     band : float, default 0.10
         Width of the floor and ceiling bands, as a fraction of the scale range.
         The default counts a score as "at the floor" when it is within the
@@ -142,13 +162,19 @@ def boundary_occupancy(
         If a required column is missing, the panel has no rows, or the scale
         bounds and ``band`` are not a usable combination.
 
+    Warns
+    -----
+    SpecificationWarning
+        If scores lie outside the scale from ``lo`` to ``hi``.
+
     Examples
     --------
-    >>> occupancy = boundary_occupancy(validated.normalized_df)
+    >>> occupancy = boundary_occupancy(validated.normalized_df, lo=0, hi=15)
     >>> occupancy.query("frac_floor > 0.5")  # candidates for detection_rate instead
     """
     _require_panel(panel, "boundary_occupancy")
     floor_edge, ceiling_edge = _band_edges(lo, hi, band)
+    _warn_of_scores_off_the_scale(pd.to_numeric(panel["score"], errors="coerce"), lo, hi, "boundary_occupancy")
 
     rows: list[dict[str, object]] = []
     for attribute, group in panel.groupby("attribute", observed=True, sort=True):
@@ -207,18 +233,23 @@ def detection_rate(
        attributes with the same mean intensity can have very different detection
        rates, and vice versa.
 
+    The ends of the scale are not read from the scores: they are taken to be 0 and
+    10 unless you pass others. Scores outside them give a warning; scores on another
+    scale that happen to lie between 0 and 10 cannot be noticed. Name the arguments:
+    :func:`boundary_occupancy` takes them in another order.
+
     Parameters
     ----------
     panel : pandas.DataFrame
         Long-format panel data with ``panelist_id``, ``product``, ``attribute``
         and ``score`` columns.
     lo : float, default 0.0
-        Lower bound of the rating scale.
+        Lower bound of the panel's rating scale.
     band : float, default 0.10
         Width of the floor band, as a fraction of the scale range. A score
         strictly above ``lo + band * (hi - lo)`` counts as detected.
     hi : float, default 10.0
-        Upper bound of the rating scale.
+        Upper bound of the panel's rating scale.
 
     Returns
     -------
@@ -233,15 +264,21 @@ def detection_rate(
         If a required column is missing, the panel has no rows, or the scale
         bounds and ``band`` are not a usable combination.
 
+    Warns
+    -----
+    SpecificationWarning
+        If scores lie outside the scale from ``lo`` to ``hi``.
+
     Examples
     --------
-    >>> rates = detection_rate(validated.normalized_df)
+    >>> rates = detection_rate(validated.normalized_df, lo=0, hi=15)
     >>> rates["burnt"].sort_values(ascending=False)
     """
     _require_panel(panel, "detection_rate")
     floor_edge, _ceiling_edge = _band_edges(lo, hi, band)
 
     scores = pd.to_numeric(panel["score"], errors="coerce")
+    _warn_of_scores_off_the_scale(scores, lo, hi, "detection_rate")
     detected = (scores > floor_edge).where(scores.notna())
     working = pd.DataFrame(
         {
