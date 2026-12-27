@@ -737,6 +737,30 @@ def test_analyze_descriptive_refuses_a_confidence_level_outside_0_1_before_the_a
 # ---------------------------------------------------------------------------
 
 
+def test_several_scores_for_one_replicate_are_named():
+    """Six rows entered again with other scores, and one pasted twice, as from an unmapped replicate column."""
+    panel = _panel()
+    assert not [w for w in validate_descriptive(panel, _obs(), mode="observational").warnings if "one score" in w]
+    again = panel.iloc[:6].assign(score=lambda rows: rows["score"] + 3)
+    unscored = panel.iloc[[10]].assign(score=np.nan)
+    result = validate_descriptive(
+        pd.concat([panel, again, panel.iloc[[7]], unscored], ignore_index=True), _obs(), mode="observational"
+    )
+    assert result.ok
+    (message,) = [w for w in result.warnings if "one score" in w]
+    assert message.startswith(
+        "7 combination(s) of panelist_id, session, product, attribute, replicate have more than one score, and in 6 of"
+    )
+    assert "panelist_id 'P1', session '1', product 'U', attribute 'A', replicate '1'" in message
+
+
+def test_the_same_replicate_number_in_two_sessions_is_no_repeat():
+    panel = _panel()
+    two_sessions = panel.assign(session=panel["replicate"], replicate=1)
+    result = validate_descriptive(two_sessions, _obs(), mode="observational")
+    assert not [w for w in result.warnings if "one score" in w]
+
+
 def test_relate_designed_is_stub():
     with pytest.raises(NotImplementedError, match="not implemented yet"):
         relate_designed(pd.DataFrame(), pd.DataFrame())

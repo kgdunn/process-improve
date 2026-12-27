@@ -167,7 +167,8 @@ class _ValidateInput(BaseModel):
         "mode-specific covariate checks. Run this before sensory_analyze_descriptive. "
         "Returns: {ok: bool, mode, warnings: [str], errors: [str], content_hash: str, stats: object}. "
         "'ok' gates the rest of the pipeline; 'errors' is non-empty only when ok is false, while "
-        "'warnings' (for example panel-imbalance notes) can appear even when ok is true."
+        "'warnings' (for example panel-imbalance notes, or several scores for one panelist, session, product, "
+        "attribute and replicate, which are then read as replicates) can appear even when ok is true."
     ),
     input_model=_ValidateInput,
     category="sensory",
