@@ -252,7 +252,10 @@ class TestWhichRanking:
         assert "effect_std_errors" in fit
         spec = ParetoPlot(analysis_results=fit).to_spec()
         assert spec.metadata["ranked_by"] == "effect"
-        assert [annotation.label for annotation in spec.panels[0].annotations] == ["ME (α=0.05)", "SME (α=0.05)"]  # noqa: RUF001
+        assert [annotation.label for annotation in spec.panels[0].annotations] == [
+            "ME, one effect (Lenth's t, α=0.05)",  # noqa: RUF001
+            "SME, all effects (Lenth's t, α=0.05)",  # noqa: RUF001
+        ]
         asked = ParetoPlot(analysis_results=fit, rank_by="t").to_spec()
         assert asked.metadata["ranked_by"] == "t"
         assert [annotation.label for annotation in asked.panels[0].annotations] == [

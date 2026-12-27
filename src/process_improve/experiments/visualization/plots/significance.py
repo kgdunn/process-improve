@@ -58,13 +58,52 @@ def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[floa
     return *lenth_margins(pse, m, alpha), alpha
 
 
+#: What each of Lenth's margins judges, as its line on a chart says it.
+_JUDGES = {"ME": "one effect", "SME": "all effects"}
+
+
 class _Judged(NamedTuple):
-    """The effects a chart of Lenth's method judges: its margins, their level, and the terms beyond the first."""
+    """The effects a chart of Lenth's method judges: its margins, their rule and level, and the terms beyond the first.
+
+    ``differs`` holds each effect that the margin of error and the analysis's own p-value judge differently at this
+    level. The margin is Lenth's, a t quantile on a third as many degrees of freedom as there are effects, and the
+    p-value is simulated: for 15 effects the margin is 2.57 pseudo standard errors, where 5% of the simulated ratios
+    are beyond 2.16.
+    """
 
     me: float | None
     sme: float | None
     alpha: float
+    rule: str
     active: list[str]
+    differs: list[dict[str, Any]]
+
+    def line(self, name: str, at: float) -> Annotation:
+        """Return the line of a margin, ``"ME"`` or ``"SME"``, whose label says what it judges, by which rule."""
+        label = f"{'-' if at < 0 else ''}{name}, {_JUDGES[name]} ({self.rule}, α={self.alpha:g})"  # noqa: RUF001
+        return significance_threshold(at, alpha=self.alpha, label=label)
+
+    def titled(self, title: str) -> str:
+        """Return a chart's title, with the effects that the margin and the p-value judge differently, if any."""
+        if not self.differs:
+            return title
+        names = ", ".join(_pretty_term(entry["term"]) for entry in self.differs[:3])
+        names += f" and {len(self.differs) - 3} more" if len(self.differs) > 3 else ""
+        return f"{title} (ME and the simulated p-value disagree on {names})"
+
+    @property
+    def metadata(self) -> dict[str, Any]:
+        """The judgement as numbers, for the chart's metadata."""
+        return {
+            "lenth": {
+                "margin_of_error": self.me,
+                "simultaneous_margin_of_error": self.sme,
+                "alpha": self.alpha,
+                "rule": self.rule,
+                "beyond_margin_of_error": self.active,
+                "p_value_disagrees": self.differs,
+            }
+        }
 
 
 def _judged(lenth: dict[str, Any], effects: dict[str, float], confidence_level: float) -> _Judged | None:
@@ -76,10 +115,19 @@ def _judged(lenth: dict[str, Any], effects: dict[str, float], confidence_level: 
     if not lenth:
         return None
     me, sme, alpha = _lenth_margins(lenth, confidence_level)
+    entries = {str(entry["term"]): entry for entry in lenth.get("effects", [])}
     if me is None:
-        said = {str(entry["term"]) for entry in lenth.get("effects", []) if entry.get("active_ME")}
-        return _Judged(me, sme, alpha, [term for term in effects if term in said])
-    return _Judged(me, sme, alpha, [term for term, effect in effects.items() if abs(effect) > me])
+        active = [term for term in effects if entries.get(term, {}).get("active_ME")]
+    else:
+        active = [term for term, effect in effects.items() if abs(effect) > me]
+    p_values = {term: entries.get(term, {}).get("p_value") for term in effects}
+    differs = [
+        {"term": term, "p_value": p, "beyond_margin_of_error": term in active}
+        for term, p in p_values.items()
+        if me is not None and p is not None and (p < alpha) != (term in active)
+    ]
+    rule = "simulated" if lenth.get("margins") == "simulated" else "Lenth's t"
+    return _Judged(me, sme, alpha, rule, active, differs)
 
 
 # ---------------------------------------------------------------------------
@@ -149,7 +197,8 @@ class ParetoPlot(BasePlot):
       degrees of freedom, or from the normal distribution when the fit was given a sigma.
     - **By effect** (``rank_by="effect"``): the size of each effect, in the units of the
       response, with a line of the cumulative percentage. Lenth's two margins are drawn when
-      ``analysis_results`` holds ``"lenth_method"``, and each bar carries its standard error
+      ``analysis_results`` holds ``"lenth_method"`` (one for an effect asked about alone, one for all
+      the effects at once), and each bar carries its standard error
       when there is one.
 
     The two orders differ when the terms' standard errors do, as a square's and a main
@@ -277,18 +326,20 @@ class ParetoPlot(BasePlot):
         )
 
         annotations: list[Annotation] = []
-        lenth = self._get_lenth()
-        if lenth and self.highlight_significant:
-            me, sme, alpha = _lenth_margins(lenth, self.confidence_level)
-            suffix = f" (α={alpha:g})"  # noqa: RUF001
-            if me is not None:
-                annotations.append(significance_threshold(me, alpha=alpha, name="ME", label=f"ME{suffix}"))
-            if sme is not None:
-                annotations.append(significance_threshold(sme, alpha=alpha, name="SME", label=f"SME{suffix}"))
-                # Override SME color to red
+        title = "Pareto Chart of Effects"
+        metadata: dict[str, Any] = {
+            "ranked_by": "effect",
+            "terms": [{"term": term, "effect": float(effects[term])} for term in ranked],
+        }
+        judged = _judged(self._get_lenth(), effects, self.confidence_level) if self.highlight_significant else None
+        if judged:
+            if judged.me is not None:
+                annotations.append(judged.line("ME", judged.me))
+            if judged.sme is not None:
+                annotations.append(judged.line("SME", judged.sme))
                 annotations[-1].style["color"] = DOE_PALETTE["threshold_sme"]
-        metadata = {"ranked_by": "effect", "terms": [{"term": term, "effect": float(effects[term])} for term in ranked]}
-        return _pareto_spec(layers, annotations, "Pareto Chart of Effects", metadata, cumulative=True)
+            title, metadata = judged.titled(title), metadata | judged.metadata
+        return _pareto_spec(layers, annotations, title, metadata, cumulative=True)
 
     def _effect_error_bars(self, names: list[str]) -> list[float] | None:
         """Resolve per-effect error-bar half-widths for the Pareto plot.
@@ -414,7 +465,10 @@ class HalfNormalPlot(BasePlot):
     Data sources
     ------------
     Requires ``analysis_results`` with ``"effects"`` key.  Uses
-    ``"lenth_method"`` for the margin of error if available.
+    ``"lenth_method"`` for the margin of error if available. That margin is Lenth's t quantile, or
+    a simulated one where the analysis says so, and the line's label says which; it is wider than
+    the simulated distribution behind the analysis's ``p_value``. An effect between the two is
+    named in the title and in ``metadata["lenth"]["p_value_disagrees"]``.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -493,23 +547,23 @@ class HalfNormalPlot(BasePlot):
         )
 
         # --- Annotations ---
-        annotations: list[Annotation] = []
-        if judged and judged.me is not None:
-            label = f"ME (α={judged.alpha:g})"  # noqa: RUF001
-            annotations.append(significance_threshold(judged.me, alpha=judged.alpha, name="ME", label=label))
+        annotations = [judged.line("ME", judged.me)] if judged and judged.me is not None else []
+        title = "Half-Normal Plot of Effects"
+        title = judged.titled(title) if judged else title
 
         panel = PanelSpec(
             layers=[scatter_layer, ref_layer, label_layer],
             annotations=annotations,
-            title="Half-Normal Plot of Effects",
+            title=title,
             x_title="Half-Normal Quantile",
             y_title="|Effect|",
         )
 
         return ChartSpec(
             panels=[panel],
-            title="Half-Normal Plot of Effects",
+            title=title,
             plot_type="half_normal",
+            metadata=judged.metadata if judged else {},
         )
 
 
@@ -531,7 +585,7 @@ class DanielPlot(BasePlot):
     Data sources
     ------------
     Requires ``analysis_results`` with ``"effects"`` key.  Uses
-    ``"lenth_method"`` for the margin if available.
+    ``"lenth_method"`` for the margin if available, by the half-normal plot's rule.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -612,25 +666,26 @@ class DanielPlot(BasePlot):
             },
         )
 
-        annotations: list[Annotation] = []
-        if judged and judged.me is not None:  # the half-normal plot's margin, on each side of zero
-            annotations = [
-                significance_threshold(at, alpha=judged.alpha, label=f"{name} (α={judged.alpha:g})")  # noqa: RUF001
-                for name, at in (("ME", judged.me), ("-ME", -judged.me))
-            ]
+        # The half-normal plot's margin, on each side of zero.
+        annotations = (
+            [judged.line("ME", judged.me), judged.line("ME", -judged.me)] if judged and judged.me is not None else []
+        )
+        title = "Daniel Plot (Normal Q-Q of Effects)"
+        title = judged.titled(title) if judged else title
 
         panel = PanelSpec(
             layers=[scatter_layer, ref_layer, label_layer],
             annotations=annotations,
-            title="Daniel Plot (Normal Q-Q of Effects)",
+            title=title,
             x_title="Normal Quantile",
             y_title="Effect",
         )
 
         return ChartSpec(
             panels=[panel],
-            title="Daniel Plot (Normal Q-Q of Effects)",
+            title=title,
             plot_type="daniel",
+            metadata=judged.metadata if judged else {},
         )
 
 

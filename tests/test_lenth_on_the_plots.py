@@ -75,3 +75,50 @@ def test_without_highlighting_no_margin_is_drawn() -> None:
         spec = create_plot(kind, analysis_results=_analysis(CONVERSION), highlight_significant=False).to_spec()
         assert _named(spec) == set()
         assert spec.panels[0].annotations == []
+
+
+def _between_the_rules() -> dict[str, Any]:
+    """Return an analysis with an effect of simulated p-value below 5% and of a size inside Lenth's 5% margin."""
+    noise = np.random.default_rng(7).normal(size=16)
+    return _analysis(10 + 3 * _standard_order()["A"].to_numpy() + noise)
+
+
+@pytest.mark.parametrize("kind", ["half_normal", "daniel", "pareto"])
+def test_an_effect_the_margin_and_the_p_value_judge_differently_is_named_on_the_chart(kind: str) -> None:
+    analysis = _between_the_rules()
+    entries = {entry["term"]: entry for entry in analysis["lenth_method"]["effects"]}
+    margin = _margin(analysis["effects"], 0.05)
+    differs = [t for t, e in analysis["effects"].items() if (abs(e) > margin) != (entries[t]["p_value"] < 0.05)]
+    assert differs, "the example has such an effect"
+    spec = create_plot(kind, analysis_results=analysis).to_spec()
+    found = spec.metadata["lenth"]
+    assert [entry["term"] for entry in found["p_value_disagrees"]] == differs
+    assert found["p_value_disagrees"][0]["p_value"] == entries[differs[0]]["p_value"]
+    assert found["p_value_disagrees"][0]["beyond_margin_of_error"] is False
+    assert found["margin_of_error"] == pytest.approx(margin)
+    assert (found["rule"], found["alpha"]) == ("Lenth's t", 0.05)
+    names = ", ".join(term.replace(":", "·") for term in differs[:3])
+    assert spec.title.endswith(f"(ME and the simulated p-value disagree on {names})")
+    assert spec.panels[0].annotations[0].label == "ME, one effect (Lenth's t, α=0.05)"  # noqa: RUF001
+
+
+def test_a_chart_on_which_the_two_rules_agree_has_its_plain_title() -> None:
+    for kind, title in (("half_normal", "Half-Normal Plot of Effects"), ("pareto", "Pareto Chart of Effects")):
+        spec = create_plot(kind, analysis_results=_analysis(CONVERSION)).to_spec()
+        assert spec.metadata["lenth"]["p_value_disagrees"] == []
+        assert spec.title == title
+
+
+def test_more_than_three_such_effects_are_counted_and_simulated_margins_are_called_so() -> None:
+    entries = [{"term": name, "effect": 1.0, "p_value": 0.01} for name in FACTORS] + [
+        {"term": "E", "effect": 9.0, "p_value": 0.9}
+    ]
+    lenth = {"PSE": 1.0, "ME": 2.0, "SME": 4.0, "margins": "simulated", "effects": entries}
+    analysis = {"effects": {entry["term"]: entry["effect"] for entry in entries}, "lenth_method": lenth}
+    spec = create_plot("pareto", analysis_results=analysis).to_spec()
+    assert spec.title.endswith("disagree on A, B, C and 2 more)")
+    assert spec.metadata["lenth"]["p_value_disagrees"][-1]["beyond_margin_of_error"] is True
+    assert [line.label for line in spec.panels[0].annotations] == [
+        "ME, one effect (simulated, α=0.05)",  # noqa: RUF001
+        "SME, all effects (simulated, α=0.05)",  # noqa: RUF001
+    ]
