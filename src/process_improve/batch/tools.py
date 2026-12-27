@@ -10,11 +10,13 @@ model as its single positional argument.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from process_improve._warnings import user_stacklevel
 from process_improve.tool_spec import clean, get_tool_specs, tool_spec
 
 _BATCH_TOOL_NAMES: list[str] = []
@@ -50,12 +52,36 @@ def _time_axis_kwargs(feature_name: str, time_column: str) -> dict[str, str]:
     """Name the time axis the way each time-dependent feature function spells it.
 
     ``f_area`` takes it as ``time_tag``. ``f_slope`` takes ``x_axis_tag``, and
-    also needs the same column as ``age_col`` so that it is kept with each
-    batch's samples; passing ``time_tag`` to it raised a TypeError.
+    the same column as ``age_col``, which leaves it out of the tags when
+    ``value_columns`` names it; passing ``time_tag`` to it raised a TypeError.
     """
     if feature_name == "slope":
         return {"x_axis_tag": time_column, "age_col": time_column}
     return {"time_tag": time_column}
+
+
+def _in_time_order(df: pd.DataFrame, time_column: str) -> pd.DataFrame:
+    """Return the rows in the order of their times: numbers, or ISO 8601 dates as text.
+
+    A row without a time comes first, so that it is never taken for the end of a batch. Other times,
+    such as 09:30, cannot be ordered: the rows stay as they were given, with a warning.
+    """
+    if time_column not in df:
+        raise KeyError(f"time_column {time_column!r} is not a column of the data.")
+    given = df[time_column]
+    times = pd.to_numeric(given, errors="coerce")
+    if times.notna().sum() < given.notna().sum():
+        times = pd.to_datetime(given, errors="coerce", format="ISO8601", utc=True)
+    if times.notna().sum() < given.notna().sum():
+        warnings.warn(
+            f"time_column {time_column!r} holds values that are neither numbers nor ISO 8601 dates, so 'last' is the "
+            "last row of each batch in the order given.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+        return df
+    in_order = times.reset_index(drop=True).sort_values(kind="stable", na_position="first").index
+    return df.iloc[in_order]
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +132,10 @@ class ExtractBatchFeaturesInput(BaseModel):
     )
     time_column: str | None = Field(
         None,
-        description="Column name for the time/age axis. Required for 'area' and 'slope' features.",
+        description=(
+            "Column name for the time/age axis. Required for 'area' and 'slope' features. 'last' takes the last row "
+            "by this column; without it, give the rows of each batch in time order."
+        ),
     )
 
 
@@ -120,7 +149,9 @@ class ExtractBatchFeaturesInput(BaseModel):
         "analysis (e.g. PCA on batch data). "
         "Available features: 'mean', 'median', 'std', 'iqr', 'sum', "
         "'min', 'max', 'last', 'count'. "
-        "Time-dependent features (require time_column): 'area', 'slope'."
+        "Time-dependent features (require time_column): 'area', 'slope'. 'slope' is the robust "
+        "repeated-median slope, not the least-squares slope. 'last' is the last measured value in "
+        "time order when time_column is given, and in the order of the rows otherwise."
     ),
     input_model=ExtractBatchFeaturesInput,
     examples="""
@@ -151,6 +182,8 @@ def extract_batch_features(spec: ExtractBatchFeaturesInput) -> dict[str, Any]:
 
     try:
         df = pd.DataFrame(spec.data)
+        if "last" in features and spec.time_column is not None:
+            df = _in_time_order(df, spec.time_column)
 
         results: list[pd.DataFrame] = []
         for feature_name in features:

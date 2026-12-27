@@ -1,5 +1,6 @@
 import pathlib
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -154,3 +155,58 @@ def test_melt_df_to_series_with_explicit_exclusions() -> None:
     df = pd.DataFrame({"batch_id": ["A", "A"], "temp": [1.0, 2.0], "press": [3.0, 4.0]})
     series = melt_df_to_series(df, exclude_columns=["batch_id", "press"])
     assert series.to_dict() == {("temp", 0): 1.0, ("temp", 1): 2.0}
+
+
+def test_dict_to_melted_reverses_melted_to_dict_for_batches_of_unequal_length() -> None:
+    """Batches of 4, 2 and 3 samples come back as the frame they were split from (BAT-24)."""
+    melted = pd.DataFrame({"batch_id": list("AAAABBCCC"), "temp": np.arange(9.0), "press": np.arange(9.0) ** 2})
+    split = melted_to_dict(melted, "batch_id")
+    pd.testing.assert_frame_equal(dict_to_melted(split), melted)
+    without = {name: frame.drop(columns="batch_id") for name, frame in split.items()}
+    pd.testing.assert_frame_equal(dict_to_melted(without), melted, check_dtype=False)
+    numbered = dict_to_melted(split, insert_sequence_column=True)
+    assert numbered["_sequence_"].tolist() == [0, 1, 2, 3, 0, 1, 0, 1, 2]
+
+
+def test_dict_to_wide_refuses_batches_of_unequal_length() -> None:
+    batches = {"A": pd.DataFrame({"x": [1.0, 2.0, 3.0]}), "B": pd.DataFrame({"x": [1.0, 2.0]})}
+    with pytest.raises(ValueError, match=r"same number of samples .* shortest has 2 and the longest 3\."):
+        dict_to_wide(batches)
+
+
+def test_dict_to_wide_refuses_two_batches_of_one_name() -> None:
+    """They were averaged into one row, [2, 3] here, without a word (BAT-08)."""
+    batches = {key: pd.DataFrame({"batch_id": 1, "x": x}) for key, x in (("A", [1.0, 2.0]), ("B", [3.0, 4.0]))}
+    with pytest.raises(ValueError, match="Batches A and B have the same name, 1, from their `batch_id` column"):
+        dict_to_wide(batches)
+
+
+def test_a_batch_id_column_without_a_value_leaves_the_key_as_the_name() -> None:
+    batches = {key: pd.DataFrame({"batch_id": np.nan, "x": [key, key + 1.0]}) for key in (1, 2)}
+    wide = dict_to_wide(batches)
+    assert list(wide.index) == [1, 2]
+    assert wide.to_numpy().tolist() == [[1.0, 2.0], [2.0, 3.0]]
+
+
+def test_dict_to_wide_refuses_a_frame_that_holds_two_batches() -> None:
+    batches = {"A": pd.DataFrame({"batch_id": [1, 1, 2, 2], "x": [1.0, 2.0, 3.0, 4.0]})}
+    with pytest.raises(ValueError, match=r"column of batch A names more than one batch: \[1, 2\]"):
+        dict_to_wide(batches)
+
+
+@pytest.mark.parametrize("group_by_batch", [False, True])
+def test_dict_to_wide_keeps_a_cell_missing_in_every_batch(group_by_batch: bool) -> None:
+    """Three batches of two tags and three samples unfold to six columns, all of them (BAT-08)."""
+    batches = {i: pd.DataFrame({"zeta": [i, np.nan, 3.0], "alpha": [4.0, 5.0, 6.0 + i]}, dtype=float) for i in range(3)}
+    batches[3] = pd.DataFrame({"zeta": [np.nan] * 3, "alpha": [np.nan] * 3})
+    wide = dict_to_wide(batches, group_by_batch=group_by_batch)
+    assert wide.shape == (4, 6)
+    tags = wide.columns.get_level_values("tag")
+    # Tags in alphabetical order, samples in time order.
+    zeta = wide.loc[:, tags == "zeta"].to_numpy()
+    alpha = wide.loc[:, tags == "alpha"].to_numpy()
+    nan = np.nan
+    np.testing.assert_array_equal(zeta, [[0, nan, 3], [1, nan, 3], [2, nan, 3], [nan] * 3])
+    np.testing.assert_array_equal(alpha, [[4, 5, 6], [4, 5, 7], [4, 5, 8], [nan] * 3])
+    if not group_by_batch:
+        assert list(dict.fromkeys(tags)) == ["alpha", "zeta"]

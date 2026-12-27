@@ -6,11 +6,63 @@ from __future__ import annotations
 import functools
 import inspect
 import typing
+import warnings
 
+import pandas as pd
 from sklearn.utils.validation import check_is_fitted
+
+from .._warnings import user_stacklevel
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
+
+    from ..multivariate.methods import MCUVScaler
+
+
+def scale_constant_cells(scaler: MCUVScaler, wide: pd.DataFrame, model: str) -> None:
+    """
+    Give each cell that is equal in every training batch the scale of its tag, in place.
+
+    A cell of the unfolded matrix is one tag at one time sample. The scaler leaves a constant column
+    at a scale of 1.0, so a new batch that differs there entered SPE in the tag's own units: 0.25 for
+    a tag in kg and 250 for the same tag in g. The fit does not depend on the choice, as the cell is
+    zero in every training batch. The scale is the root-mean-square of the standard deviations of the
+    tag's other cells or, when none of them varies (a set point), the standard deviation of the tag
+    over all its cells.
+
+    Parameters
+    ----------
+    scaler : MCUVScaler
+        Fitted to ``wide``.
+    wide : pd.DataFrame
+        The unfolded training batches, with ``tag`` as a level of the column index.
+    model : str
+        The estimator's name, for the warning about a tag with a single value in all the data.
+    """
+    constant = pd.Series(wide.max().to_numpy() == wide.min().to_numpy(), index=wide.columns)
+    single_valued = []
+    for tag in dict.fromkeys(constant.index[constant].get_level_values("tag")):
+        cells = constant.index.get_level_values("tag") == tag
+        varying = scaler.scale_[cells & ~constant.to_numpy()]
+        values = wide.loc[:, cells].to_numpy(dtype=float)
+        if len(varying):
+            size = float(varying.max())
+            scale = size * float(((varying / size) ** 2).mean()) ** 0.5
+        elif values.min() != values.max():
+            size = float(values.max() - values.min())
+            scale = size * float(((values - values.min()) / size).std())
+        else:
+            single_valued.append(str(tag))
+            continue
+        scaler.scale_[cells & constant.to_numpy()] = scale
+    if single_valued:
+        warnings.warn(
+            f"{model}: these tags or initial conditions hold one value in all the training data, so there is nothing "
+            f"to scale them by, and a new batch that differs in one enters SPE in its own units: {single_valued}. "
+            "Leave them out of the model.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
 
 
 def inner_method(fn: Callable[..., typing.Any], *, inner: str, fitted: str) -> Callable[..., typing.Any]:

@@ -36,6 +36,7 @@ from sklearn.utils.validation import check_is_fitted
 from ..multivariate._common import components_with_spread
 from ..multivariate._diagnostics import t2_precision
 from ..multivariate._limits import hotellings_t2_limit, spe_calculation
+from .data_input import _without_batch_id
 
 if typing.TYPE_CHECKING:
     import pandas as pd
@@ -192,7 +193,8 @@ class BatchMonitor(BaseEstimator):
         check_is_fitted(self.model, "loadings_")
         n_timesteps = int(self.model.n_timesteps_)
         n_components = int(self.model.loadings_.shape[1])  # the fitted width, also when n_components=None
-        batch_ids = list(good_batches.keys())
+        good_batches = _without_batch_id(good_batches)  # by name, as the initial conditions are indexed
+        batch_ids = list(good_batches)
         n_reference = len(batch_ids)
         if n_reference <= n_components:
             raise ValueError(
@@ -284,7 +286,9 @@ class BatchMonitor(BaseEstimator):
         Returns
         -------
         result : sklearn.utils.Bunch
-            With keys ``time`` (1-based number of samples observed),
+            With keys ``time`` (1-based number of samples observed; the
+            newest of them is the ``k = time - 1`` of
+            :func:`~process_improve.batch.contribution_at_time_plot`),
             ``scores`` (DataFrame, the score estimates at each sample),
             ``hotellings_t2`` and ``spe`` (the batch's statistic traces),
             ``t2_limit`` and ``spe_limit`` (the limits over the same samples),

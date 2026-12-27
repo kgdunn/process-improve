@@ -272,3 +272,43 @@ def test_unfolded_contribution_plot_handles_the_time_major_layout(aligned_nylon:
     for trace_a, trace_b in zip(fig_default.data, fig_interleaved.data, strict=True):
         assert trace_a.name == trace_b.name
         assert np.allclose(trace_a.y, trace_b.y)
+
+
+def _spiked_batches() -> tuple[dict, dict]:
+    """Eight batches of 12 samples and 3 tags, and the first with tag ``b`` raised at its eighth sample alone."""
+    rng = np.random.default_rng(4)
+    good = {f"g{i}": pd.DataFrame(rng.normal(size=(12, 3)), columns=["a", "b", "c"]) for i in range(8)}
+    spiked = good["g0"].copy()
+    spiked.iloc[7, 1] += 500.0
+    return good, {"spiked": spiked}
+
+
+@pytest.mark.parametrize("group_by_batch", [False, True])
+def test_an_alarm_leads_to_its_sample_on_the_other_plots(group_by_batch: bool) -> None:
+    """A fault in the eighth sample: 8 samples observed, sequence value 7, in either layout (BAT-14, BAT-16)."""
+    good, faulty = _spiked_batches()
+    model = BatchPCA(n_components=1, group_by_batch=group_by_batch).fit(good)
+    monitor = BatchMonitor(model, spe_statistic="instantaneous").fit(good)
+
+    chart = online_monitoring_plot(monitor, faulty["spiked"])
+    trace = {t.name: t for t in chart.data}["SPE (instantaneous)"]
+    observed = int(trace.x[np.argmax(trace.y)])
+    assert observed == 8
+    assert chart.layout.xaxis.title.text == "Samples observed"
+
+    contributions = model.spe_contributions(faulty)
+    bars = contribution_at_time_plot(contributions, k=observed - 1)
+    assert list(bars.data[0].x) == ["a", "b", "c"]
+    assert np.argmax(np.abs(bars.data[0].y)) == 1
+
+    profile = {t.name: t for t in time_varying_loading_plot(model).data}["b"]
+    assert list(profile.x) == list(range(12))
+    cells = {t.name: t for t in unfolded_contribution_plot(contributions).data}["b"]
+    assert cells.customdata[np.argmax(np.abs(cells.y))] == 7
+
+
+def test_a_sequence_that_is_not_a_whole_number_is_its_own_name() -> None:
+    """A matrix unfolded by other means, on hours say, is drawn and picked by those hours."""
+    columns = pd.MultiIndex.from_product([["a", "b"], [0.5, 1.5]], names=["tag", "sequence"])
+    row = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], columns=columns)
+    assert list(contribution_at_time_plot(row, k=1.5).data[0].y) == [2.0, 4.0]

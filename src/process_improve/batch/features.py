@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pandas as pd
@@ -26,6 +26,9 @@ from ..regression.methods import repeated_median_slope
 
 #: The copy of the ``age_col`` values that :func:`_age_at` groups by the batch.
 _AGE = "__batch_age__"
+
+#: The copy of the ``x_axis_tag`` values that :func:`f_slope` fits against.
+_X_AXIS = "__x_axis__"
 
 
 def _prepare_data(  # noqa: C901, PLR0912
@@ -84,6 +87,11 @@ def _prepare_data(  # noqa: C901, PLR0912
     missing_tags = [column_name for column_name in tags if column_name not in df.columns]
     if missing_tags:
         raise KeyError(f"Tag(s) not found in the dataframe columns: {missing_tags}.")
+    # Without this, a mistyped time axis gave numbers against the index: sample numbers, not times.
+    # An index of dates or fractions without a name can only be the time axis; whole numbers may count the rows.
+    unnamed_times = df.index.names == [None] and not pd.api.types.is_integer_dtype(df.index.dtype)
+    if age_col is not None and age_col not in df.columns and age_col not in df.index.names and not unnamed_times:
+        raise KeyError(f"The time axis {age_col!r} is neither a column nor a level of the index of the dataframe.")
 
     # First make a copy! else, it will repeatedly add these. Ensure it is
     # a unique list too.
@@ -323,39 +331,68 @@ def f_area(
     A datetime or timedelta time axis is measured in seconds, so the area is in the tag's
     units multiplied by seconds. A numeric time axis is used in its own units.
 
-    The area is calculated using the trapezoidal rule.
+    The area is calculated using the trapezoidal rule, with these rules at the edges of the data:
+
+    * Missing samples between two measured ones are joined by a straight line.
+    * Before the first and after the last measured sample of a tag there is no line to draw, so the
+      area is that of the measured part, and a ``RuntimeWarning`` names the tag. It is NaN when the
+      tag was never measured.
+    * With ``phase_col``, the interval between the last sample of one phase and the first sample of
+      the next belongs to the phase that ends, so the areas of the phases add up to the area of the
+      batch.
 
     See also: f_sum, f_cumsum
     """
     base_name = "area"
-    prepared, tags, output, _ = _prepare_data(data, tags, batch_col, phase_col, age_col=time_tag)
+    prepared, tags, output, by_time = _prepare_data(data, tags, batch_col, phase_col, age_col=time_tag)
     f_names = [(tag + "_" + base_name) for tag in tags]
 
     # We will overwrite all entries in this dataframe, one-by-one
     output = prepared.sum() * 0.0
-    for batch_id, this_batch in prepared:
-        # Average width of the base * height. For time series, the average width of the base is
-        # the same as the sampling intervals. Therefore the diff of the index.
+    batch_name, phase_name = output.index.names
+    partly: dict[str, int] = {}
+    for batch_id, this_batch in by_time.groupby(cast("str", batch_name)):
+        # The base of each trapezoid is the sampling interval: the diff of the index.
         time_axis = this_batch.index
         if isinstance(time_axis, pd.DatetimeIndex | pd.TimedeltaIndex):
             # A plain diff gives timedelta64 widths, which made the area a timedelta that a
             # float column cannot hold. Seconds keep it a number in a stated unit.
-            half_base_factor = np.asarray(pd.TimedeltaIndex(time_axis[1:] - time_axis[:-1]).total_seconds())
+            widths = np.asarray(pd.TimedeltaIndex(time_axis[1:] - time_axis[:-1]).total_seconds())
         else:
-            half_base_factor = np.diff(time_axis)
+            widths = np.diff(time_axis)
+        elapsed = np.concatenate([[0.0], np.cumsum(widths)])
+        phases = this_batch[phase_name].to_numpy()
         for tag in tags:
-            # Now the sum makes sense: gets the area under the curve by adding
-            # up the smaller trapezoids: consider the trapezoids as rotated by 90 degrees.
-            # The parallel edges are lying vertically. Area of each one is the average of the
-            # heights on the left and the right, multiplied by delta distance on the horizontal
-            # index axis. Area = average(parallel lengths) * height
-            # where height = delta distance on the horizontal axis.
-            left_vals = np.asarray(this_batch[tag].iloc[0:-1].to_numpy())
-            right_vals = np.asarray(this_batch[tag].iloc[1:].to_numpy())
-            area = ((left_vals + right_vals) / 2 * half_base_factor).sum()
-            output.loc[batch_id, tag] = area
+            heights = this_batch[tag].to_numpy(dtype=float, na_value=np.nan)
+            missing = np.isnan(heights)
+            if missing.any() and not missing.all():
+                heights = heights.copy()
+                heights[missing] = np.interp(
+                    elapsed[missing], elapsed[~missing], heights[~missing], left=np.nan, right=np.nan
+                )
+                partly[tag] = partly.get(tag, 0) + int(np.isnan(heights).any())
+            known = ~np.isnan(heights)
+            both_known = known[:-1] & known[1:]
+            trapezoids = (heights[:-1] + heights[1:]) / 2 * widths
+            for phase in this_batch[phase_name].dropna().unique():
+                in_phase = phases == phase
+                area = trapezoids[both_known & in_phase[:-1]].sum() if (known & in_phase).any() else np.nan
+                output.loc[(batch_id, phase), tag] = area
 
+    _warn_of_areas_in_part({tag: count for tag, count in partly.items() if count})
     return output.rename(columns=dict(zip(tags, f_names, strict=False)))
+
+
+def _warn_of_areas_in_part(partly: dict[str, int]) -> None:
+    """Warn, naming each tag, that an area leaves out the start or the end of a batch, where the tag was missing."""
+    if partly:
+        listed = ", ".join(f"{tag!r} ({count} batches)" for tag, count in partly.items())
+        warnings.warn(
+            "f_area: a tag has no value at the start or the end of a batch, so its area is that of the measured part "
+            f"only: {listed}.",
+            RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
 
 
 # Breakpoint detection:  rupture / breakpoint within a particular tag.
@@ -564,6 +601,23 @@ def _warn_of_labels_that_run_on(labels: pd.Index, batch_ids: pd.Series) -> None:
         )
 
 
+def _with_copy_of(data: pd.DataFrame | pd.Series, name: str, copy_as: str, argument: str) -> pd.DataFrame:
+    """Return ``data`` with its column, or level of the index, ``name`` as one more column ``copy_as``.
+
+    Under a name of its own, the copy leaves the column free to be one of the tags as well.
+    ``argument`` is the caller's name for it, for the message when it is not there.
+    """
+    if isinstance(data, pd.DataFrame) and name in data:
+        values = data[name].array
+    elif name in data.index.names:
+        values = data.index.get_level_values(name).array
+    elif name == "index" and data.index.names == [None]:  # the name pandas gives it as a column
+        values = data.index.array
+    else:
+        raise KeyError(f"The {argument} {name!r} is neither a column nor a level of the index of the dataframe.")
+    return (data if isinstance(data, pd.DataFrame) else data.to_frame()).assign(**{copy_as: values})
+
+
 def _age_at(
     data: pd.DataFrame,
     tags: list[str] | None = None,
@@ -582,14 +636,7 @@ def _age_at(
     A missing value among observed ones is skipped.
     """
     if age_col is not None:
-        if isinstance(data, pd.DataFrame) and age_col in data:
-            ages = data[age_col].array
-        elif age_col in data.index.names:
-            ages = data.index.get_level_values(age_col).array
-        else:
-            raise KeyError(f"The age_col {age_col!r} is neither a column nor a level of the index of the dataframe.")
-        # A copy under a name of its own, so the age column can be one of the tags as well.
-        data = (data if isinstance(data, pd.DataFrame) else data.to_frame()).assign(**{_AGE: ages})
+        data = _with_copy_of(data, age_col, _AGE, "age_col")
         age_col = _AGE
     prepared, tags, _, _ = _prepare_data(data, tags, batch_col, phase_col, age_col)
 
@@ -671,6 +718,9 @@ def f_last(
     for each unique batch in the ``batch_col`` indicator column, and
     within each unique phase, per batch, of the ``phase_col`` column.
 
+    The rows of each batch are taken in the order given, so give them in time order. A missing
+    value is skipped: the final value is the last one measured.
+
     If you want to know *how many* rows [i.e. the last row], then consider
     using the `f_count` feature.
 
@@ -721,24 +771,35 @@ def f_slope(
     """
     Feature:    slope.
 
-    The slope of the given `tags` for each unique batch in the `batch_col` indicator column,
-    of the `phase_col` column.
+    The slope of the given `tags` for each unique batch in the `batch_col` indicator column, and
+    within each unique phase, per batch, of the `phase_col` column.
 
-    The slope is calculated against whichever variable is given by `x_axis_tag`. If this is the
-    `age_col` of the batch (i.e. time duration), ensure that `age_col` is also specified.
+    This is the repeated-median slope (Siegel's robust estimator, see
+    :func:`~process_improve.regression.repeated_median_slope`), not the least-squares slope: the
+    median, over the samples, of the median slope from that sample to every other one. The two
+    agree on a straight line; they differ when the tag curves, is noisy or has outliers.
 
+    The slope is calculated against whichever variable is given by `x_axis_tag`: a column of the
+    data, or a level of its index. It need not be one of the `tags`, and gets no slope of its own
+    unless it is. If `x_axis_tag` is the time axis of the batch, it can be named as `age_col` as
+    well; that column is left out of the tags.
+
+    See also: f_elbow
     """
     base_name = "slope"
-    prepared, tags, output, _ = _prepare_data(data, tags, batch_col, phase_col, age_col)
+    data = _with_copy_of(data, x_axis_tag, _X_AXIS, "x_axis_tag")
+    if tags is None:
+        tags = list(data.columns.drop(_X_AXIS))
+    tags = [tags] if isinstance(tags, str) else list(tags)
+    prepared, tags, output, _ = _prepare_data(data, [*tags, _X_AXIS], batch_col, phase_col, age_col)
+    tags.remove(_X_AXIS)
     f_names = [(tag + "_" + base_name) for tag in tags]
 
     # We will overwrite all entries in this dataframe, one-by-one
-    output = prepared.sum()
+    output = prepared[tags].sum()
     for batch_id, batch_data in prepared:
-        if x_axis_tag not in batch_data:
-            batch_data = batch_data.reset_index()  # noqa: PLW2901
+        x_vals = np.asarray(batch_data[_X_AXIS].to_numpy())
         for tag in tags:
-            x_vals = np.asarray(batch_data[x_axis_tag].to_numpy())
             output.loc[batch_id, tag] = repeated_median_slope(x_vals, np.asarray(batch_data[tag].to_numpy()))
 
     return output.rename(columns=dict(zip(tags, f_names, strict=False)))
@@ -746,7 +807,7 @@ def f_slope(
 
 def cross(
     series: pd.Series,
-    threshold: int | None = 0,
+    threshold: float = 0,
     direction: str | None = "cross",
     only_index: bool | None = False,
     first_point_only: bool | None = False,
@@ -813,7 +874,7 @@ def f_crossing(  # noqa: PLR0913
     data: pd.DataFrame,
     tag: str,
     time_tag: str,
-    threshold: int = 0,
+    threshold: float = 0,
     direction: str = "cross",
     only_index: bool = False,
     batch_col: str | None = None,
@@ -836,12 +897,18 @@ def f_crossing(  # noqa: PLR0913
     other ``f_*`` features but is not consumed here: the crossing is looked
     up over the whole batch, not per phase.
 
-    `suffix`: what to add to the data tag, to name to this feature.
+    The feature is named after the tag and the threshold: `temp_cross-0` for a threshold of 0,
+    `temp_cross-0.5` for one of 0.5.
+
+    `suffix`: what to add to the data tag, to name this feature, in place of `cross-` and the
+    threshold. Use it to tell two features with the same threshold apart, such as the rising and
+    the falling edge.
 
     Note: NaN is returned for a given batch, if the crossing is not found.
 
     """
-    base_name = f"cross-{int(threshold)}" if suffix is None else str(suffix)
+    level = float(threshold)
+    base_name = f"cross-{int(level) if level.is_integer() else level}" if suffix is None else str(suffix)
 
     if not isinstance(tag, str):
         raise TypeError(f"tag must be a string; got {type(tag).__name__}.")

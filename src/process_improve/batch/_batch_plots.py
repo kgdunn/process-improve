@@ -302,7 +302,8 @@ def contribution_at_time_plot(
         ``t2_contributions``: one row per batch, a 2-level ``(tag, sequence)``
         column index.
     k : int
-        The time sample (sequence value) at which to show the contributions.
+        The time sample (sequence value) at which to show the contributions, from 0. An alarm of
+        :func:`online_monitoring_plot` after ``n`` samples is about the sample ``k = n - 1``.
     batch_id : Hashable, optional
         Which batch (row) to plot. Defaults to the first row; required to be a
         valid row label when the matrix has more than one batch.
@@ -317,7 +318,7 @@ def contribution_at_time_plot(
     at_k = row[row.index.get_level_values("sequence") == k]
     if at_k.empty:
         raise ValueError(f"No contributions at time sample k={k}; available samples run over the batch length.")
-    tags = [str(label[0]) for label in at_k.index]
+    tags = [str(tag) for tag in at_k.index.get_level_values("tag")]
     values = at_k.to_numpy(dtype=float)
 
     if fig is None:
@@ -351,7 +352,8 @@ def online_monitoring_plot(
     trace, with the alarm samples marked. This is the online (real-time)
     monitoring chart of Nomikos and MacGregor. The SPE drawn is the one the
     monitor was fitted with (cumulative over the observed cells, or the
-    newest sample only).
+    newest sample only). The x-axis is the number of samples observed, from 1:
+    ``n`` samples observed end with the sample ``n - 1`` of the other batch plots.
 
     Parameters
     ----------
@@ -413,7 +415,7 @@ def online_monitoring_plot(
     fig.update_layout(
         template=DEFAULT_THEME,
         title=f"Online {label} monitoring",
-        xaxis_title="Time [sequence order]",
+        xaxis_title="Samples observed",
         yaxis_title=label,
     )
     return fig

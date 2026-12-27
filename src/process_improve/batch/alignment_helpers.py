@@ -115,11 +115,17 @@ def sakoe_chiba_band(n_test: int, n_ref: int, window: float) -> np.ndarray:
 
 def itakura_band(n_test: int, n_ref: int, max_slope: float) -> np.ndarray:
     """
-    Build an Itakura parallelogram: a corridor defined by bounds on the local slope.
+    Build an Itakura parallelogram: a corridor bounded by the average slope from its two corners.
 
     Unlike a Sakoe-Chiba band, this is narrow at the two corners and widest in the
-    middle, which forbids the long flat runs (many test samples mapped to one
-    reference row) that a fixed-width corridor still permits.
+    middle, so it holds the path close to the diagonal at the start and at the end of
+    the batch and leaves it the most freedom halfway.
+
+    It bounds which cells the path may visit, not the steps between them. Inside the
+    corridor a path may still stay on one reference row (many test samples mapped to it),
+    and for longer than in a narrow Sakoe-Chiba band: for two batches of 101 samples,
+    ``max_slope=2.0`` admits a flat run of 51 samples, and ``sakoe_chiba_band`` with
+    ``window=0.1`` one of 21. To shorten such runs, use a narrower Sakoe-Chiba band.
 
     The slope bounds are taken relative to the diagonal ``(n_ref - 1) / (n_test - 1)``,
     not relative to 1, so ``max_slope`` means the same thing whatever the two lengths.
@@ -129,9 +135,9 @@ def itakura_band(n_test: int, n_ref: int, max_slope: float) -> np.ndarray:
     n_test, n_ref : int
         Lengths of the test and reference batches.
     max_slope : float
-        How much faster than the diagonal the path may advance, and (as its
-        reciprocal) how much slower. Must be at least 1.0; ``1.0`` admits only the
-        diagonal itself.
+        How much faster than the diagonal the path may advance on average, measured from
+        either corner, and (as its reciprocal) how much slower. Must be at least 1.0;
+        ``1.0`` admits only the diagonal itself.
 
     Returns
     -------

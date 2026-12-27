@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.integrate import trapezoid
 
 from process_improve.batch import features
 from process_improve.batch.features import cross
@@ -613,3 +614,146 @@ class TestFRupture:
         for breaks in found["DryerTemp_rupture"]:
             assert len(breaks) > 0
             assert all(0 < position < len(subset) for position in breaks)
+
+
+# Missing samples, phases, and the names of what is asked for
+# ------------------------------------------
+def _by_group(frame: pd.DataFrame) -> pd.Series:
+    return frame.iloc[:, 0]
+
+
+@pytest.mark.parametrize("units", [1.0, 1000.0])
+def test_f_area_joins_the_measured_samples_across_a_gap(units: float) -> None:
+    """The oracle is the trapezoidal rule over the measured samples alone, on an uneven time axis (BAT-20)."""
+    time = np.array([0.0, 1.0, 1.5, 4.0, 5.0, 9.0])
+    temp = units * np.array([2.0, 5.0, np.nan, np.nan, 3.0, 4.0])
+    data = pd.DataFrame({"batch": 1, "time": time, "temp": temp, "flow": np.arange(6.0)})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        area = features.f_area(data, "time", ["temp", "flow"], "batch")
+    seen = ~np.isnan(temp)
+    assert area["temp_area"].iloc[0] == pytest.approx(trapezoid(temp[seen], time[seen]), rel=1e-12)
+    assert area["flow_area"].iloc[0] == pytest.approx(trapezoid(np.arange(6.0), time), rel=1e-12)
+
+    stamps = data.assign(time=pd.Timestamp("2026-01-01") + pd.to_timedelta(time, unit="min"))
+    in_seconds = features.f_area(stamps, "time", ["temp"], "batch")
+    assert in_seconds["temp_area"].iloc[0] == pytest.approx(60 * area["temp_area"].iloc[0], rel=1e-12)
+
+
+def test_f_area_says_when_it_covers_a_part_of_the_batch() -> None:
+    """A tag with no value at an end of the batch has the area of the part that was measured, and is named."""
+    data = pd.DataFrame(
+        {
+            "batch": ["A"] * 4 + ["B"] * 4 + ["C"] * 4,
+            "time": [0.0, 1.0, 2.0, 3.0] * 3,
+            "temp": [np.nan, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, np.nan, *[np.nan] * 4],
+        }
+    )
+    with pytest.warns(RuntimeWarning, match=r"measured part only: 'temp' \(2 batches\)"):
+        area = _by_group(features.f_area(data, "time", ["temp"], "batch"))
+    assert area.iloc[:2].tolist() == [4.0, 4.0]
+    assert np.isnan(area.iloc[2])  # never measured
+
+
+def test_f_area_of_the_phases_adds_up_to_the_batch() -> None:
+    """The interval between two phases goes to the one that ends; a phase that comes back is not bridged (BAT-20)."""
+    data = pd.DataFrame(
+        {"batch": 1, "time": np.arange(10.0), "temp": 1.0, "phase": ["heat"] * 5 + ["hold"] * 3 + ["heat"] * 2}
+    )
+    by_phase = _by_group(features.f_area(data, "time", ["temp"], "batch", "phase"))
+    assert by_phase.to_dict() == {(1, "heat"): 6.0, (1, "hold"): 3.0}  # heat: 0 to 5 and 8 to 9; hold: 5 to 8
+
+    rng = np.random.default_rng(8)
+    many = pd.DataFrame(
+        {
+            "batch": np.repeat([1, 2], 40),
+            "time": np.r_[np.sort(rng.uniform(0, 9, 40)), np.sort(rng.uniform(0, 5, 40))],
+            "temp": rng.normal(size=80),
+            "phase": np.tile(np.repeat(["a", "b", "c", "d"], 10), 2),
+        }
+    )
+    many.loc[[12, 13, 19, 20, 21, 55], "temp"] = np.nan
+    parts = _by_group(features.f_area(many, "time", ["temp"], "batch", "phase")).groupby(level=0).sum()
+    whole = [trapezoid(g["temp"], g["time"]) for _, g in many.dropna().groupby("batch")]
+    assert parts.to_numpy() == pytest.approx(whole, rel=1e-12)
+
+
+def test_f_area_of_a_phase_that_was_never_measured_and_ends_the_batch_is_nan() -> None:
+    data = pd.DataFrame({"time": np.arange(4.0), "temp": [1.0, 1.0, np.nan, np.nan], "phase": list("aabb")})
+    with pytest.warns(RuntimeWarning, match="measured part"):
+        area = _by_group(features.f_area(data, "time", ["temp"], phase_col="phase"))
+    assert area.iloc[0] == 1.0
+    assert np.isnan(area.iloc[1])
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda data: features.f_area(data, time_tag="tme", tags=["temp"]),
+        lambda data: features.f_slope(data, x_axis_tag="time", tags=["temp"], age_col="tme"),
+        lambda data: features.f_crossing(data, tag="temp", time_tag="tme", threshold=1),
+    ],
+    ids=["f_area", "f_slope", "f_crossing"],
+)
+def test_a_mistyped_time_axis_is_refused(call: object) -> None:
+    """The features were taken against the row number, in silence: an area of 9 where the truth is 90."""
+    data = pd.DataFrame({"time": 10 * np.arange(10.0), "temp": 1.0})
+    with pytest.raises(KeyError, match="The time axis 'tme' is neither a column nor a level of the index"):
+        call(data)
+
+
+@pytest.mark.parametrize("index", [pd.date_range("2026-01-01", periods=6, freq="min"), 60.0 * np.arange(6)])
+def test_an_unnamed_index_that_holds_the_time_is_the_time_axis(index: object) -> None:
+    """An index of dates or fractions without a name holds times, not row numbers: the area is against them."""
+    heights = np.arange(6.0) ** 2
+    area = features.f_area(pd.DataFrame({"y": heights}, index=index), time_tag="time", tags=["y"])
+    assert area.iloc[0, 0] == pytest.approx(np.trapezoid(heights, 60.0 * np.arange(6)))
+
+
+def test_f_slope_takes_an_x_axis_that_is_not_one_of_the_tags() -> None:
+    """With T = 2t and P = 3t + 1, dP/dT is 1.5, against a column, a time axis or the index (BAT-19)."""
+    time = np.arange(10.0)
+    data = pd.DataFrame({"batch": 1, "time": time, "T": 2 * time, "P": 3 * time + 1})
+    assert features.f_slope(data, "T", tags=["P"], batch_col="batch").to_dict("list") == {"P_slope": [1.5]}
+    assert features.f_slope(data, "T", tags="P", age_col="time").to_dict("list") == {"P_slope": [1.5]}
+    both = features.f_slope(data, "T", tags=["P", "T"], batch_col="batch")
+    assert both.to_dict("list") == {"P_slope": [1.5], "T_slope": [1.0]}
+    indexed = features.f_slope(data.set_index("T"), "T", tags=["P"], batch_col="batch")
+    assert indexed.to_dict("list") == {"P_slope": [1.5]}
+    with pytest.raises(KeyError, match="The x_axis_tag 'temp' is neither a column nor a level"):
+        features.f_slope(data, "temp", tags=["P"])
+
+
+def test_f_slope_takes_an_unnamed_index_as_index() -> None:
+    data = pd.DataFrame({"P": [1.0, 4.0, 7.0]}, index=[0, 2, 4])
+    assert features.f_slope(data, x_axis_tag="index", tags=["P"]).iloc[0, 0] == pytest.approx(1.5)
+
+
+def test_f_slope_is_the_repeated_median_slope_its_docstring_names() -> None:
+    """One wild value: Siegel's estimator, written out here, stays at 2; least squares does not."""
+    x = np.array([0.0, 1.0, 2.5, 3.0, 4.0, 6.0, 7.0])
+    y = 2 * x + np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 60.0])
+    by_hand = np.median([np.median([(y[j] - y[i]) / (x[j] - x[i]) for j in range(7) if j != i]) for i in range(7)])
+    slope = features.f_slope(pd.DataFrame({"x": x, "y": y}), "x", tags=["y"]).iloc[0, 0]
+    assert slope == pytest.approx(by_hand, rel=1e-12)
+    assert np.polyfit(x, y, 1)[0] > slope + 1
+    assert "repeated-median slope" in features.f_slope.__doc__
+
+
+@pytest.mark.parametrize(
+    ("threshold", "name"),
+    [
+        (0, "cross-0"),
+        (2.0, "cross-2"),
+        (-25, "cross--25"),
+        (1_000_000, "cross-1000000"),
+        (0.5, "cross-0.5"),
+        (0.9, "cross-0.9"),
+        (-0.5, "cross--0.5"),
+        (np.float64(0.1234567), "cross-0.1234567"),
+    ],
+)
+def test_f_crossing_names_each_threshold(threshold: float, name: str) -> None:
+    """A whole number keeps the name it had; 0.5 and 0.9 were both named cross-0 (BAT-21)."""
+    data = pd.DataFrame({"time": [0.0, 1.0], "temp": [0.0, 1.0]})
+    assert list(features.f_crossing(data, "temp", "time", threshold=threshold).columns) == [f"temp_{name}"]

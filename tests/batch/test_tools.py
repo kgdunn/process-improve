@@ -203,3 +203,39 @@ def test_feature_maps_documented_in_schema_match_implementations() -> None:
         assert hasattr(feat_mod, long_name), (
             f"Mapped feature '{short_name}' -> '{long_name}' but no such function exists."
         )
+
+
+@pytest.mark.parametrize(
+    "times",
+    [[4.0, 0.0, 1.0, 2.0], ["2026-01-04T10:00", "2026-01-04T08:00", "2026-01-04T08:30", "2026-01-04T09:59"]],
+    ids=["numbers", "dates"],
+)
+def test_last_and_area_read_the_rows_in_the_same_order(times: list) -> None:
+    """The end point is the value at the latest time, wherever its row is; the slope and mean agree (REST-14)."""
+    values = [40.0, 0.0, 10.0, 20.0]
+    rows = [{"batch": "B", "time": t, "x": x} for t, x in zip(times, values, strict=True)]
+    result = extract_batch_features(data=rows, value_columns=["x"], features=["last", "mean"], time_column="time")
+    assert result["feature_matrix"][0]["x_endpoint"] == 40.0
+    assert result["feature_matrix"][0]["x_mean"] == 17.5
+    without = extract_batch_features(data=rows, value_columns=["x"], features=["last"])
+    assert without["feature_matrix"][0]["x_endpoint"] == 20.0
+
+
+def test_a_row_without_a_time_is_never_the_end_of_a_batch() -> None:
+    rows = [{"batch": 1, "time": t, "x": x} for t, x in ((1.0, 5.0), (2.0, 6.0), (None, 7.0))]
+    result = extract_batch_features(data=rows, value_columns=["x"], features=["last"], time_column="time")
+    assert result["feature_matrix"][0]["x_endpoint"] == 6.0
+
+
+def test_last_keeps_the_given_order_for_times_it_cannot_read() -> None:
+    rows = [{"batch": 1, "t": t, "x": x} for t, x in (("09:00", 1.0), ("09:30", 2.0))]
+    with pytest.warns(UserWarning, match="neither numbers nor ISO 8601 dates") as caught:
+        result = extract_batch_features(data=rows, value_columns=["x"], features=["last"], time_column="t")
+    assert result["feature_matrix"][0]["x_endpoint"] == 2.0
+    assert caught[0].filename == __file__
+
+
+def test_last_refuses_a_time_column_that_is_not_there() -> None:
+    rows = [{"batch": 1, "t": t, "x": 1.0} for t in (0, 1)]
+    result = extract_batch_features(data=rows, value_columns=["x"], features=["last"], time_column="tme")
+    assert "'tme' is not a column" in result["error"]
