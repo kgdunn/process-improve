@@ -298,8 +298,19 @@ def align_scores(panel: pd.DataFrame, *, method: AlignMethod = "both", robust: b
     For each attribute and panelist, the location lever removes the panelist's
     mean offset (so "rates everything high/low" goes away) and the scale lever
     divides by the panelist's scaling coefficient ``beta`` (so a compressor's
-    narrow range is stretched toward the panel's). This rescales the whole panel
-    (standard MAM practice), keeping panelists rather than dropping them.
+    narrow range is stretched toward the panel's). This rescales the whole panel,
+    keeping panelists rather than dropping them.
+
+    Dividing by ``beta`` divides the panelist's noise by it too. The replicates of a
+    panelist with ``beta`` 0.4 scatter 2.5 times as much after the alignment as
+    before, and up to 5 times as much is possible, at the smallest ``beta`` that is
+    used, 0.2. The aligned panelists therefore differ in noise, and a mean over the
+    panel gives the noisiest the same weight as the others. An analysis of variance on
+    the aligned scores does not hold its level: at a stated 5%, the classical product
+    test rejected in 1% to 2% of 2,000 simulated panels with no product effect (8
+    panelists, 6 products, 2 replicates). The Mixed Assessor Model itself keeps the
+    scores as they are and puts the scaling in the model: use
+    :func:`mixed_assessor_model` on the scores before alignment for the tests.
 
     When a panelist is flat or anti-correlated with the panel (``beta`` is not
     finite or below ``_MIN_SLOPE``), the scale lever is skipped for that

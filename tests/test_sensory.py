@@ -1348,6 +1348,24 @@ def test_align_location_recentres_without_rescaling():
     assert scaling.loc["P0", "beta"] < 0.7
 
 
+def test_align_divides_the_noise_of_a_panelist_by_its_scaling_coefficient():
+    """The replicates of a panelist who uses 0.4 of the scale scatter 2.5 times as much after the alignment."""
+    products, replicates = np.array([-3.0, -1.0, 1.0, 3.0]), np.array([-0.1, 0.1])
+    # Slopes of 0.4, 1.0 and 1.6 average 1, so the panel's product means are the products themselves.
+    panel = pd.DataFrame(
+        {"panelist_id": f"P{slope}", "product": f"p{j}", "attribute": "A", "score": 5 + slope * product + noise}
+        for slope in (0.4, 1.0, 1.6)
+        for j, product in enumerate(products)
+        for noise in replicates
+    )
+
+    def scatter(scores: pd.DataFrame) -> pd.Series:
+        return scores.groupby(["panelist_id", "product"])["score"].std().groupby("panelist_id").mean()
+
+    ratio = scatter(align_scores(panel)) / scatter(panel)
+    np.testing.assert_allclose(ratio[["P0.4", "P1.0", "P1.6"]], [2.5, 1.0, 0.625], rtol=1e-9)
+
+
 def test_align_scale_rescales_without_recentring():
     """The scale lever brings every slope to about one and leaves the high rater high."""
     scaling = mixed_assessor_model(align_scores(_scaling_panel(), method="scale")).scaling
