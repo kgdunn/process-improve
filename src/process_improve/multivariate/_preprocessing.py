@@ -199,11 +199,10 @@ def center(
     This specifies the axis along which the centering vector will be calculated if not provided.
     The function is applied along the `axis`: 0=down the columns; 1 = across the rows.
 
-    *Missing values*: with the default ``func=np.mean``, any NaN along the reduction axis
-    propagates into the centering vector, so an entire row or column of the returned data can end
-    up NaN. To skip missing entries instead (summing along the `axis`, dividing by the number of
-    values that are present, and leaving pre-existing NaNs as NaNs in the output), pass
-    ``func=np.nanmean``.
+    *Missing values*: each column (each row for ``axis=1``) reaches `func` as a pandas Series, so
+    the default ``np.mean`` computes pandas' mean, which skips missing entries as ``np.nanmean``
+    does: the sum along the `axis` is divided by the number of values that are present. A NaN in
+    ``X`` stays NaN in the output, and no other cell becomes one.
 
     Returns
     -------
