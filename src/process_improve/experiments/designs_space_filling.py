@@ -33,7 +33,12 @@ Eleven methods, in two groups:
     mixture) and its infeasible points, and any it repeats, are skipped, keeping the order
     of the rest. In a box, a factor with a ``min_when_used``, or one a ``count_nonzero``
     limit counts, is left out for the lower half of its axis, so in about half the runs
-    before the constraints act.
+    before the constraints act. In a plain box a Sobol design is balanced when the number
+    of runs is a power of two: with 8, 16, 32 or 64 runs, each factor's range cut into as
+    many equal slices has one run in each. With any other number the runs are the first
+    ones of a longer sequence: some slices hold two or three and others none, and with
+    few runs the design can be less uniform than a Latin hypercube. A limit on the region
+    ends the balance too.
   - ``"maximin"``: runs chosen from a dense uniform sample of the region, plus its
     boundary points, by a farthest-point build followed by exchanges that raise the
     smallest distance between runs; a continuous search within the region follows.
@@ -224,8 +229,9 @@ def _to_box(u: np.ndarray, region: DesignRegion) -> np.ndarray:
 def _sequence_in_region(region: DesignRegion, n: int, method: str, rng: np.random.Generator) -> np.ndarray:
     """Return the first ``n`` feasible points of a scrambled Sobol or Halton sequence mapped onto the region.
 
-    Sobol points are drawn in powers of two (doubling each time), which keeps the
-    sequence's balance properties and avoids scipy's warning.
+    Sobol points are drawn in powers of two (doubling each time), as scipy asks. The points returned
+    are balanced only when all of such a draw are, or its first ``2**m``: in a plain box with ``n`` a
+    power of two. For another ``n``, or once infeasible points are left out, they are not.
     """
     k = len(region.names)
     dim = k - 1 if region.kind == "mixture" else k

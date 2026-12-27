@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import re
 import warnings
 import xml.etree.ElementTree as ET
@@ -256,6 +257,54 @@ def test_the_facets_of_a_definitive_screening_design():
     assert facets["models"]["main_effects"] is True
     assert facets["runs_per_parameter"] == round(13 / 7, 2)
     assert len(facets["glyph"]) == 13 * 6
+
+
+def _coefficients(levels: list[int], kinds: list[str], model: str) -> int:
+    """Count a model's coefficients from the factors' levels: the intercept, and L - 1 for a categorical factor."""
+    main = [count - 1 if kind == "categorical" else 1 for count, kind in zip(levels, kinds, strict=True)]
+    total = 1 + sum(main)
+    if model in {"interactions", "quadratic"}:
+        total += sum(a * b for a, b in itertools.combinations(main, 2))
+    return total + (kinds.count("numeric") if model == "quadratic" else 0)
+
+
+@pytest.mark.parametrize(
+    ("levels", "kinds", "coefficients"),
+    [
+        ([3, 3], ["categorical", "categorical"], 9),  # 1 + 2 + 2 + 4: saturated; 2.25 was stated
+        ([2, 4], ["categorical", "categorical"], 8),  # 1 + 1 + 3 + 3: saturated; 2.0 was stated
+        ([3, 2, 2], ["categorical", "numeric", "numeric"], 10),  # 1 + 2 + 1 + 1 + 2 + 2 + 1
+        ([3, 3], ["categorical", "numeric"], 7),  # 1 + 2 + 1 + 2 + 1, with the numeric factor's square
+        ([6], ["categorical"], 6),
+        ([2, 2, 2], ["numeric", "numeric", "numeric"], 7),
+    ],
+)
+def test_the_runs_per_parameter_count_every_level_of_a_categorical_factor(levels, kinds, coefficients):
+    """EX3-02: a full factorial, twice over, against the coefficients counted by hand."""
+    runs = np.array(list(itertools.product(*(np.linspace(-1, 1, count) for count in levels))))
+    assert design_facets(runs, kinds)["runs_per_parameter"] == round(len(runs) / coefficients, 2)
+    assert design_facets(np.vstack([runs, runs]), kinds)["runs_per_parameter"] == round(2 * len(runs) / coefficients, 2)
+
+
+@pytest.mark.slow
+def test_every_record_s_runs_per_parameter_are_over_its_model_s_coefficients(records):
+    """EX3-02: 168 records counted too few coefficients for a categorical factor, and 5 too many."""
+    wrong, counted = [], 0
+    for record in records:
+        model = next((m for m in ("quadratic", "interactions", "main_effects") if record["models"].get(m)), None)
+        if model is None or record["runs_per_parameter"] is None:
+            assert record["runs_per_parameter"] is None, record["id"]
+            continue
+        kinds = [factor.get("type") or "numeric" for factor in record["factors"]]
+        counted += 1
+        if record["runs_per_parameter"] != round(record["n_runs"] / _coefficients(record["levels"], kinds, model), 2):
+            wrong.append(record["id"])
+    assert wrong == []
+    assert counted > 1000
+    stated = {r["id"]: r["runs_per_parameter"] for r in records}
+    assert stated["montgomery-gauge-rr-random-factors"] == 2.0, "120 runs, 20 parts by 3 operators: 30.0 was stated"
+    assert stated["anderson-whitcomb-dice-colours"] == 14.0, "56 runs, four colors: 28.0 was stated"
+    assert stated["montgomery-problem-5-13"] == 3.6, "18 runs, a two-level category has no square: 3.0 was stated"
 
 
 # --------------------------------------------------------------------------- published entries

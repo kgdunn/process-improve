@@ -239,16 +239,17 @@ def test_an_automatic_optimal_design_keeps_the_asked_model_when_no_smaller_one_f
 
 # --------------------------------------------------------------------------- covariates
 @pytest.mark.parametrize(
-    "units",
+    ("name", "values", "message"),
     [
-        pd.DataFrame({"t": np.linspace(-1, 1, 8), "twice_t": 2 * np.linspace(-1, 1, 8)}),
-        pd.DataFrame({"t": np.linspace(-1, 1, 8), "batch": np.ones(8)}),
+        ("twice_t", 2 * np.linspace(-1, 1, 8), "No choice of 8 of the 8 units estimates the model"),
+        ("batch", np.ones(8), "The covariate 'batch' is the same for every unit"),
     ],
     ids=["collinear-covariates", "constant-covariate"],
 )
-def test_units_whose_covariates_no_choice_can_separate_are_refused(units: pd.DataFrame) -> None:
+def test_units_whose_covariates_no_choice_can_separate_are_refused(name, values, message) -> None:
     """A covariate that is another's multiple, or constant like the intercept, is singular whatever is chosen."""
-    with pytest.raises(ValueError, match="No choice of 8 of the 8 units estimates the model"):
+    units = pd.DataFrame({"t": np.linspace(-1, 1, 8), name: values})
+    with pytest.raises(ValueError, match=message):
         covariate_design(units, CODED, 8, CovariateOptions())
 
 

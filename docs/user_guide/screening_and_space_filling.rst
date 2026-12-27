@@ -568,7 +568,10 @@ constrained region or a constrained mixture, through :class:`~process_improve.ex
 
 * ``"sobol"`` and ``"halton"`` map the sequence onto the region (onto the simplex for
   a mixture, through a map that keeps uniform points uniform) and skip its infeasible
-  points.
+  points. A Sobol design is balanced only in a plain box and with a power of two runs: at
+  8, 16, 32 or 64, each factor's range cut into as many equal slices has one run in each.
+  The twenty runs of the table above are the first twenty of a longer sequence, so some
+  slices hold two or three runs and others none.
 * ``"maximin"`` chooses the runs from a dense uniform sample of the region plus its
   boundary points, by a farthest-point build followed by exchanges. A continuous search
   within the region then moves them off the sample's points. In a constrained or mixture

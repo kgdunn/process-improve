@@ -11,8 +11,9 @@ is kept *minimal*.
 :func:`~process_improve.experiments.generate_omars` constructs such designs on
 demand with an integer linear program (ILP).  Unlike the minimal
 conference-foldover member produced by ``generate_design(design_type="omars")``
-(which is saturated and leaves no error degrees of freedom), the designs from
-``generate_omars`` are sized to support a full second-order analysis with
+(which has fewer runs than the full second-order model has terms: with an even
+number of factors the main and quadratic effects alone use them all), the designs
+from ``generate_omars`` are sized to support a full second-order analysis with
 :func:`~process_improve.experiments.analyze_omars`.
 
 .. note::
@@ -221,11 +222,12 @@ Choosing the run size and the design
   one adds a constraint to later solves that excludes every design sharing its
   rank deficiency.  The winner is chosen by ``selection_criterion``:
 
-  - ``"dominance"`` (default) keeps the Pareto front on D-efficiency (higher is
-    better) and the maximum second-order correlation (lower is better), then
-    prefers the smallest, most efficient design.
   - ``"d_efficiency"`` maximizes the D-efficiency of the model the design is
     sized for.
+  - ``"dominance"`` (default) does the same.  It keeps the Pareto front on
+    D-efficiency (higher is better) and the maximum second-order correlation
+    (lower is better), and takes the member of highest D-efficiency.  Of designs
+    that tie exactly on it, this is the one of lowest correlation.
   - ``"min_second_order_correlation"`` minimizes the largest second-order
     correlation.
   - ``"a_optimal"`` minimizes the summed coefficient variance
@@ -239,12 +241,12 @@ Choosing the run size and the design
   every threshold.  Supported keys are ``"d_efficiency"`` (a minimum) and
   ``"max_second_order_correlation"`` (a maximum), e.g.
   ``satisfice={"d_efficiency": 5.0, "max_second_order_correlation": 0.7}``.
-  Together these implement the **satisficing-and-dominance** multicriteria
-  selection of Nunez Ares and Goos (2020): first discard designs that fail the
-  minimum bars (satisficing), then drop dominated designs and choose from the
-  Pareto front (dominance).  This deliberately avoids collapsing several
-  criteria into a single weighted score, which would hide the trade-offs.  A
-  ``ValueError`` is raised if no enumerated design meets the thresholds.
+  A limit on the correlation is how to weigh it against the D-efficiency: the
+  default then returns the most D-efficient design within the limit.  Nunez Ares
+  and Goos (2020) discard designs that fail such bars (satisficing), drop the
+  dominated ones, and leave the choice along the Pareto front to the
+  experimenter; ``generate_omars`` returns one design of that front, not the
+  front.  A ``ValueError`` is raised if no enumerated design meets the thresholds.
 
 The returned :class:`~process_improve.experiments.DesignResult` records the
 provenance and a search report under ``metadata`` (``family``, ``sparsity``,

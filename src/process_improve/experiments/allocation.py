@@ -21,6 +21,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
+#: The most splits :func:`allocate_runs` tabulates: one for each number of runs at level A that the budget buys.
+MAX_SPLITS = 1_000_000
+
 
 def allocate_runs(
     variance_a: float,
@@ -55,12 +58,24 @@ def allocate_runs(
     Raises
     ------
     ValueError
-        For a variance or cost that is not positive, or a budget too small for one run at each level.
+        For a variance, cost or budget that is not a finite number, a variance or cost that is not
+        positive, or a budget too small for one run at each level or so large that it buys more than
+        :data:`MAX_SPLITS` runs at level A.
     """
+    given = {"variance_a": variance_a, "variance_b": variance_b, "cost_a": cost_a, "cost_b": cost_b, "budget": budget}
+    unknown = [f"{name}={value}" for name, value in given.items() if not math.isfinite(value)]
+    if unknown:
+        raise ValueError(f"The variances, the costs and the budget must be finite numbers; got {', '.join(unknown)}.")
     if min(variance_a, variance_b) <= 0 or min(cost_a, cost_b) <= 0:
         raise ValueError("The variances and costs must be positive.")
     if budget < cost_a + cost_b:
         raise ValueError(f"A budget of {budget} does not buy one run at each level ({cost_a} + {cost_b}).")
+    if (budget - cost_b) / cost_a >= MAX_SPLITS + 1:
+        raise ValueError(
+            f"A budget of {budget} at a cost of {cost_a} and {cost_b} a run is too large: at most {MAX_SPLITS:,} "
+            "splits are tabulated. The best split is near Neyman's: runs in proportion to the standard deviation "
+            "over the square root of the cost."
+        )
     splits = []
     runs_a = 1
     while budget - cost_a * runs_a >= cost_b:
