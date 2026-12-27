@@ -2427,9 +2427,10 @@ class TestMainEffectsPanels:
         assert [point["level"] for point in line.data] == ["-1.0", "0.0", "1.0"]
 
     def test_a_grid_names_each_factor_once_and_grows_with_its_rows(self) -> None:
-        plot = create_plot("main_effects", design_data=self._dsd().to_dict("records"), response_column="y")
+        runs = self._dsd().drop(columns="S")  # whose labels are not balanced over the levels, which an axis would say
+        plot = create_plot("main_effects", design_data=runs.to_dict("records"), response_column="y")
         assert {panel.x_title for panel in plot.to_spec().panels} == {""}, "the panel's title names its factor"
-        assert plot.to_plotly()["layout"]["height"] == 600  # seven panels: two rows of four
+        assert plot.to_plotly()["layout"]["height"] == 600  # six panels: two rows of four
 
 
 class TestInteractionPlotEdgeCases:

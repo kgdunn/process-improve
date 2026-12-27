@@ -230,8 +230,10 @@ def main_effects_plot(
     For each factor, the mean response at every observed level is drawn
     as a line, in a panel of its own with the runs behind it, its levels
     as categories, and the response axis shared with the other panels.
-    A flat line indicates no main effect; a steep line indicates a strong
-    one.  The grand mean is shown as a horizontal dotted reference line.
+    In a balanced design a flat line indicates no main effect and a steep
+    line a strong one; a panel whose averages also hold other factors'
+    effects, as after a lost run, names those factors under its axis.
+    The grand mean is shown as a horizontal dotted reference line.
     A panel whose middle average holds other factors' squares or
     interactions (a definitive screening or central composite design) is
     marked with an asterisk: a bend there need not be that factor's own.

@@ -57,6 +57,12 @@ class MainEffectsPlot(BasePlot):
     screening design or a central composite design, a bend in the line need not be this factor's
     own curvature: the panel's title is marked with an asterisk, and the chart's title says why.
 
+    The averages are of the runs as they are, not adjusted by a model. Where a factor's levels do
+    not hold the other factors evenly, as after a lost run or in an optimal design, part of its
+    slope is theirs, and a factor without any effect has a slope. The panel's axis then names
+    those factors, the chart's title says what it means, and ``metadata["not_balanced_with"]``
+    lists them for each factor. The coefficients of a fitted model separate the two.
+
     Data sources
     ------------
     Requires ``design_data`` with ``response_column``.
@@ -100,16 +106,27 @@ class MainEffectsPlot(BasePlot):
             for i, factor in enumerate(factors)
         ]
         marked = any(panel.title.endswith(_MIDDLE_MARK) for panel in panels)
-        if len(panels) > 1:  # each panel's title names its factor: an axis title under it would say it again
-            for panel in panels:
+        known = [f for f in self.factors_to_plot or found if f in df.columns]
+        uneven = {factor: held for factor in factors if (held := _uneven_over(observed, factor, known))}
+        for factor, panel in zip(factors, panels, strict=True):
+            if len(panels) > 1:  # each panel's title names its factor: an axis title under it would say it again
                 panel.x_title = ""
+            if factor in uneven:
+                panel.x_title = f"{panel.x_title} (not balanced with {self._listed(uneven[factor])})".strip()
+        notes = [note for note, holds in ((_MIDDLE_NOTE, marked), (_UNEVEN_NOTE, uneven)) if holds]
         return ChartSpec(
             panels=panels,
-            title=f"Main Effects Plot ({_MIDDLE_NOTE})" if marked else "Main Effects Plot",
+            title=f"Main Effects Plot ({'; '.join(notes)})" if notes else "Main Effects Plot",
             plot_type="main_effects",
             layout="grid" if len(panels) > 1 else "single",
             columns=min(len(panels), 4) or 1,
+            metadata={"not_balanced_with": uneven},
         )
+
+    def _listed(self, factors: list[str]) -> str:
+        """Write the first three of some factors' labels, and how many more there are."""
+        more = f" and {len(factors) - 3} more" if len(factors) > 3 else ""
+        return ", ".join(self.factor_labels.get(f, f) for f in factors[:3]) + more
 
     def _factor_panel(
         self, df: pd.DataFrame, factor: str, response: str, index: int, grand_mean: float, terms: list[pd.Series]
@@ -176,6 +193,31 @@ class MainEffectsPlot(BasePlot):
 #: The mark on the title of a factor whose middle average holds other factors' curvature, and what it says.
 _MIDDLE_MARK = " *"
 _MIDDLE_NOTE = "* the middle average holds other factors' squares or interactions: a bend need not be the factor's own"
+
+
+#: What an axis marked as not balanced says of its factor's averages.
+_UNEVEN_NOTE = "not balanced: an average also holds those factors' effects, so a slope need not be the factor's own"
+
+
+def _uneven_over(df: pd.DataFrame, factor: str, factors: list[str]) -> list[str]:
+    """Return the other factors that a factor's levels do not hold evenly: their main effects are in its averages.
+
+    A factor of numbers is even when its mean is the same at each level, and one of labels when each label is as
+    frequent at each.
+    """
+    uneven = []
+    for other in factors:
+        columns = df[[other]]
+        if other == factor or columns[other].nunique() < 2:
+            continue
+        if pd.api.types.is_numeric_dtype(columns[other]):
+            columns = (columns - columns.min()) / (columns.max() - columns.min())
+        else:
+            columns = pd.get_dummies(columns.astype(str), dtype=float)
+        by_level = columns.groupby(df[factor].to_numpy()).mean()
+        if not np.allclose(by_level, by_level.iloc[0], atol=1e-9):
+            uneven.append(other)
+    return uneven
 
 
 def _second_order_terms(df: pd.DataFrame, factors: list[str]) -> dict[tuple[str, ...], pd.Series]:
