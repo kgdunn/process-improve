@@ -6,6 +6,8 @@ region, or the same call with every coefficient and limit multiplied by a consta
 
 from __future__ import annotations
 
+import doctest
+import inspect
 import math
 import warnings
 from collections.abc import Callable, Sequence
@@ -20,8 +22,15 @@ from process_improve.experiments import _exact_optimum, designs_omars_ilp
 from process_improve.experiments._desirability import composite_desirability
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.experiments.factor import Factor
-from process_improve.experiments.optimization import evaluate_model, feasible_region, optimize_responses
+from process_improve.experiments.optimization import (
+    _pareto_front,
+    _ridge_analysis,
+    evaluate_model,
+    feasible_region,
+    optimize_responses,
+)
 from process_improve.experiments.region import DesignRegion
+from process_improve.experiments.trade_off import trade_off_table
 
 SCALES = (1e-15, 1e-9, 1e-6, 1e6)
 SECOND_ORDER = ("Intercept", "A", "B", "I(A ** 2)", "I(B ** 2)", "A:B")
@@ -620,3 +629,51 @@ def test_a_covariance_that_does_not_fit_the_coefficients_or_is_of_a_weighted_fit
         found = optimize_responses([odd], goals=[GOAL], fitted_results=None)["desirability"]
         assert found["beyond_runs"] is None
         assert "leverage" not in found
+
+
+# --- What the docstrings say (EX7A-09, EX7A-16) ---
+
+
+def test_the_ridge_goes_on_past_the_stationary_point_and_the_response_falls() -> None:
+    """The radius of the peak is that of 2 B x = -b; the ridge is there at that radius, and moves on past it."""
+    by_hand = np.linalg.solve([[-6.0, 1.5], [1.5, -3.0]], [-5.25, 2.0])
+    radius = float(np.linalg.norm(by_hand))
+    ridge = optimize_responses([second_order(PEAK)], method="ridge_analysis", radii=[radius, 1.0, 2.0, 3.0])
+    ridge = ridge["ridge_analysis"]
+    assert math.isclose(ridge["stationary_point_radius"], radius, rel_tol=1e-9)
+    points = np.array([list(entry["coded"].values()) for entry in ridge["path"]])
+    np.testing.assert_allclose(points[0], by_hand, atol=1e-6)
+    assert (np.linalg.norm(np.diff(points, axis=0), axis=1) > 0.1).all()
+    assert (np.diff([entry["predicted_response"] for entry in ridge["path"]]) < -0.05).all()
+    said = " ".join((_ridge_analysis.__doc__ or "").split())
+    assert "stops moving" not in said
+    assert "goes on outward, the response falling" in said
+
+
+@pytest.mark.parametrize(("curvature", "radius"), [(0.0, None), (-1e-9, 1.0 / 2e-9)])
+def test_the_radius_of_the_stationary_point_of_a_nearly_flat_surface(curvature: float, radius: float | None) -> None:
+    """10 + A + B - A^2 + c B^2 is stationary at B = -1 / (2 c), far out for a small c and nowhere for 0."""
+    model = second_order((10.0, 1.0, 1.0, -1.0, curvature, 0.0))
+    found = optimize_responses([model], method="ridge_analysis")["ridge_analysis"]["stationary_point_radius"]
+    assert found is None if radius is None else math.isclose(found, radius, rel_tol=1e-6)
+
+
+def test_the_equalities_of_a_canonical_analysis_are_described_under_restrictions() -> None:
+    """The paragraph stood under ``base``, a point that a path starts from."""
+    parameters = (inspect.getdoc(optimize_responses) or "").split("\nrestrictions :")[1]
+    restrictions, base = parameters.split("\nReturns\n")[0].split("\nbase :")
+    assert "canonical_analysis" in restrictions
+    assert "canonical_analysis" not in base
+
+
+def test_the_front_is_not_said_to_need_no_seed() -> None:
+    """Some of its starts are drawn from ``random_state``."""
+    assert "no random seed" not in " ".join((_pareto_front.__doc__ or "").split())
+
+
+def test_the_example_of_the_trade_off_table_shows_what_it_prints() -> None:
+    """The example is run as written; it printed the whole table, which it does not show."""
+    examples = doctest.DocTestFinder(recurse=False).find(trade_off_table, globs={"trade_off_table": trade_off_table})
+    results = [doctest.DocTestRunner(verbose=False).run(example) for example in examples]
+    assert sum(result.attempted for result in results) == 3
+    assert sum(result.failed for result in results) == 0

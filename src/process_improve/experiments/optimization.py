@@ -2885,8 +2885,11 @@ def _ridge_analysis(
         ``direction``, ``eigenvalues`` (of *B*, or of ``TBT'`` under restrictions,
         in ascending order: the values a multiplier is compared with),
         ``max_radius``, ``stationary_point_radius`` (the distance to the
-        unconstrained stationary point, beyond which the ridge stops moving because
-        the constraint no longer binds; ``None`` when *B* is singular), and
+        unconstrained stationary point: where that point is a maximum, the ridge of
+        maxima passes through it at that radius and goes on outward, the response
+        falling, since each entry is the best point on its sphere and not within it;
+        a ridge of minima passes through a minimum in the same way; ``None`` when *B*
+        is exactly singular, and very large when *B* is nearly so), and
         ``path``: one entry per radius, each carrying ``radius``, ``mu``, ``kind``,
         ``coded`` and ``predicted_response``. At radius 0 ``mu`` is infinite, plus
         on the ridge of maxima and minus on that of minima, the limit the multiplier
@@ -3394,8 +3397,9 @@ def _first_bound(
 # Pareto front
 # ---------------------------------------------------------------------------
 
-#: Weight on the augmentation term in the Chebyshev scalarization. Small enough
-#: not to distort the front, large enough to reject weakly-dominated points.
+#: Weight on the augmentation term in the Chebyshev scalarization, the sum of the unweighted gaps. Small enough
+#: not to distort the front; of two settings with the same largest weighted gap it takes the one that the other does
+#: not beat on any response, also on one whose weight is 0.
 _PARETO_AUGMENT = 1e-4
 #: Two settings whose Chebyshev distances differ by no more than this are as good as each other.
 _SAME_DISTANCE = 1e-10
@@ -3660,10 +3664,11 @@ def _pareto_front(
     make progress. These objectives are low-order polynomials over a box,
     evaluated in microseconds and differentiable everywhere, so a gradient
     solver reaches each front point to solver tolerance rather than to whatever
-    a finite population converged to, with no random seed and no generation
-    count to tune. Chebyshev scalarization is used rather than a weighted sum
-    because a weighted sum can only ever find points on the convex hull of the
-    front, and quadratic models routinely produce non-convex fronts.
+    a finite population converged to, with no generation count to tune. Some of
+    its starts are drawn at random, from *random_state*. Chebyshev scalarization is
+    used rather than a weighted sum because a weighted sum can only ever find points
+    on the convex hull of the front, and quadratic models routinely produce
+    non-convex fronts.
 
     Parameters
     ----------
@@ -4745,12 +4750,6 @@ def optimize_responses(  # noqa: PLR0913
         which bound the paths. The focus is moved onto the restrictions, with a
         warning if it is more than rounding away, and is their point nearest the
         design center when not given.
-    base : Mapping[str, float] or None
-        For ``"steepest_ascent"`` and ``"steepest_descent"``: the coded point the path
-        starts from, by factor name, in place of the design center; a factor not named is
-        at 0. The path leaves it along the model's gradient there. Start it here when the
-        center breaks one of the limits of *region*, which the base must keep, or to go on
-        from a step of an earlier path.
 
         For ``method="canonical_analysis"``: the same equalities, which the surface
         is reduced subject to (Box and Draper 2007, Section 20.4). With ``T`` from
@@ -4763,6 +4762,12 @@ def optimize_responses(  # noqa: PLR0913
         ``["x1 + x2 + x3 == 1"]``: its stationary blend is then judged against the
         mixture *region*, if one is given, or else inside when no component is
         negative.
+    base : Mapping[str, float] or None
+        For ``"steepest_ascent"`` and ``"steepest_descent"``: the coded point the path
+        starts from, by factor name, in place of the design center; a factor not named is
+        at 0. The path leaves it along the model's gradient there. Start it here when the
+        center breaks one of the limits of *region*, which the base must keep, or to go on
+        from a step of an earlier path.
 
     Returns
     -------
