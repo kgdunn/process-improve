@@ -563,6 +563,8 @@ MAX_CONSTRAINTS = 8
 
 #: The designs that keep every run inside limits on the settings: they choose their runs among candidates inside.
 REGION_DESIGNS = ("d_optimal", "i_optimal", "a_optimal")
+#: Those designs, as a sentence offers them to a reader with limits.
+KEEPS_LIMITS = "the D-, I- or A-optimal design"
 
 #: The most characters of a limit's note, which the page shows beside it and never reads.
 NOTE_LENGTH = 80
@@ -2741,10 +2743,7 @@ def _outside_limits_sentence(outside: list[int]) -> str:
     """Say which given runs the limits on the settings rule out, by their place in the run sheet."""
     shown = [str(i + 1) for i in outside]
     which = f"Run {shown[0]} is" if len(shown) == 1 else f"Runs {_listed(shown)} are"
-    return (
-        f"{which} outside your limits on the settings: choose the D-optimal or I-optimal design to make runs "
-        "inside them."
-    )
+    return f"{which} outside your limits on the settings: choose {KEEPS_LIMITS} to make runs inside them."
 
 
 def _region_refusal(factors: list[Factor], region: DesignRegion, design_type: str | None = None) -> DesignRegion:
@@ -2762,7 +2761,7 @@ def _region_refusal(factors: list[Factor], region: DesignRegion, design_type: st
     if design_type is not None and design_type not in REGION_DESIGNS:
         raise ValueError(
             f"The {DESIGNS[design_type]['label']} design cannot keep its runs inside limits on the settings: choose "
-            "the D-optimal or I-optimal design, or remove the limits."
+            f"{KEEPS_LIMITS}, or remove the limits."
         )
     if region.rules is None and region.is_empty():
         raise ValueError("No setting in your ranges meets every limit: loosen a limit, or widen a range.")
@@ -9361,7 +9360,10 @@ COMPARE_LABELS = {
 }
 
 #: What a comparison with limits on the settings says of the designs it lists.
-LIMITED_DESIGNS = "With limits on the settings, only the D-optimal and I-optimal designs keep every run inside them."
+LIMITED_DESIGNS = (
+    "With limits on the settings, only the optimal designs keep every run inside them: the D- and I-optimal, compared "
+    "here, and the A-optimal, which Design makes when you choose it."
+)
 
 #: Points the FDS curves are computed from, and points along each curve.
 FDS_SAMPLES = 4096

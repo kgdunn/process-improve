@@ -2339,7 +2339,7 @@ function refreshDesign() {
   } else if (option.disabled && mixture) {
     hint.textContent = `${option.textContent} takes ${option.dataset.minFactors} to ${option.dataset.maxFactors} components on this page; you have ${k}.`;
   } else if (option.disabled && outsideLimits(option)) {
-    hint.textContent = `${option.textContent} cannot keep its runs inside your limits on the settings: choose D-optimal or I-optimal.`;
+    hint.textContent = `${option.textContent} cannot keep its runs inside your limits on the settings: choose D-, I- or A-optimal.`;
   } else if (option.disabled && twoLevels(option)) {
     const levels = several.map((f) => `${f.name} has ${levelsOf(f).length}`);
     hint.textContent =
