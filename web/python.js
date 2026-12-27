@@ -2580,6 +2580,13 @@ export function mapCode(spec, name, formula, at, settings, pair, points) {
   ].join("\n");
 }
 
+/** A setting in a comment: to four significant figures, or to a hundredth of its range if finer (bootstrap._in_figures). */
+function settingIn(f, value) {
+  const span = Math.abs(f.high - f.low);
+  const finer = value && span ? Math.floor(Math.log10(Math.abs(value))) - Math.floor(Math.log10(span)) + 3 : 0;
+  return Number(value.toPrecision(Math.min(15, Math.max(4, finer))));
+}
+
 /**
  * What if: each response's prediction at the reader's settings, from its own model fitted to the runs that have its
  * result, with its 95% confidence interval for the mean and prediction interval for one new run. ``formulas`` holds
@@ -2596,7 +2603,7 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
   const mixture = isMixture(spec);
   const asIs = mixture ? ', coding="actual"' : ""; // the proportions as they are, as the blend's model was fitted
   const words = spec.factors.map((f) =>
-    labelled(f) ? `${f.name} at ${settings[f.name]}` : `${f.name} = ${Number(settings[f.name].toPrecision(4))}${f.units ? ` ${f.units}` : ""}`,
+    labelled(f) ? `${f.name} at ${settings[f.name]}` : `${f.name} = ${settingIn(f, settings[f.name])}${f.units ? ` ${f.units}` : ""}`,
   );
   const models = Object.values(formulas).join(" + ");
   const used = new Set([...spec.factors.flatMap(columnsOf), ...spec.factors.flatMap((f) => indicatorsIn(models, f).map(({ name }) => name))]);

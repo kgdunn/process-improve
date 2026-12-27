@@ -3577,14 +3577,14 @@ def _levels_sentence(factor: dict, coded: np.ndarray, *, given: bool = False) ->
     categorical = _categorical(factor)
     units = "" if categorical or not factor.get("units") else f" {factor['units']}"
     at = {level: int(np.isclose(coded, level, atol=ALIAS_TOLERANCE).sum()) for level in (-1, 0, 1)}
-    shown = (low, high) if categorical else (f"{low:.4g}", f"{high:.4g}")
+    shown = (low, high) if categorical else (_in_figures(factor, low), _in_figures(factor, high))
     if at[-1] + at[0] + at[1] < len(coded):  # runs as given at other settings: a curve, not a comparison
         levels = len(np.unique(np.round(coded, 6)))
         return f"The runs set {factor['name']} at {levels} levels, from {shown[0]} to {shown[1]}{units}."
     each = f"{at[-1]} runs at each" if at[-1] == at[1] else f"{at[-1]} runs at {shown[0]} and {at[1]} at {shown[1]}"
     centre = ""
     if at[0]:
-        middle = f"{(low + high) / 2:.4g}{units}"
+        middle = f"{_in_figures(factor, (low + high) / 2)}{units}"
         centre = f", and {at[0]} run{'s' if at[0] != 1 else ''} at its center, {middle}"
     return f"The runs compare {factor['name']} at {shown[0]} and at {shown[1]}{units}: {each}{centre}{order}."
 
@@ -8434,7 +8434,19 @@ def _ticks(factor: dict) -> dict[str, Any]:
     if _categorical(factor):
         return {"tickvals": [-1, 1], "ticktext": [factor["low"], factor["high"]]}
     low, high = factor["low"], factor["high"]
-    return {"tickvals": [-1, 0, 1], "ticktext": [f"{v:.4g}" for v in (low, (low + high) / 2, high)]}
+    return {"tickvals": [-1, 0, 1], "ticktext": [_in_figures(factor, v) for v in (low, (low + high) / 2, high)]}
+
+
+def _in_figures(factor: dict, value: float) -> str:
+    """Write a setting of a factor with a range to four significant figures, or to a hundredth of the range if finer.
+
+    Four are too few for a narrow range far from zero: the middle of 1000 to 1005 is 1002.5, not 1002.
+    """
+    digits = 4
+    if value and factor["high"] != factor["low"]:
+        finest = math.floor(math.log10(abs(factor["high"] - factor["low"]))) - 2
+        digits = max(digits, math.floor(math.log10(abs(value))) - finest + 1)
+    return f"{float(f'{value:.{digits}g}'):.15g}"
 
 
 def _dressed(figure: dict, kind: str, spec: dict, pair: list[str], transform: str | None = None) -> dict:
@@ -8482,7 +8494,7 @@ def _setting_words(factor: dict, coded: float) -> str:
     """Write a coded setting in the factor's own units, or as its level."""
     if _categorical(factor):
         return _level_at(factor, coded)
-    return f"{(factor['low'] + factor['high']) / 2 + coded * (factor['high'] - factor['low']) / 2:.4g}"
+    return _in_figures(factor, (factor["low"] + factor["high"]) / 2 + coded * (factor["high"] - factor["low"]) / 2)
 
 
 #: What a figure asks of the library beyond the runs and their analysis, and a reader's own code can state: the
