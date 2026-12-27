@@ -135,7 +135,9 @@ class VisualizeDoeInput(BaseModel):
     sigma_known: bool | None = Field(
         None,
         description=(
-            "For power_curve: true when the analysis will be given sigma from past records. Each test then reads "
+            "For power_curve: true when the analysis will use a sigma known from past records, which the Python "
+            "function analyze_experiment can (its sigma argument) and the analyze_experiment tool cannot. "
+            "Each test then reads "
             "the normal, not the t, and needs no residual degrees of freedom, so a saturated design has a curve too."
         ),
     )

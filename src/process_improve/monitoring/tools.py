@@ -55,7 +55,11 @@ class ControlChartInput(BaseModel):
     )
     style: Literal["robust", "regular"] = Field(
         "robust",
-        description="'robust' (default): uses median/MAD. 'regular': uses mean/std.",
+        description=(
+            "How the shewhart, ewma and cusum charts estimate the target and the spread. 'robust' (default): median "
+            "and MAD. 'regular': mean and std. The holt_winters chart does not read it: its estimates are robust, "
+            "and for fewer than 10 values they are the median and the std."
+        ),
     )
 
 
@@ -72,8 +76,9 @@ class ControlChartInput(BaseModel):
         "observations: a point is out of control when the upper or lower cumulative sum exceeds the "
         "decision interval, and each alarm in `cusum_alarms` gives its direction, the sample where the "
         "shift is estimated to have started, and the estimated new mean. "
-        "The robust style (default) uses median and MAD instead of mean and std, making it resistant "
-        "to outliers in the Phase-I data. "
+        "For the Shewhart, EWMA and CUSUM charts the robust style (default) uses median and MAD instead of mean and "
+        "std, making them resistant to outliers in the Phase-I data; the Holt-Winters chart, the default chart_type, "
+        "has robust estimates of its own and does not read style. "
         "Returns the calculated target (center line), upper and lower control limits, and indices of "
         "any out-of-control observations."
     ),
@@ -193,7 +198,9 @@ class ProcessCapabilityInput(BaseModel):
         "specification limits. Cpk measures how well a process fits within its specification "
         "limits, accounting for process centering. "
         "A Cpk >= 1.33 is generally considered capable; Cpk >= 1.67 is excellent. "
-        "Cpk < 1.0 means the process is producing out-of-spec output. "
+        "Cpk < 1.0 is by convention not capable: the nearer limit is less than three standard deviations "
+        "from the center, so that more than 0.13% of a normal process lies beyond it. "
+        "It is an expectation and not a count: no measurement need be out of specification. "
         "Provide at least one of lower_spec or upper_spec. "
         "Also returns rsd, the relative standard deviation of the measurements as a percentage: 100 x Sn / median, "
         "or 100 x standard deviation / mean when robust is false."
@@ -235,7 +242,10 @@ def process_capability(spec: ProcessCapabilityInput) -> dict[str, Any]:
         elif cpk_float >= 1.0:
             interpretation = f"Cpk = {cpk_float:.3f}. Marginal capability - process barely fits within spec limits."
         else:
-            interpretation = f"Cpk = {cpk_float:.3f}. Poor capability - process is producing out-of-spec output."
+            interpretation = (
+                f"Cpk = {cpk_float:.3f}. Poor capability - the nearer spec limit is within 3 standard deviations of "
+                "the center."
+            )
 
         return clean(
             {

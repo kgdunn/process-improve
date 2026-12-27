@@ -40,8 +40,8 @@ class AnalyzeExperimentInput(BaseModel):
         ...,
         min_length=2,
         description=(
-            "List of dicts, one per run. Must contain factor columns and "
-            "optionally the response column. Any other column is taken for a factor: leave out a second response or an "
+            "List of dicts, one per run. Must contain the factor columns "
+            "and the response column. Any other column is taken for a factor: leave out a second response or an "
             "operator's name. A RunOrder column, the order the runs were made in, is not a factor; "
             "residual_diagnostics checks the residuals for serial dependence in that order, and gives each run's "
             "position in this list, from 0, as its run_labels: to leave a run out and keep the positions of the "
@@ -281,7 +281,7 @@ class AnalyzeExperimentInput(BaseModel):
         "Factor columns may be coded (-1/+1) or in actual units; either way the coefficients come back on the "
         "-1/+1 scale by default (coding='auto'), as optimize_responses needs, and coding='actual' keeps the "
         "factors' own scale. "
-        "The response can be in a separate column or included in design_matrix."
+        "The response is a column of design_matrix, the one response_column names."
     ),
     input_model=AnalyzeExperimentInput,
     examples="""

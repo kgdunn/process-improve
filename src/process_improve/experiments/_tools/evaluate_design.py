@@ -162,8 +162,10 @@ class EvaluateDesignInput(BaseModel):
     sigma_known: bool = Field(
         False,
         description=(
-            "True when the analysis will be given sigma (analyze_experiment's sigma) rather than estimate it "
-            "from the runs: the test of each coefficient in power, replicates_for_power and screening_power "
+            "True when sigma is known before the runs and the analysis will use it rather than estimate it from them. "
+            "The analyze_experiment tool takes no sigma and always estimates it, so leave this false for an analysis "
+            "by that tool; the Python function analyze_experiment has a sigma argument. "
+            "The test of each coefficient in power, replicates_for_power and screening_power "
             "then reads the normal, not the t, and a saturated design has a power too; a term of several "
             "columns is still tested whole on the residual. Default false."
         ),

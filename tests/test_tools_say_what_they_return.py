@@ -4,14 +4,18 @@ Every case calls the tool through the registry, as an assistant does, and compar
 called directly, with the formula written out, or with the signature of the function the description is about.
 """
 
+import inspect
+
 import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
 
-from process_improve.experiments import Factor, generate_design
+from process_improve.experiments import Factor, analyze_experiment, generate_design
 from process_improve.multivariate.methods import PCA, PLS, MCUVScaler
+from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call, get_tool_specs
+from tests._rates import assert_rate
 
 
 def _description(tool: str) -> str:
@@ -534,3 +538,96 @@ def test_infinity_in_the_source_is_refused_without_blaming_a_step() -> None:
     error = _fitted_with(opened)["error"]
     assert "'a' holds infinity in 1 of 10 rows" in error
     assert "It comes from" not in error
+
+
+# ---------------------------------------------------------------------------
+# Descriptions held against the code: a field, a default, a meaning (INF-06, INF-07, UNI-13)
+# ---------------------------------------------------------------------------
+
+
+def _field(tool: str, name: str) -> dict:
+    """Return one field of a tool's input schema, as an assistant reads it."""
+    return get_tool_specs(names=[tool])[0]["input_schema"]["properties"][name]
+
+
+def test_no_tool_sends_a_known_sigma_to_an_analysis_that_takes_none() -> None:
+    """The Python function takes ``sigma`` and the tool does not; both power options say so."""
+    assert "sigma" in inspect.signature(analyze_experiment).parameters
+    assert "sigma" not in get_tool_specs(names=["analyze_experiment"])[0]["input_schema"]["properties"]
+    assert "The analyze_experiment tool takes no sigma" in _field("evaluate_design", "sigma_known")["description"]
+    assert "the analyze_experiment tool cannot" in _field("visualize_doe", "sigma_known")["description"]
+    with pytest.raises(ToolInputInvalidError):
+        execute_tool_call("analyze_experiment", {"design_matrix": _FACTORIAL, "response_column": "y", "sigma": 1.0})
+
+
+def test_the_response_is_a_column_of_the_design_matrix() -> None:
+    """The description offered a response beside the matrix, which no field takes."""
+    factors = [{"A": run["A"], "B": run["B"]} for run in _FACTORIAL]
+    result = execute_tool_call("analyze_experiment", {"design_matrix": factors, "response_column": "y"})
+    assert "'y' not found" in result["error"]
+    assert "separate column" not in _description("analyze_experiment")
+    assert "and the response column" in _field("analyze_experiment", "design_matrix")["description"]
+
+
+def test_the_trade_off_table_takes_the_budgets_it_says() -> None:
+    """Two runs are a budget, and three are not."""
+    assert "from 2 to 128" in _field("trade_off_table", "runs")["description"]
+    assert "error" not in execute_tool_call("trade_off_table", {"runs": [2, 128], "factors": [2]})
+    assert (
+        "power of 2 between 2 and 128" in execute_tool_call("trade_off_table", {"runs": [3], "factors": [2]})["error"]
+    )
+
+
+def test_the_default_outlier_test_is_the_classical_one() -> None:
+    """The description names the default the schema has, and the answer is that of the test on the mean and std."""
+    assert _field("detect_outliers", "robust_variant")["default"] is False
+    assert "The default is the classical test" in _description("detect_outliers")
+    values = [9.6, 10.1, 9.9, 10.0, 10.2, 9.8, 10.1, 10.0, 9.9, 10.9]
+    result = execute_tool_call("detect_outliers", {"values": values, "max_outliers_to_detect": 1})
+    # Grubbs' two-sided test at alpha over the ten values, whole: its critical value reads alpha / (2 n).
+    n, t = 10, stats.t.ppf(1 - 0.05 / 20, 8)
+    critical = (n - 1) / np.sqrt(n) * np.sqrt(t**2 / (n - 2 + t**2))
+    farthest = np.max(np.abs(np.array(values) - np.mean(values))) / np.std(values, ddof=1)
+    assert result["outlier_indices"] == ([9] if farthest > critical else [])
+    assert "as a whole" in _field("detect_outliers", "alpha")["description"]
+
+
+@pytest.mark.slow
+def test_alpha_is_the_level_of_the_outlier_test_as_a_whole() -> None:
+    """Searching for five outliers in normal data with none finds any in alpha of the samples, not five times that."""
+
+    def finds_one(rng: np.random.Generator) -> bool:
+        return execute_tool_call("detect_outliers", {"values": rng.normal(size=30).tolist()})["n_outliers_found"] > 0
+
+    assert_rate(finds_one, 0.05)
+
+
+def test_a_constant_sample_is_no_evidence_against_normality() -> None:
+    """No statistic was worked out, and the text no longer says that the data are not normal."""
+    result = execute_tool_call("normality_test", {"values": [5.0] * 8})
+    assert "all equal" in result["interpretation"]
+    assert "evidence that" not in result["interpretation"]
+    assert "all equal" in _description("normality_test")
+
+
+@pytest.mark.parametrize(("chart_type", "reads_style"), [("holt_winters", False), ("shewhart", True), ("ewma", True)])
+def test_style_is_said_to_matter_only_where_it_does(chart_type: str, reads_style: bool) -> None:
+    """The default chart type gives one target and spread whichever style is asked for."""
+    assert _field("control_chart", "chart_type")["default"] == "holt_winters"
+    assert "The holt_winters chart does not read it" in _field("control_chart", "style")["description"]
+    for n in (9, 40):
+        request = {"values": np.random.default_rng(4).normal(size=n).tolist(), "chart_type": chart_type}
+        robust, regular = (
+            execute_tool_call("control_chart", request | {"style": style}) for style in ("robust", "regular")
+        )
+        same = (robust["target"], robust["spread"]) == (regular["target"], regular["spread"])
+        assert same is not reads_style
+
+
+def test_a_low_cpk_is_not_called_out_of_spec_output() -> None:
+    """Every measurement here is within its limits, and Cpk is below 1."""
+    values = [1.0, 2.0, 3.0, 4.0, 5.0]
+    result = execute_tool_call("process_capability", {"values": values, "lower_spec": 0.5, "upper_spec": 5.5})
+    assert result["cpk"] < 1
+    assert "within 3 standard deviations" in result["interpretation"]
+    assert "out-of-spec" not in result["interpretation"] + _description("process_capability")
