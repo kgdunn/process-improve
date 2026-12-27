@@ -94,3 +94,36 @@ def test_the_average_of_logged_confirmation_runs_is_said_to_be_taken_on_the_log_
     said = written(node, "best.js", [("confirmationSentences", arguments)])[0][1]
     assert said.startswith("The average of their 3 runs, taken on the log scale and put back, 48.91, is inside the 95%")
     assert "prediction interval for such an average of 3 runs" in said
+
+
+def test_a_prediction_in_a_blocked_study_is_said_to_be_for_the_average_block(api, node):
+    """The blocks differ by 10 and the interval is 6 wide: a run of either block there lies outside it."""
+    plan = {"design_type": "full_factorial", "factors": FACTORS, "n_replicates": 2, "n_blocks": 2}
+    design = api.ok("api_make_design", {**plan, "response": "y", "response_info": {"goal": "maximize"}})
+    x, held = coded(run_sheet(design), FACTORS), held_of(design)
+    block = run_sheet(design)["Block"].map({1: 5.0, 2: -5.0})
+    y = 60 + 4 * x["T"] - 3 * x["P"] + block + np.random.default_rng(5).normal(0, 1, len(x))
+    request = {**held, "responses": y.round(3).tolist(), "model": "main_effects"}
+    analysis, best = api.ok("api_analyze_runs", request), api.ok("api_best_settings", request)
+    low, high = best["prediction"]
+    true = 60 + 4 * best["coded"]["T"] - 3 * best["coded"]["P"]
+    assert low < true < high, "the average block"
+    assert true + 5 > high
+    assert true - 5 < low
+    (of,) = written(node, "best.js", [("intervalsOf", [analysis])])
+    words = {"label": "y", "units": ""}
+    sheet, responses = confirmed(held, request["responses"], best["confirm_at"], [true + 5.2, true + 4.6, true + 5.1])
+    (group,) = api.ok("api_best_settings", {**request, **sheet, "responses": responses})["confirmation"]
+    assert group["inside"] is False, "the model is right, and the runs are one of its own blocks"
+    rows, note, judged = written(
+        node,
+        "best.js",
+        [
+            ("intervalRows", [best, words, of]),
+            ("blocksLeftOut", [of]),
+            ("confirmationSentences", [group, FACTORS, words, "these settings", of]),
+        ],
+    )
+    assert rows[1]["label"] == "95% prediction interval for one new run in the average block"
+    assert "also differs by its own block, which the interval leaves out." in note
+    assert "runs made on another day also differ by their own block, which alone can put their average" in judged[1]

@@ -103,11 +103,23 @@ export function leadSentence(best, { label, units }) {
 const withinBounds = (limits) => (limits ? "within your bounds and limits" : "within your bounds");
 
 /**
- * What the intervals of the analysis on the page (bootstrap.analyze_runs) are of: ``transform``, the scale its model is
- * fitted on, or null. A prediction put back from that scale is the response's median there, and so are its interval's
- * ends, as the library says it (``prediction_scale`` and ``predicted_in_response_units`` of optimize_responses).
+ * What the intervals of the analysis on the page (bootstrap.analyze_runs) are of, for the sentences that give them.
+ * ``transform`` is the scale its model is fitted on, or null. A prediction put back from that scale is the response's
+ * median there, and so are its interval's ends, as the library says it (``prediction_scale`` and
+ * ``predicted_in_response_units`` of optimize_responses). ``blocked`` says that the model holds the blocks: every
+ * prediction is then for the average block, and its interval, where the fit gives one, leaves out how far blocks differ.
  */
-export const intervalsOf = (analysis) => ({ transform: analysis?.transform ?? null });
+export const intervalsOf = (analysis) => ({
+  transform: analysis?.transform ?? null,
+  blocked: Boolean(typeof analysis?.summary?.mse_residual === "number" && analysis.coefficients.some((c) => c.block)),
+});
+
+/** What the prediction intervals of a study in blocks leave out, in a sentence; "" for a study with none. */
+export const blocksLeftOut = ({ blocked = false } = {}) =>
+  blocked
+    ? "Each prediction interval is for a run in the average block. A run made on another day, or with another batch, " +
+      "also differs by its own block, which the interval leaves out."
+    : "";
 
 /** What a confidence interval is for: the mean response, or its median when it is put back from a transform's scale. */
 const middleOf = ({ transform = null } = {}) => (transform ? "median" : "mean");
@@ -254,7 +266,7 @@ export function intervalRows(best, { units }, of = {}) {
     rows.push({ label, term: "confidence interval", key: "confidence-interval", value: range(best.confidence) });
   }
   if (best.prediction) {
-    const label = `${level} prediction interval for one new run`;
+    const label = `${level} prediction interval for one new run${of.blocked ? " in the average block" : ""}`;
     rows.push({ label, term: "prediction interval", key: "prediction-interval", value: range(best.prediction) });
   }
   const value = `${lev(best.leverage)}, ${best.extrapolating ? "above" : "within"} the runs': ${lev(best.max_leverage)} at most`;
@@ -434,6 +446,13 @@ const averageSays = (inside, there) =>
     ? `the runs agree with the model ${there}.`
     : `the model misses something ${there}, or the miss is chance: about 1 average in ${Math.round(1 / significance())} falls outside when the model is right.`;
 
+/** What a group's average, judged against the average block, may owe to the block its runs were made in. */
+const besideBlocks = ({ blocked = false } = {}) =>
+  blocked
+    ? " The interval is for runs in the average block: runs made on another day also differ by their own block, which " +
+      "alone can put their average outside it, or bring it inside."
+    : "";
+
 /**
  * What the page says of one group of confirmation runs: where they are, and once their results are in, whether
  * their average falls inside the prediction interval for an average of that many runs, and what that means.
@@ -451,7 +470,7 @@ export function confirmationSentences(group, factors, { label, units }, where = 
     const bounded = group.interval && group.interval.every((end) => end !== null);
     const between = group.interval ? (bounded ? `between ${rangeWords(group.interval, units, "and")}` : rangeWords(group.interval, units)) : null;
     const expect = between ? ` When their average${averagedOn(of.transform)} is ${between}, the runs agree with the model there.` : "";
-    return [`${head} Enter their results in [Run].${expect}`];
+    return [`${head} Enter their results in [Run].${expect}${between ? besideBlocks(of) : ""}`];
   }
   const some = group.done < group.runs ? ` ${group.done} of ${group.runs} results are in.` : "";
   if (!range) {
@@ -461,10 +480,10 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}${how || ","} ${withUnit(group.mean, units)},`;
   const interval = `the ${confidencePercent()} prediction interval for ${how ? "such an average" : "the average"} of ${runs(group.done)}, ${range}`;
   return group.inside
-    ? [`${head}${some}`, `${average} is inside ${interval}: ${averageSays(true, `at ${where}`)}`]
+    ? [`${head}${some}`, `${average} is inside ${interval}: ${averageSays(true, `at ${where}`)}${besideBlocks(of)}`]
     : [
         `${head}${some}`,
-        `${average} is outside ${interval}: ${averageSays(false, `at ${where}`)} Look for a term it lacks, or a change in the process.`,
+        `${average} is outside ${interval}: ${averageSays(false, `at ${where}`)} Look for a term it lacks, or a change in the process.${besideBlocks(of)}`,
       ];
 }
 
@@ -848,9 +867,9 @@ export function missedBoundaries(overlay, responses = []) {
  * What the page says of one group of confirmation runs, response by response: where they are, and for each response
  * with a goal, once its results are in, whether their average falls inside the prediction interval for an average of
  * that many runs. ``responses`` are the balance's, for each one's words. Returns the sentences and the group's state:
- * ``inside`` when every response's average is, ``outside`` when one is not, else ``waiting``.
+ * ``inside`` when every response's average is, ``outside`` when one is not, else ``waiting``. ``of`` is intervalsOf.
  */
-export function balanceConfirmation(group, factors, responses) {
+export function balanceConfirmation(group, factors, responses, of = {}) {
   const unitsOf = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
   const words = Object.fromEntries(responses.map((r) => [r.name, r]));
   const at = listed(
@@ -876,6 +895,7 @@ export function balanceConfirmation(group, factors, responses) {
     );
   }
   const judged = group.responses.filter((v) => v.inside !== null);
+  if (judged.length && of.blocked) said.push(besideBlocks(of).trim());
   if (judged.length > 1) said.push("Each response is judged alone, so the more there are, the likelier one is outside by chance.");
   const state = judged.some((v) => !v.inside) ? "outside" : judged.length === group.responses.length ? "inside" : "waiting";
   return { said, state };

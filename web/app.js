@@ -82,6 +82,7 @@ import {
   bestContourCaption,
   blendExtrapolation,
   blendLead,
+  blocksLeftOut,
   blendOverlayCaption,
   blendSentences,
   blendWhere,
@@ -7654,6 +7655,7 @@ function renderBalance(reply) {
     ...[limitingSentence(b, { blend })].filter(Boolean).map((text) => said("", text)),
     said("hint", balanceLeverage(b)),
     ...noteList([...balanceWhere(b), ...(blend && !b.overlay ? [NO_BLEND_OVERLAY] : [])]),
+    ...blockNotes(),
     ...noteList(cautions, "warnings"),
   );
   renderBalanceConfirmation(b);
@@ -7765,7 +7767,7 @@ function renderBalanceConfirmation(b) {
   $("#balance-confirm-out").replaceChildren(
     ...(blend ? [said("hint", weighingSentence(b))] : []),
     ...b.confirmation.map((group) => {
-      const { said: sentences, state: verdict } = balanceConfirmation(group, factors, b.responses);
+      const { said: sentences, state: verdict } = balanceConfirmation(group, factors, b.responses, intervalsOf(state.analysis));
       const box = el("div", "verdict", "");
       box.dataset.state = verdict;
       box.append(...sentences.map((text) => said("", text)));
@@ -9260,8 +9262,9 @@ async function findWindow() {
   renderWindow();
 }
 
-/** What the blocks do to every prediction, in a list, under each panel that gives one: a block of one run, and a term left out that only the center runs tell from them. */
-const blockNotes = () => noteList([state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
+/** What the blocks do to every prediction, in a list, under each panel that gives one: what its interval leaves out, a block of one run, and a term left out that only the center runs tell from them. */
+const blockNotes = () =>
+  noteList([blocksLeftOut(intervalsOf(state.analysis)), state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
 
 /** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {
