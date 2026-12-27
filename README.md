@@ -68,8 +68,8 @@ Under each question is the chapter of the free textbook that explains the method
 | **Which variable moved?**<br>[Contribution plots](https://learnche.org/pid/latent-variable-modelling/principal-component-analysis/latent-variable-contribution-plots) | `pca.spe_contributions(new)` |
 | **How sure is this prediction?**<br>[Projection to latent structures](https://learnche.org/pid/latent-variable-modelling/projection-to-latent-structures/index) | `pls.prediction_interval(new)` |
 | **Which recipe hits my target?**<br>[Using a PLS model backwards](https://learnche.org/pid/latent-variable-modelling/projection-to-latent-structures/pls-model-inversion-and-the-orthogonal-space) | `model.invert(y_desired=20.9)` |
-| **Is the process in control?**<br>[Shewhart charts](https://learnche.org/pid/process-monitoring/shewhart-charts) | `ControlChart().calculate_limits(y)` |
-| **Is this batch on track?**<br>[Batch process monitoring](https://learnche.org/pid/product-development-product-improvement/batch-process-monitoring) | `BatchMonitor(model).fit(good).monitor(batch)` |
+| **Is the process in control?**<br>[Shewhart charts](https://learnche.org/pid/process-monitoring/shewhart-charts) | `cc = ControlChart(variant="xbar.no.subgroup"); cc.calculate_limits(y); cc.idx_outside_3S` |
+| **Did this batch stay on track?**<br>[Batch process monitoring](https://learnche.org/pid/product-development-product-improvement/batch-process-monitoring) | `BatchMonitor(model).fit(good).monitor(batch)` |
 
 ## Designed experiments in one call
 
@@ -134,7 +134,7 @@ scaler = MCUVScaler().fit(process.loc[:50])
 pca = PCA(n_components=3).fit(scaler.transform(process.loc[:50]))
 new = scaler.transform(process.loc[51:])
 
-# SPE above its limit means "unlike anything seen in normal operation"
+# An SPE above its 95% limit is unusual; a few of the normal runs are above it too
 print(pca.diagnose(new).spe.round(1).to_list())  # [2.3, 3.7, 5.3, 7.6]
 print(round(pca.spe_limit(conf_level=0.95), 1))  # 3.4
 
@@ -159,7 +159,7 @@ low, high = y_scaler.inverse_transform(interval.lower), y_scaler.inverse_transfo
 inside = (quality.loc[41:50] >= low) & (quality.loc[41:50] <= high)
 print(n, int(inside.to_numpy().sum()))  # 6 48
 
-# The quality is driven by the same reactor zone that moved in the upset
+# The three variables with the most weight in the fit are from the zone that moved in the upset
 print(pls.vip().nlargest(3).round(2).to_dict())  # {'Fi2': 1.34, 'z2': 1.34, 'Tmax2': 1.33}
 ```
 
@@ -227,8 +227,8 @@ when the process drifts, and they report how far it has moved from where it was 
 - **Batch data**: alignment, feature extraction, batch PCA and PLS, on-line batch monitoring.
 - **Sensory panels**: panel validation, the Mixed Assessor Model, attribute-to-product relations.
 - **Robust regression**: repeated-median and Huber fits of a straight line, for data with outliers.
-- **Interactive Plotly diagnostics** on every fitted model, and `pandas`-native outputs that
-  keep your row and column labels.
+- **Interactive Plotly diagnostics** on the fitted PCA, PLS and multi-block models, and
+  `pandas`-native outputs that keep your row and column labels.
 
 Release notes are in the [changelog](https://github.com/kgdunn/process-improve/blob/main/CHANGELOG.md).
 
