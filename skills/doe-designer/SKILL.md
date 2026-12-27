@@ -154,9 +154,11 @@ python scripts/render_plot.py --analysis analysis.json --type pareto --output pa
 
 Lead with a Pareto or half-normal plot of the effects, then main-effects and
 interaction plots for whatever turned out to matter. A fit with residual degrees
-of freedom gets a Pareto chart of t ratios: report a term past the simultaneous
-limit as active; one past only the individual limit may be one of the false
-alarms that testing many terms at once brings. Write `.png` for a
+of freedom, analyzed without `lenth_method`, gets a Pareto chart of t ratios;
+with `lenth_method` the chart shows the effects and Lenth's two margins. Report a
+term past the simultaneous limit (SME) as active; one past only the individual
+limit (ME) may be one of the false alarms that testing many terms at once brings.
+Write `.png` for a
 static image or `.html` for an interactive page that needs nothing installed.
 
 ### 8. Optimize and confirm
@@ -193,7 +195,7 @@ calling, rather than guessing at field names.
 |---|---|
 | `recommend_strategy` | "How should I plan this?" Staged plan from factors, budget, domain |
 | `doe_knowledge` | Definitions, design-type descriptions, diagnostics, decision logic |
-| `query_concept_graph` | How the textbook's terms connect, in Cypher: what remedies a symptom, what a method needs, how two ideas are related. Every answer carries the book line. Needs `pip install relate-db` |
+| `query_concept_graph` | How the textbook's terms connect, in Cypher: what remedies a symptom, what a method needs, how two ideas are related. Every term and link carries its book line as `evidence`. Needs `pip install relate-db` |
 | `generate_design` | Build a design matrix |
 | `write_run_sheet` | The runs as a CSV or Excel sheet for the lab or an upload: actual or coded units, columns named or X01..Xnn, empty response columns |
 | `read_run_sheet` | A filled sheet back into the factors' names and actual units. State `units` when you know them: `units_guessed` says the tool worked them out |

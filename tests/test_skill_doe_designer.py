@@ -13,12 +13,14 @@ import importlib.util
 import inspect
 import itertools
 import json
+import math
 import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve.experiments.analysis import _ANALYSIS_REGISTRY, analyze_experiment
 from process_improve.tool_spec import discover_tools, execute_tool_call, get_tool_specs
@@ -357,3 +359,41 @@ def test_the_skill_says_which_analysis_takes_a_known_sigma(specs):
     assert "sigma" in inspect.signature(analyze_experiment).parameters
     for tool in ("evaluate_design", "compare_designs", "visualize_doe"):
         assert "sigma_known" in specs[tool]["input_schema"]["properties"]
+
+
+def test_the_evaluate_design_call_of_the_skill_returns_every_metric_it_asks_for():
+    text = _text("references", "verification.md")
+    call = json.loads(re.search(r"call evaluate_design --input '(\{.*?\})'", text, re.DOTALL)[1].replace("[...]", "[]"))
+    call["design_matrix"] = _runs("screen_coded.csv")
+    result = _call("evaluate_design", call)
+    assert [metric for metric in call["metric"] if result[metric] is None] == []
+    assert "`d_efficiency` and `vif` then come back null" in _flat(text)
+    del call["model"]
+    assert [metric for metric in call["metric"] if _call("evaluate_design", call)[metric] is None] == [
+        "d_efficiency",
+        "vif",
+    ]
+
+
+def test_the_effect_size_of_the_power_is_half_the_change_from_low_to_high():
+    assert "give half the change from the low to the high setting" in _flat(_text("references", "verification.md"))
+    runs = [dict(zip("ABC", signs, strict=True)) for signs in itertools.product([-1, 1], repeat=3)] * 2
+    call = {"design_matrix": runs, "metric": "power", "model": "main_effects", "effect_size": 1.0, "sigma": 1.0}
+    # A change of 2 from low to high, over the standard error of a difference of two means of 8 runs.
+    df, shift = 16 - 4, 2 / (2 / math.sqrt(16))
+    limit = stats.t.ppf(0.975, df)
+    expected = stats.nct.sf(limit, df, shift) + stats.nct.cdf(-limit, df, shift)
+    assert _call("evaluate_design", call)["power"]["A"] == pytest.approx(expected, rel=1e-6)
+
+
+def test_the_pareto_chart_shows_what_the_skill_says(skill, analysis):
+    assert "analyzed without `lenth_method`, gets a Pareto chart of t ratios" in _flat(skill)
+    without = {key: value for key, value in analysis.items() if key != "lenth_method"}
+    ranked = [
+        _call("visualize_doe", {"plot_type": "pareto", "analysis_results": results})["data"]["metadata"].get(
+            "ranked_by"
+        )
+        for results in (without, analysis)
+    ]
+    assert ranked[0] == "t"
+    assert ranked[1] != "t"

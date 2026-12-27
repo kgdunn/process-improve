@@ -73,8 +73,8 @@ resolution-III design are usually cheaper than the ambiguity they remove.
 | Optimal (D/I/A) | whatever you specify | Constrained regions, odd budgets, categorical factors |
 
 **CCD** is the default when the factor region is a cube and the corners are
-reachable. Its axial points sit outside the original ranges (unless
-`alpha="face_centered"`), so check the extended settings are physically
+reachable. Its axial points sit outside the original ranges (unless `alpha` is
+`"face_centered"` or `"inscribed"`), so check the extended settings are physically
 possible before handing over the run sheet.
 
 **Box-Behnken** never visits a corner, so it is the choice when "all factors

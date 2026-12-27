@@ -35,9 +35,14 @@ Or through the registry, which also gives you the other quality metrics:
 ```bash
 python scripts/doe_tool.py call evaluate_design --input '{
   "design_matrix": [...],
+  "model": "main_effects",
   "metric": ["moment_aberration", "resolution", "alias_structure", "d_efficiency", "vif"]
 }'
 ```
+
+Without `model` the design is judged for main effects and two-factor
+interactions. A resolution III or IV fraction cannot estimate them all, and
+`d_efficiency` and `vif` then come back null, with the reason under `notes`.
 
 ## Resolution, and how to explain it
 
@@ -102,7 +107,8 @@ Pull these from `evaluate_design` when they are relevant:
   for a main effect.
 - **`power`** - the probability of detecting an effect of a given size. If the
   user can state the smallest effect worth finding and a noise estimate, this
-  is the metric that says whether the run budget is adequate. A design with
+  is the metric that says whether the run budget is adequate. `effect_size` is the
+  model coefficient: give half the change from the low to the high setting. A design with
   40% power will probably waste the whole budget. Report it *before* the runs
   happen, when it can still change the plan. `replicates_for_power` gives the
   copies of the design, and the runs, that each test needs to reach
