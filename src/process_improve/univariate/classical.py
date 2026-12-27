@@ -492,7 +492,9 @@ def randomization_test(
         ``n_at_least``, the first two together; the one-sided ``p_value`` (the fraction at least as large
         as the observed statistic, itself included), ``p_value_mid`` (the ties counted as half, as
         Box, Hunter and Hunter count them), ``p_value_less`` and ``p_value_two_sided`` (at least as
-        far from zero); and ``exact``, false when the arrangements were sampled.
+        far from zero); and ``exact``, false when the arrangements were sampled. Each p-value of a
+        sample is the fraction of the arrangements drawn: the observed one counts only when it is
+        drawn, so a p-value can be 0, which says that none of the ``n_arrangements`` drawn is as extreme.
 
     Raises
     ------
@@ -538,8 +540,8 @@ def randomization_interval(
     plus the number of breakpoints at or below :math:`\delta`. So the limits are the
     :math:`m`-th smallest and the :math:`m`-th largest breakpoint, with
     :math:`m = \lfloor M (1 - \text{confidence}) / 2 \rfloor` (Hartigan, 1969, for pairs), and the
-    interval's own confidence, :math:`1 - 2m/M`, is the largest the arrangements allow that does
-    not exceed the one asked for. When there are more than
+    interval's own confidence, :math:`1 - 2m/M`, is the smallest the arrangements allow that is
+    not below the one asked for: 0.9512 for 0.95 in the example below. When there are more than
     :data:`MOST_ARRANGEMENTS` arrangements, that many are drawn at random instead.
 
     Parameters
