@@ -132,7 +132,13 @@ def test_page_examples_run(page: str, tmp_path: Path, monkeypatch: pytest.Monkey
     assert blocks, f"no Python blocks found in {page}"
     monkeypatch.chdir(tmp_path)  # a page may write a file
     read_csv = pd.read_csv
-    monkeypatch.setattr(pd, "read_csv", lambda source, **options: read_csv(BUNDLED.get(source, source), **options))
+
+    def offline_read_csv(source: object, **options: object) -> pd.DataFrame:
+        if isinstance(source, str) and source.startswith(("http://", "https://")) and source not in BUNDLED:
+            pytest.fail(f"{page} reads {source}: add its bundled copy to BUNDLED in tests/test_readme.py")
+        return read_csv(BUNDLED.get(source, source), **options)
+
+    monkeypatch.setattr(pd, "read_csv", offline_read_csv)
     namespace: dict[str, object] = {}
     compared, wrong = 0, []
     for start, code in blocks:

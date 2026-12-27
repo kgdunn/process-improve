@@ -95,10 +95,11 @@ They also lean on the residual having something left in it. On the LDPE data of
 ``"ekf"`` and ``"ek"`` both choose two components with most random splits when
 up to five are evaluated, which is where commercial chemometrics software turns
 over on the same data; with up to ten, ``"ekf"`` chooses ten, as its curve falls
-after two and rises again. Neither ``"sacv"`` nor ``"gcv"`` turns over at all
+after two and rises again, and ``"ek"`` does so with most splits. Neither
+``"sacv"`` nor ``"gcv"`` turns over at all
 within the first five: their curves rise at every count, so the number they
-return is the largest one evaluated rather than an optimum. A scheme whose curve
-rises at every count says so, through a :class:`SpecificationWarning`. Treat the
+return is the largest one evaluated rather than an optimum. When a curve rises at
+every count and the last one is returned, a :class:`SpecificationWarning` says so. Treat the
 warning as the answer: the criterion failed on that data, and a scheme that
 holds values out should be used instead.
 

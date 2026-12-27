@@ -144,6 +144,8 @@ component :math:`a`.
 
 .. code-block:: python
 
+   from process_improve.multivariate import PLS
+
    pls = PLS(n_components=3).fit(X_scaled, Y_scaled)
    vip_scores = pls.vip()
    print(vip_scores.sort_values(ascending=False))

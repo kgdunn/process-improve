@@ -449,9 +449,9 @@ Troubleshooting
    * - Symptom
      - Likely cause and remedy
    * - ``UserWarning``: columns with no variance
-     - One or more columns are constant. The model is fitted, with a loading of
-       zero for each of them; remove them or check for a stuck sensor. Columns
-       that are exact linear combinations of others are fitted without a message.
+     - One or more columns are constant. The model is fitted; when the data were
+       centered, each of them has a loading of zero. Remove them, or check for a
+       stuck sensor. Collinear columns do not give this warning.
    * - Missing-data algorithm does not converge
      - Increase ``max_iter`` or relax ``tol``. If the fraction of
        missing data is very large (>40 %), the algorithm may struggle - try
