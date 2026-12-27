@@ -41,6 +41,7 @@ Technometrics, 24(1), 29-39.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any
 
 import numpy as np
@@ -49,37 +50,133 @@ from patsy import DesignInfo, NAAction, build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve._linalg import relative_tolerance
+from process_improve._warnings import user_stacklevel
 from process_improve.experiments._analyses._shared import has_error_variance, with_percent_of_total
 from process_improve.experiments._analyses.ols_extractors import has_labels, inseparable_note, marginal_tests
+from process_improve.experiments._count_rules import count_rules, without_count_rules
+from process_improve.experiments.designs_mixture_constrained import mixture_inequalities
+from process_improve.experiments.designs_mixture_process import split_constraints
 from process_improve.experiments.designs_utils import BLEND_SUM_TOLERANCE
+from process_improve.experiments.factor import Factor, FactorType, as_constraints
 
 #: The directions a component's effect is read along: Cox's, and Piepel's.
 EFFECT_DIRECTIONS = ("cox", "piepel")
 
 
-def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
-    """Return the factors that are mixture components beside other factors, or none.
+#: The most sets of columns the search for a mixture's components keeps at one time.
+_MOST_SETS = 20_000
 
-    They are the numeric factors whose settings all lie between 0 and 1, when there are at
-    least two of them, other factors besides, and every run's settings of them sum to 1: the
-    data of a mixture-process design. A process factor whose own settings lie between 0 and 1
-    hides them, and none are found. Columns that are only ever 0 or 1 blend nothing: they are
-    a categorical factor's indicators, one set per run, and none are found either.
+
+def _sets_that_blend(settings: np.ndarray) -> list[np.ndarray]:
+    """Return the sets of two or more columns of *settings*, all in 0 to 1, whose sum is 1 in every run.
+
+    Each set is a mask of the columns. A column of zeros adds nothing to a sum, so it is in every set. Columns that are
+    only ever 0 or 1 blend nothing: they are the indicators of a categorical factor. Every set within
+    ``BLEND_SUM_TOLERANCE`` of 1 blends, but only the ones as close to 1 as the closest, to twice its distance, are
+    returned: a small process setting beside the components leaves the sum in the tolerance too. The set to use is
+    first: the largest, and of those the one whose columns come first.
+    """
+    runs = np.unique(settings, axis=0)
+    empty = ~runs.any(axis=0)
+    masks, sums = np.zeros((1, runs.shape[1]), dtype=bool), np.zeros((1, len(runs)))
+    to_come = runs[:, ::-1].cumsum(axis=1)[:, ::-1]  # what this column and the later ones can add
+    for j in np.flatnonzero(~empty):
+        with_j = masks.copy()
+        with_j[:, j] = True
+        masks, sums = np.vstack([masks, with_j]), np.vstack([sums, sums + runs[:, j]])
+        rest = to_come[:, j] - runs[:, j]
+        kept = (sums <= 1 + BLEND_SUM_TOLERANCE).all(axis=1) & (sums + rest >= 1 - BLEND_SUM_TOLERANCE).all(axis=1)
+        masks, sums = masks[kept], sums[kept]
+        if len(masks) > _MOST_SETS:
+            # shortcut: with dozens of columns in 0 to 1 only the set of all of them is tried, as before #1989;
+            # a design's own region, which names the components, has no such limit.
+            masks, sums = np.ones((1, runs.shape[1]), dtype=bool), runs.sum(axis=1)[None, :]
+            break
+    away = np.abs(sums - 1.0).max(axis=1, initial=0.0)
+    blends = [
+        (gap, mask | empty)
+        for gap, mask in zip(away, masks, strict=True)
+        if gap <= BLEND_SUM_TOLERANCE and mask.sum() > 1 and not np.isin(runs[:, mask], (0.0, 1.0)).all()
+    ]
+    closest = min((gap for gap, _ in blends), default=0.0)
+    alike = [mask for gap, mask in blends if gap <= max(2.0 * closest, _NOTHING)]
+    return sorted(alike, key=lambda mask: (-int(mask.sum()), np.flatnonzero(mask).tolist()))
+
+
+def component_sets(df: pd.DataFrame, factor_cols: list[str]) -> list[list[str]]:
+    """Return the sets of factors that can be the mixture components beside other factors, the one to use first.
+
+    The region that the runs of a design carry (``pi_region`` of an ``Expt``) says which factors are components and
+    which are process factors, and its components are the one set when they are all among the factors and sum to 1 in
+    every run. Where nothing is said of a factor, the sets are searched for among the numeric ones whose settings all
+    lie between 0 and 1: any two or more that sum to 1 in every run (see :func:`_sets_that_blend`), with at least one
+    other factor beside them. So a process factor is told from the components whatever units it is recorded in.
     """
     numeric = [c for c in factor_cols if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])]
     values = df[numeric].to_numpy(dtype=float)
-    finite = values[np.isfinite(values).all(axis=1)]
-    if finite.size == 0:
+    values = values[np.isfinite(values).all(axis=1)]
+    if values.size == 0:
         return []
+    types = {f["name"]: f.get("type") for f in (getattr(df, "pi_region", None) or {}).get("factors", [])}
+    said = [name for name, kind in types.items() if kind == FactorType.mixture.value]
+    if said and set(said) <= set(numeric):
+        totals = values[:, [numeric.index(c) for c in said]].sum(axis=1)
+        if np.allclose(totals, 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE):
+            return [[c for c in numeric if c in said]] if len(said) < len(factor_cols) else []
     fractions = [
-        c for c, column in zip(numeric, finite.T, strict=True) if np.all((column >= -1e-9) & (column <= 1 + 1e-9))
+        c
+        for c, column in zip(numeric, values.T, strict=True)
+        if np.all((column >= -1e-9) & (column <= 1 + 1e-9)) and types.get(c, "mixture") == FactorType.mixture.value
     ]
-    if len(fractions) < 2 or len(fractions) == len(factor_cols):
+    if len(fractions) < 2:
         return []
-    settings = finite[:, [numeric.index(c) for c in fractions]]
-    if np.isin(settings, (0.0, 1.0)).all():
-        return []
-    return fractions if np.allclose(settings.sum(axis=1), 1.0, rtol=0.0, atol=BLEND_SUM_TOLERANCE) else []
+    found = _sets_that_blend(values[:, [numeric.index(c) for c in fractions]])
+    sets = [[c for c, chosen in zip(fractions, mask, strict=True) if chosen] for mask in found]
+    return [] if sets and len(sets[0]) == len(factor_cols) else sets
+
+
+def _mixture_components(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
+    """Return the factors that are mixture components beside other factors, or none: see :func:`component_sets`."""
+    return next(iter(component_sets(df, factor_cols)), [])
+
+
+def components_off_the_coded_scale(df: pd.DataFrame, factor_cols: list[str]) -> list[str]:
+    """Return the mixture components beside process factors when none of those has its own settings in 0 to 1, or none.
+
+    Data with such components keep their coefficients in the factors' own units, and have no effects between the -1
+    and +1 settings of a factor.
+
+    shortcut: with a process factor in 0 to 1 the coefficients stay on the coded scale, though the fit is that of a
+    mixture: ``optimize_responses`` evaluates models at coded settings alone, and would refuse them in other units.
+    Return every component once it evaluates a mixture-process model in actual units.
+    """
+    components = _mixture_components(df, factor_cols)
+    beside = [
+        c
+        for c in factor_cols
+        if c not in components
+        and pd.api.types.is_numeric_dtype(df[c])
+        and not pd.api.types.is_bool_dtype(df[c])
+        and df[c].min() >= -_NOTHING
+        and df[c].max() <= 1 + _NOTHING
+    ]
+    return [] if beside else components
+
+
+def warn_if_the_components_are_a_guess(df: pd.DataFrame, factor_cols: list[str]) -> None:
+    """Warn which factors were taken as the mixture components, when another set of them sums to 1 as well."""
+    sets = component_sets(df, factor_cols)
+    if len(sets) < 2:
+        return
+    others = " and ".join(f"({', '.join(names)})" for names in sets[1:3]) + (", among others," if len(sets) > 3 else "")
+    warnings.warn(
+        f"The factors {', '.join(sets[0])} were taken as the components of the mixture, since they sum to 1 in every "
+        f"run, but {others} would do as well: the runs do not say which are components and which are process factors. "
+        "The design of generate_design carries that with its runs. For other runs, make them an Expt and set its "
+        "pi_region to DesignRegion(factors).to_dict(), with type='mixture' for each component.",
+        category=UserWarning,
+        stacklevel=user_stacklevel(),
+    )
 
 
 #: A total of the factors is constant to rounding, or nearly so, when it varies over the runs by no more than this
@@ -262,6 +359,8 @@ def run_mixture_significance(
 
 #: A proportion this small is rounding, not something a component holds.
 _NOTHING = 1e-9
+#: A blend passes a limit, a row of unit length, only by more than this: the rounding of a computed vertex.
+_ROUNDING = 1e-12
 
 
 def _origin(low: np.ndarray, direction: str) -> np.ndarray:
@@ -272,10 +371,41 @@ def _origin(low: np.ndarray, direction: str) -> np.ndarray:
     return low if direction == "piepel" and low.sum() < 1.0 - _NOTHING else np.zeros_like(low)
 
 
+#: The straight limits of a region of blends, ``a @ x <= b``: one row of ``a`` and one entry of ``b`` for each.
+Limits = tuple[np.ndarray, np.ndarray]
+
+
+def component_limits(region: dict[str, Any] | None, components: list[str]) -> tuple[Limits | None, bool]:
+    """Return the straight limits of a region's *components*, their columns in that order, and whether it is in pieces.
+
+    *region* is the dict form of a :class:`~process_improve.experiments.region.DesignRegion`. Without one, or for one
+    whose mixture components are not the *components*, there are no limits. A ``min_when_used`` or a limit on how
+    many components a blend uses puts the region in pieces; the straight limits are those of the pieces together.
+    """
+    factors = [Factor(**factor) for factor in (region or {}).get("factors", [])]
+    parts = [f for f in factors if f.type == FactorType.mixture]
+    names = [f.name for f in parts]
+    if region is None or sorted(names) != sorted(components):
+        return None, False
+    others = [f for f in factors if f.type != FactorType.mixture]
+    constraints, _ = split_constraints(as_constraints(region.get("constraints")) or [], parts, others)
+    a_mat, b_vec = mixture_inequalities(parts, without_count_rules(constraints))
+    in_pieces = bool(count_rules(constraints, parts)) or any(f.min_when_used is not None for f in parts)
+    return (a_mat[:, [names.index(c) for c in components]], b_vec), in_pieces
+
+
 def effect_span(
-    reference: np.ndarray, low: np.ndarray, high: np.ndarray, i: int, direction: str = "cox"
+    reference: np.ndarray,
+    low: np.ndarray,
+    high: np.ndarray,
+    i: int,
+    direction: str = "cox",
+    limits: Limits | None = None,
 ) -> tuple[float, float]:
-    """Feasible span of ``x_i`` on its line through ``reference``, within the component bounds."""
+    """Feasible span of ``x_i`` on its line through ``reference``, within the component bounds and the *limits*.
+
+    Where the line meets the *limits* at the reference blend alone, or nowhere, the span is that blend.
+    """
     origin = _origin(low, direction)
     total = 1.0 - origin.sum()
     above = reference - origin
@@ -287,7 +417,18 @@ def effect_span(
         # x_j - origin_j = held * (total - (x_i - origin_i)) / rest must stay within component j's bounds.
         start = max(start, origin[i] + total - (high[j] - origin[j]) * rest / held)
         stop = min(stop, origin[i] + total - (low[j] - origin[j]) * rest / held)
-    return float(start), float(stop)
+    if limits is None:
+        return float(start), float(stop)
+    a_mat, b_vec = limits
+    first, last = (effect_blend(reference, low, i, end, direction) for end in (start, stop))
+    past, change = a_mat @ first - b_vec, a_mat @ (last - first)
+    # A limit is cut at only where an end passes it by more than rounding, so the bounds alone change no digit.
+    entering, leaving = (change < 0) & (past > _ROUNDING), (change > 0) & (past + change > _ROUNDING)
+    enter = float((-past[entering] / change[entering]).max(initial=0.0))
+    leave = float((-past[leaving] / change[leaving]).min(initial=1.0))
+    if (leave - enter) * (stop - start) <= _NOTHING:
+        return float(reference[i]), float(reference[i])
+    return float(start + enter * (stop - start)), float(stop - (1.0 - leave) * (stop - start))
 
 
 def effect_blend(reference: np.ndarray, low: np.ndarray, i: int, x_i: float, direction: str = "cox") -> np.ndarray:
@@ -325,16 +466,50 @@ def cox_reference(blends: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndar
     return reference, blends.min().to_numpy(), blends.max().to_numpy()
 
 
+def _span_note(limits: Limits | None, in_pieces: bool, unmoved: list[str], not_of_the_runs: bool = False) -> str:
+    """Say what limits the spans the effects are over."""
+    if limits is None:
+        why = (
+            "the centroid of the runs is outside the region their design was made for, so that region is not theirs"
+            if not_of_the_runs
+            else "the region of the design is not known here"
+        )
+        return (
+            f"Only the range that each single component takes in the runs limits a span: {why}, so an end of a span "
+            "can be a blend that a limit on several components together rules out."
+        )
+    note = "Each span lies inside the region the design was made for."
+    if in_pieces:
+        note = (
+            "Each span lies inside the straight limits of the region the design was made for, but can hold blends "
+            "that a min_when_used or a limit on the number of components used rules out."
+        )
+    if unmoved:
+        note += (
+            f" The region leaves {', '.join(unmoved)} no span along this direction, so there is no effect to read: "
+            "it is given as 0, with no standard error."
+        )
+    return note
+
+
 def run_mixture_effects(
-    ols_result: RegressionResultsWrapper, components: list[str], direction: str = "cox"
+    ols_result: RegressionResultsWrapper,
+    components: list[str],
+    direction: str = "cox",
+    region: tuple[Limits | None, bool] = (None, False),
 ) -> dict[str, Any]:
     """Effects of the components along their Cox or Piepel directions, from the full fitted model.
 
     The reference blend is the centroid of the distinct blends in the design, which is
     the simplex centroid for a symmetric design over the whole simplex. Each component
     is moved over the span of its line that stays within the range every component
-    takes in the design, so a constrained region is not extrapolated beyond. The effect
-    is the fitted response at the end of that span minus the response at its start.
+    takes in the design and, with the limits of the design's *region* (from
+    :func:`component_limits`), inside that region. Without them a limit on several
+    components together is not seen, and an end of a span can lie outside it; the note
+    of the effects says which holds. Runs whose blends were written over keep the region
+    of their design: where the reference blend is outside it, it is not the region of
+    these runs, and the effects are those of runs with none. The effect is the fitted
+    response at the end of that span minus the response at its start.
 
     For ``direction="piepel"`` the lower bounds are the least of each component in the design.
     """
@@ -351,13 +526,22 @@ def run_mixture_effects(
     effects: dict[str, float] = {}
     std_errors: dict[str, float | None] = {}
     spans: dict[str, list[float]] = {}
+    limits, in_pieces = region
+    # The centroid of blends inside straight limits is inside them; printing to two decimals can pass one by 0.01.
+    stale = limits is not None and float((limits[0] @ reference - limits[1]).max(initial=0.0)) > BLEND_SUM_TOLERANCE
+    if stale:
+        limits = None
+    unmoved = []
     for i, component in enumerate(linear):
-        start, stop = effect_span(reference, low, high, i, direction)
+        start, stop = effect_span(reference, low, high, i, direction, limits)
         ends = pd.DataFrame([effect_blend(reference, low, i, end, direction) for end in (start, stop)], columns=linear)
         predicted = np.asarray(ols_result.predict(ends), dtype=float)
         effects[component] = float(predicted[1] - predicted[0])
         std_errors[component] = None if covariance is None else _contrast_std_error(ols_result, info, ends, covariance)
         spans[component] = [start, stop]
+        if limits is not None and start == stop:
+            std_errors[component] = None
+            unmoved.append(component)
     return {
         "effects": effects,
         "effect_std_errors": std_errors,
@@ -367,7 +551,8 @@ def run_mixture_effects(
         "effects_note": (
             "Mixture model: each effect is the change in the fitted response as the component moves along "
             f"its {_DIRECTION_NOTES[direction]} through the "
-            "reference blend, over the span listed in effect_range. Non-linear blending terms are included. "
+            f"reference blend, over the span listed in effect_range. {_span_note(limits, in_pieces, unmoved, stale)} "
+            "Non-linear blending terms are included. "
             "effect_std_errors gives each effect's standard error (from sigma or the error when one is given), "
             "None when there is no error variance or the design cannot estimate the effect."
         ),

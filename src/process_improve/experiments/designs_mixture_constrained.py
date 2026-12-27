@@ -502,6 +502,17 @@ def _centroids_by_dimension(
     return centroids
 
 
+def facets(active: np.ndarray, a_mat: np.ndarray) -> list[np.ndarray]:
+    """Return which vertices lie on each facet, a face of one dimension less than the region, by the row that cuts it.
+
+    A row that touches the region on a smaller face than that cuts no facet, although vertices meet it with
+    equality: one that the others imply, as ``x1 + x2 + x3 <= 0.8`` beside ``x4 >= 0.1`` and ``x5 >= 0.1``.
+    """
+    # Every vertex meets sum(x) = 1, and the rows that hold a component, or a total of some, at one value.
+    rank = _face_rank(a_mat, active.all(axis=0)) + 1
+    return [on for on in active.T if on.any() and _face_rank(a_mat, active[on].all(axis=0)) == rank]
+
+
 def _adjacency(active: np.ndarray, a_mat: np.ndarray) -> np.ndarray:
     """Which vertices share an edge: the constraints active at both leave a line (rank ``q - 1`` with the sum).
 
@@ -547,8 +558,8 @@ def mixture_candidates(a_mat: np.ndarray, b_vec: np.ndarray) -> dict[str, np.nda
     way along each edge (``edge_third``, the points the ``x_i x_j (x_i - x_j)`` terms of
     a full cubic model need), centroids of the 2-dimensional faces (``plane_centroid``,
     the points the ``x_i x_j x_k`` terms of a special cubic model need), centroids of the
-    facets (``face_centroid``), the overall centroid, and axial blends halfway from each
-    vertex to it. Two vertices share an edge when the
+    facets (``face_centroid``; a facet that is an edge has its ``edge_midpoint`` alone), the
+    overall centroid, and axial blends halfway from each vertex to it. Two vertices share an edge when the
     constraints active at both, together with ``sum(x) = 1``, have rank ``q - 1``: the
     set of points satisfying them is a line.
 
@@ -569,7 +580,7 @@ def mixture_candidates(a_mat: np.ndarray, b_vec: np.ndarray) -> dict[str, np.nda
     pairs = list(zip(*np.nonzero(np.triu(adjacent)), strict=True))
     edges = [(vertices[i] + vertices[j]) / 2 for i, j in pairs]
     thirds = [(w * vertices[i] + (3 - w) * vertices[j]) / 3 for i, j in pairs for w in (1, 2)]
-    faces = [vertices[active[:, r]].mean(axis=0) for r in range(a_mat.shape[0]) if active[:, r].sum() > 2]
+    faces = [vertices[on].mean(axis=0) for on in facets(active, a_mat) if on.sum() > 2]
     centroid = vertices.mean(axis=0, keepdims=True)
     return {
         "vertex": vertices,
@@ -663,6 +674,9 @@ def _traces(factors: list[Factor], blends: np.ndarray) -> np.ndarray:
     return out
 
 
+#: A component that moves over less than this fraction of what the freest one does is held in one amount: when the
+#: region cannot estimate every column, its columns are the ones left out.
+_HELD = 1e-4
 #: Inestimable columns a warning names before it says there are more.
 _LOST_COLUMNS_NAMED = 6
 
@@ -688,14 +702,28 @@ def _estimable_columns(factors: list[Factor], pool: np.ndarray, model: str) -> t
     the group cannot be told from the others. The columns are kept in model order while
     each adds rank, so every set kept this way spans the same model over the region, and
     the design does not depend on which column of a group is left out.
+
+    The columns named as left out are those of a component that every blend holds in one
+    amount, and not those of the last component that varies: for the names, the columns of
+    a held component are tried last. The columns returned for the search are the first that
+    add rank in model order, as they were before a held component was named, so that naming
+    it moves no run of a design made from the same seed.
     """
-    kept = independent_columns(scheffe_matrix(pool, model))
+    x = scheffe_matrix(pool, model)
+    spread = np.ptp(pool, axis=0)
+    held = spread <= _HELD * spread.max()
+    kept = named = independent_columns(x)
+    if held.any() and not held.all():
+        # At a blend with none of the held components, exactly the columns they enter are zero.
+        without = np.where(held, 0.0, np.arange(1.0, len(held) + 1.0))[None, :]
+        order = np.argsort(scheffe_matrix(without, model)[0] == 0.0, kind="stable")
+        named = order[independent_columns(x[:, order])]
     labels = _column_labels([f.name for f in factors], model)
-    lost = [labels[j] for j in sorted(set(range(len(labels))) - set(kept.tolist()))]
+    lost = [labels[j] for j in sorted(set(range(len(labels))) - set(named.tolist()))]
     if lost:
         logger.warning(
-            "The region leaves %d of the %d columns of the %s model inestimable (%s%s): its limits fix the total of "
-            "some components. The design is built for the columns that can be estimated, and "
+            "The region leaves %d of the %d columns of the %s model inestimable (%s%s): its limits fix a component or "
+            "the total of some components. The design is built for the columns that can be estimated, and "
             "metadata['inestimable_columns'] lists the others.",
             len(lost),
             len(labels),

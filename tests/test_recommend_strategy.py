@@ -1130,7 +1130,7 @@ def test_one_component_that_constraints_hold_fixed_is_named_as_a_factor_to_leave
     factors = [Factor(name=f"M{i}", type="mixture") for i in range(3)]
     limits = [Constraint(expression="M0 <= 0.3"), Constraint(expression="M0 >= 0.3")]
     screening = recommend_strategy(factors=factors, responses=_maximise(), constraints=limits)["stages"][0]
-    assert "cannot estimate M2 beside the others" in screening["purpose"]
+    assert "cannot estimate M0 beside the others" in screening["purpose"]
     assert "held fixed is not a factor of this study: leave it out" in screening["purpose"]
 
 

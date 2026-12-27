@@ -21,7 +21,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, cox_reference, effect_span
+from process_improve.experiments._analyses.mixture import (
+    BLEND_SUM_TOLERANCE,
+    component_limits,
+    cox_reference,
+    effect_span,
+)
 from process_improve.experiments.designs_mixture_constrained import CUBIC_DIFFERENCE
 from process_improve.experiments.visualization.plots._fitted_model import refuse_no_estimate
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
@@ -135,7 +140,8 @@ def _cox_inputs(
     """Return the reference blend and, for each component, the span of its proportion on its Cox direction.
 
     They are the ones the analysis took its effects over (``effect_reference`` and
-    ``effect_range`` of the results), and else are found from the runs in the same way.
+    ``effect_range`` of the results), and else are found from the runs, and the plot's
+    ``region`` when it has one, in the same way.
 
     Raises
     ------
@@ -151,7 +157,9 @@ def _cox_inputs(
         spans = {name: [float(end) for end in results["effect_range"][name]] for name in names}
     elif blends is not None:
         reference, low, high = cox_reference(blends)
-        spans = {name: list(effect_span(reference, low, high, i)) for i, name in enumerate(names)}
+        region = plot.region if plot.region is None or isinstance(plot.region, dict) else plot.region.to_dict()
+        limits, _ = component_limits(region, names)
+        spans = {name: list(effect_span(reference, low, high, i, limits=limits)) for i, name in enumerate(names)}
     else:
         msg = (
             "The Cox directions go through a reference blend. Give the runs as design_data, or analysis_results "
@@ -195,7 +203,8 @@ class CoxTracePlot(BasePlot):
 
     The reference blend and the span of each line are those the analysis took its
     effects over: the centroid of the design's distinct blends, and as far as every
-    component stays within the range it takes in the design. So the change in a line from
+    component stays within the range it takes in the design, and inside the design's
+    region where it is known. So the change in a line from
     one end to the other is the component's effect in ``analysis_results["effects"]``.
 
     The chart's metadata holds the ``reference`` blend, the ``response_at_reference``,

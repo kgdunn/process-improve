@@ -119,7 +119,9 @@ def visualize_doe(  # noqa: PLR0913
         factors not plotted held at *hold_values*), and ``"surface_3d"`` leaves
         them out. ``"ternary"`` takes the region of a blend (mixture components with
         their bounds and any constraints): it draws the triangle from the lower bounds
-        and marks the blends that cannot be run. The other plot types ignore it. With
+        and marks the blends that cannot be run. ``"cox_trace"`` keeps its lines inside that
+        region when *analysis_results* holds no effects, which come with lines of their own.
+        The other plot types ignore it. With
         *None* the figures are those of the whole cube, or of the blends the runs span.
     studentized : bool
         With *True*, ``"residuals_vs_fitted"`` and ``"residuals_vs_order"`` draw each run's

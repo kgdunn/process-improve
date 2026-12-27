@@ -312,14 +312,20 @@ def _columns_a_flat_region_loses(spec: DOEProblemSpec, params: dict[str, Any]) -
 
 
 def _screening_blends(spec: DOEProblemSpec, params: dict[str, Any]) -> int | None:
-    """Return the runs of the mixture screening design for the region, or None when the design refuses the region.
+    """Return the runs of the mixture screening design for the region, or None when that design is not for it.
 
-    The design is built, so the strategy never recommends a screening design that ``generate_design`` refuses.
+    The design is built, so the strategy never recommends a screening design that ``generate_design`` refuses, nor
+    one for a flat region, where an effect has no standard error (see :func:`_columns_a_flat_region_loses`).
     """
+    from process_improve.experiments.designs import generate_design  # noqa: PLC0415
+
     try:
-        return _built_runs(spec.factors, "mixture_screening", params)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            design = generate_design(spec.factors, design_type="mixture_screening", **params)
     except ValueError:
         return None
+    return None if design.metadata.get("inestimable_columns") else design.n_runs
 
 
 def _linear_blends(n: int) -> dict[str, Any]:

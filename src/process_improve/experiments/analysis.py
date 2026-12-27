@@ -61,11 +61,14 @@ from process_improve.experiments._analyses.mixture import (
     BLEND_SUM_TOLERANCE,
     EFFECT_DIRECTIONS,
     _mixture_components,
+    component_limits,
+    components_off_the_coded_scale,
     run_mixture_anova,
     run_mixture_effects,
     run_mixture_lenth,
     run_mixture_significance,
     spans_constant,
+    warn_if_the_components_are_a_guess,
     what_the_runs_hold,
 )
 from process_improve.experiments._analyses.model_selection import (
@@ -118,7 +121,9 @@ from process_improve.experiments.designs_utils import (
     SUB_PLOT_COL,
     WHOLE_PLOT_COL,
 )
+from process_improve.experiments.factor import DesignResult
 from process_improve.experiments.models import validate_formula_is_safe, validate_identifier_is_safe
+from process_improve.experiments.structures import Expt
 
 logger = logging.getLogger(__name__)
 
@@ -235,12 +240,12 @@ _ANALYSIS_REGISTRY: dict[str, str] = {
 
 
 def _assemble_data(
-    design_matrix: pd.DataFrame,
+    design_matrix: pd.DataFrame | DesignResult,
     responses: pd.DataFrame | pd.Series | None,
     response_column: str | None,
 ) -> tuple[pd.DataFrame, str]:
     """Join the responses onto the design and name the response column to analyze."""
-    df = design_matrix.copy()
+    df = (design_matrix.design if isinstance(design_matrix, DesignResult) else design_matrix).copy()
     if isinstance(responses, pd.Series):
         if responses.name is None:
             if response_column is None:
@@ -292,6 +297,8 @@ def _as_mixture(
     """
     pure = _looks_like_mixture(df, factor_cols)
     components = factor_cols if pure else _mixture_components(df, factor_cols)
+    if not pure:
+        warn_if_the_components_are_a_guess(df, factor_cols)
     holds = bool(components) and spans_constant(ols_result)
     if holds and not ols_result.k_constant:
         sums = df[components].to_numpy(dtype=float).sum(axis=1)
@@ -408,7 +415,15 @@ def _stand_in_factors(
     if not stand_ins:
         return df, model, factor_cols, stand_ins
     model = model if model in _NAMED_MODELS else with_stand_ins(model, stand_ins)
-    return df.rename(columns=stand_ins), model, [stand_ins.get(c, c) for c in factor_cols], stand_ins
+    renamed = df.rename(columns=stand_ins)
+    if isinstance(renamed, Expt) and (region := renamed.pi_region):  # a design's region names the factors too
+        renamed.pi_region = region | {
+            "factors": [f | {"name": stand_ins.get(f["name"], f["name"])} for f in region["factors"]],
+            "constraints": [
+                c | {"expression": with_stand_ins(c["expression"], stand_ins)} for c in region["constraints"]
+            ],
+        }
+    return renamed, model, [stand_ins.get(c, c) for c in factor_cols], stand_ins
 
 
 _Named = TypeVar("_Named")
@@ -863,12 +878,13 @@ def _resolve_coding(
 
     ``"auto"``, the default, is ``"coded"`` except for a fit analyzed as a mixture model
     (``mixture``, from :func:`_as_mixture`: a Scheffe model, or a formula over blends alone
-    that holds the constant), for data with mixture components beside process factors, and
+    that holds the constant), for data with mixture components beside process factors none
+    of which is recorded between 0 and 1 (see :func:`components_off_the_coded_scale`), and
     for a model ``rhs`` that is not a polynomial in the factors (see :func:`_polynomial_in`):
     components have no coded scale, and ``I(x ** 0.5)`` none where the coded ``x`` is
     negative, so these keep ``"actual"``. ``None`` means ``"auto"``.
     """
-    components = _mixture_components(df, factor_cols)
+    components = components_off_the_coded_scale(df, factor_cols)
     polynomial = _polynomial_in(rhs, [c for c in factor_cols if _is_numeric(df[c])])
     if coding is None or coding == "auto":
         return "actual" if mixture or components or not polynomial else "coded"
@@ -1041,7 +1057,7 @@ class _Fit:
             coded_df[col] = _code_factor(self.df[col])[0]
         if (
             self.model in SCHEFFE_MODELS
-            or _mixture_components(self.df, self.factor_cols)
+            or components_off_the_coded_scale(self.df, self.factor_cols)
             or coded_df[numeric].equals(self.df[numeric])
             or not _polynomial_in(self.ols.model.formula.split("~", 1)[1], numeric)
         ):
@@ -1256,7 +1272,10 @@ def _mixture_handlers(fit: _Fit) -> dict[str, Callable[[], dict[str, Any]]]:
         "anova": lambda: _noted(run_mixture_anova(fit.ols, fit.factor_cols), _no_intercept_note(fit.ols)),
         "significance": lambda: run_mixture_significance(fit.ols, fit.factor_cols, fit.alpha),
         "effects": lambda: run_mixture_effects(
-            with_error(fit.ols, fit.sigma, fit.error), fit.factor_cols, fit.effect_direction
+            with_error(fit.ols, fit.sigma, fit.error),
+            fit.factor_cols,
+            fit.effect_direction,
+            component_limits(getattr(fit.df, "pi_region", None), fit.factor_cols),
         ),
         "lenth_method": run_mixture_lenth,
     }
@@ -1366,7 +1385,7 @@ def _handlers(
     def curvature() -> dict[str, Any]:
         # Factors in their own units have their center and two-level runs where the coefficients' coding puts
         # them (#1678); mixture components, proportions that sum to 1, have no coded scale.
-        mixture = fit.mixture or _mixture_components(fit.df, fit.factor_cols)
+        mixture = fit.mixture or components_off_the_coded_scale(fit.df, fit.factor_cols)
         coded = None if mixture else fit.factor_coding()[0]
         return _run_curvature_test(
             fit.df, fit.response_col, fit.factor_cols, fit.alpha, group_cols=fit.group_cols, coded_df=coded
@@ -1407,7 +1426,7 @@ def _handlers(
         # The usual ANOVA, significance and effects test each blending coefficient
         # against zero, which means nothing for a mixture.
         handlers.update(_mixture_handlers(fit))
-    elif _mixture_components(fit.df, fit.factor_cols):
+    elif components_off_the_coded_scale(fit.df, fit.factor_cols):
         handlers.update(dict.fromkeys(("effects", "lenth_method"), _no_effects_beside_components))
     return handlers
 
@@ -1475,7 +1494,7 @@ def _no_effects_beside_components() -> dict[str, Any]:
 
 
 def analyze_experiment(  # noqa: PLR0913
-    design_matrix: pd.DataFrame,
+    design_matrix: pd.DataFrame | DesignResult,
     responses: pd.DataFrame | pd.Series | None = None,
     model: str | None = None,
     analysis_type: str | list[str] = "anova",
@@ -1506,8 +1525,11 @@ def analyze_experiment(  # noqa: PLR0913
 
     Parameters
     ----------
-    design_matrix : DataFrame
+    design_matrix : DataFrame or DesignResult
         Factor settings per run.  May also contain the response column(s). A
+        :class:`~process_improve.experiments.factor.DesignResult` from ``generate_design``
+        stands for its ``design``, the runs in coded units, and needs *responses*, one for
+        each run in the order of its rows. A
         ``RunOrder`` column, which every generated design carries, is not a factor: it
         is the order the runs were made in, and ``"residual_diagnostics"`` checks the
         residuals for serial dependence in that order. A ``Block`` column with two or more blocks
@@ -1524,6 +1546,10 @@ def analyze_experiment(  # noqa: PLR0913
         Runs with a missing response or factor setting are left out, with a warning.
         A factor named like a function the model calls, as ``I`` in a model with squares,
         is fitted under a stand-in name and reported under its own.
+        Which factors are mixture components beside process factors is read from the region that
+        the runs of a generated design carry (``pi_region`` of an ``Expt``); in other runs they
+        are the numeric factors between 0 and 1 that sum to 1 in every run, with a warning when
+        more than one set of factors does.
     responses : DataFrame, Series, or None
         Response column(s).  If *None*, ``response_column`` must name a
         column already present in *design_matrix*. When a DataFrame with
@@ -1936,7 +1962,11 @@ def analyze_experiment(  # noqa: PLR0913
         no lower bounds the two are the same. With lower bounds alone, Piepel's line covers a
         component's whole range, where Cox's leaves the region part of the way; the result's
         ``effect_range`` gives the span each effect is over, and ``effect_direction`` the
-        direction. Other models take no direction, and the option does nothing for them.
+        direction. The runs of a design from ``generate_design`` carry its region
+        (``pi_region`` of the design's ``Expt``, which a column assigned to it leaves as it is),
+        and each span then stays inside it. Other runs give only the range of each single component, so an
+        end of a span can be a blend that a limit on several components together rules out;
+        ``effects_note`` says which holds. Other models take no direction, and the option does nothing for them.
     box_cox_shifts : Sequence[float] or None
         For ``"box_cox"``, which must be in ``analysis_type``: the shifts to search together with
         the power, for the shifted family ``((y + shift)**lambda - 1) / lambda`` of Box and Draper

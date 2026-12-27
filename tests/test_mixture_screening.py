@@ -367,7 +367,7 @@ def test_a_constraint_cuts_the_region_too():
         (components(3, x1={"high": 0.2}, x2={"high": 0.2}, x3={"high": 0.2}), {}, "No mixture satisfies"),
         (components(3), {"constraints": _limits("x1 >= 0.7", "x2 >= 0.7")}, "No mixture satisfies all the constraints"),
         (components(3, x1={"high": 0.2}, x2={"high": 0.3}, x3={"high": 0.5}), {}, "leave one blend only"),
-        (components(3), {"constraints": _limits("x3 <= 0.5", "x3 >= 0.5")}, "has rank 2, fewer than the 3 terms"),
+        (components(3), {"constraints": _limits("x3 <= 0.5", "x3 >= 0.5")}, "leave 2 of the 3 free to vary: x3 cannot"),
         ([*components(3, x3={"high": 0.6}), Factor(name="T", low=20, high=40)], {}, "every factor to be a mixture"),
     ],
 )
@@ -449,10 +449,14 @@ def test_a_thin_region_does_not_keep_the_search_going():
     assert metadata["max_prediction_variance"] > 0
 
 
-def test_vertices_that_cannot_fit_the_model_are_refused_before_the_search():
+def test_vertices_that_cannot_fit_a_component_held_at_one_value_screen_the_others():
+    """Refused before #1989, with "use a smaller model" where there is none; the search now leaves ``x1`` out."""
     bounds = {f"x{i}": {"high": 0.4} for i in range(1, 7)}
-    with pytest.raises(ValueError, match="has rank 5, fewer than the 6 terms"):
-        mixture_screening_design(components(6, **bounds), _limits("x1 >= 0.2", "x1 <= 0.2"), budget=8)
+    blends, metadata = mixture_screening_design(components(6, **bounds), _limits("x1 >= 0.2", "x1 <= 0.2"), budget=8)
+    assert metadata["inestimable_columns"] == ["x1"]
+    assert len(blends) == 8
+    assert blends[:, 0] == pytest.approx(0.2)
+    assert np.linalg.matrix_rank(blends[:, 1:]) == 5
 
 
 def test_a_budget_counts_every_replicate_of_a_cut_region():

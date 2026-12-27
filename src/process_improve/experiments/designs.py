@@ -1196,6 +1196,26 @@ def _warn_if_no_error_df(design_type: str, result: DesignResult, factors: list[F
     )
 
 
+def _with_the_blends_error_df(result: DesignResult, factors: list[Factor]) -> DesignResult:
+    """Return the design with the terms of a mixture's Scheffé model, and what its runs leave for error, recorded.
+
+    The terms are those the region can estimate, and the runs are all of the finished design's, replicates included.
+    Nothing is recorded for a model that is not one Scheffé model of every component.
+    """
+    from process_improve.experiments.designs_mixture_constrained import (  # noqa: PLC0415
+        SCHEFFE_MODELS,
+        scheffe_matrix,
+    )
+
+    model = result.metadata.get("model_type")
+    if model not in SCHEFFE_MODELS or any(f.type != FactorType.mixture for f in factors):
+        return result
+    terms = scheffe_matrix(np.ones((1, len(factors))), model).shape[1]
+    terms -= len(result.metadata.get("inestimable_columns", []))
+    result.metadata |= {"pi_n_terms": terms, "pi_df_residual": result.n_runs - terms}
+    return result
+
+
 def _alpha_inside_limits(design_type: str, alpha: str | float | None, factors: list[Factor]) -> str | float | None:
     """Return a CCD's axial distance: face-centered when none is given and a factor's range is a hard limit.
 
@@ -1672,7 +1692,11 @@ def generate_design(  # noqa: PLR0913
         ``Expt``), ``run_order``, and design metadata (generators, defining
         relation, resolution, etc.). ``generators``, ``defining_relation`` and
         ``resolution`` describe the design built, and are ``None`` for a design
-        without a defining relation.
+        without a defining relation. The metadata of a design of mixture components alone
+        has ``pi_n_terms``, the terms of its Scheffé model that the region can estimate, and
+        ``pi_df_residual``, the runs less those terms: 0 leaves no error to test a term with.
+        Replicates give one, and check blends also test the fit of the model (see
+        :func:`~process_improve.experiments.designs_mixture.dispatch_mixture`).
 
     Raises
     ------
@@ -1869,7 +1893,7 @@ def generate_design(  # noqa: PLR0913
         block_generators=block_generators,
     )
     _warn_if_no_error_df(design_type, result, factors)
-    return result
+    return _with_the_blends_error_df(result, factors)
 
 
 def _refuse_traces(
