@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from process_improve.experiments import Factor, generate_design
 from process_improve.multivariate.methods import PCA, PLS, MCUVScaler
 from process_improve.tool_spec import execute_tool_call, get_tool_specs
 
@@ -404,3 +405,49 @@ def test_a_square_is_refused_with_a_way_that_works(formula: str) -> None:
     fitted = execute_tool_call("fit_linear_model", {"formula": "y ~ A + A_squared", "data": runs})
     np.testing.assert_allclose([row["coefficient"] for row in fitted["coefficients"]], np.polyfit(a, y, 2)[::-1])
     assert "a column of its own" in _description("fit_linear_model")
+
+
+# ---------------------------------------------------------------------------
+# evaluate_design: a response left in the design matrix (INF-05)
+# ---------------------------------------------------------------------------
+
+
+def _evaluated(runs: list[dict], **options: object) -> dict:
+    """Return the D-efficiency and the degrees of freedom of the runs, with what the library warned of."""
+    metrics = {"metric": ["d_efficiency", "degrees_of_freedom"]}
+    return execute_tool_call("evaluate_design", {"design_matrix": runs, **metrics, **options})
+
+
+def _responses_named(result: dict) -> list[str]:
+    """Return the warnings that a column looks like a response."""
+    messages = [warning["message"] for warning in result.get("library_warnings", [])]
+    return [message for message in messages if "as a measured response has" in message]
+
+
+@pytest.mark.parametrize("scale", [1, 0.01])
+def test_evaluate_design_names_a_response_left_in_the_matrix(scale: float) -> None:
+    """The result is that of three factors, and a warning says which column made it so, within -1 to +1 or not."""
+    runs = [run | {"y": run["y"] * scale} for run in _REPLICATED]
+    result = _evaluated(runs)
+    assert result["degrees_of_freedom"]["model"] == 6  # three factors and their three interactions
+    (message,) = _responses_named(result)
+    assert "Column 'y' has 8 different values in 8 runs" in message
+
+    alone = _evaluated([{"A": run["A"], "B": run["B"]} for run in runs])
+    assert alone["d_efficiency"] == pytest.approx(100)
+    assert "library_warnings" not in alone
+
+
+def test_evaluate_design_takes_a_column_the_model_names_as_the_caller_does() -> None:
+    """A formula with the column in it asks for it, so there is nothing to warn of."""
+    runs = [run | {"y": run["y"] * 0.01} for run in _REPLICATED]
+    assert _responses_named(_evaluated(runs, model="A + B + y")) == []
+    assert len(_responses_named(_evaluated(runs, model="A + B"))) == 1
+
+
+@pytest.mark.parametrize("design_type", ["full_factorial", "ccd", "box_behnken", "dsd", "latin_hypercube", "d_optimal"])
+def test_no_factor_of_a_generated_design_is_taken_for_a_response(design_type: str) -> None:
+    """Neither a factor of many levels nor the run order is named."""
+    factors = [Factor(name=name, low=-1, high=1) for name in "ABC"]
+    design = generate_design(factors, design_type=design_type, budget=20, random_state=1).design
+    assert _responses_named(_evaluated(pd.DataFrame(design).to_dict("records"))) == []

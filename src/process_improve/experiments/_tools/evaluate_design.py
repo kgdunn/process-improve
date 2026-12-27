@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import re
+import warnings
 from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from process_improve._warnings import user_stacklevel
 from process_improve.config import settings
 from process_improve.experiments._tools import _TOOL_EXPECTED_EXCEPTIONS, _register, logger
 from process_improve.tool_spec import clean, tool_spec
@@ -50,6 +53,30 @@ def _without_large_matrices(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _warn_of_a_response(runs: pd.DataFrame, bookkeeping: set[str], model: str | None) -> None:
+    """Warn of each numeric column with the values of a measured response, not of a factor's settings.
+
+    Such a column has a value of its own in three runs of four or more, and at least twice as many values as any
+    other column. A column that *model*, a formula, names is one the caller asked for. No design that
+    ``generate_design`` makes of numeric factors is taken for one: where a factor has as many values as runs, as in
+    a Latin hypercube, so do the others.
+    """
+    named = set(re.findall(r"[^\W\d]\w*", model or ""))
+    settings_of = runs[[name for name in runs if name not in bookkeeping]]
+    values = settings_of.nunique()
+    for name in settings_of.select_dtypes("number"):
+        most = values.drop(name).max() if len(values) > 1 else 0
+        if name in named or not most or values[name] < max(4, 0.75 * len(runs), 2 * most):
+            continue
+        warnings.warn(
+            f"Column {name!r} has {values[name]} different values in {len(runs)} runs, where no other column has more "
+            f"than {most}, as a measured response has. evaluate_design read it as a factor of the design: if it is "
+            "a response, leave it out of design_matrix and ask again.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 class EvaluateDesignInput(BaseModel):
     """Input contract for ``evaluate_design``."""
 
@@ -60,7 +87,10 @@ class EvaluateDesignInput(BaseModel):
         min_length=2,
         description=(
             "List of dictionaries, one per experimental run. Each dict maps "
-            "factor name to coded value. Example: [{'A': -1, 'B': -1}, ...]"
+            "factor name to coded value. Example: [{'A': -1, 'B': -1}, ...]. Give the factors only: every column is "
+            "read as a factor, but Block, RunOrder, WholePlot and the columns random_effects names. Leave out a "
+            "response, which analyze_experiment takes in this list and evaluate_design does not; library_warnings "
+            "names a column that has the values of one."
         ),
     )
     model: str | None = Field(
@@ -251,6 +281,7 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
     """Evaluate design quality."""
     try:
         from process_improve.experiments._formula import check_term_count  # noqa: PLC0415
+        from process_improve.experiments.analysis import _bookkeeping_columns  # noqa: PLC0415
         from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS  # noqa: PLC0415
         from process_improve.experiments.evaluate import evaluate_design  # noqa: PLC0415
         from process_improve.experiments.region import DesignRegion  # noqa: PLC0415
@@ -263,6 +294,7 @@ def evaluate_design_tool(spec: EvaluateDesignInput) -> dict[str, Any]:
                 }
             check_term_count(spec.model)  # evaluate_design checks that the formula is safe to build
         df = pd.DataFrame(spec.design_matrix)
+        _warn_of_a_response(df, {*_bookkeeping_columns(df), *(spec.random_effects or {})}, spec.model)
         region = DesignRegion.from_dict(spec.region) if isinstance(spec.region, dict) else spec.region
         result = evaluate_design(
             df,
