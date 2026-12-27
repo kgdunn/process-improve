@@ -159,9 +159,9 @@ def visualize_doe(  # noqa: PLR0913
           label the groups of runs that share a random effect (``"WholePlot"`` for a
           split-plot design), each with its variance over the run variance (a generated
           design records its ratio in ``metadata["whole_plot_variance_ratio"]``). Name every
-          column of plots, ``WholePlot`` and ``SubPlot`` or ``Row`` and ``Column``: a column
-          not named is read as a factor. The plot then uses ``X' V^-1 X`` in place of
-          ``X'X``, as ``evaluate_design(..., random_effects=...)`` does.
+          column of plots, ``WholePlot`` and ``SubPlot`` or ``Row`` and ``Column``: one that is not
+          named is no factor either, and the runs are taken as independent over it. The plot
+          then uses ``X' V^-1 X`` in place of ``X'X``, as ``evaluate_design(..., random_effects=...)`` does.
 
     Returns
     -------

@@ -7,8 +7,8 @@ terms it finds hard to tell apart.
 
 Both are computed by :func:`~process_improve.experiments.evaluate_design`'s
 machinery for an explicit model (see :func:`design_model`), over every factor
-column of the design (``RunOrder``, ``Block``, ``WholePlot`` and the columns ``random_effects``
-names are not factors).
+column of the design (``RunOrder``, ``Block``, the columns that label plots, and those
+``random_effects`` names are not factors).
 """
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ import pandas as pd
 from patsy import ModelDesc
 
 from process_improve.experiments._formula import one_line, real_names
-from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
+from process_improve.experiments.analysis import _bookkeeping_columns
+from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import (
     _build_context,
     _coefficient_power,
@@ -45,9 +46,6 @@ from process_improve.visualization.spec import (
 )
 from process_improve.visualization.types import AnnotationType, MarkType
 
-#: Bookkeeping columns of a generated design, which are not factors.
-_RUN_COLUMNS = RESERVED_COLUMN_NAMES
-
 #: A block contrast as ``analyze_experiment`` names it in a fitted formula: ``Block1`` to ``Block{b-1}``, with
 #: underscores after it while a column of the design has that name already.
 _BLOCK_CONTRAST = re.compile(rf"{BLOCK_COL}\d+_*")
@@ -61,13 +59,15 @@ _BLOCK_CONTRAST = re.compile(rf"{BLOCK_COL}\d+_*")
 def design_frame(plot: BasePlot) -> tuple[pd.DataFrame, list[str]]:
     """Return the factor columns of ``plot.design_data`` and their names.
 
-    Every column except the response, ``RunOrder``, ``Block``, ``WholePlot`` and the columns
+    Every column except the response, the columns a generated design adds and the columns
     ``random_effects`` names is a factor, whatever ``factors_to_plot`` says: a design-quality
-    statistic belongs to the whole design.
+    statistic belongs to the whole design. The added columns are ``RunOrder``, ``Block`` and
+    ``WholePlot``, and the pair of a design with two kinds of plot, ``WholePlot`` and ``SubPlot`` or
+    ``Row`` and ``Column``, as the analysis reads them.
     """
     df = pd.DataFrame(plot.design_data)
-    groups = getattr(plot, "random_effects", None) or {}
-    factors = [c for c in df.columns if c != plot.response_column and c not in _RUN_COLUMNS and c not in groups]
+    not_factors = {plot.response_column, *_bookkeeping_columns(df), *(getattr(plot, "random_effects", None) or {})}
+    factors = [c for c in df.columns if c not in not_factors]
     return df[factors], factors
 
 
@@ -618,7 +618,8 @@ class DesignPointsPlot(BasePlot):
     Notes
     -----
     The factors are ``factors_to_plot``, or else every numeric column except the response,
-    the grouping column, ``RunOrder``, ``Block`` and ``WholePlot``. A categorical factor is
+    the grouping column, ``RunOrder``, ``Block`` and the columns that label plots
+    (``WholePlot`` and ``SubPlot``, or ``Row`` and ``Column``). A categorical factor is
     not drawn. The metadata's ``projections`` gives, for each pair, the number of distinct
     places and the fewest and the most runs at one: the two are equal when the projection
     is balanced, as every pair of a two-level fractional factorial is.
@@ -698,7 +699,7 @@ class DesignPointsPlot(BasePlot):
                 if name not in runs.columns or not pd.api.types.is_numeric_dtype(runs[name]):
                     raise ValueError(f"factors_to_plot names {name!r}, which is not a numeric column of the design.")
             return list(dict.fromkeys(self.factors_to_plot))
-        left_out = {self.response_column, self.color_by, *_RUN_COLUMNS}
+        left_out = {self.response_column, self.color_by, *_bookkeeping_columns(runs)}
         return [c for c in runs.columns if c not in left_out and pd.api.types.is_numeric_dtype(runs[c])]
 
     def _panel(
