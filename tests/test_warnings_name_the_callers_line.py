@@ -496,6 +496,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: PRM(n_components=1, weight_tol=1e-4).fit(X, Y),
         r"PRM\.weight_tol is deprecated",
     ),
+    "PRM: too few reweighting passes": (
+        lambda: PRM(n_components=1, max_weight_iter=1).fit(X, Y),
+        r"PRM: the reweighting stopped at max_weight_iter=1",
+    ),
     "PRM: copy is deprecated": (
         lambda: PRM(n_components=1, copy=True).fit(X, Y),
         r"PRM\.copy is deprecated",

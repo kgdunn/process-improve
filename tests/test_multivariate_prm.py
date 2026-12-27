@@ -429,8 +429,11 @@ class TestPRMConvergenceReporting:
         beta = lambda model: np.asarray(model.beta_coefficients_, dtype=float).ravel()  # noqa: E731
         assert np.linalg.norm(beta(tight) - beta(default)) < 0.05 * np.linalg.norm(beta(tight))
 
-    def test_a_tiny_budget_is_honoured(self) -> None:
-        model = PRM(n_components=2, max_weight_iter=1).fit(*_dataset(seed=0, n_bad=N_BAD))
+    def test_a_tiny_budget_is_honoured_and_warned_about(self) -> None:
+        """The loop stopped at its limit in silence, where the other iterative fits warn (#1986)."""
+        message = r"^PRM: the reweighting stopped at max_weight_iter=1 without meeting coefficient_tol=0\.01; "
+        with pytest.warns(SpecificationWarning, match=message):
+            model = PRM(n_components=2, max_weight_iter=1).fit(*_dataset(seed=0, n_bad=N_BAD))
         assert model.n_weight_iter_ == 1
         assert not model.weights_converged_
 
@@ -801,8 +804,16 @@ class TestPRMLoopInFull:
         assert model.weights_converged_ is True
 
     def test_a_budget_of_one_reports_no_convergence(self) -> None:
-        model = PRM(n_components=2, max_weight_iter=1).fit(*_dataset(seed=0, n_bad=N_BAD))
+        with pytest.warns(SpecificationWarning, match="the weights are not settled"):
+            model = PRM(n_components=2, max_weight_iter=1).fit(*_dataset(seed=0, n_bad=N_BAD))
         assert model.weights_converged_ is False
+
+    def test_a_loop_that_converges_on_its_last_pass_warns_nothing(self) -> None:
+        data = _dataset(seed=0, n_bad=N_BAD)
+        needed = PRM(n_components=2).fit(*data).n_weight_iter_
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert PRM(n_components=2, max_weight_iter=needed).fit(*data).weights_converged_ is True
 
     def test_a_weight_that_underflows_to_zero_stays_zero(self) -> None:
         """A row 1e100 out in X and in y: two Fair weights near (4 / 1e100)^2 multiply to 0, which stays 0 (#1087)."""
