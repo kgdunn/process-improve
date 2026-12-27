@@ -77,7 +77,17 @@ class SquarePlot(BasePlot):
             y=Encoding(field="y", title=f2),
             name="Vertices",
             color=DOE_PALETTE["primary"],
-            style={"size": 12, "show_text": True},
+            style={"size": 12},
+        )
+        # Each value is written inside the square beside its corner, where no edge crosses it and no axis cuts it off.
+        inward = [f"{'top' if y < 0 else 'bottom'} {'right' if x < 0 else 'left'}" for x, y in vertices]
+        value_layer = LayerSpec(
+            mark=MarkType.text,
+            data=vertex_data,
+            x=Encoding(field="x"),
+            y=Encoding(field="y"),
+            name="Responses",
+            style={"size": 12, "position": inward, "show_legend": False},
         )
 
         # Edge order: traverse the square ((-1,-1) -> (1,-1) -> (1,1) -> (-1,1) -> close)
@@ -95,7 +105,7 @@ class SquarePlot(BasePlot):
         )
 
         panel = PanelSpec(
-            layers=[edge_layer, vertex_layer],
+            layers=[edge_layer, vertex_layer, value_layer],
             title=f"Square Plot: {f1} x {f2}",
             x_title=f1,
             y_title=f2,
