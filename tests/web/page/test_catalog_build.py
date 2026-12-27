@@ -412,14 +412,22 @@ def test_the_whole_catalog_opens_every_generated_design_the_page_makes(build_scr
     bootstrap = build_script.load_bootstrap()
     makes = set(bootstrap.DESIGNS)
     generated = [d for d in designs if d["collection"] == "generated"]
-    # An orthogonal array is made whole, a factor to each column: the page takes the arrays of up to 40 columns. A
-    # column of three or more levels is a categorical factor, so the page makes the arrays that mix levels too.
+    # An orthogonal array is made whole, a factor to each column: the page takes the arrays of up to 40 columns,
+    # whose numeric factors all run at two levels, or all at three.
     most = bootstrap.GIVEN_INFO["max_factors"]
     assert all(d["open"] for d in generated if d["design_type"] in makes and d["n_factors"] <= most)
     detail = json.loads((tmp_path / "catalog" / "detail" / "generated.json").read_text(encoding="utf-8"))["designs"]
     made = {name for name, d in detail.items() if name.startswith("lib-taguchi-") and d["opens_as"] == "made"}
-    assert made == {d["id"] for d in generated if d["design_type"] == "taguchi"}
-    assert len(made) == 16
+    assert made == {
+        "lib-taguchi-l4-2-3",
+        "lib-taguchi-l8-2-7",
+        "lib-taguchi-l9-3-4",
+        "lib-taguchi-l12-2-11",
+        "lib-taguchi-l16-2-15",
+        "lib-taguchi-l27-2-1-3-12",
+        "lib-taguchi-l32-2-31",
+        "lib-taguchi-l81-3-40",
+    }
     published = [d for d in designs if d["collection"] == "published"]
     assert sum(d["open"] for d in published) >= 300, "a published design with a complete table of runs opens"
     assert all(d["open"] for d in published if d["regenerable"])
@@ -432,37 +440,33 @@ def _taguchi_record(array: str) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("array", "levels"),
-    [("L8(2^7)", 2), ("L9(3^4)", 3), ("L16(2^15)", 2), ("L16(4^5)", 4), ("L36(3^23)", None), ("L81(3^40)", 3)],
-    ids=["two levels", "three levels", "fifteen columns", "four levels", "two levels and three", "forty columns"],
+    ("array", "options"),
+    [("L8(2^7)", {}), ("L9(3^4)", {"n_levels": 3}), ("L16(2^15)", {}), ("L81(3^40)", {"n_levels": 3})],
+    ids=["two levels", "three levels", "fifteen columns", "forty columns"],
 )
-def test_an_orthogonal_array_opens_as_made(build_script, array, levels):
+def test_an_orthogonal_array_the_page_makes_opens_as_made(build_script, array, options):
     """The page makes the array for as many factors as it has columns, at the levels its columns have."""
     record = _taguchi_record(array)
     with no_bytecode():
         campaign, reason = build_script.generated_campaign(record)
     assert reason == ""
     spec = campaign["design"]["spec"]
-    assert (spec["design_type"], spec["options"]) == ("taguchi", {"random_state": 42})
-    named = {len(f.get("levels") or ("low", "high")) for f in spec["factors"]}
-    assert named == ({2, 3} if levels is None else {levels}), "a column of three or more levels opens as categories"
-    # A numeric factor's -1 and +1 are its coded settings; a categorical one's levels are the array's, from 0.
-    sheet = run_sheet(campaign["design"])[[f["name"] for f in spec["factors"]]].astype(float)
-    top = [len(f.get("levels") or (0,)) - 1 for f in spec["factors"]]
-    rows = [zip(row, top, strict=True) for row in sheet.to_numpy().tolist()]
-    runs = [[round(2 * v / t - 1 if t else v, 6) for v, t in row] for row in rows]
+    assert (spec["design_type"], spec["options"]) == ("taguchi", {"random_state": 42, **options})
+    runs = coded(run_sheet(campaign["design"]), spec["factors"]).round(6).to_numpy().tolist()
     assert sorted(runs) == sorted(record["coded_runs"]), "the array drawn is the array opened"
 
 
-@pytest.mark.parametrize("array", ["L16(4^5)", "L36(3^23)"], ids=["four levels", "two levels and three"])
-def test_an_array_of_numeric_factors_the_page_does_not_make_says_why(build_script, array):
-    """As a source prints an array whose factors are settings: the page takes them all at two levels, or at three."""
-    record = _taguchi_record(array)
-    record["factors"] = [{**f, "type": "numeric"} for f in record["factors"]]
-    reason = "the page runs every numeric factor of a Taguchi array at 2 levels, or every one at 3"
-    assert build_script.taguchi_options(record) == reason
+@pytest.mark.parametrize(
+    ("array", "reason"),
+    [
+        ("L16(4^5)", "the page runs every numeric factor of a Taguchi array at 2 levels, or every one at 3"),
+        ("L36(3^23)", "the page runs every numeric factor of a Taguchi array at 2 levels, or every one at 3"),
+    ],
+    ids=["four levels", "two levels and three"],
+)
+def test_an_orthogonal_array_the_page_does_not_make_says_why(build_script, array, reason):
     with no_bytecode():
-        assert build_script.generated_campaign(record) == (None, reason)
+        assert build_script.generated_campaign(_taguchi_record(array)) == (None, reason)
 
 
 def test_a_published_taguchi_array_at_three_levels_opens_as_made(build_script):

@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 
 from process_improve.experiments import compare_designs, design_catalog, generate_design
-from process_improve.experiments._orthogonal_arrays import ORTHOGONAL_ARRAY_NAMES, orthogonal_array
 from process_improve.experiments.compare import MEASURES
 from process_improve.experiments.design_catalog import (
     CATALOG_URL,
@@ -904,28 +903,6 @@ def test_generated_records_are_the_designs_the_library_makes(records):
     ccd = next(r for r in generated if r["id"] == "lib-ccd-k2-rotatable")
     assert ccd["levels"] == [5, 5], "the axial runs add two levels to the cube's two and the center"
     assert all(r["source"] is None and r["year"] is None for r in generated)
-
-
-@pytest.mark.parametrize("array", ORTHOGONAL_ARRAY_NAMES)
-def test_an_orthogonal_array_s_record_describes_the_array_and_not_straight_lines(array):
-    """EX3-03: every contrast among a column's levels is in the model: an L9 or an L18 has no run to spare.
-
-    In an array of strength 2 the contrasts of the columns are orthogonal, and each run's leverage is
-    1/N for the mean and (L - 1)/N for a column of L levels: the same for every run, and 1 when the
-    contrasts take all N runs.
-    """
-    spec = next(s for s in GENERATED if s.get("array") == array)
-    record = design_catalog._generated_record(spec)
-    levels = [len(set(column)) for column in orthogonal_array(array).T]
-    coefficients, runs = 1 + sum(count - 1 for count in levels), record["n_runs"]
-    assert record["models"]["main_effects"] is True
-    assert record["runs_per_parameter"] == round(runs / coefficients, 2)
-    assert record["leverage"] == [pytest.approx(coefficients / runs, abs=1e-4)] * runs
-    assert record["survives_run_loss"] is (runs > coefficients)
-    assert record["critical_runs"] == (0 if runs > coefficients else runs)
-    assert [f["type"] for f in record["factors"]] == ["numeric" if n == 2 else "categorical" for n in levels]
-    assert [f.get("levels") for f in record["factors"]] == [None if n == 2 else list(range(n)) for n in levels]
-    assert (record["n_numeric"], record["n_categorical"]) == (levels.count(2), len(levels) - levels.count(2))
 
 
 def test_a_categorical_factor_of_more_labels_leaves_no_projectivity():

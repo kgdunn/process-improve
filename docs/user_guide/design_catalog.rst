@@ -60,9 +60,7 @@ by what its source says of it.
    * - ``n_runs``, ``n_factors``
      - The size of the design.
    * - ``n_numeric``, ``n_categorical``, ``n_mixture``
-     - How many factors of each kind. A column of three or more levels of a generated orthogonal
-       array is a categorical factor: every contrast among its levels is in the models below, as the
-       array is made for, and not a straight line through them.
+     - How many factors of each kind.
    * - ``levels``, ``n_centre``
      - Each factor's number of distinct settings, and the runs with every numeric factor at its center.
    * - ``models``
