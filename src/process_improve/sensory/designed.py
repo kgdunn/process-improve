@@ -28,7 +28,10 @@ question:
   which". A compact-letter display groups treatments that are not separable.
 * :func:`dunnett_vs_control` - Dunnett's two-sided test of every treatment
   against a single named control, controlling the family-wise error for the
-  "many treatments, one control" comparison only (tighter than Tukey).
+  "many treatments, one control" comparison only. On one error term that is a
+  tighter test than Tukey's, but this one leaves the block (panelist) variance in
+  the error, so where the panelists sit at different levels it can miss a
+  difference that :func:`tukey_hsd` finds.
 
 :func:`compare_products` runs the whole sequence and returns a
 :class:`ComparisonResult`. Everything is generic in the factor column names, so
@@ -65,6 +68,7 @@ from scipy.stats import studentized_range
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
+from process_improve._random import check_random_state
 from process_improve.univariate.metrics import _check_probability, confidence_interval
 
 if TYPE_CHECKING:
@@ -380,16 +384,18 @@ def dunnett_vs_control(
     factor: str,
     control: str,
     alpha: float = 0.05,
+    random_state: int | np.random.Generator | None = 0,
 ) -> pd.DataFrame:
     """Dunnett's two-sided test of every ``factor`` level against ``control``.
 
     Uses :func:`scipy.stats.dunnett`, which pools the within-level variance and
-    controls the family-wise error for the many-treatments-vs-one-control family
-    (tighter than all-pairwise Tukey when the control is the only reference of
-    interest). Unlike :func:`tukey_hsd` it does not remove a block term:
+    controls the family-wise error for the many-treatments-vs-one-control family.
+    Unlike :func:`tukey_hsd` it does not remove a block term:
     ``meandiff`` is the difference of the plain means, not of the adjusted means
     that :func:`tukey_hsd` compares. When a panelist missed a level, the two can
-    differ, in sign too.
+    differ, in sign too. The variance between the panelists stays in the error, so
+    where they sit at different levels this test can miss a difference that
+    :func:`tukey_hsd` finds.
 
     Parameters
     ----------
@@ -401,6 +407,10 @@ def dunnett_vs_control(
         The level of ``factor`` used as the reference.
     alpha : float
         Significance level (default ``0.05``).
+    random_state : int, numpy.random.Generator or None
+        Seed for the p-values, which SciPy integrates by a randomized rule: another
+        seed moves them by about 0.0001. The default of 0 gives the same p-values in
+        every call; ``None`` draws a fresh seed each time.
 
     Returns
     -------
@@ -409,6 +419,7 @@ def dunnett_vs_control(
         ``meandiff`` (level minus control), ``statistic``, ``p_value`` and
         ``reject``.
     """
+    rng = check_random_state(random_state)
     rows: list[dict[str, Any]] = []
     for attribute in sorted(panel["attribute"].unique()):
         sub = panel[panel["attribute"] == attribute].dropna(subset=["score"])
@@ -422,7 +433,7 @@ def dunnett_vs_control(
             continue
         control_mean = float(np.mean(control_scores))
         try:
-            result = _scipy_dunnett(*[arr for _, arr in usable], control=control_scores)
+            result = _scipy_dunnett(*[arr for _, arr in usable], control=control_scores, rng=rng)
         except Exception:  # noqa: BLE001, S112 - degenerate attribute is skipped
             continue
         stats = np.atleast_1d(result.statistic)
@@ -530,6 +541,7 @@ def compare_products(  # noqa: PLR0913
     interactions: bool = True,
     alpha: float = 0.05,
     conf_level: float = 0.95,
+    random_state: int | np.random.Generator | None = 0,
 ) -> ComparisonResult:
     """Compare product treatments per attribute: ANOVA plus post-hoc contrasts.
 
@@ -563,6 +575,8 @@ def compare_products(  # noqa: PLR0913
         Post-hoc significance level (default ``0.05``).
     conf_level : float
         Confidence level for the reported means (default ``0.95``).
+    random_state : int, numpy.random.Generator or None
+        Seed for Dunnett's p-values (see :func:`dunnett_vs_control`).
 
     Returns
     -------
@@ -601,7 +615,7 @@ def compare_products(  # noqa: PLR0913
         letter_frames.append(letters)
 
         if control is not None:
-            dunnett = dunnett_vs_control(sub, factor=primary, control=control, alpha=alpha)
+            dunnett = dunnett_vs_control(sub, factor=primary, control=control, alpha=alpha, random_state=random_state)
             dunnett.insert(0, stratum_col, label)
             dunnett_frames.append(dunnett)
 
@@ -623,5 +637,6 @@ def compare_products(  # noqa: PLR0913
             "interactions": interactions,
             "alpha": alpha,
             "conf_level": conf_level,
+            "random_state": random_state,
         },
     )
