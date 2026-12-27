@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from process_improve.experiments._desirability import composite_desirability
 from process_improve.experiments.optimization import optimize_responses
 
 SCALES = (1e-15, 1e-9, 1e-6, 1e6)
@@ -126,3 +127,45 @@ def test_the_best_setting_does_not_move_with_the_units_and_no_grid_point_beats_i
     np.testing.assert_allclose(list(found["optimal_coded"].values()), [a[best], b[best]], atol=0.01)
     predicted, sign = found["predicted_responses"]["y"] / scale, 1.0 if goal["goal"] == "maximize" else -1.0
     assert sign * predicted >= sign * grid[best] - 1e-4
+
+
+# --- A response without a say (EX7A-14) ---
+
+
+@pytest.mark.parametrize("silent", [0.0, 1e-300, 0.5, 1.0])
+def test_a_response_of_importance_0_does_not_change_the_composite(silent: float) -> None:
+    """An exponent of 0 gives 1, also where d is 0, so the composite is that of the other responses."""
+    alone = composite_desirability([0.8, 0.5], [2.0, 1.0])
+    assert math.isclose(composite_desirability([silent, 0.8, 0.5], [0.0, 2.0, 1.0]), alone, rel_tol=1e-12)
+    assert math.isclose(alone, (0.8**2 * 0.5) ** (1 / 3), rel_tol=1e-12)
+    assert composite_desirability([0.0, 0.8], [1e-6, 1.0]) == 0.0
+
+
+@pytest.mark.parametrize("squares", [(0.0, 0.0), (-3.0, -1.5)])
+def test_a_response_of_importance_0_does_not_hold_the_search_within_its_limits(squares: tuple[float, float]) -> None:
+    """The best of the other response is found where the silent one misses its limits; no grid point beats it."""
+    wanted = (40.0, 5.0, -2.0, *squares, 0.0)
+    silent = (0.0, 5.0, -2.0, 0.0, 0.0, 0.0)  # at most 0 wanted, and 7 at the other's best corner
+    goals = [
+        {"response": "y", "goal": "maximize", "low": 30.0, "high": 60.0},
+        {"response": "z", "goal": "minimize", "low": -8.0, "high": 0.0, "importance": 0.0},
+    ]
+    found = optimize_responses([second_order(wanted), second_order(silent, name="z")], goals=goals)["desirability"]
+    axis = np.linspace(-1.0, 1.0, 201)
+    best = float(surface(wanted, *np.meshgrid(axis, axis)).max())
+    assert found["predicted_responses"]["y"] >= best - 1e-6
+    assert math.isclose(found["composite_desirability"], (best - 30.0) / 30.0, abs_tol=1e-4)
+    assert found["individual_desirability"]["z"] == 0.0
+
+
+def test_an_in_range_goal_holds_its_response_whatever_its_importance() -> None:
+    """A limit is not a score: the best setting keeps z within it, and one scored response must have a say."""
+    models = [second_order((40.0, 5.0, 0.0, 0.0, 0.0, 0.0)), second_order((0.0, 1.0, 0.0, 0.0, 0.0, 0.0), name="z")]
+    goals = [
+        {"response": "y", "goal": "maximize", "low": 30.0, "high": 60.0},
+        {"response": "z", "goal": "in_range", "low": -1.0, "high": 0.5, "importance": 0.0},
+    ]
+    found = optimize_responses(models, goals=goals)["desirability"]
+    assert math.isclose(found["predicted_responses"]["y"], 42.5, abs_tol=1e-4)
+    with pytest.raises(ValueError, match="at least one positive"):
+        optimize_responses(models, goals=[goals[0] | {"importance": 0.0}, goals[1] | {"importance": 1.0}])

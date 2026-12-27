@@ -2194,6 +2194,30 @@ def _check_desirability_goals(goals: list[dict[str, Any]]) -> None:
         raise ValueError(msg)
 
 
+def _with_a_say(
+    fitted_models: list[dict[str, Any]],
+    evaluators: list[Callable[[np.ndarray], float]],
+    goals: list[dict[str, Any]],
+    importances: list[float] | None,
+) -> tuple[list[dict[str, Any]], list[Callable[[np.ndarray], float]], list[dict[str, Any]], list[float] | None]:
+    """Return the models, evaluators, goals and importances without the scored responses of importance 0.
+
+    Such a response is left out of the composite, so its limits must not steer the search either. An
+    ``"in_range"`` goal holds its response whatever its importance.
+    """
+    if importances is None:
+        return fitted_models, evaluators, goals, None
+    weights = [w for w, goal in zip(importances, goals, strict=True) if goal["goal"] != "in_range"]
+    check_importances(weights, len(weights))
+    kept = [i for i, goal in enumerate(goals) if goal["goal"] == "in_range" or importances[i] > 0]
+    return (
+        [fitted_models[i] for i in kept],
+        [evaluators[i] for i in kept],
+        [goals[i] for i in kept],
+        [importances[i] for i in kept],
+    )
+
+
 def _no_optimum(region: DesignRegion | None, limits: list[dict[str, Any]]) -> Exception:
     """Return the error for a search in which no start ended at an accepted point."""
     if limits:
@@ -2325,6 +2349,11 @@ def _optimize_desirability(  # noqa: PLR0913
         goals = _align_goals_to_models(fitted_models, goals)
     _check_desirability_goals(goals)
     evaluators = [_build_model_evaluator(m["coefficients"], factor_names) for m in fitted_models]
+    labels = _labels_of(fitted_models, factor_names)
+    names = [m.get("response_name", "response") for m in fitted_models]
+    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region, labels)
+    # What is reported at a setting is of every response; the search is over those that have a say in it.
+    fitted_models, evaluators, goals, importances = _with_a_say(fitted_models, evaluators, goals, importances)
 
     def neg_composite(x: np.ndarray) -> float:
         """Return the negated composite desirability at coded settings ``x``, for minimization."""
@@ -2345,7 +2374,6 @@ def _optimize_desirability(  # noqa: PLR0913
 
     # With straight models over straight constraints the best setting is found exactly, and proven. That
     # takes no starting points, which cost the most to find in a region whose factors can be left out.
-    labels = _labels_of(fitted_models, factor_names)
     space = _at_levels(_search_space(factor_names, search_bounds, region, rng, n_starts=0), labels, factor_names)
     exact = _exact_result(fitted_models, factor_names, goals, importances, space, neg_composite, accept)
     if exact is not None and exact.found.proven and space.gaps and not n_alternatives:
@@ -2381,8 +2409,6 @@ def _optimize_desirability(  # noqa: PLR0913
             stacklevel=user_stacklevel(),
         )
 
-    names = [m.get("response_name", "response") for m in fitted_models]
-    scored = _Scored(factor_names, names, evaluators, goals, importances, factor_ranges, region, labels)
     proven = proven or _is_proven(composite_d, exact)  # the search over the sets may have reached the bound
     result = scored.at(best_result.x) | {"optimizer_success": bool(best_result.success), "proven_optimal": proven}
     if n_alternatives:
@@ -4086,7 +4112,9 @@ def optimize_responses(  # noqa: PLR0913
           form through those two points.
         - ``"importance"`` (float, default 1) - how much this response counts
           relative to the others when the composite is formed. Unlike
-          ``weight``, it has no effect on this response's own ramp.
+          ``weight``, it has no effect on this response's own ramp. With an
+          importance of 0 the response has no say: its limits do not hold
+          the search either, and its desirability is reported only.
 
     method : str
         Optimization method: ``"desirability"``,
