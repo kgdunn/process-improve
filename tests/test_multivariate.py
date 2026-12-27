@@ -6418,9 +6418,9 @@ def _tpls_written_out(
     """TPLS written out, for any number of Z groups and one Y block: each component, and what it explains.
 
     ``stop`` is ``(max_iter, tol)``. Sums of squares and R2 are per column, R2 relative to the
-    block before the first component. The VIP of a block weights each component by the mean,
-    over the groups, of the mean R2 of each group's columns, and its width counts the columns
-    that vary (#913, #1144).
+    block before the first component. The VIP of a block weights each component by the fraction
+    it explains of the whole block's sum of squares, and its width counts the columns that vary
+    (#913, #1144).
     """
     scaling, seen, left = _tpls_prepared(d_matrix, blocks, skip_f)
 
@@ -6461,12 +6461,18 @@ def _tpls_written_out(
         for block, by_key in left.items()
     }
     for block, loadings in (("D", found["s"]), ("F", found["p_f"])):
-        weights = np.array([np.mean([np.nanmean(r2) for r2 in entry[block].values()]) for entry in found["r2"]])
+        weights = _tpls_block_r2(found, block)
         stacked = np.vstack(list(loadings.values()))
         vip = np.sqrt(_tpls_vip_width(scaling, block) * (stacked**2 @ weights) / weights.sum())
         ends = np.cumsum([len(values) for values in loadings.values()])
         found["vip", block] = dict(zip(loadings, np.split(vip, ends[:-1]), strict=True))
     return found
+
+
+def _tpls_block_r2(found: dict, block: str) -> np.ndarray:
+    """Each component's R2 of a whole block: the drop in the sum of squares of all its cells, over the first."""
+    left = [np.concatenate(list(entry[block].values())).sum() for entry in found["sums_of_squares"]]
+    return np.array([(before - after) / left[0] for before, after in itertools.pairwise(left)])
 
 
 def _tpls_vip_width(scaling: dict, block: str) -> int:
@@ -6684,15 +6690,12 @@ def _tpls_t2_limit(conf_level: float, n_components: int, n_rows: int) -> float:
 def _tpls_summary_by_hand(expected: dict, settings: tuple[int, bool], cumulative: bool, ms: float) -> str:
     """Write the text of ``display_results`` for a model written out, each component taking ``ms``.
 
-    Each block's R2 is the mean, over its groups, of the mean R2 of a group's columns, summed
-    over the components so far when ``cumulative``. ``settings`` is ``(max_iter, skip_f)``.
+    Each block's R2 is the fraction explained of the block's sum of squares, summed over the
+    components so far when ``cumulative``. ``settings`` is ``(max_iter, skip_f)``.
     """
     iterations, n_rows = expected["iterations"], len(expected["t"])
     n_components, with_z = len(iterations), bool(expected["r2"][0]["Z"])
-    r2 = {
-        block: np.array([np.mean([np.nanmean(v) for v in entry[block].values()] or [0.0]) for entry in expected["r2"]])
-        for block in "DZFY"
-    }
+    r2 = {block: _tpls_block_r2(expected, block) for block in ("DZFY" if with_z else "DFY")}
     if cumulative:
         r2 = {block: np.cumsum(values) for block, values in r2.items()}
         header = "LV #   sum(R2: D) sum(R2: Z) sum(R2: F) sum(R2: Y)|    ms [iter]"
@@ -7052,6 +7055,18 @@ class TestTPLSWrittenOut:
             assert model.display_results() == summary
         assert ("** (max iter reached)" in summary) == (max_iter < 500)
 
+    def test_the_summary_of_a_z_block_that_does_not_vary(self) -> None:
+        """No component explains a fraction of nothing: the R2 of such a Z is NaN, without a division warning."""
+        d_matrix, blocks = _t_shaped(gaps=False)
+        blocks["Z"]["C"][:] = 1.0
+        with pytest.warns(UserWarning, match="no variance"):
+            model = TPLS(n_components=2, d_matrix=d_matrix).fit(DataFrameDict(blocks))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            summary = model.display_results()
+        rows = [line.split() for line in summary.splitlines() if line.startswith("LV ")][1:]
+        assert [row[3] for row in rows] == ["nan", "nan"]
+
     def test_a_model_fitted_before_zero_weight_keeps_the_vip_width_it_had(self) -> None:
         """A VIP's width counts the columns that vary (#1144); a model fitted before then counts every column.
 
@@ -7081,7 +7096,7 @@ class TestTPLSWrittenOut:
         assert list(found) == ["D", "F", "Z", "Y"]
         assert found["Z"] == found["Y"] == {}
         for block, names in (("D", "columns"), ("F", "index")):
-            weights = np.array([np.mean([np.nanmean(r2) for r2 in entry[block].values()]) for entry in expected["r2"]])
+            weights = _tpls_block_r2(expected, block)
             vip = np.sqrt(_tpls_vip_width(expected["scaling"], block) * (direct[block] ** 2 @ weights) / weights.sum())
             ends = np.cumsum([d.shape[1 if block == "D" else 0] for d in d_matrix.values()])
             assert list(found[block]) == list(d_matrix)

@@ -996,11 +996,7 @@ class TPLS(RegressorMixin, BaseEstimator):
             header = "LV #        R2: D      R2: Z      R2: F      R2: Y|    ms [iter]"
 
         output += header + "\n" + sep
-        # Each block's R2 per component: the mean, over its groups, of the mean R2 of a group's columns.
-        r2 = {
-            block: np.array([np.mean([np.nanmean(v) for v in entry[block].values()]) for entry in self.r2_frac[1:]])
-            for block in ["D", "F", "Y"] + (["Z"] if self.n_conditions > 0 else [])
-        }
+        r2 = {block: self._block_r2(block) for block in ["D", "F", "Y"] + (["Z"] if self.n_conditions > 0 else [])}
         if show_cumulative_stats:
             r2 = {block: np.cumsum(values) for block, values in r2.items()}
         for a, iterations in enumerate(self.fitting_statistics["iterations"]):
@@ -1517,20 +1513,29 @@ class TPLS(RegressorMixin, BaseEstimator):
         self.feature_importance["D"] = vip_split_d
         self.feature_importance["F"] = vip_split_f
 
+    def _block_r2(self, block: str) -> np.ndarray:
+        """Return each component's R² of a whole block: the fraction it explains of the block's sum of squares.
+
+        The sums of squares are summed over the block's columns first. A mean of the columns' R², and then
+        of the groups', gave a group of 9 columns the weight of one of 162, whatever each one varies by.
+        """
+        left = np.array([sum(ssq.sum() for ssq in entry[block].values()) for entry in self.sums_of_squares_])
+        # Z may hold nothing that varies: its sum of squares is 0, and its R² NaN, as a column's is.
+        with np.errstate(invalid="ignore"):
+            return -np.diff(left) / left[0]
+
     def _split_block_vip(
         self, loadings_d: np.ndarray, loadings_f: np.ndarray
     ) -> tuple[dict[str, pd.Series], dict[str, pd.Series]]:
         """Compute VIP for the D- and F-blocks from (n_features x A) loading/weight matrices.
 
-        The per-component R2 weighting is taken from `self.r2_frac` (the first entry is the pre-fit
-        baseline and is skipped). The flat VIP vector for each block is split back into the original
+        Each component is weighted by the R2 of the whole block (:meth:`_block_r2`). The flat VIP
+        vector for each block is split back into the original
         per-group :class:`pandas.Series`, indexed by feature name. Shared by the default VIP (raw block
         loadings) and the opt-in deflated direct-weights variant.
         """
-        r2_d_a = [_mean_over_groups(r2_frac["D"]) for r2_frac in self.r2_frac]
-        r2_f_a = [_mean_over_groups(r2_frac["F"]) for r2_frac in self.r2_frac]
-        vip_d = self._calculate_vip(loadings_d, np.array(r2_d_a[1:]), self._informative_width("D"))
-        vip_f = self._calculate_vip(loadings_f, np.array(r2_f_a[1:]), self._informative_width("F"))
+        vip_d = self._calculate_vip(loadings_d, self._block_r2("D"), self._informative_width("D"))
+        vip_f = self._calculate_vip(loadings_f, self._block_r2("F"), self._informative_width("F"))
         # Split each flat VIP vector back into the original groups it was concatenated from.
         # For example: with two groups of 17 and 3 columns, `vip_d` has 20 values; the first 17 belong to
         # the first group and the last 3 to the second.
@@ -1580,10 +1585,9 @@ class TPLS(RegressorMixin, BaseEstimator):
 
         VIP scores are computed during fitting for the D-block (material properties) and
         F-block (formulation variables) and stored in :attr:`feature_importance`. Each
-        component is weighted by its fraction of that block's own variance (its per-column
-        R2, averaged over the columns of each group and then over the groups with a column
-        that varies), not of Y as a PLS VIP is. A group with no variation has zero weight, and a
-        VIP of 0.
+        component is weighted by the fraction it explains of that block's own sum of squares,
+        over all its groups, not of Y as a PLS VIP is. A group with no variation has zero
+        weight, and a VIP of 0.
 
         Parameters
         ----------
@@ -2066,16 +2070,6 @@ def _step_towards(u_prior: np.ndarray, u_next: np.ndarray, step: float) -> np.nd
     turned = np.copysign(1.0, before @ after) * before  # pragma: no mutate - a sign, 1 or -1, which / reads the same
     mixed = (1 - step) * turned + step * after
     return (mixed * float(np.linalg.norm(u_next)) / _nz(float(np.linalg.norm(mixed)))).reshape(u_next.shape)
-
-
-def _mean_over_groups(r2_per_column: dict[str, np.ndarray]) -> float:
-    """Return a block's R² for one component: the mean over its groups of each group's mean over its columns.
-
-    A group with no column that varies has no R² (0 / 0, NaN) and is left out. It made the
-    block's R², and so the VIP of every group of the block, NaN (#1169). Its own VIP is 0, as
-    in MBPCA and MBPLS: its loadings are 0, as it has zero weight (#1144).
-    """
-    return float(np.mean([np.nanmean(r2) for r2 in r2_per_column.values() if not np.isnan(r2).all()]))
 
 
 def _f_in_the_order_of_d(f_group: pd.DataFrame, d_group: pd.DataFrame, group: object) -> pd.DataFrame:
