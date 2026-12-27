@@ -83,8 +83,12 @@ class ComparisonResult:
     ----------
     anova : pandas.DataFrame
         Type III ANOVA table, one row per (attribute, source) with ``df``,
-        ``sum_sq``, ``mean_sq``, ``F`` and ``p_value``. The ``Residual`` row
-        carries the error mean square used by the post-hoc tests.
+        ``sum_sq``, ``mean_sq``, ``F`` and ``p_value``. Its ``Residual`` row is the
+        error of these F-tests. It is also the error of ``tukey`` when there is one
+        factor and no ``within``. Otherwise it is not: ``tukey`` fits the primary
+        factor and the block alone, in each stratum, so the effect of any factor
+        that is not the stratum stays in its error, which can be many times larger.
+        ``dunnett`` leaves the block in its error as well.
     tukey : pandas.DataFrame
         All-pairwise Tukey HSD contrasts (see :func:`tukey_hsd`), prefixed with
         the stratum column when the comparison was stratified.
