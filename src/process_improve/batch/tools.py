@@ -10,11 +10,13 @@ model as its single positional argument.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any, Literal
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from process_improve._warnings import user_stacklevel
 from process_improve.tool_spec import clean, get_tool_specs, tool_spec
 
 _BATCH_TOOL_NAMES: list[str] = []
@@ -61,7 +63,8 @@ def _time_axis_kwargs(feature_name: str, time_column: str) -> dict[str, str]:
 def _in_time_order(df: pd.DataFrame, time_column: str) -> pd.DataFrame:
     """Return the rows in the order of their times: numbers, or ISO 8601 dates as text.
 
-    A row without a time comes first, so that it is never taken for the end of a batch.
+    A row without a time comes first, so that it is never taken for the end of a batch. Other times,
+    such as 09:30, cannot be ordered: the rows stay as they were given, with a warning.
     """
     if time_column not in df:
         raise KeyError(f"time_column {time_column!r} is not a column of the data.")
@@ -70,11 +73,13 @@ def _in_time_order(df: pd.DataFrame, time_column: str) -> pd.DataFrame:
     if times.notna().sum() < given.notna().sum():
         times = pd.to_datetime(given, errors="coerce", format="ISO8601", utc=True)
     if times.notna().sum() < given.notna().sum():
-        raise ValueError(
-            f"time_column {time_column!r} holds values that are neither numbers nor ISO 8601 dates, so the 'last' "
-            "value of each batch cannot be found. Give the times as one of those, or give the rows in time order "
-            "and leave time_column out."
+        warnings.warn(
+            f"time_column {time_column!r} holds values that are neither numbers nor ISO 8601 dates, so 'last' is the "
+            "last row of each batch in the order given.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
         )
+        return df
     in_order = times.reset_index(drop=True).sort_values(kind="stable", na_position="first").index
     return df.iloc[in_order]
 

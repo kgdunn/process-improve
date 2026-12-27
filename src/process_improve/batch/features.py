@@ -88,7 +88,9 @@ def _prepare_data(  # noqa: C901, PLR0912
     if missing_tags:
         raise KeyError(f"Tag(s) not found in the dataframe columns: {missing_tags}.")
     # Without this, a mistyped time axis gave numbers against the index: sample numbers, not times.
-    if age_col is not None and age_col not in df.columns and age_col not in df.index.names:
+    # An index of dates or fractions without a name can only be the time axis; whole numbers may count the rows.
+    unnamed_times = df.index.names == [None] and not pd.api.types.is_integer_dtype(df.index.dtype)
+    if age_col is not None and age_col not in df.columns and age_col not in df.index.names and not unnamed_times:
         raise KeyError(f"The time axis {age_col!r} is neither a column nor a level of the index of the dataframe.")
 
     # First make a copy! else, it will repeatedly add these. Ensure it is
@@ -609,6 +611,8 @@ def _with_copy_of(data: pd.DataFrame | pd.Series, name: str, copy_as: str, argum
         values = data[name].array
     elif name in data.index.names:
         values = data.index.get_level_values(name).array
+    elif name == "index" and data.index.names == [None]:  # the name pandas gives it as a column
+        values = data.index.array
     else:
         raise KeyError(f"The {argument} {name!r} is neither a column nor a level of the index of the dataframe.")
     return (data if isinstance(data, pd.DataFrame) else data.to_frame()).assign(**{copy_as: values})

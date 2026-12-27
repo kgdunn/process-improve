@@ -286,8 +286,8 @@ class BatchMonitor(BaseEstimator):
         Returns
         -------
         result : sklearn.utils.Bunch
-            With keys ``time`` (1-based number of samples observed, which is
-            also the ``k`` of
+            With keys ``time`` (1-based number of samples observed; the
+            newest of them is the ``k = time - 1`` of
             :func:`~process_improve.batch.contribution_at_time_plot`),
             ``scores`` (DataFrame, the score estimates at each sample),
             ``hotellings_t2`` and ``spe`` (the batch's statistic traces),

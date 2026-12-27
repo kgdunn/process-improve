@@ -181,6 +181,13 @@ def test_dict_to_wide_refuses_two_batches_of_one_name() -> None:
         dict_to_wide(batches)
 
 
+def test_a_batch_id_column_without_a_value_leaves_the_key_as_the_name() -> None:
+    batches = {key: pd.DataFrame({"batch_id": np.nan, "x": [key, key + 1.0]}) for key in (1, 2)}
+    wide = dict_to_wide(batches)
+    assert list(wide.index) == [1, 2]
+    assert wide.to_numpy().tolist() == [[1.0, 2.0], [2.0, 3.0]]
+
+
 def test_dict_to_wide_refuses_a_frame_that_holds_two_batches() -> None:
     batches = {"A": pd.DataFrame({"batch_id": [1, 1, 2, 2], "x": [1.0, 2.0, 3.0, 4.0]})}
     with pytest.raises(ValueError, match=r"column of batch A names more than one batch: \[1, 2\]"):

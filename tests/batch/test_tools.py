@@ -227,14 +227,15 @@ def test_a_row_without_a_time_is_never_the_end_of_a_batch() -> None:
     assert result["feature_matrix"][0]["x_endpoint"] == 6.0
 
 
-@pytest.mark.parametrize(
-    ("rows", "time_column", "message"),
-    [
-        ([{"batch": 1, "t": "early", "x": 1.0}, {"batch": 1, "t": "late", "x": 2.0}], "t", "neither numbers nor ISO"),
-        ([{"batch": 1, "t": 0, "x": 1.0}, {"batch": 1, "t": 1, "x": 2.0}], "tme", "'tme' is not a column"),
-    ],
-    ids=["not-a-time", "not-a-column"],
-)
-def test_last_needs_a_time_column_it_can_order(rows: list[dict], time_column: str, message: str) -> None:
-    result = extract_batch_features(data=rows, value_columns=["x"], features=["last"], time_column=time_column)
-    assert message in result["error"]
+def test_last_keeps_the_given_order_for_times_it_cannot_read() -> None:
+    rows = [{"batch": 1, "t": t, "x": x} for t, x in (("09:00", 1.0), ("09:30", 2.0))]
+    with pytest.warns(UserWarning, match="neither numbers nor ISO 8601 dates") as caught:
+        result = extract_batch_features(data=rows, value_columns=["x"], features=["last"], time_column="t")
+    assert result["feature_matrix"][0]["x_endpoint"] == 2.0
+    assert caught[0].filename == __file__
+
+
+def test_last_refuses_a_time_column_that_is_not_there() -> None:
+    rows = [{"batch": 1, "t": t, "x": 1.0} for t in (0, 1)]
+    result = extract_batch_features(data=rows, value_columns=["x"], features=["last"], time_column="tme")
+    assert "'tme' is not a column" in result["error"]

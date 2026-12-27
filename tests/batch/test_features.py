@@ -702,6 +702,14 @@ def test_a_mistyped_time_axis_is_refused(call: object) -> None:
         call(data)
 
 
+@pytest.mark.parametrize("index", [pd.date_range("2026-01-01", periods=6, freq="min"), 60.0 * np.arange(6)])
+def test_an_unnamed_index_that_holds_the_time_is_the_time_axis(index: object) -> None:
+    """An index of dates or fractions without a name holds times, not row numbers: the area is against them."""
+    heights = np.arange(6.0) ** 2
+    area = features.f_area(pd.DataFrame({"y": heights}, index=index), time_tag="time", tags=["y"])
+    assert area.iloc[0, 0] == pytest.approx(np.trapezoid(heights, 60.0 * np.arange(6)))
+
+
 def test_f_slope_takes_an_x_axis_that_is_not_one_of_the_tags() -> None:
     """With T = 2t and P = 3t + 1, dP/dT is 1.5, against a column, a time axis or the index (BAT-19)."""
     time = np.arange(10.0)
@@ -714,6 +722,11 @@ def test_f_slope_takes_an_x_axis_that_is_not_one_of_the_tags() -> None:
     assert indexed.to_dict("list") == {"P_slope": [1.5]}
     with pytest.raises(KeyError, match="The x_axis_tag 'temp' is neither a column nor a level"):
         features.f_slope(data, "temp", tags=["P"])
+
+
+def test_f_slope_takes_an_unnamed_index_as_index() -> None:
+    data = pd.DataFrame({"P": [1.0, 4.0, 7.0]}, index=[0, 2, 4])
+    assert features.f_slope(data, x_axis_tag="index", tags=["P"]).iloc[0, 0] == pytest.approx(1.5)
 
 
 def test_f_slope_is_the_repeated_median_slope_its_docstring_names() -> None:

@@ -33,6 +33,7 @@ from sklearn.metrics import r2_score
 from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted
 
+from ..multivariate._common import check_x_varies
 from ..multivariate._diagnostics import score_contributions as _score_contributions
 from ..multivariate._diagnostics import spe_contributions as _spe_contributions
 from ..multivariate._diagnostics import t2_contributions as _t2_contributions
@@ -263,6 +264,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         # with scale=False), so the centering/scaling constants are public
         # fitted attributes rather than internals of the PLS estimator.
         x_scaler = MCUVScaler().fit(wide)
+        check_x_varies([wide], explains_y=True)  # as BatchPCA: the error comes before a warning names the columns
         if not self.scale:
             x_scaler.scale_ = pd.Series(1.0, index=x_scaler.scale_.index)
         else:

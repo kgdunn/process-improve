@@ -101,6 +101,7 @@ def _batch_names(in_dict: dict) -> list:
 
     The name is the batch's key or, when its frame has a ``batch_id`` column that says otherwise,
     the value of that column: batches numbered again, after one was taken out, keep their names.
+    A missing value in that column names nothing.
 
     Raises
     ------
@@ -112,7 +113,7 @@ def _batch_names(in_dict: dict) -> list:
     for key, batch in in_dict.items():
         name = key
         if "batch_id" in batch:
-            values = batch["batch_id"].drop_duplicates().tolist()
+            values = batch["batch_id"].dropna().drop_duplicates().tolist()
             if len(values) > 1:
                 raise ValueError(
                     f"The `batch_id` column of batch {key} names more than one batch: {values[:5]}. Give each "
