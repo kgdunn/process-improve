@@ -895,3 +895,47 @@ def test_a_true_model_is_rejected_by_hosmer_and_lemeshow_at_the_rate_stated(many
         return _hosmer(runs.assign(y=rng.binomial(trials, chance).astype(float)), formula, trials)["p_value"] < 0.05
 
     assert_rate(rejected, 0.05, draws=1500)
+
+
+# --------------------------------------------------------------------------- a response outside its family (EX5-25)
+@pytest.mark.parametrize(
+    ("spec", "y", "said"),
+    [
+        (GlmSpec("binomial", trials=20), [3, 9, 25, 8], r"from 0 to the run's number of trials; 1 of .* 25 \(labelled"),
+        (GlmSpec("binomial", trials=20), [3, 9, -1, 8], "from 0 to the run's number of trials"),
+        (GlmSpec("binomial"), [3, 9, 0, 8], "0 or 1 in each run without trials; 3 of .* give the number tested"),
+        (GlmSpec("poisson"), [3, 9, -1, 8], r"poisson response is a count, 0 or more; .* -1 \(labelled \[12\]\)"),
+        (GlmSpec("gamma", link="log"), [3, 9, 0, 8], "gamma response is above 0; .* use family='gaussian'"),
+        (GlmSpec("gamma", link="log"), [3, 9, -1, 8], "gamma response is above 0"),
+        (GlmSpec("inverse_gaussian", link="log"), [3, 9, 0, 8], "inverse gaussian response is above 0"),
+    ],
+)
+def test_a_response_outside_the_range_of_its_family_is_refused_by_name(spec, y, said):
+    """Each was fitted: counts without their trials had a coefficient of 8e14 and a log-likelihood of -inf."""
+    runs = SQUARE.assign(y=np.array(y, dtype=float)).set_axis([10, 11, 12, 13])
+    with pytest.raises(ValueError, match=said):
+        run_glm(runs, "y ~ A", spec)
+
+
+@pytest.mark.parametrize(
+    ("spec", "y"),
+    [
+        (GlmSpec("binomial", trials=20), [0, 20, 9, 12]),
+        (GlmSpec("binomial"), [0.25, 0.75, 0.5, 0.4]),
+        (GlmSpec("poisson"), [0, 7, 2.5, 3]),
+        (GlmSpec("gaussian"), [-3, 0, 2, 1]),
+        (GlmSpec("gamma", link="log"), [1e-9, 3e-9, 2e-9, 1.5e-9]),
+    ],
+)
+def test_a_response_at_the_ends_of_its_range_is_fitted(spec, y):
+    found = run_glm(SQUARE.assign(y=np.array(y, dtype=float)), "y ~ A", spec)
+    assert np.isfinite(found["coefficients"][1]["coefficient"])
+
+
+def test_the_tool_refuses_counts_given_without_their_trials():
+    found = execute_tool_call(
+        "analyze_experiment",
+        {"design_matrix": SQUARE.assign(y=[3, 9, 8, 14]).to_dict("records"), "response_column": "y", "model": "A",
+         "analysis_type": "glm", "family": "binomial"},
+    )  # fmt: skip
+    assert "give the number tested in each run as trials" in found["error"]

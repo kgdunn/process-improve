@@ -171,8 +171,31 @@ def _trials(df: pd.DataFrame, trials: str | float | Sequence[float] | None) -> n
     return found
 
 
-def _refuse_only_zero_counts(family: str, y: np.ndarray) -> None:
-    """Refuse a Poisson response with no count above 0: its mean, 0, is where the family's likelihood ends."""
+def _check_response(family: str, y: np.ndarray, trials: np.ndarray | None, labels: pd.Index) -> None:
+    """Refuse a response outside the range of its family, naming the runs, and a Poisson one with no count above 0.
+
+    The likelihood has no value there, and the search went on all the same: counts of successes given without
+    their trials had a coefficient of 8e14 and a log-likelihood of minus infinity. A chance between 0 and 1
+    without ``trials`` is let through, as a fraction of a number of units not told, and so is a count that is not
+    a whole number. When every count is 0 the mean, 0, is where the family's likelihood ends.
+    """
+    name, rule, way_out = family.replace("_", " "), "", ""
+    outside = np.zeros(len(y), dtype=bool)
+    if family == "binomial":
+        outside = (y < 0) | (y > (1.0 if trials is None else trials))
+        rule = "is 0 or 1 in each run without trials" if trials is None else "is from 0 to the run's number of trials"
+        way_out = " For a number of successes, give the number tested in each run as trials." if trials is None else ""
+    elif family == "poisson":
+        outside, rule = y < 0, "is a count, 0 or more"
+    elif family in ("gamma", "inverse_gaussian"):
+        outside, rule = y <= 0, "is above 0"
+        way_out = " For amounts that can be 0 or negative, use family='gaussian'."
+    if outside.any():
+        found = ", ".join(f"{value:g}" for value in y[outside][:5])
+        raise ValueError(
+            f"A {name} response {rule}; {int(outside.sum())} of the runs have another, such as {found} "
+            f"(labelled {_run_labels(labels[outside])[0][:5]}).{way_out}"
+        )
     if family == "poisson" and not np.any(y):
         raise ValueError(
             "Every count is 0, so a Poisson model has no rate to estimate and no effect to test: add runs, or observe "
@@ -524,7 +547,7 @@ def run_glm(
           ``"inverse"``, ``"identity"``, ``"inverse_squared"``).
         - ``trials``: for the binomial family, the number of trials of each run, whose response is
           then the number of successes: a column of *df*, one number for every run, or one per run.
-          ``None`` takes the response as 0 or 1 (one trial per run).
+          ``None`` takes the response as 0 or 1 (one trial per run), or a fraction between them.
         - ``dispersion``: ``"pearson"``, ``"deviance"``, ``"ml"`` or a number; ``None`` fixes it at 1
           for the binomial and Poisson families and estimates it by Pearson's statistic for the
           others. A number fixes it there.
@@ -575,7 +598,9 @@ def run_glm(
     ------
     ValueError
         If an option is not offered, a term is aliased with those before it, or the model fits every run exactly
-        and its dispersion is to be estimated.
+        and its dispersion is to be estimated; or if a response is outside the family's range: below 0 or above
+        the trials (above 1 without them) for the binomial family, below 0 for the Poisson, and 0 or below for
+        the gamma and the inverse gaussian.
     NotConvergedError
         If the search for the estimates did not settle at a maximum of the likelihood, or took a mean to an end of
         the family's range that the link reaches, as a chance of 1 under the log link. A ``ValueError`` too.
@@ -594,7 +619,7 @@ def run_glm(
     y, exog, runs = _design(formula, df)
     given = (exog, runs) if as_given is None else _design(*as_given)[1:]
     n = _trials(df, trials)
-    _refuse_only_zero_counts(family, y)
+    _check_response(family, y, n, exog.index)
     weights = np.ones(len(y)) if n is None else n
     endog = y if n is None else np.column_stack([y, n - y])
     model = sm.GLM(endog, exog, family=glm_family)
