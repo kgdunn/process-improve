@@ -60,7 +60,11 @@ class AnalysisResult:
         Panelists removed before the relate step.
     mam : MAMResult
         Mixed Assessor Model: per-panelist scaling coefficients and the MAM vs
-        classical product-effect F-tests.
+        classical product-effect F-tests. Like ``panel``, it is of the validated
+        panel, before any correction: it includes the dropped panelists and the
+        scores before alignment, which ``relate``, ``product_means`` and ``pca`` do
+        not. For the F-tests without the dropped panelists, call
+        :func:`process_improve.sensory.mixed_assessor_model` on the rest.
     correction : str
         The panel correction applied before relating: ``"none"``, ``"align"``,
         or ``"drop"``.

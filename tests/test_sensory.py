@@ -747,6 +747,19 @@ def test_relate_designed_is_stub():
 # ---------------------------------------------------------------------------
 
 
+def test_the_mam_is_of_the_panel_before_correction_and_the_product_means_after_it():
+    """The result holds both, and the tool's description says which is which."""
+    panel = _panel()
+    validated = validate_descriptive(panel, _obs(), mode="observational")
+    result = analyze_descriptive(validated, drop_panelists=["P8"], find_predictive=False)
+    pd.testing.assert_frame_equal(result.mam.ftests, mixed_assessor_model(panel).ftests)
+    kept = panel[panel["panelist_id"] != "P8"].groupby(["product", "attribute"])["score"].mean()
+    means = result.product_means.set_index(["product", "attribute"])["mean"]
+    np.testing.assert_allclose(means, kept.loc[means.index], rtol=1e-12)
+    spec = next(tool for tool in get_sensory_tool_specs() if tool["name"] == "sensory_analyze_descriptive")
+    assert "'mam' and 'flagged' are of the panel as given" in spec["description"]
+
+
 def test_relate_observational_finds_descriptor():
     validated = validate_descriptive(_panel(), _obs(), mode="observational")
     result = analyze_descriptive(validated, find_predictive=False)
