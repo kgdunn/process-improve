@@ -897,7 +897,7 @@ class TestBatchDtwDistancesOutput:
             assert outputs["distances"].loc[batch_id, "Normalized distance"] == result.normalized_distance
 
     def test_normalizing_changes_the_ranking_of_unequal_length_batches(self, dryer_data: dict) -> None:
-        """The normalized column divides by path length, so it is the comparable one."""
+        """The normalized column divides by the steps of the path, so it is the comparable one."""
         distances = self._run(dryer_data)["distances"]
         lengths = {bid: df.shape[0] for bid, df in dryer_data.items()}
 
@@ -1203,8 +1203,10 @@ class TestBatchDtwBandSetting:
         ]
 
         assert worst == sorted(worst), f"expected monotone degradation, got {worst}"
-        assert worst[0] == pytest.approx(0.0714267, rel=1e-4)
-        assert worst[-1] == pytest.approx(0.235022, rel=1e-4)
+        # Batch 23 is the worst in each run: 137 samples against the reference's 129. The distances are
+        # those pinned before, divided by the 185 and 142 steps of the two paths, not by 137 + 129.
+        assert worst[0] == pytest.approx(0.0714267 * (137 + 129) / 185, rel=1e-4)
+        assert worst[-1] == pytest.approx(0.235022 * (137 + 129) / 142, rel=1e-4)
 
     def test_a_band_of_the_wrong_kind_is_rejected_once(self, dryer_data: dict) -> None:
         with pytest.raises(TypeError, match="is not a band constraint"):
@@ -1267,7 +1269,7 @@ class TestDetermineScalingRobustRange:
 
 
 class TestDetermineScalingZeroRangeWarning:
-    """A zero range is replaced by 1.0; that substitution is no longer silent (#198).
+    """A batch in which a tag is flat has no range for it; that is no longer silent (#198).
 
     `docs/development/error_handling.rst` names a dropped constant column as a
     `warnings.warn` case, and the IQR option makes it more likely: a tag holding one
@@ -1275,7 +1277,7 @@ class TestDetermineScalingZeroRangeWarning:
     """
 
     def test_a_tag_flat_in_some_batches_is_reported_once_for_the_whole_call(self, dryer_data: dict) -> None:
-        with pytest.warns(UserWarning, match="zero range and substituted 1.0") as caught:
+        with pytest.warns(UserWarning, match="tags with a zero range") as caught:
             determine_scaling(dryer_data)
 
         assert len(caught) == 1, "one aggregated warning, not one per batch"
@@ -1288,7 +1290,7 @@ class TestDetermineScalingZeroRangeWarning:
         reaches the zero-range substitution. `DifferentialPressure` is the real case: flat
         in 16 of the 71 batches and varying in the rest, so it is aligned and reported.
         """
-        with pytest.warns(UserWarning, match="zero range and substituted 1.0") as caught:
+        with pytest.warns(UserWarning, match="tags with a zero range") as caught:
             determine_scaling(dryer_data)
 
         assert "batch_id" not in str(caught[0].message)
@@ -1814,3 +1816,127 @@ class TestBatchDtwTagWithNoVariance:
 
         with pytest.raises(ValueError, match=r"There is no variance in columns_to_align: 'c' does not vary"):
             batch_dtw(batches, ["c"], "y", {"show_progress": False})
+
+
+class TestScaleOfAFlatBatch:
+    """A batch in which a tag is flat says nothing of its range, in any units (BAT-12)."""
+
+    @staticmethod
+    def _campaign(units: float, n_flat: int) -> dict:
+        """Ten batches; ``p`` is flat in the first few and rises by 0.01 in the others."""
+        rise = np.linspace(0.0, 0.01, 51)
+        return {
+            i: pd.DataFrame({"p": units * (np.zeros(51) if i < n_flat else rise), "q": np.linspace(0.0, 1.0, 51)})
+            for i in range(10)
+        }
+
+    @pytest.mark.parametrize("units", [1.0, 1000.0, 1e-6])
+    @pytest.mark.parametrize("n_flat", [1, 6, 9])
+    @pytest.mark.parametrize(("robust", "expected"), [(True, 0.0096), (False, 0.01)])
+    def test_the_range_is_that_of_the_batches_that_move(
+        self, robust: bool, expected: float, n_flat: int, units: float
+    ) -> None:
+        """By hand: q98 - q02 of a ramp of 0.01 is 0.0096, and its maximum less its minimum 0.01."""
+        with pytest.warns(UserWarning, match=rf"'p' \({n_flat} of 10 batches\)"):
+            scaling = determine_scaling(self._campaign(units, n_flat), settings={"robust": robust})
+        assert scaling.loc["p", "Range"] == pytest.approx(units * expected, rel=1e-9)
+
+    def test_a_tag_flat_in_every_batch_keeps_a_range_of_one(self) -> None:
+        with pytest.warns(UserWarning, match=r"'p' \(10 of 10 batches\)"):
+            scaling = determine_scaling(self._campaign(1000.0, 10), columns_to_align=["p", "q"])
+        assert scaling["Range"].to_dict() == {"p": 1.0, "q": pytest.approx(0.96)}
+
+    def test_the_dryer_range_is_that_of_the_55_batches_that_move(self, dryer_data: dict) -> None:
+        tag = "DifferentialPressure"
+        per_batch = np.array([np.ptp(batch[tag].to_numpy()) for batch in dryer_data.values()])
+        assert (per_batch > 0).sum() == 55
+        with pytest.warns(UserWarning, match="16 of 71"):
+            scaling = determine_scaling(dryer_data, columns_to_align=[tag], settings={"robust": False})
+        assert scaling.loc[tag, "Range"] == pytest.approx(per_batch[per_batch > 0].mean(), rel=1e-12)
+
+
+@pytest.mark.parametrize("n_test", [25, 50, 100, 200])
+def test_the_normalized_distance_does_not_depend_on_the_length_of_the_batch(n_test: int) -> None:
+    """A batch that is 0.1 off a flat reference at every sample has a mean local distance of 0.01 (BAT-03)."""
+    result = dtw_core(pd.DataFrame({"a": np.full(n_test, 0.1)}), pd.DataFrame({"a": np.zeros(50)}), np.eye(1))
+    assert result.normalized_distance == pytest.approx(0.01, rel=1e-12)
+    assert result.distance == pytest.approx(0.01 * max(n_test, 50), rel=1e-12)
+
+
+@pytest.mark.parametrize("cap", [3, 5])
+def test_batch_dtw_stops_at_maximum_iterations_and_says_so(cap: int, caplog: pytest.LogCaptureFixture) -> None:
+    """The iterations are counted from the log, one line each; the weights still move at tolerance 0 (BAT-02)."""
+    batches = {"x": _warped_batch(30), "y": _warped_batch(36) + 0.1, "z": _warped_batch(42)}
+    settings = {"show_progress": False, "tolerance": 0, "maximum_iterations": cap}
+    with (
+        caplog.at_level(logging.DEBUG, logger="process_improve.batch.preprocessing"),
+        pytest.warns(RuntimeWarning, match=rf"stopped after {cap} iterations.*above the tolerance of 0"),
+    ):
+        outputs = batch_dtw(batches, ["a", "b"], "y", settings)
+    assert sum(message.startswith("batch_dtw: iteration") for message in caplog.messages) == cap
+    assert len(outputs["weight_history"]) == cap
+
+
+def test_batch_dtw_that_converges_does_not_warn() -> None:
+    batches = {"x": _warped_batch(30), "y": _warped_batch(36) + 0.1, "z": _warped_batch(42)}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        batch_dtw(batches, ["a", "b"], "y", {"show_progress": False, "tolerance": 5, "maximum_iterations": 3})
+
+
+@pytest.mark.parametrize("function", ["resample_to_reference", "batch_dtw"])
+def test_the_docs_say_which_interpolation_stays_inside_the_range(function: str) -> None:
+    """The sentence, against a run of each kind on a valve that is 0 or 1 (BAT-07)."""
+    valve = {
+        name: pd.DataFrame({"v": np.r_[np.zeros(n // 3), np.ones(n - n // 3)], "w": np.linspace(0, 1, n)})
+        for name, n in {"A": 30, "B": 41, "C": 36}.items()
+    }
+    setting = {"resample_to_reference": "interpolate_kind", "batch_dtw": "interpolate_method"}[function]
+
+    def extremes(**chosen: str) -> tuple[float, float]:
+        if function == "batch_dtw":
+            settings = {"show_progress": False, "tolerance": 5, **chosen}
+            aligned = batch_dtw(valve, ["v", "w"], "A", settings)["aligned_batch_dfdict"]
+        else:
+            aligned = resample_to_reference(valve, ["v", "w"], "A", chosen)
+        values = np.concatenate([frame["v"].to_numpy() for frame in aligned.values()])
+        return float(values.min()), float(values.max())
+
+    low, high = extremes()
+    assert low < -0.03
+    assert high > 1.03
+    text = " ".join({"batch_dtw": batch_dtw, "resample_to_reference": resample_to_reference}[function].__doc__.split())
+    assert "can go past the values the batch had" in text
+    assert '``"linear"``, ``"nearest"`` and ``"previous"`` stay inside the range of the batch' in text
+    for kind in ("linear", "nearest", "previous"):
+        low, high = extremes(**{setting: kind})
+        assert low >= -1e-12
+        assert high <= 1 + 1e-12
+
+
+def test_the_docs_of_find_reference_batch_state_the_rule_it_applies(dryer_data: dict) -> None:
+    """A setting it never read is no longer listed, and is still accepted (BAT-27)."""
+    text = " ".join(find_reference_batch.__doc__.split())
+    assert "SPE is below the model's SPE limit at a confidence level of 50%" in text
+    assert "50% of the model limit" not in text
+    assert '"method"' not in text
+    few = {batch_id: dryer_data[batch_id] for batch_id in list(dryer_data)[:20]}
+    chosen = [
+        find_reference_batch(few, _DRYER_ALIGN_COLUMNS, {"judged_rows": "fitted", **extra})
+        for extra in ({}, {"subsample": 7})
+    ]
+    assert chosen[0] == chosen[1]
+
+
+def test_the_docs_of_the_itakura_band_state_the_flat_runs_it_admits() -> None:
+    """The two numbers in the docstring, counted cell by cell: 51 samples on one row, against 21 (REST-10)."""
+
+    def longest_flat_run(band: np.ndarray) -> int:
+        return max(sum(low <= row < high for low, high in band.tolist()) for row in range(101))
+
+    assert longest_flat_run(itakura_band(101, 101, 2.0)) == 51
+    assert longest_flat_run(sakoe_chiba_band(101, 101, 0.1)) == 21
+    text = " ".join(itakura_band.__doc__.split())
+    assert "``max_slope=2.0`` admits a flat run of 51 samples" in text
+    assert "``window=0.1`` one of 21" in text
+    assert "forbids" not in text

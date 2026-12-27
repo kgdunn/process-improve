@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from sklearn.exceptions import NotFittedError
 
-from process_improve.batch.data_input import check_valid_batch_dict, dict_to_melted, melted_to_dict, melted_to_wide
+from process_improve.batch.data_input import check_valid_batch_dict, dict_to_wide, melted_to_dict, melted_to_wide
 from process_improve.experiments.optimal import point_exchange
 from process_improve.regression.methods import OLS, repeated_median_slope
 from process_improve.univariate.metrics import detect_outliers_esd, median_absolute_deviation
@@ -112,7 +112,7 @@ class TestBatchDictValidation:
     def test_unequal_row_counts_raises(self) -> None:
         batches = {"b1": self._batch(n=4), "b2": self._batch(n=5)}
         with pytest.raises(ValueError, match="same number of samples"):
-            dict_to_melted(batches)
+            dict_to_wide(batches)
 
     def test_melted_to_dict_missing_column_raises(self) -> None:
         df = pd.DataFrame({"not_id": [1, 2], "value": [3.0, 4.0]})

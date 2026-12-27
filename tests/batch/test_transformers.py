@@ -181,7 +181,7 @@ class TestDTWAligner:
         batches = {batch_id: frame.assign(setpoint=50.0) for batch_id, frame in _campaign(4).items()}
         aligner = DTWAligner(columns_to_align=["a", "b", "setpoint"], reference_batch="B0", settings=QUIET)
         with (
-            pytest.warns(UserWarning, match=r"zero range and substituted 1\.0, leaving them unscaled: 'setpoint'"),
+            pytest.warns(UserWarning, match=r"tags with a zero range: 'setpoint'"),
             pytest.warns(UserWarning, match=r"so they get zero weight: 'setpoint'"),
         ):
             aligned = aligner.fit_transform(batches)

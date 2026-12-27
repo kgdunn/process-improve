@@ -1,6 +1,7 @@
 """Tests for BatchPCA: batchwise-unfolded (multiway) PCA on batch data."""
 
 import doctest
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -358,3 +359,111 @@ def test_the_spe_limit_for_new_batches_is_near_its_level_on_them() -> None:
             rates.append(np.mean(spe > model.spe_limit(judged_rows=judged_rows)))
     assert np.mean(beyond["new"]) == pytest.approx(0.05, abs=0.02)
     assert np.mean(beyond["fitted"]) > 0.08
+
+
+@pytest.mark.parametrize("text_names", [False, True], ids=["number-names", "text-names"])
+def test_every_result_names_batches_numbered_again_by_their_batch_id_column(text_names: bool) -> None:
+    """Scores, predictions and limits are the same as for the frames keyed by those names (BAT-08).
+
+    The rows were looked up by the dictionary's keys, so most of them came back as NaN, and names
+    that are text were refused.
+    """
+    named = {f"run {i}" if text_names else i: b for i, b in enumerate(_synthetic_good_batches(8).values(), 101)}
+    again = dict(enumerate((b.assign(batch_id=name) for name, b in named.items()), 1))
+    rng = np.random.default_rng(0)
+    y = pd.DataFrame({"q": rng.normal(size=8)}, index=list(named))
+    z = pd.DataFrame({"charge": rng.normal(size=8)}, index=list(named))
+
+    pca, plain = (BatchPCA(n_components=2).fit(x, initial_conditions=z) for x in (again, named))
+    assert pca.batch_ids_ == list(named)
+    calls = [
+        lambda m, x: m.transform(x, initial_conditions=z),
+        lambda m, x: m.diagnose(x, initial_conditions=z).scores,
+        lambda _, x: BatchPCA(n_components=2).fit_transform(x, initial_conditions=z),
+        lambda m, x: pd.Series(BatchMonitor(m).fit(x, initial_conditions=z).spe_limit_over_time_),
+    ]
+    for call in calls:
+        found, expected = call(pca, again), call(plain, named)
+        assert not np.isnan(expected.to_numpy()).any()
+        np.testing.assert_allclose(found.to_numpy(), expected.to_numpy(), rtol=1e-9)
+        assert list(found.index) == list(expected.index)
+
+    pls, plain = (BatchPLS(n_components=2).fit(x, y) for x in (again, named))
+    for call in (
+        lambda m, x: m.transform(x),
+        lambda m, x: m.predict(x).y_hat,
+        lambda m, x: m.prediction_interval(x).lower,
+        lambda m, x: m.online_rmse(x, y),
+    ):
+        found, expected = call(pls, again), call(plain, named)
+        assert not np.isnan(expected.to_numpy()).any()
+        np.testing.assert_allclose(found.to_numpy(), expected.to_numpy(), rtol=1e-9)
+        assert list(found.index) == list(expected.index)
+
+
+def _stuck_at_the_start(units: float) -> tuple[dict, dict]:
+    """Twenty batches whose first sample of ``a`` is 5.0 in all of them, ``a`` in some units, and a 21st that is not."""
+    rng = np.random.default_rng(11)
+    batches = {i: pd.DataFrame(5 + rng.normal(scale=0.1, size=(10, 3)), columns=["a", "b", "c"]) for i in range(21)}
+    for batch in batches.values():
+        batch.iloc[0, 0] = 5.0
+    batches[20].iloc[0, 0] = 5.5
+    for batch in batches.values():
+        batch["a"] *= units
+    return batches, {20: batches.pop(20)}
+
+
+@pytest.mark.parametrize("group_by_batch", [False, True])
+@pytest.mark.parametrize("estimator", ["BatchPCA", "BatchPLS"])
+def test_a_cell_equal_in_every_training_batch_is_scaled_by_its_tag(estimator: str, group_by_batch: bool) -> None:
+    """Its deviation enters SPE in standard deviations of the tag, in any units (BAT-13).
+
+    By hand: the cell has a zero loading, so its residual is the 0.5 over the root-mean-square of the
+    nine standard deviations of the tag's other cells.
+    """
+    y = pd.DataFrame({"q": np.random.default_rng(0).normal(size=20)}, index=range(20))
+    label = (0, "a") if group_by_batch else ("a", 0)
+    for units in (1.0, 3.0, 7.0, 0.1, 1000.0, 1e-160):
+        training, new = _stuck_at_the_start(units)
+        by_hand = np.std([batch["a"].to_numpy()[1:] / units for batch in training.values()], axis=0, ddof=1)
+        expected = 0.5 / np.sqrt(np.mean(by_hand**2))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            if estimator == "BatchPCA":
+                model = BatchPCA(n_components=2, group_by_batch=group_by_batch).fit(training)
+                spe = float(model.diagnose(new).spe.iloc[0])
+            else:
+                model = BatchPLS(n_components=2, group_by_batch=group_by_batch).fit(training, y)
+                spe = float(model.predict(new).spe.iloc[0])
+        in_the_middle = {20: new[20].copy()}
+        in_the_middle[20].iloc[0, 0] = 5.0 * units
+        without = float(
+            model.diagnose(in_the_middle).spe.iloc[0]
+            if estimator == "BatchPCA"
+            else model.predict(in_the_middle).spe.iloc[0]
+        )
+        assert spe**2 - without**2 == pytest.approx(expected**2, rel=1e-6), units
+        assert model.loadings_.loc[label].to_numpy() == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("units", [1.0, 1000.0])
+def test_a_set_point_equal_in_every_batch_is_scaled_by_its_own_profile(units: float) -> None:
+    """No cell of it varies between batches, so its spread over the batch is the scale: 2 for a step of 4."""
+    batches = {
+        name: b.assign(setpoint=units * np.repeat([20.0, 24.0], len(b) // 2))
+        for name, b in _synthetic_good_batches(6, n_timesteps=10).items()
+    }
+    model = BatchPCA(n_components=2).fit(batches)
+    assert model.scale_.loc["setpoint"].to_numpy() == pytest.approx(2.0 * units, rel=1e-12)
+
+
+def test_a_tag_with_one_value_in_all_the_data_is_named() -> None:
+    """There is nothing to scale it by, so the units do enter, and the fit says so."""
+    batches = {name: b.assign(stuck=7.0) for name, b in _synthetic_good_batches(6).items()}
+    z = pd.DataFrame({"charge": 3.0}, index=list(batches))
+    with pytest.warns(UserWarning, match=r"BatchPCA: these tags or initial conditions .*\['charge', 'stuck'\]"):
+        model = BatchPCA(n_components=2).fit(batches, initial_conditions=z)
+    assert (model.scale_.loc[["charge", "stuck"]] == 1.0).all()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        BatchPCA(n_components=2, scale=False).fit(batches)  # its own units are what was asked for

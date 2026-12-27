@@ -163,12 +163,10 @@ _ROBUST_RANGE_QUANTILES = {"q98-q02": (0.02, 0.98), "iqr": (0.25, 0.75)}
 
 def _warn_about_collapsed_ranges(collapsed: dict[str, int], n_batches: int) -> None:
     """
-    Report tags whose range was zero and was replaced by 1.0, once for the whole call.
+    Report tags whose range was zero in some batch, once for the whole call.
 
-    A zero range means the tag held a single value across the batch, so the substitution
-    leaves it unscaled. That is recoverable, but the caller should know: a constant tag
-    carries nothing for the alignment to work with, and an identifier column swept in by
-    the default ``columns_to_align`` shows up here too.
+    A zero range means the tag held a single value across the batch. That is recoverable, but
+    the caller should know: a constant tag carries nothing for the alignment to work with.
     """
     if not collapsed:
         return
@@ -178,9 +176,9 @@ def _warn_about_collapsed_ranges(collapsed: dict[str, int], n_batches: int) -> N
         for tag, count in sorted(collapsed.items(), key=lambda item: (-item[1], item[0]))
     )
     warnings.warn(
-        f"determine_scaling found tags with a zero range and substituted 1.0, leaving them "
-        f"unscaled: {listed}. A tag that holds one value across a batch carries no information "
-        f"for alignment; exclude it with `columns_to_align`.",
+        f"determine_scaling found tags with a zero range: {listed}. Those batches are left out of the tag's range, "
+        f"and a tag that is flat in every batch is not scaled (its range is given as 1.0). A tag that holds one value "
+        f"across a batch carries no information for alignment; exclude it with `columns_to_align`.",
         category=UserWarning,
         stacklevel=user_stacklevel(),
     )
@@ -233,7 +231,9 @@ def determine_scaling(
         ``max - min``); column 2 = the per-tag minimum. Both columns are
         aggregated across batches with the median when ``robust=True`` and
         the mean otherwise, but the per-batch minimum itself is always the
-        raw ``batch.min(axis=0)``, not a quantile.
+        raw ``batch.min(axis=0)``, not a quantile. A batch in which a tag holds
+        one value has no range, and is left out of that tag's range, with a
+        warning; a tag that is flat in every batch gets the range 1.0.
     """
     # A fit / transform wrapper over this trio now exists as :class:`BatchScaler`, which
     # also accepts the melted-DataFrame input these functions reject (#199).
@@ -263,7 +263,7 @@ def determine_scaling(
         is_zero = rnge.to_numpy() == 0
         for tag in rnge.index[is_zero]:
             collapsed[str(tag)] = collapsed.get(str(tag), 0) + 1
-        rnge[is_zero] = 1.0
+        rnge[is_zero] = np.nan  # no range: a number put here would weigh in the average in whatever units it has
         collector_rnge.append(rnge)
         # Restricted to `columns_to_align`, as the range above is. Taking the minimum over
         # every column raised `TypeError: Cannot convert [...] to numeric` the moment a
@@ -289,6 +289,8 @@ def determine_scaling(
             axis=1,
         )
     scalings.columns = ["Range", "Minimum"]
+    flat_throughout = scalings["Range"].isna().to_numpy() & np.array([str(tag) in collapsed for tag in scalings.index])
+    scalings.loc[flat_throughout, "Range"] = 1.0
     return scalings
 
 
@@ -548,7 +550,7 @@ def dtw_core(
     :func:`~process_improve.batch.alignment_helpers.resolve_band`. The default
     ``None`` places no constraint.
     """
-    nt = test.shape[0]  # 'test' data; will be align to the 'reference' data
+    # The 'test' data will be aligned to the 'reference' data
     nr = ref.shape[0]
     if test.shape[1] != ref.shape[1]:
         raise ValueError(
@@ -571,7 +573,10 @@ def dtw_core(
         md_path,
         warping_path,
         distance,
-        normalized_distance=distance / (nr + nt),
+        # Each step of the path, a diagonal one too, adds one local distance (see
+        # `_banded_distance_matrix`), so the steps are what to divide by. `nr + nt` is the sum of the
+        # step weights when a diagonal step counts twice (Sakoe and Chiba's symmetric form).
+        normalized_distance=distance / len(md_path),
     )
 
 
@@ -611,8 +616,8 @@ def _batch_weights(aligned_batches: dict, batch_weighting: str) -> np.ndarray:
     and depresses their weights for every other batch. ``"huber"`` downweights such a
     batch in proportion to how far its alignment distance sits from the rest.
 
-    The distance used is each batch's ``normalized_distance``, which divides by the
-    summed path length and so compares across batches of unequal duration. It is turned
+    The distance used is each batch's ``normalized_distance``, the mean local distance along
+    its warping path, which compares across batches of unequal duration. It is turned
     into a robust z-score against the median and the MAD of the batch set, then passed
     through Huber's function: weight 1 inside the cutoff, falling off as ``1 / |z|``
     outside it.
@@ -847,6 +852,18 @@ def _tags_that_vary(batches: dict[str, pd.DataFrame], columns_to_align: list) ->
     return varies
 
 
+def _warn_if_not_converged(change: float, iterations: int, tolerance: float) -> None:
+    """Warn that :func:`batch_dtw` stopped at its last allowed iteration while the weights still moved."""
+    if change > tolerance:
+        warnings.warn(
+            f"batch_dtw stopped after {iterations} iterations, its maximum_iterations, before the weights settled: "
+            f"their last change was {change:.3g}, above the tolerance of {tolerance:g}. The alignment returned is "
+            "that of the last iteration. Raise maximum_iterations, or the tolerance.",
+            RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def batch_dtw(
     batches: dict[str, pd.DataFrame],
     columns_to_align: list,
@@ -875,7 +892,7 @@ def batch_dtw(
         Default settings are::
 
             {
-                "maximum_iterations": 25,  # stops here, even if not converged
+                "maximum_iterations": 25,  # stops here, with a warning if not converged
                 "tolerance": 0.1,          # convergence tolerance
                 "robust": True,            # use robust scaling
                 "show_progress": True,     # show a progress bar on stderr
@@ -903,6 +920,12 @@ def batch_dtw(
         gives 400) or change the maximum for a different scale. The delta no longer has to
         divide the maximum exactly: values such as ``0.3`` or ``7`` used to fail an
         assertion.
+
+        ``interpolate_method`` resamples each aligned batch onto that axis. The default, a cubic
+        spline, is smooth and can go past the values the batch had, most of all beside a step: a
+        valve that is 0 or 1 comes back between about -0.1 and 1.1. ``"linear"``, ``"nearest"``
+        and ``"previous"`` stay inside the range of the batch; choose one of them for set points,
+        valve positions and other tags that move in steps.
 
         ``weighting`` selects how a variable's deviation from the average trajectory is
         accumulated before the weight is taken as its reciprocal:
@@ -970,8 +993,9 @@ def batch_dtw(
 
         ``distances`` is a DataFrame indexed by batch identifier, with the ``Distance``
         and ``Normalized distance`` of each batch to the reference on the final
-        iteration. ``Normalized distance`` divides by the summed path length, so it is
-        comparable across batches of unequal duration. Use it to see which batches
+        iteration. ``Distance`` is the sum of the local distances along the warping path, and
+        ``Normalized distance`` is that sum divided by the number of steps of the path: the
+        mean local distance, so it is comparable across batches of unequal duration. Use it to see which batches
         aligned poorly, for instance ``outputs["distances"]["Normalized distance"]
         .nlargest(5)``.
 
@@ -1020,7 +1044,7 @@ def batch_dtw(
     # and everything after the loop reads its results. A tolerance at or above the norm of
     # the unit weights (the square root of the number of columns) used to skip it entirely.
     while iter_step == 0 or (
-        (np.linalg.norm(delta_weight) > settings["tolerance"]) and (iter_step <= settings["maximum_iterations"])
+        (np.linalg.norm(delta_weight) > settings["tolerance"]) and (iter_step < settings["maximum_iterations"])
     ):
         iter_step += 1
         logger.debug(
@@ -1065,6 +1089,8 @@ def batch_dtw(
         weight_vector = (next_weights / np.sum(next_weights) * np.sum(varies)).ravel()
         # If change in delta_weight is small, we terminate early; no need to fine-tune excessively.
         delta_weight = np.diag(weight_matrix) - weight_vector  # old - new
+
+    _warn_if_not_converged(float(np.linalg.norm(delta_weight)), iter_step, settings["tolerance"])
 
     # OK, the weights are found: now use the last iteration's result to get back to original
     # scaling for the trajectories
@@ -1220,6 +1246,11 @@ def resample_to_reference(
         Default settings are::
 
             {"interpolate_kind": "cubic"}  # any `kind` of scipy.interpolate.interp1d
+
+        The default, a cubic spline, is smooth and can go past the values the batch had, most of
+        all beside a step. ``"linear"``, ``"nearest"`` and ``"previous"`` stay inside the range of
+        the batch; choose one of them for set points, valve positions and other tags that move in
+        steps.
 
     Returns
     -------
@@ -1429,8 +1460,9 @@ def find_reference_batch(
     that duration. Unfolds that resampled data. Does PCA on the wide, unfolded data. Fits,
     by default, 4 components. Excludes all batches with Hotelling's T2 > 90% limit. Refits PCA
     with 4 components. Finds the batch which has the multivariate combination of scores which are
-    the smallest (i.e. closest to the model center) and ensures this batch has SPE < 50% of the
-    model limit.
+    the smallest (i.e. closest to the model center), among the batches whose SPE is below the
+    model's SPE limit at a confidence level of 50%, which is about the median SPE. When too few
+    batches pass, that level is raised in steps of 5%, up to 95%.
 
     Each PCA fits at most ``n - 2`` components to ``n`` batches, since with ``n - 1`` it passes
     through every batch and cannot rank them. With ``n - 2`` it leaves the residuals one direction,
@@ -1450,13 +1482,14 @@ def find_reference_batch(
         Default settings are::
 
             {
-                "robust": True,                    # use robust scaling
-                "subsample": 1,                    # use every sample
-                "method": "pca_most_average",      # most average batch from a crude PCA
+                "robust": True,                    # start from the batch of median, not mean, length
                 "n_components": 4,
                 "number_of_reference_batches": 1,  # only a single batch returned
                 "judged_rows": None,               # the T2 limit of the 90% screen
             }
+
+        ``"interpolate_kind"`` is passed to :func:`resample_to_reference`. Any other key, such as
+        the ``"subsample"`` of :func:`batch_dtw`, is accepted and has no effect here.
 
         ``"judged_rows"`` is passed to :meth:`PCA.hotellings_t2_limit` for the screen that
         leaves out the batches above the 90% T2 limit. Those are the batches the PCA was
@@ -1473,9 +1506,7 @@ def find_reference_batch(
 
     """
     default_settings: dict[str, int | float | str | bool] = {
-        "robust": True,  # use robust scaling
-        "subsample": 1,  # use every sample
-        "method": "pca_most_average",
+        "robust": True,  # start from the batch of median length
         "n_components": 4,
         "number_of_reference_batches": 1,
     }
@@ -1516,7 +1547,7 @@ def find_reference_batch(
         cast("str | None", settings.get("judged_rows")),
     )
 
-    # Finds batch with scores; and ensures this batch has SPE < 50% of the model limit.
+    # Finds batch with scores; and ensures this batch's SPE is below the limit at the 50% level.
     metrics = pd.DataFrame(
         {
             "HT2": pca_second.hotellings_t2_.iloc[:, -1],

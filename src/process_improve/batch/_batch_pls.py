@@ -33,6 +33,7 @@ from sklearn.metrics import r2_score
 from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted
 
+from ..multivariate._common import check_x_varies
 from ..multivariate._diagnostics import score_contributions as _score_contributions
 from ..multivariate._diagnostics import spe_contributions as _spe_contributions
 from ..multivariate._diagnostics import t2_contributions as _t2_contributions
@@ -45,7 +46,7 @@ from ..multivariate.plots import predictions_vs_observed_plot as _predictions_vs
 from ..multivariate.plots import score_plot as _score_plot
 from ..multivariate.plots import spe_plot as _spe_plot
 from ..multivariate.plots import t2_plot as _t2_plot
-from ._common import contribution_method, inner_method
+from ._common import contribution_method, inner_method, scale_constant_cells
 from ._online import (
     coerce_single_initial_conditions,
     forecast_frame,
@@ -56,7 +57,7 @@ from ._online import (
     stack_online_patterns,
     unfolded_layout,
 )
-from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide
+from .data_input import _batch_names, _without_batch_id, check_valid_batch_dict, dict_to_wide
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -92,9 +93,11 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         Scale each unfolded ``[Z | X]`` column to unit variance after
         centering. Centering always happens (it removes the average
         trajectory); set this to False to keep the columns in their centered,
-        unscaled units. The quality block ``Y`` is always centered and scaled
-        to unit variance internally, and every reported prediction is mapped
-        back to the original quality units.
+        unscaled units. A cell that is equal in every training batch takes the
+        scale of its tag, as in :class:`process_improve.batch.BatchPCA`. The
+        quality block ``Y`` is always centered and scaled to unit variance
+        internally, and every reported prediction is mapped back to the
+        original quality units.
     group_by_batch : bool, default=False
         Ordering of the unfolded column index, passed to
         :func:`process_improve.batch.dict_to_wide`.
@@ -261,8 +264,11 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         # with scale=False), so the centering/scaling constants are public
         # fitted attributes rather than internals of the PLS estimator.
         x_scaler = MCUVScaler().fit(wide)
+        check_x_varies([wide], explains_y=True)  # as BatchPCA: the error comes before a warning names the columns
         if not self.scale:
             x_scaler.scale_ = pd.Series(1.0, index=x_scaler.scale_.index)
+        else:
+            scale_constant_cells(x_scaler, wide, "BatchPLS")
         y_scaler = MCUVScaler().fit(y_aligned)
         x_mcuv = pd.DataFrame(x_scaler.transform(wide).to_numpy(), index=wide.index, columns=wide.columns)
         y_mcuv = pd.DataFrame(
@@ -392,7 +398,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         wide = self._scaled_wide(X, initial_conditions)
         diagnostics = self._pls.diagnose(wide)
         y_hat = self._y_scaler_own.inverse_transform(self._pls.predict(wide))
-        order = list(X.keys())
+        order = _batch_names(X)
         return Bunch(
             y_hat=y_hat.reindex(order),
             scores=diagnostics.scores.reindex(order),
@@ -473,7 +479,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         """
         wide = self._scaled_wide(X, initial_conditions)
         scaled = self._pls.prediction_interval(wide, conf_level=conf_level)
-        order = list(X.keys())
+        order = _batch_names(X)
         return Bunch(
             y_hat=self._y_scaler_own.inverse_transform(scaled.y_hat).reindex(order),
             lower=self._y_scaler_own.inverse_transform(scaled.lower).reindex(order),
@@ -488,7 +494,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         initial_conditions: pd.DataFrame | None = None,
     ) -> pd.DataFrame:
         """Return the batch-level PLS scores for ``X`` (in the input batch order)."""
-        return self._pls.transform(self._scaled_wide(X, initial_conditions)).reindex(list(X.keys()))
+        return self._pls.transform(self._scaled_wide(X, initial_conditions)).reindex(_batch_names(X))
 
     def predict_online(
         self,
@@ -701,6 +707,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
             raise ValueError("X is empty; at least one batch is needed.")
         if not Y.index.is_unique:
             raise ValueError("Y must have one row per batch identifier; its index is not unique.")
+        X = _without_batch_id(X)  # by name, as Y is indexed
         missing = [batch_id for batch_id in X if batch_id not in Y.index]
         if missing:
             raise ValueError(f"Y has no row for batch id(s) {missing[:5]}.")

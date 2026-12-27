@@ -42,7 +42,7 @@ from ..multivariate.plots import loading_plot as _loading_plot
 from ..multivariate.plots import score_plot as _score_plot
 from ..multivariate.plots import spe_plot as _spe_plot
 from ..multivariate.plots import t2_plot as _t2_plot
-from ._common import contribution_method, inner_method
+from ._common import contribution_method, inner_method, scale_constant_cells
 from ._online import (
     coerce_single_initial_conditions,
     forecast_frame,
@@ -51,7 +51,7 @@ from ._online import (
     stack_online_patterns,
     unfolded_layout,
 )
-from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide
+from .data_input import _batch_names, _without_batch_id, check_valid_batch_dict, dict_to_wide
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -88,6 +88,9 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         Scale each unfolded column to unit variance after centering. Centering
         always happens (it removes the average trajectory); set this to False
         to keep the columns in their centered, unscaled units.
+        A cell that is equal in every training batch has no standard deviation: it takes the
+        scale of its tag, the root-mean-square of the standard deviations of the tag's other cells
+        (or, for a set point, the standard deviation of the tag over the batch).
     group_by_batch : bool, default=False
         Ordering of the unfolded column index, passed to
         :func:`process_improve.batch.dict_to_wide`: ``False`` groups all time
@@ -252,6 +255,8 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         check_x_varies([wide], explains_y=False)  # as PCA refuses it when the caller fits it (#1144)
         if not self.scale:
             scaler.scale_ = pd.Series(1.0, index=scaler.scale_.index)
+        else:
+            scale_constant_cells(scaler, wide, "BatchPCA")
         mcuv = pd.DataFrame(scaler.transform(wide).to_numpy(), index=wide.index, columns=wide.columns)
 
         self._scaler = scaler
@@ -336,7 +341,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
             Batch-level scores, indexed by batch identifier, in the order of ``X``.
         """
         # In the caller's order, as BatchPLS gives it: unfolding sorts the rows by batch id (#1184).
-        return self._pca.transform(self._scaled_wide(X, initial_conditions).reindex(list(X)))
+        return self._pca.transform(self._scaled_wide(X, initial_conditions).reindex(_batch_names(X)))
 
     def fit_transform(
         self,
@@ -347,7 +352,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
     ) -> pd.DataFrame:
         """Fit the model and return the training batch scores, in the order of ``X``, as :meth:`transform` does."""
         self.fit(X, y, initial_conditions=initial_conditions)
-        return self.scores_.reindex(list(X))
+        return self.scores_.reindex(_batch_names(X))
 
     def diagnose(
         self,
@@ -376,7 +381,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
             :meth:`spe_limit` to flag abnormal batches. ``hotellings_t2``, the
             same DataFrame, is deprecated since 2.4.0 and is removed in 3.0.
         """
-        result = self._pca.diagnose(self._scaled_wide(X, initial_conditions).reindex(list(X)))
+        result = self._pca.diagnose(self._scaled_wide(X, initial_conditions).reindex(_batch_names(X)))
         return DiagnoseResult("batch.BatchPCA", **dict(result))
 
     def predict_online(
