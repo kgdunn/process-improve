@@ -204,8 +204,8 @@ can pass by chance.
 .. note::
 
    The original Wold PRESS-ratio cutoff, the ``threshold`` argument of
-   ``PCA.select_n_components``, is deprecated: passing it emits a
-   ``DeprecationWarning`` and the value is ignored. Use
+   ``PCA.select_n_components``, was removed in 2.0: passing it raises a
+   ``TypeError``. Use
    ``selection_rule="q2_increment"``, tuned with ``min_q2_increase``, for a
    comparable preference for parsimony.
 
