@@ -1062,7 +1062,8 @@ Also:
     runs fit, or with main effects and squares when it aims at those and its runs cannot fit the
     full quadratic model. The new study's ranges move along the steepest ascent. A factor whose
     effect the runs do not tell from the noise moves with them, and the page says that its range
-    may as well stay.
+    may as well stay. Center runs join the runs before in no block of their own, and the page
+    says that a shift of the process between the two days would look the same as curvature.
 - **The path past your ranges, as runs to make.** When better results lie past the ranges, the
   app lists four runs along the path of steepest ascent, each with its settings. You make
   them one at a time and stop at the first that does worse than the run before it. One

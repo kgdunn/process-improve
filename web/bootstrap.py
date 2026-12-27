@@ -13968,6 +13968,13 @@ def _run_reasons(kind: str, new: np.ndarray, factors: list[dict]) -> list[str]:
 #: How many center runs Learn adds to a design that has none: the library's own number.
 EXTRA_CENTER_RUNS = 3
 
+#: What center runs made after the first runs cannot tell: they are no block of their own (:data:`EXTENSIONS`), so the
+#: fit takes a shift of the process since then for curvature.
+CENTER_SHIFT = (
+    "If they are made on another day than the runs before, a shift of the process since then looks the same as "
+    "curvature: make one or two of the runs before again beside them, and see whether their results have moved too."
+)
+
 #: The option that marks a study Learn added runs to: runs as given, made by the page in random order within each set,
 #: rather than handed over in an order of their own.
 GROWN = "grown"
@@ -14120,14 +14127,16 @@ def _recommended_runs(request: dict, whole: dict, design: pd.DataFrame) -> dict[
     new = _coded(pd.DataFrame(found["runs"]), whole["factors"]).to_numpy(dtype=float)
     before = _coded(design, whole["factors"]).to_numpy(dtype=float)
     headline = found["headline"].replace("{", "{{").replace("}", "}}")
+    centers = found["action"] == "add_center_points"
     return {
         "kind": RECOMMENDED,
         "new": new,
         "label": f"Add these {len(new)} runs",
         "why": found["headline"],
-        "said": f"Runs {{first}} to {{last}} are the runs the results called for. {headline}",
+        "said": f"Runs {{first}} to {{last}} are the runs the results called for. {headline}"
+        + (f" {CENTER_SHIFT}" if centers else ""),
         "model": _grown_model(whole, np.vstack([before, new]), kinds),
-        "blocked": found["action"] != "add_center_points",
+        "blocked": not centers,
     }
 
 
@@ -14301,6 +14310,8 @@ def _shown_step(spec: dict, found: dict[str, Any]) -> dict[str, Any]:
     elif action in ADDED_STEPS:
         coded = _coded(pd.DataFrame(found["runs"]), spec["factors"]).to_numpy(dtype=float)
         shown |= {"does": "runs", "label": f"Add these {found['n_runs']} runs"}
+        if action == "add_center_points":
+            shown["reasons"] = [*shown["reasons"], CENTER_SHIFT]
         shown["outside_limits"] = not _runnable(spec, coded)
     elif action in ("widen_ranges", "move_region"):
         shown |= {"does": "study", "label": "Start a new study with these ranges", "ranges": _moved(spec, found)}
@@ -15346,9 +15357,9 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
             "label": f"Add {EXTRA_CENTER_RUNS} center runs",
             "why": (
                 "No run is at the center of the ranges. Runs there show whether the response curves between the low "
-                "and high settings, and their repeats estimate the noise."
+                f"and high settings, and their repeats estimate the noise. {CENTER_SHIFT}"
             ),
-            "said": "Runs {first} to {last} are at the center of the ranges, to test for curvature.",
+            "said": "Runs {first} to {last} are at the center of the ranges, to test for curvature. " + CENTER_SHIFT,
         }
     elif kind == "optimal":
         if not numeric:  # the exchange takes every factor as numeric

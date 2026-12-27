@@ -115,7 +115,9 @@ def test_center_runs_are_offered_to_a_two_level_design_without_any(api):
         "label": "Add 3 center runs",
         "why": (
             "No run is at the center of the ranges. Runs there show whether the response curves between the low and "
-            "high settings, and their repeats estimate the noise."
+            "high settings, and their repeats estimate the noise. If they are made on another day than the runs "
+            "before, a shift of the process since then looks the same as curvature: make one or two of the runs before "
+            "again beside them, and see whether their results have moved too."
         ),
         "model": "interactions",
         "blocked": False,
@@ -616,7 +618,29 @@ def test_center_runs_are_no_block_of_their_own(api):
     assert grown["spec"]["options"] == {"grown": True, "random_state": 42}
     sheet = run_sheet(grown)
     assert sheet[["T", "P", "F"]][8:].to_numpy().tolist() == [[175.0, 2.0, 15.0]] * 3
-    assert grown["facts"]["notes"][0] == "Runs 9 to 11 are at the center of the ranges, to test for curvature."
+    note = grown["facts"]["notes"][0]
+    assert note.startswith("Runs 9 to 11 are at the center of the ranges, to test for curvature. If they are made on")
+
+
+def test_center_runs_made_later_are_said_to_show_a_shift_as_curvature(api):
+    """A flat process that reads 3 units higher on the day of the center runs fails the lack-of-fit test."""
+    cube = make(api, design_type="full_factorial", factors=FACTORS, n_center_points=0)
+    (offer,) = [o for o in api.ok("api_next_runs", held_of(cube))["offers"] if o["kind"] == "center"]
+    grown = added(api, cube, "center")
+    x = coded(run_sheet(grown), FACTORS)
+    later = np.r_[np.zeros(8), np.full(3, 3.0)]
+    y = 50 + 2 * x["T"] + later + np.random.default_rng(5).normal(0, 0.3, len(x))
+    analysis = api.ok("api_analyze_runs", {**held_of(grown), "responses": y.round(2).tolist()})
+    assert analysis["lack_of_fit"]["significant"], "the shift, which is no curvature"
+    # The step the results of four corners call for says it too, and so does the note on the runs it adds.
+    info = {"response_info": {"goal": "maximize"}}
+    corners = make(api, design_type="full_factorial", factors=FACTORS[:2], n_center_points=0, **info)
+    request = {**held_of(corners), "responses": [4.1, 8.3, 2.2, 7.6]}
+    step = api.ok("api_next_runs", request)["recommendation"]
+    assert step["action"] == "add_center_points"
+    called = api.ok("api_add_runs", {**request, "kind": "recommended"})
+    for said in (offer["why"], grown["facts"]["notes"][0], step["reasons"][-1], called["facts"]["notes"][0]):
+        assert "a shift of the process since then looks the same as curvature" in said
 
 
 def test_runs_chosen_for_the_aim_let_its_model_be_fitted(api, bootstrap):
