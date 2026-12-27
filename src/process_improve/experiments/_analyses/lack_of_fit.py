@@ -12,19 +12,19 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve.experiments.designs_utils import BLOCK_COL, WHOLE_PLOT_COL
 
+from ._shared import as_settings
+
 
 def pure_error(design_df: pd.DataFrame, response_col: str, group_cols: list[str]) -> tuple[float, int]:
     """Pure-error sum of squares and degrees of freedom from runs replicated over ``group_cols``.
 
-    Replicates are found on ROUNDED factor values: a coded -> actual -> coded round
-    trip can perturb the last few bits, which would silently split replicates into
-    distinct groups under exact matching. Rows with a missing response do not count.
+    Replicates are found on settings equal to rounding (:func:`~._shared.as_settings`): a
+    coded -> actual -> coded round trip can perturb the last few bits, which would silently
+    split replicates into distinct groups under exact matching. Rows with a missing response
+    do not count.
     """
     data = design_df[design_df[response_col].notna()]
-    group_frame = data[group_cols].copy()
-    for col in group_cols:
-        if pd.api.types.is_numeric_dtype(group_frame[col]):
-            group_frame[col] = group_frame[col].astype(float).round(8)
+    group_frame = as_settings(data[group_cols])
     groups = data.groupby([group_frame[c] for c in group_cols], sort=False)
 
     ss_pure_error = 0.0

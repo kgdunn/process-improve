@@ -16,7 +16,7 @@ import pandas as pd
 from patsy import build_design_matrices
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
-from ._shared import critical_value
+from ._shared import as_settings, critical_value
 from .transforms import to_model_scale, to_original_scale
 
 
@@ -106,11 +106,15 @@ def _in_response_units(record: dict[str, float], info: dict[str, Any]) -> dict[s
     return out
 
 
-def _groups_of_settings(new_points: pd.DataFrame) -> list[list[int]]:
-    """Return the positions of the new points grouped by identical settings, in order of first appearance."""
+def _groups_of_settings(new_points: pd.DataFrame, runs: pd.DataFrame) -> list[list[int]]:
+    """Return the positions of the new points grouped by equal settings, in order of first appearance.
+
+    They are equal to rounding, as those of replicates are (:func:`~._shared.as_settings`), beside the range each
+    factor has in ``runs`` and the new points together.
+    """
     groups: dict[tuple[Any, ...], list[int]] = {}
-    for i, row in enumerate(new_points.itertuples(index=False, name=None)):
-        key = tuple(round(v, 9) if isinstance(v, float) else v for v in row)
+    for i, row in enumerate(as_settings(new_points, runs).itertuples(index=False, name=None)):
+        key = tuple(None if pd.isna(v) else v for v in row)  # a point that names no block has a missing value there
         groups.setdefault(key, []).append(i)
     return list(groups.values())
 
@@ -148,7 +152,7 @@ def _mean_tests(
     counts = np.ones(len(new_points)) if weights is None else np.asarray(weights, dtype=float)
     settings = new_points if weights is None else new_points.drop(columns=weights.name)
     tests = []
-    for members in _groups_of_settings(settings):
+    for members in _groups_of_settings(settings, ols_result.model.data.frame):
         first = summary.iloc[members[0]]
         predicted = float(first["mean"])
         half = mean_half_width(ols_result, float(first["mean_se"]), counts[members].sum(), alpha)

@@ -16,7 +16,7 @@ from patsy import ModelDesc, Term
 from scipy import stats
 from statsmodels.regression.linear_model import OLS, OLSResults, RegressionResultsWrapper
 
-from process_improve._linalg import is_negligible
+from process_improve._linalg import is_negligible, relative_tolerance
 from process_improve.experiments.designs_utils import BLOCK_COL
 
 
@@ -311,3 +311,32 @@ def with_block_contrasts(rhs: str, contrasts: Sequence[str]) -> str:
     ]
     intercept = any(not term.factors for term in terms)
     return " + ".join([*([] if intercept else ["0"]), *written])
+
+
+def as_settings(frame: pd.DataFrame, runs: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Return the settings of ``frame`` with those that differ by rounding made equal, column by column.
+
+    A setting can come back from coding and decoding with its last digits changed, and rows are told to be
+    replicates by equal settings. Two numbers are one setting when they are apart by no more than rounding beside
+    the range of their column, or by the last digits of its largest value. A fixed number of decimals was a
+    different rule in each unit: a pressure of 1e-9 to 5e-9 bar was one setting. ``runs`` gives the range where the
+    rows of ``frame`` are few, such as three new runs at one setting. A missing setting stays missing.
+    """
+    out = frame.copy()
+    for name in frame.columns:
+        if not pd.api.types.is_float_dtype(frame[name]):
+            continue
+        values = frame[name].to_numpy(dtype=float)
+        every = values
+        if runs is not None and name in runs and pd.api.types.is_numeric_dtype(runs[name]):
+            every = np.concatenate([values, runs[name].to_numpy(dtype=float)])
+        found = np.unique(every[np.isfinite(every)])
+        if not found.size:
+            continue
+        apart = max(relative_tolerance(np.ptp(found)), 8 * np.finfo(float).eps * float(np.abs(found).max()))
+        first = found[np.concatenate([[True], np.diff(found) > apart])]  # the least value of each setting
+        known = np.isfinite(values)
+        out[name] = np.where(
+            known, first[np.searchsorted(first, np.where(known, values, 0.0), side="right") - 1], values
+        )
+    return out
