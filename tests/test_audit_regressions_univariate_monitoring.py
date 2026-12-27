@@ -64,7 +64,10 @@ class TestGeneralizedESD:
 
 
 class TestMedianConfidenceInterval:
-    """The robust CI must use the median's standard error, sqrt(pi/2) * sigma / sqrt(n)."""
+    """The robust CI must use the median's standard error, sqrt(pi/2) * sigma / sqrt(n) in a large sample.
+
+    A small sample takes corrections (UNI-06), which at n = 200 make the interval 0.7% wider.
+    """
 
     def test_robust_interval_carries_median_se_factor(self) -> None:
         rng = np.random.default_rng(2)
@@ -72,8 +75,8 @@ class TestMedianConfidenceInterval:
         robust = univariate.confidence_interval(data, "v", conflevel=0.95, style="robust")
         mad = univariate.median_absolute_deviation(data["v"].to_numpy(), nan_policy="omit")
         n = 200
-        c_t = univariate.t_value(0.975, n - 1)
-        expected_half_width = c_t * mad * np.sqrt(np.pi / 2.0) / np.sqrt(n)
+        c_t = univariate.t_value(0.975, (n - 1) / 2)
+        expected_half_width = c_t * mad * n / (n - 0.8) * np.sqrt(np.pi / 2.0) / np.sqrt(n + 1.3)
         observed_half_width = (robust[1] - robust[0]) / 2.0
         assert observed_half_width == pytest.approx(expected_half_width, rel=1e-12)
 

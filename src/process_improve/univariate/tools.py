@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from process_improve.tool_spec import clean, get_tool_specs, tool_spec
 from process_improve.univariate.metrics import (
     Sn,
+    _median_margin,
     detect_outliers_esd,
     median_absolute_deviation,
     summary_stats,
@@ -408,8 +409,8 @@ class ConfidenceIntervalInput(BaseModel):
     method: Literal["robust", "classical"] = Field(
         "robust",
         description=(
-            "'robust' (default): median +/- t * MAD * sqrt(pi/2) / sqrt(n); MAD estimates sigma, "
-            "and sqrt(pi/2) is the asymptotic standard error factor of the median. "
+            "'robust' (default): the interval of the median, from the median absolute deviation (MAD) and t on "
+            "(n - 1) / 2 degrees of freedom, corrected for small samples. "
             "'classical': mean +/- t * std / sqrt(n)."
         ),
     )
@@ -422,7 +423,8 @@ class ConfidenceIntervalInput(BaseModel):
         "The 'robust' method (default) uses the median as center and MAD as spread estimate, "
         "making it resistant to outliers. "
         "The 'classical' method uses the mean and standard deviation. "
-        "The interval is computed using the t-distribution to account for small samples."
+        "Both use the t-distribution, and for normal data hold the center about as often as the confidence level "
+        "says, from 3 values up."
     ),
     input_model=ConfidenceIntervalInput,
     examples="""
@@ -441,15 +443,11 @@ def confidence_interval_tool(spec: ConfidenceIntervalInput) -> dict:
     n = len(arr_clean)
     if spec.method == "robust":
         center = float(np.median(arr_clean))
-        # sqrt(pi/2): the asymptotic standard error of the MEDIAN is
-        # sigma * sqrt(pi/2) / sqrt(n); MAD("normal") estimates sigma.
-        # Mirrors univariate.metrics.confidence_interval.
-        spread = float(median_absolute_deviation(arr_clean)) * float(np.sqrt(np.pi / 2.0))
+        margin = float(_median_margin(n, float(median_absolute_deviation(arr_clean)), spec.confidence_level))
     else:
         center = float(np.mean(arr_clean))
-        spread = float(np.std(arr_clean, ddof=1))
-    ct = float(t_value(1 - (1 - spec.confidence_level) / 2, n - 1))
-    margin = ct * spread / np.sqrt(n)
+        ct = float(t_value(1 - (1 - spec.confidence_level) / 2, n - 1))
+        margin = ct * float(np.std(arr_clean, ddof=1)) / np.sqrt(n)
     return clean(
         {
             "lower": center - margin,

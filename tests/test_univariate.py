@@ -1170,6 +1170,31 @@ def test_ttest_from_df_forwards_equal_var() -> None:
     assert welch["Pooled std dev"].isna().all()
 
 
+@pytest.mark.parametrize("conflevel", [0.9, 0.95, 0.99])
+@pytest.mark.parametrize("n", [5, 10, 20, 50])
+def test_the_robust_interval_holds_the_median_as_often_as_it_says(n: int, conflevel: float) -> None:
+    """20 000 normal samples: at 95% the interval held the median 86.6% of the time at n = 5, and 92.2% at n = 10."""
+    x = np.random.default_rng(n).standard_normal((20_000, n))
+    median = np.median(x, axis=1)
+    mad = np.median(np.abs(x - median[:, None]), axis=1) / stats.norm.ppf(0.75)
+    margin = univariate._median_margin(n, mad, conflevel)
+    assert -0.006 < np.mean(np.abs(median) <= margin) - conflevel < 0.010
+    low, high = univariate.confidence_interval(pd.DataFrame({"x": x[0]}), "x", conflevel=conflevel)
+    assert (low, high) == pytest.approx((median[0] - margin[0], median[0] + margin[0]))
+    tool = execute_tool_call("confidence_interval", {"values": x[0].tolist(), "confidence_level": conflevel})
+    assert (tool["lower"], tool["upper"]) == pytest.approx((low, high))
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 6, 7, 8, 9])
+def test_the_corrections_of_the_robust_interval_are_those_of_normal_samples(n: int) -> None:
+    """The MAD, corrected, averages the standard deviation, 1, and the interval of a small sample is not too short."""
+    x = np.random.default_rng(100 + n).standard_normal((100_000, n))
+    median = np.median(x, axis=1)
+    mad = np.median(np.abs(x - median[:, None]), axis=1) / stats.norm.ppf(0.75)
+    assert np.mean(mad) * univariate._MAD_SMALL_SAMPLE[n] == pytest.approx(1.0, abs=0.015)
+    assert np.mean(np.abs(median) <= univariate._median_margin(n, mad, 0.95)) > 0.945
+
+
 @pytest.mark.parametrize("style", ["Robust", "REGULAR", "regular", "robust"])
 def test_confidence_interval_accepts_known_styles(style: str) -> None:
     """#561: both documented styles work, in any case."""
