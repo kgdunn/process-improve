@@ -498,9 +498,11 @@ def _pca_ckf_press(
     ekf holds out individual cells and imputes them, so nothing held out reaches the model
     at all.
 
-    On a 60-by-12 block of pure noise, ekf returns a negative Q2 at every component count,
-    as it must when there is nothing to predict; ckf on the same block returns **+0.017**
-    at one component. That is the leakage, and a test pins it.
+    On 60-by-12 blocks of pure noise, ekf gave a negative Q2 at every component count in 200
+    draws, as it must when there is nothing to predict. ckf gave a higher Q2 in every one: at one
+    component it averages -0.02, and is above 0 in 20% of 500 draws. On 30-by-20 blocks it
+    averages **+0.05**, and more with each component up to five. That is the leakage, and a test
+    pins one block with a Q2 above 0.
 
     ckf is offered anyway, for two reasons: a great deal of published chemometrics uses
     it, so a number that has to line up with a paper may need it, and it costs one
