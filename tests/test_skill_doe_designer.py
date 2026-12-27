@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import importlib.util
+import inspect
 import itertools
 import json
 import re
@@ -19,7 +20,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.experiments.analysis import _ANALYSIS_REGISTRY
+from process_improve.experiments.analysis import _ANALYSIS_REGISTRY, analyze_experiment
 from process_improve.tool_spec import discover_tools, execute_tool_call, get_tool_specs
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "doe-designer"
@@ -342,3 +343,17 @@ def test_verify_design_fails_a_design_below_the_resolution_asked_for(tmp_path, c
     code, printed = _verified(design, tmp_path, capsys, "--require-resolution", "4")
     assert code == 3
     assert "resolution 3 is below the required 4. Main effects are clear of each other but aliased" in printed
+
+
+# ---------------------------------------------------------------------------
+# Statements about one tool's inputs and results
+# ---------------------------------------------------------------------------
+
+
+def test_the_skill_says_which_analysis_takes_a_known_sigma(specs):
+    said = "Leave `sigma_known` false for an analysis with the `analyze_experiment` tool, which takes no sigma"
+    assert said in _flat(_text("references", "verification.md"))
+    assert "sigma" not in specs["analyze_experiment"]["input_schema"]["properties"]
+    assert "sigma" in inspect.signature(analyze_experiment).parameters
+    for tool in ("evaluate_design", "compare_designs", "visualize_doe"):
+        assert "sigma_known" in specs[tool]["input_schema"]["properties"]

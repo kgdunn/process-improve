@@ -106,9 +106,11 @@ Pull these from `evaluate_design` when they are relevant:
   40% power will probably waste the whole budget. Report it *before* the runs
   happen, when it can still change the plan. `replicates_for_power` gives the
   copies of the design, and the runs, that each test needs to reach
-  `target_power` (0.8 by default). Pass `sigma_known=True` when the analysis will
-  be given sigma from past records rather than estimate it from the runs;
-  `compare_designs` and the `power_curve` plot take it too. For a split-plot
+  `target_power` (0.8 by default). Leave `sigma_known` false for an analysis with
+  the `analyze_experiment` tool, which takes no sigma and always estimates it from
+  the runs; pass true only when the Python function `analyze_experiment` will be
+  given a `sigma` known from past records. `compare_designs` and the `power_curve`
+  plot take `sigma_known` too. For a split-plot
   design pass `random_effects={"WholePlot": ratio}`, with the ratio the design
   records in `metadata["whole_plot_variance_ratio"]`; the `power_curve`,
   `fds_plot` and `prediction_variance` plots take it as `evaluate_design` does.
