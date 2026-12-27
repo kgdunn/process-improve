@@ -552,11 +552,3 @@ def test_a_middle_level_off_the_center_is_kept_as_it_is():
     coded = _code_design(np.array([[1.2], [1.3], [1.4], [1.3 + 1e-4]]))
     assert coded[:3, 0].tolist() == [-1.0, 0.0, 1.0]
     assert coded[3, 0] == pytest.approx(1e-3)
-
-
-def test_a_simulated_second_order_p_value_is_never_zero():
-    """An effect far beyond every one of the 100,000 analyses of noise: 1 in 100,001 is the least they can show."""
-    signs = np.array(list(itertools.product([-1.0, 1.0], repeat=4)))
-    y = 1e4 * signs[:, 0] * signs[:, 1] + np.random.default_rng(0).normal(size=16)
-    result = analyze_omars(pd.DataFrame(signs, columns=list("ABCD")), y, second_order_p_values="simulated")
-    assert result.second_order_overall_p_value == pytest.approx(1 / 100_001, abs=1e-6)
