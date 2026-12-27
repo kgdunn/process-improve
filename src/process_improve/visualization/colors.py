@@ -1,8 +1,19 @@
 """DOE color palettes shared across both backends.
 
-Provides consistent, accessible colors for all DOE plot types.
-The palettes are designed for readability on white backgrounds and
-are colorblind-friendly where possible.
+Provides consistent colors for all DOE plot types, for a white background.
+
+The maps of a surface, :data:`COLOR_MAPS` and :data:`DIVERGING_COLOR_MAPS`, read for a
+reader who does not tell red from green. The colors of separate things do not all:
+
+- :data:`FACTOR_COLORS`: the first and the fifth, blue and violet, are all but one color to a
+  reader with deuteranopia, and the first and the ninth, blue and indigo, are close for every reader.
+- :data:`DOE_PALETTE`: so are ``"primary"`` and ``"secondary"``, which are those same blue and violet.
+  ``"positive"`` and ``"negative"``, a green and a red, stay apart, by much less with protanopia.
+
+A plot that sets one of these pairs side by side needs a second cue, such as a dash or a symbol.
+The ``pi_journal`` theme's colors, which a trace takes when none is set for it, are the Okabe-Ito
+palette and stay apart for these readers; the plots of designed experiments set their own.
+``tests/test_palettes_under_color_deficiency.py`` holds the distances, by simulation.
 """
 
 from __future__ import annotations
