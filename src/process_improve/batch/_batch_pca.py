@@ -51,7 +51,7 @@ from ._online import (
     stack_online_patterns,
     unfolded_layout,
 )
-from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide
+from .data_input import _batch_names, _without_batch_id, check_valid_batch_dict, dict_to_wide
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -341,7 +341,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
             Batch-level scores, indexed by batch identifier, in the order of ``X``.
         """
         # In the caller's order, as BatchPLS gives it: unfolding sorts the rows by batch id (#1184).
-        return self._pca.transform(self._scaled_wide(X, initial_conditions).reindex(list(X)))
+        return self._pca.transform(self._scaled_wide(X, initial_conditions).reindex(_batch_names(X)))
 
     def fit_transform(
         self,
@@ -352,7 +352,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
     ) -> pd.DataFrame:
         """Fit the model and return the training batch scores, in the order of ``X``, as :meth:`transform` does."""
         self.fit(X, y, initial_conditions=initial_conditions)
-        return self.scores_.reindex(list(X))
+        return self.scores_.reindex(_batch_names(X))
 
     def diagnose(
         self,
@@ -381,7 +381,7 @@ class BatchPCA(TransformerMixin, BaseEstimator):
             :meth:`spe_limit` to flag abnormal batches. ``hotellings_t2``, the
             same DataFrame, is deprecated since 2.4.0 and is removed in 3.0.
         """
-        result = self._pca.diagnose(self._scaled_wide(X, initial_conditions).reindex(list(X)))
+        result = self._pca.diagnose(self._scaled_wide(X, initial_conditions).reindex(_batch_names(X)))
         return DiagnoseResult("batch.BatchPCA", **dict(result))
 
     def predict_online(

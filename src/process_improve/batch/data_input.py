@@ -95,20 +95,49 @@ def check_valid_batch_dict(in_dict: dict, no_nan: bool = False) -> bool:
     return bool(check)
 
 
+def _batch_names(in_dict: dict) -> list:
+    """
+    Return the name of each batch, in the order of the dictionary: the one row it gets when it is unfolded.
+
+    The name is the batch's key or, when its frame has a ``batch_id`` column that says otherwise,
+    the value of that column: batches numbered again, after one was taken out, keep their names.
+
+    Raises
+    ------
+    ValueError
+        If the ``batch_id`` column of one frame names more than one batch, or if two frames have
+        the same name. Unfolded, such rows were split or averaged without a word.
+    """
+    named: dict = {}
+    for key, batch in in_dict.items():
+        name = key
+        if "batch_id" in batch:
+            values = batch["batch_id"].drop_duplicates().tolist()
+            if len(values) > 1:
+                raise ValueError(
+                    f"The `batch_id` column of batch {key} names more than one batch: {values[:5]}. Give each "
+                    "batch a frame of its own; `melted_to_dict` splits a frame that holds several."
+                )
+            name = values[0] if values and values[0] != key else key
+        if name in named:
+            raise ValueError(
+                f"Batches {named[name]} and {key} have the same name, {name}, from their `batch_id` column. "
+                "Correct that column, or drop it to name the batches by their keys."
+            )
+        named[name] = key
+    return list(named)
+
+
 def _without_batch_id(in_dict: dict) -> dict:
-    """Return the batches without a ``batch_id`` column, when in every batch it only repeats the batch's own key.
+    """Return the batches by name (see :func:`_batch_names`), without a ``batch_id`` column.
 
     :func:`~process_improve.batch.batch_dtw` puts that column first in every frame it returns. It
-    names the batch and is not a tag, and with text identifiers it is not a number either. Batches
-    with other keys than their column, such as those numbered again after one was taken out, are
-    returned as they came: :func:`dict_to_wide` then names the rows by the column.
+    names the batch and is not a tag, and with text identifiers it is not a number either.
     """
-    if all(
-        "batch_id" in batch and all(value == batch_id for value in batch["batch_id"].unique())
-        for batch_id, batch in in_dict.items()
-    ):
-        return {batch_id: batch.drop(columns="batch_id") for batch_id, batch in in_dict.items()}
-    return in_dict
+    return {
+        name: batch.drop(columns="batch_id", errors="ignore")
+        for name, batch in zip(_batch_names(in_dict), in_dict.values(), strict=True)
+    }
 
 
 def dict_to_melted(
@@ -116,24 +145,36 @@ def dict_to_melted(
     insert_batch_id_column: bool = True,
     insert_sequence_column: bool = False,
 ) -> pd.DataFrame:
-    """Reverse of `melted_to_dict`."""
+    """
+    Stack the batches vertically in one frame: the reverse of :func:`melted_to_dict`.
+
+    The batches need not be aligned: each may have its own number of samples.
+
+    Parameters
+    ----------
+    in_df : dict
+        Standard batch-data dictionary: keys are batch identifiers, values are per-batch dataframes.
+    insert_batch_id_column : bool, optional
+        Add a ``batch_id`` column with each batch's key. A frame that has such a column keeps it.
+    insert_sequence_column : bool, optional
+        Add a ``_sequence_`` column with the sample number within each batch, from 0.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per sample of every batch, in the order of the dictionary, each with the index
+        label it had.
+    """
     batch_id_col = "batch_id"
     all_batches = []
-    num_rows = 0
-    for idx, (batch_id, batch) in enumerate(in_df.items()):
-        if idx == 0:
-            num_rows = batch.shape[0]
-            sequence = np.arange(0, num_rows)
-        if num_rows != batch.shape[0]:
-            raise ValueError("All batches must have the same number of samples")
-
+    for batch_id, batch in in_df.items():
         subset = batch.copy()
 
         if insert_batch_id_column and batch_id_col not in batch:
             subset.insert(0, batch_id_col, batch_id)
 
         if insert_sequence_column:
-            subset.insert(0, "_sequence_", sequence)
+            subset.insert(0, "_sequence_", np.arange(batch.shape[0]))
 
         all_batches.append(subset)
 
@@ -152,7 +193,8 @@ def dict_to_wide(in_df: dict, group_by_batch: bool = False) -> pd.DataFrame:
     ----------
     in_df : dict
         Standard batch-data dictionary: keys are batch identifiers, values are
-        per-batch dataframes with identical columns.
+        per-batch dataframes with identical columns. A ``batch_id`` column in a
+        frame is not a tag: its value names the batch's row, in place of the key.
     group_by_batch : bool, optional
         Controls the ordering of the hierarchical column index.
 
@@ -165,9 +207,24 @@ def dict_to_wide(in_df: dict, group_by_batch: bool = False) -> pd.DataFrame:
     -------
     pd.DataFrame
         Wide-format dataframe, one row per batch, with a 2-level column index.
+        The rows are sorted by batch name, and the tags alphabetically. A cell
+        that is missing in every batch keeps its column.
+
+    Raises
+    ------
+    ValueError
+        If the batches differ in their number of samples, or if the ``batch_id``
+        columns give two batches one name, or one batch two.
     """
-    out_df = dict_to_melted(in_df=in_df, insert_batch_id_column=True, insert_sequence_column=True)
-    aligned_wide_df = out_df.pivot_table(index="batch_id", columns="_sequence_")
+    lengths = {batch_id: batch.shape[0] for batch_id, batch in in_df.items()}
+    if len(set(lengths.values())) > 1:
+        raise ValueError(
+            "All batches must have the same number of samples to be unfolded; align them first. The shortest has "
+            f"{min(lengths.values())} and the longest {max(lengths.values())}."
+        )
+    out_df = dict_to_melted(in_df=_without_batch_id(in_df), insert_sequence_column=True)
+    # One value per cell, so nothing is averaged: `_without_batch_id` gave every batch a name of its own.
+    aligned_wide_df = out_df.pivot_table(index="batch_id", columns="_sequence_", dropna=False)
     aligned_wide_df.columns = aligned_wide_df.columns.set_names(["tag", "sequence"])
     if group_by_batch:
         aligned_wide_df = aligned_wide_df.swaplevel("tag", "sequence", axis=1).sort_index(axis=1)

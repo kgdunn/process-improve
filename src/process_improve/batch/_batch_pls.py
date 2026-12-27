@@ -56,7 +56,7 @@ from ._online import (
     stack_online_patterns,
     unfolded_layout,
 )
-from .data_input import _without_batch_id, check_valid_batch_dict, dict_to_wide
+from .data_input import _batch_names, _without_batch_id, check_valid_batch_dict, dict_to_wide
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Hashable
@@ -396,7 +396,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         wide = self._scaled_wide(X, initial_conditions)
         diagnostics = self._pls.diagnose(wide)
         y_hat = self._y_scaler_own.inverse_transform(self._pls.predict(wide))
-        order = list(X.keys())
+        order = _batch_names(X)
         return Bunch(
             y_hat=y_hat.reindex(order),
             scores=diagnostics.scores.reindex(order),
@@ -477,7 +477,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         """
         wide = self._scaled_wide(X, initial_conditions)
         scaled = self._pls.prediction_interval(wide, conf_level=conf_level)
-        order = list(X.keys())
+        order = _batch_names(X)
         return Bunch(
             y_hat=self._y_scaler_own.inverse_transform(scaled.y_hat).reindex(order),
             lower=self._y_scaler_own.inverse_transform(scaled.lower).reindex(order),
@@ -492,7 +492,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         initial_conditions: pd.DataFrame | None = None,
     ) -> pd.DataFrame:
         """Return the batch-level PLS scores for ``X`` (in the input batch order)."""
-        return self._pls.transform(self._scaled_wide(X, initial_conditions)).reindex(list(X.keys()))
+        return self._pls.transform(self._scaled_wide(X, initial_conditions)).reindex(_batch_names(X))
 
     def predict_online(
         self,
@@ -705,6 +705,7 @@ class BatchPLS(RegressorMixin, BaseEstimator):
             raise ValueError("X is empty; at least one batch is needed.")
         if not Y.index.is_unique:
             raise ValueError("Y must have one row per batch identifier; its index is not unique.")
+        X = _without_batch_id(X)  # by name, as Y is indexed
         missing = [batch_id for batch_id in X if batch_id not in Y.index]
         if missing:
             raise ValueError(f"Y has no row for batch id(s) {missing[:5]}.")

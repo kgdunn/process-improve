@@ -361,6 +361,46 @@ def test_the_spe_limit_for_new_batches_is_near_its_level_on_them() -> None:
     assert np.mean(beyond["fitted"]) > 0.08
 
 
+@pytest.mark.parametrize("text_names", [False, True], ids=["number-names", "text-names"])
+def test_every_result_names_batches_numbered_again_by_their_batch_id_column(text_names: bool) -> None:
+    """Scores, predictions and limits are the same as for the frames keyed by those names (BAT-08).
+
+    The rows were looked up by the dictionary's keys, so most of them came back as NaN, and names
+    that are text were refused.
+    """
+    named = {f"run {i}" if text_names else i: b for i, b in enumerate(_synthetic_good_batches(8).values(), 101)}
+    again = dict(enumerate((b.assign(batch_id=name) for name, b in named.items()), 1))
+    rng = np.random.default_rng(0)
+    y = pd.DataFrame({"q": rng.normal(size=8)}, index=list(named))
+    z = pd.DataFrame({"charge": rng.normal(size=8)}, index=list(named))
+
+    pca, plain = (BatchPCA(n_components=2).fit(x, initial_conditions=z) for x in (again, named))
+    assert pca.batch_ids_ == list(named)
+    calls = [
+        lambda m, x: m.transform(x, initial_conditions=z),
+        lambda m, x: m.diagnose(x, initial_conditions=z).scores,
+        lambda _, x: BatchPCA(n_components=2).fit_transform(x, initial_conditions=z),
+        lambda m, x: pd.Series(BatchMonitor(m).fit(x, initial_conditions=z).spe_limit_over_time_),
+    ]
+    for call in calls:
+        found, expected = call(pca, again), call(plain, named)
+        assert not np.isnan(expected.to_numpy()).any()
+        np.testing.assert_allclose(found.to_numpy(), expected.to_numpy(), rtol=1e-9)
+        assert list(found.index) == list(expected.index)
+
+    pls, plain = (BatchPLS(n_components=2).fit(x, y) for x in (again, named))
+    for call in (
+        lambda m, x: m.transform(x),
+        lambda m, x: m.predict(x).y_hat,
+        lambda m, x: m.prediction_interval(x).lower,
+        lambda m, x: m.online_rmse(x, y),
+    ):
+        found, expected = call(pls, again), call(plain, named)
+        assert not np.isnan(expected.to_numpy()).any()
+        np.testing.assert_allclose(found.to_numpy(), expected.to_numpy(), rtol=1e-9)
+        assert list(found.index) == list(expected.index)
+
+
 def _stuck_at_the_start(units: float) -> tuple[dict, dict]:
     """Twenty batches whose first sample of ``a`` is 5.0 in all of them, ``a`` in some units, and a 21st that is not."""
     rng = np.random.default_rng(11)
