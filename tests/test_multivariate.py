@@ -7615,6 +7615,19 @@ def test_score_plot_3d_with_highlights(fixture_pca_for_plots: PCA) -> None:
     assert len(fig.data) >= 2
 
 
+@pytest.mark.parametrize("components", [(1, 2, 3), (3, 1, 2)])
+def test_score_plot_3d_names_the_component_on_each_axis(
+    fixture_pca_for_plots: PCA, components: tuple[int, int, int]
+) -> None:
+    """#1992: the second axis was given the title of the first, though it drew the second component."""
+    fig = fixture_pca_for_plots.score_plot(*components)
+    scene, scores = fig.layout.scene, fixture_pca_for_plots.scores_
+    titles = [axis.title.text for axis in (scene.xaxis, scene.yaxis, scene.zaxis)]
+    assert titles == [f"PC {component}" for component in components]
+    for drawn, component in zip((fig.data[0].x, fig.data[0].y, fig.data[0].z), components, strict=True):
+        np.testing.assert_array_equal(drawn, scores[component])
+
+
 @pytest.mark.parametrize("plot_method", ["score_plot", "spe_plot", "t2_plot"])
 def test_highlight_key_must_be_json(fixture_pca_for_plots: PCA, plot_method: str) -> None:
     """A non-JSON ``items_to_highlight`` key raises a clear ValueError.

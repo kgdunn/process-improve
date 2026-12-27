@@ -421,7 +421,7 @@ def score_plot(  # noqa: PLR0913
         fig.update_layout(
             scene=dict(
                 xaxis=fig.to_dict()["layout"]["xaxis"],
-                yaxis=fig.to_dict()["layout"]["xaxis"],
+                yaxis=fig.to_dict()["layout"]["yaxis"],
                 zaxis=dict(
                     title_text=f"PC {pc_depth}",
                     mirror=True,
