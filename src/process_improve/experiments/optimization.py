@@ -1946,6 +1946,34 @@ def _multistart_results(
     return sorted(results, key=lambda res: res.fun)
 
 
+#: The gain, as a fraction of what D varies over the starts, from which a search is taken to have stopped short.
+_STOPPED_SHORT = 0.01
+
+
+def _searched_to_the_end(
+    objective: Callable[[np.ndarray], float],
+    space: _SearchSpace,
+    accept: Callable[[np.ndarray], bool],
+    tight: dict[str, Any],
+) -> list[optimize.OptimizeResult]:
+    """Search on the composite desirability, and again with *tight* options where the first search stopped short.
+
+    SLSQP stops at a change of 1e-6 in D. Limits far beyond what a response can reach leave D nearly level over
+    the whole region, and that is then met anywhere. Going on from the best setting tells: where that gains more than
+    :data:`_STOPPED_SHORT` of what D varies over the starts, they are searched with *tight*. A smaller gain, along a
+    factor of small effect, leaves the results as found: a kept study opens with the settings it showed.
+    """
+    results = _multistart_results(objective, space, accept)
+    if not results or results[0].fun <= _TIED - 1.0:
+        return results
+    best = results[0]
+    further = _multistart_results(objective, replace(space, starts=[best.x]), accept, tight)
+    varies = float(np.ptp([objective(start) for start in space.starts]))
+    if further and best.fun - further[0].fun > _STOPPED_SHORT * varies:
+        return _multistart_results(objective, space, accept, tight)
+    return results
+
+
 def _best_set_of_factors(
     objective: Callable[[np.ndarray], float],
     space: _SearchSpace,
@@ -2465,18 +2493,18 @@ def _optimize_desirability(  # noqa: PLR0913
         space = _at_levels(space, labels, factor_names)
         space.constraints.extend(limits)
         space.starts[:0] = _first_starts(exact, evaluators, goals, space, accept)
-        options = None if objective is neg_composite else _SLSQP_OPTIONS
-        results = _with_exact(_multistart_results(objective, space, accept, options), exact, bool(space.gaps))
+        search = _searched_to_the_end if objective is neg_composite else _multistart_results
+        results = _with_exact(search(objective, space, accept, _SLSQP_OPTIONS), exact, bool(space.gaps))
     if not results:
         raise _no_optimum(region, limits)
     proven = _is_proven(-neg_composite(results[0].x), exact)
     if space.gaps and not proven:
-        search = _SetSearch(fitted_models, factor_names, goals, importances)
+        over_sets = _SetSearch(fitted_models, factor_names, goals, importances)
         leaders = _of_different_sets(results, space, _SET_SEARCHES)
         results = sorted(
-            [*(search.best(objective, space, accept, res) for res in leaders), *results], key=lambda res: res.fun
+            [*(over_sets.best(objective, space, accept, res) for res in leaders), *results], key=lambda res: res.fun
         )
-        out_of_time = out_of_time or search.out_of_time
+        out_of_time = out_of_time or over_sets.out_of_time
 
     best_result = results[0]
     composite_d = -neg_composite(best_result.x)

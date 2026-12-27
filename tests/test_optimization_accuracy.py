@@ -677,3 +677,27 @@ def test_the_example_of_the_trade_off_table_shows_what_it_prints() -> None:
     results = [doctest.DocTestRunner(verbose=False).run(example) for example in examples]
     assert sum(result.attempted for result in results) == 3
     assert sum(result.failed for result in results) == 0
+
+
+# --- Limits far beyond the responses, where the desirability is nearly level (EX7A-12) ---
+
+
+@pytest.mark.parametrize("far", [5.0, 300.0, 30_000.0])
+@pytest.mark.parametrize("seed", [1, 42])
+def test_a_goal_far_beyond_the_responses_is_still_best_at_a_corner(far: float, seed: int) -> None:
+    """The ramp rises with y, so the best setting is the corner with the highest y, whatever the limits."""
+    goals = [{"goal": "maximize", "low": 10.0 - 3.187 * far, "high": 10.0 + 3.2 * far}]
+    model = straight([-1.251, 0.589, -0.841, -0.506], 10.0)
+    found = optimize_responses([model], goals=goals, random_state=seed)["desirability"]
+    np.testing.assert_allclose(list(found["optimal_coded"].values()), [-1.0, 1.0, -1.0, -1.0], atol=1e-3)
+    assert found["proven_optimal"] is True
+
+
+@pytest.mark.parametrize("high", [45.0, 1e3, 1e5])
+def test_a_high_far_past_the_peak_gives_the_peak(high: float) -> None:
+    """What the note on a goal met in full advises holds for any limit past what the model reaches."""
+    goals = [{"goal": "maximize", "low": 30.0, "high": high}]
+    found = optimize_responses([second_order(PEAK)], goals=goals)["desirability"]
+    by_hand = np.linalg.solve([[-6.0, 1.5], [1.5, -3.0]], [-5.25, 2.0])
+    np.testing.assert_allclose(list(found["optimal_coded"].values()), by_hand, atol=0.05)
+    assert found["predicted_responses"]["y"] >= surface(PEAK, *by_hand) - 0.005
