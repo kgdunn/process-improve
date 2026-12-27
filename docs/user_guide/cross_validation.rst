@@ -42,7 +42,8 @@ Choosing among the schemes
 --------------------------
 
 Four schemes keep the prediction independent of the value predicted; a fifth,
-``"ckf"``, does so in the scores but not in the loadings. They differ in what they hold out and what they cost.
+``"ckf"``, does so in the scores but not in the loadings. They differ in what
+they hold out and what they cost.
 
 .. list-table::
    :header-rows: 1
@@ -76,11 +77,11 @@ Four schemes keep the prediction independent of the value predicted; a fifth,
      - One decomposition
      - Comparing against ``FactoMineR`` or ``missMDA``, whose default it is.
 
-The schemes other than ``"ekf"`` factorize the matrix directly, so they raise on a block
-with missing cells, and they ignore ``scale_inside_folds``, ``n_repeats``,
-``ekf_max_iter`` and ``ekf_tol``. ``"ek"``, ``"sacv"`` and ``"gcv"`` hold nothing out in
-folds that could disagree, so they report no per-fold spread and ``selection_rule="1se"`` has nothing to work
-with.
+The schemes other than ``"ekf"`` factorize the matrix directly, so they raise on
+a block with missing cells, and they ignore ``scale_inside_folds``,
+``n_repeats``, ``ekf_max_iter`` and ``ekf_tol``. ``"ek"``, ``"sacv"`` and
+``"gcv"`` hold nothing out in folds that could disagree, so they report no
+per-fold spread and ``selection_rule="1se"`` has nothing to work with.
 
 Both leverage schemes are first-order approximations that degrade as the
 component count approaches the number of variables, because a column's leverage
@@ -89,14 +90,15 @@ that ceiling; ``FactoMineR`` defaults to five components for the same reason.
 At the ceiling itself no cell has a defined leave-one-out residual at all, and
 both schemes report ``NaN`` rather than a number there.
 
-They also lean on the residual having something left in it. On the LDPE data
-of 54 rows and 19 variables, whose fit reaches 99.98% by eleven components,
-``"ekf"`` and ``"ek"`` both choose two components with most random splits when up to five
-are evaluated, which is where commercial chemometrics software turns over on the same data;
-with up to ten, ``"ekf"`` chooses ten, as its curve falls after two and rises again. Neither ``"sacv"`` nor ``"gcv"`` turns over at all
+They also lean on the residual having something left in it. On the LDPE data of
+54 rows and 19 variables, whose fit reaches 99.98% by eleven components,
+``"ekf"`` and ``"ek"`` both choose two components with most random splits when
+up to five are evaluated, which is where commercial chemometrics software turns
+over on the same data; with up to ten, ``"ekf"`` chooses ten, as its curve falls
+after two and rises again. Neither ``"sacv"`` nor ``"gcv"`` turns over at all
 within the first five: their curves rise at every count, so the number they
-return is the largest one evaluated rather than an optimum. A scheme
-whose curve rises at every count says so, through a :class:`SpecificationWarning`. Treat the
+return is the largest one evaluated rather than an optimum. A scheme whose curve
+rises at every count says so, through a :class:`SpecificationWarning`. Treat the
 warning as the answer: the criterion failed on that data, and a scheme that
 holds values out should be used instead.
 
