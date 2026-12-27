@@ -161,7 +161,7 @@ def test_a_response_of_importance_0_does_not_change_the_composite(silent: float)
 @pytest.mark.parametrize("squares", [(0.0, 0.0), (-3.0, -1.5)])
 def test_a_response_of_importance_0_does_not_hold_the_search_within_its_limits(squares: tuple[float, float]) -> None:
     """The best of the other response is found where the silent one misses its limits; no grid point beats it."""
-    wanted = (40.0, 5.0, -2.0, *squares, 0.0)
+    wanted = (40.0, 5.0, -2.0, squares[0], squares[1], 0.0)
     silent = (0.0, 5.0, -2.0, 0.0, 0.0, 0.0)  # at most 0 wanted, and 7 at the other's best corner
     goals = [
         {"response": "y", "goal": "maximize", "low": 30.0, "high": 60.0},
