@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+import warnings
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -5,6 +9,21 @@ from sklearn.utils import Bunch
 
 from .._warnings import user_stacklevel
 from ..univariate.metrics import Sn
+
+
+def _absent_sides(specifications: dict[str, float | str | None]) -> dict[str, bool]:
+    """Say which sides have no specification, NaN (None asks for a limit from the data); warn when neither has one."""
+    absent = {
+        side: specification is not None and not isinstance(specification, str) and bool(np.isnan(specification))
+        for side, specification in specifications.items()
+    }
+    if all(absent.values()):
+        warnings.warn(
+            "Neither specification limit was given, so there is no Cpk to work out; returning NaN.",
+            category=RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
+    return absent
 
 
 def calculate_cpk(  # noqa: C901
@@ -109,14 +128,16 @@ def calculate_cpk(  # noqa: C901
         spread_lower, spread_upper = float(metric_lower.std()), float(metric_upper.std())
         data_center, data_spread = float(df[which_column].mean()), float(df[which_column].std())
 
+    absent = _absent_sides({"lower": lower_spec, "upper": upper_spec})
+
     # A column with no spread (constant data, or only one non-NaN value)
     # makes Cpk undefined: a bare division would silently yield inf / NaN.
     # Emit a clear warning and return NaN per side -- callers can then
     # distinguish "Cpk could not be computed" from a numeric result. SEC-24
-    # (#273).
-    import warnings  # noqa: PLC0415
-
+    # (#273). A side with no specification has no Cpk by the caller's choice, and says nothing.
     def _safe_ratio(numer: float, denom: float, side: str) -> float:
+        if absent[side]:
+            return np.nan
         if not (denom > 0):
             warnings.warn(
                 f"Cpk_{side}: spread is zero or non-finite; returning NaN. "

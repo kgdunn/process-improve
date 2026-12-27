@@ -601,23 +601,43 @@ def test_cpk_near_the_lower_specification_reports_the_lower_side() -> None:
     assert result.defects_per_million == pytest.approx((stats.norm.cdf(-2.0) + stats.norm.cdf(-18.0)) * 1e6, rel=1e-9)
 
 
-def test_cpk_with_no_upper_specification_reports_the_lower_side_and_names_the_caller() -> None:
-    """An upper limit of NaN leaves only the lower side: Cpk 2 / 3 and Phi(-2) x 10^6 defects per million.
+@pytest.mark.parametrize("trim", [0, 2.5], ids=["classical", "robust"])
+@pytest.mark.parametrize(("specifications", "distance"), [((40, np.nan), 2.0), ((np.nan, 45), 3.0)])
+def test_cpk_with_one_specification_is_that_side_s_and_warns_of_nothing(
+    specifications: tuple, distance: float, trim: float
+) -> None:
+    """One limit is ordinary: Cpk is the distance from the centre, 42, to it, over 3 standard deviations.
 
-    The warning about the missing side is attributed to the line that called ``calculate_cpk``,
-    not to a line inside it.
+    The side left out was reported as a constant column. The three values have a standard deviation of 1,
+    and Sn = 1.1926 x 1.851 x 1.
     """
     data = pd.DataFrame({"x": [41.0, 42.0, 43.0]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = calculate_cpk(data, "x", specifications=specifications, trim_percentile=trim)
+    cpk = distance / 3 / (1.1926 * 1.851 if trim else 1.0)
+    assert result.cpk == pytest.approx(cpk)
+    assert result.defects_per_million == pytest.approx(stats.norm.cdf(-3 * cpk) * 1e6, rel=1e-9)
+
+
+def test_cpk_with_one_specification_still_says_that_the_column_has_no_spread() -> None:
     message = (
-        r"^Cpk_upper: spread is zero or non-finite; returning NaN\. "
+        r"^Cpk_lower: spread is zero or non-finite; returning NaN\. "
         r"Likely cause: constant column or only one non-NaN value\.$"
     )
     with pytest.warns(RuntimeWarning, match=message) as record:
-        result = calculate_cpk(data, "x", specifications=(40, np.nan), trim_percentile=0)
-    assert len(record) == 1, "the lower side is defined"
-    assert record[0].filename != importlib.import_module("process_improve.monitoring.metrics").__file__
-    assert result.cpk == pytest.approx(2 / 3)
-    assert result.defects_per_million == pytest.approx(stats.norm.cdf(-2.0) * 1e6, rel=1e-9)
+        result = calculate_cpk(pd.DataFrame({"x": [42.0] * 4}), "x", specifications=(40, np.nan))
+    assert len(record) == 1, "nothing is said of the side with no specification"
+    assert np.isnan(result.cpk)
+
+
+def test_cpk_with_no_specification_says_so_and_names_the_caller() -> None:
+    message = r"^Neither specification limit was given, so there is no Cpk to work out; returning NaN\.$"
+    with pytest.warns(RuntimeWarning, match=message) as record:
+        result = calculate_cpk(pd.DataFrame({"x": [41.0, 42.0, 43.0]}), "x")
+    assert len(record) == 1
+    assert record[0].filename == __file__
+    assert np.isnan(result.cpk)
 
 
 def test_cpk_on_a_tie_reports_the_lower_side() -> None:

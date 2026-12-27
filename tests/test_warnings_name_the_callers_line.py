@@ -854,6 +854,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: calculate_cpk(pd.DataFrame({"x": [5.0] * 10}), "x", specifications=(4.0, 6.0)),
         r"spread is zero or non-finite",
     ),
+    "Cpk: neither specification": (
+        lambda: calculate_cpk(pd.DataFrame({"x": [5.0, 6.0, 8.0]}), "x"),
+        r"Neither specification limit was given",
+    ),
     # Sensory analysis
     "Sensory: a panelist who left out a product, to the MAM": (
         lambda: mixed_assessor_model(_panel(missing_cell=True)),

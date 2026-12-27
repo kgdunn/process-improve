@@ -124,6 +124,5 @@ def test_an_off_centre_process_adds_its_two_sides():
 
 
 def test_a_one_sided_specification_counts_its_one_side():
-    with pytest.warns(RuntimeWarning, match="Cpk_lower"):  # no lower limit, so no lower capability
-        found = calculate_cpk(_process(0.5, 0.01), "x", specifications=(np.nan, 0.53), trim_percentile=0)
+    found = calculate_cpk(_process(0.5, 0.01), "x", specifications=(np.nan, 0.53), trim_percentile=0)
     assert found.defects_per_million == pytest.approx(stats.norm.sf(3.0) * 1e6)
