@@ -266,10 +266,19 @@ class BatchMonitor(BaseEstimator):
 
         This replays a complete, aligned batch and reports the statistics up
         to ``upto_k``, which is how limits are checked on historical batches.
-        A batch that is genuinely still running, with only its first samples
-        in hand, is scored with the model's ``predict_online`` and compared
-        with ``spe_limit_over_time_`` and ``t2_limit_over_time_`` at that
-        sample.
+        The statistics after ``k`` samples use the first ``k`` only. So for a
+        batch that is still running, fill the samples to come with any finite
+        values, such as its last row repeated, and pass the number of samples
+        observed as ``upto_k``.
+
+        The T2 of the model's ``predict_online`` is not comparable with
+        ``t2_limit_over_time_``: it scales the scores by their spread at the
+        end of the batch, and early in a batch it is usually the smaller. The
+        T2 that limit judges is ``t' S^-1 t``, with ``t`` the ``scores`` that
+        ``predict_online`` returns after ``k`` samples, for this monitor's
+        ``method`` and ``ridge``, and ``S`` the matrix
+        ``score_covariance_over_time_[k - 1]``. The SPE is the same by either
+        route.
 
         Parameters
         ----------

@@ -6,6 +6,7 @@ import pytest
 
 from process_improve.batch._batch_monitor import BatchMonitor
 from process_improve.batch._batch_pca import BatchPCA
+from process_improve.batch._batch_pls import BatchPLS
 from process_improve.batch.datasets import load_nylon
 from process_improve.batch.preprocessing import resample_to_reference
 
@@ -172,3 +173,54 @@ def test_spe_window_pools_neighbouring_samples(good_model_and_monitor: tuple) ->
 
     with pytest.raises(ValueError, match="spe_window"):
         BatchMonitor(model, conf_level=0.99, spe_window=-1).fit(good)
+
+
+# ---------------------------------------------------------------------------
+# A batch that is still running, and the SPE limit for new batches (#1971)
+# ---------------------------------------------------------------------------
+
+
+def _simulated_batches(
+    rng: np.random.Generator, n_batches: int, shapes: np.ndarray, noise: float = 0.8
+) -> dict[int, pd.DataFrame]:
+    """Return batches in control: two random amounts of the trajectory ``shapes`` (2 x samples x tags), plus noise."""
+    amounts = rng.normal(size=(n_batches, 2)) * [1.5, 1.0]
+    cells = np.einsum("ba,akj->bkj", amounts, shapes) + noise * rng.normal(size=(n_batches, *shapes.shape[1:]))
+    return dict(enumerate(pd.DataFrame(batch, columns=list("abcd")[: shapes.shape[2]]) for batch in cells))
+
+
+@pytest.fixture(scope="module")
+def simulated() -> tuple[dict[int, pd.DataFrame], BatchPCA, BatchPLS]:
+    """Return 14 batches of 6 samples and 3 tags, and a two-component model of each kind fitted to them."""
+    rng = np.random.default_rng(10)
+    batches = _simulated_batches(rng, 14, rng.normal(size=(2, 6, 3)))
+    quality = pd.DataFrame({"q": [batch.iloc[-1].sum() for batch in batches.values()]}, index=list(batches))
+    return batches, BatchPCA(n_components=2).fit(batches), BatchPLS(n_components=2).fit(batches, quality)
+
+
+@pytest.mark.parametrize("kind", ["pca", "pls"])
+def test_a_running_batch_is_tracked_by_either_documented_route(simulated: tuple, kind: str) -> None:
+    """The first samples padded, or the scores of ``predict_online`` with that sample's covariance, give the same T2.
+
+    The T2 of ``predict_online`` itself is on the scale of the end of the batch, and was documented as the one
+    to compare with the limits (BAT-10).
+    """
+    batches, pca, pls = simulated
+    model = pca if kind == "pca" else pls
+    monitor = BatchMonitor(model).fit(batches)
+    replayed = monitor.monitor(batches[5])
+    apart = []
+    for k in range(1, 7):
+        running = batches[5].iloc[:k].reindex(range(6)).ffill()
+        padded = monitor.monitor(running, upto_k=k)
+        np.testing.assert_allclose(padded.hotellings_t2, replayed.hotellings_t2[:k], rtol=1e-9)
+        np.testing.assert_allclose(padded.spe, replayed.spe[:k], rtol=1e-9)
+
+        online = model.predict_online(running, k)
+        t = online.scores.to_numpy()
+        by_hand = t @ np.linalg.solve(monitor.score_covariance_over_time_[k - 1], t)
+        assert by_hand == pytest.approx(replayed.hotellings_t2[k - 1], rel=1e-9)
+        assert online.spe == pytest.approx(replayed.spe[k - 1], rel=1e-9)
+        apart.append(replayed.hotellings_t2[k - 1] / online.hotellings_t2)
+    assert apart[0] > 1.05
+    assert apart[-1] == pytest.approx(1.0, rel=1e-9)
