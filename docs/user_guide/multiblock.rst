@@ -102,12 +102,10 @@ The natural multi-block split is:
 
 .. code-block:: python
 
-   import pathlib
    import pandas as pd
    from process_improve.multivariate.methods import MBPLS, randomization_test_mbpls
 
-   folder = pathlib.Path("process_improve/datasets/multivariate/LDPE")
-   values = pd.read_csv(folder / "LDPE.csv", index_col=0)
+   values = pd.read_csv("https://openmv.net/file/LDPE.csv", index_col=0)
 
    # Natural 4-block split
    x_blocks = {
