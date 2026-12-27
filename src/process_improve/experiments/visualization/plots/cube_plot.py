@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, held_words
-from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.registry import BasePlot, _four_figures, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _coded_runs,
     _warn_of_uncoded_runs,
@@ -41,11 +41,6 @@ def _at(levels: Sequence[float]) -> dict[str, Any]:
     """Return a point's place on the three axes, from its level of each factor."""
     x, y, z = (float(level) for level in levels)
     return {"x": x, "y": y, "z": z}
-
-
-def _four_figures(value: float) -> str:
-    """Write a number to four significant figures, in full: ``12350`` and ``0.00001235``, never ``1.235e+04``."""
-    return np.format_float_positional(float(f"{value:.4g}"), trim="-")
 
 
 @register_plot("cube_plot")

@@ -12,7 +12,7 @@ import itertools
 import math
 
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, held_words
-from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
+from process_improve.experiments.visualization.plots.registry import BasePlot, _four_figures, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _coded_runs,
     _warn_of_uncoded_runs,
@@ -25,6 +25,13 @@ from process_improve.visualization.spec import (
     PanelSpec,
 )
 from process_improve.visualization.types import MarkType
+
+
+def _corner_text(value: float) -> str:
+    """Write a corner's response: to two decimals, or to four figures below 1; nothing at a corner that was not run."""
+    if math.isnan(value):
+        return ""
+    return _four_figures(value) if 0 < abs(value) < 1 else f"{value:.2f}"
 
 
 @register_plot("square_plot")
@@ -71,7 +78,7 @@ class SquarePlot(BasePlot):
             {
                 "x": float(x),
                 "y": float(y),
-                "text": "" if math.isnan(val) else f"{val:.2f}",  # nothing at a corner that was not run
+                "text": _corner_text(val),
                 "value": val,
             }
             for (x, y), val in zip(vertices, vertex_values)  # noqa: B905

@@ -49,3 +49,11 @@ def test_the_interaction_plot_names_its_factors_and_leaves_out_a_run_without_a_r
     assert spec.title == "Interaction Plot: Temperature [degC] x Time [h]"
     assert panel.x_title == LABELS["B"]
     assert [layer.name for layer in panel.layers] == [f"{LABELS['A']} = {level}" for level in (-1, 0, 1)]
+
+
+def test_a_small_response_is_written_at_the_corners_of_the_square_as_on_the_cube() -> None:
+    """Corners of 0.0007 to 0.0017 were all written 0.00."""
+    spec = _spec("square_plot", analysis_results=_fit(0.0012, 0.0001, 0.0004), design_data=None)
+    assert [row["text"] for row in spec.panels[0].layers[2].data] == ["0.0007", "0.0015", "0.0009", "0.0017"]
+    larger = _spec("square_plot", analysis_results=_fit(1234.5, 0.0, 1234.5), design_data=None)
+    assert [row["text"] for row in larger.panels[0].layers[2].data] == ["0.00", "2469.00", "0.00", "2469.00"]

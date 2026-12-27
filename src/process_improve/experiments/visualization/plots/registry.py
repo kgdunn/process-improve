@@ -15,6 +15,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pandas as pd
 
 from process_improve._warnings import user_stacklevel
@@ -191,6 +192,11 @@ def _merged(plot: BasePlot, key: str) -> dict[str, Any]:
         for response in (results.get(source) or {}).get("responses") or []:
             merged |= response.get(key) or {}
     return merged | (results.get(key) or {})
+
+
+def _four_figures(value: float) -> str:
+    """Write a number to four significant figures, in full: ``12350`` and ``0.00001235``, never ``1.235e+04``."""
+    return np.format_float_positional(float(f"{value:.4g}"), trim="-")
 
 
 class BasePlot(ABC):
