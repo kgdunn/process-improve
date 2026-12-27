@@ -70,8 +70,11 @@ _INTAKE = AnalysisRecipe(
             directive=(
                 "Reshape to the canonical descriptive_long schema with sensory_reshape_to_long, passing the "
                 "explicit column mapping and any nuisance columns to ignore. Confirm checks.ok is true (the "
-                "grand, per-attribute and per-panelist means and the cell count are preserved). If it is "
-                "false the mapping is wrong: fix the column roles and rerun rather than proceeding."
+                "grand, per-attribute and per-panelist means and the cell count are preserved): the reshape kept "
+                "every score. It does not show that the mapping is right, because swapped roles, such as "
+                "products read as panelists, pass it too. List the panelists, products and attributes found in "
+                "the long table and confirm them with the user before proceeding. If the tool returns an error, "
+                "fix what it names and rerun."
             ),
             tools=["sensory_reshape_to_long"],
             arg_hints={
@@ -166,8 +169,12 @@ _PANEL_PROCESSING = AnalysisRecipe(
                 "genuine disagreement rather than a scale habit. A panelist is flagged when it is both an "
                 "outlier and genuinely poor on agreement or discrimination. An agreement at or below 0 is a "
                 "reason on its own when the panel has a consensus on the products; scorecard_notes says when it "
-                "has none. When the MAM product F-test is larger than the classical one, removing "
-                "scale-use differences makes the products separate more clearly."
+                "has none. A MAM product F larger than the classical one is not evidence of scale-use "
+                "differences: it is larger in almost half of the panels where nobody scales differently. Test the "
+                "differences themselves, per attribute, with F = df_product * f_product_mam / f_product_classical "
+                "- (df_product - 1), on (number of panelists - 1) and df_disagreement degrees of freedom. Say that "
+                "the panelists use the scale differently only where that F is significant, and add that a panelist "
+                "whose replicates scatter much more than the others' can make it significant too."
             ),
         ),
         RecipeStep(
@@ -199,11 +206,11 @@ _RELATE_COVARIATES = AnalysisRecipe(
     key="sensory_relate_covariates",
     title="Relate panel attributes to product covariates",
     summary=(
-        "Relate each sensory attribute to measured product covariates and separate genuine drivers from "
-        "proxies and chance correlations. Runs PLS plus per-pair correlations and the per-attribute "
+        "Relate each sensory attribute to measured product covariates and find the groups of descriptors that "
+        "predict it on products left out of the fit. Runs PLS plus per-pair correlations and the per-attribute "
         "predictive-descriptor search (out-of-sample Q-squared gate, selectivity ratio, collinear "
-        "clustering), then "
-        "interprets which descriptors really carry signal. Use this after the panel has been processed."
+        "clustering), then says what one observational panel can and cannot show about each descriptor. "
+        "Use this after the panel has been processed."
     ),
     domain=_DOMAIN,
     cue_phrases=[
@@ -261,8 +268,8 @@ _RELATE_COVARIATES = AnalysisRecipe(
             directive=(
                 "Read the marginal associations in relate.associations: each (attribute, descriptor) "
                 "correlation with a Benjamini-Hochberg q_value and a significant flag. These flag every "
-                "descriptor that correlates in this sample, genuine drivers, proxies and coincidences "
-                "alike."
+                "descriptor that correlates in this sample; a driver, a proxy for one and a coincidence look "
+                "alike here."
             ),
         ),
         RecipeStep(
@@ -279,11 +286,12 @@ _RELATE_COVARIATES = AnalysisRecipe(
             order=5,
             directive=(
                 "Interpret for a non-statistician. An association that is is_predictive (the attribute is "
-                "predictable out of sample and the descriptor is selectivity-significant) carries "
-                "real, transferable predictive signal. An association that the marginal test flags "
-                "but this step demotes is most likely a coincidence of this sample. Descriptors "
-                "that share a cluster_id carry the same information and cannot be told apart, so a "
-                "significant one may be a proxy riding on the true driver."
+                "predictable for products left out of the fit, and the descriptor is selectivity-significant) "
+                "predicts the attribute among these products; whether it does for other products takes new "
+                "products to show. An association that the marginal test flags but this step does not is not "
+                "shown to be predictive. That is not evidence of a coincidence: with few products a real "
+                "driver is easily missed. Descriptors that share a cluster_id carry nearly the same "
+                "information and cannot be told apart, so a significant one may be a proxy for another."
             ),
         ),
         RecipeStep(
@@ -292,8 +300,9 @@ _RELATE_COVARIATES = AnalysisRecipe(
                 "State the limit plainly. From one observational panel you cannot prove causation or rank "
                 "descriptors within a collinear cluster; separating a genuine driver from a collinear proxy "
                 "needs an external dataset that breaks the collinearity, a designed experiment, or "
-                "mechanistic knowledge. Report the drivers grouped by cluster, with a genuine / proxy / "
-                "coincidence verdict per descriptor."
+                "mechanistic knowledge. Report the descriptors grouped by cluster, and give each one of three "
+                "results: 'predictive (with its cluster)', 'associated, not shown to be predictive', or 'no "
+                "association found'. Do not call a descriptor a genuine driver, a proxy or a coincidence."
             ),
         ),
     ],

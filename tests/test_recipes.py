@@ -195,3 +195,14 @@ def test_recipe_module_with_a_missing_dependency_is_skipped_with_a_warning(caplo
     with caplog.at_level(logging.WARNING, logger="process_improve.recipes"):
         _import_recipe_module("process_improve._no_such_recipe_module")
     assert "not loaded (missing dependency)" in caplog.text
+
+
+def test_the_relate_recipe_asks_for_no_verdict_that_one_panel_cannot_give():
+    """From one observational panel a driver, a proxy and a coincidence cannot be told apart, and the recipe says so."""
+    recipe = get_recipe("sensory_relate_covariates")
+    text = " ".join([recipe.summary, *(stage.directive for stage in recipe.stages)])
+    assert "you cannot prove causation" in text
+    assert "not shown to be predictive" in text
+    assert "Do not call a descriptor a genuine driver, a proxy or a coincidence" in text
+    for claim in ("verdict per descriptor", "transferable", "most likely a coincidence", "separate genuine drivers"):
+        assert claim not in text

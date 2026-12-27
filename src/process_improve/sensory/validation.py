@@ -95,6 +95,25 @@ def _collapsed_label_warnings(labels: pd.Series, column: str) -> list[str]:
     ]
 
 
+def _repeated_row_warnings(panel: pd.DataFrame) -> list[str]:
+    """Warn when several scores have one panelist, session, product, attribute and replicate."""
+    key = [column for column in DESCRIPTIVE_LONG_COLUMNS if column != "score"]
+    scored = panel.dropna(subset=["score"])
+    scores = scored.groupby(key, observed=True, dropna=False, sort=False)["score"].agg(["size", "nunique"])
+    repeated = scores[scores["size"] > 1]
+    if repeated.empty:
+        return []
+    example = ", ".join(f"{name} {str(value)!r}" for name, value in zip(key, repeated.index[0], strict=True))
+    return [
+        (
+            f"{len(repeated)} combination(s) of {', '.join(key)} have more than one score, and in "
+            f"{int((repeated['nunique'] > 1).sum())} of them the scores differ (for example {example}). Every one of "
+            "these scores counts in the analysis, as a replicate would. Check that the replicate and session columns "
+            "are mapped, and that no rows were pasted twice."
+        )
+    ]
+
+
 def _content_hash(panel: pd.DataFrame, covariates: pd.DataFrame, mode: str) -> str:
     """Return a stable SHA-256 hash of the normalized inputs and mode."""
     hasher = hashlib.sha256()
@@ -172,7 +191,9 @@ def validate_descriptive(  # noqa: PLR0912, PLR0915, C901
     Returns
     -------
     ValidationResult
-        See the class docstring. When ``ok`` is ``True`` the result is also
+        See the class docstring. Its ``warnings`` say when several rows have the
+        same panelist, session, product, attribute and replicate: all of them are
+        kept, and later steps read them as replicates. When ``ok`` is ``True`` the result is also
         stored in an in-process cache keyed by ``content_hash``.
 
     Examples
@@ -282,6 +303,8 @@ def validate_descriptive(  # noqa: PLR0912, PLR0915, C901
             f"Panel is unbalanced: {missing_fraction:.1%} of the full grid is "
             f"missing (warning threshold {balance_warn:.0%})."
         )
+
+    warnings.extend(_repeated_row_warnings(df))
 
     # Observational mode only for now (designed mode is rejected above).
     non_numeric = [c for c in cov.columns if not pd.api.types.is_numeric_dtype(cov[c])]

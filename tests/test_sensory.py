@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from process_improve import sensory
+from process_improve.recipes import get_recipe
 from process_improve.sensory import (
     DESCRIPTIVE_LONG_COLUMNS,
     align_scores,
@@ -29,6 +30,7 @@ from process_improve.sensory.analysis import (
     _collinear_clusters,
     _fit_pls_safe,
     _jackknife_correlation,
+    _permuted_columns,
     find_predictive_descriptors,
     permutation_column_null,
     product_means,
@@ -42,6 +44,7 @@ from process_improve.sensory.panel import (
     _adjusted_eta_squared,
     _low_tail_outliers,
 )
+from process_improve.sensory.tools import get_sensory_tool_specs
 from process_improve.sensory.validation import is_validated
 from process_improve.univariate.metrics import benjamini_hochberg
 
@@ -596,6 +599,34 @@ def test_scorecard_drift_needs_sessions_with_different_means():
     assert table.loc["P2", "agreement"] == pytest.approx(1.0)
 
 
+def test_scale_shift_and_spread_are_of_all_the_scores_together():
+    """So the levels of the attributes enter: half the scale barely shows, and an attribute left out looks like a shift.
+
+    P0 separates the products half as much as the others do, on attributes that sit at 2 and 8.
+    """
+    products = {"a": -1.0, "b": 0.0, "c": 1.0}
+    panel = pd.DataFrame(
+        {"panelist_id": pid, "session": 1, "product": product, "attribute": attribute, "replicate": 1}
+        | {"score": level + slope * effect}
+        for pid, slope in (("P0", 0.5), ("P1", 1.0), ("P2", 1.0))
+        for attribute, level in (("low", 2.0), ("high", 8.0))
+        for product, effect in products.items()
+    )
+    table = panel_scorecard(panel).table
+    scores = {pid: rows["score"].to_numpy() for pid, rows in panel.groupby("panelist_id")}
+    everything = panel["score"].to_numpy()
+    for pid, own in scores.items():
+        assert table.loc[pid, "scale_shift"] == pytest.approx(own.mean() - everything.mean(), abs=1e-12)
+        assert table.loc[pid, "scale_spread"] == pytest.approx(own.std(ddof=1) / everything.std(ddof=1))
+    assert table.loc["P0", "scale_spread"] > 0.95
+    beta = mixed_assessor_model(panel).scaling.groupby("panelist_id")["beta"].mean()
+    assert beta["P0"] == pytest.approx(0.5 / (2.5 / 3))
+
+    without_high = panel[~((panel["panelist_id"] == "P1") & (panel["attribute"] == "high"))]
+    shift = panel_scorecard(without_high).table["scale_shift"]
+    assert shift["P1"] == pytest.approx(2.0 - (3 * 2 + 2 * 8) / 5)
+
+
 def test_scorecard_a_panelist_who_never_varies_has_no_agreement_or_discrimination():
     """With zero spread there is no correlation with the panel and no product effect to measure."""
     flat = panel_scorecard(_three_session_panel()).table.loc["P3"]
@@ -735,6 +766,30 @@ def test_analyze_descriptive_refuses_a_confidence_level_outside_0_1_before_the_a
 # ---------------------------------------------------------------------------
 
 
+def test_several_scores_for_one_replicate_are_named():
+    """Six rows entered again with other scores, and one pasted twice, as from an unmapped replicate column."""
+    panel = _panel()
+    assert not [w for w in validate_descriptive(panel, _obs(), mode="observational").warnings if "one score" in w]
+    again = panel.iloc[:6].assign(score=lambda rows: rows["score"] + 3)
+    unscored = panel.iloc[[10]].assign(score=np.nan)
+    result = validate_descriptive(
+        pd.concat([panel, again, panel.iloc[[7]], unscored], ignore_index=True), _obs(), mode="observational"
+    )
+    assert result.ok
+    (message,) = [w for w in result.warnings if "one score" in w]
+    assert message.startswith(
+        "7 combination(s) of panelist_id, session, product, attribute, replicate have more than one score, and in 6 of"
+    )
+    assert "panelist_id 'P1', session '1', product 'U', attribute 'A', replicate '1'" in message
+
+
+def test_the_same_replicate_number_in_two_sessions_is_no_repeat():
+    panel = _panel()
+    two_sessions = panel.assign(session=panel["replicate"], replicate=1)
+    result = validate_descriptive(two_sessions, _obs(), mode="observational")
+    assert not [w for w in result.warnings if "one score" in w]
+
+
 def test_relate_designed_is_stub():
     with pytest.raises(NotImplementedError, match="not implemented yet"):
         relate_designed(pd.DataFrame(), pd.DataFrame())
@@ -743,6 +798,19 @@ def test_relate_designed_is_stub():
 # ---------------------------------------------------------------------------
 # Relate: observational
 # ---------------------------------------------------------------------------
+
+
+def test_the_mam_is_of_the_panel_before_correction_and_the_product_means_after_it():
+    """The result holds both, and the tool's description says which is which."""
+    panel = _panel()
+    validated = validate_descriptive(panel, _obs(), mode="observational")
+    result = analyze_descriptive(validated, drop_panelists=["P8"], find_predictive=False)
+    pd.testing.assert_frame_equal(result.mam.ftests, mixed_assessor_model(panel).ftests)
+    kept = panel[panel["panelist_id"] != "P8"].groupby(["product", "attribute"])["score"].mean()
+    means = result.product_means.set_index(["product", "attribute"])["mean"]
+    np.testing.assert_allclose(means, kept.loc[means.index], rtol=1e-12)
+    spec = next(tool for tool in get_sensory_tool_specs() if tool["name"] == "sensory_analyze_descriptive")
+    assert "'mam' and 'flagged' are of the panel as given" in spec["description"]
 
 
 def test_relate_observational_finds_descriptor():
@@ -1028,6 +1096,26 @@ def _null_case(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
     return agg, cov
 
 
+def test_find_predictive_draws_nothing_for_its_cross_validation_and_scales_in_each_fold():
+    """Q-squared is that of leaving out one product at a time, each fold with its own mean and scale, for any seed."""
+    agg, cov = _null_case()
+    y, x = agg["A"].to_numpy(), cov.to_numpy()
+    press = 0.0
+    for i in range(len(y)):
+        kept = np.arange(len(y)) != i
+        center, scale = x[kept].mean(axis=0), x[kept].std(axis=0, ddof=1)
+        block, response = (x[kept] - center) / scale, y[kept] - y[kept].mean()
+        weights = block.T @ response
+        weights /= np.linalg.norm(weights)
+        scores = block @ weights
+        predicted = y[kept].mean() + (x[i] - center) / scale @ weights * (response @ scores) / (scores @ scores)
+        press += (y[i] - predicted) ** 2
+    q_squared = 1 - press / np.sum((y - y.mean()) ** 2)
+    for seed in (0, 1):
+        found = find_predictive_descriptors(agg, cov, n_components=1, n_permutations=1, random_state=seed)
+        assert found["per_attribute"][0]["q2_cv"] == pytest.approx(q_squared, rel=1e-6)
+
+
 @pytest.mark.slow
 def test_permutation_null_flags_drivers_over_noise():
     """Genuine drivers clear the permuted-column null; noise columns fall below them."""
@@ -1063,6 +1151,21 @@ def test_permutation_null_ignore_drops_columns():
     assert "noise1" not in names
 
 
+def test_permuted_columns_keep_the_values_of_a_descriptor_and_not_its_correlations():
+    """So they are no knockoffs: a proxy follows its driver at 0.99, and no shuffled copy follows either."""
+    rng = np.random.default_rng(0)
+    driver = rng.normal(size=400)
+    block = pd.DataFrame({"driver": driver, "proxy": driver + 0.1 * rng.normal(size=400)})
+    assert block.corr().loc["driver", "proxy"] > 0.99
+    permuted = _permuted_columns(block, 20, rng)
+    sources = [np.sort(block[name]) for name in block]
+    for name in permuted:
+        values = np.sort(permuted[name])
+        assert any(np.array_equal(values, source) for source in sources)
+        # Four standard errors of the correlation of 400 unrelated pairs.
+        assert abs(np.corrcoef(permuted[name], driver)[0, 1]) < 4 / np.sqrt(400)
+
+
 def test_permutation_null_unknown_ignore_name_raises():
     """A descriptor name that is not in the block fails loudly rather than silently."""
     agg, cov = _null_case()
@@ -1092,7 +1195,7 @@ def test_permutation_null_validates_parameters():
 
 @pytest.mark.slow
 def test_permutation_null_max_knockoffs_caps_the_count():
-    """`max_knockoffs` bounds the knockoff count even when the fraction is larger."""
+    """`max_knockoffs` bounds the number of permuted columns even when the fraction is larger."""
     agg, cov = _null_case()
     result = permutation_column_null(agg, cov, fraction=0.9, max_knockoffs=3, n_iter=3, random_state=0)
     assert result["n_knockoffs"] == 3
@@ -1344,6 +1447,24 @@ def test_align_location_recentres_without_rescaling():
     scaling = scaling.set_index("panelist_id")
     assert scaling["offset"].abs().max() < 1e-9
     assert scaling.loc["P0", "beta"] < 0.7
+
+
+def test_align_divides_the_noise_of_a_panelist_by_its_scaling_coefficient():
+    """The replicates of a panelist who uses 0.4 of the scale scatter 2.5 times as much after the alignment."""
+    products, replicates = np.array([-3.0, -1.0, 1.0, 3.0]), np.array([-0.1, 0.1])
+    # Slopes of 0.4, 1.0 and 1.6 average 1, so the panel's product means are the products themselves.
+    panel = pd.DataFrame(
+        {"panelist_id": f"P{slope}", "product": f"p{j}", "attribute": "A", "score": 5 + slope * product + noise}
+        for slope in (0.4, 1.0, 1.6)
+        for j, product in enumerate(products)
+        for noise in replicates
+    )
+
+    def scatter(scores: pd.DataFrame) -> pd.Series:
+        return scores.groupby(["panelist_id", "product"])["score"].std().groupby("panelist_id").mean()
+
+    ratio = scatter(align_scores(panel)) / scatter(panel)
+    np.testing.assert_allclose(ratio[["P0.4", "P1.0", "P1.6"]], [2.5, 1.0, 0.625], rtol=1e-9)
 
 
 def test_align_scale_rescales_without_recentring():
@@ -1758,6 +1879,20 @@ _FIRST, _SECOND = 0, 1
 def test_round_trip_comparison_does_not_depend_on_label_order(before, after, expected):
     """A lost or invented label always fails the check; a label with no scores on either side never does."""
     assert _compare_maps(before, after) == expected
+
+
+def test_the_round_trip_check_passes_swapped_columns():
+    """Products read as attributes keep every score, so the check passes; only the labels show the mistake."""
+    panel = _panel()
+    mapping = {"panelist_id": "panelist_id", "product": "attribute", "attribute": "product", "score": "score"}
+    long_df, checks = reshape_to_long(panel, layout="long", mapping=mapping)
+    assert checks["ok"]
+    assert set(long_df["product"]) == {"A", "B"}
+    assert set(long_df["attribute"]) == set(PRODUCTS)
+    # The texts an agent reads say so, and send it to the labels.
+    spec = next(tool for tool in get_sensory_tool_specs() if tool["name"] == "sensory_reshape_to_long")
+    assert "cannot tell whether the mapping is right" in spec["description"]
+    assert "swapped roles" in get_recipe("sensory_intake").stages[1].directive
 
 
 def _by_product_matrices() -> pd.DataFrame:
