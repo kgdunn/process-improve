@@ -781,12 +781,13 @@ def test_a_mean_that_the_search_left_just_short_of_an_end_is_at_it(size):
 def test_a_search_that_fails_on_its_way_is_refused_with_a_way_out():
     """It was "NaN, inf or invalid value detected in weights, estimation infeasible.", from statsmodels."""
     runs = pd.DataFrame({
-        "A": [1.0, 0.0, 3.0, 1.0, 1.0, 2.0, -2.0, 3.0, 3.0, 3.0],
-        "B": [0.0, -3.0, -1.0, -3.0, -1.0, 3.0, 2.0, 3.0, -2.0, 3.0],
-        "y": [1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0],
+        "A": [2.0, 1.0, 0.0, -2.0, -1.0, -3.0, -3.0, -3.0],
+        "B": [-2.0, 2.0, 1.0, 3.0, 0.0, 1.0, 3.0, 2.0],
+        "y": [12.5, 4.9, 0.5, 0.2, 0.8, 0.3, 0.2, 0.2],
     })  # fmt: skip
-    with pytest.raises(NotConvergedError, match="Use the family's canonical link or the log link"):
-        run_glm(runs, "y ~ A + B", GlmSpec("binomial", link="log"))
+    with pytest.raises(NotConvergedError, match=r"failed.* Use the family's canonical link or the log link"):
+        run_glm(runs, "y ~ A + B", "inverse_gaussian")
+    assert np.isfinite(run_glm(runs, "y ~ A + B", GlmSpec("inverse_gaussian", link="log"))["aic"])
 
 
 def test_a_singular_information_matrix_is_no_settled_search():
