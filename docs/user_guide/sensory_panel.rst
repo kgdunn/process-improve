@@ -85,7 +85,7 @@ long schema. :func:`~process_improve.sensory.reshape_to_long` turns a parsed
 table into ``descriptive_long`` from an explicit column mapping, melting the
 attribute columns when needed. It verifies round-trip invariants (the grand
 mean, the mean per attribute, the mean per panelist, and the cell count are
-identical before and after), so a reshape that loses or moves a score fails
+identical before and after), so a reshape that loses a score fails
 loudly. The check cannot see a wrong mapping, such as products read as
 panelists, because both sides are read through the same mapping: look at the
 panelists, products and attributes of the long table.
@@ -373,10 +373,12 @@ the R package SensMixed fits, and reproduces SensMixed's results:
 replicate is taken to be a session the whole panel shares, so it gets random
 effects of its own; pass ``replication=None`` to model the panelists only. For
 a balanced panel and one product factor, the ``beta`` coefficients equal the
-closed form's, and so does the product F-test while the product-by-panelist
-variance is estimated above zero. A variance estimated as zero is pooled with
-the residual, and the product test then has more degrees of freedom than the
-closed form's.
+closed form's. With ``replication=None`` the product F-test does too, while the
+panelist and the product-by-panelist variances are both estimated above zero. A
+variance estimated as zero is pooled with the residual, and the product test then
+has more degrees of freedom than the closed form's. With a replicate column, a
+product-by-replicate term that the selection keeps also enters the error of the
+product test, which the closed form does not have.
 
 The fit is exact REML, in Python, with no R needed. The test suite checks it
 against SensMixed 2.1 on the TVbo panel from the R package lmerTest: F, variance
@@ -650,7 +652,9 @@ It narrows the sixteen marginal hits to twelve:
 - ``lab_humidity`` is demoted: although it correlates with Liking in-sample, it
   carries no predictive selectivity, so the permutation test does not keep it,
   while the genuine ``brix`` and ``price`` for Liking remain significant. This is
-  the coincidence caught.
+  the coincidence caught: the panel is simulated, so it is known to be one. On a
+  real panel a demoted descriptor is only not shown to be predictive, because with
+  few products a real driver is missed as easily.
 - ``brix``, ``refractive_index`` and ``specific_gravity`` all stay significant
   for Sweetness and share one ``cluster_id``. They are reported as a
   single inseparable group: from these data you cannot say which of the three is

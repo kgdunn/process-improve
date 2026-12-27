@@ -319,6 +319,7 @@ def test_dunnett_flags_only_the_true_treatment(panel: pd.DataFrame) -> None:
         assert not bool(attr_a.loc[other, "reject"])
 
 
+@pytest.mark.slow
 def test_dunnett_p_values_are_the_same_in_every_call(panel: pd.DataFrame) -> None:
     """SciPy integrates the multivariate t by a randomized rule, which was not seeded: p moved from call to call."""
     options = {"factors": ["formulation", "condition"], "within": "condition", "control": "Control"}

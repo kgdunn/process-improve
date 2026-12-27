@@ -658,7 +658,8 @@ def permutation_column_null(  # noqa: PLR0913
     beta are averages over the runs, while the null values are of single runs, which
     scatter more; and a permuted column competes with the real ones for the fit. In
     simulated blocks with no relationship at all (12 to 20 products, 3 to 30 independent
-    descriptors, 50 runs), 6% to 8% of the descriptors had a VIP above the 95% quantile.
+    descriptors, 50 runs, two components), about 6% to 8% of the descriptors had a VIP above
+    the 95% quantile.
 
     This is decoupled from the influence gate: it does not itself remove any descriptors.
     Pass the descriptors the gate demoted (single or twin-support spikes) as ``ignore``;

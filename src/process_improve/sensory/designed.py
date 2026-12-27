@@ -637,6 +637,5 @@ def compare_products(  # noqa: PLR0913
             "interactions": interactions,
             "alpha": alpha,
             "conf_level": conf_level,
-            "random_state": random_state,
         },
     )

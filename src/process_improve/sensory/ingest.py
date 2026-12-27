@@ -294,7 +294,7 @@ def reshape_to_long(  # noqa: C901, PLR0912, PLR0915
     }
     if not ok:
         raise ValueError(
-            "Round-trip check failed after reshaping; the column mapping is likely wrong. "
+            "Round-trip check failed after reshaping: a score was lost, repeated or changed. "
             f"grand_mean_diff={grand_diff:.3g}, per_attribute_max_diff={attr_diff:.3g}, "
             f"per_panelist_max_diff={panelist_diff:.3g}, "
             f"cells before/after={n_cells_before}/{n_cells_after}."
