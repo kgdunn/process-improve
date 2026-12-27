@@ -14,6 +14,22 @@ from process_improve.tool_spec import clean, tool_spec
 # The grid of S costs about 4 s at this many shifts for 2000 runs and 10 terms, and the tool does not return it.
 _MAX_SHIFTS = 200
 
+#: The analyses that fit a model of their own, beside the least-squares fit that ``model_summary`` describes.
+_OWN_FIT = {"glm": "a generalized linear model", "split_plot": "a model with a random effect of each whole plot"}
+
+
+def _fit_described(analysis_type: str | list[str], transform: object) -> dict[str, str]:
+    """Return the ``fit`` entry of the model summary, where the analyses asked for include one with its own fit."""
+    asked = [analysis_type] if isinstance(analysis_type, str) else analysis_type
+    others = " and ".join(f"'{name}' ({_OWN_FIT[name]})" for name in _OWN_FIT if name in asked)
+    if not others:
+        return {}
+    response = "the response" if transform is None else "the transformed response"
+    return {
+        "fit": f"Ordinary least squares on {response}, with every run independent. It is not the fit under {others}: "
+        "quote that one's own statistics for it, not these."
+    }
+
 
 class AnalyzeExperimentInput(BaseModel):
     """Input contract for ``analyze_experiment``."""
@@ -24,8 +40,8 @@ class AnalyzeExperimentInput(BaseModel):
         ...,
         min_length=2,
         description=(
-            "List of dicts, one per run. Must contain factor columns and "
-            "optionally the response column. Any other column is taken for a factor: leave out a second response or an "
+            "List of dicts, one per run. Must contain the factor columns "
+            "and the response column. Any other column is taken for a factor: leave out a second response or an "
             "operator's name. A RunOrder column, the order the runs were made in, is not a factor; "
             "residual_diagnostics checks the residuals for serial dependence in that order, and gives each run's "
             "position in this list, from 0, as its run_labels: to leave a run out and keep the positions of the "
@@ -260,10 +276,12 @@ class AnalyzeExperimentInput(BaseModel):
         "which may be empty. It is not evidence of an effect: in a small design a response that no factor affects "
         "often separates too. More units per run (trials), replicates or fewer terms give an answer. "
         "Always returns a model summary with R-squared, adj-R-squared, pred-R-squared, and adequate precision. "
+        "model_summary is always of the least-squares fit, for glm and split_plot too: its 'fit' then says so, and "
+        "the statistics of the glm or split-plot model are under 'glm' or 'split_plot'. "
         "Factor columns may be coded (-1/+1) or in actual units; either way the coefficients come back on the "
         "-1/+1 scale by default (coding='auto'), as optimize_responses needs, and coding='actual' keeps the "
         "factors' own scale. "
-        "The response can be in a separate column or included in design_matrix."
+        "The response is a column of design_matrix, the one response_column names."
     ),
     input_model=AnalyzeExperimentInput,
     examples="""
@@ -331,6 +349,7 @@ def analyze_experiment_tool(spec: AnalyzeExperimentInput) -> dict[str, Any]:
             effect_direction=spec.effect_direction,
             box_cox_shifts=spec.box_cox_shifts,
         )
+        result["model_summary"] |= _fit_described(spec.analysis_type, spec.transform)
         # The inverse of X'X is for feasible_region, which no tool calls: a term's worth of numbers squared that
         # an agent would only have to read past.
         result.pop("unscaled_covariance", None)

@@ -8,6 +8,7 @@ there.
 
 from __future__ import annotations
 
+import itertools
 import warnings
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
@@ -18,6 +19,7 @@ import statsmodels.formula.api as smf
 from patsy import ModelDesc
 from statsmodels.regression.linear_model import OLS
 
+from process_improve.experiments._analyses._shared import residual_is_rounding
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
     check_term_count,
@@ -90,7 +92,9 @@ class Model(OLS):
         The returned object is the statsmodels summary instance, with the
         underlying ``self._OLS.summary()`` adjusted to label the residual
         standard error row and to leave out the date and time of the call,
-        so that the same fit gives the same summary. The method does NOT
+        so that the same fit gives the same summary. A model that fits every
+        run exactly, saturated or not, has no finite likelihood, so its
+        log-likelihood, AIC and BIC are shown as ``---``. The method does NOT
         print anything by itself;
         the top-level :func:`summary` wrapper handles screen output via its
         own ``show`` flag. The ``alpha`` and ``print_to_screen`` arguments
@@ -131,6 +135,13 @@ class Model(OLS):
                 row[0].data, row[1].data = label, value
             while not "".join(str(cell.data) for cell in top[-1]).strip():
                 top.pop()
+
+            # The likelihood of a fit of every run grows without bound: its value would be inf, or be made of rounding.
+            if self._OLS.df_resid <= 0 or residual_is_rounding(self._OLS):
+                for row in top:
+                    for label, value in itertools.pairwise(row):
+                        if str(label.data).strip() in ("Log-Likelihood:", "AIC:", "BIC:"):
+                            value.data = "---"
 
         return smry
 
