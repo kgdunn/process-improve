@@ -40,6 +40,10 @@ p-value for it can be estimated from the runs. That the results separate is itse
 effect: with few runs for the model's terms, a response that no factor affects often separates too. Of
 the 254 outcomes of a 2^3 with one unit in each run that are not all alike, 40% separate completely
 under the main effects alone.
+
+A search can also stop short of the maximum, or end where the likelihood has none inside the range of the
+mean: a chance of 1 under the log link, say. The numbers it leaves are no estimates (a factor with no effect
+came out at p = 0.0), so such a fit raises :class:`NotConvergedError` in place of a result.
 """
 
 from __future__ import annotations
@@ -54,6 +58,7 @@ import pandas as pd
 import statsmodels.api as sm
 from patsy import ModelDesc, build_design_matrices, dmatrices, dmatrix
 from scipy import linalg, optimize, stats
+from statsmodels.genmod.generalized_linear_model import GLMResultsWrapper
 
 from process_improve._linalg import is_negligible
 
@@ -95,6 +100,21 @@ _OPEN_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
     ("binomial", "log"): (0,),
     ("poisson", "log"): (0,),
 }
+#: The other ends: those the link reaches at a finite linear predictor. An estimate there is not where the
+#: likelihood is level, so its standard errors and Wald tests mean nothing.
+_REACHED_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
+    ("binomial", "log"): (1,),
+    ("binomial", "identity"): (0, 1),
+    ("poisson", "identity"): (0,),
+}
+#: A mean this close to such an end, as a fraction of the range (of the largest mean, for a count), is at it. In
+#: 3,000 random fits those at an end came within 3e-8 of it, and no other came within 0.001.
+_AT_AN_END = 1e-6
+#: The most steps of the search: a slow one, as under the identity link, takes a few hundred.
+_MOST_STEPS = 1000
+#: The next step of a search that has settled moves the coefficients by less than this, in squared standard errors.
+#: Settled fits are below 1e-7, and those that ran away or went round in a circle above 1e-3.
+_SETTLED = 1e-6
 #: Pearson's statistic of counts at or below this is rounding. It has no unit, and is about the residual degrees of
 #: freedom for a model that fits, whatever the number of trials: a chi-squared on one is below 1e-10 in 1 draw of
 #: 100,000. An exact fit leaves the squares of the rounding of each mean, 1e-19 at 1e12 trials, and of the last step of
@@ -103,6 +123,13 @@ _OPEN_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
 _ZERO_PEARSON = 1e-10
 #: At most this many distinct runs are each their own Hosmer-Lemeshow group; more are put in ten.
 _HL_GROUPS = 10
+
+
+class NotConvergedError(RuntimeError, ValueError):
+    """The search for a generalized linear model's estimates ended at no maximum of the likelihood.
+
+    Also a ``ValueError``, as the way out is another link or a smaller model, both the caller's to choose.
+    """
 
 
 def check_glm_options(family: str | None, link: str | None, dispersion: str | float | None, information: str) -> None:
@@ -145,6 +172,63 @@ def _refuse_only_zero_counts(family: str, y: np.ndarray) -> None:
         raise ValueError(
             "Every count is 0, so a Poisson model has no rate to estimate and no effect to test: add runs, or observe "
             "each for longer, until some counts are above 0."
+        )
+
+
+def _find_maximum(model: sm.GLM, dispersion: str | float | None) -> GLMResultsWrapper:
+    """Fit a model by its search for the maximum of the likelihood, which may stop anywhere: see the check after it.
+
+    A dispersion given as a number is given to the search, whose stopping rule reads it. With one to
+    estimate and no residual degrees of freedom to do it from, the search stops after one step.
+    """
+    known = float(dispersion) if isinstance(dispersion, (int, float)) else None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # what statsmodels says of the search is found from the fit itself
+        try:
+            return model.fit(maxiter=_MOST_STEPS, scale=known)
+        except (ValueError, np.linalg.LinAlgError) as error:
+            raise NotConvergedError(
+                "The search for the model's estimates failed: on its way it reached means outside the range of the "
+                "family, where the likelihood has no value. Use the family's canonical link or the log link, or fit "
+                "a model with fewer terms."
+            ) from error
+
+
+def _refuse_an_end(mu: np.ndarray, labels: pd.Index, family: str, link: str) -> None:
+    """Raise when the fit puts a run's mean at an end of the family's range that the link reaches."""
+    size = 1.0 if family == "binomial" else float(mu.max())
+    for end in _REACHED_ENDS.get((family, link), ()):
+        at = (mu <= _AT_AN_END * size) if end == 0 else (mu >= 1 - _AT_AN_END)
+        if at.any():
+            what = f"a chance of {end}" if family == "binomial" else "a mean count of 0"
+            canonical = FAMILIES[family][1]
+            raise NotConvergedError(
+                f"With link={link!r} the model takes the runs labelled {_run_labels(labels[at])[0][:5]} "
+                f"to {what}, the end of its range, where the likelihood is cut off and not at a maximum: the "
+                f"coefficients have no standard errors, tests or intervals there. Use link={canonical!r}, which never "
+                "reaches it, or fit a model with fewer terms."
+            )
+
+
+def _refuse_unsettled(model: sm.GLM, params: np.ndarray, scale: float, *, separated: bool) -> None:
+    """Raise unless the next step of the search is too small to matter beside the standard errors.
+
+    What the search says of itself is no guide: its rule is that the deviance has stopped changing, which it
+    also does once every mean has run off to 0 or 1, and in some fits it never does although nothing moves.
+    Where the results are ``separated`` the search has no end: what is finite in it settles with the other runs.
+    """
+    if separated:
+        return
+    score = model.score(params, scale=scale)
+    try:
+        step = float(score @ np.linalg.solve(-model.hessian(params, scale=scale, observed=False), score))
+    except np.linalg.LinAlgError:
+        step = float("inf")
+    if not step <= _SETTLED:
+        raise NotConvergedError(
+            "The search for the model's estimates did not settle: it stopped where a further step would still move "
+            f"the coefficients by {np.sqrt(step):.2g} standard errors, so none of them is an estimate. Use another "
+            "link, the family's canonical one or the log link, or fit a model with fewer terms."
         )
 
 
@@ -419,6 +503,15 @@ def run_glm(
         whose mean goes to 0 or 1; and a ``note``. A dispersion to estimate, ``"pearson"`` or
         ``"deviance"``, is then None, as is every standard error, Wald test and interval, and
         ``dispersion_note`` says why.
+
+    Raises
+    ------
+    ValueError
+        If an option is not offered, a term is aliased with those before it, or the model fits every run exactly
+        and its dispersion is to be estimated.
+    NotConvergedError
+        If the search for the estimates did not settle at a maximum of the likelihood, or took a mean to an end of
+        the family's range that the link reaches, as a chance of 1 under the log link. A ``ValueError`` too.
     """
     spec = GlmSpec(spec) if isinstance(spec, str) else spec
     family, link, trials, dispersion, information = (
@@ -438,12 +531,10 @@ def run_glm(
     weights = np.ones(len(y)) if n is None else n
     endog = y if n is None else np.column_stack([y, n - y])
     model = sm.GLM(endog, exog, family=glm_family)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # what statsmodels says of separated results is said of the terms below
-        fitted = model.fit()
     _refuse_aliased_terms(exog)
+    fitted = _find_maximum(model, dispersion)
     mu = np.asarray(fitted.mu, dtype=float)
+    _refuse_an_end(mu, exog.index, family, link_name)
     proportion = y if n is None else y / n
     pearson = float(np.sum(weights * (proportion - mu) ** 2 / glm_family.variance(mu)))
     open_ends = _OPEN_ENDS.get((family, link_name), ())
@@ -461,6 +552,7 @@ def run_glm(
     critical = float(reference.ppf(1 - alpha / 2))
     scale = 1.0 if phi is None else phi  # without one, nothing that rests on it is reported
     params = fitted.params.to_numpy(dtype=float)
+    _refuse_unsettled(model, params, scale, separated=bool(separation))
     cov = np.linalg.inv(-model.hessian(params, scale=scale, observed=information == "observed"))
 
     def means(matrix: np.ndarray) -> list[dict[str, float | None]]:

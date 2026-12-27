@@ -13,11 +13,19 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import integrate, stats
+import statsmodels.api as sm
+from scipy import integrate, optimize, stats
 from statsmodels.formula import api as smf
 
 from process_improve.experiments import reference_catalogue
-from process_improve.experiments._analyses.glm import GlmSpec, _separation, run_glm
+from process_improve.experiments._analyses.glm import (
+    LINKS,
+    GlmSpec,
+    NotConvergedError,
+    _refuse_unsettled,
+    _separation,
+    run_glm,
+)
 from process_improve.experiments._tools.analyze_experiment import AnalyzeExperimentInput, analyze_experiment_tool
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.tool_spec import execute_tool_call
@@ -726,3 +734,101 @@ def test_no_outcome_of_eight_single_runs_gives_a_main_effect_a_small_p_value():
             given += [row["p_value"] for row in rows if row["p_value"] is not None]
     assert len(given) > 300
     assert min(given) == pytest.approx(0.178, abs=5e-4)
+
+
+# --------------------------------------------------------------------------- a search that found no maximum (EX5-03)
+def test_a_search_that_ran_away_is_refused_and_not_printed_as_a_fit():
+    """Every term had p = 0.0, and statsmodels says of this fit that it converged."""
+    runs = pd.DataFrame({
+        "A": [-1.0, -2.0, -1.0, 2.0, 2.0, 1.0, 0.0, -3.0, 1.0, 1.0],
+        "B": [2.0, 0.0, -3.0, 0.0, -3.0, 0.0, -2.0, -2.0, 0.0, 3.0],
+        "y": [0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0],
+    })  # fmt: skip
+    with pytest.raises(NotConvergedError, match="did not settle: it stopped where a further step would still move"):
+        run_glm(runs, "y ~ A + B", GlmSpec("binomial", link="cloglog"))
+    assert "separation" not in run_glm(runs, "y ~ A + B", "binomial"), "the canonical link the message names fits them"
+
+
+@pytest.mark.parametrize(
+    ("spec", "y", "said"),
+    [
+        (GlmSpec("binomial", link="log", trials=10), [10.0, 4.0, 10.0, 5.0], r"labelled \[0, 2\] to a chance of 1"),
+        (GlmSpec("binomial", link="identity", trials=10), [10.0, 4.0, 10.0, 5.0], "to a chance of 1"),
+        (GlmSpec("binomial", link="identity", trials=10), [0.0, 4.0, 0.0, 5.0], "to a chance of 0"),
+        (GlmSpec("poisson", link="identity"), [0.0, 4.0, 0.0, 5.0], "to a mean count of 0"),
+    ],
+)
+def test_a_mean_at_an_end_that_the_link_reaches_is_refused_by_name(spec, y, said):
+    """The estimate is where the likelihood is cut off, and the Wald test of a null factor there gave p < 1e-6."""
+    runs = SQUARE.assign(y=y).rename(columns={"A": "B", "B": "A"})
+    with pytest.raises(NotConvergedError, match=said):
+        run_glm(runs, "y ~ A", spec)
+
+
+def test_a_search_that_fails_on_its_way_is_refused_with_a_way_out():
+    """It was "NaN, inf or invalid value detected in weights, estimation infeasible.", from statsmodels."""
+    runs = pd.DataFrame({
+        "A": [1.0, 0.0, 3.0, 1.0, 1.0, 2.0, -2.0, 3.0, 3.0, 3.0],
+        "B": [0.0, -3.0, -1.0, -3.0, -1.0, 3.0, 2.0, 3.0, -2.0, 3.0],
+        "y": [1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0],
+    })  # fmt: skip
+    with pytest.raises(NotConvergedError, match="Use the family's canonical link or the log link"):
+        run_glm(runs, "y ~ A + B", GlmSpec("binomial", link="log"))
+
+
+def test_a_singular_information_matrix_is_no_settled_search():
+    """Two columns alike give no step to take, which is not a step of nothing."""
+    exog = np.column_stack([np.ones(6), np.ones(6)])
+    model = sm.GLM(np.arange(1.0, 7.0), exog, family=sm.families.Poisson())
+    with pytest.raises(NotConvergedError, match="did not settle"):
+        _refuse_unsettled(model, np.zeros(2), 1.0, separated=False)
+
+
+def test_the_tool_says_that_the_search_found_no_maximum():
+    found = execute_tool_call(
+        "analyze_experiment",
+        {"design_matrix": SQUARE.assign(y=[10, 10, 4, 5]).to_dict("records"), "response_column": "y", "model": "A",
+         "analysis_type": "glm", "family": "binomial", "link": "log", "trials": 10},
+    )  # fmt: skip
+    assert "to a chance of 1, the end of its range" in found["error"]
+
+
+@pytest.mark.parametrize("family", ["gamma", "inverse_gaussian", "gaussian"])
+def test_a_saturated_model_with_a_fixed_dispersion_fits_the_results_themselves(family):
+    """The search stopped after one step: the means were 3.8, 8.1, 12.0 and 17.5."""
+    y = [3.0, 8.0, 12.0, 17.0]
+    found = run_glm(SQUARE.assign(y=y), "y ~ A * B", GlmSpec(family, link="log", dispersion=0.1))
+    assert [row["predicted"] for row in found["fitted"]] == pytest.approx(y, rel=1e-5)
+
+
+def _lost_likelihood(b: np.ndarray, exog: np.ndarray, y: np.ndarray, family: str, link: str) -> float:
+    """Return minus the log-likelihood of ``y`` out of 6 units, or of counts, from SciPy's mass functions."""
+    mean = LINKS[link]().inverse(exog @ b)
+    if family == "poisson":
+        return -stats.poisson.logpmf(y, mean).sum() if (mean > 0).all() else np.inf
+    return -stats.binom.logpmf(y, 6, mean).sum() if ((mean > 0) & (mean < 1)).all() else np.inf
+
+
+@pytest.mark.slow
+def test_no_estimate_that_is_given_is_short_of_the_maximum():
+    """SciPy's search over the likelihood itself, started at each estimate given, finds nothing higher."""
+    rng = np.random.default_rng(5)
+    given = 0
+    binomial = [("binomial", link) for link in ("logit", "probit", "cloglog", "log", "identity")]
+    for family, link in (binomial + [("poisson", link) for link in ("log", "identity", "sqrt")]) * 20:
+        runs = pd.DataFrame({"A": rng.choice([-1.0, 1.0], 14), "B": rng.uniform(-1, 1, 14)})
+        chance = 0.5 + 0.2 * runs["A"]
+        runs["y"] = (rng.binomial(6, chance) if family == "binomial" else rng.poisson(8 * chance)).astype(float)
+        try:
+            found = run_glm(runs, "y ~ A + B", GlmSpec(family, link=link, trials=6 if family == "binomial" else None))
+        except NotConvergedError:
+            continue
+        if "separation" in found:
+            continue
+        start = np.array([row["coefficient"] for row in found["coefficients"]])
+        args = (np.column_stack([np.ones(14), runs["A"], runs["B"]]), runs["y"].to_numpy(), family, link)
+        options = {"xatol": 1e-9, "fatol": 1e-12}
+        best = optimize.minimize(_lost_likelihood, start, args=args, method="Nelder-Mead", options=options)
+        assert _lost_likelihood(start, *args) - best.fun < 1e-5, (family, link)
+        given += 1
+    assert given > 100
