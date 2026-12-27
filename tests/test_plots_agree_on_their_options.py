@@ -122,3 +122,5 @@ def test_the_ridge_marks_where_it_passes_the_furthest_run() -> None:
     without = _spec("ridge_trace", design_data=None)
     assert (without.metadata["furthest_run_radius"], without.panels[0].annotations) == (None, [])
     assert _spec("ridge_trace", design_data=[{"A": "x", "B": 0}]).metadata["furthest_run_radius"] is None
+    planned = [{"A": 0, "B": 0, "y": 1}, {"A": 1, "B": 0, "y": 2}, {"A": 1.4, "B": 0, "y": None}]
+    assert _spec("ridge_trace", design_data=planned).metadata["furthest_run_radius"] == 1, "no result at 1.4"

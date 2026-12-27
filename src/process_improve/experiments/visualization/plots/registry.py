@@ -415,6 +415,16 @@ class BasePlot(ABC):
         label = transform_label(self.analysis_results.get("model_summary") or {}, name)
         return None if label == name else label
 
+    def _has_a_result(self) -> np.ndarray:
+        """Return, for each run of ``design_data``, whether a fit can rest on it: False where its result is missing.
+
+        Every run counts when ``design_data`` has no column of the response, or no result at all.
+        """
+        frame = pd.DataFrame(self.design_data)
+        name = self.response_column or self.analysis_results.get("response_name")
+        given = frame[name].notna().to_numpy() if name in frame else np.zeros(len(frame), dtype=bool)
+        return given if given.any() else np.ones(len(frame), dtype=bool)
+
     def _get_factor_names(self) -> list[str]:
         """Infer factor names from analysis results or design data.
 

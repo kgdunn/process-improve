@@ -622,10 +622,11 @@ class TernaryPlot(BasePlot):
         layers = _frame_layers(titles, triangle.low, triangle.span)
         if not can_run.all():
             layers.append(_marked_blends(fractions[~can_run], "Cannot be run"))
-        # No run supports the fit at a blend with more, or less, of a component than every run has.
+        # No run supports the fit at a blend with more, or less, of a component than every run with a result has.
         beyond = None
         if blends is not None:
-            low, high = blends[names].min() - 1e-6, blends[names].max() + 1e-6
+            ran = blends[self._has_a_result()]
+            low, high = ran[names].min() - 1e-6, ran[names].max() + 1e-6
             beyond = ((lattice[names] < low) | (lattice[names] > high)).any(axis=1).to_numpy()
             if region is None and beyond.any():
                 layers.append(_marked_blends(fractions[beyond], "Beyond the runs"))

@@ -532,6 +532,20 @@ class TestBeyondTheRuns:
         assert spec.metadata["beyond_the_runs_fraction"] == 0.0
         assert spec.metadata["highest"]["beyond_the_runs"] is False
 
+    def test_a_run_without_a_result_supports_nothing(self) -> None:
+        """A run at A = 0.4 that was never measured: the highest blend, at A = 0.4, is still beyond the runs."""
+        runs = self.RUNS.assign(y=[9.0, 12.0, 8.0, 11.0, 10.0])
+        planned = pd.concat([runs, pd.DataFrame([{"A": 0.4, "B": 0.3, "C": 0.3, "y": None}])], ignore_index=True)
+        asked = {"analysis_results": self.FIT, "response_column": "y"}
+        with_it = create_plot("ternary", design_data=planned.to_dict("records"), **asked).to_spec().metadata
+        without = create_plot("ternary", design_data=runs.to_dict("records"), **asked).to_spec().metadata
+        assert with_it["highest"]["beyond_the_runs"] is True
+        assert with_it["beyond_the_runs_fraction"] == without["beyond_the_runs_fraction"]
+        measured = planned.assign(y=planned["y"].fillna(20.0)).to_dict("records")
+        assert create_plot("ternary", design_data=measured, **asked).to_spec().metadata["highest"] == (
+            with_it["highest"] | {"beyond_the_runs": False}
+        )
+
     def test_without_the_runs_nothing_is_said_of_them(self) -> None:
         metadata = create_plot("ternary", analysis_results=self.FIT).to_spec().metadata
         assert (metadata["beyond_the_runs_fraction"], metadata["highest"]["beyond_the_runs"]) == (None, None)

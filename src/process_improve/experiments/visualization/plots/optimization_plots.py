@@ -100,8 +100,11 @@ def _slice(
 
 
 def _furthest_run(plot: BasePlot, factors: Sequence[str]) -> float | None:
-    """Return how far from the center the furthest run is, in coded units over some factors, or None without runs."""
-    runs = pd.DataFrame(_coded_runs(plot))
+    """Return how far from the center the furthest run is, in coded units over some factors, or None without runs.
+
+    A run whose result is missing is no run here: the fit does not rest on it.
+    """
+    runs = pd.DataFrame(_coded_runs(plot))[plot._has_a_result()]
     if not len(runs) or not set(factors) <= set(runs.columns):
         return None
     settings = runs[list(factors)].apply(pd.to_numeric, errors="coerce").dropna()
