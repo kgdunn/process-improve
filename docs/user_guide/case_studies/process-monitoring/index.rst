@@ -2,7 +2,7 @@ Process monitoring
 ==================
 
 Worked case studies that build control charts on real production data and
-investigate the violations they flag.
+compare the readings with their limits.
 
 .. toctree::
    :maxdepth: 1

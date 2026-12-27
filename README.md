@@ -168,7 +168,7 @@ print(pls.vip().nlargest(3).round(2).to_dict())  # {'Fi2': 1.34, 'z2': 1.34, 'Tm
 ```python
 from process_improve.multivariate import OPLS
 
-# Acetic acid, H2S and lactic acid in 26 cheddar cheeses, and their taste score
+# Acetic acid and H2S (as log concentrations) and lactic acid in 26 cheddar cheeses, and their taste score
 cheese = pd.read_csv("https://openmv.net/file/cheddar-cheese.csv").iloc[4:]
 X, y = cheese[["Acetic", "H2S", "Lactic"]], cheese[["Taste"]]
 model = PLS(n_components=2).fit(X, y)

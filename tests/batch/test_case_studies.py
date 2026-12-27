@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.batch import BatchMonitor, BatchPLS
+from process_improve.batch import BatchMonitor, BatchPCA, BatchPLS
 from tests._case_study_scripts import SBR_URL_OVERRIDE, load_or_skip, load_script
 
 pytestmark = [pytest.mark.dataset, pytest.mark.slow]
@@ -131,6 +131,8 @@ class TestDuPont:
         assert (table["SPE"] > model_c.spe_limit(conf_level=0.95)).all()
         above_t2 = set(table.index[table["T2"] > model_c.hotellings_t2_limit(conf_level=0.95)])
         assert above_t2 == {37, 50, 51, 52, 53, 54, 55}
+        smallest = (table["SPE"] / model_c.spe_limit(conf_level=0.95)).min()
+        assert smallest == pytest.approx(2.8, abs=0.05)  # "at least 2.8 times the limit"
 
     def test_poor_quality_batches_are_inside_both_limits(self, dupont_script, dupont_batches) -> None:
         """Observability: dupont_batches 38, 40, 41, 42 leave no trace in the trajectories."""
@@ -138,6 +140,27 @@ class TestDuPont:
         assert list(table.index) == [38, 40, 41, 42]
         assert (table["T2"] < table["T2 limit"]).all()
         assert (table["SPE"] < table["SPE limit"]).all()
+
+    def test_poor_quality_batches_left_out_look_like_good_ones(self, dupont_script, dupont_batches) -> None:
+        """Each batch is judged by a model it did not help to fit."""
+        kept = dupont_script.fit_model_c(dupont_batches).batch_ids_
+        poor = dupont_script.POOR_QUALITY_NOT_VISIBLE
+        good = [batch_id for batch_id in kept if batch_id not in poor]
+
+        def spe_left_out(batch_ids: list, judged: list) -> np.ndarray:
+            """SPE of the judged batches, and its ratio to the 95% limit, from a model without them."""
+            model = BatchPCA(n_components=3).fit({b: dupont_batches[b] for b in batch_ids if b not in judged})
+            spe = np.array([model.predict_online(dupont_batches[b], upto_k=model.n_timesteps_).spe for b in judged])
+            return np.column_stack([spe, spe / model.spe_limit(conf_level=0.95)])
+
+        ratio = np.vstack([spe_left_out(kept, [b]) for b in kept])[:, 1]
+        assert (ratio > 1).sum() == 15  # "15 of the 40 training batches also exceed the limit"
+        assert ratio.max() == pytest.approx(1.4, abs=0.05)  # "by a factor of 1.4 at most"
+        spe_poor = spe_left_out(kept, poor)[:, 0]
+        spe_good = np.vstack([spe_left_out(good, [b]) for b in good])[:, 0]
+        assert len(good) == 36
+        np.testing.assert_allclose([spe_poor.min(), spe_poor.max()], [18.6, 24.5], atol=0.05)
+        np.testing.assert_allclose([spe_good.min(), spe_good.max()], [17.9, 33.7], atol=0.05)
 
     @pytest.mark.usefixtures("dupont_batches")
     def test_script_runs_end_to_end(self, dupont_script, tmp_path: pathlib.Path) -> None:
@@ -183,6 +206,18 @@ class TestSBR:
         predicted_rank = sbr_model.predictions_.rank()
         assert predicted_rank.loc[37].max() <= 3
 
+    def test_a_model_of_the_normal_batches_flags_both_faults(self, sbr_reference, sbr_data) -> None:
+        """Neither faulty batch helped to fit this model, so its SPE and its predictions are no fitted values."""
+        normal, reference = sbr_reference
+        trajectories, quality = sbr_data
+        judged = {b: reference.predict_online(trajectories[b], reference.n_timesteps_) for b in SBR_FAULT_BATCHES}
+        assert float(judged[34].spe) == pytest.approx(73.6, abs=0.05)
+        assert float(judged[37].spe) == pytest.approx(35.6, abs=0.05)
+        assert reference.spe_limit(conf_level=0.95) == pytest.approx(35.0, abs=0.05)
+        low = ["Branching", "CrossLinking", "Polydispersity"]
+        lowest_measured = quality.loc[list(normal), low].min()
+        assert all((judged[b].y_hat[low] < lowest_measured).all() for b in SBR_FAULT_BATCHES)
+
     @pytest.mark.usefixtures("sbr_data")
     def test_script_runs_end_to_end(self, sbr_script, tmp_path: pathlib.Path) -> None:
         """The whole script executes and writes its figures (skipped with the data when offline)."""
@@ -213,10 +248,51 @@ class TestSBR:
         assert 15 < first_t2 <= 30
         assert first_t2 == pytest.approx(23, abs=2)
 
+    def test_batch_37_alarms_in_the_spe_chart_before_the_t2_chart(
+        self, sbr_reference, sbr_monitor_instantaneous, sbr_data
+    ) -> None:
+        """The SPE is above its limit from 15 to 21 samples, before the scores have picked up the slow reaction."""
+        _normal, reference = sbr_reference
+        trajectories, _quality = sbr_data
+        result = sbr_monitor_instantaneous.monitor(trajectories[37])
+        above = np.flatnonzero(result.spe_alarm) + 1
+        assert above[:8].tolist() == [15, 16, 17, 18, 19, 20, 21, 144]
+        # With the scores of the complete batch in place of the early estimates, the same samples are inside the limit.
+        row = reference.unfold_and_scale({37: trajectories[37]}).iloc[0]
+        complete = np.asarray(result.scores, dtype=float)[-1]
+        residual = row - reference.x_loadings_.to_numpy() @ complete
+        spe = np.sqrt((residual**2).groupby(level="sequence").sum().to_numpy())
+        limit = np.asarray(result.spe_limit, dtype=float)
+        assert (np.asarray(result.spe, dtype=float)[14:21] > limit[14:21]).all()
+        assert (spe[14:21] < limit[14:21]).all()
+        t2 = np.asarray(result.hotellings_t2, dtype=float)
+        np.testing.assert_allclose(t2[[20, 21, 22, 24]], [9.6, 10.2, 10.7, 11.9], atol=0.05)
+        assert first_sustained_alarm(result.t2_alarm) == 23
+        assert result.t2_alarm[22:].all()  # "it stays above the limit for the rest of the batch"
+
+    def test_forecasts_match_the_narrative(self, sbr_reference, sbr_data) -> None:
+        """The forecast of batch 37 closes part of the gap to what happened; that of batch 34 stays at the average."""
+        normal, reference = sbr_reference
+        trajectories, _quality = sbr_data
+
+        def rest_of_batch(batch_id: int, tag: str, k: int) -> tuple[float, float, float]:
+            """Mean of the samples after ``k``: forecast, observed, and average of the normal batches."""
+            forecast = reference.predict_online(trajectories[batch_id], k).forecast[tag].iloc[k:].mean()
+            average = np.mean([batch[tag].iloc[k:].mean() for batch in normal.values()])
+            return forecast, trajectories[batch_id][tag].iloc[k:].mean(), average
+
+        after_30, after_60 = (rest_of_batch(37, "Conversion", k) for k in (30, 60))
+        np.testing.assert_allclose(after_30, [0.6538, 0.6420, 0.6609], atol=5e-5)
+        np.testing.assert_allclose(after_60, [0.6522, 0.6477, 0.6656], atol=5e-5)
+        closed = [(average - forecast) / (average - actual) for forecast, actual, average in (after_30, after_60)]
+        np.testing.assert_allclose(closed, [0.38, 0.75], atol=0.01)  # "over a third", "three quarters of the way"
+        np.testing.assert_allclose(rest_of_batch(34, "CoolingTemp", 60), [46.6150, 46.7744, 46.6152], atol=5e-5)
+        np.testing.assert_allclose(rest_of_batch(34, "CoolingTemp", 115), [46.6240, 46.8173, 46.6015], atol=5e-5)
+
     @pytest.mark.dataset
     @pytest.mark.slow
     def test_batch_34_is_caught_by_the_instantaneous_spe_when_its_fault_begins(
-        self, sbr_monitor_instantaneous, sbr_data
+        self, sbr_script, sbr_reference, sbr_monitor_instantaneous, sbr_data
     ) -> None:
         """The fault enters batch 34 around sample 100; the per-interval SPE sustains an alarm from about 105."""
         trajectories, _quality = sbr_data
@@ -225,6 +301,14 @@ class TestSBR:
         assert first_spe is not None
         assert 100 <= first_spe <= 115
         assert first_sustained_alarm(result.spe_alarm[:95]) is None
+        assert first_spe == 105
+        assert (np.flatnonzero(result.spe_alarm[:104]) + 1).tolist() == [37, 38]  # "after 37 and 38 samples"
+        _normal, reference = sbr_reference
+        tags = ["ReactorTemp", "CoolingTemp", "JacketTemp", "EnergyReleased"]
+        at_alarm, later = (sbr_script.residual_fractions(reference, trajectories[34], k)[tags] for k in (105, 109))
+        np.testing.assert_allclose(at_alarm, [0.41, 0.31, 0.17, 0.11], atol=0.005)
+        np.testing.assert_allclose(later, [0.12, 0.36, 0.30, 0.19], atol=0.005)
+        assert later.iloc[1:].sum() == pytest.approx(0.85, abs=0.005)  # "carry 85% between them"
         # The scores react much later: the departure is off the reference plane, not along it.
         first_t2 = first_sustained_alarm(result.t2_alarm)
         assert first_t2 is None or first_t2 > 150
@@ -252,6 +336,7 @@ class TestSBR:
         spe_fraction = float(np.mean([result.spe_alarm.mean() for result in results]))
         assert t2_fraction < 0.03
         assert spe_fraction < 0.03
+        np.testing.assert_allclose([t2_fraction, spe_fraction], [0.0017, 0.0113], atol=5e-5)
 
     @pytest.mark.dataset
     @pytest.mark.slow

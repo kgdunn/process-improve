@@ -3490,9 +3490,13 @@ class TestFMCReference:
         assert incomplete == {20, 22, 27, 28, 31, 55, 60, 61, 67, 71}
 
     def test_pca_on_quality(self, fmc_quality) -> None:
-        model, _y_scaled = fmc_quality
+        model, y_scaled = fmc_quality
         np.testing.assert_allclose(model.r2_cumulative_.to_numpy(), [0.500, 0.703], atol=2e-3)
         assert model.has_missing_data_
+        batch_61 = model.score_contributions(y_scaled, component=1).loc[61]
+        assert np.isnan(batch_61["Y2"])  # the cell this batch lacks
+        quoted = [-0.81, -1.13, -1.14, -0.09, -0.86, -1.19, 0.02]
+        np.testing.assert_allclose(batch_61.drop("Y2"), quoted, atol=0.005)
 
     def test_pls_from_each_initial_condition_block(self, fmc_script, fmc_data, fmc_quality) -> None:
         _model, y_scaled = fmc_quality
@@ -3516,6 +3520,7 @@ class TestFMCReference:
         by_tag = row.groupby(level="tag", sort=False).sum()
         assert by_tag.idxmax() == "DryPress"  # half of batch 20's SPE sits in the dryer pressure
         assert 45 < by_tag["DryPress"] < 53
+        assert by_tag["Power"] == pytest.approx(7, abs=0.5)  # "Power 7%"
 
     def test_batch_pls_to_quality(self, fmc_script, fmc_unfolded, fmc_quality) -> None:
         _wide, x_scaled = fmc_unfolded
@@ -3534,6 +3539,8 @@ class TestFMCReference:
         assert vip["Zchem"] < min(vip["Zop"], vip["X"])  # the chemistry ranks last
         assert abs(vip["Zop"] - vip["X"]) < 0.05  # the other two blocks are about equal
         assert list(model.block_weights_["X"].index.names) == ["tag", "sequence"]
+        r2x = model.r2_x_per_block_cumulative_.iloc[:, -1]
+        np.testing.assert_allclose(r2x[["Zchem", "Zop", "X"]], [0.234, 0.304, 0.259], atol=5e-4)
 
     def test_four_good_batches_have_off_spec_trajectories_and_on_spec_initial_conditions(
         self, fmc_script, fmc_data, fmc_unfolded
@@ -3552,6 +3559,13 @@ class TestFMCReference:
         direction = np.sign(move["Time3"])
         assert (np.sign(move[["Time2", "Time4", "TempSlope"]]) == direction).all()  # later phases run differently
         assert (np.sign(move[["Level1", "WgtCake"]]) == -direction).all()  # the charge and first phase were not
+        # A contribution near zero is not agreement: the raw difference between the two groups, in standard deviations.
+        zop = fmc_data.Zop
+        gap = (zop.loc[found.anomalous].mean() - zop.loc[found.neighbours].mean()) / zop.std()
+        np.testing.assert_allclose(gap[["Temp1", "Temp2"]], [1.2, 0.7], atol=0.05)
+        lengths = gap[["Time2", "Time3", "Time4"]].abs()
+        np.testing.assert_allclose([lengths.min(), lengths.max()], [0.7, 1.2], atol=0.05)
+        assert (gap[["Level1", "WgtCake"]] > 0).all()  # "a heavier charge and a higher collector level"
 
     @pytest.mark.usefixtures("fmc_data")
     def test_script_runs_end_to_end(self, fmc_script, tmp_path) -> None:
