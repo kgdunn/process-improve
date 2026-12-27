@@ -118,7 +118,7 @@ def hotellings_t2_limit(
     Parameters
     ----------
     conf_level : float, optional
-        Fractional confidence limit, less that 1.00; by default 0.95
+        Fractional confidence limit, less than 1.00; by default 0.95
     n_components : int
         Number of components in the fitted multivariate model.
     n_rows : int or float
@@ -249,7 +249,7 @@ def spe_limit(model: BaseEstimator, conf_level: float = 0.95, *, judged_rows: Ju
         (e.g. a fitted PCA or PLS instance). The last column of each is used,
         that of all the components fitted.
     conf_level : float, optional
-        Fractional confidence limit, less that 1.00; by default 0.95
+        Fractional confidence limit, less than 1.00; by default 0.95
     judged_rows : {"fitted", "new"}, optional
         Which rows the limit judges: ``"fitted"``, the default, the rows the model was fitted to
         (the values in ``spe_``); or ``"new"``, rows it was not fitted to (the SPE from
@@ -298,7 +298,8 @@ def spe_calculation(spe_values: np.ndarray, conf_level: float = 0.95, weights: n
     Parameters
     ----------
     spe_values : np.ndarray
-        The SPE values from the last component in the multivariate model.
+        The SPE values to set the limit from, one per observation, on the scale of
+        ``model.spe_``: those after any number of components.
     conf_level : float, optional
         The confidence level, by default 0.95, i.e. the 95% confidence level.
     weights : np.ndarray or None, optional

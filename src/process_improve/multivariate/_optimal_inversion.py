@@ -2,9 +2,10 @@
 Optimal inversion: the inputs a latent-variable model vouches for, at the least cost or closest to a target, under the
 rules a product must meet.
 
-:meth:`PLS.invert <process_improve.multivariate.methods.PLS.invert>` returns the minimum-norm inputs for a target, and
-the null space along which every other answer lies. Jaeckle and MacGregor then picked a point in that window by hand,
-"such as the most economical one". This module makes that choice an optimization, and proves it optimal:
+:meth:`PLS.invert <process_improve.multivariate.methods.PLS.invert>` returns the inputs whose scores have the
+smallest norm for a target, and the null space along which every other answer lies. Jaeckle and MacGregor then picked a
+point in that window by hand, "such as the most economical one". This module makes that choice an optimization, and
+proves it optimal:
 
     minimize    the cost of the inputs, or their distance to target qualities (in training standard deviations)
     subject to  each predicted quality within its window;

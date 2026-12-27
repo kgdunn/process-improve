@@ -115,7 +115,7 @@ one observation at a time.
            print(f"Out of control: SPE={result.spe:.2f}, T2={result.hotellings_t2:.2f}")
 
    # Drift diagnostics accumulated over the stream
-   monitor.distance_  # subspace drift, in units of components
+   monitor.distance_  # overlap with the training subspace: 3 (n_components) when it has not moved, less with drift
    monitor.center_shift_  # operating-point migration, in training-SD units
 
 The model learns from an observation up to limits wider than the ones that flag it

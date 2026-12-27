@@ -997,7 +997,7 @@ def _largest_singular_value(matrix: np.ndarray) -> float:
 def _covariance_pvalues_by_hand(
     x: np.ndarray, y: np.ndarray, model: PLS, n_permutations: int, rng: np.random.Generator
 ) -> np.ndarray:
-    """Freedman-Lane: the largest singular value of X_a'Y_a against row permutations of Y_a, drawn 256 at a time."""
+    """Test the largest singular value of X_a'Y_a against row permutations of Y_a, drawn 256 at a time."""
     x_seen, y_seen = ~np.isnan(x), ~np.isnan(y)
     x_a, y_a = np.where(x_seen, x, 0.0), np.where(y_seen, y, 0.0)
     scores, x_loadings, y_loadings = (
@@ -1325,7 +1325,7 @@ def test_compare_cv_criteria_by_hand(case: str) -> None:
     Folds autoscaled over their observed cells; held-out rows scored as NIPALS scores its
     rows; PRESS, the slope ratio and the held-out t-u correlation over the observed Y cells;
     Q2 and its SE, RMSECV, CV-ANOVA; the score-correlation null with mean-filled training
-    cells; the Freedman-Lane covariance test, drawn 256 permutations at a time; jackknifed
+    cells; the covariance permutation test, drawn 256 permutations at a time; jackknifed
     weight angles; Procrustes D ratios, alarm rates and SPE limits; and the recommendations.
     """
     X, Y, n_cv = _criteria_case(case)
