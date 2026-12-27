@@ -750,7 +750,7 @@ def trade_off_table(
 
     Examples
     --------
-    >>> table = trade_off_table()
+    >>> table = trade_off_table(display=False)
     >>> table.loc[8, 5]
     '2^(5-2) III'
     >>> table.loc[16, 4]
