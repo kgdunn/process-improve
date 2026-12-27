@@ -84,7 +84,7 @@ examples/screen_coded.csv
   pairs of two-factor interactions are aliased with each other. The standard
   screening choice.
   Moment aberration pattern: 3.267, 11.67, 42.47, 157.3, 591.3, 2252, 8666
-  First moment short of its lower bound: K_4
+  First moment above its lower bound: K_4
 
 PASSED: every requested check is satisfied.
 ```

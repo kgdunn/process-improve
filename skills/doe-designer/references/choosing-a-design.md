@@ -121,10 +121,11 @@ center points.
 
 Replication and center points are not the same thing. Replicates estimate
 error at the design points; center points estimate it at the middle. An
-unreplicated factorial has zero degrees of freedom for error, which forces
-`lenth_method` at analysis time instead of an F-test. That is fine and normal
-for screening, but if the user wants confidence intervals on effects they need
-either replication or center points.
+unreplicated factorial with every interaction in the model has zero degrees of
+freedom for error, which forces `lenth_method` at analysis time instead of an
+F-test. That is fine and normal for screening, but if the user wants confidence
+intervals on effects they need replication, center points, or a model with
+fewer terms than runs, which takes the terms left out to be inert.
 
 ## Augmenting rather than restarting
 

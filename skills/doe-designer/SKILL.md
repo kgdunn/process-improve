@@ -16,11 +16,12 @@ analysis has to be honest about what the data can and cannot support.
 verify it.**
 
 This is not a stylistic preference. Vazquez, Rother and Charles-Gonzalez
-(2026, arXiv:2512.17113) had GPT and Gemini models construct two-level
+(2026, arXiv:2512.17113v2) had GPT and Gemini models construct two-level
 fractional factorial designs with 8, 16 and 32 runs and 4 to 26 factors, and
 compared the results against the best-known designs on resolution and minimum
-aberration. The models produce optimal designs reliably only up to about eight
-factors, and degrade beyond that. A degraded design still looks entirely
+aberration. At 16 runs with five to eight factors, both built the best design in
+at least eight of ten attempts. With more factors, or at 32 runs with seven or
+more, at most half of the attempts did. A degraded design still looks entirely
 plausible on the page. A resolution-2 design aliases one
 main effect with another, so the experiment cannot answer its own question, and
 nobody finds out until the results make no sense.
@@ -139,9 +140,9 @@ Analysis types: `anova`, `effects`, `coefficients`, `significance`,
 `confirmation_test`, `split_plot`, `glm`.
 
 Always run `residual_diagnostics`. A model with a good R-squared and patterned
-residuals is worse than useless, because it is confidently wrong. For an
-unreplicated factorial there are no degrees of freedom for error, so use
-`lenth_method` rather than an F-test.
+residuals is worse than useless, because it is confidently wrong. An unreplicated
+factorial with every interaction in the model leaves no degrees of freedom for
+error, so use `lenth_method` rather than an F-test.
 
 `references/analysis-workflow.md` has the full sequence and the traps.
 

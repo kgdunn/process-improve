@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import csv
 import importlib.util
+import itertools
 import json
 import re
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from process_improve.experiments.analysis import _ANALYSIS_REGISTRY
@@ -245,7 +248,8 @@ def _enum(spec: dict, field: str) -> list[str]:
 
 def test_the_skill_states_the_budget_split_the_tool_returns(skill, strategy):
     said = re.search(
-        r"for seven factors and (\d+) runs it gives (\d+) to screening, (\d+) to optimization and (\d+) to confirmation",
+        r"for seven factors and (\d+) runs it gives (\d+) to screening, (\d+) to optimization "
+        r"and (\d+) to confirmation",
         _flat(skill),
     )
     inputs = json.loads(_text("examples", "strategy_spec.json"))
@@ -289,3 +293,52 @@ def test_the_three_scripts_pin_one_release():
     assert len(set(pins.values())) == 1, pins
     changelog = (SKILL.parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## [{pins['doe_tool.py']}] - " in changelog
+
+
+# ---------------------------------------------------------------------------
+# What verify_design.py says of a design
+# ---------------------------------------------------------------------------
+
+
+def _verified(design: pd.DataFrame, folder: Path, capsys, *options: str) -> tuple[int, str]:
+    path = folder / "design.csv"
+    design.to_csv(path, index=False)
+    code = _script("verify_design").main([str(path), *options])
+    return code, _flat(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(("word", "above"), [("AB", 3), ("ABC", 4), ("ABCD", 5)])
+def test_verify_design_names_the_first_moment_above_its_bound(tmp_path, capsys, word, above):
+    design = pd.DataFrame(itertools.product([-1, 1], repeat=len(word)), columns=list(word))
+    design["Z"] = design.prod(axis=1)
+    # By hand: the pairs of runs agree in d columns, and K_t is the mean of d^t. The bound is that mean
+    # over the full factorial of the same factors, each run of it taken 1/2 times (an orthogonal array
+    # of full strength), the diagonal left out.
+    runs = design.to_numpy()
+    full = np.array(list(itertools.product([-1, 1], repeat=len(word) + 1)))
+    n, m = runs.shape
+    agree = (m + runs @ runs.T) / 2
+    agree_full = (m + full @ full.T) / 2
+    moments = [((agree**t).sum() - n * m**t) / (n * (n - 1)) for t in range(1, m + 1)]
+    bounds = [((agree_full**t).sum() / 4 - n * m**t) / (n * (n - 1)) for t in range(1, m + 1)]
+    assert all(moment >= bound - 1e-9 for moment, bound in zip(moments, bounds, strict=True))
+    first = next(t for t in range(1, m + 1) if moments[t - 1] > bounds[t - 1] + 1e-9)
+    assert first == above
+    _, printed = _verified(design, tmp_path, capsys)
+    assert f"First moment above its lower bound: K_{above}" in printed
+
+
+def test_verify_design_says_that_a_full_factorial_aliases_nothing(tmp_path, capsys):
+    design = pd.DataFrame(itertools.product([-1, 1], repeat=3), columns=list("ABC"))
+    code, printed = _verified(design, tmp_path, capsys, "--require-resolution", "5")
+    assert code == 0
+    assert "A full factorial: no main effect or interaction is aliased with another." in printed
+    assert "First moment" not in printed
+
+
+def test_verify_design_fails_a_design_below_the_resolution_asked_for(tmp_path, capsys):
+    design = pd.DataFrame(itertools.product([-1, 1], repeat=2), columns=list("AB"))
+    design["C"] = design["A"] * design["B"]
+    code, printed = _verified(design, tmp_path, capsys, "--require-resolution", "4")
+    assert code == 3
+    assert "resolution 3 is below the required 4. Main effects are clear of each other but aliased" in printed
