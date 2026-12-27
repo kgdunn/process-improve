@@ -548,7 +548,7 @@ def _lenth_null(m: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
     The samples are one contrast's ratio, the largest, the second largest, and the smaller
     of the simulated p-values of the largest and the second largest. Lenth's own margins, a t
     quantile on ``m / 3`` degrees of freedom, are approximate (with seven contrasts the
-    individual one is 3.76 where the exact value is 2.31), and the simultaneous one is so wide
+    individual one is 3.76 where the exact value is 2.30), and the simultaneous one is so wide
     that two clear effects in an 8-run design rarely pass it. Simulated quantiles, as Ye and
     Hamada (2000) tabulate them, are exact for any ``m``. The evidence that something is
     active comes from the largest ratio, which sees one large effect, or the second largest,

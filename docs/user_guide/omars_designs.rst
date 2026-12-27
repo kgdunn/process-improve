@@ -68,10 +68,13 @@ factors that give the error.
    blocked = generate_design(
        factors, design_type="dsd", n_blocks=2, budget=18, n_center_points=2, random_state=1
    )
-   runs = blocked.design[[*blocked.factor_names, "Block"]]
+   blocked_runs = blocked.design[[*blocked.factor_names, "Block"]]
    rng = np.random.default_rng(1)
-   y = 3 * runs["A"] - 2 * runs["B"] + 4 * (runs["Block"] == 2) + rng.normal(0, 0.5, len(runs))
-   analysis = analyze_omars(runs, y)
+   blocked_y = (
+       3 * blocked_runs["A"] - 2 * blocked_runs["B"] + 4 * (blocked_runs["Block"] == 2)
+       + rng.normal(0, 0.5, len(blocked_runs))
+   )
+   analysis = analyze_omars(blocked_runs, blocked_y)
    print(analysis.details["n_blocks"], analysis.active_main_effects)  # 2 ['A', 'B']
 
 A design can leave no degrees of freedom for error: a definitive screening design of an
@@ -390,8 +393,8 @@ cautious one of the two, and is never below the F-test's.
 .. code-block:: python
 
    # The blocked runs and their response, from the quick start.
-   by_f = analyze_omars(runs, y)
-   simulated = analyze_omars(runs, y, second_order_p_values="simulated")
+   by_f = analyze_omars(blocked_runs, blocked_y)
+   simulated = analyze_omars(blocked_runs, blocked_y, second_order_p_values="simulated")
    print(by_f.second_order_overall_p_value, simulated.second_order_overall_p_value)  # 0.03282 0.07781
 
 A main effect whose p-value is close to ``alpha_main`` is the sign to look for: if it is
@@ -416,9 +419,13 @@ Limitations
 References
 ----------
 
+- Jones, B. and Nachtsheim, C. J. (2016).  "Blocking schemes for definitive
+  screening designs."  *Technometrics*, 58(1):74-83.
+- Jones, B. and Nachtsheim, C. J. (2017).  "Effective design-based model
+  selection for definitive screening designs."  *Technometrics*, 59(3):319-329.
 - Nunez Ares, J. and Goos, P. (2020).  "Enumeration and multicriteria selection
   of orthogonal minimally aliased response surface designs."  *Technometrics*,
   62(1):21-36.
-- Nunez Ares, J. and Goos, P. (2019).  "An integer linear programming approach
+- Nunez Ares, J. and Goos, P. (2019).  "An integer linear programing approach
   to find trend-robust run orders of experimental designs."  *Journal of Quality
-  Technology*.
+  Technology*, 51(1):37-50.

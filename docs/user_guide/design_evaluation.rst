@@ -66,8 +66,8 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
 
 - ``d_efficiency`` - :math:`100 \cdot \det(X^\top X)^{1/p} / N`; overall
   information content (higher is better).
-- ``a_optimality`` - :math:`\operatorname{trace}((X^\top X)^{-1})`, the average
-  coefficient variance (**lower** is better).  Reported alongside an
+- ``a_optimality`` - :math:`\operatorname{trace}((X^\top X)^{-1})`, the sum of the
+  coefficient variances (**lower** is better).  Reported alongside an
   ``a_efficiency`` score for parity with ``d_efficiency``.
 - ``e_optimality`` - the smallest eigenvalue of :math:`X^\top X`, the
   worst-estimated direction in parameter space (**higher** is better).
@@ -270,8 +270,8 @@ Two options make the region average and maximum exact rather than sampled:
   used.
 - ``max_search="optimize"`` climbs from the best sampled and corner points by a compass
   search inside the cube, or inside the ball when ``region="spherical"``. The largest
-  prediction variance of a design's projection often
-  lies inside a face or an edge, where a sample can miss it and overstate the
+  prediction variance of a quadratic model can
+  lie inside a face or an edge, where a sample can miss it and overstate the
   G-efficiency, by more with more factors and fewer samples. Over a region with constraints there is no such search, and a note says so.
 
 .. code-block:: python
@@ -418,10 +418,10 @@ is the most factors in an interaction a chain lists:
    from process_improve.experiments import Factor, evaluate_design, generate_design
 
    factors = [Factor(name=name, low=-1, high=1) for name in "ABCDE"]
-   half = generate_design(factors, design_type="fractional_factorial", generators=["D=AB", "E=-AC"])
-   print(evaluate_design(half, metric="alias_structure")["alias_structure"][:3])
+   quarter = generate_design(factors, design_type="fractional_factorial", generators=["D=AB", "E=-AC"])
+   print(evaluate_design(quarter, metric="alias_structure")["alias_structure"][:3])
    # ['A = BD - CE', 'B = AD - CDE', 'C = -AE - BDE']
-   print(evaluate_design(half, metric="alias_structure", max_alias_order=2)["alias_structure"][:3])
+   print(evaluate_design(quarter, metric="alias_structure", max_alias_order=2)["alias_structure"][:3])
    # ['A = BD - CE', 'B = AD', 'C = -AE']
 
 ``clear_effects`` names the main effects and two-factor interactions that the model of all of them
@@ -474,8 +474,8 @@ scaled so its squares over the :math:`L` levels sum to :math:`L` (terms ``C[O.1]
 ``C[O.2]``, ...). A design that runs every level equally often then has
 :math:`X^\top X = N I` in the factor's columns, the ideal design the efficiencies are
 measured against, and so scores 100. In
-effect coding the same design scores less: a 40-run design orthogonal in its 4- and
-5-level factors has a D-efficiency of 62.2. A two-level factor is coded the same way
+effect coding the same design scores less: for the main effects of a 4- and a 5-level
+factor, a 40-run design orthogonal in both has a D-efficiency of 38.7. A two-level factor is coded the same way
 in both. The built-in optimal designs (``generate_design``) are searched for in this
 coding, so the criterion a design reports is the one ``evaluate_design`` returns. The
 D-, I- and G-criteria pick the same designs in any coding; the A-, E- and K-criteria
@@ -523,8 +523,8 @@ design region.  The sampling is fully controllable and seeded:
    * - ``include_vertices``
      - ``True``
      - Append the :math:`2^k` cube corners (crossed with every combination of
-       categorical levels), where the worst-case prediction variance usually
-       sits; for the spherical region, also ``n_samples`` points of its surface.
+       categorical levels), where the prediction variance of a main-effects
+       or an interactions model is largest; for the spherical region, also ``n_samples`` points of its surface.
        They serve the maximum only; the average and the FDS distribution
        come from the uniform sample.
    * - ``random_state``
@@ -532,8 +532,8 @@ design region.  The sampling is fully controllable and seeded:
      - Seed for the region sampler; fixing it makes the maximum reproducible.
 
 The region **average** (I) is stable across seeds, but the region **maximum**
-(G) is sensitive to the sample: the worst point is often in the interior, so a
-denser sample finds higher worst-case values.  To tighten and reproduce the
+(G) of a quadratic model is sensitive to the sample: the worst point can lie away
+from the corners, and a denser sample then finds higher worst-case values.  To tighten and reproduce the
 G estimate, raise ``n_samples`` and fix ``random_state``:
 
 .. code-block:: python
@@ -834,7 +834,7 @@ expect, and judges every simulated study the way
 .. code-block:: text
 
    PB [n=12]                    0.53 0.21 0.41
-   PB + 3 centre [n=15]         0.94 0.32 0.01
+   PB + 3 centre [n=15]         0.95 0.38 0.00
    2^(8-4) + 3 centre [n=19]    1.00 0.48 0.00
    DSD + 5 centre [n=21]        0.99 0.55 0.00
 
@@ -948,3 +948,11 @@ shows. Without ``n_runs``, the same budget buys 32 runs and changes T once.
 A budget below the cost of the cheapest design that estimates the model, of ``n_runs`` runs when
 that is given, is refused, and the message gives that cost. With no costly factor, the design is the D-optimal one of
 :func:`~process_improve.experiments.generate_design`, in the trend-robust order.
+
+References
+----------
+
+- Grundmann, A. and Möller, H. M. (1978). Invariant integration formulas for the n-simplex by
+  combinatorial methods. *SIAM Journal on Numerical Analysis*, 15(2), 282-290.
+- Jones, B. and Nachtsheim, C. J. (2011). A class of three-level designs for definitive screening in
+  the presence of second-order effects. *Journal of Quality Technology*, 43(1), 1-15.

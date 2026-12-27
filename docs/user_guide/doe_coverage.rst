@@ -196,3 +196,19 @@ their full information; a
 central composite design is blocked by its cube and axial portions, orthogonally to
 every term of the quadratic model with the default axial distance; other designs
 are blocked by exchange.
+
+References
+----------
+
+- Box, G. E. P. (1952). Multi-factor designs of first order. *Biometrika*, 39(1-2), 49-57.
+- Box, G. E. P. and Behnken, D. W. (1960). Some new three level designs for the study of
+  quantitative variables. *Technometrics*, 2(4), 455-475.
+- Box, G. E. P. and Draper, N. R. (2007). *Response Surfaces, Mixtures, and Ridge
+  Analyses*. Wiley.
+- DuMouchel, W. and Jones, B. (1994). A simple Bayesian modification of D-optimal designs to reduce
+  dependence on an assumed model. *Technometrics*, 36(1), 37-47.
+- Jones, B., Lekivetz, R., Majumdar, D., Nachtsheim, C. J. and Stallrich, J. W. (2020).
+  Construction, properties, and analysis of group-orthogonal supersaturated designs.
+  *Technometrics*, 62(3), 403-414.
+- Xu, H., Cheng, S.-W. and Wu, C. F. J. (2004). Optimal projective three-level designs for factor
+  screening and interaction detection. *Technometrics*, 46(3), 280-292.

@@ -218,7 +218,7 @@ factor with every other factor are tested too (weak heredity), with Holm's metho
 An effect that changes sign across an active factor's range averages out of the other factor's
 main effect, so the main effects give no pointer to it. Lenth's own margins, a t quantile on a third as many degrees of freedom as
 contrasts, are approximate: with seven contrasts the individual one is 3.76 pseudo standard
-errors where the exact value is 2.31 (Ye and Hamada, 2000), and the simultaneous one is so wide
+errors where the exact value is 2.30 (Ye and Hamada, 2000), and the simultaneous one is so wide
 that two clear effects in an eight-run design rarely pass it. ``recommend_next_step`` uses
 critical values simulated for the number of contrasts.
 
@@ -361,3 +361,10 @@ those between 7, so list last the factor that is hardest to set. The design is n
 nor orthogonal; ``compare_designs`` sets it beside a central composite or a Box-Behnken design.
 With one center run it has as many runs as a Box-Behnken design for three factors, and fewer for
 four (Doehlert, 1970).
+
+References
+----------
+
+- Doehlert, D. H. (1970). Uniform shell designs. *Applied Statistics*, 19(3), 231-239.
+- Ye, K. Q. and Hamada, M. (2000). Critical values of the Lenth method for unreplicated factorial
+  designs. *Journal of Quality Technology*, 32(1), 57-66.

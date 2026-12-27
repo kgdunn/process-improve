@@ -178,6 +178,5 @@ References
 
 - Box, G. E. P. and Draper, N. R. (2007). *Response Surfaces, Mixtures, and Ridge Analyses*, 2nd
   edition. Wiley.
-- Cook, R. D. and Weisberg, S. (1982). *Residuals and Influence in Regression*. Chapman and Hall.
 - Montgomery, D. C., Peck, E. A. and Vining, G. G. (2012). *Introduction to Linear Regression
   Analysis*, 5th edition. Wiley.

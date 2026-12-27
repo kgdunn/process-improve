@@ -204,7 +204,8 @@ polypropylene:
   it. Its corners are now the blends of 80% polyethylene, of polystyrene alone and of 80%
   polypropylene, and each corner is labeled with that proportion.
 - A blend that an upper bound or a constraint rules out is marked in gray, and no contour is drawn
-  over it. Here that is 15% of the triangle: the blends of more than 50% polypropylene.
+  over it. Here that is 15% of the blends the plot computes (14% of the area): those of more than 50%
+  polypropylene.
 - ``lowest`` and ``highest`` are over the blends that can be run. The most elongation within these
   limits is 15.7, against 17.4 without them.
 - A run with less of a component than its lower bound is off the triangle, and is not drawn: 8 of

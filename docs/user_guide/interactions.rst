@@ -24,14 +24,22 @@ that needs products where A is high and B is low, and products where the reverse
 holds, as well as the two agreeing corners. With one corner empty the term is
 fitted from three points of support and will report whatever noise lives there.
 
-.. code-block:: pycon
+.. code-block:: python
 
-   >>> from process_improve.interactions import pair_coverage
-   >>> covered, detail = pair_coverage(x["linalool"].to_numpy(), x["geraniol"].to_numpy())
-   >>> covered, detail["low_high"], detail["high_low"], detail["correlation"]
-   (False, 1, 0, 0.91)
+   import numpy as np
+   import pandas as pd
+   from process_improve.interactions import pair_coverage
 
-Two variables that co-vary occupy only the agreeing corners and fail this check.
+   # Simulated compounds stand in for the measurements here.
+   rng = np.random.default_rng(1)
+   x = pd.DataFrame(rng.normal(size=(24, 3)), columns=["linalool", "ethyl_hexanoate", "nonanal"])
+   x["geraniol"] = x["linalool"] + rng.normal(0, 0.45, 24)
+
+   covered, detail = pair_coverage(x["linalool"].to_numpy(), x["geraniol"].to_numpy())
+   print(covered, detail["low_high"], detail["high_low"], round(detail["correlation"], 2))
+   # False 1 1 0.92
+
+Two variables that co-vary put nearly all their products in the agreeing corners and fail this check.
 **That is the correct answer, not a defect to work around.** Their interaction
 is not identifiable from these observations, and no amount of regularization
 makes it so. The returned ``correlation`` is nearly always the explanation.
@@ -48,7 +56,9 @@ The order is not negotiable: transform, center and scale, multiply, then
 .. code-block:: python
 
    from process_improve.interactions import interaction_terms
+   from process_improve.multivariate import MCUVScaler
 
+   x_scaled = MCUVScaler().fit_transform(x)
    terms, constants = interaction_terms(x_scaled, [("linalool", "geraniol")])
 
 The second pass is not tidiness. The product of two standardized columns is not
@@ -73,13 +83,21 @@ A selection made once on all the data is a selection made once.
 :func:`~process_improve.interactions.stability_selection` repeats it on
 complementary half-samples and reports how often each name comes back:
 
-.. code-block:: pycon
+.. code-block:: python
 
-   >>> stability_selection(select, x_scaled, sensory_means, n_iter=50).head(3)
-       name  n_selected  n_subsamples  selection_frequency
-   0  ethyl_hexanoate         98           100                 0.98
-   1        linalool          61           100                 0.61
-   2         nonanal          14           100                 0.14
+   from process_improve.interactions import stability_selection
+
+   floral = x_scaled["ethyl_hexanoate"] + 0.5 * x_scaled["linalool"] + rng.normal(0, 0.6, 24)
+   sensory_means = pd.DataFrame({"floral": floral})
+
+   def select(x, y):
+       return x.columns[x.corrwith(y["floral"]).abs() > 0.5]
+
+   print(stability_selection(select, x_scaled, sensory_means, n_iter=50).head(3))
+   #               name  n_selected  n_subsamples  selection_frequency
+   # 0  ethyl_hexanoate         100           100                 1.00
+   # 1         linalool          32           100                 0.32
+   # 2         geraniol          17           100                 0.17
 
 The halves are complementary: each split is used in both directions, so every
 product appears in exactly half the subsamples and the two runs of a split share
