@@ -1267,7 +1267,7 @@ class TestDetermineScalingRobustRange:
 
 
 class TestDetermineScalingZeroRangeWarning:
-    """A zero range is replaced by 1.0; that substitution is no longer silent (#198).
+    """A batch in which a tag is flat has no range for it; that is no longer silent (#198).
 
     `docs/development/error_handling.rst` names a dropped constant column as a
     `warnings.warn` case, and the IQR option makes it more likely: a tag holding one
@@ -1275,7 +1275,7 @@ class TestDetermineScalingZeroRangeWarning:
     """
 
     def test_a_tag_flat_in_some_batches_is_reported_once_for_the_whole_call(self, dryer_data: dict) -> None:
-        with pytest.warns(UserWarning, match="zero range and substituted 1.0") as caught:
+        with pytest.warns(UserWarning, match="tags with a zero range") as caught:
             determine_scaling(dryer_data)
 
         assert len(caught) == 1, "one aggregated warning, not one per batch"
@@ -1288,7 +1288,7 @@ class TestDetermineScalingZeroRangeWarning:
         reaches the zero-range substitution. `DifferentialPressure` is the real case: flat
         in 16 of the 71 batches and varying in the rest, so it is aligned and reported.
         """
-        with pytest.warns(UserWarning, match="zero range and substituted 1.0") as caught:
+        with pytest.warns(UserWarning, match="tags with a zero range") as caught:
             determine_scaling(dryer_data)
 
         assert "batch_id" not in str(caught[0].message)
@@ -1814,6 +1814,43 @@ class TestBatchDtwTagWithNoVariance:
 
         with pytest.raises(ValueError, match=r"There is no variance in columns_to_align: 'c' does not vary"):
             batch_dtw(batches, ["c"], "y", {"show_progress": False})
+
+
+class TestScaleOfAFlatBatch:
+    """A batch in which a tag is flat says nothing of its range, in any units (BAT-12)."""
+
+    @staticmethod
+    def _campaign(units: float, n_flat: int) -> dict:
+        """Ten batches; ``p`` is flat in the first few and rises by 0.01 in the others."""
+        rise = np.linspace(0.0, 0.01, 51)
+        return {
+            i: pd.DataFrame({"p": units * (np.zeros(51) if i < n_flat else rise), "q": np.linspace(0.0, 1.0, 51)})
+            for i in range(10)
+        }
+
+    @pytest.mark.parametrize("units", [1.0, 1000.0, 1e-6])
+    @pytest.mark.parametrize("n_flat", [1, 6, 9])
+    @pytest.mark.parametrize(("robust", "expected"), [(True, 0.0096), (False, 0.01)])
+    def test_the_range_is_that_of_the_batches_that_move(
+        self, robust: bool, expected: float, n_flat: int, units: float
+    ) -> None:
+        """By hand: q98 - q02 of a ramp of 0.01 is 0.0096, and its maximum less its minimum 0.01."""
+        with pytest.warns(UserWarning, match=rf"'p' \({n_flat} of 10 batches\)"):
+            scaling = determine_scaling(self._campaign(units, n_flat), settings={"robust": robust})
+        assert scaling.loc["p", "Range"] == pytest.approx(units * expected, rel=1e-9)
+
+    def test_a_tag_flat_in_every_batch_keeps_a_range_of_one(self) -> None:
+        with pytest.warns(UserWarning, match=r"'p' \(10 of 10 batches\)"):
+            scaling = determine_scaling(self._campaign(1000.0, 10), columns_to_align=["p", "q"])
+        assert scaling["Range"].to_dict() == {"p": 1.0, "q": pytest.approx(0.96)}
+
+    def test_the_dryer_range_is_that_of_the_55_batches_that_move(self, dryer_data: dict) -> None:
+        tag = "DifferentialPressure"
+        per_batch = np.array([np.ptp(batch[tag].to_numpy()) for batch in dryer_data.values()])
+        assert (per_batch > 0).sum() == 55
+        with pytest.warns(UserWarning, match="16 of 71"):
+            scaling = determine_scaling(dryer_data, columns_to_align=[tag], settings={"robust": False})
+        assert scaling.loc[tag, "Range"] == pytest.approx(per_batch[per_batch > 0].mean(), rel=1e-12)
 
 
 @pytest.mark.parametrize("cap", [3, 5])

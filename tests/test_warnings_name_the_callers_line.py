@@ -27,10 +27,13 @@ from process_improve import _warnings, tool_safety, tool_spec
 from process_improve._warnings import user_stacklevel
 from process_improve.batch import (
     BatchFeatureExtractor,
+    BatchPCA,
+    BatchPLS,
     BatchScaler,
     DTWAligner,
     determine_scaling,
     f_agemax,
+    f_area,
     smooth_trajectories,
 )
 from process_improve.batch.preprocessing import batch_dtw
@@ -180,6 +183,12 @@ def _a_selector_with_its_own_randomness() -> object:
     return count_discoveries_under_null(
         lambda _x, _y: [f"c{i}" for i in range(next(counts))], names, response, n_perm=1
     )
+
+
+def _with_a_stuck_tag() -> dict[str, pd.DataFrame]:
+    """Five aligned batches of six samples: one tag that varies, and one that holds a single value."""
+    rng = np.random.default_rng(6)
+    return {f"B{i}": pd.DataFrame({"temp": rng.normal(size=6), "stuck": 7.0}) for i in range(5)}
 
 
 def _batches(*, flat: bool = False, lengths: tuple[int, ...] = (40, 40)) -> dict[str, pd.DataFrame]:
@@ -600,17 +609,40 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     ),
     "Batch: a tag with a zero range": (
         lambda: determine_scaling(_batches(flat=True), columns_to_align=["temp", "setpoint"]),
-        r"zero range and substituted 1\.0",
+        r"tags with a zero range",
     ),
     "Batch: a tag with a zero range, through BatchScaler": (
         lambda: BatchScaler(columns_to_align=["temp", "setpoint"]).fit(_batches(flat=True)),
-        r"zero range and substituted 1\.0",
+        r"tags with a zero range",
     ),
     "Batch: a tag with a zero range, through DTWAligner": (
         lambda: DTWAligner(["temp", "setpoint"], reference_batch="B0", settings={"show_progress": False}).fit(
             _batches(flat=True)
         ),
-        r"zero range and substituted 1\.0",
+        r"tags with a zero range",
+    ),
+    "Batch: the alignment stops at maximum_iterations": (
+        lambda: batch_dtw(
+            {name: frame + 0.1 * i for i, (name, frame) in enumerate(_batches(lengths=(30, 36, 42)).items())},
+            ["temp", "setpoint"],
+            "B0",
+            {"show_progress": False, "maximum_iterations": 3, "tolerance": -1},
+        ),
+        r"stopped after 3 iterations",
+    ),
+    "Batch: an area of a tag not measured at the end": (
+        lambda: f_area(pd.DataFrame({"t": [0.0, 1.0, 2.0], "y": [1.0, 1.0, np.nan]}), "t", ["y"]),
+        r"area is that of the measured part",
+    ),
+    "Batch: a tag of BatchPCA with one value in all the data": (
+        lambda: BatchPCA(n_components=1).fit(_with_a_stuck_tag()),
+        r"BatchPCA: these tags .*\['stuck'\]",
+    ),
+    "Batch: a tag of BatchPLS with one value in all the data": (
+        lambda: BatchPLS(n_components=1).fit(
+            _with_a_stuck_tag(), pd.DataFrame({"q": [1.0, 3.0, 2.0, 5.0, 4.0]}, index=list(_with_a_stuck_tag()))
+        ),
+        r"BatchPLS: these tags .*\['stuck'\]",
     ),
     # Designed experiments: generating and reading a design
     "Design: a fraction replaced by one that splits into the blocks": (

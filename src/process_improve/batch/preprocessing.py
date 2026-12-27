@@ -163,12 +163,10 @@ _ROBUST_RANGE_QUANTILES = {"q98-q02": (0.02, 0.98), "iqr": (0.25, 0.75)}
 
 def _warn_about_collapsed_ranges(collapsed: dict[str, int], n_batches: int) -> None:
     """
-    Report tags whose range was zero and was replaced by 1.0, once for the whole call.
+    Report tags whose range was zero in some batch, once for the whole call.
 
-    A zero range means the tag held a single value across the batch, so the substitution
-    leaves it unscaled. That is recoverable, but the caller should know: a constant tag
-    carries nothing for the alignment to work with, and an identifier column swept in by
-    the default ``columns_to_align`` shows up here too.
+    A zero range means the tag held a single value across the batch. That is recoverable, but
+    the caller should know: a constant tag carries nothing for the alignment to work with.
     """
     if not collapsed:
         return
@@ -178,9 +176,9 @@ def _warn_about_collapsed_ranges(collapsed: dict[str, int], n_batches: int) -> N
         for tag, count in sorted(collapsed.items(), key=lambda item: (-item[1], item[0]))
     )
     warnings.warn(
-        f"determine_scaling found tags with a zero range and substituted 1.0, leaving them "
-        f"unscaled: {listed}. A tag that holds one value across a batch carries no information "
-        f"for alignment; exclude it with `columns_to_align`.",
+        f"determine_scaling found tags with a zero range: {listed}. Those batches are left out of the tag's range, "
+        f"and a tag that is flat in every batch is not scaled (its range is given as 1.0). A tag that holds one value "
+        f"across a batch carries no information for alignment; exclude it with `columns_to_align`.",
         category=UserWarning,
         stacklevel=user_stacklevel(),
     )
@@ -233,7 +231,9 @@ def determine_scaling(
         ``max - min``); column 2 = the per-tag minimum. Both columns are
         aggregated across batches with the median when ``robust=True`` and
         the mean otherwise, but the per-batch minimum itself is always the
-        raw ``batch.min(axis=0)``, not a quantile.
+        raw ``batch.min(axis=0)``, not a quantile. A batch in which a tag holds
+        one value has no range, and is left out of that tag's range, with a
+        warning; a tag that is flat in every batch gets the range 1.0.
     """
     # A fit / transform wrapper over this trio now exists as :class:`BatchScaler`, which
     # also accepts the melted-DataFrame input these functions reject (#199).
@@ -263,7 +263,7 @@ def determine_scaling(
         is_zero = rnge.to_numpy() == 0
         for tag in rnge.index[is_zero]:
             collapsed[str(tag)] = collapsed.get(str(tag), 0) + 1
-        rnge[is_zero] = 1.0
+        rnge[is_zero] = np.nan  # no range: a number put here would weigh in the average in whatever units it has
         collector_rnge.append(rnge)
         # Restricted to `columns_to_align`, as the range above is. Taking the minimum over
         # every column raised `TypeError: Cannot convert [...] to numeric` the moment a
@@ -289,6 +289,8 @@ def determine_scaling(
             axis=1,
         )
     scalings.columns = ["Range", "Minimum"]
+    flat_throughout = scalings["Range"].isna().to_numpy() & np.array([str(tag) in collapsed for tag in scalings.index])
+    scalings.loc[flat_throughout, "Range"] = 1.0
     return scalings
 
 
