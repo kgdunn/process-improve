@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 from typing import Any
 
 import numpy as np
@@ -21,6 +22,7 @@ from scipy import stats
 from statsmodels.stats.anova import anova_lm
 
 from process_improve._linalg import is_negligible
+from process_improve._warnings import user_stacklevel
 from process_improve.experiments._formula import (
     one_line,
     validate_contrast_levels,
@@ -145,9 +147,13 @@ def _check_estimable(design_matrix: pd.DataFrame, formula: str, missing: np.ndar
     unknown = rows.index[gone][~is_negligible(left, 1.0).all(axis=0)].tolist()
     if not unknown:
         return
+    # Only a category's level has to have been run: a number is read off the term's line at any value.
+    named = every.columns.intersection(re.findall(r"\w+", right))
+    inside = set(re.findall(r"\bC\(\s*(\w+)", right))
     unseen = [
         f"{column} = {value}"
-        for column in every.columns.intersection(re.findall(r"\w+", right))
+        for column in named
+        if column in inside or not pd.api.types.is_numeric_dtype(every[column])
         for value in dict.fromkeys(every.loc[unknown, column].tolist())
         if value not in set(every.loc[~missing, column])
     ]
@@ -185,15 +191,16 @@ def estimate_missing(design_matrix: pd.DataFrame, formula: str, decimals: int | 
         ``estimates``, one row per missing run: its index, its factor settings and the estimate
         under the response's name; ``completed``, the runs with the estimates filled in; and
         ``approximate_anova``, the sequential analysis of the completed table, one row per term
-        and the residual, with ``df``, ``sum_sq``, ``mean_sq``, ``f`` and ``p_value``.
+        and the residual, with ``df``, ``sum_sq``, ``mean_sq``, ``f`` and ``p_value``; None, with a
+        warning, when the estimates take up every residual degree of freedom, which leaves no
+        error to test against.
 
     Raises
     ------
     ValueError
         If no response is missing, or the formula's response is not a column of the runs; if a missing
         run lacks a factor setting, or the observed runs do not determine its response, as when a level
-        of a factor has no observed run; or if the estimates take up every residual degree of freedom
-        of the completed table, which leaves the approximate analysis no error to test against.
+        of a factor has no observed run.
 
     Examples
     --------
@@ -220,22 +227,31 @@ def estimate_missing(design_matrix: pd.DataFrame, formula: str, decimals: int | 
     completed = design_matrix.copy()
     completed.loc[missing, response] = estimates.to_numpy()
     fit = _fit(completed, formula)
+    rows = None
     if fit.df_resid - missing.sum() < 1:
-        raise ValueError(
+        warnings.warn(
             f"The completed table has {fit.df_resid:.0f} residual degrees of freedom and its estimates take "
-            f"{missing.sum()}, one each: the approximate analysis has no error left to test against. Take terms out of "
-            "the model, or estimate fewer runs."
+            f"{missing.sum()}, one each: no error is left to test against, so approximate_anova is None. The "
+            "estimates hold. Take terms out of the model for a test.",
+            category=RuntimeWarning,
+            stacklevel=user_stacklevel(),
         )
-    table = anova_lm(fit, typ=1)
-    table.loc["Residual", "df"] -= int(missing.sum())
-    table["mean_sq"] = table["sum_sq"] / table["df"]
-    table["F"] = table["mean_sq"] / table.loc["Residual", "mean_sq"]
-    table["PR(>F)"] = stats.f.sf(table["F"], table["df"], table.loc["Residual", "df"])
-    rows = [
-        {"term": str(term), "df": float(row["df"]), "sum_sq": float(row["sum_sq"]), "mean_sq": float(row["mean_sq"])}
-        | ({} if term == "Residual" else {"f": float(row["F"]), "p_value": float(row["PR(>F)"])})
-        for term, row in table.iterrows()
-    ]
+    else:
+        table = anova_lm(fit, typ=1)
+        table.loc["Residual", "df"] -= int(missing.sum())
+        table["mean_sq"] = table["sum_sq"] / table["df"]
+        table["F"] = table["mean_sq"] / table.loc["Residual", "mean_sq"]
+        table["PR(>F)"] = stats.f.sf(table["F"], table["df"], table.loc["Residual", "df"])
+        rows = [
+            {
+                "term": str(term),
+                "df": float(row["df"]),
+                "sum_sq": float(row["sum_sq"]),
+                "mean_sq": float(row["mean_sq"]),
+            }
+            | ({} if term == "Residual" else {"f": float(row["F"]), "p_value": float(row["PR(>F)"])})
+            for term, row in table.iterrows()
+        ]
     found = design_matrix.loc[missing].drop(columns=response)
     return {
         "estimates": [

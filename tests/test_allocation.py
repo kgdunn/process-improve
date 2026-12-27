@@ -41,9 +41,9 @@ def test_every_split_is_listed_with_its_efficiency_relative_to_the_best():
         ({"variance_a": 0, "variance_b": 1}, "positive"),
         ({"variance_a": 1, "variance_b": 1, "cost_a": -1}, "positive"),
         ({"variance_a": 1, "variance_b": 1, "budget": 1}, "does not buy"),
-        ({"variance_a": 1, "variance_b": 1, "budget": 1e9}, "too large: at most 100,000 splits are tabulated"),
-        ({"variance_a": 1, "variance_b": 1, "budget": 100_002}, "too large: at most 100,000 splits"),
-        ({"variance_a": 1, "variance_b": 1, "cost_a": 1e-12}, "too large: at most 100,000 splits"),
+        ({"variance_a": 1, "variance_b": 1, "budget": 1e9}, "too large: at most 1,000,000 splits are tabulated"),
+        ({"variance_a": 1, "variance_b": 1, "budget": 1_000_002}, "too large: at most 1,000,000 splits"),
+        ({"variance_a": 1, "variance_b": 1, "cost_a": 1e-12}, "too large: at most 1,000,000 splits"),
     ],
 )
 def test_a_split_that_cannot_be_made_is_refused(kwargs, message):

@@ -22,7 +22,7 @@ import math
 from typing import Any
 
 #: The most splits :func:`allocate_runs` tabulates: one for each number of runs at level A that the budget buys.
-MAX_SPLITS = 100_000
+MAX_SPLITS = 1_000_000
 
 
 def allocate_runs(

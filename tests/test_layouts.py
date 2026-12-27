@@ -150,11 +150,13 @@ class TestEstimateMissing:
         )
         assert residuals[runs["y"].isna()].to_numpy() == pytest.approx(0.0, abs=1e-9)
 
-    def test_estimates_that_use_up_the_error_are_refused(self):
+    def test_estimates_that_use_up_the_error_come_without_a_test(self):
         """EX2-07: 6 runs in 2 blocks leave (2 - 1)(3 - 1) = 2 for error, and 2 estimates take them: F was 0.0."""
         two, one = [[10.0, np.nan, 15.0], [11.0, 13.5, np.nan]], [[10.0, np.nan, 15.0], [11.0, 13.5, 16.0]]
-        with pytest.raises(ValueError, match="2 residual degrees of freedom and its estimates take 2, one each"):
-            estimate_missing(_two_way(two), "y ~ C(row) + C(column)")
+        with pytest.warns(RuntimeWarning, match="2 residual degrees of freedom and its estimates take 2, one each"):
+            found = estimate_missing(_two_way(two), "y ~ C(row) + C(column)")
+        assert found["approximate_anova"] is None
+        assert [row["y"] for row in found["estimates"]] == pytest.approx([10 + 13.5 - 11, 15 + 11 - 10])
         table = estimate_missing(_two_way(one), "y ~ C(row) + C(column)")["approximate_anova"]
         assert table[-1]["df"] == 1.0
         assert all(0 < row["f"] < np.inf and 0 < row["p_value"] < 1 for row in table[:-1])
@@ -174,6 +176,8 @@ class TestEstimateMissing:
         runs.loc[:2, "y"] = np.nan
         with pytest.raises(ValueError, match=r"of the runs \[0, 1, 2\]: too few runs like them were observed\."):
             estimate_missing(runs, "y ~ C(p) * C(q)")
+        with pytest.raises(ValueError, match=r"of the runs \[0, 1, 2\]: too few runs like them were observed\."):
+            estimate_missing(runs.assign(x=np.arange(12.0) ** 2), "y ~ C(p) * C(q) + x")
         found = estimate_missing(runs, "y ~ C(p) + C(q)")["estimates"]
         assert [row["y"] for row in found] == pytest.approx([4 + 7 - 10] * 3), "without it, the parallel lines' value"
 
