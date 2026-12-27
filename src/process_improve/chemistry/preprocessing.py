@@ -23,7 +23,10 @@ Three things in here are easy to get wrong, and each is wrong quietly:
   is genuinely absent (an *essential* zero). Those need opposite handling, and
   the distinction cannot be recovered from an exported table.
   :func:`classify_zero_states` therefore defaults to ``"unknown"`` and makes
-  the caller declare. It never defaults to censored.
+  the caller declare. It never defaults to censored. It is a record only:
+  :func:`apply_transform` does not read it, and treats every zero of a compound
+  that it takes to a log as a rounded one. Take the compounds whose zeros are
+  essential out of the block first, and carry them in the presence layer below.
 * **A trimmed compound is not a discarded compound.** For a rare compound the
   binary fingerprint of where it appears at all often carries more than its
   concentration does, so :func:`trim_by_prevalence` returns a presence layer
@@ -127,6 +130,10 @@ def classify_zero_states(
     latent value below a detection limit, which is a claim about the chemistry,
     not a convenience. Declaring a detection limit for a compound *is* that
     claim, so passing one in ``lod`` classifies the compound as ``"rounded"``.
+
+    The table is a record for the reader: no other function takes it.
+    :func:`apply_transform` substitutes the zeros of every compound that it
+    log-transforms, whatever its state here.
 
     Parameters
     ----------
@@ -441,6 +448,13 @@ def apply_transform(
     detection limit, or half the smallest value seen) and is then taken to base
     10. A ``"linear"`` compound passes through untouched: a zero on a linear
     scale is a usable number and needs no substitution.
+
+    The substitution is for a rounded zero, a compound that is there below the
+    limit, and it is made for every zero of a log compound: this function does not
+    know the states of :func:`classify_zero_states`. A compound that is absent
+    would be modeled as present at half the smallest value seen. Leave a compound
+    with essential zeros out of ``chem``, and use its column of the presence layer
+    from :func:`trim_by_prevalence` instead.
 
     The substitution is an imputation, and it is the only imputation this module
     performs. It is what makes ``detected_only=True`` in :func:`center_and_scale`

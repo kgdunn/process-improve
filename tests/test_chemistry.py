@@ -213,6 +213,16 @@ class TestApplyTransform:
         assert table.loc["wide", "offset"] == pytest.approx(0.5)
         assert transformed["wide"].iloc[0] == pytest.approx(np.log10(0.5))
 
+    def test_the_zeros_of_a_log_compound_are_substituted_whatever_their_declared_state(self) -> None:
+        """The docstring says so: an essential zero is modeled as half the smallest value, so leave it out."""
+        block = pd.DataFrame({"compound": [0.0, 0.0, 2.0, 20.0, 250.0]})
+        states = classify_zero_states(block, declared={"compound": "essential"})
+        assert states["zero_state"].tolist() == ["essential"]
+        transformed, _ = apply_transform(block)
+        np.testing.assert_allclose(transformed["compound"], np.log10([1.0, 1.0, 2.0, 20.0, 250.0]))
+        *_, presence = trim_by_prevalence(block)
+        assert presence["compound"].tolist() == [0.0, 0.0, 1.0, 1.0, 1.0]
+
     def test_detected_values_survive_the_log_exactly(self, chem: pd.DataFrame) -> None:
         transformed, _applied = apply_transform(chem)
         assert transformed["wide"].iloc[3] == pytest.approx(np.log10(400.0))
