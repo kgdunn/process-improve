@@ -144,7 +144,7 @@ over-represented at the top of a ranking?
 
    >>> class_enrichment(ranking_for_fruity, all_compounds, r"acetate|butanoate")
    {'in_top': 5, 'class_size': 9, 'n_compounds': 61, 'n_drawn': 12,
-    'p_value': 0.0004, 'matched': [...]}
+    'p_value': 0.0107, 'matched': [...]}
 
 At small sample sizes this is frequently the stronger evidence. Recovering the
 esters at the top of *fruity* is structure that noise does not produce, whereas
