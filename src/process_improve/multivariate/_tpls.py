@@ -326,7 +326,8 @@ class TPLS(RegressorMixin, BaseEstimator):
     sums_of_squares_ : list[dict]
         Per-component per-block sums of squares.
     r2_frac : list[dict]
-        Per-component per-block cumulative R^2 fractions.
+        R^2 of each component alone, as a fraction, per block, per group and per column; sum the
+        entries for the cumulative R^2. Entry 0 is zeros, before any component.
     feature_importance : dict
         Per-block per-group variable-importance (populated for ``"D"``
         and ``"F"``).
