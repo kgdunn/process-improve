@@ -169,7 +169,8 @@ batches were started; the :math:`t_3` contributions of batch 39 printed
 above point at the same two tags. Not every member is consistent with the
 average: ``TempH-1`` takes both signs across the eight. The raw overlay
 shows that these batches were run on a slightly different pressure
-profile. Their quality was acceptable. They are not bad batches, they were
+profile. Two of them, 45 and 46, are among the batches above or very close to
+the quality limit; the other six had acceptable quality. The eight were
 operated differently, and a model of normal operation should either
 contain enough of them to describe that mode or leave them out; the course
 notes leave them out.
@@ -198,17 +199,21 @@ batches.
 
 Every one of the 15 lies above the SPE limit, and the six score outliers
 and batch 37 above the :math:`T^2` limit as well: the model built without
-them flags them. Batches 38, 40, 41 and 42, known to have had poor quality
-and kept in the training set, sit inside both limits: nothing in the ten
-trajectories distinguishes them from the good batches. This is the lesson
+them flags them. The size of the SPE is the evidence, at least 2.8 times the
+limit: 15 of the 40 training batches also exceed the limit when each is left
+out in turn, by a factor of 1.4 at most. Batches 38, 40, 41 and 42, known to
+have had poor quality, sit inside both limits, but they helped to fit model C.
+Projected onto a model of the other 36 batches their SPE is 18.6 to 24.5, within
+the range of 17.9 to 33.7 that those 36 give when each is left out in turn:
+nothing in the two statistics distinguishes them from the good batches. This is the lesson
 the case study is built around. A model can only detect what the
 measurements contain; if the cause of poor quality leaves no trace in the
 recorded variables, no amount of modeling will find it, and the fix is to
 measure something else. Nomikos and MacGregor (1995) also left these four
 batches out of their reference set, on the principle that it should hold
 only batches with acceptable operation and acceptable product, and built
-their monitoring model on the remaining 36 batches with three components;
-they are kept in model C here so that the check can be made. The SBR
+their monitoring model on the remaining 36 batches with three components, the
+36 that the four are projected onto here. The SBR
 case-study page runs the same check sample by sample with
 :class:`~process_improve.batch.BatchMonitor`.
 
