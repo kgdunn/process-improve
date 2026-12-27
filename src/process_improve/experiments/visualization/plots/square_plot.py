@@ -80,14 +80,14 @@ class SquarePlot(BasePlot):
             style={"size": 12},
         )
         # Each value is written inside the square beside its corner, where no edge crosses it and no axis cuts it off.
-        inward = {(-1, -1): "top right", (1, -1): "top left", (-1, 1): "bottom right", (1, 1): "bottom left"}
+        inward = [f"{'top' if y < 0 else 'bottom'} {'right' if x < 0 else 'left'}" for x, y in vertices]
         value_layer = LayerSpec(
             mark=MarkType.text,
             data=vertex_data,
             x=Encoding(field="x"),
             y=Encoding(field="y"),
             name="Responses",
-            style={"size": 12, "position": [inward[vertex] for vertex in vertices], "show_legend": False},
+            style={"size": 12, "position": inward, "show_legend": False},
         )
 
         # Edge order: traverse the square ((-1,-1) -> (1,-1) -> (1,1) -> (-1,1) -> close)

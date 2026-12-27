@@ -45,8 +45,8 @@ def test_each_corner_has_its_response_written_beside_it(spec: Any) -> None:  # n
 
 def test_a_value_is_written_inside_the_square(spec: Any) -> None:  # noqa: ANN401
     """Text above a top corner, or beside an outer edge, is cut off by the axes: each value sits towards the center."""
-    for (x, y), (_, position) in _written_by_plotly(spec).items():
-        assert position == f"{'top' if y < 0 else 'bottom'} {'right' if x < 0 else 'left'}"
+    inside = {(-1, -1): "top right", (1, -1): "top left", (-1, 1): "bottom right", (1, 1): "bottom left"}
+    assert {corner: position for corner, (_, position) in _written_by_plotly(spec).items()} == inside
 
 
 def test_the_values_are_not_a_second_entry_of_the_legend(spec: Any) -> None:  # noqa: ANN401
