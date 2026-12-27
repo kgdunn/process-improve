@@ -58,3 +58,11 @@ def test_one_panel_keeps_its_factor_s_name_and_a_long_list_is_counted() -> None:
     assert spec.panels[0].x_title == "(not balanced with Time, C, D and 2 more)"
     alone = _spec(CUBE.iloc[:7][["A", "B", "y"]], factors_to_plot=["A"])
     assert alone.panels[0].x_title == "A", "the plot was told of one factor, and knows no other"
+
+
+def test_one_factor_of_a_fit_is_judged_against_every_factor_of_the_fit() -> None:
+    runs = CUBE.iloc[:7]
+    fit = {"model_summary": {"formula": "y ~ A + B + C"}}
+    spec = _spec(runs, factors_to_plot=["A"], analysis_results=fit)
+    assert spec.metadata["not_balanced_with"] == {"A": ["B", "C"]}
+    assert spec.panels[0].x_title == "A (not balanced with B, C)"

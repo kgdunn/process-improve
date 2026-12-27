@@ -81,9 +81,12 @@ def coded_frame(plot: BasePlot, df: pd.DataFrame) -> pd.DataFrame:
     """Return the factor columns of a design in coded units, in which the region and an effect's size are defined.
 
     Runs in the factors' own units are coded by the ranges that ``analysis_results`` or the ``region`` gives, as the
-    plots of a fitted model code them; without those ranges, runs far outside -1 to +1 warn.
+    plots of a fitted model code them; without those ranges, runs far outside -1 to +1 warn. A column of numbers
+    that the model takes as categories, ``C(M)``, has no coded units and is left as it is.
     """
-    numeric = [str(name) for name in df if pd.api.types.is_numeric_dtype(df[name])]
+    model = f"{plot.model or ''} {plot.analysis_results.get('model_summary', {}).get('formula', '')}"
+    labels = set(re.findall(r"\bC\(\s*([A-Za-z_]\w*)", model))
+    numeric = [str(name) for name in df if pd.api.types.is_numeric_dtype(df[name]) and str(name) not in labels]
     ranged = [name for name in _ranged_factors(plot) if name in numeric] if _runs_in_own_units(plot) else []
     spans = {name: span for name in ranged if (span := _factor_range(plot, name)) is not None}
     coded = df.assign(

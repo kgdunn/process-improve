@@ -61,7 +61,9 @@ class MainEffectsPlot(BasePlot):
     not hold the other factors evenly, as after a lost run or in an optimal design, part of its
     slope is theirs, and a factor without any effect has a slope. The panel's axis then names
     those factors, the chart's title says what it means, and ``metadata["not_balanced_with"]``
-    lists them for each factor. The coefficients of a fitted model separate the two.
+    lists them for each factor. The coefficients of a fitted model separate the two. With
+    ``factors_to_plot`` and no fit in ``analysis_results``, only the factors named are compared: a
+    slope can still be that of a factor left out.
 
     Data sources
     ------------
@@ -106,7 +108,10 @@ class MainEffectsPlot(BasePlot):
             for i, factor in enumerate(factors)
         ]
         marked = any(panel.title.endswith(_MIDDLE_MARK) for panel in panels)
-        known = [f for f in self.factors_to_plot or found if f in df.columns]
+        # The factors a level's average may hold: those drawn, and those of a fit, which names every factor. Without
+        # a fit the other columns may be responses, so only the factors named are judged.
+        fitted = found if "model_summary" in self.analysis_results else []
+        known = [f for f in dict.fromkeys([*(self.factors_to_plot or found), *fitted]) if f in df.columns]
         uneven = {factor: held for factor in factors if (held := _uneven_over(observed, factor, known))}
         for factor, panel in zip(factors, panels, strict=True):
             if len(panels) > 1:  # each panel's title names its factor: an axis title under it would say it again

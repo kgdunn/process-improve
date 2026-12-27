@@ -670,9 +670,9 @@ class EChartsAdapter(AbstractAdapter):
     def _boxplot_series(self, layer: LayerSpec) -> dict[str, Any]:
         """Build an ECharts boxplot series.
 
-        Each row in ``layer.data`` must provide the five-number summary
-        under ``q_stats`` as ``[min, Q1, median, Q3, max]`` (the order
-        ECharts expects).  The category axis is picked up from
+        Each row in ``layer.data`` must provide ``q_stats`` as
+        ``[lower whisker end, Q1, median, Q3, upper whisker end]`` (the order
+        ECharts expects, which names the two ends ``min`` and ``max``).  The category axis is picked up from
         :meth:`_build_x_axis` via ``layer.x`` with ``ScaleType.category``.
         """
         data = [list(row["q_stats"]) for row in layer.data]

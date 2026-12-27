@@ -63,6 +63,18 @@ def test_the_pairs_the_module_warns_of_are_the_closest_of_their_palettes() -> No
     assert _nearest(traces, "deuteranopia") == (pytest.approx(1.7, abs=0.1), (1, 2))
 
 
+def test_the_pairs_named_as_close_with_deuteranopia_are_all_that_are() -> None:
+    """Closer than the 9.3 of the two blues as drawn: 1 and 5, 6 and 7, 8 and 10, 1 and 9, 4 and 10, 4 and 8."""
+    factors = colors.FACTOR_COLORS
+    as_drawn, _ = _nearest(factors, "normal")
+    close = {
+        (i + 1, j + 1)
+        for (i, a), (j, b) in itertools.combinations(enumerate(factors), 2)
+        if np.linalg.norm(_lab(a, "deuteranopia") - _lab(b, "deuteranopia")) < as_drawn
+    }
+    assert close == {(1, 5), (6, 7), (8, 10), (1, 9), (4, 10), (4, 8)}
+
+
 def test_the_two_signs_stay_apart_by_less_with_protanopia() -> None:
     signs = [colors.DOE_PALETTE["positive"], colors.DOE_PALETTE["negative"]]
     apart = {vision: _nearest(signs, vision)[0] for vision in MATRICES}

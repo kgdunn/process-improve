@@ -33,6 +33,16 @@ def test_the_grid_holds_the_fitted_response(kind: str) -> None:
     np.testing.assert_allclose(grid["z"], 10 + x + 4 * y, atol=1e-12)
 
 
+def test_each_axis_of_the_grid_is_its_own_factor_s() -> None:
+    """A runs from -1 to 1 and B from -2 to 2, so ``x`` and ``y`` taken for each other would show."""
+    runs = [{"A": float(a), "B": float(b)} for a, b in itertools.product([-1, 0, 1], [-2, 0, 2])]
+    data = visualize_doe(plot_type="contour", analysis_results=FIT, design_data=runs)["data"]
+    grid = data["panels"][0]["layers"][0]["grid"]
+    assert (grid["x"][0], grid["x"][-1], grid["y"][0], grid["y"][-1]) == (-1, 1, -2, 2)
+    x, y = np.meshgrid(grid["x"], grid["y"])
+    np.testing.assert_allclose(grid["z"], 10 + x + 4 * y, atol=1e-12)
+
+
 def test_the_grid_of_the_prediction_variance_is_the_one_of_the_design() -> None:
     """``n x' (X'X)^-1 x`` of a 3 by 3 factorial with a plane: 1 + 1.5 (A^2 + B^2)."""
     grid = _grid("prediction_variance")

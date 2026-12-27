@@ -7,6 +7,9 @@ reader who does not tell red from green. The colors of separate things do not al
 
 - :data:`FACTOR_COLORS`: the first and the fifth, blue and violet, are all but one color to a
   reader with deuteranopia, and the first and the ninth, blue and indigo, are close for every reader.
+  With deuteranopia four more pairs are closer than those two blues are to a reader who sees every
+  color: the sixth and the seventh (pink and teal), the eighth and the tenth (orange and lime), and
+  the fourth (amber) with the eighth and with the tenth.
 - :data:`DOE_PALETTE`: so are ``"primary"`` and ``"secondary"``, which are those same blue and violet.
   ``"positive"`` and ``"negative"``, a green and a red, stay apart, by much less with protanopia.
 

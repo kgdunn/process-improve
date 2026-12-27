@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -86,3 +87,11 @@ def test_the_median_variance_of_runs_in_their_own_units_is_that_of_the_region() 
 def test_runs_whose_ranges_nothing_gives_warn() -> None:
     with pytest.warns(UserWarning, match="beyond 3 coded units"):
         _numbers("power_curve", OWN, model="T + P")
+
+
+def test_numbers_that_the_model_takes_as_categories_have_no_coded_units() -> None:
+    """Machines numbered 1 to 5 are five labels: nothing about them is 5 coded units from the center."""
+    runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], [1, 2, 3, 4, 5])), columns=["A", "M"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        create_plot("power_curve", design_data=runs.to_dict("records"), model="A + C(M)").to_spec()
