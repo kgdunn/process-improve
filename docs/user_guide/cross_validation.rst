@@ -186,8 +186,8 @@ PCA defaults to ``"min"``; PLS defaults to ``"1se"``.
    * - ``"q2_increment"``
      - Keeps a component only while it lifts the cumulative :math:`Q^2` by
        at least ``min_q2_increase`` (default 0.01), and stops at the first
-       one that does not. A Wold's-R-style heuristic: cheap, but the
-       threshold is absolute and hand-tuned.
+       one that does not. Not Wold's R, which is a ratio of PRESS: cheap,
+       but the threshold is absolute and hand-tuned.
    * - ``"randomization"``
      - PLS only. Van der Voet's (1994) permutation test: the smallest model
        whose predictive ability is statistically indistinguishable from the

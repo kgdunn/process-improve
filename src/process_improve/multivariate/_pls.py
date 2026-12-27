@@ -334,6 +334,24 @@ def _former_keyword(estimator: str, former: dict[str, bool], warn_on_uncentered:
 _COMPONENT_ARRAYS = ("_scores", "y_scores_", "_x_weights", "y_weights_", "_x_loadings", "y_loadings_")
 
 
+def _least_norm_scores(q: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Return the scores ``tau`` of least norm for which ``tau @ q`` is nearest ``y`` (least squares).
+
+    ``lstsq`` is accurate relative to the largest response. Solving again for what is left gives the digits
+    back to a response that is many decades smaller (unscaled Y); a step adds nothing when ``y`` is not reached.
+    """
+    tau = np.linalg.lstsq(q.T, y)[0]
+    for _ in range(2):
+        tau = tau - np.linalg.lstsq(q.T, tau @ q - y)[0]
+    return tau
+
+
+def _misses_a_target(miss: np.ndarray, y: np.ndarray, reach: np.ndarray) -> bool:
+    """Say whether a response's miss is more than rounding error at the size of that response's own target and reach."""
+    scales = np.vstack([y, reach]).T  # one row per target
+    return not all(is_negligible(off, scale) for off, scale in zip(miss, scales, strict=True))
+
+
 class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator):
     """Projection to Latent Structures (PLS) regression with diagnostics.
 
@@ -1835,7 +1853,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # where some responses are combinations of the others: Q then has a direction that is rounding error.
         # numpy's default cut-off for such a direction is the one of the rank below.
         q_targeted, y_targeted = q_map[:, targeted], y_des_scaled[0, targeted]
-        tau = np.linalg.lstsq(q_targeted.T, y_targeted)[0][np.newaxis, :]
+        tau = _least_norm_scores(q_targeted, y_targeted)[np.newaxis, :]
         miss = (tau @ q_targeted)[0] - y_targeted  # one value per target, in the units of the fit
 
         # Null-space basis: score directions g with g @ q_map = 0 (paper Eq. 14).
@@ -1873,16 +1891,16 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # Prediction at the solution; _in_y_units reads columns by position.
         y_hat = self._in_y_units(pd.DataFrame(tau @ q_map)).to_numpy()  # [1 x M]
 
-        # The miss is judged against the target and what one standard deviation of each score moves the responses by,
-        # so that neither the units of Y nor a target at its mean, 0 when scaled, makes rounding error look like one.
+        # Each response's miss is judged against its own target and what one standard deviation of each score moves
+        # that response by, so that neither the units of Y, nor a target at its mean (0 when scaled), nor a response
+        # many decades larger makes rounding error look like a miss, or a miss like rounding error.
         reach = self.scaling_factor_for_scores_.to_numpy()[:, np.newaxis] * q_targeted
-        if not is_negligible(miss, np.vstack([y_targeted, reach])).all():
+        if _misses_a_target(miss, y_targeted, reach):
             worst = int(np.flatnonzero(targeted)[np.argmax(np.abs(miss))])
             asked, given = float(y_des_df.to_numpy()[0, worst]), float(y_hat[0, worst])
             warnings.warn(
-                f"The model cannot reach y_desired: its {len(component_names)} component(s) reach only the responses "
-                f"of a {rank}-dimensional space, and it has {len(miss)} targets. x_new gives the nearest "
-                f"response in that space, on the Y scale of the fit, where the largest miss is in "
+                f"The model cannot reach y_desired: its {len(component_names)} component(s) reach only some "
+                f"combinations of its {len(miss)} targets. At x_new the largest miss, on the Y scale of the fit, is in "
                 f'"{target_names[worst]}": {asked:.6g} asked for, {given:.6g} predicted, {abs(given - asked):.3g} off. '
                 "Compare y_hat with y_desired before using x_new.",
                 SpecificationWarning,

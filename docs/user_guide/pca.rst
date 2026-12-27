@@ -204,7 +204,7 @@ data set; a contribution :math:`x_{i,k} p_{k,a}` describes one observation, and
 a variable with a large loading contributes nothing to an observation sitting
 at its mean. Ranking variables by loading can therefore point at a different
 cause than ranking them by contribution: that difference is the reason the
-diagnostic exists (Miller, Swanson and Heckler, 1994).
+diagnostic exists (Miller, Swanson and Heckler, 1998).
 
 .. code-block:: python
 

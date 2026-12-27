@@ -11638,9 +11638,9 @@ def test_pls_invert_warns_of_a_target_it_cannot_reach(units: float, scale: bool)
         result = pls.invert(wanted - offset)
     np.testing.assert_allclose(result.y_hat.to_numpy(), given, rtol=1e-9)
     expected = (
-        "The model cannot reach y_desired: its 2 component(s) reach only the responses of a 2-dimensional space, and "
-        "it has 3 targets. x_new gives the nearest response in that space, on the Y scale of the fit, where the "
-        f'largest miss is in "y{worst}": {asked:.6g} asked for, {given[worst]:.6g} predicted, '
+        "The model cannot reach y_desired: its 2 component(s) reach only some combinations of its 3 targets. "
+        "At x_new the largest miss, on the Y scale of the fit, is in "
+        f'"y{worst}": {asked:.6g} asked for, {given[worst]:.6g} predicted, '
         f"{abs(given[worst] - asked):.3g} off. Compare y_hat with y_desired before using x_new."
     )
     assert [str(warning.message) for warning in record] == [expected]
@@ -11689,7 +11689,7 @@ def test_pls_invert_names_the_miss_beside_a_response_left_out() -> None:
     z = np.array([0.1, 0.2, 4.0])
     wanted = Y.mean() + Y.std(ddof=1) * [0.0, *z]
     worst = int(np.argmax(np.abs(C * (C @ z) / (C @ C) - z)))
-    with pytest.warns(SpecificationWarning, match=rf'it has 3 targets\..* the largest miss is in "y{worst}": '):
+    with pytest.warns(SpecificationWarning, match=rf'of its 3 targets\..* the largest miss, .* is in "y{worst}": '):
         one.invert(wanted)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -11711,6 +11711,49 @@ def test_pls_invert_reaches_a_target_past_loadings_that_are_rounding_error() -> 
             warnings.simplefilter("error")
             y_hat = PLS(n_components=4).fit(X, Y).invert(Y[0]).y_hat.to_numpy()
         np.testing.assert_allclose((y_hat - Y[0]) / Y.std(axis=0), np.zeros(4), atol=1e-9)
+
+
+def _responses_of_three_sizes(seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Centered X and three centered responses whose sizes are 1e-6, 1 and 1e6."""
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(40, 6))
+    Y = X @ rng.normal(size=(6, 3)) + 0.3 * rng.normal(size=(40, 3))
+    return X - X.mean(axis=0), (Y - Y.mean(axis=0)) * [1e-6, 1.0, 1e6]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_pls_invert_reaches_a_small_response_beside_a_large_one(seed: int) -> None:
+    """A target the model predicts for some row is reached in every response, however much their sizes differ.
+
+    The least-squares solve is accurate relative to the largest response: on unscaled responses of sizes 1e-6
+    and 1e6 it left the small one up to 1e-3 of a standard deviation off a target that is reached.
+    """
+    X, Y = _responses_of_three_sizes(seed)
+    pls = PLS(n_components=4, scale=False).fit(X, Y)
+    target = pls.predict(X[:1]).to_numpy()[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = pls.invert(target)
+    assert np.abs((result.y_hat.to_numpy() - target) / Y.std(axis=0)).max() < 1e-9
+
+
+def test_pls_invert_warns_of_a_miss_in_a_small_response_beside_a_large_one() -> None:
+    """A miss is judged at the size of its own response: 20 standard deviations of a small one are no rounding error.
+
+    Two components reach a plane of the three responses. The target is a point of that plane moved along its
+    normal until the smallest response is 20 of its standard deviations off, so the model cannot reach it; the
+    two larger responses then miss by far less than a standard deviation of theirs.
+    """
+    X, Y = _responses_of_three_sizes(0)
+    pls = PLS(n_components=2, scale=False).fit(X, Y)
+    C = pls.y_loadings_.to_numpy()
+    normal = np.linalg.svd(C)[0][:, -1]  # the direction of the responses that no score moves
+    off = 20 * Y.std(axis=0)[0] / abs(normal[0]) * normal
+    assert np.abs(off[1:] / Y.std(axis=0)[1:]).max() < 1e-3
+    target = pls.predict(X[:1]).to_numpy()[0] + off
+    with pytest.warns(SpecificationWarning, match=r'cannot reach y_desired.*largest miss.* is in "'):
+        result = pls.invert(target)
+    assert np.abs((result.y_hat.to_numpy() - target + off) / Y.std(axis=0)).max() < 1e-9  # the plane's nearest point
 
 
 def test_pls_invert_null_space_has_numpys_rank_tolerance() -> None:
