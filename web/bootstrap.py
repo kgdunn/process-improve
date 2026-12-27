@@ -5305,7 +5305,10 @@ def _std_dev(values: np.ndarray) -> float:
 def _readings_at(at: pd.Series, values: np.ndarray, runs: np.ndarray, spec: dict, kind: str | None) -> dict[str, Any]:
     """Sum up the readings at one setting: where it is, its runs, and its readings' mean, spread and ratio."""
     s = _std_dev(values)
-    ratio = None if kind is None else float(signal_to_noise(values, kind))  # type: ignore[arg-type]
+    try:
+        ratio = None if kind is None else float(signal_to_noise(values, kind))  # type: ignore[arg-type]
+    except ValueError:  # readings the ratio has no meaning for: all alike, negative, or 0 where it divides by them
+        ratio = None
     return {
         "settings": {f["name"]: _level_name(f, at[f["name"]]) for f in spec["factors"]},
         "runs": runs.tolist(),
@@ -5330,7 +5333,7 @@ def _level_table(frame: pd.DataFrame, factor: dict, summaries: list[str], zero: 
     by_level = frame.groupby(factor["name"], sort=True)
     means = by_level[summaries].mean()
     delta = means.max() - means.min()
-    delta = delta.where(delta > zero, 0.0)
+    delta = delta.mask(delta <= zero, 0.0)  # one that no setting gives stays missing, and has no rank
     best = {
         key: _level_name(factor, means[key].idxmax() if SUMMARIES[key] > 0 else means[key].idxmin())
         for key in summaries

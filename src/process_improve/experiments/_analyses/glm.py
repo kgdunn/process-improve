@@ -11,16 +11,21 @@ failure that spreads in proportion to its size (gamma) does not. A generalized l
 
 with a link :math:`g` that keeps the fitted mean :math:`\mu` in range and a variance function
 :math:`V` of the family. The coefficients are found by maximum likelihood (iteratively reweighted
-least squares), and every test and interval is a Wald one, on the normal distribution: a
-coefficient's z is its estimate over its standard error, and the interval for a mean is worked on
-the scale of the linear predictor and carried through the inverse link, so it stays in range and
-is not symmetric about the fitted mean.
+least squares), and every test and interval is a Wald one: a coefficient's ``z_value`` is its
+estimate over its standard error, and the interval for a mean is worked on the scale of the linear
+predictor and carried through the inverse link, so it stays in range and is not symmetric about the
+fitted mean. With the dispersion fixed they read the normal distribution. With the dispersion
+estimated by Pearson's statistic or the deviance they read the t distribution on the residual degrees
+of freedom, as R's ``summary`` of a ``glm`` does: exact for a gaussian response with the identity link,
+which is least squares. On the normal distribution, a factor with no effect had p < 0.05 in 12% of
+eight-run designs with four residual degrees of freedom (#1969).
 
 Two conventions differ between packages, and both are offered:
 
 - The dispersion :math:`\phi` is 1 for the binomial and Poisson families. For the others it is
   estimated: by Pearson's statistic over the residual degrees of freedom (R's ``glm``, the
-  default), by the deviance over them, or by maximum likelihood (as some commercial software does).
+  default), by the deviance over them, or by maximum likelihood (as some commercial software does,
+  with the normal distribution for its tests, which is kept with it: right for many runs only).
 - The covariance of the coefficients is the inverse of the expected information (R, the default)
   or of the observed information (as some commercial software uses). They are the same for the canonical link of each
   family (logit, log, inverse), and differ otherwise, as for the gamma family with a log link.
@@ -35,6 +40,10 @@ p-value for it can be estimated from the runs. That the results separate is itse
 effect: with few runs for the model's terms, a response that no factor affects often separates too. Of
 the 254 outcomes of a 2^3 with one unit in each run that are not all alike, 40% separate completely
 under the main effects alone.
+
+A search can also stop short of the maximum, or end where the likelihood has none inside the range of the
+mean: a chance of 1 under the log link, say. The numbers it leaves are no estimates (a factor with no effect
+came out at p = 0.0), so such a fit raises :class:`NotConvergedError` in place of a result.
 """
 
 from __future__ import annotations
@@ -49,6 +58,7 @@ import pandas as pd
 import statsmodels.api as sm
 from patsy import ModelDesc, build_design_matrices, dmatrices, dmatrix
 from scipy import linalg, optimize, stats
+from statsmodels.genmod.generalized_linear_model import GLMResultsWrapper
 
 from process_improve._linalg import is_negligible
 
@@ -90,6 +100,22 @@ _OPEN_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
     ("binomial", "log"): (0,),
     ("poisson", "log"): (0,),
 }
+#: The other ends: those the link reaches at a finite linear predictor. An estimate there is not where the
+#: likelihood is level, so its standard errors and Wald tests mean nothing.
+_REACHED_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
+    ("binomial", "log"): (1,),
+    ("binomial", "identity"): (0, 1),
+    ("poisson", "identity"): (0,),
+}
+#: A mean this close to such an end, as a fraction of the range (of the largest mean, for a count), is at it: the
+#: search creeps up to an end, and a few fits stop on the way. Of 3,000 fits to random results, those at an end were
+#: within 6e-5 of it, and no other within 0.002.
+_AT_AN_END = 1e-4
+#: The most steps of the search: a slow one, as under the identity link, takes a few hundred.
+_MOST_STEPS = 1000
+#: The next step of a search that has settled moves the coefficients by less than this, in squared standard errors.
+#: Settled fits are below 1e-7, and those that ran away or went round in a circle above 1e-3.
+_SETTLED = 1e-6
 #: Pearson's statistic of counts at or below this is rounding. It has no unit, and is about the residual degrees of
 #: freedom for a model that fits, whatever the number of trials: a chi-squared on one is below 1e-10 in 1 draw of
 #: 100,000. An exact fit leaves the squares of the rounding of each mean, 1e-19 at 1e12 trials, and of the last step of
@@ -98,6 +124,18 @@ _OPEN_ENDS: dict[tuple[str, str], tuple[int, ...]] = {
 _ZERO_PEARSON = 1e-10
 #: At most this many distinct runs are each their own Hosmer-Lemeshow group; more are put in ten.
 _HL_GROUPS = 10
+#: Ten groups are referred to chi-squared on 8 degrees of freedom when the statistic's average is at least this
+#: fraction of 8. For 12 to 400 different runs of two factors it was 0.93 to 1.05 of it, with 3.5% to 5.8% of true
+#: models rejected at 5%; for the 16 runs of a 2^4 it was 0.76 with the main effects and 0.33 with the interactions,
+#: with 1.3% and 0.1%.
+_HL_AVERAGE = 0.9
+
+
+class NotConvergedError(RuntimeError, ValueError):
+    """The search for a generalized linear model's estimates ended at no maximum of the likelihood.
+
+    Also a ``ValueError``, as the way out is another link or a smaller model, both the caller's to choose.
+    """
 
 
 def check_glm_options(family: str | None, link: str | None, dispersion: str | float | None, information: str) -> None:
@@ -134,12 +172,101 @@ def _trials(df: pd.DataFrame, trials: str | float | Sequence[float] | None) -> n
     return found
 
 
-def _refuse_only_zero_counts(family: str, y: np.ndarray) -> None:
-    """Refuse a Poisson response with no count above 0: its mean, 0, is where the family's likelihood ends."""
+def _check_response(family: str, y: np.ndarray, trials: np.ndarray | None, labels: pd.Index) -> None:
+    """Refuse a response outside the range of its family, naming the runs, and a Poisson one with no count above 0.
+
+    The likelihood has no value there, and the search went on all the same: counts of successes given without
+    their trials had a coefficient of 8e14 and a log-likelihood of minus infinity. A chance between 0 and 1
+    without ``trials`` is let through, as a fraction of a number of units not told, and so is a count that is not
+    a whole number. When every count is 0 the mean, 0, is where the family's likelihood ends.
+    """
+    name, rule, way_out = family.replace("_", " "), "", ""
+    outside = np.zeros(len(y), dtype=bool)
+    if family == "binomial":
+        outside = (y < 0) | (y > (1.0 if trials is None else trials))
+        rule = "is 0 or 1 in each run without trials" if trials is None else "is from 0 to the run's number of trials"
+        way_out = " For a number of successes, give the number tested in each run as trials." if trials is None else ""
+    elif family == "poisson":
+        outside, rule = y < 0, "is a count, 0 or more"
+    elif family in ("gamma", "inverse_gaussian"):
+        outside, rule = y <= 0, "is above 0"
+        way_out = " For amounts that can be 0 or negative, use family='gaussian'."
+    if outside.any():
+        found = ", ".join(f"{value:g}" for value in y[outside][:5])
+        raise ValueError(
+            f"{'An' if name.startswith('i') else 'A'} {name} response {rule}; in {int(outside.sum())} of the runs it "
+            f"is another, such as {found} "
+            f"(labelled {_run_labels(labels[outside])[0][:5]}).{way_out}"
+        )
     if family == "poisson" and not np.any(y):
         raise ValueError(
             "Every count is 0, so a Poisson model has no rate to estimate and no effect to test: add runs, or observe "
             "each for longer, until some counts are above 0."
+        )
+
+
+def _find_maximum(model: sm.GLM, dispersion: str | float | None) -> GLMResultsWrapper:
+    """Fit a model by its search for the maximum of the likelihood, which may stop anywhere: see the check after it.
+
+    A dispersion given as a number is given to the search, whose stopping rule reads it. With one to
+    estimate and no residual degrees of freedom to do it from, the search stops after one step.
+    """
+    known = float(dispersion) if isinstance(dispersion, (int, float)) else None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # what statsmodels says of the search is found from the fit itself
+        try:
+            return model.fit(maxiter=_MOST_STEPS, scale=known)
+        except (ValueError, np.linalg.LinAlgError) as error:
+            raise NotConvergedError(
+                "The search for the model's estimates failed: on its way it reached means outside the range of the "
+                "family, where the likelihood has no value. Use the family's canonical link or the log link, or fit "
+                "a model with fewer terms."
+            ) from error
+
+
+def _refuse_an_end(mu: np.ndarray, results: np.ndarray, exog: pd.DataFrame, family: str, link: str) -> None:
+    """Raise when the fit puts a run's mean at an end of the family's range that the link reaches.
+
+    ``results`` holds each run's response, as a fraction of its trials for a binomial one. A mean goes to an end only
+    where every run of its setting is there too: at the end, the likelihood of any other result is zero. A small mean
+    of runs with other results, 35 defects in a million, is an estimate like any other.
+    """
+    labels = exog.index
+    size = 1.0 if family == "binomial" else float(mu.max())
+    settings = exog.groupby(list(exog.columns), sort=False).ngroup().to_numpy()
+    for end in _REACHED_ENDS.get((family, link), ()):
+        at = (mu <= _AT_AN_END * size) if end == 0 else (mu >= 1 - _AT_AN_END)
+        at &= ~np.isin(settings, settings[results != end])
+        if at.any():
+            what = f"a chance of {end}" if family == "binomial" else "a mean count of 0"
+            canonical = FAMILIES[family][1]
+            raise NotConvergedError(
+                f"With link={link!r} the model takes the runs labelled {_run_labels(labels[at])[0][:5]} "
+                f"to {what}, the end of its range, where the likelihood is cut off and not at a maximum: the "
+                f"coefficients have no standard errors, tests or intervals there. Use link={canonical!r}, which never "
+                "reaches it, or fit a model with fewer terms."
+            )
+
+
+def _refuse_unsettled(model: sm.GLM, params: np.ndarray, scale: float, *, separated: bool) -> None:
+    """Raise unless the next step of the search is too small to matter beside the standard errors.
+
+    What the search says of itself is no guide: its rule is that the deviance has stopped changing, which it
+    also does once every mean has run off to 0 or 1, and in some fits it never does although nothing moves.
+    Where the results are ``separated`` the search has no end: what is finite in it settles with the other runs.
+    """
+    if separated:
+        return
+    score = model.score(params, scale=scale)
+    try:
+        step = float(score @ np.linalg.solve(-model.hessian(params, scale=scale, observed=False), score))
+    except np.linalg.LinAlgError:
+        step = float("inf")
+    if not step <= _SETTLED:
+        raise NotConvergedError(
+            "The search for the model's estimates did not settle: it stopped where a further step would still move "
+            f"the coefficients by {np.sqrt(step):.2g} standard errors, so none of them is an estimate. Use another "
+            "link, the family's canonical one or the log link, or fit a model with fewer terms."
         )
 
 
@@ -163,16 +290,30 @@ def _bernoulli_log_likelihood(successes: np.ndarray, trials: np.ndarray, p: np.n
     return float(terms.sum())
 
 
-def _hosmer_lemeshow(successes: np.ndarray, trials: np.ndarray, p: np.ndarray, patterns: np.ndarray) -> dict:
+def _hosmer_lemeshow(
+    counts: tuple[np.ndarray, np.ndarray],
+    p: np.ndarray,
+    exog: np.ndarray,
+    link: sm.families.links.Link,
+    *,
+    separated: bool,
+) -> dict:
     """Return Hosmer and Lemeshow's test: observed against expected successes in groups of similar fitted risk.
 
-    With no more than ten distinct runs (settings), each is its own group; with more, the runs are
-    sorted by fitted probability and cut into ten groups of about equal numbers of trials. The
-    statistic is referred to chi-squared on the groups less two degrees of freedom.
+    ``counts`` holds the successes and the trials of each run, and ``p`` its fitted chance. With no more
+    than ten distinct runs (settings), each is its own group: the statistic is Pearson's on the settings, a
+    chi-squared on the settings less the terms of the model. With more, the runs are sorted by fitted
+    probability and cut into ten groups of about equal numbers of trials, and the statistic is referred to
+    chi-squared on the groups less two degrees of freedom, which Hosmer and Lemeshow found by simulation for
+    models of many different runs. In a designed experiment the terms can take up more than that, so the
+    average the statistic has when the model is true is worked out (:func:`_average_of_groups`), and there is
+    no p-value where it is not near the groups less two. Nor is there one for ``separated`` results, whose
+    separated runs are fitted exactly and add nothing to the statistic.
     """
-    keys = pd.Series([tuple(row) for row in patterns])
-    codes = pd.factorize(keys)[0]
-    if codes.max() + 1 <= _HL_GROUPS:
+    successes, trials = counts
+    codes = pd.factorize(pd.Series([tuple(row) for row in exog]))[0]
+    settings = int(codes.max()) + 1
+    if settings <= _HL_GROUPS:
         groups = codes
     else:
         order = np.argsort(p, kind="stable")
@@ -187,8 +328,52 @@ def _hosmer_lemeshow(successes: np.ndarray, trials: np.ndarray, p: np.ndarray, p
         # A group fitted at a chance of 0 or 1 to rounding adds nothing, and has no spread to divide by.
         if not is_negligible(observed - expected, n, rtol=1e-12):
             statistic += (observed - expected) ** 2 / (expected * (1 - expected / n))
-    df = len(labels) - 2
-    return {"statistic": float(statistic), "df": df, "p_value": float(stats.chi2.sf(statistic, df)) if df > 0 else None}
+    note = None
+    if settings <= _HL_GROUPS:
+        df = settings - exog.shape[1]
+        if df <= 0:
+            note = (
+                f"The model has as many terms as there are settings ({settings}), so it fits the fraction of each "
+                "exactly and nothing is left to test its fit by."
+            )
+    else:
+        df = len(labels) - 2
+        average = _average_of_groups(trials, p, exog, link, groups)
+        if average < _HL_AVERAGE * df:
+            note = (
+                f"The chi-squared distribution on {df} degrees of freedom does not hold for this statistic here: when "
+                f"the model is true it averages about {average:.1f}, as the terms of the model take up much of what "
+                "the groups could show, so a lack of fit would seldom be found. Read the pearson test, whose "
+                "degrees of freedom count the terms, if each run has several trials."
+            )
+    if separated:
+        note = (
+            "The results separate, so some runs are fitted exactly whatever the model lacks: the statistic is too "
+            "small for its degrees of freedom, and does not say how well the model fits."
+        )
+    p_value = None if note else float(stats.chi2.sf(statistic, df))
+    return {"statistic": float(statistic), "df": df, "p_value": p_value} | ({"note": note} if note else {})
+
+
+def _average_of_groups(
+    trials: np.ndarray, p: np.ndarray, exog: np.ndarray, link: sm.families.links.Link, groups: np.ndarray
+) -> float:
+    """Return the average of Hosmer and Lemeshow's statistic on these groups when the model is true.
+
+    Each run's residual over its standard deviation is, to first order, the noise less its projection on the
+    model's columns, weighted as the last step of the search weights them. A group's residual sums its runs'.
+    """
+    spread = np.sqrt(trials * p * (1 - p))
+    known = spread > 0  # a run fitted at a chance of 0 or 1 has no noise
+    slope = trials[known] / link.deriv(p[known]) / spread[known]
+    basis = _orthonormal(slope[:, None] * exog[known])
+    average = 0.0
+    for g in np.unique(groups[known]):
+        at = groups[known] == g
+        row = np.where(at, spread[known], 0.0)
+        expected, n = (trials[known] * p[known])[at].sum(), trials[known][at].sum()
+        average += (row @ row - np.sum((basis.T @ row) ** 2)) / (expected * (1 - expected / n))
+    return float(average)
 
 
 #: A run moves towards its bound when a direction of coefficients within -1 and 1 moves it by more than this, ten
@@ -372,7 +557,7 @@ def run_glm(
           ``"inverse"``, ``"identity"``, ``"inverse_squared"``).
         - ``trials``: for the binomial family, the number of trials of each run, whose response is
           then the number of successes: a column of *df*, one number for every run, or one per run.
-          ``None`` takes the response as 0 or 1 (one trial per run).
+          ``None`` takes the response as 0 or 1 (one trial per run), or a fraction between them.
         - ``dispersion``: ``"pearson"``, ``"deviance"``, ``"ml"`` or a number; ``None`` fixes it at 1
           for the binomial and Poisson families and estimates it by Pearson's statistic for the
           others. A number fixes it there.
@@ -390,6 +575,9 @@ def run_glm(
     -------
     dict[str, Any]
         ``family``, ``link``, ``dispersion`` and ``dispersion_method``, ``information``;
+        ``reference_distribution``, what the tests and intervals read: ``"normal"`` with the dispersion fixed,
+        or the t with its degrees of freedom where Pearson's statistic or the deviance estimates it. With
+        ``"ml"`` it is the normal, and ``dispersion_note`` says how far that is from the level stated;
         ``coefficients``, each with its ``std_error``, Wald ``z_value`` and ``p_value``, ``ci_low`` and
         ``ci_high`` (None where there is no finite estimate), and, under a log or logit link, the
         ``exp_coefficient`` with its interval (a rate ratio or an odds ratio per unit of the term);
@@ -403,6 +591,10 @@ def run_glm(
         given, which divides the statistic. For a family whose dispersion is estimated their
         ``p_value`` is None and ``goodness_of_fit_note`` says why. The chi-squared distribution is an
         approximation for large counts: with one trial per run the two tests say nothing of the fit.
+        ``hosmer_lemeshow`` puts each setting in a group of its own where there are ten or fewer, on the
+        settings less the terms as its degrees of freedom, and else makes ten groups, on eight. Where the
+        chi-squared distribution does not hold for the statistic its ``p_value`` is None and its ``note``
+        says why.
 
         When the terms of a binomial or Poisson model separate
         the results (see the module's text) there is also ``separation``: the
@@ -411,6 +603,17 @@ def run_glm(
         whose mean goes to 0 or 1; and a ``note``. A dispersion to estimate, ``"pearson"`` or
         ``"deviance"``, is then None, as is every standard error, Wald test and interval, and
         ``dispersion_note`` says why.
+
+    Raises
+    ------
+    ValueError
+        If an option is not offered, a term is aliased with those before it, or the model fits every run exactly
+        and its dispersion is to be estimated; or if a response is outside the family's range: below 0 or above
+        the trials (above 1 without them) for the binomial family, below 0 for the Poisson, and 0 or below for
+        the gamma and the inverse gaussian.
+    NotConvergedError
+        If the search for the estimates did not settle at a maximum of the likelihood, or took a mean to an end of
+        the family's range that the link reaches, as a chance of 1 under the log link. A ``ValueError`` too.
     """
     spec = GlmSpec(spec) if isinstance(spec, str) else spec
     family, link, trials, dispersion, information = (
@@ -426,17 +629,15 @@ def run_glm(
     y, exog, runs = _design(formula, df)
     given = (exog, runs) if as_given is None else _design(*as_given)[1:]
     n = _trials(df, trials)
-    _refuse_only_zero_counts(family, y)
+    _check_response(family, y, n, exog.index)
     weights = np.ones(len(y)) if n is None else n
     endog = y if n is None else np.column_stack([y, n - y])
     model = sm.GLM(endog, exog, family=glm_family)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # what statsmodels says of separated results is said of the terms below
-        fitted = model.fit()
     _refuse_aliased_terms(exog)
+    fitted = _find_maximum(model, dispersion)
     mu = np.asarray(fitted.mu, dtype=float)
     proportion = y if n is None else y / n
+    _refuse_an_end(mu, proportion, exog, family, link_name)
     pearson = float(np.sum(weights * (proportion - mu) ** 2 / glm_family.variance(mu)))
     open_ends = _OPEN_ENDS.get((family, link_name), ())
     separation, diverging = _separation_result(exog, given, proportion, open_ends, family)
@@ -449,14 +650,16 @@ def run_glm(
         exact=pearson <= _ZERO_PEARSON if family in _FIXED_DISPERSION else fits_exactly(proportion - mu, proportion),
         separated=bool(separation),
     )
+    reference, reference_text = _reference(method, float(fitted.df_resid))
+    critical = float(reference.ppf(1 - alpha / 2))
     scale = 1.0 if phi is None else phi  # without one, nothing that rests on it is reported
     params = fitted.params.to_numpy(dtype=float)
+    _refuse_unsettled(model, params, scale, separated=bool(separation))
     cov = np.linalg.inv(-model.hessian(params, scale=scale, observed=information == "observed"))
-    z_crit = float(stats.norm.ppf(1 - alpha / 2))
 
     def means(matrix: np.ndarray) -> list[dict[str, float | None]]:
         eta = matrix @ params
-        half = z_crit * np.sqrt(np.einsum("ij,jk,ik->i", matrix, cov, matrix))
+        half = critical * np.sqrt(np.einsum("ij,jk,ik->i", matrix, cov, matrix))
         inverse = glm_family.link.inverse
         with np.errstate(over="ignore"):  # a run whose mean goes to 0 or 1 has the whole range as its interval
             middle = inverse(eta)
@@ -477,8 +680,15 @@ def run_glm(
         "dispersion": phi,
         "dispersion_method": method,
         "information": information,
+        "reference_distribution": reference_text,
         "coefficients": _coefficients(
-            list(exog.columns), params, cov, z_crit, link_name in ("log", "logit"), diverging, tested=phi is not None
+            list(exog.columns),
+            params,
+            cov,
+            (reference, critical),
+            link_name in ("log", "logit"),
+            diverging,
+            tested=phi is not None,
         ),
         "log_likelihood": log_likelihood,
         "deviance": float(fitted.deviance),
@@ -497,11 +707,18 @@ def run_glm(
         )
     if family == "binomial":
         result["goodness_of_fit"]["hosmer_lemeshow"] = _hosmer_lemeshow(
-            proportion * weights, weights, mu, exog.to_numpy(dtype=float)
+            (proportion * weights, weights),
+            mu,
+            exog.to_numpy(dtype=float),
+            glm_family.link,
+            separated=bool(separation),
         )
         if n is not None:
             result["log_likelihood_trials"] = _bernoulli_log_likelihood(y, n, mu)
-    result |= separation | ({"dispersion_note": _NO_DISPERSION} if phi is None else {})
+    note = (
+        _NO_DISPERSION if phi is None else _likelihood_note(len(y), float(fitted.df_resid)) if method == "ml" else None
+    )
+    result |= separation | ({"dispersion_note": note} if note else {})
     if new_points is not None:
         rows = build_design_matrices([exog.design_info], new_points, return_type="dataframe")[0]
         refuse_lost_points(rows.index, new_points)
@@ -553,6 +770,34 @@ def _dispersion(
     return (statistics[method] / df_resid if method in statistics else maximum_likelihood()), method
 
 
+def _reference(method: str, df_resid: float) -> tuple[Any, str]:
+    """Return the distribution the Wald statistics are referred to, and its name for the result.
+
+    The normal's for a ``method`` that takes the dispersion as known, and the t's on the residual degrees of
+    freedom for one that estimates it from these runs. ``"ml"`` is there to reproduce the software that prints
+    it, which refers its tests to the normal.
+    """
+    if method in ("fixed", "ml") or df_resid <= 0:
+        return stats.norm, "normal"
+    return stats.t(df_resid), f"t on {df_resid:g} degrees of freedom"
+
+
+def _likelihood_note(n_runs: int, df_resid: float) -> str:
+    """Say how far the tests are from the level they state when the dispersion is the maximum-likelihood one.
+
+    In a gaussian model with the identity link the statistic is t on the residual degrees of freedom times the
+    root of the runs over them, so its rate is exact there.
+    """
+    rate = 2 * stats.t.sf(stats.norm.isf(0.025) * np.sqrt(df_resid / n_runs), df_resid)
+    return (
+        "The maximum-likelihood dispersion is too small in a small design, and its tests and intervals read the normal "
+        "distribution, as the software that prints it does: they hold their level for many runs only. With "
+        f"{n_runs} runs and {df_resid:g} residual degrees of freedom, a term with no effect has a p-value below 0.05 "
+        f"in about {100 * rate:.0f}% of experiments with a gaussian response. Use dispersion='pearson' for tests on "
+        "the t distribution."
+    )
+
+
 def _refuse_aliased_terms(exog: pd.DataFrame) -> None:
     """Raise ``ValueError`` naming each term these runs cannot tell apart from the terms before it.
 
@@ -579,7 +824,7 @@ def _coefficients(
     terms: Sequence[str],
     params: np.ndarray,
     cov: np.ndarray,
-    z_crit: float,
+    reference: tuple[Any, float],
     exponentiate: bool,
     diverging: np.ndarray,
     *,
@@ -589,7 +834,9 @@ def _coefficients(
 
     A coefficient with no finite estimate, ``diverging``, has None for all of them and for itself: what the search
     gives is where it stopped. Without ``tested``, all but the coefficients and their exponentials are None.
+    ``reference`` is the distribution the Wald statistic is referred to, and its two-sided critical value.
     """
+    distribution, critical = reference
     rows = []
     for term, b, s, no_estimate in zip(terms, params, np.sqrt(np.diag(cov)), diverging, strict=True):
         row: dict[str, Any] = {
@@ -597,16 +844,16 @@ def _coefficients(
             "coefficient": float(b),
             "std_error": float(s),
             "z_value": float(b / s),
-            "p_value": float(2 * stats.norm.sf(abs(b / s))),
-            "ci_low": float(b - z_crit * s),
-            "ci_high": float(b + z_crit * s),
+            "p_value": float(2 * distribution.sf(abs(b / s))),
+            "ci_low": float(b - critical * s),
+            "ci_high": float(b + critical * s),
         }
         if exponentiate:  # an odds ratio (logit) or a rate ratio (log) per unit of the term
             with np.errstate(over="ignore"):  # of a coefficient with no finite estimate
                 row |= {
                     "exp_coefficient": float(np.exp(b)),
-                    "exp_ci_low": float(np.exp(b - z_crit * s)),
-                    "exp_ci_high": float(np.exp(b + z_crit * s)),
+                    "exp_ci_low": float(np.exp(b - critical * s)),
+                    "exp_ci_high": float(np.exp(b + critical * s)),
                 }
         if no_estimate or not tested:
             kept = {"term"} if no_estimate else {"term", "coefficient", "exp_coefficient"}

@@ -13,14 +13,27 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
+import statsmodels.api as sm
+from scipy import integrate, optimize, stats
+from statsmodels.formula import api as smf
 
 from process_improve.experiments import reference_catalogue
-from process_improve.experiments._analyses.glm import GlmSpec, _separation, run_glm
+from process_improve.experiments._analyses.glm import (
+    LINKS,
+    GlmSpec,
+    NotConvergedError,
+    _refuse_an_end,
+    _refuse_unsettled,
+    _separation,
+    run_glm,
+)
 from process_improve.experiments._tools.analyze_experiment import AnalyzeExperimentInput, analyze_experiment_tool
 from process_improve.experiments.analysis import analyze_experiment
 from process_improve.tool_spec import execute_tool_call
 from tests._rates import assert_rate
+
+#: A 2^3 factorial, one run at each corner.
+CUBE = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=3)), columns=list("ABC"))
 
 
 def _runs(name: str) -> pd.DataFrame:
@@ -58,8 +71,10 @@ def test_logistic_regression_reproduces_minitab(coupons):
         (1.53593, 3, 0.674), abs=5e-4
     )
     assert fit["deviance"]["statistic"] == pytest.approx(1.53602, abs=5e-5)
-    hosmer = fit["hosmer_lemeshow"]  # eight distinct runs, each its own group
-    assert (hosmer["statistic"], hosmer["df"], hosmer["p_value"]) == pytest.approx((1.53593, 6, 0.957), abs=5e-4)
+    # Eight distinct runs, each its own group: the statistic is Pearson's, and so is its reference, on the 8
+    # settings less the 5 terms. The source refers it to the groups less two, 6, for a p-value of 0.957.
+    hosmer = fit["hosmer_lemeshow"]
+    assert (hosmer["statistic"], hosmer["df"], hosmer["p_value"]) == pytest.approx((1.53593, 3, 0.674), abs=5e-4)
 
 
 def test_one_trial_per_row_gives_the_same_fit_as_the_counts(coupons):
@@ -95,6 +110,62 @@ def test_gamma_intervals_follow_the_package_convention_asked_for():
     assert r_like["fitted"][0]["ci_low"] < first["ci_low"]  # a wider interval
     assert r_like["dispersion"] == pytest.approx(r_like["pearson_chi2"] / r_like["df_residual"])
     assert [row["coefficient"] for row in sas["coefficients"]] == pytest.approx([6.35, 0.84, -0.63, -0.39], abs=0.005)
+
+
+def test_a_gaussian_identity_model_is_least_squares_with_its_t_tests():
+    """Least squares by statsmodels on the same runs has 4 residual degrees of freedom, and its tests read the t."""
+    runs = CUBE.assign(y=np.random.default_rng(11).normal(50, 1, 8))
+    out = run_glm(runs, "y ~ A + B + C", "gaussian", new_points=pd.DataFrame({"A": [0.5], "B": [0.0], "C": [-1.0]}))
+    own = smf.ols("y ~ A + B + C", runs).fit()
+    assert out["reference_distribution"] == "t on 4 degrees of freedom"
+    limits = own.conf_int()
+    for row in out["coefficients"]:
+        term = row["term"]
+        assert (row["z_value"], row["p_value"]) == pytest.approx((own.tvalues[term], own.pvalues[term]), rel=1e-6)
+        assert (row["ci_low"], row["ci_high"]) == pytest.approx(tuple(limits.loc[term]), rel=1e-6)
+    mean = own.get_prediction(pd.DataFrame({"A": [0.5], "B": [0.0], "C": [-1.0]})).summary_frame().iloc[0]
+    predicted = out["predictions"][0]
+    assert (predicted["ci_low"], predicted["ci_high"]) == pytest.approx(
+        (mean["mean_ci_lower"], mean["mean_ci_upper"]), rel=1e-6
+    )
+
+
+@pytest.mark.parametrize("dispersion", ["pearson", "deviance"])
+def test_an_over_dispersed_count_is_tested_on_the_t_and_a_plain_one_on_the_normal(dispersion):
+    """The dispersion is what decides: a count with an estimated one is tested on t, as any other family."""
+    defects = _runs("montgomery-grill-defects-glm")
+    plain, over = (run_glm(defects, "c ~ D + F", GlmSpec("poisson", dispersion=d)) for d in (None, dispersion))
+    assert plain["reference_distribution"] == "normal"
+    assert over["reference_distribution"] == f"t on {len(defects) - 3} degrees of freedom"
+    for found, tail in ((plain, stats.norm), (over, stats.t(len(defects) - 3))):
+        for row in found["coefficients"]:
+            assert row["p_value"] == pytest.approx(2 * tail.sf(abs(row["z_value"])), rel=1e-9)
+
+
+def test_a_maximum_likelihood_dispersion_keeps_the_normal_and_says_how_far_that_is_from_the_level():
+    """The convention of the software it reproduces; its rate is a closed form for a gaussian response."""
+    runs = CUBE.assign(y=np.random.default_rng(11).normal(50, 1, 8))
+    out = run_glm(runs, "y ~ A + B + C", GlmSpec("gaussian", dispersion="ml"))
+    assert out["reference_distribution"] == "normal"
+    # The root of 8 / 4 times a t on 4 degrees of freedom is beyond 1.96: by numerical integration of its density.
+    beyond, _ = integrate.quad(stats.t(4).pdf, 1.959964 / np.sqrt(2), np.inf)
+    assert f"in about {200 * beyond:.0f}% of experiments" in out["dispersion_note"]
+    assert "dispersion_note" not in run_glm(runs, "y ~ A + B + C", "gaussian")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("n_factors", [3, 4], ids=["8 runs", "16 runs"])
+@pytest.mark.parametrize("family", ["gaussian", "gamma"])
+def test_a_null_factor_is_called_real_at_the_rate_stated_when_the_dispersion_is_estimated(family, n_factors):
+    """Read on the normal distribution the rate was 12% in 8 runs, with 4 residual degrees of freedom."""
+    design = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=n_factors)), columns=list("ABCD")[:n_factors])
+
+    def called(rng: np.random.Generator) -> bool:
+        y = rng.normal(50, 1, len(design)) if family == "gaussian" else rng.gamma(20, 1, len(design))
+        found = run_glm(design.assign(y=y), "y ~ A + B + C", GlmSpec(family, link="log" if family == "gamma" else None))
+        return found["coefficients"][1]["p_value"] < 0.05
+
+    assert_rate(called, 0.05, draws=1500)
 
 
 def test_observed_and_expected_information_agree_under_the_canonical_link():
@@ -666,3 +737,235 @@ def test_no_outcome_of_eight_single_runs_gives_a_main_effect_a_small_p_value():
             given += [row["p_value"] for row in rows if row["p_value"] is not None]
     assert len(given) > 300
     assert min(given) == pytest.approx(0.178, abs=5e-4)
+
+
+# --------------------------------------------------------------------------- a search that found no maximum (EX5-03)
+def test_a_search_that_ran_away_is_refused_and_not_printed_as_a_fit():
+    """Every term had p = 0.0, and statsmodels says of this fit that it converged."""
+    runs = pd.DataFrame({
+        "A": [-1.0, -2.0, -1.0, 2.0, 2.0, 1.0, 0.0, -3.0, 1.0, 1.0],
+        "B": [2.0, 0.0, -3.0, 0.0, -3.0, 0.0, -2.0, -2.0, 0.0, 3.0],
+        "y": [0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0],
+    })  # fmt: skip
+    with pytest.raises(NotConvergedError, match="did not settle: it stopped where a further step would still move"):
+        run_glm(runs, "y ~ A + B", GlmSpec("binomial", link="cloglog"))
+    assert "separation" not in run_glm(runs, "y ~ A + B", "binomial"), "the canonical link the message names fits them"
+
+
+@pytest.mark.parametrize(
+    ("spec", "y", "said"),
+    [
+        (GlmSpec("binomial", link="log", trials=10), [10.0, 4.0, 10.0, 5.0], r"labelled \[0, 2\] to a chance of 1"),
+        (GlmSpec("binomial", link="identity", trials=10), [10.0, 4.0, 10.0, 5.0], "to a chance of 1"),
+        (GlmSpec("binomial", link="identity", trials=10), [0.0, 4.0, 0.0, 5.0], "to a chance of 0"),
+        # On its way to 0 the search can step below it, and then fails: the processor's rounding decides which.
+        (GlmSpec("poisson", link="identity"), [0.0, 4.0, 0.0, 5.0], "to a mean count of 0|means outside the range"),
+    ],
+)
+def test_a_mean_at_an_end_that_the_link_reaches_is_refused_by_name(spec, y, said):
+    """The estimate is where the likelihood is cut off, and the Wald test of a null factor there gave p < 1e-6."""
+    runs = SQUARE.assign(y=y).rename(columns={"A": "B", "B": "A"})
+    with pytest.raises(NotConvergedError, match=said):
+        run_glm(runs, "y ~ A", spec)
+
+
+@pytest.mark.parametrize("size", [1e-3, 1.0, 1e6])
+def test_a_mean_that_the_search_left_just_short_of_an_end_is_at_it(size):
+    """The search creeps up to an end. For a count the end is told beside the largest mean, whatever its size."""
+    mu = size * np.array([5e-5, 1.0, 2.0])
+    counts, runs = size * np.array([0.0, 1.0, 2.0]), pd.DataFrame({"A": [-1.0, 0.0, 1.0]})
+    with pytest.raises(NotConvergedError, match=r"labelled \[0\] to a mean count of 0"):
+        _refuse_an_end(mu, counts, runs, "poisson", "identity")
+    _refuse_an_end(mu + 0.01 * size, counts, runs, "poisson", "identity")
+    _refuse_an_end(mu, counts, runs, "poisson", "log")
+
+
+def test_a_search_that_fails_on_its_way_is_refused_with_a_way_out():
+    """It was "NaN, inf or invalid value detected in weights, estimation infeasible.", from statsmodels."""
+    runs = pd.DataFrame({
+        "A": [2.0, 1.0, 0.0, -2.0, -1.0, -3.0, -3.0, -3.0],
+        "B": [-2.0, 2.0, 1.0, 3.0, 0.0, 1.0, 3.0, 2.0],
+        "y": [12.5, 4.9, 0.5, 0.2, 0.8, 0.3, 0.2, 0.2],
+    })  # fmt: skip
+    with pytest.raises(NotConvergedError, match=r"failed.* Use the family's canonical link or the log link"):
+        run_glm(runs, "y ~ A + B", "inverse_gaussian")
+    assert np.isfinite(run_glm(runs, "y ~ A + B", GlmSpec("inverse_gaussian", link="log"))["aic"])
+
+
+def test_a_singular_information_matrix_is_no_settled_search():
+    """Two columns alike give no step to take, which is not a step of nothing."""
+    exog = np.column_stack([np.ones(6), np.ones(6)])
+    model = sm.GLM(np.arange(1.0, 7.0), exog, family=sm.families.Poisson())
+    with pytest.raises(NotConvergedError, match="did not settle"):
+        _refuse_unsettled(model, np.zeros(2), 1.0, separated=False)
+
+
+def test_the_tool_says_that_the_search_found_no_maximum():
+    found = execute_tool_call(
+        "analyze_experiment",
+        {"design_matrix": SQUARE.assign(y=[10, 10, 4, 5]).to_dict("records"), "response_column": "y", "model": "A",
+         "analysis_type": "glm", "family": "binomial", "link": "log", "trials": 10},
+    )  # fmt: skip
+    assert "to a chance of 1, the end of its range" in found["error"]
+
+
+@pytest.mark.parametrize("family", ["gamma", "inverse_gaussian", "gaussian"])
+def test_a_saturated_model_with_a_fixed_dispersion_fits_the_results_themselves(family):
+    """The search stopped after one step: the means were 3.8, 8.1, 12.0 and 17.5."""
+    y = [3.0, 8.0, 12.0, 17.0]
+    found = run_glm(SQUARE.assign(y=y), "y ~ A * B", GlmSpec(family, link="log", dispersion=0.1))
+    assert [row["predicted"] for row in found["fitted"]] == pytest.approx(y, rel=1e-5)
+
+
+def _lost_likelihood(b: np.ndarray, exog: np.ndarray, y: np.ndarray, family: str, link: str) -> float:
+    """Return minus the log-likelihood of ``y`` out of 6 units, or of counts, from SciPy's mass functions."""
+    mean = LINKS[link]().inverse(exog @ b)
+    if family == "poisson":
+        return -stats.poisson.logpmf(y, mean).sum() if (mean > 0).all() else np.inf
+    return -stats.binom.logpmf(y, 6, mean).sum() if ((mean > 0) & (mean < 1)).all() else np.inf
+
+
+@pytest.mark.slow
+def test_no_estimate_that_is_given_is_short_of_the_maximum():
+    """SciPy's search over the likelihood itself, started at each estimate given, finds nothing higher."""
+    rng = np.random.default_rng(5)
+    given = 0
+    binomial = [("binomial", link) for link in ("logit", "probit", "cloglog", "log", "identity")]
+    for family, link in (binomial + [("poisson", link) for link in ("log", "identity", "sqrt")]) * 20:
+        runs = pd.DataFrame({"A": rng.choice([-1.0, 1.0], 14), "B": rng.uniform(-1, 1, 14)})
+        chance = 0.5 + 0.2 * runs["A"]
+        runs["y"] = (rng.binomial(6, chance) if family == "binomial" else rng.poisson(8 * chance)).astype(float)
+        try:
+            found = run_glm(runs, "y ~ A + B", GlmSpec(family, link=link, trials=6 if family == "binomial" else None))
+        except NotConvergedError:
+            continue
+        if "separation" in found:
+            continue
+        start = np.array([row["coefficient"] for row in found["coefficients"]])
+        args = (np.column_stack([np.ones(14), runs["A"], runs["B"]]), runs["y"].to_numpy(), family, link)
+        options = {"xatol": 1e-9, "fatol": 1e-12}
+        best = optimize.minimize(_lost_likelihood, start, args=args, method="Nelder-Mead", options=options)
+        assert _lost_likelihood(start, *args) - best.fun < 1e-5, (family, link)
+        given += 1
+    assert given > 100
+
+
+# --------------------------------------------------------------------------- Hosmer and Lemeshow's test (EX5-04)
+def _hosmer(runs: pd.DataFrame, formula: str, trials: float = 1.0) -> dict:
+    return run_glm(runs, formula, GlmSpec("binomial", trials=trials))["goodness_of_fit"]["hosmer_lemeshow"]
+
+
+def test_replicates_of_a_setting_are_one_group_whose_test_is_pearson_s_on_the_settings():
+    """160 runs of one unit at 8 settings: the chi-squared of the 8 by 2 table, on the 8 less the 4 terms."""
+    runs = pd.concat([CUBE] * 20, ignore_index=True)
+    runs["y"] = (np.random.default_rng(4).random(160) < 0.5 + 0.2 * runs["A"]).astype(float)
+    at = runs.groupby(["A", "B", "C"], as_index=False)["y"].sum()
+    logit = sm.GLM(
+        np.column_stack([at["y"], 20 - at["y"]]), sm.add_constant(at[["A", "B", "C"]]), sm.families.Binomial()
+    )
+    expected = 20 * logit.fit().mu
+    statistic = float(((at["y"] - expected) ** 2 / (expected * (1 - expected / 20))).sum())
+    found = _hosmer(runs, "y ~ A + B + C")
+    assert (found["statistic"], found["df"]) == pytest.approx((statistic, 4), rel=1e-6)
+    assert found["p_value"] == pytest.approx(stats.chi2.sf(statistic, 4), rel=1e-6)
+    assert "note" not in found
+
+
+def test_a_model_with_a_term_for_every_setting_leaves_nothing_to_test_the_fit_by():
+    """Its p-value was 1.0 on two degrees of freedom, which reads as a model shown to be good."""
+    found = _hosmer(SQUARE.assign(y=[3.0, 9.0, 12.0, 8.0]), "y ~ A * B", trials=20)
+    assert (found["df"], found["p_value"]) == (0, None)
+    assert "nothing is left to test its fit by" in found["note"]
+
+
+def test_separated_results_have_no_hosmer_and_lemeshow_p_value():
+    found = _hosmer(pd.concat([SQUARE] * 3).assign(y=lambda d: (d["A"] > 0) * 1.0), "y ~ A + B")
+    assert found["p_value"] is None
+    assert found["note"].startswith("The results separate")
+
+
+@pytest.mark.parametrize("rhs", ["A + B + C + D", "(A + B + C + D) ** 2"])
+def test_ten_groups_of_a_factorial_s_settings_have_no_p_value_on_eight_degrees_of_freedom(rhs):
+    """The statistic averages 6 and 2.6 when the model is true, not 8, and 1.2% or none of true models were rejected."""
+    runs = pd.DataFrame(list(itertools.product([-1.0, 1.0], repeat=4)), columns=list("ABCD"))
+    runs["y"] = np.random.default_rng(2).binomial(40, 1 / (1 + np.exp(-0.2 - 0.5 * runs["A"]))).astype(float)
+    found = _hosmer(runs, f"y ~ {rhs}", trials=40)
+    assert (found["df"], found["p_value"]) == (8, None)
+    assert "Read the pearson test" in found["note"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("many", [False, True], ids=["8 settings", "200 settings"])
+def test_a_true_model_is_rejected_by_hosmer_and_lemeshow_at_the_rate_stated(many):
+    """On the groups less two, 6 degrees of freedom, a true model of the 8 settings was rejected in 1.8% of draws."""
+    if many:
+        runs = pd.DataFrame(np.random.default_rng(1).normal(size=(200, 2)), columns=["A", "B"]).assign(C=0.0)
+    else:
+        runs = CUBE
+    chance = 1 / (1 + np.exp(-0.2 - 0.8 * runs["A"] + 0.4 * runs["B"]))
+    formula, trials = ("y ~ A + B", 1) if many else ("y ~ A + B + C", 40)
+
+    def rejected(rng: np.random.Generator) -> bool:
+        return _hosmer(runs.assign(y=rng.binomial(trials, chance).astype(float)), formula, trials)["p_value"] < 0.05
+
+    assert_rate(rejected, 0.05, draws=1500)
+
+
+# --------------------------------------------------------------------------- a response outside its family (EX5-25)
+@pytest.mark.parametrize(
+    ("spec", "y", "said"),
+    [
+        (GlmSpec("binomial", trials=20), [3, 9, 25, 8], r"from 0 to the run's number of trials; in 1 of .* 25 \(lab"),
+        (GlmSpec("binomial", trials=20), [3, 9, -1, 8], "from 0 to the run's number of trials"),
+        (GlmSpec("binomial"), [3, 9, 0, 8], "0 or 1 in each run without trials; in 3 of .* give the number tested"),
+        (GlmSpec("poisson"), [3, 9, -1, 8], r"poisson response is a count, 0 or more; .* -1 \(labelled \[12\]\)"),
+        (GlmSpec("gamma", link="log"), [3, 9, 0, 8], "gamma response is above 0; .* use family='gaussian'"),
+        (GlmSpec("gamma", link="log"), [3, 9, -1, 8], "gamma response is above 0"),
+        (GlmSpec("inverse_gaussian", link="log"), [3, 9, 0, 8], "An inverse gaussian response is above 0"),
+    ],
+)
+def test_a_response_outside_the_range_of_its_family_is_refused_by_name(spec, y, said):
+    """Each was fitted: counts without their trials had a coefficient of 8e14 and a log-likelihood of -inf."""
+    runs = SQUARE.assign(y=np.array(y, dtype=float)).set_axis([10, 11, 12, 13])
+    with pytest.raises(ValueError, match=said):
+        run_glm(runs, "y ~ A", spec)
+
+
+@pytest.mark.parametrize(
+    ("spec", "y"),
+    [
+        (GlmSpec("binomial", trials=20), [0, 20, 9, 12]),
+        (GlmSpec("binomial"), [0.25, 0.75, 0.5, 0.4]),
+        (GlmSpec("poisson"), [0, 7, 2.5, 3]),
+        (GlmSpec("gaussian"), [-3, 0, 2, 1]),
+        (GlmSpec("gamma", link="log"), [1e-9, 3e-9, 2e-9, 1.5e-9]),
+    ],
+)
+def test_a_response_at_the_ends_of_its_range_is_fitted(spec, y):
+    found = run_glm(SQUARE.assign(y=np.array(y, dtype=float)), "y ~ A", spec)
+    assert np.isfinite(found["coefficients"][1]["coefficient"])
+
+
+def test_the_tool_refuses_counts_given_without_their_trials():
+    found = execute_tool_call(
+        "analyze_experiment",
+        {"design_matrix": SQUARE.assign(y=[3, 9, 8, 14]).to_dict("records"), "response_column": "y", "model": "A",
+         "analysis_type": "glm", "family": "binomial"},
+    )  # fmt: skip
+    assert "give the number tested in each run as trials" in found["error"]
+
+
+@pytest.mark.parametrize(
+    ("family", "link", "trials", "responses"),
+    [
+        ("binomial", "identity", 1e6, [31, 44, 38, 29, 310, 290, 333, 301]),
+        ("binomial", "log", 1e6, [999969, 999956, 999962, 999971, 999690, 999710, 999667, 999699]),
+        ("poisson", "identity", None, [0, 2, 1, 2, 20100, 19900, 20050, 20010]),
+    ],
+)
+def test_a_mean_close_to_an_end_is_fitted_when_its_runs_are_not_at_the_end(family, link, trials, responses):
+    """36 defects in a million is a small chance and not one of 0: with one factor each mean is that of its runs."""
+    runs = pd.DataFrame({"A": [-1.0] * 4 + [1.0] * 4, "y": np.array(responses, dtype=float)})
+    fit = run_glm(runs, "y ~ A", GlmSpec(family, link=link, trials=trials))
+    means = runs.groupby("A")["y"].transform("mean") / (trials or 1)
+    assert [row["predicted"] for row in fit["fitted"]] == pytest.approx(means.tolist(), rel=1e-6)

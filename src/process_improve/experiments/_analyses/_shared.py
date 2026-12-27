@@ -16,7 +16,7 @@ from patsy import ModelDesc, Term
 from scipy import stats
 from statsmodels.regression.linear_model import OLS, OLSResults, RegressionResultsWrapper
 
-from process_improve._linalg import is_negligible
+from process_improve._linalg import is_negligible, relative_tolerance
 from process_improve.experiments.designs_utils import BLOCK_COL
 
 
@@ -232,7 +232,8 @@ def with_error(
     prior ``sigma`` the tests and intervals read the normal distribution, since sigma is not estimated
     from these runs. With an ``error`` of ``(variance, df)``, estimated from other runs or another fit,
     they read the t distribution on its ``df``. A saturated fit, which has no residual, gets standard
-    errors either way. ``ols_result`` itself is returned when both are None.
+    errors either way. ``ols_result`` itself is returned when both are None, unless the model fits every
+    run exactly (:func:`residual_is_rounding`): its error variance is then not a number, as a saturated fit's is.
     """
     params, unscaled = np.asarray(ols_result.params), np.asarray(ols_result.normalized_cov_params)
     if sigma is not None:
@@ -243,14 +244,21 @@ def with_error(
         other = OLSResults(ols_result.model, params, unscaled, use_t=True)
         # The t tests, intervals and predictions read the scale and df_resid; the residual's own sums do not.
         other.scale, other.df_resid = float(error[0]), int(error[1])
+    elif residual_is_rounding(ols_result):
+        other = OLSResults(ols_result.model, params, unscaled, use_t=True)
+        other.scale = float("nan")
     else:
         return ols_result
     return RegressionResultsWrapper(other)
 
 
 def has_error_variance(ols_result: RegressionResultsWrapper) -> bool:
-    """Return whether the fit has an error variance to test its terms against: a prior sigma, or degrees of freedom."""
-    return getattr(ols_result, "prior_sigma", None) is not None or int(ols_result.df_resid) > 0
+    """Return whether the fit has an error variance to test its terms against: a prior sigma, or degrees of freedom.
+
+    A fit of every run exactly has the second and no error all the same: see :func:`with_error`.
+    """
+    known = getattr(ols_result, "prior_sigma", None) is not None
+    return known or (int(ols_result.df_resid) > 0 and bool(np.isfinite(ols_result.scale)))
 
 
 def fits_exactly(residuals: ArrayLike, response: ArrayLike) -> bool:
@@ -263,6 +271,23 @@ def fits_exactly(residuals: ArrayLike, response: ArrayLike) -> bool:
     spread = y - y.mean() if np.ptp(y) > 0 else y
     last_digits = 100 * np.finfo(float).eps
     return bool(is_negligible(residuals, spread).all() or is_negligible(residuals, y, rtol=last_digits).all())
+
+
+def residual_is_rounding(ols_result: RegressionResultsWrapper) -> bool:
+    """Return whether the model fits every run exactly with degrees of freedom to spare: it then shows no error.
+
+    Results worked out from a formula, and results that are all the same, are like this. The residual mean square
+    is the square of a rounding error, and a standard error, test or criterion made from it is no estimate.
+    """
+    return int(ols_result.df_resid) > 0 and fits_exactly(ols_result.resid, ols_result.model.endog)
+
+
+#: What a result says beside the tests it does not give, when :func:`residual_is_rounding`.
+EXACT_FIT_NOTE = (
+    "The model fits every run exactly, so the runs show no error, and no standard error, interval or test can be made "
+    "from it: they are None or not a number. Results worked out from a formula are like this, and so are results that "
+    "are all the same."
+)
 
 
 def critical_value(ols_result: RegressionResultsWrapper, alpha: float) -> float:
@@ -311,3 +336,32 @@ def with_block_contrasts(rhs: str, contrasts: Sequence[str]) -> str:
     ]
     intercept = any(not term.factors for term in terms)
     return " + ".join([*([] if intercept else ["0"]), *written])
+
+
+def as_settings(frame: pd.DataFrame, runs: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Return the settings of ``frame`` with those that differ by rounding made equal, column by column.
+
+    A setting can come back from coding and decoding with its last digits changed, and rows are told to be
+    replicates by equal settings. Two numbers are one setting when they are apart by no more than rounding beside
+    the range of their column, or by the last digits of its largest value. A fixed number of decimals was a
+    different rule in each unit: a pressure of 1e-9 to 5e-9 bar was one setting. ``runs`` gives the range where the
+    rows of ``frame`` are few, such as three new runs at one setting. A missing setting stays missing.
+    """
+    out = frame.copy()
+    for name in frame.columns:
+        if not pd.api.types.is_float_dtype(frame[name]):
+            continue
+        values = frame[name].to_numpy(dtype=float)
+        every = values
+        if runs is not None and name in runs and pd.api.types.is_numeric_dtype(runs[name]):
+            every = np.concatenate([values, runs[name].to_numpy(dtype=float)])
+        found = np.unique(every[np.isfinite(every)])
+        if not found.size:
+            continue
+        apart = max(relative_tolerance(np.ptp(found)), 8 * np.finfo(float).eps * float(np.abs(found).max()))
+        first = found[np.concatenate([[True], np.diff(found) > apart])]  # the least value of each setting
+        known = np.isfinite(values)
+        out[name] = np.where(
+            known, first[np.searchsorted(first, np.where(known, values, 0.0), side="right") - 1], values
+        )
+    return out

@@ -8,6 +8,7 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.formula import api as smf
 
 from process_improve.experiments import marginal_means_prediction
 from process_improve.experiments.reference_catalogue import reference_experiments
@@ -76,3 +77,53 @@ def test_a_setting_or_factor_the_runs_do_not_have_is_refused() -> None:
         marginal_means_prediction(runs, y, runs, interactions=[("A", "C")])
     with pytest.raises(ValueError, match="No run has"):
         marginal_means_prediction(runs, y, {"A": 3, "B": 1})
+
+
+# --------------------------------------------------------------------------- an interaction that is another term
+def _least_squares(runs: pd.DataFrame, y: np.ndarray, rhs: str) -> np.ndarray:
+    return smf.ols(f"y ~ {rhs}", runs.astype(str).assign(y=y)).fit().fittedvalues.to_numpy()
+
+
+def test_an_interaction_that_is_a_third_factor_is_named_as_counted_twice() -> None:
+    """The four runs of an L4, C on the column of A and B: every pair is balanced, and 20 was predicted as 21."""
+    runs = pd.DataFrame({"A": [1, 1, 2, 2], "B": [1, 2, 1, 2], "C": [1, 2, 2, 1]})
+    y = np.array([10.0, 12.0, 14.0, 20.0])
+    with pytest.warns(UserWarning, match=r"A:B with C\. What two such terms share is counted twice"):
+        predicted = marginal_means_prediction(runs, y, runs, interactions=[("A", "B")])
+    assert np.abs(predicted.to_numpy() - y).max() == pytest.approx(1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        additive = marginal_means_prediction(runs, y, runs)
+        without_c = marginal_means_prediction(runs, y, runs[["A", "B"]], interactions=[("A", "B")])
+    np.testing.assert_allclose(additive, y)
+    np.testing.assert_allclose(without_c, y)
+
+
+def test_two_interactions_that_are_one_are_named() -> None:
+    """In a 2^(4-1) with D = ABC every factor is balanced over the cells of A and B, and A:B is C:D."""
+    runs = _full_factorial(3)
+    runs["D"] = 2 - (runs.sum(axis=1) % 2)
+    y = np.array([3.0, 5.0, 4.0, 9.0, 6.0, 7.0, 8.0, 15.0])
+    with pytest.warns(UserWarning, match="A:B with C:D; C:D with A:B"):
+        marginal_means_prediction(runs, y, runs, interactions=[("A", "B"), ("C", "D")])
+
+
+@pytest.mark.parametrize("pairs", [[("A", "B")], [("A", "B"), ("A", "C")], [("A", "B"), ("A", "C"), ("B", "C")]])
+def test_interactions_the_runs_tell_apart_give_the_least_squares_prediction_and_no_warning(pairs: list) -> None:
+    """Three factors at three levels each, every combination run once."""
+    runs = pd.DataFrame(list(itertools.product([1, 2, 3], repeat=3)), columns=list("ABC"))
+    y = np.random.default_rng(3).normal(size=27)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        predicted = marginal_means_prediction(runs, y, runs, interactions=pairs)
+    expected = _least_squares(runs, y, " + ".join(["A", "B", "C", *(f"{a}:{b}" for a, b in pairs)]))
+    np.testing.assert_allclose(predicted, expected)
+
+
+def test_part_of_an_interaction_of_three_levels_on_another_factor_is_named() -> None:
+    """An L9: C holds two of the four degrees of freedom of A:B."""
+    runs = pd.DataFrame(list(itertools.product([1, 2, 3], repeat=2)), columns=["A", "B"])
+    runs["C"] = (runs["A"] + runs["B"]) % 3 + 1
+    y = np.random.default_rng(3).normal(size=9)
+    with pytest.warns(UserWarning, match="A:B with C"):
+        marginal_means_prediction(runs, y, runs, interactions=[("A", "B")])

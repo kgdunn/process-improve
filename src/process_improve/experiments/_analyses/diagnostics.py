@@ -251,7 +251,7 @@ def _run_residual_diagnostics(
 
     A run that the model fits whatever its response, such as the one run at a level of a factor, has a
     leverage of 1 and a residual of rounding error. Its ``cooks_distance`` and its two studentized
-    residuals are ``None``: they would divide one rounding error by another.
+    residuals are not numbers (NaN): they would divide one rounding error by another. A ``note`` names the run.
 
     ``breusch_pagan`` tests whether the variance changes with the model's terms. Its ``p_value`` is the
     fraction of responses of pure noise, on the same runs, whose statistic is as large (see
@@ -326,7 +326,6 @@ def _run_residual_diagnostics(
 
     # Breusch-Pagan (homoscedasticity)
     breusch_pagan, bp_note = _breusch_pagan(ols_result)
-    note = " ".join(filter(None, [order_note, bp_note, labels_note]))
 
     # Cook's distance, per term the runs can estimate: statsmodels divides by the number of columns of the model
     # matrix, which counts an aliased term again.
@@ -344,6 +343,16 @@ def _run_residual_diagnostics(
         np.where(fitted_whatever_its_response, np.nan, values)
         for values in (cooks_d, influence.resid_studentized_internal, influence.resid_studentized_external)
     )
+
+    leverage_note = None
+    if fitted_whatever_its_response.any():
+        alone = [label for label, exact in zip(labels, fitted_whatever_its_response, strict=True) if exact]
+        leverage_note = (
+            f"The model fits the runs labelled {alone[:10]} exactly whatever their response, as a run that alone "
+            "estimates a term is fitted: their leverage is 1, so they have no studentized residual and no Cook's "
+            "distance, and nothing here says whether their response is unusual. Repeat such a run to check it."
+        )
+    note = " ".join(filter(None, [order_note, bp_note, leverage_note, labels_note]))
 
     # ``is not None``, not truthiness: a p-value that underflows to exactly
     # 0.0 is the MOST significant possible result, and the previous truthiness

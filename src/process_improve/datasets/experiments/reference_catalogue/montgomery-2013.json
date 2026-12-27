@@ -211033,7 +211033,9 @@
        "family": "binomial",
        "trials": 1000,
        "key": "goodness_of_fit.hosmer_lemeshow.df",
-       "printed": "6"
+       "printed": "6",
+       "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 7 terms of the model, as the same table's Pearson row has it: 1 degree of freedom, not 6",
+       "cause": "method"
       },
       {
        "kind": "glm",
@@ -211041,7 +211043,9 @@
        "family": "binomial",
        "trials": 1000,
        "key": "goodness_of_fit.hosmer_lemeshow.p_value",
-       "printed": "0.962"
+       "printed": "0.962",
+       "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 7 terms of the model, as the same table's Pearson row has it: a p-value of 0.226, not 0.962",
+       "cause": "method"
       }
      ],
      "analysis": "the library's analyze_experiment, analysis_type 'glm', family binomial (logit link) on the redeemed coupons out of 1000 trials per run, model A + B + C + A:B + A:C + B:C: the Hosmer-Lemeshow goodness-of-fit test, its statistic, degrees of freedom and p-value (each of the eight distinct runs is its own group)"
@@ -211486,7 +211490,9 @@
        "family": "binomial",
        "trials": 1000,
        "key": "goodness_of_fit.hosmer_lemeshow.df",
-       "printed": "6"
+       "printed": "6",
+       "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 5 terms of the model, as the same table's Pearson row has it: 3 degrees of freedom, not 6",
+       "cause": "method"
       },
       {
        "kind": "glm",
@@ -211494,7 +211500,9 @@
        "family": "binomial",
        "trials": 1000,
        "key": "goodness_of_fit.hosmer_lemeshow.p_value",
-       "printed": "0.957"
+       "printed": "0.957",
+       "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 5 terms of the model, as the same table's Pearson row has it: a p-value of 0.674, not 0.957",
+       "cause": "method"
       }
      ],
      "analysis": "the library's analyze_experiment, analysis_type 'glm', family binomial (logit link) on the redeemed coupons out of 1000 trials per run, model A + B + C + B:C: the Hosmer-Lemeshow goodness-of-fit test, its statistic, degrees of freedom and p-value (each of the eight distinct runs is its own group)"

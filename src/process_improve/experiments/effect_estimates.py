@@ -24,10 +24,12 @@ import pandas as pd
 from scipy import stats
 
 from process_improve.experiments._analyses.lenth import (
+    NO_NOISE,
     _independent_samples,
-    _pseudo_standard_error,
     beyond,
+    few_effects_note,
     lenth_margins,
+    pseudo_standard_error,
 )
 
 
@@ -117,14 +119,15 @@ def lenth(effects: Mapping[str, float] | pd.Series, alpha: float = 0.05) -> dict
         effects beyond the margin of error, largest first; and ``effects``, a DataFrame in the
         order given with each ``effect``, its ``plotting_position`` and ``normal_score`` on a
         normal plot, its ``t_ratio``, ``p_value`` and ``p_value_simultaneous``, and whether it
-        is ``beyond_margin`` and ``beyond_simultaneous_margin``.
+        is ``beyond_margin`` and ``beyond_simultaneous_margin``. With two or three effects there is a ``note``
+        too, on what the method cannot do with so few.
 
     Raises
     ------
     ValueError
         For fewer than two effects, a repeated name, a missing or infinite estimate, ``alpha``
-        outside (0, 1), or a pseudo standard error of 0, as when many of the estimates are
-        exactly 0.
+        outside (0, 1), or a pseudo standard error of 0 but for rounding, as when many of the
+        estimates are exactly 0.
 
     Examples
     --------
@@ -140,12 +143,9 @@ def lenth(effects: Mapping[str, float] | pd.Series, alpha: float = 0.05) -> dict
     if not 0 < alpha < 1:
         raise ValueError(f"alpha must be between 0 and 1, got {alpha}.")
     sizes = np.abs(series.to_numpy())
-    pse = float(_pseudo_standard_error(sizes[np.newaxis, :])[0])
+    pse = pseudo_standard_error(sizes)
     if pse == 0:
-        raise ValueError(
-            "Lenth's pseudo standard error is 0, so it sets no margin: the median size of the effects, or of those "
-            "left after trimming the large ones, is 0, as when many of them are exactly 0."
-        )
+        raise ValueError(NO_NOISE)
     me, sme = lenth_margins(pse, len(series), alpha)
     one, largest = _independent_samples(len(series))
     table = pd.concat([series.rename("effect"), _normal_scores(series)], axis=1)
@@ -154,6 +154,7 @@ def lenth(effects: Mapping[str, float] | pd.Series, alpha: float = 0.05) -> dict
     table["p_value_simultaneous"] = beyond(largest, sizes / pse)
     table["beyond_margin"] = sizes > me
     table["beyond_simultaneous_margin"] = sizes > sme
+    note = few_effects_note(len(series))
     return {
         "pseudo_standard_error": pse,
         "margin_of_error": me,
@@ -161,6 +162,7 @@ def lenth(effects: Mapping[str, float] | pd.Series, alpha: float = 0.05) -> dict
         "significance_level": alpha,
         "active": list(table.index[table["beyond_margin"]][np.argsort(-sizes[table["beyond_margin"]], kind="stable")]),
         "effects": table,
+        **({"note": note} if note else {}),
     }
 
 

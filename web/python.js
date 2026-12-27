@@ -1893,6 +1893,7 @@ function spreadCode(spec) {
     'settings = readings.agg(n="count", mean="mean", std_dev="std")',
     'settings["ln_std_dev"] = np.log(settings["std_dev"].where(settings["std_dev"] > 0))',
     ...(kind ? [`settings["sn"] = readings.agg(lambda v: ${SN_FORMULAS[kind][0]})  # ${SN_FORMULAS[kind][1]}`] : []),
+    ...(kind ? ['settings["sn"] = settings["sn"].where(readings.min() >= 0)  # none for a negative reading: its square loses the sign'] : []),
     'settings = settings[settings["n"] > 1].replace([np.inf, -np.inf], np.nan)  # a setting read once has no spread',
     "print(settings)",
     "for factor in factors:  # each summary's average at each of the factor's levels, and its delta",
