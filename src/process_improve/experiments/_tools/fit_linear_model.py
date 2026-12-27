@@ -49,9 +49,12 @@ def _for_other_tools(formula: str, runs: pd.DataFrame, model: Model) -> dict[str
 
     response, _, rhs = formula.partition("~")
     factors = [name for name in dict.fromkeys(re.findall(r"[A-Za-z_]\w*", rhs)) if name in runs]
-    analyses_tried, note = (["coefficients", "effects"], ["coefficients"]), ""  # three labels have no one effect
+    note = ""
+    # A factor of three labels has no one effect: the second is for its levels alone.
+    analyses_tried: tuple[list[str], ...] = (["coefficients", "effects"], ["coefficients"])
     if model.nobs * len(model._OLS.params) > _MAX_CELLS_ANALYZED:
-        analyses_tried, note = (), "the fit is too large for its effects to be worked out here: use analyze_experiment"
+        analyses_tried = ()
+        note = "the fit is too large for its effects to be worked out here: use analyze_experiment"
     for analyses in analyses_tried:
         try:
             with warnings.catch_warnings():

@@ -63,9 +63,9 @@ def _warn_of_a_response(runs: pd.DataFrame, bookkeeping: set[str], model: str | 
     """
     named = set(re.findall(r"[^\W\d]\w*", model or ""))
     settings_of = runs[[name for name in runs if name not in bookkeeping]]
-    values = settings_of.nunique()
-    for name in settings_of.select_dtypes("number"):
-        most = values.drop(name).max() if len(values) > 1 else 0
+    values = {str(name): int(n) for name, n in settings_of.nunique().items()}
+    for name in map(str, settings_of.select_dtypes("number")):
+        most = max((n for other, n in values.items() if other != name), default=0)
         if name in named or not most or values[name] < max(4, 0.75 * len(runs), 2 * most):
             continue
         warnings.warn(
