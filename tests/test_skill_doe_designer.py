@@ -1,0 +1,220 @@
+"""The agent skill ``skills/doe-designer`` says what its own commands return.
+
+The skill is read by an assistant that cannot read the code, so a number or a list that the
+tools no longer return becomes a wrong report. These tests read the numbers and the lists out
+of the skill's Markdown and compare them with the tools, called through the registry as the
+skill's ``scripts/doe_tool.py`` calls them.
+"""
+
+from __future__ import annotations
+
+import csv
+import importlib.util
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from process_improve.tool_spec import discover_tools, execute_tool_call
+
+SKILL = Path(__file__).resolve().parents[1] / "skills" / "doe-designer"
+EXAMPLES = SKILL / "examples"
+CHAIN = "Temperature:Catalyst + Time:Stir + Pressure:Solvent"
+
+pytestmark = pytest.mark.integration
+
+
+def _text(*parts: str) -> str:
+    return SKILL.joinpath(*parts).read_text(encoding="utf-8")
+
+
+def _flat(text: str) -> str:
+    """Join the lines of ``text``, without the marks of a quoted block, so a sentence is on one line."""
+    return " ".join(re.sub(r"^> ?", "", text, flags=re.MULTILINE).split())
+
+
+def _runs(name: str) -> list[dict[str, float]]:
+    with (EXAMPLES / name).open(encoding="utf-8", newline="") as handle:
+        return [{key: float(value) for key, value in row.items()} for row in csv.DictReader(handle)]
+
+
+def _call(tool: str, payload: dict) -> dict:
+    discover_tools()
+    result = execute_tool_call(tool, payload)
+    assert "error" not in result, result
+    return result
+
+
+def _script(name: str):
+    """Load one of the skill's scripts from its path."""
+    spec = importlib.util.spec_from_file_location(f"skill_{name}", SKILL / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _agrees(quoted: str, value: float) -> bool:
+    """Whether ``quoted`` is ``value``, rounded to the decimals that the text prints."""
+    decimals = len(quoted.partition(".")[2])
+    return abs(float(quoted) - value) <= 0.5 * 10**-decimals * (1 + 1e-6)
+
+
+# ---------------------------------------------------------------------------
+# The worked example
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def example() -> str:
+    return _text("references", "worked-example.md")
+
+
+@pytest.fixture(scope="module")
+def strategy() -> dict:
+    return _call("recommend_strategy", json.loads(_text("examples", "strategy_spec.json")))
+
+
+@pytest.fixture(scope="module")
+def analysis() -> dict:
+    payload = {
+        "design_matrix": _runs("screen_results.csv"),
+        "response_column": "Yield",
+        "model": "interactions",
+        "analysis_type": ["effects", "lenth_method", "residual_diagnostics"],
+    }
+    return _call("analyze_experiment", payload)
+
+
+def test_the_example_quotes_the_strategy_the_tool_returns(example, strategy):
+    rows = re.findall(r"^\| (\d)\. (\w+)[^|]*\|([^|]*)\| (\d+) \|", example, flags=re.MULTILINE)
+    stages = strategy["stages"]
+    assert [(int(number), name, int(runs)) for number, name, _, runs in rows] == [
+        (stage["stage_number"], stage["stage_name"], stage["estimated_runs"]) for stage in stages
+    ]
+    centers = [re.search(r"(\d+) center points", design) for _, _, design, _ in rows]
+    assert [int(found[1]) if found else None for found in centers] == [
+        stage["design_params"].get("n_center_points") for stage in stages
+    ]
+    replicates = re.search(r"(\d+) replicates at the optimum", rows[2][2])
+    assert int(replicates[1]) == stages[2]["design_params"]["n_replicates"]
+    totals = re.search(r"needs (\d+) runs \(`minimum_total_runs`\) or (\d+) \(`total_estimated_runs`\)", _flat(example))
+    assert [int(total) for total in totals.groups()] == [
+        strategy["minimum_total_runs"],
+        strategy["total_estimated_runs"],
+    ]
+    rules = {rule["condition"]: rule["action"] for rule in stages[0]["transition_rules"]}
+    assert rules["Curvature detected via center points"] == "proceed_to_optimization"
+    assert "curvature detected at the center points means proceed to optimization" in _flat(example)
+
+
+def test_the_example_generates_the_design_it_describes(example):
+    made = _call("generate_design", json.loads(_text("examples", "design_spec.json")))
+    said = re.search(r"Returned (\d+) runs, (\d+) factors, declared resolution (\d+)", _flat(example))
+    assert [int(number) for number in said.groups()] == [made["n_runs"], made["n_factors"], made["resolution"]]
+
+    # The shipped design is an earlier release's, and the text says how it differs from today's.
+    shipped = _runs("screen_coded.csv")
+    differ = {
+        name for old, new in zip(shipped, made["design_coded"], strict=True) for name in old if old[name] != new[name]
+    }
+    named = re.search(r"Its `(\w+)` column is not the one returned today", _flat(example))
+    assert differ == {named[1]}
+    patterns = [
+        _call("evaluate_design", {"design_matrix": runs, "metric": "moment_aberration"})["moment_aberration"]["pattern"]
+        for runs in (shipped, made["design_coded"])
+    ]
+    assert patterns[0] == pytest.approx(patterns[1])
+    assert shipped == [{key: run[key] for key in run if key != "Yield"} for run in _runs("screen_results.csv")]
+
+
+def test_the_example_quotes_what_verify_design_prints(example, capsys):
+    block = re.search(r"\$ python scripts/verify_design\.py examples/(\S+) (.*)\n\n([^`]*)```", example)
+    code = _script("verify_design").main([str(EXAMPLES / block[1]), *block[2].split()])
+    printed = capsys.readouterr().out.replace(str(EXAMPLES / block[1]), f"examples/{block[1]}")
+    assert code == 0
+    assert _flat(block[3]) == _flat(printed)
+
+
+def test_the_example_quotes_the_effects_largest_first(example, analysis):
+    block = re.search(r"Effects, largest first:\n\n```\n(.*?)```", example, flags=re.DOTALL)
+    quoted = [re.fullmatch(r"(.*?) {2,}(-?[\d.]+)", line).groups() for line in block[1].splitlines()]
+    ranked = sorted(analysis["effects"].items(), key=lambda item: -abs(item[1]))
+    assert [term for term, _ in quoted] == [term for term, _ in ranked[: len(quoted)]]
+    assert all(_agrees(number, analysis["effects"][term]) for term, number in quoted)
+    rest = [abs(value) for _, value in ranked[len(quoted) :]]
+    below = re.search(r"The other (\w+) are below ([\d.]+\d)", example)
+    assert (below[1], len(rest)) == ("nine", 9)
+    assert max(rest) < float(below[2])
+
+
+def test_the_example_quotes_the_lenth_margins_and_the_effects_past_them(example, analysis):
+    lenth = analysis["lenth_method"]
+    found = re.search(r"PSE ([\d.]+\d), margin of error ([\d.]+\d), simultaneous margin ([\d.]+\d)\.", _flat(example))
+    assert all(_agrees(number, lenth[key]) for number, key in zip(found.groups(), ("PSE", "ME", "SME"), strict=True))
+    # "Temperature, Catalyst and the first of the interaction rows clear both. Nothing else clears either."
+    assert "Temperature, Catalyst and the first of the interaction rows clear both thresholds" in _flat(example)
+    assert {row["term"] for row in lenth["effects"] if row["active_SME"]} == {"Temperature", "Catalyst", CHAIN}
+    assert {row["term"] for row in lenth["effects"] if row["active_ME"]} == {"Temperature", "Catalyst", CHAIN}
+    assert "the other eleven effects fall on it" in _flat(example)
+    assert sum(not row["active_ME"] for row in lenth["effects"]) == 11
+
+
+def test_the_example_reads_the_alias_chain_as_one_effect(example, analysis):
+    assert analysis["alias_chains"][CHAIN] == ["Temperature:Catalyst", "Time:Stir", "Pressure:Solvent"]
+    shared = re.search(r"share one row, and one number: ([\d.]+\d)\.", _flat(example))
+    assert _agrees(shared[1], analysis["effects"][CHAIN])
+
+
+def test_folding_on_temperature_is_what_separates_the_chain(example):
+    assert '`fold_on: "Temperature"`; folding every factor leaves the chain as it is' in _flat(example)
+    runs = _runs("screen_coded.csv")
+    chains = []
+    for fold in ({"fold_on": "Temperature"}, {}):
+        both = _call("augment_design", {"existing_design": runs, "augmentation_type": "foldover", **fold})
+        payload = {"design_matrix": both["augmented_design"], "metric": "alias_structure", "max_alias_order": 2}
+        chains.append(_call("evaluate_design", payload)["alias_structure"])
+    assert not any("Temperature:Catalyst" in chain for chain in chains[0])
+    assert "Temperature:Catalyst = Time:Stir + Pressure:Solvent" in chains[1]
+
+
+def test_the_example_quotes_the_diagnostics(example, analysis):
+    residuals, summary = analysis["residual_diagnostics"], analysis["model_summary"]
+    flat = _flat(example)
+    assert _agrees(re.search(r"Durbin-Watson ([\d.]+\d) ", flat)[1], residuals["durbin_watson"])
+    assert _agrees(re.search(r"\(`r_squared_adj`\) of ([\d.]+\d)\.", flat)[1], summary["r_squared_adj"])
+    cook = re.search(r"Cook's distance \(([\d.]+) here\)", flat)[1]
+    assert all(_agrees(cook, distance) for distance in residuals["cooks_distance"])
+    assert max(residuals["leverage"]) == pytest.approx(min(residuals["leverage"]))
+    assert residuals["breusch_pagan"]["p_value"] is None
+    assert residuals["note"]
+    assert summary["df_residual"] == 1
+
+
+def test_the_report_of_the_example_states_the_effects_it_found(example, analysis):
+    effects = analysis["effects"]
+    report = _flat(example.partition("## 10. What to report")[2].partition("## 11.")[0])
+    temperature, catalyst, chain = effects["Temperature"], effects["Catalyst"], effects[CHAIN]
+    claims = {
+        r"increases yield by about ([\d.]+) percentage points on average": temperature,
+        r"from 0\.5 to 2\.0 % adds about ([\d.]+\b)": catalyst,
+        r"a clear interaction of about ([\d.]+) points": chain,
+        # An interaction is half the difference between a factor's effects at the two levels of the other.
+        r"raising the temperature adds about ([\d.]+) points at 2\.0 % catalyst": temperature + chain,
+        r"and about ([\d.]+) at 0\.5 %": temperature - chain,
+    }
+    for pattern, value in claims.items():
+        assert _agrees(re.search(pattern, report)[1], value), pattern
+
+
+def test_no_number_with_decimals_of_the_analysis_goes_unchecked(example, analysis):
+    """A decimal number added to steps 6 to 10 is one that the analysis returned, or a setting of the study."""
+    steps = example.partition("## 6. Analyze")[2].partition("## 11.")[0]
+    returned = [*map(abs, analysis["effects"].values())]
+    returned += [analysis["lenth_method"][key] for key in ("PSE", "ME", "SME")]
+    returned += [analysis["residual_diagnostics"]["durbin_watson"], analysis["model_summary"]["r_squared_adj"], 1.0]
+    quoted = re.findall(r"\d+\.\d+", steps)
+    settings = {"0.5", "2.0"}  # the range of Catalyst; "below 0.5" has its own check
+    unknown = [number for number in quoted if number not in settings and not any(_agrees(number, v) for v in returned)]
+    assert quoted
+    assert unknown == []
