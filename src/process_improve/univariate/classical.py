@@ -303,6 +303,14 @@ def dunnett_value(
     return float(optimize.brentq(excess, low, high, xtol=1e-10))
 
 
+def _filled(name: str, values: Sequence[float]) -> np.ndarray:
+    """Return ``values`` as a float array; raise ``ValueError``, naming the argument, when there are none."""
+    array = np.asarray(values, dtype=float)
+    if not array.size:
+        raise ValueError(f"{name} is empty: at least one observation is needed.")
+    return array
+
+
 def _p_values(statistic: float, distribution: Any) -> dict[str, float]:  # noqa: ANN401 - a frozen scipy distribution
     """Return the two-sided and one-sided p-values of a statistic from a symmetric distribution."""
     upper = float(distribution.sf(statistic))
@@ -328,12 +336,20 @@ def ttest_one_sample(x: Sequence[float], mu: float = 0.0, conflevel: float = 0.9
         ``n``, ``mean``, ``std_dev``, ``std_error`` (:math:`s / \sqrt{n}`), ``t_value``, ``df``, the
         two-sided ``p_value`` and the one-sided ``p_value_greater`` and ``p_value_less``, and
         ``ci_low`` and ``ci_high``.
+
+    Raises
+    ------
+    ValueError
+        If ``x`` has fewer than two observations, or they are all the same and so have no spread to
+        judge the mean by.
     """
     _check_probability("conflevel", conflevel)
     values = np.asarray(x, dtype=float)
     n = len(values)
     if n < 2:
         raise ValueError("A t-test needs at least two observations.")
+    if np.ptp(values) == 0:
+        raise ValueError(f"Every value of x is {values[0]:g}: with no spread, the t-value is not defined.")
     mean, std_dev = float(values.mean()), float(values.std(ddof=1))
     std_error = std_dev / math.sqrt(n)
     t_value = (mean - mu) / std_error
@@ -368,11 +384,11 @@ def ztest(
     """
     if not sigma > 0:
         raise ValueError(f"sigma must be positive; got {sigma!r}.")
-    first = np.asarray(x, dtype=float)
+    first = _filled("x", x)
     if y is None:
         difference, std_error = float(first.mean()), sigma / math.sqrt(len(first))
     else:
-        second = np.asarray(y, dtype=float)
+        second = _filled("y", y)
         difference = float(second.mean() - first.mean())
         std_error = sigma * math.sqrt(1 / len(first) + 1 / len(second))
     z = (difference - mu) / std_error
@@ -424,6 +440,15 @@ def _counts(found: np.ndarray, observed: float, scale: float) -> dict[str, Any]:
     }
 
 
+def _finite_groups(x: Sequence[float], y: Sequence[float] | None) -> tuple[np.ndarray, np.ndarray | None]:
+    """Return the groups, or the differences alone, as float arrays; refuse an empty one or a value not finite."""
+    first = np.asarray(x, dtype=float)
+    second = None if y is None else np.asarray(y, dtype=float)
+    if not all(len(v) and np.isfinite(v).all() for v in (first, second) if v is not None):
+        raise ValueError("Each group, or the differences, needs a value, and every value must be a finite number.")
+    return first, second
+
+
 def randomization_test(
     x: Sequence[float],
     y: Sequence[float] | None = None,
@@ -451,17 +476,21 @@ def randomization_test(
         as the observed statistic, itself included), ``p_value_mid`` (the ties counted as half, as
         Box, Hunter and Hunter count them), ``p_value_less`` and ``p_value_two_sided`` (at least as
         far from zero); and ``exact``, false when the arrangements were sampled.
+
+    Raises
+    ------
+    ValueError
+        If a group is empty, or a value is not a finite number.
     """
     rng = check_random_state(random_state)
-    first = np.asarray(x, dtype=float)
-    if paired or y is None:
-        differences = first if y is None else np.asarray(y, dtype=float) - first
+    first, second = _finite_groups(x, y)
+    if paired or second is None:
+        differences = first if second is None else second - first
         signs, exact = _sign_patterns(len(differences), max_arrangements, rng)
         found = (signs * np.abs(differences)).mean(axis=1)
         observed = float(differences.mean())
         scale = float(np.abs(differences).max(initial=0.0))
     else:
-        second = np.asarray(y, dtype=float)
         pooled = np.concatenate([first, second])
         sums, exact = _arrangement_sums(pooled, len(second), max_arrangements, rng)
         found = sums / len(second) - (pooled.sum() - sums) / len(first)
@@ -536,10 +565,7 @@ def randomization_interval(
     if not 0 < confidence < 1:
         raise ValueError(f"confidence must be between 0 and 1; got {confidence!r}.")
     rng = check_random_state(random_state)
-    first = np.asarray(x, dtype=float)
-    second = None if y is None else np.asarray(y, dtype=float)
-    if not all(len(v) and np.isfinite(v).all() for v in (first, second) if v is not None):
-        raise ValueError("Each group, or the differences, needs a value, and every value must be a finite number.")
+    first, second = _finite_groups(x, y)
     if paired or second is None:
         differences = first if second is None else second - first
         signs, exact = _sign_patterns(len(differences), MOST_ARRANGEMENTS, rng)
@@ -593,8 +619,13 @@ def rank_sum_test(
         ``p_value`` and one-sided ``p_value_greater`` and ``p_value_less``; and, when the groups are
         small enough, ``exact_p_value_less`` and ``exact_p_value_greater``, the fractions of splits
         whose rank sum for the first group is at most, or at least, the observed one.
+
+    Raises
+    ------
+    ValueError
+        If a group is empty, or every observation of the two groups is tied.
     """
-    first, second = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    first, second = _filled("x", x), _filled("y", y)
     ranks = stats.rankdata(np.concatenate([first, second]))
     n_x, n_y = len(first), len(second)
     n = n_x + n_y
@@ -603,6 +634,8 @@ def rank_sum_test(
     if tie_correction:
         _, counts = np.unique(ranks, return_counts=True)
         variance *= 1 - float(np.sum(counts**3 - counts)) / (n**3 - n)
+        if variance == 0:
+            raise ValueError("Every observation of x and y is tied, so the ranks do not vary and z is undefined.")
     z = (w_x - n_x * (n + 1) / 2) / math.sqrt(variance)
     result: dict[str, Any] = {
         "rank_sum_x": w_x,
@@ -648,6 +681,12 @@ def bartlett_test(*groups: Sequence[float]) -> dict[str, Any]:
         ``statistic`` (:math:`\chi^2_0`), ``df``, ``p_value``, ``q``, ``c``, ``pooled_variance`` and
         the groups' ``variances``.
 
+    Raises
+    ------
+    ValueError
+        If there are fewer than two groups, a group has fewer than two observations, or the
+        observations of a group are all the same: a variance of 0 has no logarithm.
+
     Examples
     --------
     Montgomery's etch rates at four RF powers (Example 3.4):
@@ -659,6 +698,12 @@ def bartlett_test(*groups: Sequence[float]) -> dict[str, Any]:
     (0.21, 1.1, 0.43, 0.933)
     """
     arrays = _groups(groups, 2)
+    constant = [i for i, group in enumerate(arrays, start=1) if np.ptp(group) == 0]
+    if constant:
+        raise ValueError(
+            f"Every observation is the same in group(s) {constant}, counted from 1: Bartlett's test takes the "
+            "logarithm of each group's variance, which a variance of 0 does not have."
+        )
     a, sizes = len(arrays), np.array([len(group) for group in arrays], dtype=float)
     variances = np.array([group.var(ddof=1) for group in arrays])
     dof = sizes - 1
@@ -974,12 +1019,22 @@ def autocorrelation(x: Sequence[float], lags: int | Sequence[int] = 1) -> dict[s
     -------
     dict[str, Any]
         ``autocorrelation``, one value per lag in ``lags`` (a list, in order), and ``std_error``.
+
+    Raises
+    ------
+    ValueError
+        If a lag is not a whole number from 1 to one less than the length of ``x``, or ``x`` has
+        fewer than two observations or only one value repeated.
     """
     values = np.asarray(x, dtype=float)
+    if len(values) < 2:
+        raise ValueError(f"x needs at least two observations for an autocorrelation; got {len(values)}.")
+    wanted = np.atleast_1d(lags).tolist()
+    if any(not isinstance(k, int) or k < 1 or k >= len(values) for k in wanted):
+        raise ValueError(f"Each lag must be a whole number from 1 to {len(values) - 1}; got {wanted}.")
+    if np.ptp(values) == 0:
+        raise ValueError(f"Every value of x is {values[0]:g}: with no spread, it has no autocorrelation.")
     centred = values - values.mean()
-    wanted = [lags] if isinstance(lags, int) else list(lags)
-    if any(k < 1 or k >= len(values) for k in wanted):
-        raise ValueError(f"Each lag must be from 1 to {len(values) - 1}; got {wanted}.")
     total = float(centred @ centred)
     return {
         "autocorrelation": [float(centred[:-k] @ centred[k:]) / total for k in wanted],

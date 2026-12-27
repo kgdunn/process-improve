@@ -301,6 +301,46 @@ def test_autocorrelation_of_a_record():
         autocorrelation(x, 20)
 
 
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (lambda: ttest_one_sample([3, 3, 3]), "Every value of x is 3: with no spread"),
+        (lambda: ttest_one_sample([0.1] * 3), "Every value of x is 0.1"),  # their mean rounds, and gave t = 1e16
+        (lambda: ztest([]), "x is empty"),
+        (lambda: ztest([1.0], []), "y is empty"),
+        (lambda: rank_sum_test([1, 1], [1, 1]), "Every observation of x and y is tied"),
+        (lambda: rank_sum_test([], [1, 2]), "x is empty"),
+        (lambda: rank_sum_test([1, 2], []), "y is empty"),
+        (lambda: bartlett_test([1, 1, 1], [1, 2, 3]), r"the same in group\(s\) \[1\]"),  # gave a p-value of 0
+        (lambda: bartlett_test([1, 2, 3], [0.1] * 3, [2, 2]), r"the same in group\(s\) \[2, 3\]"),
+        (lambda: autocorrelation([0.1] * 6), "Every value of x is 0.1"),  # gave 0.83
+        (lambda: autocorrelation([]), "at least two observations"),
+        (lambda: autocorrelation([1.0, 2.0, 4.0], 1.5), "whole number from 1 to 2"),
+        (lambda: randomization_test([], []), "needs a value"),
+        (lambda: randomization_test([1.0, 2.0], []), "needs a value"),
+        (lambda: randomization_test([1.0, math.nan], [2.0, 3.0]), "finite number"),  # gave a p-value of 0
+    ],
+)
+def test_data_with_no_answer_are_refused_by_name(call, message: str) -> None:
+    """Each failed with a bare arithmetic error, or returned an infinite statistic or a p-value of 0."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match=message):
+            call()
+
+
+def test_ranks_that_all_tie_have_a_z_value_of_zero_without_the_correction() -> None:
+    """Without the correction for ties the variance is that of untied ranks, so z is 0 and nothing is refused."""
+    assert rank_sum_test([1, 1], [1, 1], tie_correction=False)["z_value"] == 0
+
+
+@pytest.mark.parametrize("lags", [np.int64(2), np.array([2]), np.array(2, dtype=np.uint8), (2,), 2])
+def test_a_lag_is_any_whole_number(lags: object) -> None:
+    x = np.array([2.0, 5.0, 3.0, 8.0, 6.0])  # about their mean, 4.8: -2.8, 0.2, -1.8, 3.2, 1.2
+    expected = (-2.8 * -1.8 + 0.2 * 3.2 + -1.8 * 1.2) / (2.8**2 + 0.2**2 + 1.8**2 + 3.2**2 + 1.2**2)
+    assert autocorrelation(x, lags)["autocorrelation"] == pytest.approx([expected])
+
+
 # Montgomery's plasma etching (Example 3.1): etch rate at four RF powers, five wafers each.
 ETCH = [[575, 542, 530, 539, 570], [565, 593, 590, 579, 610], [600, 651, 610, 637, 629], [725, 700, 715, 685, 710]]
 
