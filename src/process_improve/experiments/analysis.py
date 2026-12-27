@@ -89,7 +89,12 @@ from process_improve.experiments._analyses.ols_extractors import (
     _run_significance_of_labels,
     has_labels,
 )
-from process_improve.experiments._analyses.prediction import _run_confirmation_test, _run_prediction
+from process_improve.experiments._analyses.prediction import (
+    NewBlock,
+    _run_confirmation_test,
+    _run_prediction,
+    new_block,
+)
 from process_improve.experiments._analyses.split_plot import (
     DF_METHODS,
     SplitPlotSpec,
@@ -1335,6 +1340,18 @@ def _in_blocks(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     return points.assign(**_block_contrasts(named, levels, fit.blocks))
 
 
+def _in_a_new_block(points: pd.DataFrame, fit: _Fit) -> NewBlock | None:
+    """Return the new points, as the caller gave them, that name no block of a model that has blocks, if any do."""
+    if not fit.blocks or (BLOCK_COL not in points and set(fit.blocks) <= set(points)):
+        return None
+    unnamed = points[BLOCK_COL].isna().to_numpy() if BLOCK_COL in points else np.ones(len(points), dtype=bool)
+    if not unnamed.any():
+        return None
+    levels = block_levels(fit.df[BLOCK_COL])
+    contrasts = np.column_stack(list(_block_contrasts(pd.Series(levels), levels, fit.blocks).values()))
+    return new_block(with_error(fit.ols, fit.sigma, fit.error), unnamed, contrasts, fit.blocks)
+
+
 def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     """Return the new points with each factor of labels in the runs' own type, refusing a label that no run has.
 
@@ -1358,6 +1375,14 @@ def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     )
 
 
+#: What the intervals of a prediction leave out when its point names no block.
+_FOR_THE_AVERAGE_BLOCK = (
+    "A point that names no block of the study is predicted for the average block, and its prediction interval is for a "
+    "run there. A run made in a new block also differs by the shift of that block, which the interval does not hold; "
+    "analysis_type='confirmation_test' judges such runs with it."
+)
+
+
 def _handlers(
     fit: _Fit,
     new_points: pd.DataFrame | None,
@@ -1369,20 +1394,22 @@ def _handlers(
     if points is not None:  # as the runs are, for np.reciprocal (see analyze_experiment)
         points = points.astype({c: float for c in fit.factor_cols if c in points and is_integer_dtype(points[c])})
     weighted = points is not None and fit.weights in points.columns
+    unnamed = None if new_points is None else _in_a_new_block(new_points, fit)
 
     def prediction() -> dict[str, Any]:
         if points is None:
             return {"prediction": {"error": "new_points is required for prediction."}}
         known = with_error(fit.ols, fit.sigma, fit.error)
         weights = _run_weights(points, fit.weights) if weighted else None
-        return _run_prediction(known, points, fit.alpha, fit.transform_info, weights)
+        found = _run_prediction(known, points, fit.alpha, fit.transform_info, weights)
+        return found | ({"prediction_note": _FOR_THE_AVERAGE_BLOCK} if unnamed else {})
 
     def confirmation() -> dict[str, Any]:
         if points is None or observed_at_new is None:
             return {"confirmation_test": {"error": "new_points and observed_at_new are required."}}
         known = with_error(fit.ols, fit.sigma, fit.error)
         weights = _run_weights(points, fit.weights) if weighted else None
-        return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info, weights)
+        return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info, weights, unnamed)
 
     def curvature() -> dict[str, Any]:
         # Factors in their own units have their center and two-level runs where the coefficients' coding puts
@@ -1857,7 +1884,11 @@ def analyze_experiment(  # noqa: PLR0913
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the
         block its ``Block`` column names, one of the runs' blocks; a point that names no
         block (no ``Block`` column, or a missing value in it), and does not give the block
-        contrast columns, is predicted for the average block.
+        contrast columns, is predicted for the average block, and ``prediction_note`` says that the
+        interval leaves out the shift of a new one. ``"confirmation_test"`` takes such runs to be made in one
+        new block: their intervals hold the variation between the study's blocks too, and ``note``
+        says so. With fewer than three blocks, or with an interaction of the blocks in the model, that
+        variation is not known and ``confirmed`` is ``None``.
     observed_at_new : list[float] or None
         Observed values at *new_points* (for confirmation testing), one per row.
     response_column : str or None
