@@ -107,7 +107,8 @@ determinant of the information matrix by one less its leverage:
    \det\left(X_{(i)}^\top X_{(i)}\right) = \det\left(X^\top X\right)\,(1 - h_i).
 
 So the design still estimates the model after losing run *i* exactly when :math:`h_i < 1`, and keeps
-:math:`(1 - h_i)^{1/p}` of its D-efficiency. One hat matrix answers this for every run, without
+:math:`(1 - h_i)^{1/p}` of :math:`\det(X^\top X)^{1/p}`, which the D-efficiency divides by the number
+of runs. One hat matrix answers this for every run, without
 refitting. A saturated design, with as many runs as coefficients, has every :math:`h_i = 1`: the
 12-run Plackett-Burman design for 11 factors cannot lose any of its runs, while a two-level factorial
 with a center run can lose any one of them.
