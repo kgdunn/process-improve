@@ -270,7 +270,7 @@ is used as-is and ``n_repeats`` is then ignored.
 Comparing the fitted and the validated R2
 ------------------------------------------
 
-A fitted model's ``r2_y_cumulative_`` is computed on the scaled Y, where every
+A fitted ``PLS`` model's ``r2_cumulative_`` is computed on the scaled Y, where every
 target carries equal weight. ``r2y_validated["total"]`` is computed on the
 original Y scale, where a target with a wide range carries more weight than a
 narrow one. Read side by side on targets of unequal spread, the two can differ
@@ -285,7 +285,7 @@ variation *in its own units* the model predicts.
 .. code-block:: python
 
    fitted = PLS(n_components=result.n_components).fit(X, Y)
-   print(fitted.r2_y_cumulative_)  # fitted, equal weight
+   print(fitted.r2_cumulative_)  # fitted, equal weight
    print(result.r2y_validated["scaled_total"])  # held out, equal weight
    print(result.r2y_validated["total"])  # held out, original Y scale
 
