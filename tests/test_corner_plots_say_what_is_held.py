@@ -58,6 +58,6 @@ def test_a_corner_that_was_not_run_has_no_text() -> None:
     rows = [{"A": -1, "B": -1, "y": 1.5}, {"A": 1, "B": -1, "y": 2.0}, {"A": 1, "B": 1, "y": 3.5}]
     spec = create_plot("square_plot", design_data=rows, response_column="y").to_spec()
     texts = {(row["x"], row["y"]): row["text"] for row in spec.panels[0].layers[2].data}
-    assert texts.pop((-1.0, 1.0)) == ""
-    assert {at: float(text) for at, text in texts.items()} == {(-1, -1): 1.5, (1, -1): 2.0, (1, 1): 3.5}
+    assert texts[-1.0, 1.0] == ""
+    assert {at: float(text) for at, text in texts.items() if text} == {(-1, -1): 1.5, (1, -1): 2.0, (1, 1): 3.5}
     assert spec.title == "Square Plot: A x B"

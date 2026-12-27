@@ -16,7 +16,7 @@ from __future__ import annotations
 import contextlib
 import math
 import re
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -36,6 +36,12 @@ from process_improve.experiments.evaluate import (
     evaluate_design,
 )
 from process_improve.experiments.visualization.plots.registry import BasePlot, RandomEffectsOption, register_plot
+from process_improve.experiments.visualization.plots.surfaces import (
+    _factor_range,
+    _ranged_factors,
+    _runs_in_own_units,
+    _warn_of_uncoded_runs,
+)
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS, diverging_colorscale
 from process_improve.visualization.spec import (
     Annotation,
@@ -69,6 +75,22 @@ def design_frame(plot: BasePlot) -> tuple[pd.DataFrame, list[str]]:
     not_factors = {plot.response_column, *_bookkeeping_columns(df), *(getattr(plot, "random_effects", None) or {})}
     factors = [c for c in df.columns if c not in not_factors]
     return df[factors], factors
+
+
+def coded_frame(plot: BasePlot, df: pd.DataFrame) -> pd.DataFrame:
+    """Return the factor columns of a design in coded units, in which the region and an effect's size are defined.
+
+    Runs in the factors' own units are coded by the ranges that ``analysis_results`` or the ``region`` gives, as the
+    plots of a fitted model code them; without those ranges, runs far outside -1 to +1 warn.
+    """
+    numeric = [str(name) for name in df if pd.api.types.is_numeric_dtype(df[name])]
+    ranged = [name for name in _ranged_factors(plot) if name in numeric] if _runs_in_own_units(plot) else []
+    spans = {name: span for name in ranged if (span := _factor_range(plot, name)) is not None}
+    coded = df.assign(
+        **{name: (df[name] - (low + high) / 2) / ((high - low) / 2) for name, (low, high) in spans.items()}
+    )
+    _warn_of_uncoded_runs(cast("list[dict[str, Any]]", coded.to_dict("records")), numeric)
+    return coded
 
 
 def design_groups(plot: BasePlot) -> dict[str, tuple[np.ndarray, float]] | None:
@@ -196,7 +218,8 @@ class FDSPlot(RandomEffectsOption, BasePlot):
 
     Data sources
     ------------
-    Requires ``design_data`` with factor columns (coded values).
+    Requires ``design_data`` with factor columns, in coded units or in the factors' own with the
+    ranges that code them (see :func:`coded_frame`).
     """
 
     def __init__(
@@ -230,10 +253,11 @@ class FDSPlot(RandomEffectsOption, BasePlot):
         if not factors:
             return ChartSpec(title="FDS Plot - no factor columns")
         model = design_model(self, df, factors)
+        df = coded_frame(self, df)
         design_context(df, factors, model)  # raises when the model is not estimable
         groups = list(design_groups(self) or {})
         fds = evaluate_design(
-            pd.DataFrame(self.design_data)[factors + groups],
+            df.join(pd.DataFrame(self.design_data)[groups]),
             model=model,
             metric="fds",
             n_samples=self.n_samples,
@@ -321,7 +345,8 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
 
     Data sources
     ------------
-    Requires ``design_data`` with factor columns, or ``analysis_results``
+    Requires ``design_data`` with factor columns (in coded units, or in the factors'
+    own with the ranges that code them; see :func:`coded_frame`), or ``analysis_results``
     whose ``model_summary`` gives ``n_obs`` and ``n_terms``; the latter
     assumes an orthogonal two-level design (every coefficient variance
     ``sigma^2 / N``).
@@ -445,6 +470,7 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
             if not factors:
                 return None
             model = design_model(self, df, factors)
+            df = coded_frame(self, df)
             ctx = design_context(df, factors, model, design_groups(self))
             assert ctx.XtX_inv is not None  # design_context raises when singular
             # Terms are grouped by their variance to 10 decimals; the power uses the group's first unrounded variance.
@@ -512,7 +538,8 @@ class CorrelationMapPlot(BasePlot):
 
     Data sources
     ------------
-    Requires ``design_data`` with factor columns in coded units; pass
+    Requires ``design_data`` with factor columns, in coded units or in the factors' own with the
+    ranges that code them (see :func:`coded_frame`); pass
     ``response_column`` if the rows also hold the response.
     """
 
@@ -530,6 +557,7 @@ class CorrelationMapPlot(BasePlot):
             return ChartSpec(title="Correlation Map - no factor columns")
 
         model = design_model(self, df, factors)
+        df = coded_frame(self, df)
         found = evaluate_design(df, model=model, metric="column_correlation", alias_terms="quadratic")
         found = found["column_correlation"]
         drawn = [i for i, term in enumerate(found["terms"]) if term not in found["constant_terms"]]
