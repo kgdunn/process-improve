@@ -144,14 +144,15 @@ Both :class:`~process_improve.multivariate.methods.MBPCA` and
 incomplete X-blocks (and incomplete Y for MBPLS) using an iterative
 mask-aware NIPALS solver. No imputation, no listwise deletion: the
 algorithm computes each per-block score using only the observed
-entries of every row, and the super-score is built from those
-per-block scores in the usual way.
+entries of every row. ``MBPCA`` builds the super-score from those
+per-block scores, and ``MBPLS`` estimates it by one masked regression of
+the whole row onto the stacked block weights.
 
 Three arguments control this:
 
 - ``algorithm`` (``"auto"`` by default): selects between ``"dense"``
-  (closed-form, NumPy SVD-style; complete data only) and ``"nipals"``
-  (iterative, mask-aware). ``"auto"`` switches to ``"nipals"`` as soon
+  (NIPALS on whole matrices; complete data only) and ``"nipals"``
+  (NIPALS that skips the missing cells). ``"auto"`` switches to ``"nipals"`` as soon
   as any X-block or Y has a NaN entry, and stays on the faster
   ``"dense"`` path otherwise.
 - ``tol`` and ``max_iter``: convergence settings for the NIPALS inner
