@@ -510,9 +510,9 @@ Also:
     model, What if, the balance of several responses, the charts, the next step, a transform, a
     mixture, or a design whose runs come in plots.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
-  how much in its own units, which effects are real, which terms show no sign of an effect,
-  which effects depend on another factor, where the response curves, how well the model
-  fits, and which runs to look at again. A small picture stands before the words it shows: a
+  how much in its own units, which effects are real, which terms these runs do
+  not tell from the noise at the study's significance level, which effects depend on
+  another factor, where the response curves, how well the model fits, and which runs to look at again. A small picture stands before the words it shows: a
   slope for a factor's own effect, a curve where the response curves, two lines for a pair
   of factors that act together.
   [Show me](https://factori.al/?example=worked&show=analysis)
@@ -604,7 +604,7 @@ Also:
   struck through, and a button beside each result leaves it out of the fit, or puts it back.
 - **Simplify the model.** The app proposes the terms worth keeping. Nothing is fitted until
   you accept, and the app then says the terms were picked from the same results. The offer
-  stands with the terms that show no sign of an effect, in what the results say. "Keep the
+  stands with the terms not told from the noise, in what the results say. "Keep the
   clear terms", beside the model's terms, does the same in one press.
   - *Details:* Stepwise selection by AICc that keeps an interaction only with both its main
     effects.

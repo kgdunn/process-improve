@@ -2,8 +2,8 @@
 
 A finding of Python's names the fitted terms it is about and the picture it takes; the page draws the picture from
 those terms' coefficients and writes the sentence, so the two cannot disagree. A slope is a factor's own effect, a
-curve a square, two lines a pair of factors that act together, and a level line terms that show no sign of an
-effect. The search for a simpler model stands with those terms, where a reader would leave them out.
+curve a square, two lines a pair of factors that act together, and a level line terms not told from the
+noise. The search for a simpler model stands with those terms, where a reader would leave them out.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def test_each_finding_of_the_worked_example_stands_beside_its_picture(page):
     assert [item["pictures"] for item in read] == [
         ["A line that rises."],
         ["A line that falls.", "A line that rises."],
-        ["A line that is level."],
+        ["A level line: no change is told from the noise."],
         [],  # each verdict against the change worth finding: Matters, Cannot tell yet, Too small to matter
         [],
         [],
@@ -55,7 +55,8 @@ def test_each_finding_of_the_worked_example_stands_beside_its_picture(page):
     )
     assert read[1]["words"] == "Also real: Pressure (lowers it), Flow (raises it)."
     assert read[2]["words"].startswith(
-        "No sign of an effect in these runs: Temperature·Flow, Pressure·Flow, Temperature², Pressure²."
+        "At the 5% level, these runs do not tell from the noise: Temperature·Flow, Pressure·Flow, Temperature², "
+        "Pressure². That does not show that they do nothing."
     )
     assert read[3]["words"] == "Matters, against the 2 % change worth finding: Temperature, Pressure, Flow."
     assert read[4]["words"] == (
@@ -133,8 +134,8 @@ def test_a_switch_shows_the_numbers_behind_each_finding_and_takes_them_away(page
 
 
 def test_leaving_out_the_terms_with_no_sign_fits_the_smaller_model_and_says_how_it_was_picked(page):
-    """The search for a simpler model stands with the terms that show no sign of an effect, and does what it did."""
-    unclear = page.locator(FINDINGS, has_text="No sign of an effect in these runs")
+    """The search for a simpler model stands with the terms not told from the noise, and does what it did."""
+    unclear = page.locator(FINDINGS, has_text="do not tell from the noise")
     assert unclear.locator("#simplify-ask").text_content() == "Simplify the model"
     assert page.locator("#model-choice #simplify, .model #simplify").count() == 0, (
         "it has moved from the model's controls"
@@ -158,7 +159,7 @@ def test_leaving_out_the_terms_with_no_sign_fits_the_smaller_model_and_says_how_
         ["Intercept", "Temperature", "Pressure", "Flow", "Temperature·Pressure", "Flow²"]
     )
     said = page.locator(FINDINGS).all_text_contents()
-    assert not [words for words in said if words.startswith("No sign of")], "every term left shows an effect"
+    assert not [words for words in said if "do not tell from the noise" in words], "every term left shows an effect"
     assert said[-1].startswith(PICKED), "as Learn has said of such a model before"
     # With no term to leave out, the search is offered under the list: it can still bring a term back.
     assert page.locator(".findings__more #simplify-ask").is_visible()

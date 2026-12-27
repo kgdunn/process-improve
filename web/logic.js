@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { VERDICT_WORDS, confidencePercent, decimalMark, heldWords, hundredths, marked, percentWords, pointed, pval, significance, termSpan, withUnits } from "./numbers.js";
+import { VERDICT_WORDS, confidencePercent, decimalMark, heldWords, hundredths, levelPercent, marked, percentWords, pointed, pval, significance, termSpan, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -1508,7 +1508,10 @@ const FINDINGS = {
   },
   also: (f) => `Also real: ${f.factors.map(alsoWords).join(", ")}.`,
   none: (_, { label }) => `No factor's effect on ${label} stands out from the noise.`,
-  no_sign: (f) => `No sign of an effect in these runs: ${f.names.join(", ")}.`,
+  // The test's own answer, with its level: a term it does not find may still act.
+  no_sign: (f) =>
+    `At the ${levelPercent()} level, these runs do not tell from the noise: ${f.names.join(", ")}. ` +
+    `That does not show that ${f.names.length === 1 ? "it does" : "they do"} nothing.`,
   // The "?" of the table's Verdict column says how each verdict reads the interval, so a finding names the terms only.
   verdict(f, { units }) {
     const more = f.verdict === "cannot_tell" ? ` More runs would settle ${f.names.length === 1 ? "it" : "them"}.` : "";

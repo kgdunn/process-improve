@@ -998,7 +998,7 @@ const ACROSS = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
  * - ``curve``: the response across the factor whose square the term is, its own effect with the square's.
  * - ``pair``: the first factor's effect at the second's low end, then at its high end, both through the center:
  *   the second factor's own effect would only lift one line over the other, and it has a picture of its own.
- * - ``flat``: one level line, for terms that show no sign of an effect.
+ * - ``flat``: one level line, for terms not told from the noise.
  */
 export function pictureLines(finding, coefficients) {
   const b = (term) => coefficients.find((c) => c.term === term)?.coefficient ?? 0;
@@ -1041,6 +1041,7 @@ export function pictureWords(finding, lines) {
     const steeper = Math.abs(lines[1][1][1]) > Math.abs(lines[0][1][1]) ? "high" : "low";
     return `Two lines: the response ${low} at both ends of ${second}, faster at its ${steeper} end.`;
   }
+  if (finding.picture === "flat") return "A level line: no change is told from the noise.";
   const shape = finding.picture === "curve" ? "curve" : "line";
   return `A ${shape} that ${trendWords(lines[0])}.`;
 }

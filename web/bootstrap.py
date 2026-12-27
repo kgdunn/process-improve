@@ -4696,7 +4696,7 @@ def _stands_on(upper: str, lower: str) -> bool:
 
 
 def _no_sign_finding(judged: dict, by_term: dict, simple: dict) -> list[dict[str, Any]]:
-    """Find the fitted terms that show no sign of an effect, named as the table of coefficients names them.
+    """Find the fitted terms the test does not tell from the noise, named as the table of coefficients names them.
 
     A term a real one holds is not listed: a factor that acts through its square or an interaction does act. Nor
     is one that moved with other terms in these runs, which the runs cannot judge alone.
@@ -4729,9 +4729,9 @@ def _findings(
     Each finding is ``{"kind": ..., ...}``, in the order the page says them: which factor matters most and by
     how much (``leads``, or ``leads_unsteadily``; then ``worth``, against the change the reader said is worth
     finding, when no effect has an interval), which others are real (``also``) or that none is (``none``), which
-    terms show no sign of an effect (``no_sign``), which effects matter, are too small to matter or cannot be told
-    yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms cannot be told from each
-    other (``tangled``), which effects depend on another factor
+    terms are not told from the noise at the study's level (``no_sign``), which effects matter, are too small to
+    matter or cannot be told yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms
+    cannot be told from each other (``tangled``), which effects depend on another factor
     (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``, and
     ``exact`` first where it fits every result, so that nothing can be tested),
     whether its predictions change too little over the runs to read its surface (``imprecise``),
@@ -4741,7 +4741,7 @@ def _findings(
     Each finding also names the fitted ``terms`` it is about, none for one about the whole fit, and the
     ``picture`` the page draws beside its sentence from those terms' coefficients: a ``slope`` for a factor's own
     effect, a ``curve`` for a square, a ``pair`` of lines for two factors that act together, a ``flat`` line for
-    no sign of an effect, and none otherwise. A picture shows a finding; it does not make one.
+    terms not told from the noise, and none otherwise. A picture shows a finding; it does not make one.
 
     A factor matters through any term that holds it, so one whose square or interaction is real is never
     lost in the noise, and the factor that matters most is the one whose largest real term moves the response

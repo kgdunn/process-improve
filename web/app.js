@@ -5665,7 +5665,7 @@ function findingItem(finding, sentence, pictures, reach, coefficients) {
  * same words, and a picture is drawn from the ``coefficients`` of the terms its finding names. A model whose terms
  * were ``picked`` from these results says so last, since it bears on all that is said before it. Under the list, a
  * switch shows the numbers behind each finding; and the search for a ``simpler`` model, when it is offered, stands
- * with the terms that show no sign of an effect, or under the list when every term shows one.
+ * with the terms not told from the noise, or under the list when every term is.
  */
 function findingParts(findings, coefficients, { picked, simpler }) {
   const words = responseWords(shownSpec());
