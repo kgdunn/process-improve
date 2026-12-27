@@ -282,3 +282,106 @@ def test_a_fit_with_error_keeps_its_likelihood() -> None:
     sum_of_squares = sum(change**2 / 2 for change in (1, -2, 0.5, 1))
     log_likelihood = -4 * (np.log(2 * np.pi * sum_of_squares / 8) + 1)
     assert float(_criteria(result["summary_text"])["Log-Likelihood"]) == pytest.approx(log_likelihood, abs=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# fit_linear_model: its result is what visualize_doe and optimize_responses read (INF-04)
+# ---------------------------------------------------------------------------
+
+
+def _mean_at(runs: list[dict], **settings: object) -> float:
+    """Return the average response of the runs at ``settings``."""
+    return float(np.mean([run["y"] for run in runs if all(run[name] == at for name, at in settings.items())]))
+
+
+def _in_degrees(runs: list[dict]) -> list[dict]:
+    """Return the runs with factor A in units of its own, 150 to 200."""
+    return [run | {"A": 175 + 25 * run["A"]} for run in runs]
+
+
+def test_fit_linear_model_returns_the_intercept_and_both_names_of_each_field() -> None:
+    """The cell means of a replicated 2^2 give the four coefficients; the older names hold the same values."""
+    coefficients = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B", "data": _REPLICATED})["coefficients"]
+    corner = {(a, b): _mean_at(_REPLICATED, A=a, B=b) for a in (-1, 1) for b in (-1, 1)}
+    by_hand = {
+        "Intercept": sum(corner.values()) / 4,
+        "A": sum(a * mean for (a, _), mean in corner.items()) / 4,
+        "B": sum(b * mean for (_, b), mean in corner.items()) / 4,
+        "A:B": sum(a * b * mean for (a, b), mean in corner.items()) / 4,
+    }
+    assert {row["term"]: row["coefficient"] for row in coefficients} == pytest.approx(by_hand)
+    assert all(row["name"] == row["term"] and row["estimate"] == row["coefficient"] for row in coefficients)
+    assert "the intercept among them" in _description("fit_linear_model")
+
+
+def test_a_model_without_an_intercept_gets_none() -> None:
+    """Only a term of the model is among the coefficients."""
+    result = execute_tool_call("fit_linear_model", {"formula": "y ~ 0 + A + B", "data": _REPLICATED})
+    assert [row["term"] for row in result["coefficients"]] == ["A", "B"]
+
+
+@pytest.mark.parametrize("runs", [_REPLICATED, _in_degrees(_REPLICATED)], ids=["coded", "own units"])
+def test_the_pareto_chart_of_a_fitted_model_shows_its_effects(runs: list[dict]) -> None:
+    """The chart, once empty and titled "no effects data", has a bar for each term, of its high mean less its low."""
+    fitted = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B", "data": runs})
+    chart = execute_tool_call("visualize_doe", {"plot_type": "pareto", "analysis_results": fitted})
+    effect_of_a = _mean_at(_REPLICATED, A=1) - _mean_at(_REPLICATED, A=-1)
+    effect_of_b = _mean_at(_REPLICATED, B=1) - _mean_at(_REPLICATED, B=-1)
+    drawn = {bar["term"]: bar["effect"] for bar in chart["data"]["metadata"]["terms"]}
+    assert drawn["A"] == pytest.approx(effect_of_a)
+    assert drawn["B"] == pytest.approx(effect_of_b)
+    assert set(drawn) == {"A", "B", "A:B"}
+
+
+@pytest.mark.parametrize("runs", [_REPLICATED, _in_degrees(_REPLICATED)], ids=["coded", "own units"])
+def test_the_contour_of_a_fitted_model_passes_through_its_cell_means(runs: list[dict]) -> None:
+    """At a corner the saturated model of the factors is the mean of the runs there, in whatever units A is given."""
+    fitted = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B", "data": runs})
+    chart = execute_tool_call("visualize_doe", {"plot_type": "contour", "analysis_results": fitted})
+    surface = np.array(chart["plotly"]["data"][0]["z"])  # a row for each setting of B, a column for each of A
+    assert surface[0, 0] == pytest.approx(_mean_at(_REPLICATED, A=-1, B=-1))
+    assert surface[0, -1] == pytest.approx(_mean_at(_REPLICATED, A=1, B=-1))
+    assert surface[-1, 0] == pytest.approx(_mean_at(_REPLICATED, A=-1, B=1))
+    assert surface[-1, -1] == pytest.approx(_mean_at(_REPLICATED, A=1, B=1))
+
+
+def test_the_optimizer_takes_a_model_of_coded_factors_and_refuses_one_in_their_own_units() -> None:
+    """The coefficients are in the units of the data, and the result says which those are."""
+    request = {"goals": [{"response": "y", "goal": "maximize", "low": 10, "high": 40}], "method": "desirability"}
+    coded = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B", "data": _REPLICATED})
+    best = execute_tool_call("optimize_responses", {"fitted_models": [coded], **request})
+    assert best["desirability"]["optimal_coded"] == pytest.approx({"A": 1, "B": -1}, abs=1e-4)
+
+    own_units = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B", "data": _in_degrees(_REPLICATED)})
+    assert (coded["coding"], own_units["coding"]) == ("coded", "actual")
+    refused = execute_tool_call("optimize_responses", {"fitted_models": [own_units], **request})
+    assert "in actual units (A from 150.0 to 200.0)" in refused["error"]
+
+
+def test_a_fit_with_no_single_effect_says_so() -> None:
+    """A factor of three labels has no one effect, and a column called Block is a number here: the fit stands."""
+    runs = [run | {"Lot": "abc"[i % 3], "Block": 1 + i // 4} for i, run in enumerate(_REPLICATED)]
+    labels = execute_tool_call("fit_linear_model", {"formula": "y ~ A + Lot", "data": runs})
+    assert "Lot" in labels["effects_note"]
+    assert labels["factor_levels"] == {"Lot": ["a", "b", "c"]}
+
+    blocks = execute_tool_call("fit_linear_model", {"formula": "y ~ A*B + Block", "data": runs})
+    assert "effects" not in blocks
+    assert "another model" in blocks["effects_note"]
+    chart = execute_tool_call(
+        "visualize_doe", {"plot_type": "contour", "analysis_results": blocks, "factors_to_plot": ["A", "B"]}
+    )
+    # Halfway between the two blocks, which hold one run of each corner, a corner is the mean of its two runs.
+    assert chart["plotly"]["data"][0]["z"][0][0] == pytest.approx(_mean_at(_REPLICATED, A=-1, B=-1))
+
+
+def test_a_large_fit_is_returned_without_the_second_analysis() -> None:
+    """A fit of many runs keeps its coefficients and units, and says why it has no effects."""
+    a = np.random.default_rng(8).uniform(150, 200, 9_000)
+    columns = {"A": a, "y": 3 + 2 * a} | {f"x{j}": np.cos(j * a) for j in range(1, 6)}
+    runs = pd.DataFrame(columns).to_dict("records")
+    result = execute_tool_call("fit_linear_model", {"formula": "y ~ A + x1 + x2 + x3 + x4 + x5", "data": runs})
+    assert "effects" not in result
+    assert "too large" in result["effects_note"]
+    assert result["factor_coding"]["A"] == pytest.approx({"low": a.min(), "high": a.max()})
+    assert result["coefficients"][1]["coefficient"] == pytest.approx(2)

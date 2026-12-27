@@ -57,9 +57,12 @@ class VisualizeDoeInput(BaseModel):
     analysis_results: dict[str, Any] | None = Field(
         None,
         description=(
-            "Results from fit_linear_model or analyze_experiment. "
-            "Should contain keys like 'coefficients', 'effects', "
-            "'residual_diagnostics', 'lenth_method', 'model_summary'. "
+            "Results from fit_linear_model or analyze_experiment, as they are. pareto, half_normal and daniel read "
+            "'effects' ({term: effect}), with the limits of 'lenth_method' when it is there; "
+            "the plots of a fitted model (contour, surface_3d, "
+            "cube_plot, square_plot, perturbation, ridge_trace, ...) read 'coefficients' ([{'term': ..., "
+            "'coefficient': ...}], the 'Intercept' among them) with 'factor_coding' and 'model_summary'; the plots of "
+            "residuals read 'residual_diagnostics', which only analyze_experiment gives. "
             "For overlay, desirability_contour and profiler: the result of optimize_responses, as it is."
         ),
     )
