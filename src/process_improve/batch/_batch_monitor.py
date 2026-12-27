@@ -35,7 +35,7 @@ from sklearn.utils.validation import check_is_fitted
 
 from ..multivariate._common import components_with_spread
 from ..multivariate._diagnostics import t2_precision
-from ..multivariate._limits import hotellings_t2_limit, spe_calculation
+from ..multivariate._limits import JudgedRows, hotellings_t2_limit, spe_as_new_rows, spe_calculation
 from .data_input import _without_batch_id
 
 if typing.TYPE_CHECKING:
@@ -70,10 +70,12 @@ class BatchMonitor(BaseEstimator):
     which reacts in the sample a fault begins); its limit at each sample is
     the moment-matched chi-squared limit on the reference batches' values at
     that sample, or pooled over a window of neighboring samples
-    (``spe_window``). That SPE limit is the limit of the reference batches: when
-    the model was fitted to them, a new batch in control exceeds it more often
-    than the level says, 24% of the time at a 95% limit from 30 simulated batches
-    of 60 cells and two components.
+    (``spe_window``). By default that SPE limit is the limit of the reference
+    batches: when the model was fitted to them, a new batch in control exceeds it
+    more often than the level says, at 23% of its samples for a 95% limit from 30
+    simulated batches of 60 cells and two components. The limit for new batches,
+    ``spe_judged_rows="new"``, is exceeded at 8% of them. At a 99% limit, with 100
+    cells, the two are 13% and 3%.
 
     Parameters
     ----------
@@ -101,6 +103,17 @@ class BatchMonitor(BaseEstimator):
     ridge : float, default=0.0
         Regularization for the ``"tsr"`` / ``"pmp"`` estimators, passed to
         ``predict_online_trace``.
+    spe_judged_rows : {"fitted", "new"}, default="fitted"
+        Which batches the SPE limit judges. ``"fitted"``: the reference batches
+        themselves. ``"new"``: batches that the model was not fitted to, when the
+        reference batches are those it was fitted to. The limit is then fitted to
+        ``SPE / (1 - h)``, with ``h = 1/N + T2/(N - 1)`` the leverage of a
+        reference batch at that sample, as for ``judged_rows="new"`` of
+        :func:`process_improve.multivariate.methods.spe_limit`. With few batches
+        it is still low (see above). With ``A + 1`` reference batches no residual
+        says what that of a new batch is, and the limit is ``inf``. The model is
+        new to a reference set it was not fitted to, so ``"fitted"`` is the limit
+        for new batches there. The T2 limit is the one for new batches either way.
 
     Attributes (after fitting)
     --------------------------
@@ -127,6 +140,7 @@ class BatchMonitor(BaseEstimator):
         "spe_statistic": [str],
         "spe_window": [numbers.Integral],
         "ridge": [numbers.Real],
+        "spe_judged_rows": [str],
     }
 
     def __init__(
@@ -138,6 +152,7 @@ class BatchMonitor(BaseEstimator):
         spe_statistic: str = "cumulative",
         spe_window: int = 0,
         ridge: float = 0.0,
+        spe_judged_rows: JudgedRows = "fitted",
     ) -> None:
         self.model = model
         self.conf_level = conf_level
@@ -145,6 +160,7 @@ class BatchMonitor(BaseEstimator):
         self.spe_statistic = spe_statistic
         self.spe_window = spe_window
         self.ridge = ridge
+        self.spe_judged_rows = spe_judged_rows
 
     def _trace_for_batch(self, batch: pd.DataFrame, initial_conditions: pd.Series | pd.DataFrame | None) -> Bunch:
         """Return the model's online trace (scores, T2, SPE, ...) over every time sample for one batch."""
@@ -187,6 +203,8 @@ class BatchMonitor(BaseEstimator):
         self._validate_params()
         if self.spe_statistic not in SPE_STATISTICS:
             raise ValueError(f"spe_statistic must be one of {SPE_STATISTICS}; got {self.spe_statistic!r}.")
+        if self.spe_judged_rows not in ("fitted", "new"):
+            raise ValueError(f'spe_judged_rows must be "fitted" or "new"; got {self.spe_judged_rows!r}.')
         window = operator.index(self.spe_window)
         if window < 0:
             raise ValueError(f"spe_window must be a non-negative integer; got {self.spe_window!r}.")
@@ -233,14 +251,26 @@ class BatchMonitor(BaseEstimator):
         self._score_precision_over_time = precision
         t2_matrix = np.stack([self._t2_from_scores(scores[row]) for row in range(n_reference)])
 
+        reference_spe = spe_matrix
+        if self.spe_judged_rows == "new":
+            # The T2 of a batch's score estimates at a sample gives its leverage on the fit to the cells seen so far.
+            reference_spe = np.column_stack(
+                [spe_as_new_rows(spe_matrix[:, k], t2_matrix[:, k]) for k in range(n_timesteps)]
+            )
+
         # Each limit is fitted to the reference values of that sample, pooled with those of its
         # ``window`` neighbors on either side when asked; the pool is shorter at the two ends.
         spe_limits = np.array(
             [
-                spe_calculation(spe_matrix[:, max(0, k - window) : k + window + 1].ravel(), conf_level=self.conf_level)
+                spe_calculation(
+                    reference_spe[:, max(0, k - window) : k + window + 1].ravel(), conf_level=self.conf_level
+                )
                 for k in range(n_timesteps)
             ]
         )
+        if self.spe_judged_rows == "new":
+            # With A + 1 batches each has a component to itself: no residual says what a new batch's is.
+            spe_limits[np.isnan(spe_limits)] = np.inf
         # A monitored batch is a new row to the reference batches the limits come from (#978).
         t2_limit = hotellings_t2_limit(
             conf_level=self.conf_level, n_components=n_components, n_rows=n_reference, judged_rows="new"
