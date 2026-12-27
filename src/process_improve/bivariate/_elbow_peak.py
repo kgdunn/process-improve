@@ -2,8 +2,7 @@
 Bivariate statistical tools.
 
 * elbow detection in an (x,y) plot
-* peaks: finding peaks, quantifying their height, width, center, area, left & right boundaries
-* area under curve
+* intersection of two straight lines
 """
 
 import numpy as np

@@ -17,12 +17,17 @@ Package layout
        experiments/     # designed experiments: designs, analysis, optimization
        monitoring/      # control charts (Shewhart, EWMA, CUSUM, Holt-Winters)
        batch/           # batch data alignment (DTW), features, preprocessing
-       regression/      # robust regression (repeated median, Theil-Sen)
-       bivariate/       # elbow / peak detection, area-under-curve
+       regression/      # robust lines (repeated median, Huber), least squares, nonlinear fits
+       bivariate/       # elbow detection, intersection of two lines
        univariate/      # robust summary statistics, outlier detection
+       sensory/         # panel data: validation, panel diagnostics, product comparisons, choice
+       chemistry/       # product-by-compound block: trim, transform, center, scale
        visualization/   # shared plotting themes and helpers
        simulation/      # process simulators
+       workbench/       # recipes, model variants and project files of a multivariate analysis
+       review/          # checks and draws a review of a designed experiment
        datasets/        # sample datasets used by examples and tests
+       interactions.py  # two-factor interaction terms, and whether the data can support them
        tool_spec.py     # the MCP @tool_spec decorator + global tool registry
        config.py        # runtime settings (caps, limits)
        _linalg.py, _random.py, _extras.py   # small shared utilities

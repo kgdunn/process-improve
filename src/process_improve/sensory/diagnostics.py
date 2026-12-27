@@ -15,7 +15,7 @@ break it quietly:
   response that is appropriate instead, a probability of detection rather than
   an intensity.
 * **Assessors differ in how noisy they are, not in how they scale.**
-  :func:`assessor_variance_equality` tests that directly. Grossmann et al.
+  :func:`assessor_variance_equality` tests that directly. Großmann et al.
   (2023) show that the Mixed Assessor Model reads unequal assessor variance as
   a scaling effect, which shifts its F-test so that real disagreement is
   understated. A small p-value here means the model's scaling coefficients are
@@ -27,8 +27,9 @@ from :func:`~process_improve.sensory.validate_descriptive` satisfies that.
 
 References
 ----------
-Grossmann, Ellis, Hopfer and others, "The effect of unequal assessor variance
-on the Mixed Assessor Model", Food Quality and Preference, 105, 104792, 2023,
+Großmann, J. L., Westerhuis, J. A., Næs, T. and Smilde, A. K. (2023). Critical
+evaluation of assessor difference correction approaches in sensory analysis.
+Food Quality and Preference, 106, 104792,
 doi:10.1016/j.foodqual.2022.104792.
 """
 
@@ -303,7 +304,7 @@ def assessor_variance_equality(panel: pd.DataFrame) -> pd.DataFrame:
 
     The Mixed Assessor Model splits the assessor-by-product interaction into a
     scaling part and a disagreement part, and reads the scaling part as "this
-    assessor uses a wider or narrower range of the scale". Grossmann et al.
+    assessor uses a wider or narrower range of the scale". Großmann et al.
     (2023) show that an assessor who is simply *noisier* than the others loads
     onto that same scaling term, which shifts the MAM F-test so that real
     disagreement is understated. This function tests the precondition directly,

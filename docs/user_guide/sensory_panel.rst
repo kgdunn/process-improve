@@ -503,13 +503,13 @@ and of a difference is :math:`\sqrt{2\,\text{MSE}/n}=0.535`.
 letter display is T4 = ``a`` and Control, T1, T2, T3 = ``b``.
 
 *Dunnett.* The two-sided critical value for four treatments versus one control at
-:math:`\nu=30` is about :math:`2.18`, giving a critical difference of
-:math:`2.18 \times 0.535 = 1.16`.
+:math:`\nu=30` is about :math:`2.58`, giving a critical difference of
+:math:`2.58 \times 0.535 = 1.38`.
 
 The two cutoffs disagree on exactly one comparison:
 
 ===============  ==========  =====================  ========================
-Comparison       Difference  Tukey (cutoff 1.55)    Dunnett (cutoff 1.16)
+Comparison       Difference  Tukey (cutoff 1.55)    Dunnett (cutoff 1.38)
 ===============  ==========  =====================  ========================
 T1 - Control     0.30        not significant        not significant
 T2 - Control     0.50        not significant        not significant
@@ -519,7 +519,7 @@ T4 - Control     3.20        significant            significant
 
 T3 sits 1.50 above the Control. Tukey, which must protect all ten pairwise
 comparisons, raises its bar to 1.55 and calls it non-significant; Dunnett, which
-protects only the four treatment-vs-control comparisons, has a lower bar (1.16)
+protects only the four treatment-vs-control comparisons, has a lower bar (1.38)
 and flags it. Same data, both correct: the procedures answer different questions
 with correctly calibrated thresholds.
 

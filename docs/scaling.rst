@@ -33,21 +33,21 @@ A dense ``float64`` matrix needs roughly:
    bytes ~= n_rows x n_cols x 8
 
 So a ``10,000,000 x 200`` matrix is about **16 GB** just for the data - before
-any working copies. As a rule of thumb, budget **2-4x** the raw matrix size for
-a fit:
+any working copies. As a rule of thumb, budget **8-10x** the raw matrix size for
+a fit, the matrix and its scaled copy included. That is the peak resident memory measured for
+fits with three components to complete ``float64`` data of 40 to 300 MB:
 
 - ``MCUVScaler`` / ``center`` / ``scale`` return a scaled copy.
-- ``PCA.fit`` copies ``X`` once for the working array; NIPALS deflation works in
-  place on that copy.
-- ``PLS.fit`` similarly holds scaled ``X`` and ``Y`` plus deflation copies.
+- ``PCA.fit`` holds working copies of about 6x at its peak, for a total of 8-9x.
+- ``PLS.fit`` holds working copies of 7-8x at its peak, for a total of 9-10x.
 
-Example: a ``1,000,000 x 100`` matrix is ~0.8 GB raw, so expect ~2-3 GB
+Example: a ``1,000,000 x 100`` matrix is ~0.8 GB raw, so expect ~6-8 GB
 resident during ``fit`` - comfortable on a workstation, tight on a laptop.
 
 When this is *not* the right tool
 ---------------------------------
 
-If your matrix does not fit in RAM (with the 2-4x headroom above), this package
+If your matrix does not fit in RAM (with the 8-10x headroom above), this package
 is not currently the right fit for a single ``fit`` call. Options today:
 
 - **Down-sample or aggregate** to a representative subset for model building,

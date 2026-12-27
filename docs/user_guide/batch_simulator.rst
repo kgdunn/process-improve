@@ -14,8 +14,9 @@ exactly from a seed:
    identical, because disturbances also arise while the batch runs.
 3. The quality variance under replay therefore splits into a fraction that
    adapting the schedule *before* the batch could address, a fraction observable
-   only *during* the batch (the case for mid-course correction), and a noise
-   floor.
+   only *during* the batch (the case for mid-course correction), a noise floor,
+   and an interaction between them, roughly 15% here, that belongs to none of
+   the three.
 
 Because the simulator's own kinetics are known, the *true* optimal schedule
 for any batch's initial conditions is computable. That gives later,
@@ -94,7 +95,7 @@ Replaying the schedule does not reproduce the outcome:
 
 Holding the measured initial conditions identical does not remove the spread.
 ``dataclasses.replace`` derives a configuration with the initial-condition
-channel off; what remains (close to 7% CV, about thirty times the noise
+channel off; what remains (close to 7% CV, about 26 times the noise
 floor) arose during the batches:
 
 .. code-block:: python
@@ -117,6 +118,7 @@ is the least certain of them:
 
     from process_improve.simulation import variance_decomposition
 
+    # 56% initial conditions, 28% within-batch, 0.03% noise, 15% interaction
     print(variance_decomposition(sim, n_batches=200, random_state=0))
 
 The golden batch and the adaptation ceiling

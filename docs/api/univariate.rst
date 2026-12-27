@@ -43,3 +43,10 @@ Results against a stated value
 
 .. automodule:: process_improve.univariate.stated_values
    :members: variance_about, ttest_new_observation, grand_mean_test
+
+Agent-callable tools
+--------------------
+
+.. automodule:: process_improve.univariate.tools
+   :members:
+   :show-inheritance:
