@@ -56,6 +56,7 @@ import {
   learnChecks as checksOf,
   movesOn,
   nextRanges,
+  rangesAbout,
   noGoalSentence,
   noIntervalSentence,
   num,
@@ -89,6 +90,7 @@ import {
   goalBand,
   goalBandWords,
   goalVerdict,
+  chanceInside,
   bestRun,
   dotPiles,
   runsWords,
@@ -98,6 +100,7 @@ import {
   whatIfSentences,
   whatIfStart,
 } from "../../../web/best.js";
+import { setSignificance } from "../../../web/numbers.js";
 import { findingWords, fmt, pval, percentWords as wholePercent } from "../../../web/logic.js";
 import { CONFIRMATION as PYTHON_CONFIRMATION, fittedRuns } from "../../../web/python.js";
 
@@ -435,6 +438,26 @@ describe("where the best settings lie", () => {
     assert.equal(ascentSentence(low, FACTORS), "A next study could move the ranges along the steepest descent: T down 25 degC, P up 0.5 bar.");
   });
 
+  test("the sentence says the move the ranges make, where a possible setting holds it", () => {
+    const said = (possible, ascent = WORKED.ascent) => ascentSentence({ ...WORKED, ascent }, FACTORS, possible);
+    const along = "A next study could move the ranges along the steepest ascent: ";
+    assert.equal(said({ T: [null, 300] }), `${along}T up 25 degC, P down 0.67 bar.`, "a limit out of reach holds nothing");
+    assert.equal(said({ T: [null, 210] }), `${along}T up 10 degC (as far as it can be set), P down 0.67 bar.`);
+    assert.equal(said({ T: [null, 200] }), `${along}T not at all (it is as far up as it can be set), P down 0.67 bar.`);
+    assert.equal(said({ P: [0.5, null] }), `${along}T up 25 degC, P down 0.5 bar (as far as it can be set).`);
+    assert.equal(said({ T: [null, 210] }, { T: 1 }), "A next study could move the range of T up (as far as it can be set).");
+    assert.equal(said({ T: [null, 200] }, { T: 1 }), "A next study cannot move the range of T up (it is as far up as it can be set).");
+    // The words and the ranges are one move: each range is shifted by what the sentence says.
+    for (const possible of [{}, { T: [null, 210] }, { T: [null, 200] }, { P: [0.5, null] }]) {
+      const [t, p] = nextRanges(WORKED, FACTORS, possible);
+      const sizes = [...said(possible).matchAll(/(T|P) (?:up|down) ([\d.]+)/g)].map((m) => [m[1], Number(m[2])]);
+      for (const [name, size] of sizes) {
+        const [now, was] = name === "T" ? [t, FACTORS[0]] : [p, FACTORS[1]];
+        assert.ok(Math.abs(Math.abs(now.low - was.low) - size) < 1e-9, `${name} by ${size}`);
+      }
+    }
+  });
+
   test("a stationary point inside the ranges", () => {
     const inside = {
       ...WORKED,
@@ -478,6 +501,40 @@ describe("where the best settings lie", () => {
       supplier,
     ]);
     assert.notEqual(moved[2], FACTORS[2], "a copy, so the study's own factors stay as they are");
+  });
+
+  test("no range of a next study passes what a factor can be set to", () => {
+    const ends = { T: [140, 230], P: [0.5, null], F: [null, 21] };
+    const supplier = { name: "S", low: "A", high: "B", units: "" };
+    for (const possible of [{}, ends]) {
+      const [lowest, highest] = [0, 1].map((end) => (name) => possible[name]?.[end] ?? (end ? Infinity : -Infinity));
+      const width = (f) => f.high - f.low;
+      for (const T of [140, 160, 200, 223.3, 230]) {
+        for (const P of [0.5, 0.62, 2]) {
+          for (const F of [5, 15, 21]) {
+            const { ranges, cut } = rangesAbout([...FACTORS, supplier], { T, P, F, S: "A" }, possible);
+            assert.deepEqual(ranges[3], supplier);
+            for (const [i, at] of [T, P, F].entries()) {
+              const [f, was] = [ranges[i], FACTORS[i]];
+              assert.ok(f.low >= lowest(f.name) && f.high <= highest(f.name), `${f.name} from ${f.low} to ${f.high}`);
+              assert.ok(f.low <= at && at <= f.high && width(f) >= width(was) / 2 - 1e-9, "the run is in it, and it is a range");
+              const whole = at - width(was) / 2 >= lowest(f.name) && at + width(was) / 2 <= highest(f.name);
+              assert.equal(cut.includes(f.name), !whole);
+              if (whole) assert.ok(Math.abs((f.low + f.high) / 2 - at) < 1e-9, "centered on the run");
+            }
+          }
+        }
+      }
+      for (const by of [-3, -0.6, 0.6, 1, 3]) {
+        for (const [i, f] of nextRanges({ ...WORKED, ascent: { T: by, P: by, F: by } }, FACTORS, possible).entries()) {
+          assert.ok(f.low >= lowest(f.name) && f.high <= highest(f.name), `${f.name} from ${f.low} to ${f.high}`);
+          assert.ok(Math.abs(width(f) - width(FACTORS[i])) < 1e-9, "moved whole");
+        }
+      }
+    }
+    // The run of WEB2-19: a path that stopped just short of the highest possible temperature.
+    const { ranges, cut } = rangesAbout(FACTORS, { T: 223.3, P: 2, F: 15 }, { T: [null, 230] });
+    assert.deepEqual([ranges[0].low, ranges[0].high, cut], [198.3, 230, ["T"]]);
   });
 
   test("a target reached: other settings reach it too", () => {
@@ -677,25 +734,31 @@ describe("what the confirmation runs show", () => {
   test("before their results: where to make them, and what to expect", () => {
     assert.deepEqual(confirmationSentences(group, FACTORS, WORDS), [
       "3 confirmation runs at T = 200 degC, P = 1 bar and F = 18.04 L/min. Enter their results in [Run]. " +
-        "When their average is between 65.98 and 70.52%, the model holds there.",
+        "When their average is between 65.98 and 70.52%, the runs agree with the model there.",
     ]);
   });
 
-  test("their average inside the interval: the model holds", () => {
+  test("their average inside the interval: the runs agree with the model, which is no proof of it", () => {
     const done = { ...group, done: 3, mean: 67.9, inside: true };
     assert.equal(
       confirmationSentences(done, FACTORS, WORDS)[1],
       "The average of their 3 runs, 67.9%, is inside the 95% prediction interval for the average of 3 runs, 65.98 to 70.52%: " +
-        "the model holds at these settings.",
+        "the runs agree with the model at these settings.",
     );
   });
 
-  test("outside it: the process differs from the model there", () => {
+  test("outside it: the model misses something, or the miss is chance", () => {
     const off = { ...group, done: 2, mean: 61.5, inside: false };
     const said = confirmationSentences(off, FACTORS, WORDS);
     assert.match(said[0], /2 of 3 results are in\.$/);
     assert.match(said[1], /^The average of their 2 runs, 61.5%, is outside the 95% prediction interval for the average of 2 runs/);
-    assert.match(said[1], /the process differs from the model at these settings/);
+    assert.match(said[1], /: the model misses something at these settings, or the miss is chance: about 1 average in 20 falls outside /);
+    // An average falls outside a right model's interval as often as the study's level: 1 in 10 at 0.1, 1 in 100 at 0.01.
+    for (const [level, one] of [[0.1, 10], [0.01, 100]]) {
+      setSignificance(level);
+      assert.match(confirmationSentences(off, FACTORS, WORDS)[1], new RegExp(`about 1 average in ${one} falls`));
+    }
+    setSignificance(0.05);
   });
 
   test("a categorical factor's level, and no interval without runs left for the noise", () => {
@@ -792,7 +855,7 @@ describe("a mixture's best blend", () => {
     const group = { rows: [14], at: { A: 0.938, B: 0.062, C: 0 }, runs: 3, done: 3, mean: 54.2, predicted: 54.69, interval: [53, 56.4], inside: true };
     const said = confirmationSentences(group, factors, HARDNESS, "this blend");
     assert.equal(said[0], "3 confirmation runs at A = 0.938, B = 0.062 and C = 0.");
-    assert.match(said[1], /: the model holds at this blend\.$/);
+    assert.match(said[1], /: the runs agree with the model at this blend\.$/);
   });
 });
 
@@ -938,8 +1001,10 @@ describe("the settings that balance the responses", () => {
     assert.equal(state, "outside");
     assert.deepEqual(said, [
       "3 confirmation runs at T = 169.3 degC, P = 2.016 bar and F = 15 L/min.",
-      "Yield: the average of 3 results, 58.5%, is inside the 95% prediction interval, 56.9 to 61%: the model holds here.",
-      "Purity: the average of 3 results, 95%, is outside the 95% prediction interval, 97.1 to 99%: the process differs from the model here.",
+      "Yield: the average of 3 results, 58.5%, is inside the 95% prediction interval, 56.9 to 61%: the runs agree with the model here.",
+      "Purity: the average of 3 results, 95%, is outside the 95% prediction interval, 97.1 to 99%: the model misses something here, " +
+        "or the miss is chance: about 1 average in 20 falls outside when the model is right.",
+      "Each response is judged alone, so the more there are, the likelier one is outside by chance.",
     ]);
     const waiting = { ...group, responses: [group.responses[0], { name: "Purity", done: 0, mean: null, predicted: 98, interval: [97, 99], inside: null }] };
     assert.equal(balanceConfirmation(waiting, FACTORS, BALANCE.responses).state, "waiting");
@@ -1028,8 +1093,96 @@ describe("what if", () => {
     assert.equal(goalBandWords([null, 66.5], "$/kg"), "at most 66.5 $/kg");
   });
 
-  test("a prediction against its goal, read off its interval: inside, likely inside, probably outside, outside", () => {
-    const words = (predicted, interval, band) => goalVerdict(predicted, interval, band).word;
+  /** The chance that Student's t is between two values, by Simpson's rule over its density: no formula the page uses. */
+  function chanceOfT(from, to, df) {
+    const density = (t) => (1 + (t * t) / df) ** (-(df + 1) / 2);
+    const area = (a, b, steps = 4000) => {
+      const h = (b - a) / steps;
+      let sum = density(a) + density(b);
+      for (let i = 1; i < steps; i += 1) sum += density(a + i * h) * (i % 2 ? 4 : 2);
+      return (sum * h) / 3;
+    };
+    // The tail past 1, by u = 1 / t, is a finite range too; the whole area is twice the half of it above 0.
+    const flipped = (u) => (u === 0 ? (df === 1 ? 1 : 0) : density(1 / u) / (u * u));
+    const above = (t) => {
+      if (t < 1) return area(t, 1) + above(1);
+      const h = 1 / t / 4000;
+      let sum = flipped(0) + flipped(1 / t);
+      for (let i = 1; i < 4000; i += 1) sum += flipped(i * h) * (i % 2 ? 4 : 2);
+      return (sum * h) / 3;
+    };
+    const past = (t) => (t === Infinity ? 0 : t === -Infinity ? 1 : t >= 0 ? above(t) / (2 * above(0)) : 1 - past(-t));
+    return past(from) - past(to);
+  }
+
+  test("a goal is likely met only when a new run is at least as likely inside it as not", () => {
+    // t(0.975) from the printed tables: the check on the integration, and the interval's own multiplier.
+    const TABLE = { 1: 12.706, 2: 4.303, 3: 3.182, 6: 2.447, 7: 2.365, 30: 2.042 };
+    let likely = 0;
+    let few = 0;
+    for (const [freedom, t] of Object.entries(TABLE)) {
+      const df = Number(freedom);
+      assert.ok(Math.abs(chanceOfT(-t, t, df) - 0.95) < 1e-4, `the table's t on ${df} degrees of freedom`);
+      const fit = { ...FIT, df, t };
+      const { predicted, prediction } = predictAt(fit, { T: 0 }); // 10, and a run's standard error of sqrt(4 * 1.25)
+      const single = Math.sqrt(5);
+      for (const from of [null, -8, -2, -0.3, -0.05, 0, 0.4]) {
+        for (const to of [null, -0.1, 0, 0.05, 0.3, 2, 8]) {
+          if ((from === null && to === null) || (from !== null && to !== null && from >= to)) continue;
+          const band = [from === null ? null : predicted + from * single, to === null ? null : predicted + to * single];
+          const chance = chanceOfT(from ?? -Infinity, to ?? Infinity, df);
+          assert.ok(Math.abs(chanceInside(fit, { T: 0 }, band) - chance) < 1e-6, `${band} on ${df}`);
+          const said = goalVerdict(predicted, prediction, band, chanceInside(fit, { T: 0 }, band));
+          if (Math.abs(chance - 0.5) > 1e-6) assert.equal(said.met, chance > 0.5, `${said.word}: a chance of ${chance}`);
+          if (said.level === 1) likely += 1;
+          if (from < 0 && to > 0 && chance < 0.1) few += 1;
+        }
+      }
+    }
+    assert.ok(likely > 10 && few > 0, "the grid has likely ones, and predictions inside a band few runs would be");
+    // The window of WEB2-03: the prediction at the middle of a band one new run in 30 lands in.
+    assert.equal(goalVerdict(10, [5, 15], [9.9, 10.1], 0.03).word, "probably outside");
+  });
+
+  test("the chance of a transformed response is worked out on the scale it is fitted on", () => {
+    const back = { log: Math.exp, sqrt: (z) => z * z, inverse: (z) => -1 / z };
+    for (const [transform, of] of Object.entries(back)) {
+      const middle = transform === "inverse" ? -10 : 10;
+      const fit = { ...FIT, coefficients: [middle, 0, 0], transform };
+      const single = Math.sqrt(5);
+      const band = [of(middle - single), of(middle + 0.5 * single)];
+      assert.ok(Math.abs(chanceInside(fit, { T: 0 }, band) - chanceOfT(-1, 0.5, 6)) < 1e-6, transform);
+      assert.equal(chanceInside(fit, { T: 0 }, [-1, null]), 1, "every result there can be is at least -1");
+      assert.equal(chanceInside(fit, { T: 0 }, [null, -1]), 0, "and none is at most -1");
+    }
+    assert.equal(chanceInside({ ...FIT, mse: null, t: null, df: 0 }, { T: 0 }, [9, 11]), null, "no noise to judge by");
+    // An inverse's interval can have no upper bound (null): a goal of at most 10 does not hold all of it.
+    assert.equal(goalVerdict(8, [5, null], [null, 10], 0.6).word, "likely meets");
+    assert.equal(goalVerdict(8, [5, null], [4, null], 0.99).word, "meets");
+  });
+
+  test("a square-root response with a goal from 0 counts the results of 0", () => {
+    // A count of defects: 0.3 on the root's scale, a run's standard error of 0.9 and 6 degrees of freedom. A root
+    // below 0 is a result of 0 (putBack), which a band from 0 holds: "0 to 1" and "at most 1" are one goal.
+    const fit = { ...FIT, terms: [[]], coefficients: [0.3], inverse: [[0]], mse: 0.81, transform: "sqrt" };
+    const atMostOne = chanceOfT(-Infinity, 0.7 / 0.9, 6);
+    assert.ok(Math.abs(atMostOne - 0.766874) < 1e-5, "scipy.stats.t.cdf(0.7 / 0.9, 6)");
+    for (const least of [null, 0, -2]) {
+      assert.ok(Math.abs(chanceInside(fit, {}, [least, 1]) - atMostOne) < 1e-6, `from ${least}`);
+    }
+    assert.equal(goalVerdict(0.09, [0, 6.25], [0, 1], chanceInside(fit, {}, [0, 1])).word, "likely inside");
+    // The other end keeps the results of 0, and a band from above 0 leaves them out.
+    assert.ok(Math.abs(chanceInside(fit, {}, [null, 0]) - 0.375111) < 1e-5, "scipy.stats.t.cdf(-0.3 / 0.9, 6)");
+    assert.ok(Math.abs(chanceInside(fit, {}, [0.25, 1]) - 0.18263) < 1e-5, "the root of 0.25 is 0.5");
+  });
+
+  test("a prediction against its goal: inside, likely inside, probably outside, outside", () => {
+    // The chances are those of the interval's own t, on 6 degrees of freedom.
+    const words = (predicted, interval, [least, most]) => {
+      const single = (interval[1] - interval[0]) / 2 / 2.447;
+      const at = (end, open) => (end === null ? open : (end - predicted) / single);
+      return goalVerdict(predicted, interval, [least, most], chanceOfT(at(least, -Infinity), at(most, Infinity), 6)).word;
+    };
     assert.equal(words(12, [11, 13], [10, 14]), "inside", "the whole interval inside");
     assert.equal(words(13, [11.5, 14.5], [10, 14]), "likely inside", "the prediction inside, the interval crossing an end");
     assert.equal(words(14.5, [13.5, 15.5], [10, 14]), "probably outside", "the prediction outside, the interval reaching the band");
@@ -1041,10 +1194,10 @@ describe("what if", () => {
     assert.equal(words(3, [2.5, 3.5], [null, 2]), "misses");
     assert.equal(words(60, [55, 65], [52.66, null]), "meets", "at least an end: the whole interval above it");
     // A model with no runs left to estimate the noise has no interval: the prediction alone is judged.
-    assert.deepEqual(goalVerdict(12, null, [10, 14]), { level: 0, met: true, word: "inside" });
-    assert.deepEqual(goalVerdict(15, null, [10, 14]), { level: 3, met: false, word: "outside" });
-    assert.equal(goalVerdict(14, [12, 16], [10, 14]).met, true, "on the end is inside: likely inside counts as met");
-    assert.equal(goalVerdict(14.5, [13.5, 15.5], [10, 14]).met, false, "probably outside is not met");
+    assert.deepEqual(goalVerdict(12, null, [10, 14], null), { level: 0, met: true, word: "inside" });
+    assert.deepEqual(goalVerdict(15, null, [10, 14], null), { level: 3, met: false, word: "outside" });
+    assert.equal(goalVerdict(13, [12, 14.5], [10, 14], 0.9).met, true, "likely inside counts as met");
+    assert.equal(goalVerdict(14.5, [13.5, 15.5], [10, 14], 0.2).met, false, "probably outside is not met");
   });
 
   test("the best run so far: inside the most goals, then the best for the goal of the response Learn shows", () => {

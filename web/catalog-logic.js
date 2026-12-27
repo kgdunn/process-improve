@@ -2,6 +2,7 @@
 // filters, how many each filter would leave, what the address keeps, and the picture of a design's
 // runs. catalog.js draws the page from these; nothing here touches the document, so tests/web/js
 // runs it under Node.
+import { hundredths, percentWords } from "./numbers.js";
 
 /** The fields of each design in catalog/index.json, in order: the library's facets, then the build's. */
 export const INDEX_FIELDS = [
@@ -760,8 +761,7 @@ export function runLossLine(design, model) {
   if (design.survives_run_loss === null || design.survives_run_loss === undefined) return "";
   const what = MODELS[model] ?? "its model";
   if (design.survives_run_loss) {
-    const kept = Math.round(100 * design.worst_d_ratio);
-    return `If any one run is lost, the design still estimates ${what}; the worst loss leaves ${kept}% of its D-efficiency.`;
+    return `If any one run is lost, the design still estimates ${what}; the worst loss leaves ${percentWords(design.worst_d_ratio)} of its D-efficiency.`;
   }
   const n = design.critical_runs;
   const without = `without ${n === 1 ? "it" : "any one of them"} the design no longer estimates ${what}`;
@@ -818,13 +818,13 @@ export function leverageWords(leverage) {
     return {
       even: true,
       text:
-        `Every run has the same leverage, ${most.toFixed(2)}: the model's ${terms} coefficients are spread evenly ` +
+        `Every run has the same leverage, ${hundredths(most)}: the model's ${terms} coefficients are spread evenly ` +
         `over its ${leverage.length} runs, so it leans on no run more than another.`,
     };
   }
   const top = leverage.flatMap((h, i) => (most - h < SAME_LEVERAGE ? [String(i + 1)] : []));
   const who = top.length > 5 ? `${top.length} runs carry` : top.length === 1 ? `Run ${top[0]} carries` : `Runs ${joined(top)} carry`;
-  return { even: false, text: `${who} the most weight, with leverage ${most.toFixed(2)}; the least is ${least.toFixed(2)}.` };
+  return { even: false, text: `${who} the most weight, with leverage ${hundredths(most)}; the least is ${hundredths(least)}.` };
 }
 
 /**
@@ -1131,8 +1131,14 @@ export function projectionText(summary, names) {
 }
 
 // ---------------------------------------------------------------- a design's correlations
+/** What the detail says over the correlation map charts.js correlationFigure draws: what its colors mean. */
+export const CORRELATION_CAPTION =
+  "The correlation r between each pair of the main effects, squares and two-factor interactions, from -1 to +1: blue " +
+  "for two terms that move opposite ways, red for two that move together, and the color of the page at 0. A term that " +
+  "does not vary, such as the square of a two-level factor, is blank.";
+
 /**
- * The absolute correlation between a design's main effects, squares and two-factor interactions, as
+ * The correlation, with its sign, between a design's main effects, squares and two-factor interactions, as
  * compare_designs reads them (its correlations) and names them: each column centered and scaled to
  * length 1, in that order. A column that does not vary, such as the square of a two-level factor, has
  * no correlation: its row and column are null, as the app's correlation map leaves them blank.

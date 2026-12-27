@@ -187,11 +187,13 @@ export function tierOf(error, limits) {
   return TIER_KEYS.slice(1).find((key) => limits[key] === null || error <= limits[key]);
 }
 
-/** The fraction ``part`` is of ``whole``, as a percentage with one decimal; "0%" of nothing. */
+/** The fraction ``part`` is of ``whole``, as a percentage with one decimal, "100%" and "0%" only for all of it and none; "0%" of nothing. */
 export function percent(part, whole) {
   if (!whole) return "0%";
   const value = (100 * part) / whole;
-  return `${value >= 99.95 || value === 0 ? value.toFixed(0) : value.toFixed(1)}%`;
+  if (part === whole || part === 0) return `${value}%`;
+  if (value >= 99.95) return "more than 99.9%";
+  return value < 0.05 ? "less than 0.1%" : `${value.toFixed(1)}%`;
 }
 
 /**

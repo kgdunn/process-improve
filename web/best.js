@@ -4,7 +4,7 @@
 // touches the document, so tests/web/js runs it under Node.
 
 /** The run sheet's column marking a confirmation run, and what it holds for one; mirrors bootstrap.CONFIRMATION and CONFIRMS. */
-import { confidencePercent, heldWords, marked, significance } from "./numbers.js";
+import { confidencePercent, heldWords, hundredths, marked, percentWords, significance } from "./numbers.js";
 
 export const CONFIRMATION = "Confirmation run";
 export const CONFIRMS = "yes";
@@ -261,19 +261,35 @@ export const extrapolationSentence = (best) =>
  * down, by its fraction of half its range, to two significant figures, as a direction is, not a setting. ``factors``
  * are the spec's, for their ranges and units.
  */
-export function ascentSentence(best, factors) {
+export function ascentSentence(best, factors, possible = {}) {
   const slopes = Object.entries(best.ascent ?? {});
   if (!slopes.length) return "";
   const range = Object.fromEntries(factors.map((f) => [f.name, f]));
   const step = ([name, slope]) => {
     const f = range[name];
-    const size = Number(((Math.abs(slope) * (f.high - f.low)) / 2).toPrecision(2));
-    return { name, slope, size: withUnit(size, f.units ?? "") };
+    const { full, held } = moveAlong(f, slope, possible);
+    const way = slope > 0 ? "up" : "down";
+    // What the range can be set to may hold the move short of the path's, or leave it none (nextRanges).
+    const short = Math.abs(held) < Math.abs(full) ? (held ? " (as far as it can be set)" : ` (it is as far ${way} as it can be set)`) : "";
+    return { name, slope, way, short, moves: held !== 0, size: withUnit(rounded(Math.abs(held)), f.units ?? "") };
   };
   const steps = slopes.map(step).sort((a, b) => Math.abs(b.slope) - Math.abs(a.slope));
-  const way = (s) => (s.slope > 0 ? "up" : "down");
-  if (steps.length === 1) return `A next study could move the range of ${steps[0].name} ${way(steps[0])}.`;
-  return `A next study could move the ranges along the ${climb(best)}: ${steps.map((s) => `${s.name} ${way(s)} ${s.size}`).join(", ")}.`;
+  if (steps.length === 1) {
+    const [only] = steps;
+    return `A next study ${only.moves ? "could" : "cannot"} move the range of ${only.name} ${only.way}${only.short}.`;
+  }
+  const said = (s) => (s.moves ? `${s.name} ${s.way} ${s.size}${s.short}` : `${s.name} not at all${s.short}`);
+  return `A next study could move the ranges along the ${climb(best)}: ${steps.map(said).join(", ")}.`;
+}
+
+/**
+ * How far the steepest ascent (or descent) moves a factor's range: ``full``, the slope's fraction of half the range to
+ * two significant figures, and ``held``, the same kept where the range would pass a possible setting.
+ */
+function moveAlong(f, slope, possible) {
+  const full = Number(((slope * (f.high - f.low)) / 2).toPrecision(2));
+  const [lowest, highest] = possibleEnds(possible, f.name);
+  return { full, held: Math.max(lowest - f.low, Math.min(highest - f.high, full)) };
 }
 
 /** The way the goal improves fastest, as a sentence names it: the steepest descent to minimize or to come down to a target, else the steepest ascent. */
@@ -294,16 +310,38 @@ export function movesOn(best) {
 /**
  * The factors of the next study the best settings point to: each factor the steepest ascent (or descent) moves has its
  * range shifted by its fraction of half the range, to two significant figures, as ascentSentence says it; the others, and
- * every categorical factor, keep theirs. ``factors`` are the spec's.
+ * every categorical factor, keep theirs. ``factors`` are the spec's, and ``possible`` its lowest and highest possible
+ * settings by factor: a range that would pass one is moved back whole, as bootstrap._moved brings it back.
  */
-export function nextRanges(best, factors) {
+export function nextRanges(best, factors, possible = {}) {
   const slopes = best.ascent ?? {};
-  const clean = (x) => Number(x.toPrecision(12)); // 1 - 0.6 is 0.4, not 0.40000000000000002
   return factors.map((f) => {
     if (!(f.name in slopes) || typeof f.low !== "number") return { ...f };
-    const step = Number(((slopes[f.name] * (f.high - f.low)) / 2).toPrecision(2));
-    return { ...f, low: clean(f.low + step), high: clean(f.high + step) };
+    const { held } = moveAlong(f, slopes[f.name], possible);
+    return { ...f, low: rounded(f.low + held), high: rounded(f.high + held) };
   });
+}
+
+/** A factor's lowest and highest possible settings, an end not given as no bound. */
+const possibleEnds = (possible, name) => [possible[name]?.[0] ?? -Infinity, possible[name]?.[1] ?? Infinity];
+
+/**
+ * The factors of a new study centered on a run: each numeric factor's range as wide as it is, with the run's setting
+ * at its middle, and cut where it would pass the factor's lowest or highest possible setting (``possible``, as the
+ * spec has them). ``cut`` names the factors whose range was.
+ */
+export function rangesAbout(factors, run, possible = {}) {
+  const cut = [];
+  const ranges = factors.map((f) => {
+    if (typeof f.low !== "number" || !Number.isFinite(Number(run[f.name]))) return { ...f };
+    const [lowest, highest] = possibleEnds(possible, f.name);
+    const middle = Math.min(highest, Math.max(lowest, Number(run[f.name])));
+    const half = (f.high - f.low) / 2;
+    const [low, high] = [Math.max(lowest, rounded(middle - half)), Math.min(highest, rounded(middle + half))];
+    if (high - low < 2 * half * (1 - 1e-9)) cut.push(f.name);
+    return { ...f, low, high };
+  });
+  return { ranges, cut };
 }
 
 /** The shape of the fitted surface at a stationary point inside the ranges, as the page says it. */
@@ -319,7 +357,7 @@ const SHAPES = {
  * settings are on, a stationary point inside the ranges, a target that other settings reach too, and the factors
  * the model leaves out. The rest (each factor at an end, and past it) the table says.
  */
-export function whereSentences(best, factors, { label }) {
+export function whereSentences(best, factors, { label }, possible = {}) {
   const said = [];
   const settings = best.settings ?? [];
   if (best.goal === "target" && best.reached) {
@@ -334,7 +372,7 @@ export function whereSentences(best, factors, { label }) {
           : `These settings are on your ${which}.`,
       );
     }
-    if (movesOn(best)) said.push(ascentSentence(best, factors));
+    if (movesOn(best)) said.push(ascentSentence(best, factors, possible));
     if (best.stationary?.inside) said.push(`These settings are a stationary point: ${SHAPES[best.stationary.kind]}.`);
   }
   for (const s of settings.filter((s) => !s.in_model)) {
@@ -373,6 +411,16 @@ export const flatSentence = ({ label }, { blend = false } = {}) =>
     : `No term of the model changes ${label}, so no setting is better than another.`;
 
 /**
+ * What an average of confirmation runs inside, or outside, its prediction interval says of the model there, in
+ * the words of the library's next step (next_step._stop and _after_a_miss). Neither is proof: a right model's average
+ * falls outside as often as the significance level says.
+ */
+const averageSays = (inside, there) =>
+  inside
+    ? `the runs agree with the model ${there}.`
+    : `the model misses something ${there}, or the miss is chance: about 1 average in ${Math.round(1 / significance())} falls outside when the model is right.`;
+
+/**
  * What the page says of one group of confirmation runs: where they are, and once their results are in, whether
  * their average falls inside the prediction interval for an average of that many runs, and what that means.
  * ``where`` names the place the runs test: "these settings", or "this blend" for a mixture's.
@@ -388,7 +436,7 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   if (!group.done) {
     const bounded = group.interval && group.interval.every((end) => end !== null);
     const between = group.interval ? (bounded ? `between ${rangeWords(group.interval, units, "and")}` : rangeWords(group.interval, units)) : null;
-    const expect = between ? ` When their average is ${between}, the model holds there.` : "";
+    const expect = between ? ` When their average is ${between}, the runs agree with the model there.` : "";
     return [`${head} Enter their results in [Run].${expect}`];
   }
   const some = group.done < group.runs ? ` ${group.done} of ${group.runs} results are in.` : "";
@@ -398,10 +446,10 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}, ${withUnit(group.mean, units)},`;
   const interval = `the ${confidencePercent()} prediction interval for the average of ${runs(group.done)}, ${range}`;
   return group.inside
-    ? [`${head}${some}`, `${average} is inside ${interval}: the model holds at ${where}.`]
+    ? [`${head}${some}`, `${average} is inside ${interval}: ${averageSays(true, `at ${where}`)}`]
     : [
         `${head}${some}`,
-        `${average} is outside ${interval}: the process differs from the model at ${where}, so the model misses something there. Look for a term it lacks, or a change in the process.`,
+        `${average} is outside ${interval}: ${averageSays(false, `at ${where}`)} Look for a term it lacks, or a change in the process.`,
       ];
 }
 
@@ -612,8 +660,8 @@ export const SHAPE = "even";
 export const IMPORTANCES = [1, 2, 3, 4, 5];
 export const IMPORTANCE = 3;
 
-/** A desirability as the page writes it: two decimals, enough to compare one response's with another's. */
-export const dWords = (d) => marked(Number(d).toFixed(2));
+/** A desirability as the page writes it: two decimals, enough to compare one response's with another's, and 0 or 1 only when it is. */
+export const dWords = hundredths;
 
 /** A response's goal as the balance's table says it: "Maximize", "Minimize", or "Target 63%". */
 export function goalWords(r) {
@@ -807,12 +855,12 @@ export function balanceConfirmation(group, factors, responses) {
     const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}, ${withUnit(v.mean, units)}`;
     const range = `${num(v.interval[0])} to ${withUnit(v.interval[1], units)}`;
     said.push(
-      v.inside
-        ? `${label}: ${average}, is inside the ${confidencePercent()} prediction interval, ${range}: the model holds here.`
-        : `${label}: ${average}, is outside the ${confidencePercent()} prediction interval, ${range}: the process differs from the model here.`,
+      `${label}: ${average}, is ${v.inside ? "inside" : "outside"} the ${confidencePercent()} prediction interval, ${range}: ` +
+        averageSays(v.inside, "here"),
     );
   }
   const judged = group.responses.filter((v) => v.inside !== null);
+  if (judged.length > 1) said.push("Each response is judged alone, so the more there are, the likelier one is outside by chance.");
   const state = judged.some((v) => !v.inside) ? "outside" : judged.length === group.responses.length ? "inside" : "waiting";
   return { said, state };
 }
@@ -900,18 +948,59 @@ export function goalBandWords([least, most], units = "") {
   return least !== null ? `at least ${withUnit(least, units)}` : `at most ${withUnit(most, units)}`;
 }
 
+/** The chance that Student's t on ``df`` degrees of freedom, a whole number, is at most ``t``: its closed form, a finite sum. */
+function atMostT(t, df) {
+  if (!Number.isFinite(t)) return t > 0 ? 1 : 0;
+  const angle = Math.atan(t / Math.sqrt(df));
+  const cos = Math.cos(angle);
+  const odd = df % 2 === 1;
+  let term = odd ? cos : 1;
+  let sum = df > 1 ? term : 0;
+  for (let j = odd ? 3 : 2; j < df; j += 2) {
+    term *= ((j - 1) / j) * cos * cos;
+    sum += term;
+  }
+  const between = odd ? (2 / Math.PI) * (angle + Math.sin(angle) * sum) : Math.sin(angle) * sum; // the chance of -t to t
+  return (1 + between) / 2;
+}
+
+/** An end of a goal band on the scale a transform fits on (putBack's inverse): a result past the least there can be is no bound. */
+function onScale(end, transform) {
+  if (!transform) return end;
+  if (transform === "sqrt") return end < 0 ? -Infinity : Math.sqrt(end);
+  if (end <= 0) return -Infinity;
+  return transform === "log" ? Math.log(end) : -1 / end;
+}
+
 /**
- * How a prediction stands against its goal band, read off ``interval`` (the 95% prediction interval for one new run;
- * null for a model with no runs left to estimate the noise, judged by the prediction alone): ``level`` 0 when the
- * whole interval is inside, 1 when the prediction is and the interval crosses an end, 2 when the prediction is outside
- * and the interval reaches the band, 3 when the whole interval is outside. ``met`` is whether the goal is met or likely
+ * The chance that one new run at the columns of some settings (see columnsAt) is inside a goal band, ``[least, most]``
+ * with null for an end left open: from the same prediction, spread and degrees of freedom as predictAt's prediction
+ * interval, on the scale the response is fitted on. Null without residual degrees of freedom.
+ */
+export function chanceInside(fit, columns, [least, most]) {
+  if (fit.mse === null || !fit.df) return null;
+  const { predicted, leverage } = modelAt(fit, columns);
+  const single = Math.sqrt(fit.mse * (1 + leverage));
+  const below = (end) => atMostT((onScale(end, fit.transform) - predicted) / single, fit.df);
+  // A square root fitted below 0 is a result of 0 (putBack), and 0 is inside a band that starts there.
+  const open = least === null || (fit.transform === "sqrt" && least <= 0);
+  return Math.max(0, (most === null ? 1 : below(most)) - (open ? 0 : below(least)));
+}
+
+/**
+ * How a prediction stands against its goal band, by ``interval`` (the 95% prediction interval for one new run) and
+ * ``chance`` (chanceInside, that one new run is inside the band); both null for a model with no runs left to estimate
+ * the noise, which is judged by the prediction alone. ``level`` is 0 when the whole interval is inside, 3 when it is
+ * all outside, and between them 1 when a new run is at least as likely inside as not, else 2: a prediction inside a
+ * band much narrower than the interval is no sign that a run will be. ``met`` is whether the goal is met or likely
  * met (levels 0 and 1). The word is "inside" and so on for a band with two ends, "meets" and so on for one with one.
  */
-export function goalVerdict(predicted, interval, [least, most]) {
+export function goalVerdict(predicted, interval, [least, most], chance) {
   const inside = (v) => (least === null || v >= least) && (most === null || v <= most);
-  const [lo, hi] = interval ?? [predicted, predicted];
+  // An end that cannot be put back from a transform's scale has no bound (see rangeWords).
+  const [lo, hi] = interval ? [interval[0] ?? -Infinity, interval[1] ?? Infinity] : [predicted, predicted];
   const reaches = (least === null || hi >= least) && (most === null || lo <= most);
-  const level = inside(lo) && inside(hi) ? 0 : inside(predicted) ? 1 : reaches ? 2 : 3;
+  const level = inside(lo) && inside(hi) ? 0 : !reaches ? 3 : chance !== null && chance >= 0.5 ? 1 : 2;
   const words = least !== null && most !== null ? VERDICT_TWO_ENDS : VERDICT_ONE_END;
   return { level, met: level <= 1, word: words[level] };
 }
@@ -1388,7 +1477,7 @@ export function targetLead(found, { limits = false, blend = false } = {}) {
 export function targetFraction(found, { blend = false, limits = false } = {}) {
   if (!found.reached || !found.fraction) return "";
   const percent = Number((100 * found.fraction).toPrecision(2));
-  const many = percent < 0.1 ? "Fewer than 1 in 1,000" : `About ${percent}%`;
+  const many = percent < 0.1 ? "Fewer than 1 in 1,000" : percent >= 100 && found.fraction < 1 ? "More than 99%" : `About ${marked(String(percent))}%`;
   const one = found.responses.length === 1;
   const which = blend
     ? `more than one blend does. This is the one nearest the middle of the blends your bounds${limits ? " and limits" : ""} allow.`
@@ -1458,11 +1547,11 @@ export function targetCaption(overlay, factors = [], responses = []) {
 }
 
 // ---------------------------------------------------------------- the settings that meet a specification
-/** A fraction as the page writes it: "17%", "3.4%", "less than 0.1%". */
+/** A fraction as the page writes it: "17%", "3.4%", "less than 0.1%", and "more than 99%" for one that is not all of it. */
 export function fractionWords(fraction) {
   const percent = 100 * fraction;
   if (percent > 0 && percent < 0.1) return `less than ${marked("0.1")}%`;
-  return `${percent >= 10 ? Math.round(percent) : marked(String(Number(percent.toFixed(1))))}%`;
+  return percent >= 10 ? percentWords(fraction) : `${marked(String(Number(percent.toFixed(1))))}%`;
 }
 
 /** "the window" for one response with a window, "every window" for more. */
@@ -1537,9 +1626,8 @@ export function surestSentence(found, factors, units = {}, { blend = false } = {
   if (!found.surest) return "";
   const all = found.responses.length === 1 ? "its window" : "every window";
   const chance = found.surest.probability;
-  const sure = chance >= 0.995 && chance < 1 ? "more than 99%" : fractionWords(chance); // never "100%" of a chance that is not
   const at = `${blend ? "the blend " : ""}${settingsWords(factors, found.surest.settings, units)}`;
-  return `A new run is surest to meet ${all} at ${at}: a chance of ${sure}.`;
+  return `A new run is surest to meet ${all} at ${at}: a chance of ${fractionWords(chance)}.`;
 }
 
 /**

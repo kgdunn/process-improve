@@ -87,6 +87,7 @@ import {
   nameProblem,
   planVerdict,
   percent,
+  percentCell,
   pickCandidate,
   pickSentence,
   pastedCells,
@@ -204,7 +205,11 @@ import {
   spacePoints,
   TOUR,
   WHY,
+  SEVERAL_LEVEL_DESIGNS,
 } from "../../../web/logic.js";
+import { num, withUnit } from "../../../web/best.js";
+import { GLOSSARY } from "../../../web/glossary.js";
+import { percentWords, setDecimalMark } from "../../../web/numbers.js";
 
 describe("the version of the app", () => {
   const commit = "88ccccbbe212e09c53d9f69b3ee7193262cc165a";
@@ -219,12 +224,23 @@ describe("the version of the app", () => {
 
   test("is dated to the minute in the reader's own time zone, on a 24-hour clock", () => {
     // Moments written from this machine's own clock, so the test holds in any time zone.
-    assert.equal(momentWords(new Date(2026, 10, 18, 7, 5, 59).toISOString(), "en-GB"), "18 November 2026, 07:05");
-    assert.equal(momentWords(new Date(2026, 0, 5, 23, 40).toISOString(), "en-GB"), "5 January 2026, 23:40");
-    // The date is written as the reader's browser writes dates; the time stays on a 24-hour clock.
-    assert.equal(momentWords(new Date(2026, 10, 18, 19, 5).toISOString(), "en-US"), "November 18, 2026, 19:05");
-    assert.equal(momentWords(new Date(2026, 10, 18, 19, 5).toISOString(), "de-DE"), "18. November 2026, 19:05");
-    assert.match(momentWords(new Date(2026, 10, 18, 19, 5).toISOString()), /2026.*, 19:05$/, "and in this machine's own form");
+    assert.equal(momentWords(new Date(2026, 10, 18, 7, 5, 59).toISOString()), "18 November 2026, 07:05");
+    assert.equal(momentWords(new Date(2026, 0, 5, 23, 40).toISOString()), "5 January 2026, 23:40");
+    // Every month, day first in any browser's language: the date is the one written by hand from its parts.
+    const months = "January February March April May June July August September October November December".split(" ");
+    const own = Date.prototype.toLocaleDateString;
+    for (const locale of ["en-US", "de-DE", "en-GB"]) {
+      Date.prototype.toLocaleDateString = function (asked, options) {
+        return own.call(this, asked ?? locale, options);
+      };
+      try {
+        for (const [month, name] of months.entries()) {
+          assert.equal(momentWords(new Date(2026, month, 9, 19, 5).toISOString()), `9 ${name} 2026, 19:05`, locale);
+        }
+      } finally {
+        Date.prototype.toLocaleDateString = own;
+      }
+    }
     for (const not of [null, undefined, "", "soon", 1763000000000]) assert.equal(momentWords(not), null, String(not));
   });
 
@@ -841,6 +857,16 @@ describe("a row of the detailed comparison", () => {
     assert.deepEqual(goods([0.2143, 0.2141, 0.3], "lower"), [1, 1, 0], "values printed alike score alike");
   });
 
+  test("a value that is not 0 or 1 is not printed as 0.00 or 1.00", () => {
+    // The powers of five designs at a large change: the design list says "more than 99%" for 0.996.
+    assert.deepEqual(texts([0.996, 0.71], "higher"), ["0.996", "0.71"]);
+    assert.deepEqual(texts([0.004, 0.5], "higher"), ["0.004", "0.50"]);
+    assert.deepEqual(texts([0.99997, 0.5], "higher"), ["more than 0.9999", "0.50"]);
+    assert.deepEqual(texts([1, 0, 0.47], "higher"), ["1.0", "0.0", "0.5"], "what is 0 or 1 is written so");
+    assert.deepEqual(texts([0.96, 1, 0.47], "higher"), ["0.96", "1.00", "0.47"], "values 1% apart get a decimal first");
+    assert.deepEqual(goods([0.996, 0.71], "higher"), [1, 0], "and the score is the printed number's, as before");
+  });
+
   test("leaves unscored a missing value, a row with no direction, and a row where every design prints the same", () => {
     assert.deepEqual(comparedRow([0.2, null], "lower"), [{ text: "0.20", good: null }, { text: "", good: null }]);
     assert.deepEqual(goods([9, 11, 15], ""), [null, null, null]);
@@ -856,6 +882,46 @@ describe("a row of the detailed comparison", () => {
   });
 });
 
+describe("the glossary's definitions of the model and the runs", () => {
+  test("a categorical factor of three levels or more: every design that takes one is named", () => {
+    const named = { full_factorial: "full factorial", taguchi: "Taguchi", d_optimal: "D-,", i_optimal: "I-", a_optimal: "A-optimal" };
+    const more = GLOSSARY.categorical.split(";")[1];
+    for (const design of SEVERAL_LEVEL_DESIGNS) assert.ok(more.includes(named[design]), design);
+  });
+
+  test("an interval's multiplier is Student's t, about 2 only with many runs to spare", () => {
+    // On two degrees of freedom the chance beyond t has a closed form, t / sqrt(2 + t²) being the chance within.
+    const two = Math.sqrt((2 * 0.95 ** 2) / (1 - 0.95 ** 2));
+    assert.ok(GLOSSARY.interval.includes(`${two.toFixed(1)} with two`), String(two));
+    // On five, the chance within t is (2/pi)(a + sin a cos a (1 + (2/3) cos² a)), a the arctangent of t / sqrt(5).
+    const within = (t) => {
+      const a = Math.atan(t / Math.sqrt(5));
+      return (2 / Math.PI) * (a + Math.sin(a) * Math.cos(a) * (1 + (2 / 3) * Math.cos(a) ** 2));
+    };
+    assert.ok(within(2.55) < 0.95 && within(2.65) > 0.95);
+    assert.match(GLOSSARY.interval, /2\.6 with five/);
+  });
+
+  test("aliased terms: the estimate is one plus or minus the other, by the runs of two half fractions", () => {
+    const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    for (const sign of [1, -1]) {
+      const runs = corners.map(([a, b]) => ({ ab: a * b, c: sign * a * b })); // C = AB, and C = -AB
+      const y = runs.map(({ ab, c }) => 5 * c + 2 * ab);
+      const estimate = y.reduce((sum, v, i) => sum + v * runs[i].c, 0) / 4;
+      assert.equal(estimate, 5 + sign * 2);
+    }
+    assert.match(GLOSSARY.aliasing, /one plus or minus the other/);
+    assert.match(GLOSSARY["model-terms"], /their sum or their difference/);
+  });
+
+  test("the quadratic model is the full second-order one, and a whole plot is set by the hardest factors to change", () => {
+    assert.match(GLOSSARY.quadratic, /the full second-order model/);
+    assert.doesNotMatch(GLOSSARY.quadratic, /simplest/, "squares alone place a maximum too, without the interactions");
+    assert.match(GLOSSARY["whole-plot"], /very hard to change where a design has both/);
+    assert.match(GLOSSARY["sub-plot"], /those that are very hard to change keep the whole plot's setting/);
+  });
+});
+
 describe("sorting a table", () => {
   test("blank cells are blank, zero is not", () => {
     assert.deepEqual([null, undefined, "", 0, "0"].map(isBlank), [true, true, true, false, false]);
@@ -865,6 +931,24 @@ describe("sorting a table", () => {
     assert.equal(sortNumber("< 0.0001"), 0.0001);
     assert.equal(sortNumber("4.623 to 5.300"), 4.623);
     assert.deepEqual([10, 9, "< 0.0001", 2.5].sort(compareCells), ["< 0.0001", 2.5, 9, 10]);
+  });
+
+  test("numbers sort as numbers in either decimal mark", () => {
+    const numbers = [0.72, 0.031, 0.25, 0.0004, 0.9, -3.5, 3.9, 12.25, 3.1, 0.00001, 1234567, 0.0001];
+    const inOrder = [...numbers].sort((a, b) => a - b); // the numbers themselves, which no text went into
+    for (const mark of ["period", "comma"]) {
+      setDecimalMark(mark);
+      for (const write of [fmt, num, (x) => withUnit(x, "L/min"), (x) => `${fmt(x)} to ${fmt(x + 1)}`, (x) => `×${num(x)}`]) {
+        const sorted = [...numbers].map(write).sort(compareCells);
+        assert.deepEqual(sorted, inOrder.map(write), `${mark}: ${sorted.join("; ")}`);
+      }
+      const probable = numbers.filter((x) => x > 0 && x < 1);
+      const chances = [1, 0.996, 0.5, 0.004, 0, 0.01, 0.99];
+      const up = (values) => [...values].sort((a, b) => a - b);
+      assert.deepEqual(probable.map(pval).sort(compareCells), up(probable).map(pval), "the bound before the number it bounds");
+      assert.deepEqual(chances.map(percentWords).sort(compareCells), up(chances).map(percentWords));
+    }
+    setDecimalMark("period");
   });
 
   test("text sorts alphabetically, numbers within it in order", () => {
@@ -1278,6 +1362,9 @@ describe("the designs that can learn the brief", () => {
 
   test("power reads as a percentage, for the change in the reader's units", () => {
     assert.deepEqual([0.4626, 1, null].map(percent), ["46%", "100%", ""]);
+    // A cell of the table of designs is too narrow for the words of a power that is not quite all or none.
+    assert.deepEqual([0.996, 0.004].map(percent), ["more than 99%", "less than 1%"]);
+    assert.deepEqual([0.4626, 1, 0, null, 0.996, 0.004].map(percentCell), ["46%", "100%", "0%", "", "> 99%", "< 1%"]);
     assert.equal(changeWords({ units: "%", noise: 1, smallest_change: 2 }), "a change of 2 %");
     assert.equal(changeWords({ noise: 1 }), "a change of two noise standard deviations");
   });
@@ -2145,6 +2232,8 @@ describe("what the correlation map of a study's runs says", () => {
     assert.equal(said, "A is aliased with B·C, which the model leaves out (|r| = 1): an effect of B·C shows as A's.");
     const [nearly] = correlationWords(found([{ a: "A", b: "B:C", r: 0.96, both: false }]), shown);
     assert.equal(nearly, "A is nearly aliased with B·C, which the model leaves out (|r| = 0.96): almost all of an effect of B·C shows as A's.");
+    const [almost] = correlationWords(found([{ a: "A", b: "B:C", r: 0.99997, both: false }]), shown);
+    assert.match(almost, /\(\|r\| more than 0\.9999\)/, "words take no equals sign");
   });
 
   test("a term of the model that moves with the blocks is said as a pair of the model's own", () => {
@@ -2164,7 +2253,7 @@ describe("what the correlation map of a study's runs says", () => {
     const [nearly] = correlationWords(found([{ a: "T", b: "P", r: 0.97, both: true }]));
     assert.equal(nearly, "T and P can hardly be told apart over these runs (|r| = 0.97): with both in the model, neither is known precisely.");
     const [whole] = correlationWords(found([{ a: "T", b: "P", r: 0.9999, both: true }]));
-    assert.equal(whole, "T and P cannot be told apart over these runs (|r| = 1): the model can hold one of them, not both.", "one column to the runs, and only then");
+    assert.equal(whole, "T and P cannot be told apart over these runs (|r| = 0.9999): the model can hold one of them, not both.", "one column to the runs, and only then");
     const [little] = correlationWords(found([{ a: "T²", b: "P²", r: 0.3, both: true }]));
     assert.equal(little, "T² and P² move together a little over these runs (|r| = 0.30), so each is known a little less precisely than it would be alone.");
   });

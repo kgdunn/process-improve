@@ -3,17 +3,23 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 
-import { blendOverlayCaption, blendUnclearSaid, num, numPlain, unclearSaid, windowCaption, withUnit } from "../../../web/best.js";
+import { blendOverlayCaption, blendUnclearSaid, dWords, fractionWords, num, numPlain, targetFraction, unclearSaid, windowCaption, withUnit } from "../../../web/best.js";
 import { CURVE_LINES, levelAverage } from "../../../web/charts.js";
-import { CHARTS, fmt, heldWords, levelValue, pval, severalSentence } from "../../../web/logic.js";
+import { holdsWords } from "../../../web/import.js";
+import { CHARTS, changeWords, correlationWords, factorWords, findingWords, fmt, heldWords, levelValue, percent, pval, questionSentence, severalSentence } from "../../../web/logic.js";
+import { briefHtml, resultWords, runSheetHtml } from "../../../web/report.js";
+import { leverageWords, runLossLine } from "../../../web/catalog-logic.js";
+import { percent as matching } from "../../../web/reproduced-logic.js";
 import {
   DECIMAL_MARKS,
   DEFAULT_SIGNIFICANCE,
   SIGNIFICANCE_LEVELS,
   confidencePercent,
   decimalMark,
+  hundredths,
   marked,
   markedEquation,
+  percentWords,
   pointed,
   setDecimalMark,
   setSignificance,
@@ -49,6 +55,47 @@ describe("the decimal mark", () => {
     assert.equal(numPlain(18.04), "18.04");
   });
 
+  test("is in every number of a text, and in no point that is not a decimal point", () => {
+    const texts = {
+      "61.2 to 68.4%": "61,2 to 68,4%",
+      "-0.5, +1.25 and ×2.5": "-0,5, +1,25 and ×2,5",
+      "(0.031)": "(0,031)",
+      "1.235e-7": "1,235e-7",
+      "0.5 mm.": "0,5 mm.",
+      "x1.x2": "x1.x2",
+      "Yield_v1.2": "Yield_v1.2",
+      "Python 3.13.0": "Python 3.13.0",
+      "e.g. 3 runs. 5 more": "e.g. 3 runs. 5 more",
+      "T.1 and .5": "T.1 and .5",
+    };
+    for (const text of Object.keys(texts)) assert.equal(marked(text), text);
+    setDecimalMark("comma");
+    for (const [text, shown] of Object.entries(texts)) assert.equal(marked(text), shown);
+    assert.equal(markedEquation("y = 1.5 + 2.25·v1.2 - 0.5·x1.x2"), "y = 1,5 + 2,25·v1.2 - 0,5·x1.x2", "a factor's name is the reader's");
+  });
+
+  test("is in the ranges, targets and results of the brief, the import and the report", () => {
+    const factor = { name: "P", low: 0.5, high: 1.5, units: "bar" };
+    const spec = { factors: [factor], response: "y", response_info: { label: "Yield", goal: "target", target: 62.5 } };
+    const design = { columns: ["P", "y"], rows: [[0.5, null]] };
+    const written = () =>
+      [
+        factorWords(factor),
+        questionSentence([{ label: "Yield", goal: "target", target: 62.5 }], [factor]),
+        changeWords({ noise: 0.5, smallest_change: 1.5 }),
+        correlationWords({ pairs: [], n_pairs: 0, listed_from: 0.3 }).join(" "),
+        ...findingWords([{ kind: "imprecise", precision: 3.27 }], { label: "Yield" }),
+        holdsWords({ kind: "number", low: 0.5, high: 1.5, settings: 2 }),
+        briefHtml(spec),
+        runSheetHtml(design, { y: [61.2] }, { y: ["entered"] }),
+        resultWords({ y: [61.2] }, { y: ["simulated"] }, { label: "a process", sigma: 0.8, seed: 7 }, 1),
+      ].join("\n");
+    const points = written();
+    assert.equal(points.match(/\d\.\d/g).length, 14, points);
+    setDecimalMark("comma");
+    assert.equal(written(), points.replace(/(\d)\.(\d)/g, "$1,$2"));
+  });
+
   test("is read in a number that is typed, while a label with a comma stays a label", () => {
     assert.equal(levelValue("1.5"), 1.5);
     assert.equal(levelValue("1,5"), "1,5", "with the period, 1,5 is a label, as it always was");
@@ -68,6 +115,70 @@ describe("the decimal mark", () => {
     setDecimalMark("comma");
     assert.equal(markedEquation(equation), "Yield v1.2 = 61,95 + 3,95·Temperature - 0,005·Flow²");
     assert.equal(markedEquation("no equation"), "no equation");
+  });
+});
+
+describe("a number that is not 0 or 1, all or none, is never written as if it were", () => {
+  afterEach(() => (setDecimalMark("period"), setSignificance(DEFAULT_SIGNIFICANCE)));
+
+  /** The numbers a text holds, read back from it. */
+  const read = (text) => (text.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+  /** Fractions close to none, to all and between, down to a millionth of either end. */
+  const near = [1e-6, 1e-4, 0.0004, 0.0049, 0.004999, 0.005, 0.03, 0.0995];
+  const fractions = [...near, 0.5, 0.96, ...near.map((x) => 1 - x)];
+
+  test("a fraction as a percentage, wherever the page writes one", () => {
+    const wholly = { survives_run_loss: true };
+    const writers = [percentWords, percent, fractionWords, (x) => matching(x * 1e6, 1e6)];
+    for (const x of fractions) {
+      for (const write of writers) {
+        const text = write(x);
+        const [value] = read(text);
+        assert.ok(value > 0 && value < 100, `${x} is written "${text}"`);
+        // The number is within half a unit of the last figure written, or the bound holds.
+        if (text.startsWith("less than")) assert.ok(100 * x < value, text);
+        else if (text.startsWith("more than")) assert.ok(100 * x > value, text);
+        else assert.ok(Math.abs(100 * x - value) <= (text.includes(".") ? 0.05 : 0.5) + 1e-9, text);
+      }
+      assert.doesNotMatch(runLossLine({ ...wholly, worst_d_ratio: x }, "main_effects"), / (0|100)% /);
+    }
+    for (const write of writers) assert.deepEqual([0, 1].map(write), ["0%", "100%"], "none and all are said as they are");
+    assert.equal(percent(null), "", "a power there is none of");
+    const found = { reached: true, tried: 20000, near: 0.02, responses: [{}] };
+    assert.match(targetFraction({ ...found, fraction: 0.997 }), /^More than 99% of the 20,000/);
+    assert.match(targetFraction({ ...found, fraction: 1 }), /^About 100% of/);
+  });
+
+  test("a desirability, a leverage or a correlation, to two decimals", () => {
+    assert.deepEqual([0, 0.004, 0.0049, 0.005, 0.6, 0.994, 0.996, 0.99996, 1].map(dWords),
+      ["0.00", "0.004", "0.005", "0.01", "0.60", "0.99", "0.996", "more than 0.9999", "1.00"]);
+    for (const x of fractions) {
+      const [value] = read(hundredths(x));
+      assert.ok(value > 0 && value < 1, `${x} is written "${hundredths(x)}"`);
+    }
+    assert.deepEqual([1 - 1e-12, 1e-12].map(hundredths), ["1.00", "0.00"], "round-off is no difference");
+    // A run of leverage 1 cannot be lost; one of 0.997 can.
+    assert.match(leverageWords([0.997, 0.2]).text, /with leverage 0\.997; the least is 0\.20\.$/);
+  });
+
+  test("a p-value is never written as the level it is judged against", () => {
+    for (const level of SIGNIFICANCE_LEVELS) {
+      setSignificance(level);
+      for (const apart of [1e-3, 4e-5, 4e-6, 1e-7, 2e-9]) {
+        for (const p of [level - apart, level + apart]) {
+          const [value] = read(pval(p));
+          assert.equal(value < level, p < level, `${p} is written ${pval(p)} at ${level}`);
+          assert.notEqual(value, level);
+          assert.ok(Math.abs(value - p) <= 5e-5 + 1e-12);
+        }
+      }
+    }
+    setSignificance(0.05);
+    assert.deepEqual([0.04996, 0.05004, 0.05, 0.0499].map(pval), ["0.04996", "0.05004", "0.0500", "0.0499"]);
+    assert.equal(pval(0.01004), "0.0100", "another level is no line here");
+    assert.deepEqual([0.99997, 1].map(pval), ["0.99997", "1.0000"]);
+    setDecimalMark("comma");
+    assert.deepEqual([pval(0.04996), dWords(0.004)], ["0,04996", "0,004"]);
   });
 });
 

@@ -102,6 +102,7 @@ import {
   climb,
   movesOn,
   nextRanges,
+  rangesAbout,
   noGoalSentence,
   noIntervalSentence,
   num,
@@ -145,6 +146,7 @@ import {
   goalBand,
   goalBandWords,
   goalVerdict,
+  chanceInside,
   bestRun,
   solveSentences,
   surestSentence,
@@ -302,6 +304,7 @@ import {
   partialRuns,
   partialSentence,
   percent,
+  percentCell,
   leftOutSentences,
   pickCandidate,
   pickSentence,
@@ -422,7 +425,7 @@ import { forgetCampaign, saveCampaign, savedCampaigns } from "./store.js";
 import { CONTEXT, DESIGN_CONTEXT, GLOSSARY, MARKED, MEASURE_CONTEXT } from "./glossary.js";
 import { installTerms, marked, term } from "./terms.js";
 import { closeOnBackdrop } from "./dialogs.js";
-import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, VERDICT_WORDS, confidencePercent, decimalMark, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
+import { DECIMAL_MARKS, DEFAULT_SIGNIFICANCE, SIGNIFICANCE_LEVELS, VERDICT_WORDS, confidencePercent, decimalMark, hundredths, marked as inMark, markedEquation, setDecimalMark, setSignificance, significance } from "./numbers.js"; // terms.js has a "marked" too
 import { installImport, openedWords } from "./import.js";
 import { pythonLine } from "./worker-rpc.js";
 import { installOffline } from "./offline.js";
@@ -1091,7 +1094,7 @@ function renderBadges() {
   const done = designed.length > 0 && designed.every(Boolean);
   badge("run", state.design ? runBadge(designed.map((ok) => (ok ? true : null))) : "", done ? "done" : "");
   const r2 = state.analysis?.summary?.r_squared;
-  badge("learn", r2 === null || r2 === undefined ? "" : `R² ${inMark(Number(r2).toFixed(2))}`);
+  badge("learn", r2 === null || r2 === undefined ? "" : `R² ${hundredths(r2)}`);
 }
 
 /**
@@ -2892,7 +2895,7 @@ function renderPairs({ pairs }) {
   const body = table.createTBody();
   for (const { a, b, r, both, blocks } of pairs) {
     const row = body.insertRow();
-    row.append(el("td", "", prettyTerm(a)), el("td", "", blocks ? THE_BLOCKS : prettyTerm(b)), el("td", "num", inMark(r.toFixed(2))));
+    row.append(el("td", "", prettyTerm(a)), el("td", "", blocks ? THE_BLOCKS : prettyTerm(b)), el("td", "num", hundredths(r)));
     row.append(el("td", "", both ? "in the model too" : "left out of the model"));
   }
 }
@@ -3137,7 +3140,7 @@ function candidateList(c, current) {
       label.append(radio, term(r.label, { definition: designHint(r.design_type), concept }));
       name.append(label);
       tr.append(name, el("td", "", String(r.runs)), el("td", r.spare < SPARE_FOR_NOISE ? "low" : "", String(r.spare)));
-      for (const [kind] of kinds) tr.append(el("td", "", kind in r.power ? percent(r.power[kind]) : ""));
+      for (const [kind] of kinds) tr.append(el("td", "", kind in r.power ? percentCell(r.power[kind]) : ""));
       if (leads) tr.append(el("td", "stands", (best[r.design_type] ?? []).map((b) => b.words).join(", ")));
       if (current) tr.onclick = () => pickDesign(r.design_type);
       tbody.append(tr);
@@ -3202,7 +3205,7 @@ function levelPlan(c, current) {
     label.append(radio, String(row.n));
     const first = el("td", "", "");
     first.append(label);
-    tr.append(first, el("td", "", String(row.runs)), el("td", row.power < plan.power ? "low" : "", percent(row.power)));
+    tr.append(first, el("td", "", String(row.runs)), el("td", row.power < plan.power ? "low" : "", percentCell(row.power)));
     if (current) tr.onclick = () => pickLevelRuns(row.n);
     tbody.append(tr);
   }
@@ -3427,7 +3430,7 @@ function renderComparison(result, made, notes, hidden) {
     el(
       "p",
       "",
-      `Model: ${result.terms.map(prettyTerm).join(", ")}. Power is for a coefficient of ${es} noise standard ` +
+      `Model: ${result.terms.map(prettyTerm).join(", ")}. Power is for a coefficient of ${inMark(String(es))} noise standard ` +
         `deviation${es === 1 ? "" : "s"}, at the ${Math.round(100 * result.significance_level)}% level.`,
     ),
     more,
@@ -3685,9 +3688,9 @@ function renderRuns() {
     if (typed.has(col)) {
       const f = typed.get(col);
       const planned = d.planned?.[i]?.[f.name];
-      const off = planned === undefined ? "" : ` off" title="Planned: ${escape(String(planned))}`;
+      const off = planned === undefined ? "" : ` off" title="Planned: ${escape(inMark(String(planned)))}`;
       const shown = escape(inMark(String(+Number(row[col]).toPrecision(6))));
-      const label = `${escape(f.name)}, run ${i + 1}: ${shown}${planned === undefined ? "" : `, planned ${escape(String(planned))}`}. Change it to the setting the run was made at`;
+      const label = `${escape(f.name)}, run ${i + 1}: ${shown}${planned === undefined ? "" : `, planned ${escape(inMark(String(planned)))}`}. Change it to the setting the run was made at`;
       // A button until it is pressed, then a box in its place (editSetting): the sheet's boxes are its results.
       return `<button type="button" class="setting${off}" data-index="${i}" data-factor="${escape(f.name)}" aria-label="${label}">${shown}</button>`;
     }
@@ -3950,7 +3953,7 @@ function renderOwnRun() {
     const box = el(isCategorical(f) ? "select" : "input", "", "");
     box.dataset.factor = f.name;
     if (isCategorical(f)) box.append(...levelsOf(f).map((level) => el("option", "", String(level))));
-    else Object.assign(box, { type: "number", step: "any", placeholder: `${f.low} to ${f.high}` });
+    else Object.assign(box, { type: "number", step: "any", placeholder: inMark(`${f.low} to ${f.high}`) });
     const held = el("span", "with-unit", "");
     held.append(box, ...(isCategorical(f) || !f.units ? [] : [el("span", "unit", f.units)]));
     label.append(el("span", "", f.name), held);
@@ -4274,7 +4277,7 @@ function describeSource() {
     let text = done ? `${done} of ${n} results in.` : `No results yet: type them into the ${label} column as the runs are made, or paste them from a spreadsheet.`;
     if (simulated && sim) {
       text =
-        `${simulated} of ${n} results simulated from "${sim.label}" (noise ${sim.sigma}${units ? ` ${units}` : ""}, ` +
+        `${simulated} of ${n} results simulated from "${sim.label}" (noise ${inMark(String(sim.sigma))}${units ? ` ${units}` : ""}, ` +
         `seed ${sim.seed}), in italics: type over any to enter your own.`;
     }
     $("#run-source").textContent = text;
@@ -7007,7 +7010,7 @@ function renderBest(reply) {
     table(["Factor", "Best setting", "Where it lies"], rows),
     knownTable(intervalRows(best, words)),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
-    ...noteList(whereSentences(best, factors, words)),
+    ...noteList(whereSentences(best, factors, words, state.design.spec.possible)),
     ...blockNotes(),
     ...noteList(cautions, "warnings"),
   );
@@ -8431,8 +8434,8 @@ function barScale(w, name, values) {
 /**
  * Draw each fitted response against its goal at the What-if row's settings: the prediction and its 95% prediction
  * interval as a line over the goal shaded, with the 20 runs a reader might get there (best.js runsAt) above it, those
- * inside the goal filled; and a word for how it stands (best.js goalVerdict), the interval judged. Then the headlines
- * and the presets, which follow the goals.
+ * inside the goal filled; and a word for how it stands (best.js goalVerdict), by the interval and the chance that a new run
+ * is inside the goal. Then the headlines and the presets, which follow the goals.
  */
 function drawGoals() {
   const w = state.whatIf;
@@ -8449,7 +8452,7 @@ function drawGoals() {
     const { predicted, prediction } = predictAt(fit, at);
     const runs = runsAt(fit, at);
     const band = bands[fit.name] ?? null;
-    const verdict = band && goalVerdict(predicted, prediction, band);
+    const verdict = band && goalVerdict(predicted, prediction, band, chanceInside(fit, at, band));
     if (verdict?.met) met += 1;
     const goalWords = band ? goalBandWords(band, units) : noBandWords(fit.name, units);
     const said = box.querySelector(`.what-if-predicted[data-response="${CSS.escape(fit.name)}"]`);
@@ -9802,7 +9805,7 @@ function pathPart(path, stopped = false) {
     const runOf = (i) => design.rows[at[i]][order] ?? at[i] + 1;
     part.append(said("", pathWords(verdict, runOf, results, info)));
     if (verdict.best !== null) {
-      button("path-study", "button", `Start a new study centered on run ${runOf(verdict.best)}`, () => startMovedStudy(centredOn(factors, settings[verdict.best])));
+      button("path-study", "button", `Start a new study centered on run ${runOf(verdict.best)}`, () => startCentredStudy(settings[verdict.best], `run ${runOf(verdict.best)}`));
     }
     button("path-remove", "link", "Take these runs off the run sheet", removePathRuns);
   }
@@ -9820,15 +9823,13 @@ function pathWords(verdict, runOf, results, info) {
   return `Each run did better than the one before. ${best} A new study centered there can go further.`;
 }
 
-/** The factors of a new study centered on a run: each numeric factor's range as wide as it is, with the run's setting at its middle. */
-function centredOn(factors, run) {
-  const clean = (x) => Number(x.toPrecision(12));
-  return factors.map((f) => {
-    const middle = Number(run[f.name]);
-    if (isCategorical(f) || !Number.isFinite(middle)) return { ...f };
-    const half = (f.high - f.low) / 2;
-    return { ...f, low: clean(middle - half), high: clean(middle + half) };
-  });
+/** Start the new study centered on a run (best.js rangesAbout), and say which ranges its possible settings cut. */
+async function startCentredStudy(run, called) {
+  const { factors, possible } = state.design.spec;
+  const { ranges, cut } = rangesAbout(factors, run, possible);
+  const [range, it, middle] = cut.length === 1 ? ["range", "it", "its middle"] : ["ranges", "they", "their middle"];
+  const said = `The ${range} of ${listNames(cut)} would pass what ${it} can be set to, so the page cut ${it === "it" ? "it" : "them"} there: ${called} is not at ${middle}.`;
+  await startMovedStudy(ranges, false, cut.length ? said : "");
 }
 
 /**
@@ -9892,7 +9893,7 @@ const rangeWords = (f) =>
 /** The new study the best settings point to: each factor's range now and moved, and the button that starts it in Design. */
 function movedStudy(best) {
   const factors = state.design.spec.factors;
-  const moved = nextRanges(best, factors);
+  const moved = nextRanges(best, factors, state.design.spec.possible);
   const start = el("button", "button", "Start a new study with these ranges");
   start.type = "button";
   start.id = "next-study";
@@ -10027,9 +10028,9 @@ async function simulateFrom(before) {
 /**
  * Start the new study the best settings point to, in Design: this study's brief and design with the moved ranges, its
  * runs not yet made. This study stays in Your studies. Runs as given are made for one study only, so the new one has
- * its design picked for it.
+ * its design picked for it. ``note`` is said after the status, when there is more to know of the ranges.
  */
-async function startMovedStudy(factors, widened = false) {
+async function startMovedStudy(factors, widened = false, note = "") {
   const spec = state.design.spec;
   const given = spec.design_type === GIVEN;
   // The new study is the next round of this one's campaign, when this one is a study the browser keeps: it names
@@ -10043,7 +10044,7 @@ async function startMovedStudy(factors, widened = false) {
   if (given) designChosen = false;
   showPhase("plan");
   saveDraft();
-  setStatus(`A new study, its ranges ${widened ? "widened" : "moved"}: check they are safe to run, then make its run sheet.`);
+  setStatus(`A new study, its ranges ${widened ? "widened" : "moved"}: check they are safe to run, then make its run sheet.${note ? ` ${note}` : ""}`, note ? "todo" : "ok");
 }
 
 // ---------------------------------------------------------------- the worked example
@@ -11481,12 +11482,15 @@ function link(href, text, target = BOOK_TAB) {
 /**
  * A table of results; `terms` names the glossary entry of a column whose heading is a term. `sortedBy` names the
  * column the rows arrive sorted on, smallest first, and `looks` gives a column its look (style.css: dim, strong).
+ * `key` gives what a cell sorts by, from its row and column, where the caller has the number it was written from;
+ * else a cell sorts by the number its text leads with (logic.sortNumber).
  */
-function table(columns, rows, terms = {}, { sortedBy = null, looks = {}, run = null } = {}) {
+function table(columns, rows, terms = {}, { sortedBy = null, looks = {}, run = null, key = null } = {}) {
   const wrap = el("div", "scroll", "");
   const t = el("table", "data", "");
   t._looks = columns.map((c) => looks[c] ?? "");
   t._run = run; // for a table with a row a run: the run of a row, which marks it on every chart (fillBody)
+  t._key = key;
   renderTable(t, columns, rows, sortedBy, [], terms);
   wrap.append(t);
   return wrap;
@@ -11558,7 +11562,7 @@ function coefficientsTable(coefficients, { ratio, vif, simulated }) {
       VIF: "vif",
       "True value": "true-value",
     },
-    { looks: { [`${confidencePercent()} low`]: "dim", Coefficient: "strong", [`${confidencePercent()} high`]: "dim" } },
+    { looks: { [`${confidencePercent()} low`]: "dim", Coefficient: "strong", [`${confidencePercent()} high`]: "dim" }, key: (row, col) => inFull.get(row)[col] },
   );
   const save = el("button", "button", "Download this table (.csv)");
   save.type = "button";
@@ -11771,7 +11775,12 @@ function settingsChanged(event) {
 
 /** The decimal mark changed: what the page wrote with the old one is written again, from the study it holds. */
 function rewriteNumbers() {
+  renderQuestion();
+  renderCandidates();
+  // A panel whose words are kept until what they say changes (its data-key) writes them again.
+  for (const panel of document.querySelectorAll("[data-key]")) delete panel.dataset.key;
   if (!state.design) return;
+  renderTruth();
   renderDesign();
   renderRuns();
   if (anyResult(state.results)) analyseRuns();

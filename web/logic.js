@@ -3,7 +3,7 @@
 // tests/web/page/test_parity.py holds the rules that mirror web/bootstrap.py to it.
 
 /** Spare runs an optimal design gets beyond its model's coefficients; mirrors bootstrap.SPARE_RUNS. */
-import { VERDICT_WORDS, confidencePercent, heldWords, marked, pointed, significance, termSpan, withUnits } from "./numbers.js";
+import { VERDICT_WORDS, confidencePercent, decimalMark, heldWords, hundredths, marked, percentWords, pointed, pval, significance, termSpan, withUnits } from "./numbers.js";
 
 export const SPARE_RUNS = 4;
 
@@ -181,17 +181,19 @@ export function dayWords(day) {
   return named && Number(date) >= 1 && Number(date) <= 31 ? `${Number(date)} ${named} ${year}` : null;
 }
 
+/** The day of a Date in words, day first whatever the browser's language: "13 November 2026", in ``timeZone`` or the reader's own. */
+export const dayOn = (date, timeZone = undefined) =>
+  date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone });
+
 /**
  * A moment in words, in the reader's own time zone and on a 24-hour clock, as the footer dates a version:
  * "13 November 2026, 16:42" for "2026-11-13T16:42:07+01:00" read in that zone; null for what is no moment.
  */
-export function momentWords(moment, locale = undefined) {
+export function momentWords(moment) {
   const at = new Date(typeof moment === "string" ? moment : Number.NaN);
   if (Number.isNaN(at.getTime())) return null;
-  // The date as the reader's browser writes dates (``locale`` is for the tests), and the time on a 24-hour clock.
-  const day = at.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
   const two = (n) => String(n).padStart(2, "0");
-  return `${day}, ${two(at.getHours())}:${two(at.getMinutes())}`;
+  return `${dayOn(at)}, ${two(at.getHours())}:${two(at.getMinutes())}`;
 }
 
 /**
@@ -223,11 +225,12 @@ export function correlationWords(found, shown = (term) => term) {
     ? [`${listNames(constant.map(shown))} ${constant.length === 1 ? "does" : "do"} not change over these runs, so they say nothing of ${constant.length === 1 ? "its effect" : "their effects"}.`]
     : [];
   if (!count) {
-    return [...still, `Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${listed}.`];
+    return [...still, `Over these runs no term of the model moves with another, or with a term the model leaves out, as far as |r| = ${marked(String(listed))}.`];
   }
   const said = pairs.slice(0, 3).map(({ a, b, r, both, blocks }) => {
     const [first, second] = [shown(a), blocks ? THE_BLOCKS : shown(b)];
-    const size = `(|r| = ${r > ONE_COLUMN ? "1" : marked(r.toFixed(2))})`;
+    const written = r > 1 - 1e-9 ? "1" : hundredths(r);
+    const size = `(|r| ${/^\d/.test(written) ? "= " : ""}${written})`; // "|r| = 0.996", and "|r| more than 0.9999"
     if (both) {
       if (r > ONE_COLUMN) return `${first} and ${second} cannot be told apart over these runs ${size}: the model can hold one of them, not both.`;
       if (r >= inseparable) return `${first} and ${second} can hardly be told apart over these runs ${size}: with both in the model, neither is known precisely.`;
@@ -468,7 +471,7 @@ export function mixtureProblem(every, designType, label, most = 8, limited = fal
     );
   }
   const sum = (key) => factors.reduce((total, f) => total + f[key], 0);
-  const figures = (x) => Number(x.toPrecision(4));
+  const figures = (x) => marked(String(Number(x.toPrecision(4))));
   if (sum("low") > 1 - 1e-9) {
     return (
       `The lower proportions sum to ${figures(sum("low"))}, and must sum to less than 1: above 1 no blend gives every ` +
@@ -835,7 +838,7 @@ export function factorWords(factor) {
     return `${factor.name}: ${levels.slice(0, -1).join(", ")} or ${levels.at(-1)}`;
   }
   if (factor.low === null || factor.low === undefined || factor.high === null || factor.high === undefined) return factor.name;
-  return `${factor.name} ${factor.low} to ${factor.high}${factor.units ? ` ${factor.units}` : ""}`;
+  return `${factor.name} ${marked(`${factor.low} to ${factor.high}`)}${factor.units ? ` ${factor.units}` : ""}`;
 }
 
 /**
@@ -909,7 +912,7 @@ export function questionSentence(responses, factors, { blend = false } = {}) {
     if (r.goal === "maximize") return [`the highest ${r.label}`];
     if (r.goal === "minimize") return [`the lowest ${r.label}`];
     if (r.goal !== "target") return [];
-    const target = isFiniteNumber(r.target) ? ` of ${r.target}${r.units ? ` ${r.units}` : ""}` : "";
+    const target = isFiniteNumber(r.target) ? ` of ${marked(String(r.target))}${r.units ? ` ${r.units}` : ""}` : "";
     return [`${r.label} on its target${target}`];
   });
   if (!wanted.length) return `Learn how ${listNames(names)} change ${listNames(measured.map((r) => r.label))}.`;
@@ -1213,8 +1216,11 @@ export function leftOutSentences(leftOut, k, categorical = [], several = []) {
   return said;
 }
 
-/** A power as the page prints it: a whole percentage. */
-export const percent = (p) => (p === null || p === undefined ? "" : `${Math.round(100 * p)}%`);
+/** A power as the page prints it: a whole percentage, and nothing for one there is none of. */
+export const percent = (p) => (p === null || p === undefined ? "" : percentWords(p));
+
+/** ``percent`` for a cell of a table, where the words would wrap: "> 99%" and "< 1%". */
+export const percentCell = (p) => percent(p).replace("more than ", "> ").replace("less than ", "< ");
 
 /**
  * The change the designs' power is for, in the reader's words: the smallest change worth finding in
@@ -1223,7 +1229,7 @@ export const percent = (p) => (p === null || p === undefined ? "" : `${Math.roun
 export function changeWords(info) {
   const scale = powerScale(info);
   if (!scale) return "a change of two noise standard deviations";
-  return `a change of ${scale.change}${info.units ? ` ${info.units}` : ""}`;
+  return `a change of ${marked(String(scale.change))}${info.units ? ` ${info.units}` : ""}`;
 }
 
 /** The run sheet's progress, as the Run tab's badge shows it: "15 runs", or "9 of 15" once results come in. */
@@ -1239,7 +1245,7 @@ export const listNames = (names) =>
   names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join("");
 
 /** A number to four significant figures, or nothing for a value the fit could not give. */
-export { heldWords }; // the triangle's caption words, kept beside the decimal mark they write with
+export { heldWords, percentWords, pval }; // words and formats kept beside the decimal mark they write with
 export const fmt = (x) => (x === null || x === undefined ? "" : marked(Number(x).toPrecision(4)));
 
 const isNumber = (v) => typeof v === "number" && Number.isFinite(v);
@@ -1284,14 +1290,13 @@ export function comparedRow(values, direction, ranked = values.map(() => true)) 
   const low = Math.min(...scored);
   const spread = Math.max(...scored) - low;
   const directed = spread > 0 && (direction === "higher" || direction === "lower");
+  // A power or a correlation that is not 0 or 1 is not written as if it were (hundredths).
+  const notQuite = (v, j) => (v === 0 || v === 1) && values[j] > 0 && values[j] < 1;
   return printed.map((v, j) => ({
-    text: v === null ? "" : marked(v.toFixed(decimals)),
+    text: v === null ? "" : notQuite(v, j) ? hundredths(values[j]) : marked(v.toFixed(decimals)),
     good: v === null || !ranked[j] || !directed ? null : direction === "higher" ? (v - low) / spread : 1 - (v - low) / spread,
   }));
 }
-
-/** A p-value to four decimals, or "< 0.0001". */
-export const pval = (p) => (p === null || p === undefined ? "" : marked(p < 0.0001 ? "< 0.0001" : Number(p).toFixed(4)));
 
 /**
  * A fit's coefficients in the order their table lists them: the smallest p-value first, so what the runs are surest of
@@ -1386,14 +1391,30 @@ export function fitStatistics(s, completed, pending = [], failed = []) {
 /** Blank cells (an unfilled response) sort last in either direction. */
 export const isBlank = (v) => v === null || v === undefined || v === "";
 
-/** A cell's number for sorting, including text that leads with one ("< 0.0001", "4.623 to 5.300"). */
-export const sortNumber = (v) => (typeof v === "number" ? v : parseFloat(String(v).replace(/^[<>≤≥]\s*/, "")));
+/** What a cell's text can lead with before its number: a sign or words that make the number a bound, or the sign of a ratio. */
+const LEAD = /^(?:([<≤]|less than|at most)|([>≥]|more than|at least)|×)\s*/i;
 
-/** Order two non-blank cells: numbers numerically, then everything else alphabetically, numbers within text in order. */
+/** A cell's number for sorting, including text that leads with one in the reader's decimal mark ("< 0.0001", "4,623 to 5,300"). */
+export function sortNumber(v) {
+  if (typeof v === "number") return v;
+  const text = String(v).replace(LEAD, "");
+  return parseFloat(decimalMark() === "comma" ? text.replace(/^([-+]?\d*),(?=\d)/, "$1.") : text);
+}
+
+/** Which side of its number a cell's text says it is on: -1 under it, 1 over it, 0 at it. */
+function sideOf(v) {
+  const [, under, over] = LEAD.exec(String(v)) ?? [];
+  return under ? -1 : over ? 1 : 0;
+}
+
+/**
+ * Order two non-blank cells: numbers numerically, a bound such as "< 0.0001" on its side of the number itself, then
+ * everything else alphabetically, numbers within text in order.
+ */
 export function compareCells(a, b) {
   const na = sortNumber(a);
   const nb = sortNumber(b);
-  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb || sideOf(a) - sideOf(b);
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
@@ -1432,9 +1453,6 @@ export function runSheetCsv(design, results) {
 
 /** A number to three figures, as a finding says one: 7.9, 12.6, 1230. */
 const figures = (value, digits = 3) => marked(String(Number(Number(value).toPrecision(digits))));
-
-/** A fraction as a whole percentage; one that would round up to 100% and is not all of it as "more than 99%". */
-export const percentWords = (fraction) => (fraction >= 0.995 && fraction < 1 ? "more than 99%" : `${Math.round(fraction * 100)}%`);
 
 /**
  * Two chances as percentages, to as few decimals (up to 3) as tell them apart and keep a chance that is not 0 or 1
@@ -1514,7 +1532,7 @@ const FINDINGS = {
     (f.lenth ? "the effects are judged by Lenth's method." : "no effect can be tested."),
   // The ratio is cut to a tenth, never rounded up: one just under the library's 4 must not read as 4.
   imprecise: (f, { label }) =>
-    `The model's predictions of ${label} change over these runs by only ${Math.floor(f.precision * 10) / 10} times ` +
+    `The model's predictions of ${label} change over these runs by only ${marked(String(Math.floor(f.precision * 10) / 10))} times ` +
     "their uncertainty: too little to trust the shape of the surface, or a best setting taken from it.",
   lack_of_fit: () => "The repeated runs agree more closely than the model fits them: a term may be missing.",
   overdispersed: (f) =>
@@ -2028,8 +2046,8 @@ export function checkSentences(comparison) {
   const said = {
     "true,true": "also finds that the levels differ.",
     "true,false":
-      `finds that the levels differ, though ${anova} does not: one result far from the others widens the noise ` +
-      "more than it moves the ranks.",
+      `finds that the levels differ, though ${anova} does not, as can happen when one result far from the ` +
+      "others widens the noise more than it moves the ranks.",
     "false,true":
       `does not show that the levels differ, though ${anova} does: the ranks keep the order of the results, not ` +
       "how far apart they are.",
