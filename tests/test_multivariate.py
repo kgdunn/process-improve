@@ -783,6 +783,34 @@ def test_scale_zero_variance_column_is_finite() -> None:
     assert np.allclose(np.asarray(scaled, dtype=float)[:, 1], 0.0)
 
 
+@pytest.mark.parametrize("names", [["a", "b", "c"], [1100, 1102, 1104]])
+def test_mcuv_inverse_transform_reads_a_frame_by_its_names(names: list) -> None:
+    """Columns in another order were unscaled by position, and named as if they were in the fitted one (#1986)."""
+    X = pd.DataFrame(np.random.default_rng(12).normal([5.0, 50.0, 500.0], [1.0, 2.0, 30.0], (20, 3)), columns=names)
+    scaler = MCUVScaler().fit(X)
+    scaled = (X - X.mean()) / X.std()
+    pd.testing.assert_frame_equal(scaler.inverse_transform(scaled[names[::-1]]), X)
+    # A frame made from an array has no names, only positions.
+    pd.testing.assert_frame_equal(scaler.inverse_transform(pd.DataFrame(scaled.to_numpy())), X)
+
+
+def test_mcuv_inverse_transform_refuses_what_it_cannot_match() -> None:
+    """Another name, one row given as a 1-D array, and one column for three: none is spread over the fitted columns."""
+    X = pd.DataFrame(np.random.default_rng(12).normal(size=(20, 3)), columns=list("abc"))
+    scaler = MCUVScaler().fit(X)
+    with pytest.raises(ValueError, match=r"Missing columns: \['b'\]; unexpected columns: \['q'\]"):
+        scaler.inverse_transform(X.rename(columns={"b": "q"}))
+    for bad, shape in (
+        (np.array([0.0, 1.0, -1.0]), r"\(3,\)"),
+        (X[["a"]], r"\(20, 1\)"),
+        (np.ones((2, 2, 3)), r"\(2, 2, 3\)"),
+    ):
+        with pytest.raises(ValueError, match=rf"^X must have 3 columns, .*got an array of shape {shape}\."):
+            scaler.inverse_transform(bad)
+    with pytest.raises(ValueError, match=r"^X must have 1 column, as"):
+        MCUVScaler().fit(X["a"]).inverse_transform(X.to_numpy())
+
+
 def test_mcuv_by_hand_keeps_the_labels_and_round_trips() -> None:
     """Column a: mean 3, sd sqrt((4 + 1 + 9) / 2) = sqrt(7). Column b: mean 4, sd 1."""
     X = pd.DataFrame({"a": [1.0, 2.0, 6.0], "b": [3.0, 5.0, 4.0]}, index=["r1", "r2", "r3"])

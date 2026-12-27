@@ -16,7 +16,15 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.utils.validation import _check_feature_names_in, check_is_fitted, validate_data
 
-from ._common import DataMatrix, SpecificationWarning, _reject_sparse, column_mean, column_sd, user_stacklevel
+from ._common import (
+    DataMatrix,
+    SpecificationWarning,
+    _align_to_fit_features,
+    _reject_sparse,
+    column_mean,
+    column_sd,
+    user_stacklevel,
+)
 
 
 class MCUVScaler(TransformerMixin, BaseEstimator):
@@ -24,8 +32,9 @@ class MCUVScaler(TransformerMixin, BaseEstimator):
 
     Unlike ``sklearn.preprocessing.StandardScaler`` this uses the sample
     standard deviation (``ddof=1``), the convention for chemometric data
-    analysis where the population is the training set itself rather than a
-    sampled super-population.
+    analysis: the training rows are a sample, and the divisor ``N - 1`` makes
+    the variance estimate of the population they come from unbiased. Dividing
+    by ``N`` describes the training rows as if they were the whole population.
 
     The estimator follows the standard sklearn contract: ``n_features_in_``
     and ``feature_names_in_`` are populated by ``fit``; sparse / complex /
@@ -154,7 +163,26 @@ class MCUVScaler(TransformerMixin, BaseEstimator):
         return pd.DataFrame(out, index=index, columns=self.center_.index)
 
     def inverse_transform(self, X: DataMatrix) -> pd.DataFrame:
-        """Inverse the mean-centering and unit-variance scaling."""
+        """Undo the mean-centering and unit-variance scaling.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, n_features)
+            Scaled rows. The columns of a DataFrame are matched to the fitted ones by
+            name, in any order; an array's are read by position. For a scaler fitted to
+            one column, a 1-D ``X`` is that column, as a regressor's ``y_pred``.
+
+        Returns
+        -------
+        pd.DataFrame of shape (n_samples, n_features)
+            The rows in the original units, columns in the order of the fit.
+
+        Raises
+        ------
+        ValueError
+            If the number of columns is not the fitted one, or a DataFrame's names are not
+            the fitted ones.
+        """
         check_is_fitted(self)
         index = X.index if isinstance(X, pd.DataFrame) else None
         # inverse_transform is intentionally NOT routed through validate_data:
@@ -162,9 +190,20 @@ class MCUVScaler(TransformerMixin, BaseEstimator):
         # from a downstream estimator that may have a different shape than
         # the fit-time X (typical: 1-D y_pred for a single-target regressor).
         # We coerce to 2-D, scale back, and return a DataFrame.
+        if isinstance(X, pd.DataFrame) and X.shape[1] == self.center_.size:
+            fitted = self.center_.index
+            in_another_order = X.columns.is_unique and fitted.is_unique and fitted.isin(X.columns).all()
+            X = X[fitted] if in_another_order else _align_to_fit_features(X, fitted)
         X_arr = np.asarray(X, dtype=float)
         if X_arr.ndim == 1:
             X_arr = X_arr[:, np.newaxis]
+        # numpy broadcast one column, or one row given as a 1-D array, over every fitted column (#1986).
+        expected = self.center_.size
+        if X_arr.ndim != 2 or X_arr.shape[1] != expected:
+            raise ValueError(
+                f"X must have {expected} column{'s' * (expected != 1)}, as the data MCUVScaler was fitted to; "
+                f"got an array of shape {np.shape(X)}. Give one row as a table of one row."
+            )
         out = X_arr * self.scale_.to_numpy() + self.center_.to_numpy()
         return pd.DataFrame(out, index=index, columns=self.center_.index)
 
