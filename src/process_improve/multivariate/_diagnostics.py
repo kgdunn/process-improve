@@ -1772,7 +1772,7 @@ def rv_coefficient(X: DataMatrix, Y: DataMatrix) -> float:
 
     For high-dimensional data (many more variables than observations) the RV
     coefficient is biased upwards and tends towards 1 even for unrelated
-    blocks. Use :func:`rv2_coefficient` in that regime.
+    blocks. :func:`rv2_coefficient` is less biased in that regime.
 
     References
     ----------
@@ -1782,7 +1782,7 @@ def rv_coefficient(X: DataMatrix, Y: DataMatrix) -> float:
 
     See Also
     --------
-    rv2_coefficient : Modified RV coefficient, unbiased for high-dimensional data.
+    rv2_coefficient : Modified RV coefficient, less biased for high-dimensional data.
 
     Examples
     --------
@@ -1797,9 +1797,11 @@ def rv2_coefficient(X: DataMatrix, Y: DataMatrix) -> float:
 
     The modified RV coefficient (Smilde et al., 2009) is a variant of
     :func:`rv_coefficient` that removes the diagonals of the configuration
-    matrices :math:`XX^T` and :math:`YY^T` before comparing them. This removes
+    matrices :math:`XX^T` and :math:`YY^T` before comparing them. This reduces
     the upward bias that makes the ordinary RV coefficient tend towards 1 for
-    high-dimensional data, so RV2 stays near 0 for genuinely unrelated blocks.
+    high-dimensional data. For unrelated blocks of K independent variables and N
+    observations RV2 is near :math:`K / (K + N^2)`, which is close to 0 only when K
+    is small against :math:`N^2`.
 
     Parameters
     ----------
@@ -1814,7 +1816,7 @@ def rv2_coefficient(X: DataMatrix, Y: DataMatrix) -> float:
     float
         The modified RV coefficient, in the range [-1, 1]. A value of 1 means
         the two blocks describe the same configuration of observations; values
-        near 0 mean no shared structure, and small negative values can occur.
+        near 0 mean no shared structure (unrelated wide blocks lie above 0), and small negative values can occur.
         ``nan`` is returned if either block has no variance.
 
     Notes
