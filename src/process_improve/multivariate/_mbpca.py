@@ -43,7 +43,7 @@ from ._common import (
 )
 from ._diagnostics import _select_rows, _t2_score_sd, cumulative_block_t2
 from ._limits import JudgedRows, spe_limit_for
-from ._nipals import quick_regress, row_regression_divisors, ssq
+from ._nipals import quick_regress, row_regression_divisors
 from ._preprocessing import MCUVScaler
 from .plots import super_score_figure
 
@@ -128,6 +128,7 @@ def _fit_one_component(x_def: dict[str, np.ndarray], context: _MBPCALoopContext)
     """
     t_super = _seed_super_score(x_def, context)
     t_b_summary = np.zeros((context.n_samples, context.n_blocks))
+    stacked = np.hstack([x_def[name] / context.sqrt_kb[name] for name in context.block_names])
     local_loadings: dict[str, np.ndarray] = {}
     local_scores: dict[str, np.ndarray] = {}
 
@@ -137,27 +138,13 @@ def _fit_one_component(x_def: dict[str, np.ndarray], context: _MBPCALoopContext)
     for itern in itertools.count(1):
         prev = t_super
         if context.algo == "nipals":
-            # Mask-aware NIPALS: each projection is a per-column (or per-row) regression
-            # that uses only the entries that are not NaN, and divides by the masked sum of
-            # squares. Reuses the same primitives as single-block PCA NIPALS.
-            t_super_col = t_super[:, np.newaxis]
-            for b_idx, name in enumerate(context.block_names):
-                p_b = quick_regress(x_def[name], t_super_col, per="column").flatten()
-                p_b = p_b / _nz(float(np.sqrt(ssq(p_b))))
-                t_b = quick_regress(x_def[name], p_b[:, np.newaxis], per="row").flatten() / context.sqrt_kb[name]
-                local_loadings[name] = p_b
-                local_scores[name] = t_b
-                t_b_summary[:, b_idx] = np.where(
-                    context.block_has_data[name],
-                    t_b,
-                    np.nan,  # pragma: no mutate - None reads as NaN in a float array
-                )
-            # Masked, as MBPLS's super weight is: a block a row has nothing in has no say in the
-            # super loading, nor in that row's super score, which comes from the blocks it has.
-            # A row with nothing observed anywhere scores 0 and has no weight, as in PCA (#1098).
-            p_s = quick_regress(t_b_summary, t_super_col, per="column").flatten()
-            p_s = p_s / _nz(float(np.linalg.norm(p_s)))
-            t_super = quick_regress(t_b_summary, p_s[:, np.newaxis], per="row").flatten()
+            # Single-block PCA's masked NIPALS on the blocks side by side, each cell a row has with the
+            # same say wherever it sits (#1986). A score per block, regressed in its turn on the super
+            # loading, gave a block seen in one column of twenty the weight of a block seen in full. A
+            # row with nothing observed anywhere scores 0 and has no weight, as in PCA (#1098).
+            loading = quick_regress(stacked, t_super[:, np.newaxis], per="column")
+            loading = loading / _nz(float(np.linalg.norm(loading)))
+            t_super = quick_regress(stacked, loading, per="row").flatten()
         else:
             for b_idx, name in enumerate(context.block_names):
                 p_b = x_def[name].T @ t_super
@@ -178,6 +165,17 @@ def _fit_one_component(x_def: dict[str, np.ndarray], context: _MBPCALoopContext)
         converged = bool(change <= context.tol)
         if converged or itern >= context.max_iter:
             break
+
+    if context.algo == "nipals":
+        # The stacked loading in the terms of the dense path: each block's part at unit length, its length
+        # the block's super loading. A block score is the row's regression over its cells in that block.
+        p_s = np.zeros(context.n_blocks)
+        ends = np.cumsum([x_def[name].shape[1] for name in context.block_names])
+        for b_idx, (name, part) in enumerate(zip(context.block_names, np.split(loading, ends[:-1]), strict=True)):
+            p_s[b_idx] = np.linalg.norm(part)
+            p_b = part / _nz(float(p_s[b_idx]))
+            local_loadings[name] = p_b.flatten()
+            local_scores[name] = quick_regress(x_def[name], p_b, per="row").flatten() / context.sqrt_kb[name]
 
     component = _MBPCAComponent(
         super_scores=t_super,
@@ -446,8 +444,10 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
     Missing data
     ------------
     When any block contains NaN entries, the ``"auto"`` algorithm
-    routes to a mask-aware NIPALS variant. Each per-block projection
-    in the inner loop is computed as a regression that uses only the
+    routes to a mask-aware NIPALS variant: that of :class:`PCA` on the
+    scaled blocks side by side, each divided by ``sqrt(K_b)``, whose
+    scores and loadings are the super scores and the block loadings here.
+    Each projection in the inner loop is a regression that uses only the
     observed entries; the masked sum-of-squares is used as the
     denominator so missing values neither bias the loading direction
     nor contribute to the score. The mask is preserved across
@@ -456,8 +456,8 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
     Walczak & Massart (2001) and Arteaga & Ferrer (2002).
 
     A row with nothing observed in a block has no score for that block, and
-    no say in the super loading; its super score comes from the blocks it
-    does have. A row with nothing observed in any block is fitted with a
+    no say in that block's loading; its super score comes from the cells it
+    does have, wherever they sit. A row with nothing observed in any block is fitted with a
     super score of 0 and no weight, as :class:`PCA`, :class:`PLS` and
     :class:`TPLS` fit an all-missing row. A column with nothing observed
     is left out of the model, with a ``UserWarning`` that names it: its
@@ -765,10 +765,11 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
         """Score new rows on component ``a`` as the fit scores its own rows, then deflate them by it.
 
         Each score is the fit's regression over the cells a row has, so a missing cell leaves the
-        row scored from the rest (#1076). A block the row has nothing observed in has no block
-        score and no say in the super score. A row with nothing observed at all has no super score
-        either: NaN, where the fit places it at 0. On a complete row each regression divides by a
-        loading of unit length, so the scores are the plain products.
+        row scored from the rest (#1076). The super score is one regression over the cells of every
+        block (#1986). A block the row has nothing observed in has no block score and no say in the
+        super score. A row with nothing observed at all has no super score either: NaN, where the
+        fit places it at 0. On a complete row each regression divides by a loading of unit length,
+        so the scores are the plain products.
 
         Returns the block scores, the super score, and the blocks with the component removed.
         """
@@ -782,10 +783,10 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
                 t_b / sqrt_kb[name],
                 np.nan,  # pragma: no mutate - None reads as NaN in a float array
             )
-        summary = np.column_stack([block_scores[name] for name in self.block_names_])
+        stacked = np.hstack([x_def[name] / sqrt_kb[name] for name in self.block_names_])
         t_super = np.where(
-            _rows_with_data(summary),
-            quick_regress(summary, p_s[:, np.newaxis], per="row").flatten(),
+            _rows_with_data(stacked),
+            quick_regress(stacked, self._stacked_loading(a)[:, np.newaxis], per="row").flatten(),
             np.nan,  # pragma: no mutate - None reads as NaN in a float array
         )
         # A row with no super score has nothing observed, so the NaN removes nothing from it.
@@ -794,6 +795,12 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
             for b_idx, name in enumerate(self.block_names_)
         }
         return block_scores, t_super, deflated
+
+    def _stacked_loading(self, a: int) -> np.ndarray:
+        """Return component ``a``'s loading on the block-weighted columns of every block, end to end: unit length."""
+        p_s = self.super_loadings_.values[:, a]
+        parts = [self.block_loadings_[name].values[:, a] * p_s[b_idx] for b_idx, name in enumerate(self.block_names_)]
+        return np.concatenate(parts)
 
     def _project(self, X: dict[str, pd.DataFrame]) -> Bunch:
         if not isinstance(X, dict):
@@ -967,7 +974,7 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
 
             c_{b,ij}^{(a)} = \tilde{x}_{b,ij}^{(a)}\,
                 \frac{P_b[j, a]\, p_\mathrm{super}[b, a]}
-                     {(p_b^\top p_b)(p_\mathrm{super}^\top p_\mathrm{super})\sqrt{K_b}},
+                     {\sqrt{K_b}\, \sum_b p_\mathrm{super}[b, a]^2\, p_b^\top p_b},
             \qquad
             \sum_b \sum_j c_{b,ij}^{(a)} = t_{\mathrm{super},ia},
 
@@ -975,11 +982,10 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
         first :math:`a-1` components.
 
         A row with missing cells is scored over the cells it has, as in
-        :meth:`diagnose`: :math:`p_b^\top p_b` is then taken over the row's
-        cells in block :math:`b`, and :math:`p_\mathrm{super}^\top
-        p_\mathrm{super}` over the blocks it has a score in, so its
-        contributions still add up to its super score (#1144). They are NaN at
-        the missing cells, which add nothing to the sum.
+        :meth:`diagnose`: each :math:`p_b^\top p_b` is then taken over the
+        row's cells in block :math:`b`, so its contributions still add up to
+        its super score (#1144). They are NaN at the missing cells, which add
+        nothing to the sum.
 
         See :meth:`MBPLS.score_contributions` for the parameter and return
         descriptions; the API is identical.
@@ -990,23 +996,14 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
         p_s = self.super_loadings_.values[:, a]
         sqrt_kb = self._block_scale()
 
-        # Each score is the fit's masked regression (_project_component), so each term divides by what
-        # it divides by: p_b'p_b over the row's cells in the block, and p_s'p_s over the blocks the row
-        # has a score in. On a complete row both are the loadings' unit length (#1144).
-        has_score = np.column_stack([_rows_with_data(deflated[name]) for name in self.block_names_])
-        super_divisor = row_regression_divisors(
-            np.where(
-                has_score,
-                0.0,  # pragma: no mutate - row_regression_divisors reads only which cells are NaN
-                np.nan,
-            ),
-            p_s,
+        # The super score is the fit's masked regression (_project_component), so each term divides by what it
+        # divides by: the stacked loading's sum of squares over the row's cells, 1 on a complete row (#1144).
+        divisor = row_regression_divisors(
+            np.hstack([deflated[name] for name in self.block_names_]), self._stacked_loading(a)
         )
         raw: dict[str, np.ndarray] = {}
         for b_idx, name in enumerate(self.block_names_):
-            p_b = self.block_loadings_[name].values[:, a]
-            divisor = row_regression_divisors(deflated[name], p_b) * super_divisor
-            weight = p_b / sqrt_kb[name] * p_s[b_idx]
+            weight = self.block_loadings_[name].values[:, a] / sqrt_kb[name] * p_s[b_idx]
             # A column the fit left out is read as missing, NaN, but contributes 0, as in MBPLS, PCA and PLS (#1114)
             raw[name] = np.where(self._left_out(name), 0.0, deflated[name] * weight / divisor[:, np.newaxis])
 

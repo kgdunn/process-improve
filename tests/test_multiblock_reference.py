@@ -707,13 +707,13 @@ def _mbpca_written_out(blocks: dict[str, pd.DataFrame], n_components: int, max_i
 
     Each block is autoscaled and weighted by ``1 / sqrt(K_b)``, ``K_b`` its count of columns
     that vary. A component starts from the column, over all blocks, with the largest sum of
-    squares (a missing cell read as 0) and repeats: ``p_b = X_b't / t't``, column by column over
-    the observed cells, scaled to length 1; ``t_b = X_b p_b / p_b'p_b``, row by row over the
-    observed cells, over ``sqrt(K_b)``, and none for a row with nothing in the block;
-    ``p = T't / t't``, ``T`` the block scores side by side, column by column over the rows with a
-    block score, scaled to length 1; ``t = T p / p'p``, row by row over the blocks the row has a
-    score in, and 0 for a row with none (#1098). It stops once ``t`` moves by at most ``epsqrt``
-    of its length, or after ``max_iter`` passes. The component is flipped so the largest
+    squares (a missing cell read as 0) and repeats, on ``Z``, the weighted blocks side by side:
+    ``g = Z't / t't``, column by column over the observed cells, scaled to length 1; ``t = Z g / g'g``,
+    row by row over the observed cells, and 0 for a row with none (#1098): masked NIPALS PCA of ``Z``
+    (#1986). It stops once ``t`` moves by at most ``epsqrt`` of its length, or after ``max_iter`` passes.
+    Block ``b``'s part of ``g`` has length ``p[b]``, and is ``p_b`` once scaled to length 1; the block
+    score is ``t_b = X_b p_b / p_b'p_b``, row by row over the observed cells, over ``sqrt(K_b)``, and
+    none for a row with nothing in the block. The component is flipped so the largest
     deflating loading ``p_b p[b] sqrt(K_b)`` is positive, and ``t`` times that loading is taken
     from every block. A row with nothing in a block has no SPE there.
     """
@@ -735,17 +735,17 @@ def _mbpca_written_out(blocks: dict[str, pd.DataFrame], n_components: int, max_i
         passes = 0
         while passes < max_iter:
             passes += 1
-            previous, p_b, t_b = t, {}, {}
-            for name in names:
-                loading = filled[name].T @ t / (observed[name].T @ t**2)
-                p_b[name] = loading / np.linalg.norm(loading)
-                t_b[name] = _masked_regression(x[name], p_b[name], "row") / np.sqrt(widths[name])
-            scores = np.column_stack([t_b[name] for name in names])
-            p = _masked_regression(scores, t, "column")
-            p = p / np.linalg.norm(p)
-            t = np.nan_to_num(_masked_regression(scores, p, "row"))
+            previous = t
+            part = {name: filled[name].T @ t / (observed[name].T @ t**2) / np.sqrt(widths[name]) for name in names}
+            length = np.linalg.norm(np.concatenate([part[name] for name in names]))
+            part = {name: values / length for name, values in part.items()}
+            weighted = np.hstack([x[name] / np.sqrt(widths[name]) for name in names])
+            t = np.nan_to_num(_masked_regression(weighted, np.concatenate([part[name] for name in names]), "row"))
             if np.linalg.norm(t - previous) <= EPSQRT * np.linalg.norm(t):
                 break
+        p = np.array([np.linalg.norm(part[name]) for name in names])
+        p_b = {name: part[name] / p[b] for b, name in enumerate(names)}
+        t_b = {name: _masked_regression(x[name], p_b[name], "row") / np.sqrt(widths[name]) for name in names}
         deflating = {name: p_b[name] * p[b] * np.sqrt(widths[name]) for b, name in enumerate(names)}
         stacked = np.concatenate([deflating[name] for name in names])
         sign = np.sign(stacked[np.argmax(np.abs(stacked))])
@@ -770,8 +770,8 @@ def _project_by_hand(fitted: dict, blocks: dict[str, pd.DataFrame]) -> dict:
     """Score new rows on a model written out by ``_mbpca_written_out``, deflating as the fit did.
 
     Each score is the fit's regression over the cells a row has: ``t_b = x_b p_b / p_b'p_b / sqrt(K_b)``,
-    none for a row with nothing in the block, and ``t = T p / p'p`` over the blocks the row has a
-    score in, none for a row with no block score. The loadings have unit length, so on a complete
+    none for a row with nothing in the block, and ``t = z g / g'g`` over the row's cells in every
+    block, none for a row with no cell. The loadings have unit length, so on a complete
     row each score is a plain product. Returns the scores, the data each component starts from and
     the data left after the last, and the T² over the training super-score variances.
     """
@@ -788,7 +788,9 @@ def _project_by_hand(fitted: dict, blocks: dict[str, pd.DataFrame]) -> dict:
             name: _masked_regression(x[name], fitted["p_b"][name][:, a], "row") / np.sqrt(fitted["widths"][name])
             for name in names
         }
-        t = _masked_regression(np.column_stack([t_b[name] for name in names]), fitted["p"][:, a], "row")
+        weighted = np.hstack([x[name] / np.sqrt(fitted["widths"][name]) for name in names])
+        stacked = np.concatenate([fitted["p_b"][name][:, a] * fitted["p"][b, a] for b, name in enumerate(names)])
+        t = _masked_regression(weighted, stacked, "row")
         for b, name in enumerate(names):
             deflating = fitted["p_b"][name][:, a] * fitted["p"][b, a] * np.sqrt(fitted["widths"][name])
             x[name] = x[name] - np.outer(t, deflating)
@@ -916,6 +918,32 @@ class TestMBPCAWrittenOut:
             model = MBPCA(n_components=3, algorithm=algorithm).fit(blocks)
             assert model.algorithm_ == algorithm
             _check_fitted(model, blocks, expected, rtol=1e-6)
+
+    @pytest.mark.parametrize("fraction", [0.1, 0.25])
+    @pytest.mark.parametrize("seed", [1, 2, 3])
+    def test_with_gaps_the_model_is_pca_of_the_weighted_blocks_side_by_side(self, seed: int, fraction: float) -> None:
+        """As on complete data: PCA on ``[X_b / sqrt(K_b)]``, with the same cells missing, has the same scores (#1986).
+
+        Each block used to be scored alone, a row's one cell in a block of fifteen counting as much as a full
+        row's fifteen: with a quarter of the cells missing the loop did not converge in 500 passes on two of these
+        three data sets, and a super score was then hundreds of its standard deviations away.
+        """
+        rng = np.random.default_rng(seed)
+        latent = rng.normal(size=(80, 3)) * [3.0, 2.0, 1.0]
+        full = {
+            name: latent @ rng.normal(size=(3, width)) + 0.3 * rng.normal(size=(80, width))
+            for name, width in {"a": 6, "b": 15, "c": 4}.items()
+        }
+        blocks = {name: pd.DataFrame(x).mask(rng.random(x.shape) < fraction) for name, x in full.items()}
+        model = MBPCA(n_components=2).fit(blocks)
+
+        weighted = [(x - x.mean()) / x.std(ddof=1) / np.sqrt(x.shape[1]) for x in blocks.values()]
+        flat = PCA(n_components=2, algorithm="nipals").fit(np.hstack(weighted))
+        sign = np.sign(np.sum(flat.scores_.to_numpy() * model.super_scores_.to_numpy(), axis=0))
+        assert model.fitting_info_["converged"].all()
+        np.testing.assert_allclose(model.super_scores_, flat.scores_ * sign, atol=1e-5)
+        stacked = np.vstack([model.block_loadings_[name] * model.super_loadings_.loc[name] for name in blocks])
+        np.testing.assert_allclose(stacked, flat.loadings_ * sign, atol=1e-6)
 
     def test_square_blocks_tell_each_regression_which_way_it_runs(self) -> None:
         """Three rows, three blocks and a block of three columns, on the masked path.
@@ -1175,7 +1203,7 @@ class TestMBPCAWrittenOut:
     def test_a_fit_stopped_by_max_iter_says_which_components_and_logs_the_iterations(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The gappy blocks converge in 10 and 16 passes: twelve stop the second, which the warning names."""
+        """The gappy blocks converge in 11 and 14 passes: twelve stop the second, which the warning names."""
         blocks = _gappy_three_blocks()
         message = (
             r"^MBPCA NIPALS did not converge within max_iter=12 for component\(s\) \[2\]; "
@@ -1186,9 +1214,9 @@ class TestMBPCAWrittenOut:
             pytest.warns(SpecificationWarning, match=message),
         ):
             model = MBPCA(n_components=2, max_iter=12).fit(blocks)
-        assert caplog.messages == ["MBPCA (nipals): iterations per component = [10, 12]"]
+        assert caplog.messages == ["MBPCA (nipals): iterations per component = [11, 12]"]
         np.testing.assert_array_equal(model.fitting_info_["converged"], [True, False])
-        np.testing.assert_array_equal(model.fitting_info_["iterations"], [10, 12])
+        np.testing.assert_array_equal(model.fitting_info_["iterations"], [11, 12])
         assert model.fitting_info_["timing"].shape == (2,)
         _check_fitted(model, blocks, _mbpca_written_out(blocks, 2, max_iter=12), rtol=1e-10)
 
@@ -1210,7 +1238,7 @@ class TestMBPCAWrittenOut:
                     "  " + "-" * (len(header) - 2),
                     *rows,
                     "",
-                    "  Iterations per PC: [10, 16]",
+                    "  Iterations per PC: [11, 14]",
                     "  Time per PC (ms):  [100.0, 1.2]",
                 ]
             )
