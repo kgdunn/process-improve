@@ -233,3 +233,17 @@ def test_two_factors_that_nearly_moved_together_are_not_said_to_be_inseparable(a
     (same,) = notes_of_records(api, a, 3 * a + 1, y)
     assert same.endswith("their effects cannot be told apart.")
     assert f"const ONE_COLUMN = {bootstrap.ONE_COLUMN};" in source("logic.js"), "as the correlation map words it"
+
+
+def test_a_main_effect_that_hardly_moves_with_an_interaction_is_not_said_to_be_clear_of_it(api):
+    """One setting of E read as 0.98 for 1: E then moves with the interactions the other four alias, and hardly."""
+    names = ["A", "B", "C", "D", "E"]
+    cube = [[a, b, c, a * b * c, e] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1) for e in (-1, 1)]
+    factors = [{"name": n, "low": -1, "high": 1, "units": ""} for n in names]
+    _, clear = notes_of(api, design_type="given", factors=factors, runs=cube)
+    assert clear.startswith("Main effects are clear of two-factor interactions")
+    cube[-1][-1] = 0.98
+    design, note = notes_of(api, design_type="given", factors=factors, runs=cube)
+    assert 0 < largest_partial(design, names) < 0.005
+    assert "is partly aliased with" in note
+    assert "(correlation below 0.01), so an effect of" in note
