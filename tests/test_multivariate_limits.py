@@ -100,6 +100,17 @@ def test_the_spe_limit_is_the_moment_matched_gamma_quantile(conf_level):
     assert spe_calculation(spe, conf_level) == pytest.approx(moment_matched_limit(spe, conf_level), rel=1e-10)
 
 
+def test_the_spe_limit_skips_a_row_without_an_spe_in_any_container() -> None:
+    """A NaN, the SPE of a row with nothing observed, made an array's limit NaN, and not a Series's (#1986)."""
+    spe = [1.0, 2.0, np.nan, 1.5, 1.2]
+    expected = moment_matched_limit(np.array([1.0, 2.0, 1.5, 1.2]), 0.95)
+    assert expected == pytest.approx(2.1690, abs=1e-4)
+    for values in (np.array(spe), pd.Series(spe), spe):
+        assert spe_calculation(values, 0.95) == pytest.approx(expected, rel=1e-12)
+        weights = np.array([1.0, 1.0, 1.0, 1.0, 1.0])
+        assert spe_calculation(values, 0.95, weights=weights) == pytest.approx(expected, rel=1e-12)
+
+
 def test_the_spe_limit_defaults_to_95_percent():
     """Leaving out ``conf_level`` gives the 95% limit, for the calculation and for a fitted model."""
     spe = np.sqrt(np.random.default_rng(3).chisquare(3, size=40))
