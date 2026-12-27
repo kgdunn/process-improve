@@ -167,7 +167,9 @@ def visualize_doe(  # noqa: PLR0913
     -------
     dict[str, Any]
         Keys: ``plot_type``, ``title``, ``plotly`` (Plotly figure dict),
-        ``echarts`` (ECharts option dict), ``data`` (raw computed data).
+        ``echarts`` (ECharts option dict), ``data`` (raw computed data: each panel's layers
+        with their rows, and the ``grid`` of ``x``, ``y`` and ``z`` of a layer that is a surface; see
+        :meth:`~process_improve.visualization.spec.ChartSpec.to_data_dict`).
 
     Raises
     ------
