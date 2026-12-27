@@ -46,7 +46,7 @@ import pandas as pd
 from patsy import PatsyError
 from scipy import optimize, special, stats
 
-from process_improve._linalg import is_negligible
+from process_improve._linalg import is_negligible, relative_tolerance
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.experiments._desirability import (
@@ -761,7 +761,7 @@ def _surface_shape(
     scale = float(np.abs(eigenvalues).max())
     flat = np.abs(eigenvalues) <= flat_tolerance * scale
     slope = float(np.linalg.norm(eigenvectors[:, flat].T @ b))
-    drifts = slope > max(_FLAT_EIGENVALUE_TOL * max(1.0, float(np.linalg.norm(b))), flat_tolerance * scale)
+    drifts = slope > max(_FLAT_EIGENVALUE_TOL * float(np.linalg.norm(b)), flat_tolerance * scale)
     curved = eigenvalues[~flat]
     if np.all(curved < 0):
         kind, ridge_of = "maximum", "maxima"
@@ -890,8 +890,7 @@ def _find_stationary_point(
     frame = _Frame.of(simplex if blend is not False and restrictions is None else restrictions, len(factor_names))
     b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
 
-    # Check that B has quadratic terms (not purely first-order)
-    if np.allclose(B, 0):
+    if _no_curvature(B, coefficients):
         return {
             "error": "Model has no quadratic or interaction terms - cannot find stationary point."
             if restrictions is None and blend is False
@@ -963,6 +962,15 @@ def _inside_design_space(
         return bool(blend.feasible(x_s[None, columns])[0])
     region = _resolve_search_bounds(search_bounds, factor_names)
     return bool(all(low <= value <= high for value, (low, high) in zip(x_s, region, strict=True)))
+
+
+def _no_curvature(B: np.ndarray, coefficients: list[dict[str, Any]]) -> bool:
+    """Whether *B*, written in a frame's coordinates, is what rounding leaves beside the model's coefficients.
+
+    Judged beside them and not against a fixed size, a response in small units keeps its curvature.
+    """
+    sizes = [float(entry["coefficient"]) for entry in coefficients]
+    return bool(is_negligible(B, sizes, rtol=_FITTED_ZERO).all())
 
 
 #: What a second-order analysis under restrictions says when the surface has no curvature in the directions left.
@@ -1074,7 +1082,7 @@ def _canonical_analysis(
     frame = _Frame.of(restrictions, len(factor_names))
     b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
 
-    if np.allclose(B, 0):
+    if _no_curvature(B, coefficients):
         return {
             "error": "Model has no quadratic or interaction terms - canonical analysis not applicable."
             if restrictions is None
@@ -1087,9 +1095,10 @@ def _canonical_analysis(
     axes = frame.basis.T @ eigenvectors  # each canonical axis's direction in the factors
 
     desc_parts = []
+    digits = ".4f" if np.abs(eigenvalues).max() >= 0.01 else ".4g"  # four decimals show a small one as 0
     for i, (ev, is_flat) in enumerate(zip(eigenvalues, shape.flat, strict=True)):
         direction = "flat" if is_flat else ("concave" if ev < 0 else "convex")
-        desc_parts.append(f"W{i + 1}: eigenvalue={ev:.4f} ({direction})")
+        desc_parts.append(f"W{i + 1}: eigenvalue={ev:{digits}} ({direction})")
 
     result: dict[str, Any] = {
         "eigenvalues": [float(e) for e in eigenvalues],
@@ -1462,7 +1471,7 @@ def _align_goals_to_models(
 _LEFT_OUT_TOL = 1e-9
 #: SLSQP iterations spent on a neighboring set of factors before it is searched in full (if it is better by then).
 _SET_SCREEN_ITERATIONS = 8
-#: A coefficient of a fitted straight constraint this small, beside its largest, is rounding and is taken as 0.
+#: A coefficient of a fitted model or straight constraint this small, beside its largest, is rounding: taken as 0.
 #: Left in a gradient (as 1e-15, say), it gave the limit of an ingredient that a search leaves out a slope on the
 #: ingredients in use, and SLSQP then stopped at its start.
 _FITTED_ZERO = 1e-12
@@ -2683,7 +2692,7 @@ def _ridge_analysis(
     # The surface written about the focus, then in the directions the restrictions leave: x = focus + basis.T @ w.
     frame = _Frame(focus, basis)
     b0, b, B = frame.surface(*_extract_b_and_B(coefficients, factor_names))
-    if np.allclose(B, 0):
+    if _no_curvature(B, coefficients):
         return {
             "error": (
                 "Model has no quadratic or interaction terms - ridge analysis needs curvature to trace. "
@@ -2925,7 +2934,7 @@ def _ridge_points(
     if multipliers is not None:
         points = []
         for mu in map(float, multipliers):
-            if np.isnan(mu) or np.any(np.isclose(eigen[0], mu, rtol=1e-12, atol=1e-14)):
+            if np.isnan(mu) or np.any(is_negligible(eigen[0] - mu, eigen[0], rtol=_FITTED_ZERO)):
                 msg = (
                     "A ridge multiplier must be a number, not an eigenvalue of the second-order part (T B T' under "
                     f"restrictions) {eigen[0].tolist()}; got {mu}."
@@ -2966,7 +2975,7 @@ def _ridge_kind(w: np.ndarray, mu: float, B: np.ndarray, eigenvalues: np.ndarray
         return "degenerate"
     along = np.linalg.svd(w[None, :])[2][1:].T  # the directions at right angles to w
     curvature = np.linalg.eigvalsh(along.T @ (B - mu * np.eye(len(w))) @ along)
-    flat = 1e-9 * max(1.0, float(np.abs(eigenvalues).max()))
+    flat = relative_tolerance(eigenvalues, rtol=1e-9)
     if (curvature < -flat).all():
         return "local maximum"
     if (curvature > flat).all():
@@ -2997,7 +3006,7 @@ def _path_starts(b: np.ndarray, eigen: tuple[np.ndarray, np.ndarray]) -> list[tu
         # a few spacings at least, so that a gap of a few spacings does not round its ends onto the poles
         inner = max(1e-9 * (high - low), 4 * float(np.spacing(max(abs(low), abs(high)))))
         if high - low > 2 * inner and slope(low + inner) < 0 < slope(high - inner):
-            mu = float(optimize.brentq(slope, low + inner, high - inner, xtol=1e-15, rtol=8.9e-16))
+            mu = float(optimize.brentq(slope, low + inner, high - inner, xtol=np.finfo(float).tiny, rtol=8.9e-16))
             starts.append((mu, eigenvectors @ (-0.5 * g / (eigenvalues - mu)), [low, high]))
     return starts
 
@@ -3659,6 +3668,11 @@ def _span(coding: dict[str, Any]) -> tuple[float, float]:
     return float(coding["low"]), float(coding["high"])
 
 
+def _same_span(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Whether two ranges of a factor are the same to rounding, whatever its units."""
+    return np.allclose(_span(one), _span(other), atol=relative_tolerance(_span(other), rtol=1e-8))
+
+
 #: The range under which a coded setting and an actual one are the same number.
 _AS_GIVEN = {"low": -1.0, "high": 1.0}
 
@@ -3704,7 +3718,7 @@ def _ranges_from_coding(
             if not all(isinstance(how[end], numbers.Real) for end in ("low", "high")):
                 continue  # a categorical factor's two levels: its setting stays coded
             known = implied.setdefault(factor, {"low": float(how["low"]), "high": float(how["high"])})
-            if not np.allclose(_span(known), _span(how)):
+            if not _same_span(known, how):
                 msg = (
                     f"The models code {factor} from different ranges ({known['low']} to {known['high']}, and "
                     f"{how['low']} to {how['high']} for {name!r}), so a coded setting does not mean the same in "
@@ -3713,7 +3727,7 @@ def _ranges_from_coding(
                 raise ValueError(msg)
     ranges = {factor: _AS_GIVEN if factor in components else given for factor, given in (factor_ranges or {}).items()}
     for factor, given in ranges.items():
-        if factor in implied and not np.allclose(_span(given), _span(implied[factor])):
+        if factor in implied and not _same_span(given, implied[factor]):
             msg = (
                 f"factor_ranges gives {factor} from {given['low']} to {given['high']}, but the coefficients are coded "
                 f"with {factor} from {implied[factor]['low']} to {implied[factor]['high']}. Leave factor_ranges out, "

@@ -1,0 +1,128 @@
+"""What the optimizer reports is right, does not move with the units, and says what it stands on (issue #1980).
+
+Each answer is compared with something the package did not compute: a closed form, a grid over the search
+region, or the same call with every coefficient and limit multiplied by a constant.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import pytest
+
+from process_improve.experiments.optimization import optimize_responses
+
+SCALES = (1e-15, 1e-9, 1e-6, 1e6)
+SECOND_ORDER = ("Intercept", "A", "B", "I(A ** 2)", "I(B ** 2)", "A:B")
+#: 40 + 5.25 A - 2 B - 3 A^2 - 1.5 B^2 + 1.5 A B: a maximum inside the cube.
+PEAK = (40.0, 5.25, -2.0, -3.0, -1.5, 1.5)
+
+
+def second_order(coefficients: tuple[float, ...], scale: float = 1.0, name: str = "y") -> dict[str, Any]:
+    """Return a model in A and B with its coefficients in other units of the response."""
+    terms = zip(SECOND_ORDER, coefficients, strict=True)
+    return {
+        "response_name": name,
+        "factor_names": ["A", "B"],
+        "coefficients": [{"term": term, "coefficient": value * scale} for term, value in terms],
+    }
+
+
+def surface(coefficients: tuple[float, ...], a: Any, b: Any) -> Any:  # noqa: ANN401 - floats or arrays
+    """Evaluate the model of :func:`second_order` by hand."""
+    b0, b1, b2, b11, b22, b12 = coefficients
+    return b0 + b1 * a + b2 * b + b11 * a**2 + b22 * b**2 + b12 * a * b
+
+
+# --- The units of the response (EX7A-02) ---
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_the_stationary_point_does_not_move_with_the_units_of_the_response(scale: float) -> None:
+    """2 B x = -b has the same solution whatever both sides are multiplied by."""
+    found = optimize_responses([second_order(PEAK, scale)], method="canonical_analysis")
+    by_hand = np.linalg.solve([[-6.0, 1.5], [1.5, -3.0]], [-5.25, 2.0])
+    point = found["stationary_point"]
+    assert point["classification"] == "maximum"
+    np.testing.assert_allclose(list(point["stationary_point_coded"].values()), by_hand, rtol=1e-9)
+    assert math.isclose(point["predicted_response"], scale * surface(PEAK, *by_hand), rel_tol=1e-9)
+    canonical = found["canonical_analysis"]
+    eigenvalues = np.linalg.eigvalsh([[-3.0, 0.75], [0.75, -1.5]])
+    np.testing.assert_allclose(canonical["eigenvalues"], scale * eigenvalues, rtol=1e-9)
+    assert "eigenvalue=-0.0000" not in " ".join(canonical["canonical_form_description"])
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_the_ridge_does_not_move_with_the_units_of_the_response(scale: float) -> None:
+    """The ridge's point on a circle is the best of a fine grid of the circle."""
+    ridge = optimize_responses([second_order(PEAK, scale)], method="ridge_analysis", radii=[0.5, 1.0])
+    angle = np.linspace(0.0, 2.0 * np.pi, 200_001)
+    for entry in ridge["ridge_analysis"]["path"]:
+        a, b = entry["radius"] * np.cos(angle), entry["radius"] * np.sin(angle)
+        best = int(np.argmax(surface(PEAK, a, b)))
+        np.testing.assert_allclose(list(entry["coded"].values()), [a[best], b[best]], atol=1e-4)
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_the_points_between_the_eigenvalues_do_not_change_kind_with_the_units(scale: float) -> None:
+    """A multiplier between the eigenvalues gives the same point and kind, and the paths start at the same place."""
+    # The eigenvalues are -3.3107 and -1.1893.
+    named, unscaled = (
+        optimize_responses([second_order(PEAK, f)], method="ridge_analysis", multipliers=[-2.0 * f, -1.5 * f])[
+            "ridge_analysis"
+        ]
+        for f in (scale, 1.0)
+    )
+    # On a circle a stationary point is a maximum or a minimum along it, never a saddle: judge it on the circle.
+    for entry in named["path"]:
+        a, b = entry["coded"].values()
+        turn = np.arctan2(b, a) + np.array([-1e-3, 0.0, 1e-3])
+        near = surface(PEAK, entry["radius"] * np.cos(turn), entry["radius"] * np.sin(turn))
+        assert entry["kind"] == ("local maximum" if near[1] > max(near[0], near[2]) else "local minimum")
+    starts = [[*start["coded"].values()] for start in named["path_starts"]]
+    np.testing.assert_allclose(starts, [[*start["coded"].values()] for start in unscaled["path_starts"]], rtol=1e-6)
+    assert len(starts) == 1
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_a_rising_ridge_rises_in_any_units(scale: float) -> None:
+    """10 + A + B - A^2 rises along B for good, so it has no stationary point."""
+    rising = second_order((10.0, 1.0, 1.0, -1.0, 0.0, 0.0), scale)
+    point = optimize_responses([rising], method="stationary_point")["stationary_point"]
+    assert point["classification"] == "rising_ridge"
+    assert "stationary_point_coded" not in point
+
+
+@pytest.mark.parametrize("size", [1.0, 1e5])
+def test_curvature_that_is_rounding_is_still_no_curvature(size: float) -> None:
+    """The squares of a fit to responses on a plane come out as rounding, which is no surface to analyze."""
+    noise = 1e-15 * size
+    flat = second_order((size, size, 2.0 * size, noise, -noise, noise))
+    for method in ("stationary_point", "ridge_analysis", "canonical_analysis"):
+        assert "no quadratic or interaction terms" in optimize_responses([flat], method=method)[method]["error"]
+
+
+def test_two_ranges_of_a_factor_in_small_units_are_told_apart() -> None:
+    """1 to 2 nmol and 3 to 5 nmol, written in mol, are different ranges."""
+    model = second_order(PEAK) | {"coding": "coded", "factor_coding": {"A": {"low": 1e-9, "high": 2e-9}}}
+    with pytest.raises(ValueError, match="factor_ranges gives A from 3e-09"):
+        optimize_responses([model], method="stationary_point", factor_ranges={"A": {"low": 3e-9, "high": 5e-9}})
+
+
+@pytest.mark.parametrize("scale", [1e-6, 1e6])
+@pytest.mark.parametrize("goal", [{"goal": "maximize"}, {"goal": "minimize"}, {"goal": "maximize", "shape": "smooth"}])
+def test_the_best_setting_does_not_move_with_the_units_and_no_grid_point_beats_it(
+    goal: dict[str, Any], scale: float
+) -> None:
+    """The setting is the same with every coefficient and limit scaled, and the best of a grid to 1e-4."""
+    limits = {"low": 20.0 * scale, "high": 60.0 * scale}
+    found = optimize_responses([second_order(PEAK, scale)], goals=[goal | limits])["desirability"]
+    axis = np.linspace(-1.0, 1.0, 201)
+    a, b = np.meshgrid(axis, axis)
+    grid = surface(PEAK, a, b)
+    best = np.unravel_index(np.argmax(grid) if goal["goal"] == "maximize" else np.argmin(grid), grid.shape)
+    np.testing.assert_allclose(list(found["optimal_coded"].values()), [a[best], b[best]], atol=0.01)
+    predicted, sign = found["predicted_responses"]["y"] / scale, 1.0 if goal["goal"] == "maximize" else -1.0
+    assert sign * predicted >= sign * grid[best] - 1e-4
