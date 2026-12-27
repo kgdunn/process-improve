@@ -41,8 +41,8 @@ prediction and cannot select a component count, which is why the
 Choosing among the schemes
 --------------------------
 
-Four schemes keep the prediction independent of the value predicted. They
-differ in what they hold out and what they cost.
+Four schemes keep the prediction independent of the value predicted; a fifth,
+``"ckf"``, does so in the scores but not in the loadings. They differ in what they hold out and what they cost.
 
 .. list-table::
    :header-rows: 1
@@ -56,6 +56,11 @@ differ in what they hold out and what they cost.
      - Scattered cells, imputed by EM from a model that never saw them
      - ``n_folds * n_repeats * max_components`` decompositions
      - The default. The only one that takes a block with missing cells.
+   * - ``"ckf"``
+     - Groups of columns, predicted from scores of the other columns and
+       loadings fitted on the whole block
+     - One decomposition
+     - A number has to line up with a paper that uses it.
    * - ``"ek"``
      - Nothing directly: a score comes from a model without the cell's
        column, a loading from a model without its row
@@ -71,10 +76,10 @@ differ in what they hold out and what they cost.
      - One decomposition
      - Comparing against ``FactoMineR`` or ``missMDA``, whose default it is.
 
-The three new schemes factorize the matrix directly, so they raise on a block
+The schemes other than ``"ekf"`` factorize the matrix directly, so they raise on a block
 with missing cells, and they ignore ``scale_inside_folds``, ``n_repeats``,
-``ekf_max_iter`` and ``ekf_tol``. They hold nothing out in folds that could disagree, so
-they report no per-fold spread and ``selection_rule="1se"`` has nothing to work
+``ekf_max_iter`` and ``ekf_tol``. ``"ek"``, ``"sacv"`` and ``"gcv"`` hold nothing out in
+folds that could disagree, so they report no per-fold spread and ``selection_rule="1se"`` has nothing to work
 with.
 
 Both leverage schemes are first-order approximations that degrade as the
