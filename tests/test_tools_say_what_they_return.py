@@ -5,6 +5,7 @@ called directly, with the formula written out, or with the signature of the func
 """
 
 import inspect
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -129,6 +130,56 @@ def test_the_t2_limit_counts_the_components_fitted(tool: str) -> None:
     # A (N^2 - 1) / (N (N - A)) F(0.95; A, N - A), for a row the model was not fitted to.
     limit = 4 * (20**2 - 1) / (20 * 16) * stats.f.ppf(0.95, 4, 16)
     assert result["t2_limit"] == pytest.approx(limit, rel=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# fit_pca and detect_multivariate_outliers: one T2 limit for the training rows (MV2-13)
+# ---------------------------------------------------------------------------
+
+
+def _t2_limit_of_a_fitted_row(level: float, n_components: int, n_rows: int) -> float:
+    """Return ((N - 1)^2 / N) Beta(level; A/2, (N - A - 1)/2), the T2 limit of a row the model was fitted to."""
+    return (n_rows - 1) ** 2 / n_rows * stats.beta.ppf(level, n_components / 2, (n_rows - n_components - 1) / 2)
+
+
+def test_the_two_tools_that_judge_the_training_rows_use_one_t2_limit() -> None:
+    """A row between the limits for fitted and for new rows was an outlier in one tool and not in the other.
+
+    fit_pca judged its training rows by the limit for new rows, 7.43 with 25 rows and 2 components, where the
+    other tool used 5.49. The row moved here has a T2 between the two.
+    """
+    rows = np.random.default_rng(4).standard_normal((25, 4))
+    rows[7] = [2.1, 2.1, -1.3, 0.5]
+    data = {"data": rows.tolist(), "n_components": 2}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fitted = execute_tool_call("fit_pca", data)
+        detected = execute_tool_call("detect_multivariate_outliers", data)
+
+    limit = _t2_limit_of_a_fitted_row(0.95, 2, 25)
+    for_new_rows = 2 * (25**2 - 1) / (25 * 23) * stats.f.ppf(0.95, 2, 23)
+    for key in ("outlier_indices", "outlier_details", "t2_limit", "t2_limit_note", "spe_limit"):
+        assert fitted[key] == detected[key]
+    assert fitted["t2_limit"] == pytest.approx(limit, rel=1e-12)
+    (record,) = [entry for entry in fitted["outlier_details"] if entry["observation"] == 7]
+    assert limit < record["hotellings_t2"] < for_new_rows
+    assert "hotellings_t2" in record["outlier_types"]
+    assert record["hotellings_t2_limit"] == fitted["t2_limit"]
+
+
+def test_the_result_says_which_t2_limit_it_holds() -> None:
+    """Every record and the result name the level and the rows judged, with and without an outlier."""
+    data = {"data": _X.tolist(), "n_components": 2}
+    says = "limit for the rows the model was fitted to, from the beta distribution"
+    fitted = execute_tool_call("fit_pca", data)
+    at_99_7 = execute_tool_call("detect_multivariate_outliers", {**data, "conf_level": 0.997})
+    assert fitted["t2_limit_note"].startswith(f"95% {says}")
+    assert at_99_7["t2_limit_note"].startswith(f"99.7% {says}")
+    assert at_99_7["t2_limit"] == pytest.approx(_t2_limit_of_a_fitted_row(0.997, 2, 20), rel=1e-12)
+    for result in (fitted, at_99_7):
+        notes = [entry["hotellings_t2_limit_note"] for entry in result["outlier_details"]]
+        assert notes == [result["t2_limit_note"]] * len(result["outlier_indices"])
+    assert "for the rows the model was fitted to" in _description("fit_pca")
 
 
 # ---------------------------------------------------------------------------
