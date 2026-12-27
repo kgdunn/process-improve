@@ -92,3 +92,21 @@ def test_a_limit_that_is_given_stands_and_the_other_is_the_model_s(limits: dict,
     corner = 10.0 + 1 + 4
     drawn = spec.panels[0].layers[0].style["z_matrix"][-1][-1]
     assert drawn == pytest.approx(min(max((corner - low) / (high - low), 0.0), 1.0))
+
+
+@pytest.mark.parametrize("at", [-1.0, 0.0, 0.5])
+def test_the_steepest_path_goes_the_way_the_model_rises_where_the_others_are_held(at: float) -> None:
+    """Of y = 1 + A + B + 2 A C the slopes are 1 + 2 C along A and 1 along B."""
+    terms = [("Intercept", 1.0), ("A", 1.0), ("B", 1.0), ("A:C", 2.0)]
+    fit = {
+        "coefficients": [{"term": term, "coefficient": value} for term, value in terms],
+        "model_summary": {"formula": "y ~ A + B + A:C"},
+    }
+    asked = {"analysis_results": fit, "factors_to_plot": ["A", "B"], "hold_values": {"C": at}}
+    spec = create_plot("steepest_ascent_path", **asked).to_spec()
+    slopes = {"A": 1 + 2 * at, "B": 1.0}
+    assert spec.metadata["direction_vector"] == pytest.approx(slopes)
+    size = (slopes["A"] ** 2 + slopes["B"] ** 2) ** 0.5
+    last = [layer.data[-1]["coded_level"] for layer in spec.panels[1].layers]
+    assert last == pytest.approx([5 * slope / size for slope in slopes.values()]), "ten steps of half a coded unit"
+    assert spec.panels[0].layers[0].data[-1]["predicted"] == pytest.approx(1 + 5 * size)

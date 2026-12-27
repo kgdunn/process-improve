@@ -557,13 +557,13 @@ class FittedModel:
         coded = {name: points[:, j] for j, name in enumerate(factors)}
         return self.matrix(self.settings(held, coded, len(points)), len(points))
 
-    def slopes_at_center(self, factors: Sequence[str]) -> dict[str, float]:
-        """Return the model's slope along each of some factors at the center, per coded unit."""
+    def slopes_at_center(self, factors: Sequence[str], held: dict[str, Any]) -> dict[str, float]:
+        """Return the model's slope along each of some factors at their center, the others held, per coded unit."""
         slopes = {}
         for j, name in enumerate(factors):
             steps = np.zeros((6, len(factors)))
             steps[:, j] = [1, -1, 0.5, -0.5, 0.25, -0.25]
-            y = self._terms_at(factors, {}, steps) @ self.values
+            y = self._terms_at(factors, held, steps) @ self.values
             whole, half, quarter = (y[0] - y[1]) / 2, y[2] - y[3], 2 * (y[4] - y[5])
             slopes[name] = float((64 * quarter - 20 * half + whole) / 45)  # exact for a polynomial of order six
         return slopes

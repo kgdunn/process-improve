@@ -600,6 +600,8 @@ class SteepestAscentPathPlot(BasePlot):
     Shows the trajectory from the design center along the steepest
     ascent direction derived from a first-order model.  Displays both
     the path in factor space and the predicted response along the path.
+    The other factors are held at their ``hold_values`` entry, or at their center:
+    an interaction with a held factor turns the direction.
 
     Data sources
     ------------
@@ -741,7 +743,7 @@ class SteepestAscentPathPlot(BasePlot):
             return None
 
         # The slopes at the center, per coded unit: a first-order model's linear coefficients.
-        direction_vec = model.slopes_at_center(factors)
+        direction_vec = model.slopes_at_center(factors, self.hold_values)
 
         norm = sum(v**2 for v in direction_vec.values()) ** 0.5
         if norm == 0:
