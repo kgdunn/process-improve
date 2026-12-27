@@ -115,9 +115,9 @@ Build a table like this, one row per factor:
 For each factor, also record:
 
 - Is it **hard to change** in sequential order?  (If yes, you may need
-  to group runs and treat the factor as a block.)
-- Is it forced to be the same across an entire batch?  (Same as
-  *blocking* with an unavoidable structure.)
+  to group runs: a *split-plot* design, see :ref:`split-plot-analysis`.)
+- Is it forced to be the same across an entire batch?  (Also a
+  split-plot structure, with the batch as the group.)
 - What does your physical understanding say each factor should do to
   the outcome?  (Predicting outcomes *before* running runs is the
   single best habit in DoE - see Modules 6 and 7.)
@@ -142,7 +142,7 @@ For each disturbance, decide:
   include it in the analysis (Module 5).
 - Can you neither measure nor control it?  Treat it as a true
   **disturbance** and design to minimize its bias (randomize run
-  order, see Module 6).
+  order; Module 5 says what happens when you do not).
 - Is it a *nuisance factor* you can control?  Block on it.
 
 What success looks like
@@ -166,15 +166,15 @@ The yogurt 2x2 study in Module 1 fills in this template as follows:
 
 ::
 
-    Objective:   maximize tasting-panel mouth-feel score (1-10).
-    Outcome:     mouth-feel score; coarse, integer-valued, noise approx 1 unit.
+    Objective:   maximize the taste rating (1-10).
+    Outcome:     taste rating; coarse, integer-valued, noise approx 1 unit.
     Type:        characterization (find the recipe that maximizes taste).
     Practicalities: ~24 hrs per run (fermentation), no monetary cost,
                  no batching constraint.
     Factors:
         A: fat content of starter (numeric, 0% to 2%).
         B: fermentation time (numeric, 10 to 16 hrs).
-    Disturbances: room temperature; bacterial-culture batch (block).
+    Disturbances: room temperature; bacterial culture (one batch for all runs).
     Success:     a recipe scoring >= 9 reliably; next decision is
                  whether to put it into the production schedule.
 
@@ -186,7 +186,6 @@ See also
 
 - :doc:`01_two_factor_mindset` - first worked solution that uses the
   template above.
-- :doc:`06_power_and_evaluation` - blocking, covariates, and the
-  trade-off table.
+- :doc:`06_power_and_evaluation` - blocking and the trade-off table.
 - :doc:`08_multiresponse_confirmation` - the full course-wide concept
   review.

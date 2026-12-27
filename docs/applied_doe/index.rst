@@ -38,7 +38,7 @@ Phase B. Full factorial designs
 -------------------------------
 
 Scaling up to three and more factors, reading effects and interactions, and
-diagnosing the model that comes out.
+reducing the model that comes out.
 
 .. toctree::
    :maxdepth: 1
@@ -49,8 +49,8 @@ diagnosing the model that comes out.
 Phase C. Doing less, learning more
 ----------------------------------
 
-Screening designs when you cannot afford a full factorial, and judging
-whether a design is worth running before you spend the budget.
+Screening designs when you cannot afford a full factorial, and choosing one
+from the trade-off table before you spend the budget.
 
 .. toctree::
    :maxdepth: 1
@@ -62,7 +62,7 @@ Phase D. Optimization
 ---------------------
 
 Moving from a screening study to an optimum, including response surfaces,
-steepest ascent, and balancing multiple responses.
+confirmation runs, and balancing multiple responses.
 
 .. toctree::
    :maxdepth: 1
