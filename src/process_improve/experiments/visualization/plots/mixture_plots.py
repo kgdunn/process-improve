@@ -472,6 +472,19 @@ def _contour_layers(surface: np.ndarray, response: str) -> tuple[list[LayerSpec]
     return layers, drawn_levels
 
 
+def _marked_blends(fractions: np.ndarray, name: str) -> LayerSpec:
+    """Return the layer that marks some points of the triangle in gray."""
+    return LayerSpec(
+        mark=MarkType.scatter,
+        data=[{"x": px, "y": py} for px, py in _on_page(fractions).tolist()],
+        x=Encoding(field="x"),
+        y=Encoding(field="y"),
+        name=name,
+        color=CANNOT_RUN_FILL,
+        style={"size": 4, "hoverinfo": "skip"},
+    )
+
+
 @register_plot("ternary")
 class TernaryPlot(BasePlot):
     """The fitted response of a blend over a triangle of three of its components.
@@ -493,10 +506,16 @@ class TernaryPlot(BasePlot):
       of mixture components, with their bounds and any constraints) leaves out the fitted
       response where a blend cannot be run, and marks those blends in gray. A run with
       less of a component than its lower bound is off the triangle, and is not drawn.
+    - **Beyond the runs**: a blend with more or less of a component than any run had is a place
+      where no run supports the model. The fitted response is drawn there too. Without a
+      ``region`` those blends are marked in gray, and the runs' range of each component is what
+      they are judged by.
 
     The chart's metadata holds the ``components`` drawn, the proportions ``held``, the
     ``levels`` of the contours, the ``lowest`` and ``highest`` fitted response over the
-    triangle with their blends, ``n_runs`` drawn, and ``cannot_run_fraction``.
+    triangle with their blends, each with whether it is ``beyond_the_runs`` (None without
+    ``design_data``), ``n_runs`` drawn, ``cannot_run_fraction``, and ``beyond_the_runs_fraction``
+    of the blends drawn.
     """
 
     def _mixture_region(self, names: list[str]) -> DesignRegion | None:
@@ -602,24 +621,22 @@ class TernaryPlot(BasePlot):
         titles = [self.factor_labels.get(name, name) for name in triangle.shown]
         layers = _frame_layers(titles, triangle.low, triangle.span)
         if not can_run.all():
-            layers.append(
-                LayerSpec(
-                    mark=MarkType.scatter,
-                    data=[{"x": px, "y": py} for px, py in _on_page(fractions[~can_run]).tolist()],
-                    x=Encoding(field="x"),
-                    y=Encoding(field="y"),
-                    name="Cannot be run",
-                    color=CANNOT_RUN_FILL,
-                    style={"size": 4, "hoverinfo": "skip"},
-                )
-            )
+            layers.append(_marked_blends(fractions[~can_run], "Cannot be run"))
+        # No run supports the fit at a blend with more, or less, of a component than every run has.
+        beyond = None
+        if blends is not None:
+            low, high = blends[names].min() - 1e-6, blends[names].max() + 1e-6
+            beyond = ((lattice[names] < low) | (lattice[names] > high)).any(axis=1).to_numpy()
+            if region is None and beyond.any():
+                layers.append(_marked_blends(fractions[beyond], "Beyond the runs"))
         contours, levels = _contour_layers(surface, response)
         layers += contours
         if blends is not None:
             layers.append(self._runs_layer(triangle, blends, _response_name(self)))
 
         def at_blend(index: int) -> dict[str, Any]:
-            return {"blend": lattice.iloc[index].to_dict(), "response": float(fitted[index])}
+            found = {"blend": lattice.iloc[index].to_dict(), "response": float(fitted[index])}
+            return found | {"beyond_the_runs": None if beyond is None else bool(beyond[index])}
 
         held = "".join(f", {name} held at {value:.3g}" for name, value in triangle.held.items())
         return ChartSpec(
@@ -634,5 +651,6 @@ class TernaryPlot(BasePlot):
                 "highest": at_blend(int(np.nanargmax(fitted))),
                 "n_runs": len(layers[-1].data) if blends is not None else 0,
                 "cannot_run_fraction": float(np.mean(~can_run)),
+                "beyond_the_runs_fraction": None if beyond is None else float(np.mean(beyond[can_run])),
             },
         )

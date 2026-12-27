@@ -12,7 +12,7 @@ the plots' own:
 from __future__ import annotations
 
 import itertools
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -485,6 +485,56 @@ class TestTernary:
 def spec() -> ChartSpec:
     """Draw the triangle of the blend within bounds and a limit."""
     return _spec("ternary", _bounded_runs(), region=_region())
+
+
+class TestBeyondTheRuns:
+    """Runs over part of the simplex: the fit is drawn over all of the triangle, and marked where no run supports it."""
+
+    RUNS = pd.DataFrame({"A": [0, 0.1, 0, 0.1, 0.05], "B": [0.3, 0.3, 0.6, 0.6, 0.45]}).assign(
+        C=lambda d: 1 - d["A"] - d["B"]
+    )
+    FIT: ClassVar[dict[str, Any]] = {
+        "coefficients": [{"term": n, "coefficient": c} for n, c in (("A", 50.0), ("B", 5.0), ("C", 8.0))],
+        "factor_names": ["A", "B", "C"],
+    }
+
+    def _drawn(self, **options: Any) -> ChartSpec:  # noqa: ANN401
+        rows = self.RUNS.to_dict("records")
+        return create_plot("ternary", analysis_results=self.FIT, design_data=rows, **options).to_spec()
+
+    def test_the_highest_response_is_said_to_be_beyond_the_runs(self) -> None:
+        """The best blend drawn has A at 0.4, four times the most that was run."""
+        spec = self._drawn()
+        highest = spec.metadata["highest"]
+        assert highest["blend"] == pytest.approx({"A": 0.4, "B": 0.3, "C": 0.3})
+        assert highest["response"] == pytest.approx(50 * 0.4 + 5 * 0.3 + 8 * 0.3)
+        assert highest["beyond_the_runs"] is True
+        lattice = np.array([(i, j, 60 - i - j) for i in range(61) for j in range(61 - i)]) / 60
+        blends = np.array([0, 0.3, 0.3]) + 0.4 * lattice
+        low, high = self.RUNS.to_numpy().min(axis=0), self.RUNS.to_numpy().max(axis=0)
+        beyond = ((blends < low - 1e-6) | (blends > high + 1e-6)).any(axis=1)
+        gray = _fractions(_layer(spec, "Beyond the runs").data)
+        assert sorted(map(tuple, gray.round(9))) == sorted(map(tuple, lattice[beyond].round(9)))
+        assert spec.metadata["beyond_the_runs_fraction"] == pytest.approx(beyond.mean())
+
+    def test_a_region_is_marked_by_its_own_limits_and_the_highest_still_says_where_it_is(self) -> None:
+        limits = {"A": (0, 0.2), "B": (0.3, 0.6), "C": (0.3, 0.7)}
+        factors = [Factor(name=name, type="mixture", low=low, high=high) for name, (low, high) in limits.items()]
+        spec = self._drawn(region=DesignRegion(factors))
+        assert "Beyond the runs" not in [layer.name for layer in spec.panels[0].layers]
+        assert spec.metadata["highest"]["blend"]["A"] == pytest.approx(0.2)
+        assert spec.metadata["highest"]["beyond_the_runs"] is True
+        assert spec.metadata["lowest"]["beyond_the_runs"] is False
+
+    def test_runs_over_the_whole_simplex_leave_nothing_beyond_them(self, yarn: dict[str, Any]) -> None:
+        spec = _spec("ternary", _YARN, yarn)
+        assert "Beyond the runs" not in [layer.name for layer in spec.panels[0].layers]
+        assert spec.metadata["beyond_the_runs_fraction"] == 0.0
+        assert spec.metadata["highest"]["beyond_the_runs"] is False
+
+    def test_without_the_runs_nothing_is_said_of_them(self) -> None:
+        metadata = create_plot("ternary", analysis_results=self.FIT).to_spec().metadata
+        assert (metadata["beyond_the_runs_fraction"], metadata["highest"]["beyond_the_runs"]) == (None, None)
 
 
 class TestTernaryRegion:
