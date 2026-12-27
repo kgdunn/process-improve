@@ -20,12 +20,16 @@ import hashlib
 import io
 import math
 import re
+import warnings
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import numpy as np
 import pandas as pd
+
+from process_improve._warnings import user_stacklevel
 
 from ._expressions import Expression, is_condition, python_literal
 
@@ -47,6 +51,16 @@ TRANSFORMS: dict[str, tuple[str, float | None]] = {
     "logit": ("log({x} / (1 - {x}))", None),
     "neglog": ("sign({x}) * log1p(abs({x}))", None),
     "power": ("sign({x}) * abs({x}) ** {c}", 0.5),
+}
+
+#: The values each of them takes: another becomes a missing cell, or infinity at the end of the range.
+_DOMAINS: dict[str, str] = {
+    "log": "takes values above 0 (after adding the 'constant', which defaults to 0)",
+    "log10": "takes values above 0 (after adding the 'constant', which defaults to 0)",
+    "sqrt": "takes values of 0 or more",
+    "reciprocal": "takes values other than 0",
+    "logit": "takes values between 0 and 1",
+    "power": "takes values other than 0 when its 'constant' is negative",
 }
 
 RowId = int | float | str
@@ -106,6 +120,13 @@ def _has_columns(df: pd.DataFrame, columns: Sequence[str]) -> None:
     missing = [c for c in columns if c not in df.columns]
     if missing:
         raise ValueError(f"The table has no column {_names(missing)}.")
+
+
+def _as_numbers(values: pd.Series) -> np.ndarray:
+    """Return a column as floats, NaN where a cell is missing; a text or a date is 0, as it is no missing number."""
+    if pd.api.types.is_numeric_dtype(values):
+        return values.to_numpy(dtype=float, na_value=np.nan)
+    return np.where(values.isna(), np.nan, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -519,6 +540,45 @@ class SourceFile:
         return cls(name=_text(data, "name"), format=_text(data, "format", default="csv"), options=options, sha256=sha)
 
 
+def _values_lost(step: Step, before: pd.DataFrame, after: pd.DataFrame) -> dict[str, Any] | None:
+    """Count the rows for which a computed column has no number although every value it reads is one.
+
+    Returns
+    -------
+    dict or None
+        ``column``, ``n_missing``, ``n_infinite`` and ``n_rows``; None when there is no such row, or the step
+        computes no column of numbers.
+    """
+    made = step._target() if isinstance(step, Transform) else step
+    if not isinstance(made, AddColumn) or after[made.name].dtype.kind != "f":
+        return None
+    numbers = _as_numbers(after[made.name])
+    read = [_as_numbers(before[name]) for name in Expression(made.expression, before.columns).columns]
+    known = np.all([np.isfinite(values) for values in read], axis=0) if read else np.ones(len(numbers), dtype=bool)
+    n_missing, n_infinite = int(np.sum(known & np.isnan(numbers))), int(np.sum(known & np.isinf(numbers)))
+    if not n_missing + n_infinite:
+        return None
+    return {"column": made.name, "n_missing": n_missing, "n_infinite": n_infinite, "n_rows": len(numbers)}
+
+
+def _warn_of_values_lost(lost: dict[str, Any], step: Step) -> None:
+    """Warn of a step that gave no number for some rows, which the table then holds as missing or infinite."""
+    kinds = {"a missing cell": lost["n_missing"], "infinity": lost["n_infinite"]}
+    counts = " and ".join(f"{kind} in {n} of {lost['n_rows']} rows" for kind, n in kinds.items() if n)
+    if isinstance(step, Transform) and step.function in _DOMAINS:
+        why = f"{step.function} {_DOMAINS[step.function]}"
+        if lost["n_infinite"]:
+            why += ", and a result too large to hold is infinity"
+    else:
+        why = "a division by 0, a number too large to hold, or a value outside those a function takes"
+    warnings.warn(
+        f"Step {lost['step']} ({lost['description']}) gave {counts} of the column {lost['column']!r}, where every "
+        f"value it reads is a number: {why}. A model estimates a missing cell, and cannot take infinity.",
+        UserWarning,
+        stacklevel=user_stacklevel(),
+    )
+
+
 @dataclass(frozen=True)
 class Recipe:
     """A source and the steps that refine it into the table an analysis uses.
@@ -544,17 +604,31 @@ class Recipe:
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
         """Run every step on ``df`` (the source's table), which is not modified.
 
+        A computed column, or a transform, that gives no number where its inputs are numbers (the
+        logarithm of a negative value, a division by a cell that is 0) leaves a missing cell or
+        infinity there, as pandas does, with a ``UserWarning`` that names the step and counts the rows.
+
         Raises
         ------
         ValueError
-            Naming the step that failed and why.
+            Naming the step that failed and why, a division of one constant by 0 included.
         """
+        return self._applied(df)[0]
+
+    def _applied(self, df: pd.DataFrame) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+        """Run every step on ``df``; return the table, and each step that gave no number for some rows."""
+        lost = []
         for number, step in enumerate(self.steps, start=1):
+            before = df
             try:
                 df = step.apply(df)
-            except (KeyError, TypeError, ValueError) as error:
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:  # the last for 1 / 0, both constants
                 raise ValueError(f"Step {number} ({step.describe()}) failed: {error}") from error
-        return df
+            found = _values_lost(step, before, df)
+            if found:
+                lost.append({"step": number, "description": step.describe(), **found})
+                _warn_of_values_lost(lost[-1], step)
+        return df, lost
 
     def run(self, content: bytes | str | Path) -> pd.DataFrame:
         """Read the source from its content or path, then run every step."""

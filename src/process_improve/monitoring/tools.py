@@ -55,7 +55,11 @@ class ControlChartInput(BaseModel):
     )
     style: Literal["robust", "regular"] = Field(
         "robust",
-        description="'robust' (default): uses median/MAD. 'regular': uses mean/std.",
+        description=(
+            "How the shewhart, ewma and cusum charts estimate the target and the spread. 'robust' (default): median "
+            "and MAD. 'regular': mean and std. The holt_winters chart does not read it: its estimates are robust, "
+            "and for fewer than 10 values they are the median and the std."
+        ),
     )
 
 
@@ -64,14 +68,17 @@ class ControlChartInput(BaseModel):
     description=(
         "Build a control chart for a sequence of numeric observations and identify out-of-control points. "
         "Supports Shewhart (xbar), Holt-Winters (HW), EWMA and CUSUM chart types; the Holt-Winters chart "
-        "blends Shewhart and CUSUM-like behavior through its smoothing parameters. For the EWMA chart the "
-        "limits are the steady-state limits of the EWMA statistic, and a point is out of control when "
-        "the statistic, not the observation, is outside them. The CUSUM chart has no limits on the "
+        "blends Shewhart and CUSUM-like behavior through its smoothing parameters. For the EWMA chart "
+        "a point is out of control when the EWMA statistic, not the observation, is outside the limits of its own "
+        "sample, `ewma_upper_limits` and `ewma_lower_limits`, one value per observation. They are narrower for the "
+        "first samples and widen to `upper_control_limit` and `lower_control_limit`, the steady-state limits, so an "
+        "early point can be out of control inside those two. The CUSUM chart has no limits on the "
         "observations: a point is out of control when the upper or lower cumulative sum exceeds the "
         "decision interval, and each alarm in `cusum_alarms` gives its direction, the sample where the "
         "shift is estimated to have started, and the estimated new mean. "
-        "The robust style (default) uses median and MAD instead of mean and std, making it resistant "
-        "to outliers in the Phase-I data. "
+        "For the Shewhart, EWMA and CUSUM charts the robust style (default) uses median and MAD instead of mean and "
+        "std, making them resistant to outliers in the Phase-I data; the Holt-Winters chart, the default chart_type, "
+        "has robust estimates of its own and does not read style. "
         "Returns the calculated target (center line), upper and lower control limits, and indices of "
         "any out-of-control observations."
     ),
@@ -136,6 +143,9 @@ def control_chart(spec: ControlChartInput) -> dict[str, Any]:
         if is_ewma:
             result["ewma_weight"] = cc.ld_1
             result["out_of_control_ewma"] = cc.df["ewma"].to_numpy()[ooc_indices]
+            # The limits each point is judged against: upper_control_limit is their steady-state value.
+            result["ewma_upper_limits"] = cc.df["ewma_ucl"].to_numpy()
+            result["ewma_lower_limits"] = cc.df["ewma_lcl"].to_numpy()
         if is_cusum and s is not None:
             # The sums are compared with the decision interval, not the observations with limits.
             result["reference_value"] = cc.k * s
@@ -188,7 +198,10 @@ class ProcessCapabilityInput(BaseModel):
         "specification limits. Cpk measures how well a process fits within its specification "
         "limits, accounting for process centering. "
         "A Cpk >= 1.33 is generally considered capable; Cpk >= 1.67 is excellent. "
-        "Cpk < 1.0 means the process is producing out-of-spec output. "
+        "Cpk < 1.0 is by convention not capable: the nearer limit is less than three standard deviations "
+        "from the center, or the center is beyond it (a Cpk below 0), so that more than 0.13% of a normal process "
+        "lies beyond the limit. "
+        "It is an expectation and not a count: no measurement need be out of specification. "
         "Provide at least one of lower_spec or upper_spec. "
         "Also returns rsd, the relative standard deviation of the measurements as a percentage: 100 x Sn / median, "
         "or 100 x standard deviation / mean when robust is false."
@@ -229,8 +242,13 @@ def process_capability(spec: ProcessCapabilityInput) -> dict[str, Any]:
             interpretation = f"Cpk = {cpk_float:.3f}. Good capability - process fits within spec limits."
         elif cpk_float >= 1.0:
             interpretation = f"Cpk = {cpk_float:.3f}. Marginal capability - process barely fits within spec limits."
+        elif cpk_float < 0:
+            interpretation = f"Cpk = {cpk_float:.3f}. Poor capability - the center of the process is out of spec."
         else:
-            interpretation = f"Cpk = {cpk_float:.3f}. Poor capability - process is producing out-of-spec output."
+            interpretation = (
+                f"Cpk = {cpk_float:.3f}. Poor capability - the nearer spec limit is within 3 standard deviations of "
+                "the center."
+            )
 
         return clean(
             {

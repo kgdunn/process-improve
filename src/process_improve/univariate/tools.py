@@ -146,7 +146,11 @@ class DetectOutliersInput(BaseModel):
         0.05,
         gt=0,
         lt=1,
-        description="Significance level for each individual test (default 0.05).",
+        description=(
+            "Significance level of the test as a whole (default 0.05): the chance of finding any outlier in normal "
+            "data that have none, however many are searched for. It holds when robust_variant is false, and for about "
+            "25 values or more: with 10 values and a search for five, the chance is 13%, not 5%."
+        ),
     )
     robust_variant: bool = Field(
         False,
@@ -165,8 +169,9 @@ class DetectOutliersInput(BaseModel):
         "Detect outliers in a list of numeric values using the Generalized ESD (Extreme Studentized "
         "Deviate) test. "
         "Returns the zero-based indices and values of any detected outliers. "
-        "The robust variant (default) uses the median and MAD instead of mean and std, making the "
-        "test itself resistant to the influence of the very outliers it is trying to detect. "
+        "The default is the classical test, on the mean and std. The robust variant (robust_variant=true) uses the "
+        "median and MAD, which the outliers searched for do not move, but it also flags points of clean data more "
+        "often than alpha says: use it to screen, not as a test. "
         "Set max_outliers_to_detect to at least the number of outliers you suspect; the algorithm "
         "will find the actual count up to that limit."
     ),
@@ -178,8 +183,8 @@ class DetectOutliersInput(BaseModel):
     # "Find up to 3 outliers at the 1% level in my data"
         -> ``detect_outliers(values=[...], max_outliers_to_detect=3, alpha=0.01)``
 
-    # "Run a classical (non-robust) outlier test"
-        -> ``detect_outliers(values=[...], robust_variant=False)``
+    # "Screen my data for outliers with the median and MAD"
+        -> ``detect_outliers(values=[...], robust_variant=True)``
     """,
     category="univariate",
 )
@@ -346,6 +351,8 @@ class NormalityTestInput(BaseModel):
         "A p-value below the significance threshold (default 0.05) provides evidence AGAINST "
         "normality. Failure to reject does not prove normality - it merely means the data are "
         "not inconsistent with it. "
+        "Values that are all equal cannot be tested: the statistic and the p-value are then null, and the "
+        "interpretation says so. "
         "Use this to decide whether robust or classical statistics are more appropriate."
     ),
     input_model=NormalityTestInput,
@@ -366,18 +373,24 @@ def normality_test(spec: NormalityTestInput) -> dict:
     arr_clean = arr[~np.isnan(arr)]
     stat, p_value = shapiro(arr_clean)
     is_normal = bool(p_value >= spec.alpha)
+    if np.ptp(arr_clean) == 0:
+        interpretation = "The values are all equal, so they have no distribution to test: no evidence either way."
+    elif is_normal:
+        interpretation = (
+            f"At the {spec.alpha:.0%} significance level, the data appear consistent with a normal distribution."
+        )
+    else:
+        interpretation = (
+            f"At the {spec.alpha:.0%} significance level, there is evidence that the data "
+            f"are NOT normally distributed (p={p_value:.4f}). Consider using robust methods."
+        )
     return clean(
         {
             "statistic": float(stat),
             "p_value": float(p_value),
             "alpha": spec.alpha,
             "is_normal": is_normal,
-            "interpretation": (
-                f"At the {spec.alpha:.0%} significance level, the data appear consistent with a normal distribution."
-                if is_normal
-                else f"At the {spec.alpha:.0%} significance level, there is evidence that the data "
-                f"are NOT normally distributed (p={p_value:.4f}). Consider using robust methods."
-            ),
+            "interpretation": interpretation,
         }
     )
 
