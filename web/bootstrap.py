@@ -6931,9 +6931,12 @@ _DESIGN_EXPERT_ABOVE = re.compile(r"(?i)^(factor|response) \d+$")
 #: A heading that ends in its units: "Temp (degC)" or "Yield [%]".
 _WITH_UNITS = re.compile(r"^(.*?)\s*[\(\[]\s*([^\)\]]{1,32})\s*[\)\]]\s*$")
 
-#: How strongly two factors must move together before the page says so, and before it says they cannot be separated.
+#: How strongly two factors must move together before the page says so, and before it says they can hardly be separated.
 MOVED_TOGETHER = 0.7
 NOT_SEPARABLE = 0.95
+#: Past this correlation two terms are one column to the runs, and no number of runs like them tells the two apart;
+#: short of it, enough runs do. Mirrors logic.js's ONE_COLUMN, for the words of the correlation map.
+ONE_COLUMN = 0.999
 
 
 class _Typed(float):
@@ -7474,6 +7477,8 @@ def _moved_together(coded: pd.DataFrame) -> list[str]:
         f"{a} and {b} moved together in these runs (correlation {_correlation_words(size)}): "
         + (
             "their effects cannot be told apart."
+            if size > ONE_COLUMN
+            else "their effects can hardly be told apart, each known much less precisely than alone."
             if size >= NOT_SEPARABLE
             else "their effects are known less precisely than either alone would be."
         )

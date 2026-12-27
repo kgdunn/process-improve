@@ -206,3 +206,30 @@ def test_main_effects_are_clear_of_interactions_only_where_none_moves_with_one(a
     regular, clear = notes_of(api, design_type="fractional_factorial", factors=factors[:4], resolution=4)
     assert largest_partial(regular, names[:4]) == pytest.approx(0, abs=1e-12)
     assert clear.startswith("Main effects are clear of two-factor interactions, which are aliased with each other: ")
+
+
+# ------------------------------------------------------------------------------------------- a table of records
+def notes_of_records(api, a: np.ndarray, b: np.ndarray, y: np.ndarray) -> list[str]:
+    """Import a table of records of A and B, and return the study's notes on what they cannot show."""
+    lines = [f"{i:.4f},{j:.4f},{k:.4f}" for i, j, k in zip(a, b, y, strict=True)]
+    table = api.ok("api_read_table", {"text": "\n".join(["A,B,y", *lines])})
+    made = api.ok("api_import_study", {"columns": table["columns"], "rows": table["rows"]})
+    return [note for note in made["notes"] if "moved together" in note]
+
+
+def test_two_factors_that_nearly_moved_together_are_not_said_to_be_inseparable(api, bootstrap):
+    """At a correlation of 0.96, 60 runs with little noise tell A from B: only one column to the runs cannot be."""
+    rng = np.random.default_rng(3)
+    a = rng.normal(size=60)
+    b = 0.96 * a + np.sqrt(1 - 0.96**2) * rng.normal(size=60)
+    y = 10 + 2 * a - 2 * b + 0.2 * rng.normal(size=60)
+    assert np.corrcoef(a, b)[0, 1] > bootstrap.NOT_SEPARABLE
+    assert max(sm.OLS(y, sm.add_constant(np.column_stack([a, b]))).fit().pvalues[1:]) < 1e-20
+    (nearly,) = notes_of_records(api, a, b, y)
+    assert nearly == (
+        "A and B moved together in these runs (correlation 0.96): their effects can hardly be told apart, "
+        "each known much less precisely than alone."
+    )
+    (same,) = notes_of_records(api, a, 3 * a + 1, y)
+    assert same.endswith("their effects cannot be told apart.")
+    assert f"const ONE_COLUMN = {bootstrap.ONE_COLUMN};" in source("logic.js"), "as the correlation map words it"
