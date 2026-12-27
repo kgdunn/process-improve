@@ -159,3 +159,53 @@ def test_a_session_saved_without_a_level_is_read_at_the_default(session: dict) -
     result = execute_tool_call("mva_predict", {"session": fitted["session"], "model": "M1"})
     assert result["conf_level"] == 0.95
     assert result["limits"] == fitted["model"]["limits"]
+
+
+# ---------------------------------------------------------------------------
+# analyze_experiment: which fit model_summary describes (INF-02)
+# ---------------------------------------------------------------------------
+
+#: Two whole plots of each setting of A, each with one run at either setting of B; ``y`` is a count.
+_PLOTS = [
+    {"WholePlot": plot, "A": a, "B": b, "y": y}
+    for plot, a, b, y in [
+        (1, -1, -1, 6), (1, -1, 1, 9), (2, 1, -1, 14), (2, 1, 1, 22),
+        (3, -1, -1, 8), (3, -1, 1, 10), (4, 1, -1, 13), (4, 1, 1, 25),
+    ]
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("analysis", "options"),
+    [("glm", {"family": "poisson"}), ("split_plot", {}), ("split_plot", {"transform": "log"})],
+)
+def test_model_summary_names_the_least_squares_fit_it_describes(analysis: str, options: dict) -> None:
+    """Beside a model with a fit of its own, the summary is that of least squares, and says so."""
+    result = execute_tool_call(
+        "analyze_experiment",
+        {
+            "design_matrix": _PLOTS,
+            "response_column": "y",
+            "model": "main_effects",
+            "analysis_type": ["anova", analysis],
+            **options,
+        },
+    )
+    summary = result["model_summary"]
+    y = np.array([run["y"] for run in _PLOTS], dtype=float)
+    y = np.log(y) if options.get("transform") else y
+    x = np.column_stack([np.ones(8), [run["A"] for run in _PLOTS], [run["B"] for run in _PLOTS]])
+    residual = y - x @ np.linalg.lstsq(x, y, rcond=None)[0]
+    assert summary["r_squared"] == pytest.approx(1 - residual @ residual / ((y - y.mean()) @ (y - y.mean())))
+    assert summary["fit"].startswith(
+        "Ordinary least squares on the transformed response"
+        if options.get("transform")
+        else "Ordinary least squares on"
+    )
+    assert f"'{analysis}'" in summary["fit"]
+
+
+def test_a_summary_with_nothing_beside_it_needs_no_name() -> None:
+    """Without a model of its own among the analyses, the summary is as it was."""
+    arguments = {"design_matrix": _PLOTS, "response_column": "y", "model": "main_effects", "analysis_type": "anova"}
+    assert "fit" not in execute_tool_call("analyze_experiment", arguments)["model_summary"]
