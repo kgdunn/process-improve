@@ -116,9 +116,9 @@ print([(stage["design_type"], stage["estimated_runs"]) for stage in strategy["st
 
 ## Quick start: real data, real answers
 
-The examples below use measurements from a low-density polyethylene reactor: 54 runs,
-14 process variables and 5 quality measurements of the polymer. The last four runs come
-from a process upset. Paste the blocks in order and you get the numbers in the comments.
+Most examples below use simulated data from a low-density polyethylene process: 54 runs,
+14 process variables and 5 quality variables of the polymer. In the last four runs a
+process fault develops. Paste the blocks in order and you get the numbers in the comments.
 
 ### Is this observation normal, and which variable moved?
 

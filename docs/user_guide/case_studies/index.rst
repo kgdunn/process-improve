@@ -1,7 +1,7 @@
 Case studies
 ============
 
-End-to-end worked analyses on real datasets. Each case study is a single
+End-to-end worked analyses on measured and simulated datasets. Each case study is a single
 script or notebook that runs against live data hosted at
 `openmv.net <https://openmv.net/>`_, so you can re-execute and modify it
 locally with no extra setup.
