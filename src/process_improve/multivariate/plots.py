@@ -16,7 +16,7 @@ from sklearn.base import BaseEstimator
 from ._common import fitted_rows
 from ._diagnostics import meda as _meda
 from ._diagnostics import omeda as _omeda
-from ._limits import JudgedRows, hotellings_t2_limit, spe_calculation
+from ._limits import JudgedRows, _judged_rows, hotellings_t2_limit, spe_calculation
 
 try:
     import plotly.graph_objects as go
@@ -399,7 +399,7 @@ def score_plot(  # noqa: PLR0913
                 go.Scatter(
                     x=ellipse[0],
                     y=ellipse[1],
-                    name=f"Hotelling's T^2 [{setdict['ellipse_conf_level'] * 100:.4g}%]",
+                    name=f"Hotelling's T^2 [{_percent(setdict['ellipse_conf_level'])}]",
                     mode="lines",
                     line=dict(
                         color=LIMIT_LINE_COLOR,
@@ -590,6 +590,18 @@ def loading_plot(
     return fig
 
 
+def _percent(conf_level: float) -> str:
+    """Return a level as a percentage with every digit it was given: "95%", "99.73%", "99.99%" (#1971)."""
+    return f"{100 * conf_level:.10g}%"
+
+
+def _limit_in_title(setdict: dict[str, typing.Any], judged_rows: JudgedRows) -> str:
+    """Return the end of an SPE or T2 plot's default title: the level of the limit drawn and the rows it judges."""
+    if not setdict["show_limit"]:
+        return ""
+    return f", with the {_percent(setdict['conf_level'])} confidence limit for {judged_rows} rows"
+
+
 def _draw_limit(fig: go.Figure, setdict: dict[str, typing.Any], limit: Callable[[], float]) -> None:
     """Draw the confidence-limit line of an SPE or T2 plot, if ``setdict["show_limit"]`` asks for it.
 
@@ -598,7 +610,7 @@ def _draw_limit(fig: go.Figure, setdict: dict[str, typing.Any], limit: Callable[
     """
     if not setdict["show_limit"]:
         return
-    name = f"{setdict['conf_level'] * 100:.3g}% limit"
+    name = f"{_percent(setdict['conf_level'])} limit"
     fig.add_hline(
         y=limit(), line_color=LIMIT_LINE_COLOR, annotation_text=name, annotation_position="bottom right", name=name
     )
@@ -659,7 +671,10 @@ def spe_plot(
         will highlight the items in ``items_in_red`` with the given color and shape.
 
     settings : dict
-        Default settings::
+        Default settings. The limit line is fitted to the SPE values plotted, those of the rows
+        the model was fitted to; new rows exceed it more often than its level says (see
+        :func:`spe_limit`). The default ``title`` names its level and those rows, and no limit
+        when none is drawn::
 
             {
                 "show_limit": True,            # bool: show the SPE confidence limit line
@@ -698,11 +713,7 @@ def spe_plot(
                 raise ValueError("0.0 < `conf_level` < 1.0")
             return val
 
-        title: str = (
-            "Squared prediction error plot after "
-            f"fitting {n_components} component{'s' if n_components > 1 else ''}"
-            f", with the {conf_level * 100}% confidence limit"
-        )
+        title: str | None = None
         default_marker: dict = dict(symbol="circle", size=7)
         show_labels: bool = False
         show_legend: bool = False
@@ -714,7 +725,12 @@ def spe_plot(
     if fig is None:
         fig = go.Figure()
 
-    name = f"SPE values after {n_components} component{'s' if n_components > 1 else ''}"
+    components = f"{n_components} component{'s' if n_components > 1 else ''}"
+    if setdict["title"] is None:
+        # The limit is fitted to the rows plotted. Those of an adaptive model were new to it when it judged them.
+        judged: JudgedRows = "new" if getattr(model, "_RECORDED_WHEN_NEW", False) else "fitted"
+        setdict["title"] = f"Squared prediction error plot after fitting {components}{_limit_in_title(setdict, judged)}"
+    name = f"SPE values after {components}"
     values = model.spe_[column]
     plain_rows, highlights = _split_highlighted(values.index, items_to_highlight)
     default_index = list(values.index[plain_rows])
@@ -805,10 +821,8 @@ def t2_plot(
         from 3.0, with a :class:`FutureWarning` until then.
 
     settings : dict
-        Default settings. The default ``title`` interpolates the *class-level* ``conf_level``
-        default (0.95), so a user-supplied ``conf_level`` correctly changes the limit line
-        but the auto-generated title text still reads ``95.0%`` unless a ``title`` override
-        is passed too::
+        Default settings. The default ``title`` names the level of the limit line and the
+        rows it judges, and no limit when none is drawn::
 
             {
                 "show_limit": True,            # bool: show the T2 confidence limit line
@@ -846,10 +860,7 @@ def t2_plot(
                 raise ValueError("0.0 < `conf_level` < 1.0")
             return val
 
-        title: str = (
-            f"Hotelling's T2 plot after fitting {n_components} component{'s' if n_components > 1 else ''}"
-            f", with the {conf_level * 100}% confidence limit"
-        )
+        title: str | None = None
         default_marker: dict = dict(symbol="circle", size=7)
         show_labels: bool = False
         show_legend: bool = False
@@ -861,7 +872,11 @@ def t2_plot(
     if fig is None:
         fig = go.Figure()
 
-    name = f"T2 values after {n_components} component{'s' if n_components > 1 else ''}"
+    components = f"{n_components} component{'s' if n_components > 1 else ''}"
+    if setdict["title"] is None:
+        in_title = _limit_in_title(setdict, _judged_rows(judged_rows))
+        setdict["title"] = f"Hotelling's T2 plot after fitting {components}{in_title}"
+    name = f"T2 values after {components}"
     values = model.hotellings_t2_[column]
     plain_rows, highlights = _split_highlighted(values.index, items_to_highlight)
     default_index = list(values.index[plain_rows])
