@@ -203,8 +203,8 @@ References
 - Box, G. E. P. (1952). Multi-factor designs of first order. *Biometrika*, 39(1-2), 49-57.
 - Box, G. E. P. and Behnken, D. W. (1960). Some new three level designs for the study of
   quantitative variables. *Technometrics*, 2(4), 455-475.
-- Box, G. E. P. and Draper, N. R. (2007). *Response Surfaces, Mixtures, and Ridge Analyses*, 2nd
-  edition. Wiley.
+- Box, G. E. P. and Draper, N. R. (2007). *Response Surfaces, Mixtures, and Ridge
+  Analyses*. Wiley.
 - DuMouchel, W. and Jones, B. (1994). A simple Bayesian modification of D-optimal designs to reduce
   dependence on an assumed model. *Technometrics*, 36(1), 37-47.
 - Jones, B., Lekivetz, R., Majumdar, D., Nachtsheim, C. J. and Stallrich, J. W. (2020).

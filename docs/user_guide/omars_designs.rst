@@ -426,6 +426,6 @@ References
 - Nunez Ares, J. and Goos, P. (2020).  "Enumeration and multicriteria selection
   of orthogonal minimally aliased response surface designs."  *Technometrics*,
   62(1):21-36.
-- Nunez Ares, J. and Goos, P. (2019).  "An integer linear programming approach
+- Nunez Ares, J. and Goos, P. (2019).  "An integer linear programing approach
   to find trend-robust run orders of experimental designs."  *Journal of Quality
   Technology*, 51(1):37-50.
