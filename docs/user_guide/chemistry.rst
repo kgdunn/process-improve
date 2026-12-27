@@ -65,7 +65,10 @@ does not guess:
 nobody has yet said which of the other two applies. **Never default to
 censored.** Declaring a detection limit *is* the claim that non-detects lie
 below it, so passing one in ``lod`` classifies the compound as ``rounded``;
-nothing else does that on your behalf.
+nothing else does that on your behalf. The states are a record for the reader:
+:func:`~process_improve.chemistry.apply_transform` does not read them, and
+substitutes every zero of a compound that it takes to a log. Leave a compound
+whose zeros are essential out of the block before the transform.
 
 A trimmed compound is not a discarded compound
 ----------------------------------------------
