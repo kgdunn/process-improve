@@ -33,6 +33,7 @@ from ._common import (
     SelectionRule,
     SpecificationWarning,
     _equal_weight_r2_total,
+    _model_method,
     _nz,
     _own_axes,
     _rows_with_data,
@@ -62,6 +63,7 @@ from ._common import (
     y_reach,
 )
 from ._diagnostics import _select_rows, _t2_score_sd, cumulative_block_t2
+from ._diagnostics import block_joint_t2 as _block_joint_t2
 from ._limits import JudgedRows, spe_limit_for
 from ._mbpca import _validate_blocks
 from ._nipals import quick_regress, ssq
@@ -565,9 +567,12 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         Per-block squared prediction error per sample and component. NaN where the row has
         nothing observed in that block, for the same reason as ``block_scores_``.
     block_hotellings_t2_ : dict[str, pd.DataFrame]
-        Per-block cumulative Hotelling's T^2 per sample and component. Each component is
-        scaled by its block scores' second moment about zero, as ``super_hotellings_t2_`` is
-        by ``explained_variance_``.
+        Per block, the cumulative sum over the components of the squared block scores, each
+        divided by its second moment about zero, as ``super_hotellings_t2_`` is by
+        ``explained_variance_``. The block scores of different components are correlated, which
+        this sum leaves out, so it is not Hotelling's T^2 beyond the first component: with 3
+        components, 1.1% to 1.7% of rows in control lie beyond the 99% limit of a T^2 in
+        simulations. :meth:`block_joint_t2` is the T^2 of the block scores.
     block_vip_ : dict[str, pd.Series]
         Per-block variable-importance in projection, indexed by variable
         name inside each block. Computed from ``block_weights_``, each component
@@ -922,6 +927,8 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
         super_score_var = _t2_score_sd(np.sqrt(self.explained_variance_)) ** 2
         super_t2 = np.cumsum((work.super_scores**2) / super_score_var, axis=1)
         self.super_hotellings_t2_ = pd.DataFrame(super_t2, index=self._sample_index, columns=component_names)
+
+    block_joint_t2 = _model_method(_block_joint_t2)
 
     def block_spe_limit(self, block: str, conf_level: float = 0.95, *, judged_rows: JudgedRows = "fitted") -> float:
         """SPE limit for one X-block using the Nomikos & MacGregor chi-square approximation.
