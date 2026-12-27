@@ -41,10 +41,10 @@ line from (150, 30) to (100, 60).
 
     RunOrder     T    D  heat
            1 100.0 20.0 400.0
-           7 100.0 20.0 400.0
+           6 100.0 20.0 400.0
            2 100.0 40.0 500.0
            3 100.0 40.0 500.0
-           6 100.0 60.0 600.0
+           7 100.0 60.0 600.0
           10 100.0 60.0 600.0
            5 125.0 20.0 475.0
            8 125.0 45.0 600.0
@@ -56,8 +56,8 @@ feasible region, (100, 20), (150, 20), (150, 30) and (100, 60), and on the midpo
 of three of its edges, which is where a quadratic model is best estimated. Three
 points are replicated, which leaves error degrees of freedom for testing lack of fit.
 
-Three of those runs lie exactly on the constraint line. One of them, (125, 45), is not
-on the 5-by-5 grid the candidate set starts from; see below for how it is found.
+Four of those runs, at three points, lie exactly on the constraint line. One of the points,
+(125, 45), is not on the 5-by-5 grid the candidate set starts from; see below for how it is found.
 
 Shrinking the box so that its high corner satisfies the constraint is the usual
 alternative. Holding ``T`` up to 150 degC forces ``D`` down to 30 min, which keeps 500
@@ -86,10 +86,11 @@ How the design is chosen
    levels: the coding ``evaluate_design`` uses for a design's properties, so the
    criterion a design reports is the one ``evaluate_design`` gives.
 
-3. **Exchange.** A Fedorov exchange swaps one design run for one candidate at a
-   time, taking the swap that increases the determinant of ``X'X`` most, until no
-   swap improves it. Five random starts guard against a poor local optimum;
-   ``random_state`` makes the result reproducible.
+3. **Exchange.** A modified Fedorov exchange (Cook and Nachtsheim, 1980) takes the
+   design runs in turn and swaps each for the candidate that increases the determinant
+   of ``X'X`` most, until no swap improves it. From 5 to 50 random starts, more for a
+   smaller problem, guard against a poor local optimum; ``random_state`` makes the
+   result reproducible.
 
 .. _constrained-writing-constraints:
 
@@ -807,14 +808,14 @@ that of the factor effects adjusted for the blocks.
            4 100.0 20.0      1
            6 100.0 40.0      1
            5 100.0 60.0      1
-           2 125.0 20.0      1
-           3 125.0 45.0      1
+           3 125.0 20.0      1
+           2 125.0 45.0      1
            1 150.0 30.0      1
           10 100.0 20.0      2
           11 100.0 40.0      2
            8 100.0 60.0      2
-          12 125.0 20.0      2
-           7 125.0 45.0      2
+           7 125.0 20.0      2
+          12 125.0 45.0      2
            9 150.0 20.0      2
 
 Each day's six runs cover the region's vertices and edge midpoints, so each block is
@@ -1084,7 +1085,7 @@ a blend that leaves the component out or uses at least its minimum.
        Factor(name="x3", type="mixture"),
    ]
    blended = generate_design(trio, budget=10, model_type="scheffe_quadratic", random_state=1)
-   print(sorted(set(blended.design_actual["x2"].round(6))))  # no fraction between 0 and 0.3
+   print(sorted(set(blended.design_actual["x2"].round(6))))  # [0.0, 0.5, 1.0]: none between 0 and 0.3
 
 Such a mixture region is not sampled, since its pieces have no common measure the
 sampler draws from: ``DesignRegion.sample`` raises, an I- or G-optimal design averages
@@ -1348,3 +1349,21 @@ corners have totals of 0 and 9.
 Split-plot designs (``hard_to_change``), fixed runs, candidate sets, blocks, and
 constraints that join components and process factors are not yet available for
 mixture-process designs, and ``generate_design`` refuses them.
+
+References
+----------
+
+- Box, G. E. P. and Draper, N. R. (2007). *Response Surfaces, Mixtures, and Ridge
+  Analyses*. Wiley.
+- Cook, R. D. and Nachtsheim, C. J. (1980). A comparison of algorithms for constructing exact
+  D-optimal designs. *Technometrics*, 22(3), 315-324.
+- Goos, P. and Jones, B. (2011). *Optimal Design of Experiments: A Case Study Approach*. Wiley.
+- Kowalski, S., Cornell, J. A. and Vining, G. G. (2000). A new model and class of designs for mixture
+  experiments with process variables. *Communications in Statistics - Theory and Methods*,
+  29(9-10), 2255-2280.
+- McLean, R. A. and Anderson, V. L. (1966). Extreme vertices design of mixture experiments.
+  *Technometrics*, 8(3), 447-454.
+- Piepel, G. F. (1988). Programs for generating extreme vertices and centroids of linearly
+  constrained experimental regions. *Journal of Quality Technology*, 20(2), 125-139.
+- Scheffé, H. (1963). The simplex-centroid design for experiments with mixtures. *Journal of the
+  Royal Statistical Society, Series B*, 25(2), 235-251.
