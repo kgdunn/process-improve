@@ -18,6 +18,9 @@ from process_improve.visualization.colors import DOE_PALETTE
 from process_improve.visualization.spec import ChartSpec
 from process_improve.visualization.types import MarkType
 
+#: The name of the running line on the chart of effects, which says what it is a percentage of.
+_CUMULATIVE = "Cumulative % of the sum of |effects|"
+
 # A face-centered composite design in two factors, with three center runs: 11 runs, written out in full.
 _COMPOSITE = pd.DataFrame(
     [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0], [0, -1], [0, 1], [0, 0], [0, 0], [0, 0]],
@@ -216,7 +219,7 @@ class TestTheBarsOfEachSign:
     def test_effects_of_one_sign_are_one_layer(self) -> None:
         results = {"effects": {"A": 4.0, "B": 1.0}}
         layers = ParetoPlot(analysis_results=results).to_spec().panels[0].layers
-        assert [layer.name for layer in layers] == ["Positive effect", "Cumulative %"]
+        assert [layer.name for layer in layers] == ["Positive effect", _CUMULATIVE]
 
     def test_a_square_and_an_interaction_are_written_as_a_reader_writes_them(self) -> None:
         names = {name for name, _height, _sign in _bars(ParetoPlot(analysis_results=_composite_fit()).to_spec())}
@@ -416,9 +419,9 @@ class TestBothBackends:
 
     def test_echarts_draws_the_cumulative_line_on_the_second_axis_and_solid_error_bars(self) -> None:
         option = ParetoPlot(analysis_results=_composite_fit(), rank_by="effect").to_echarts()
-        cumulative = next(series for series in option["series"] if series["name"] == "Cumulative %")
+        cumulative = next(series for series in option["series"] if series["name"] == _CUMULATIVE)
         assert cumulative["yAxisIndex"] == 1
-        assert [axis["name"] for axis in option["yAxis"]] == ["|Effect|", "Cumulative %"]
+        assert [axis["name"] for axis in option["yAxis"]] == ["|Effect|", _CUMULATIVE]
         bars = [series for series in option["series"] if series["type"] == "bar"]
         assert all("yAxisIndex" not in series for series in bars)
         assert all(series["markLine"]["lineStyle"]["type"] == "solid" for series in bars)

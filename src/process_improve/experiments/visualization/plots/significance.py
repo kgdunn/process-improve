@@ -196,7 +196,10 @@ class ParetoPlot(BasePlot):
       that for any other. Both limits come from the t distribution on the fit's residual
       degrees of freedom, or from the normal distribution when the fit was given a sigma.
     - **By effect** (``rank_by="effect"``): the size of each effect, in the units of the
-      response, with a line of the cumulative percentage. Lenth's two margins are drawn when
+      response, with a line of the cumulative percentage of the sum of those sizes. It is not the
+      percentage of the variation that the terms explain, which goes by the squares of the effects:
+      effects of 6, -2 and 1 are 67, 89 and 100% of their sum, and 88, 98 and 100% of the sum of
+      squares of an orthogonal two-level design. Lenth's two margins are drawn when
       ``analysis_results`` holds ``"lenth_method"`` (one for an effect asked about alone, one for all
       the effects at once), and each bar carries its standard error
       when there is one.
@@ -318,8 +321,8 @@ class ParetoPlot(BasePlot):
                     {"name": _pretty_term(term), "cum_pct": pct} for term, pct in zip(ranked, cumulative, strict=True)
                 ],
                 x=Encoding(field="name", scale=ScaleType.category),
-                y=Encoding(field="cum_pct", title="Cumulative %"),
-                name="Cumulative %",
+                y=Encoding(field="cum_pct", title=_CUMULATIVE),
+                name=_CUMULATIVE,
                 color=DOE_PALETTE["cumulative"],
                 style={"secondary_y": True, "show_points": True},
             )
@@ -368,6 +371,9 @@ class ParetoPlot(BasePlot):
 
         return None
 
+
+#: What the line of the effect chart is a percentage of. It is not a fraction of the variation: effects do not add.
+_CUMULATIVE = "Cumulative % of the sum of |effects|"
 
 #: The legend's name for the bars of each sign, and the palette's color for them.
 _SIGNS = {True: ("Positive effect", "positive"), False: ("Negative effect", "negative")}
@@ -424,7 +430,7 @@ def _pareto_spec(
         x_title="Term",
         y_title=layers[0].y.title if layers[0].y else "",
         secondary_y=cumulative,
-        secondary_y_title="Cumulative %" if cumulative else "",
+        secondary_y_title=_CUMULATIVE if cumulative else "",
         width=max(700, 150 + 26 * n_terms),
         height=540,
         # The two signs' bars share each term's place; every term is named, and the margin grows to fit its name.

@@ -122,3 +122,12 @@ def test_more_than_three_such_effects_are_counted_and_simulated_margins_are_call
         "ME, one effect (simulated, α=0.05)",  # noqa: RUF001
         "SME, all effects (simulated, α=0.05)",  # noqa: RUF001
     ]
+
+
+def test_the_running_line_is_named_for_the_sum_it_is_a_percentage_of() -> None:
+    """Effects of 6, -2 and 1 are 9 in all: 6, 8 and 9 of 9. Of the sum of squares they are 36, 40 and 41 of 41."""
+    spec = create_plot("pareto", analysis_results={"effects": {"A": 6.0, "B": -2.0, "C": 1.0}}).to_spec()
+    (panel,) = spec.panels
+    line = panel.layers[-1]
+    assert [row["cum_pct"] for row in line.data] == pytest.approx([600 / 9, 800 / 9, 100])
+    assert {line.name, line.y.title, panel.secondary_y_title} == {"Cumulative % of the sum of |effects|"}
