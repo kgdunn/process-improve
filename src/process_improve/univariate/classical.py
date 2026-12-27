@@ -1056,8 +1056,12 @@ def autocorrelation(x: Sequence[float], lags: int | Sequence[int] = 1) -> dict[s
     values = np.asarray(x, dtype=float)
     if len(values) < 2:
         raise ValueError(f"x needs at least two observations for an autocorrelation; got {len(values)}.")
-    wanted = np.atleast_1d(lags).tolist() if isinstance(lags, (numbers.Number, np.ndarray)) else list(lags)
-    if any(not isinstance(k, numbers.Integral) or k < 1 or k >= len(values) for k in wanted):
+    # Typed loosely: a lag that is no whole number is refused below, by name. `int` is listed for the type checker,
+    # which does not count it as a `numbers.Number`.
+    wanted: list[Any] = (
+        np.atleast_1d(lags).tolist() if isinstance(lags, (int, numbers.Number, np.ndarray)) else list(lags)
+    )
+    if any(not isinstance(k, numbers.Integral) or not 1 <= int(k) < len(values) for k in wanted):
         raise ValueError(f"Each lag must be a whole number from 1 to {len(values) - 1}; got {wanted}.")
     if np.ptp(values) == 0:
         raise ValueError(f"Every value of x is {values[0]:g}: with no spread, it has no autocorrelation.")
