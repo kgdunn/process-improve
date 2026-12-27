@@ -33,7 +33,7 @@ from __future__ import annotations
 import itertools
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -46,6 +46,8 @@ from process_improve.univariate.metrics import _check_probability
 ALTERNATIVES = ("two-sided", "greater", "less")
 #: Beyond this many arrangements, a randomization test samples them instead of enumerating them all.
 MOST_ARRANGEMENTS = 2_000_000
+#: The values in one block of arrangements: 8 MB of them, so the memory a test takes does not grow with the groups.
+_BLOCK_VALUES = 2**20
 _TIES = 1e-9
 
 
@@ -395,28 +397,43 @@ def ztest(
     return {"difference": difference, "std_error": std_error, "z_value": z, **_p_values(z, stats.norm())}
 
 
-def _arrangements(n: int, size: int, limit: int, rng: np.random.Generator) -> tuple[np.ndarray, bool]:
-    """Return every subset of ``size`` of ``range(n)``, one per row, or a random sample of ``limit`` of them."""
+def _blocks(n_rows: int, width: int) -> Iterator[int]:
+    """Split ``n_rows`` rows of ``width`` values into blocks of at most :data:`_BLOCK_VALUES`; yield each one's rows."""
+    most = max(1, _BLOCK_VALUES // max(1, width))
+    for start in range(0, n_rows, most):
+        yield min(most, n_rows - start)
+
+
+def _arrangements(n: int, size: int, limit: int, rng: np.random.Generator) -> tuple[Iterator[np.ndarray], bool]:
+    """Return every subset of ``size`` of ``range(n)``, or a random sample of ``limit`` of them.
+
+    The subsets come in blocks, a subset a row: a table of them all takes gigabytes at two groups of 50.
+    """
     total = math.comb(n, size)
     if total <= limit:
-        combos = np.fromiter(
-            itertools.chain.from_iterable(itertools.combinations(range(n), size)), dtype=np.int64, count=total * size
-        ).reshape(total, size)
-        return combos, True
-    return np.argsort(rng.random((limit, n)), axis=1)[:, :size], False
+        every = itertools.combinations(range(n), size)
+        return (_table(every, rows, size, np.int64) for rows in _blocks(total, size)), True
+    return (np.argsort(rng.random((rows, n)), axis=1)[:, :size] for rows in _blocks(limit, n)), False
+
+
+def _table(tuples: Iterator[tuple], rows: int, width: int, dtype: type) -> np.ndarray:
+    """Return the next ``rows`` tuples of ``width`` as an array."""
+    values = itertools.chain.from_iterable(itertools.islice(tuples, rows))
+    return np.fromiter(values, dtype=dtype, count=rows * width).reshape(rows, width)
 
 
 def _arrangement_sums(pooled: np.ndarray, size: int, limit: int, rng: np.random.Generator) -> tuple[np.ndarray, bool]:
     """Return the sum of every subset of ``size`` of the pooled values, or of a random sample of subsets."""
     subsets, exact = _arrangements(len(pooled), size, limit, rng)
-    return pooled[subsets].sum(axis=1), exact
+    return np.concatenate([pooled[block].sum(axis=1) for block in subsets]), exact
 
 
-def _sign_patterns(n: int, limit: int, rng: np.random.Generator) -> tuple[np.ndarray, bool]:
-    """Return every pattern of n signs, one per row, or a random sample of ``limit`` of them."""
+def _sign_patterns(n: int, limit: int, rng: np.random.Generator) -> tuple[Iterator[np.ndarray], bool]:
+    """Return every pattern of n signs, or a random sample of ``limit`` of them, in blocks with a pattern a row."""
     if 2**n <= limit:
-        return np.array(list(itertools.product((1.0, -1.0), repeat=n))).reshape(2**n, n), True
-    return rng.choice((1.0, -1.0), size=(limit, n)), False
+        every = itertools.product((1.0, -1.0), repeat=n)
+        return (_table(every, rows, n, float) for rows in _blocks(2**n, n)), True
+    return (rng.choice((1.0, -1.0), size=(rows, n)) for rows in _blocks(limit, n)), False
 
 
 def _counts(found: np.ndarray, observed: float, scale: float) -> dict[str, Any]:
@@ -487,7 +504,7 @@ def randomization_test(
     if paired or second is None:
         differences = first if second is None else second - first
         signs, exact = _sign_patterns(len(differences), max_arrangements, rng)
-        found = (signs * np.abs(differences)).mean(axis=1)
+        found = np.concatenate([(block * np.abs(differences)).mean(axis=1) for block in signs])
         observed = float(differences.mean())
         scale = float(np.abs(differences).max(initial=0.0))
     else:
@@ -569,13 +586,15 @@ def randomization_interval(
     if paired or second is None:
         differences = first if second is None else second - first
         signs, exact = _sign_patterns(len(differences), MOST_ARRANGEMENTS, rng)
-        moved, observed, n_arrangements = signs < 0, float(differences.mean()), len(signs)
-        breakpoints = _breakpoints(moved @ differences, moved.sum(axis=1))
+        observed = float(differences.mean())
+        moved = [((block < 0) @ differences, (block < 0).sum(axis=1)) for block in signs]
     else:
         pooled = np.concatenate([first, second])
         subsets, exact = _arrangements(len(pooled), len(second), MOST_ARRANGEMENTS, rng)
-        observed, n_arrangements = float(second.mean() - first.mean()), len(subsets)
-        breakpoints = _breakpoints(second.sum() - pooled[subsets].sum(axis=1), (subsets < len(first)).sum(axis=1))
+        observed = float(second.mean() - first.mean())
+        moved = [(second.sum() - pooled[block].sum(axis=1), (block < len(first)).sum(axis=1)) for block in subsets]
+    sums, counts = (np.concatenate(part) for part in zip(*moved, strict=True))
+    breakpoints, n_arrangements = _breakpoints(sums, counts), len(sums)
     m = math.floor(n_arrangements * (1 - confidence) / 2)
     if m < 1:
         most = 1 - 2 / n_arrangements

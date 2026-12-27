@@ -5,6 +5,7 @@ from __future__ import annotations
 import doctest
 import itertools
 import math
+import tracemalloc
 import warnings
 from fractions import Fraction
 
@@ -26,6 +27,7 @@ from process_improve.univariate import (
     one_way_power,
     one_way_sample_size,
     proportion_interval,
+    randomization_interval,
     randomization_test,
     rank_sum_test,
     rate_interval,
@@ -299,6 +301,61 @@ def test_autocorrelation_of_a_record():
     assert found["std_error"] == pytest.approx(1 / np.sqrt(20))
     with pytest.raises(ValueError, match="lag"):
         autocorrelation(x, 20)
+
+
+def test_the_sampled_arrangements_are_those_of_one_table_of_them_all() -> None:
+    """Drawn in blocks, the arrangements of a seed are the ones a single table of all of them holds."""
+    rng = np.random.default_rng(11)
+    x, y, differences = rng.normal(size=30), rng.normal(0.3, size=25), rng.normal(0.2, size=31)
+    drawn = 60_000  # more than one block for each
+
+    subsets = np.argsort(np.random.default_rng(5).random((drawn, 55)), axis=1)[:, :25]
+    sums = np.concatenate([x, y])[subsets].sum(axis=1)
+    apart = sums / 25 - (x.sum() + y.sum() - sums) / 30
+    found = randomization_test(x, y, max_arrangements=drawn, random_state=5)
+    assert (found["n_greater"], found["n_equal"]) == (np.sum(apart > y.mean() - x.mean()), 0)
+
+    signs = np.random.default_rng(5).choice((1.0, -1.0), size=(drawn, 31))
+    found = randomization_test(differences, max_arrangements=drawn, random_state=5)
+    expected = np.sum((signs * np.abs(differences)).mean(axis=1) > differences.mean())
+    assert (found["n_greater"], found["n_equal"]) == (expected, 0)
+
+
+def test_every_arrangement_is_counted_once_across_the_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Blocks of 7 values: scipy counts the same splits, and the same patterns of signs, by its own enumeration."""
+    monkeypatch.setattr(classical, "_BLOCK_VALUES", 7)
+    x, y = np.array([2.1, 3.4, 1.9, 5.6]), np.array([4.4, 6.1, 5.2, 3.3, 7.0])
+    for found, samples, kind in (
+        (randomization_test(x, y), (y, x), "independent"),
+        (randomization_test(y - 4.0), (y - 4.0,), "samples"),
+    ):
+        expected = stats.permutation_test(
+            samples,
+            lambda *groups, axis: groups[0].mean(axis=axis) - (groups[1].mean(axis=axis) if len(groups) > 1 else 0),
+            permutation_type=kind,
+            alternative="greater",
+            vectorized=True,
+            n_resamples=np.inf,
+        )
+        assert found["exact"] is True
+        assert found["n_arrangements"] == len(expected.null_distribution)
+        assert found["p_value"] == pytest.approx(expected.pvalue, abs=1e-12)
+
+
+@pytest.mark.parametrize("call", [randomization_test, randomization_interval], ids=["test", "interval"])
+def test_two_groups_of_fifty_take_little_memory(call, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One table of 200 000 splits of 100 values took 320 MB, and the 2 000 000 of the default 3.2 GB."""
+    monkeypatch.setattr(classical, "MOST_ARRANGEMENTS", 200_000)
+    limit = {"max_arrangements": 200_000} if call is randomization_test else {}
+    x, y = np.random.default_rng(0).normal(size=(2, 50))
+    tracemalloc.start()
+    try:
+        found = call(x, y, random_state=1, **limit)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert found["n_arrangements"] == 200_000
+    assert peak < 60e6
 
 
 @pytest.mark.parametrize(
