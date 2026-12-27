@@ -1160,7 +1160,8 @@ def test_permuted_columns_keep_the_values_of_a_descriptor_and_not_its_correlatio
     permuted = _permuted_columns(block, 20, rng)
     sources = [np.sort(block[name]) for name in block]
     for name in permuted:
-        assert any(np.array_equal(np.sort(permuted[name]), source) for source in sources)
+        values = np.sort(permuted[name])
+        assert any(np.array_equal(values, source) for source in sources)
         # Four standard errors of the correlation of 400 unrelated pairs.
         assert abs(np.corrcoef(permuted[name], driver)[0, 1]) < 4 / np.sqrt(400)
 
