@@ -437,24 +437,29 @@ def _sign_patterns(n: int, limit: int, rng: np.random.Generator) -> tuple[Iterat
     return (rng.choice((1.0, -1.0), size=(rows, n)) for rows in _blocks(limit, n)), False
 
 
-def _counts(found: np.ndarray, observed: float, scale: float) -> dict[str, Any]:
-    """Count the arrangements above, at and below the observed statistic, and their p-values."""
+def _counts(found: np.ndarray, observed: float, scale: float, exact: bool) -> dict[str, Any]:
+    """Count the arrangements above, at and below the observed statistic, and their p-values.
+
+    The observed arrangement is one of all of them, but of a sample only by chance: beside a sample it is counted
+    apart, which makes each p-value at least 1 / (n + 1).
+    """
     tolerance = _TIES * max(1.0, scale)
     greater = int(np.count_nonzero(found > observed + tolerance))
     equal = int(np.count_nonzero(np.abs(found - observed) <= tolerance))
     less = len(found) - greater - equal
     extreme = int(np.count_nonzero(np.abs(found) >= abs(observed) - tolerance))
     n = len(found)
+    apart = 0 if exact else 1
     return {
         "n_arrangements": n,
         "n_greater": greater,
         "n_equal": equal,
         "n_less": less,
         "n_at_least": greater + equal,
-        "p_value": (greater + equal) / n,
-        "p_value_mid": (greater + equal / 2) / n,
-        "p_value_less": (less + equal) / n,
-        "p_value_two_sided": extreme / n,
+        "p_value": (greater + equal + apart) / (n + apart),
+        "p_value_mid": (greater + (equal + apart) / 2) / (n + apart),
+        "p_value_less": (less + equal + apart) / (n + apart),
+        "p_value_two_sided": (extreme + apart) / (n + apart),
     }
 
 
@@ -493,9 +498,9 @@ def randomization_test(
         ``n_at_least``, the first two together; the one-sided ``p_value`` (the fraction at least as large
         as the observed statistic, itself included), ``p_value_mid`` (the ties counted as half, as
         Box, Hunter and Hunter count them), ``p_value_less`` and ``p_value_two_sided`` (at least as
-        far from zero); and ``exact``, false when the arrangements were sampled. Each p-value of a
-        sample is the fraction of the arrangements drawn: the observed one counts only when it is
-        drawn, so a p-value can be 0, which says that none of the ``n_arrangements`` drawn is as extreme.
+        far from zero); and ``exact``, false when the arrangements were sampled. The counts of a
+        sample are of the arrangements drawn, and its p-values count the observed one beside them:
+        :math:`(b + 1) / (m + 1)` for :math:`b` of :math:`m` as extreme, so none is 0.
 
     Raises
     ------
@@ -516,7 +521,7 @@ def randomization_test(
         found = sums / len(second) - (pooled.sum() - sums) / len(first)
         observed = float(second.mean() - first.mean())
         scale = float(np.abs(pooled).max(initial=0.0))
-    return {"statistic": observed, **_counts(found, observed, scale), "exact": exact}
+    return {"statistic": observed, **_counts(found, observed, scale, exact), "exact": exact}
 
 
 def randomization_interval(

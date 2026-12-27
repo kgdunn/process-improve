@@ -38,6 +38,7 @@ from process_improve.univariate import (
     z_value_cdf,
     ztest,
 )
+from tests._rates import assert_rate
 
 # Box, Hunter and Hunter's plant trial (Table 3.1): methods A and B, ten runs each.
 A = [89.7, 81.4, 84.5, 84.8, 87.3, 79.7, 85.1, 81.7, 83.7, 84.5]
@@ -292,6 +293,27 @@ def test_more_arrangements_than_allowed_are_sampled_reproducibly():
     assert first["exact"] is False
     assert first["n_arrangements"] == 500
     assert first["n_at_least"] == again["n_at_least"]
+
+
+def test_a_sampled_p_value_counts_the_observed_arrangement():
+    """Two groups 3 standard deviations apart: none of 2000 drawn is as extreme, and the p-value was 0."""
+    x = np.random.default_rng(1).normal(size=40)
+    found = randomization_test(x, x[::-1] + 3, max_arrangements=2000, random_state=1)
+    assert (found["exact"], found["n_arrangements"], found["n_at_least"]) == (False, 2000, 0)
+    for name in ("p_value", "p_value_two_sided"):
+        assert found[name] == pytest.approx(1 / 2001)
+    assert found["p_value_mid"] == pytest.approx(0.5 / 2001)
+    assert found["p_value_less"] == 1
+
+
+def test_a_sampled_p_value_rejects_a_true_hypothesis_no_more_often_than_it_says():
+    """With 20 arrangements drawn a p-value is 0.05 or less for 1 sample in 21; it was for 2 in 21."""
+
+    def rejected(rng: np.random.Generator) -> bool:
+        x, y = rng.normal(size=(2, 8))
+        return randomization_test(x, y, max_arrangements=20, random_state=rng)["p_value"] <= 0.05
+
+    assert_rate(rejected, 0.05, draws=4000, seed=8)
 
 
 def test_autocorrelation_of_a_record():
