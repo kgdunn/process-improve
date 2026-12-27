@@ -18,6 +18,7 @@ import re
 
 import numpy as np
 import pytest
+from scipy import stats
 
 from process_improve.visualization.colors import colorscale
 from tests.web._support import (
@@ -1399,27 +1400,31 @@ LOT = {"name": "Lot", "type": "categorical", "levels": ["1", "2", "3", "4"], "un
 
 
 @pytest.mark.parametrize("blank", [False, True], ids=["every run", "a run still to do"])
-def test_the_code_for_one_factor_of_four_levels_tests_them_as_the_page_does(api, node, blank):
+@pytest.mark.parametrize("level", [0.05, 0.01], ids=["at 5%", "at 1%"])
+def test_the_code_for_one_factor_of_four_levels_tests_them_as_the_page_does(api, node, blank, level):
     """Four lots, four runs each, their labels numbers: the code's tests give the page's, against the control picked."""
     spec = {"design_type": "full_factorial", "factors": [LOT], "n_replicates": 4, "n_center_points": 0}
     held = held_of(api.ok("api_make_design", spec))
     simulated = api.ok("api_simulate", {**held, "scenario": "main_effects", "sigma": 1, "seed": 2})
     responses = [None, *simulated["responses"][1:]] if blank else simulated["responses"]
-    analysis = api.ok("api_analyze_runs", {**held, "responses": responses, "control": "3"})
+    request = {**held, "responses": responses, "control": "3", "significance_level": level}
+    analysis = api.ok("api_analyze_runs", request)
     several = analysis["comparison"]["several"]
     assert several["control"] == "3"
-    code = panel(
-        node,
+    at_level = source("python.js") + f'\nimport {{ setSignificance }} from "./numbers.js";\nsetSignificance({level});\n'
+    steps = [
         ("designCode", [held["spec"]]),
         ("resultsCode", [held, responses]),
         ("analyseCode", [analysis["formula"], not blank, held["spec"], None, {"compared": True, "control": "3"}]),
-    )
+    ]
+    code = javascript(node, source("python.js"), [("cumulative", javascript(node, at_level, steps))])[0]
     assert '"Lot_L1": runs["Lot"].map({"1": 1.0, "2": 0.0, "3": 0.0, "4": -1.0}),' in code
     shown = run(code)
     assert_same_fit(shown, analysis)
     assert shown["anova"].statistic == pytest.approx(several["test"]["f_value"])
     assert shown["anova"].pvalue == pytest.approx(several["test"]["p_value"])
-    tukey, low_high = shown["tukey"], shown["tukey"].confidence_interval(0.95)
+    assert f"({100 * (1 - level):.1f}% Confidence Interval)" in str(shown["tukey"]), "as the code prints it"
+    tukey, low_high = shown["tukey"], shown["tukey"].confidence_interval(1 - level)
     order = LOT["levels"]
     for pair in several["pairs"]:
         i, j = order.index(pair["from"]), order.index(pair["to"])  # the page's pair is the later level less the earlier
@@ -1430,10 +1435,14 @@ def test_the_code_for_one_factor_of_four_levels_tests_them_as_the_page_does(api,
     for name, check in (("spread", checks["bartlett"]), ("ranks", checks["kruskal_wallis"])):
         found = [shown[name]["statistic"], shown[name]["p_value"]]
         assert found == pytest.approx([check["statistic"], check["p_value"]]), name
-    if not blank:  # with the same runs at each level, Dunnett's intervals are the page's, to scipy's integration
-        intervals = shown["dunnett"].confidence_interval(0.95)
-        for x, low, high in zip(several["versus"], intervals.low, intervals.high, strict=True):
-            assert [low, high] == pytest.approx([x["ci_low"], x["ci_high"]], abs=2e-3), x["level"]
+    assert list(shown["dunnett"]) == [x["level"] for x in several["versus"]]
+    for x in several["versus"]:
+        assert shown["dunnett"][x["level"]] == pytest.approx([x["ci_low"], x["ci_high"]], rel=1e-6), x["level"]
+    if level == 0.05:  # and scipy's, to its integration; its search for the intervals at 99% can stop far off
+        control, others = shown["base"], shown["others"].values()
+        found = stats.dunnett(*others, control=control, random_state=1).confidence_interval(0.95)
+        expected = np.column_stack([found.low, found.high])
+        np.testing.assert_allclose(list(shown["dunnett"].values()), expected, atol=5e-3)
 
 
 def test_the_best_settings_code_holds_a_factor_of_three_levels_as_the_page_does(api, node):

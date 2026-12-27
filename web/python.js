@@ -2006,8 +2006,9 @@ function comparisonCode(spec, complete, exact) {
  * A study of one categorical factor at three levels or more (``compared``): its levels tested as the page tests them,
  * with scipy, which the library is built on. The one-way analysis of variance asks whether the averages differ at all,
  * Tukey's intervals compare every pair of levels, and Dunnett's each level with the control, the level the page
- * compares them with. Dunnett's intervals are the page's when each level has the same runs; with unequal runs the
- * page takes the comparisons' average correlation, and scipy each one's own. The library's Bartlett's test and
+ * compares them with. Both are at the study's level: scipy prints Tukey's intervals as it was last asked for them, at
+ * 95% when it was not, and Dunnett's critical value is the library's, exact for unequal runs too, as the page takes it
+ * (scipy's own search for Dunnett's intervals can stop far off at 99%). The library's Bartlett's test and
  * Kruskal-Wallis test then check what the analysis of variance assumes, as the page checks it.
  */
 function severalCode(spec, complete, control, exact) {
@@ -2030,7 +2031,7 @@ function severalCode(spec, complete, control, exact) {
     "",
     `# The ${levels.length} levels of ${f.name} compared: whether their averages differ at all, every pair of levels by`,
     `# Tukey's intervals, and each level against the control, ${base}, by Dunnett's intervals.`,
-    "from process_improve.univariate import bartlett_test, kruskal_wallis_test",
+    "from process_improve.univariate import bartlett_test, dunnett_value, kruskal_wallis_test",
     "from scipy import stats",
     "",
     `levels, control = ${repr(levels)}, ${repr(base)}`,
@@ -2038,9 +2039,15 @@ function severalCode(spec, complete, control, exact) {
     ...(complete ? [] : ["groups = {level: g for level, g in groups.items() if len(g)}  # a level with no result yet is left out"]),
     "anova = stats.f_oneway(*groups.values())",
     "tukey = stats.tukey_hsd(*groups.values())",
-    "# scipy integrates Dunnett's distribution by randomized quasi-Monte Carlo: seeded, it is the same on every run.",
-    "others = (g for level, g in groups.items() if level != control)",
-    "dunnett = stats.dunnett(*others, control=groups[control], random_state=1)",
+    ...(ownLevel() ? [`tukey.confidence_interval(confidence_level=${confidence()})  # the intervals it then prints, in place of 95%`] : []),
+    `# Dunnett's intervals at ${confidencePercent()}: each level's average less the control's, give or take the critical value times its`,
+    "# standard error, from the noise pooled over the levels.",
+    "base, others = groups[control], {level: g for level, g in groups.items() if level != control}",
+    "df = sum(len(g) for g in groups.values()) - len(groups)",
+    "noise = (sum((len(g) - 1) * g.var() for g in groups.values() if len(g) > 1) / df) ** 0.5",
+    `critical = dunnett_value(${confidence()}, len(others), df, correlation=[len(g) / (len(g) + len(base)) for g in others.values()])`,
+    "half = {level: critical * noise * (1 / len(g) + 1 / len(base)) ** 0.5 for level, g in others.items()}",
+    "dunnett = {level: [float(g.mean() - base.mean() + side * half[level]) for side in (-1, 1)] for level, g in others.items()}",
     "# The checks of what the analysis of variance assumes: whether each level's runs spread alike, which needs two",
     "# different results or more at each level, and the analysis of variance of the results' ranks.",
     "spread = bartlett_test(*groups.values()) if all(g.nunique() > 1 for g in groups.values()) else None",
