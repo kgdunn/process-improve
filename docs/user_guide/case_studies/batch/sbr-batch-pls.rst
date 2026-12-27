@@ -74,8 +74,8 @@ all batches, and batch 34 the highest :math:`t_2`. Both are far outside the
 Hotelling's :math:`T^2` limit. The SPE, on the other hand, flags neither.
 Both batches helped to fit this model, so its two components also describe
 how these two deviate. Projected onto a model of the other 51 batches,
-batch 34 has an SPE of 73.6 against a limit of 35.0, and batch 37 one of
-35.6. SPE and scores answer different questions.
+batch 34 has an SPE of 73.6 against a limit of 35.0, and batch 37, at 35.6,
+is only just above that limit. SPE and scores answer different questions.
 
 Where the model explains the trajectories
 -----------------------------------------
@@ -332,7 +332,7 @@ conversion and latex density is the direction the reference model's first
 component describes. Early in the batch the score estimate is still shrunk
 toward the average batch, which leaves part of that deviation in the residual.
 The SPE falls back below its limit after sample 21, as the estimate moves
-along :math:`t_1`, and is above it again from sample 144.
+along :math:`t_1`, and is above it again from sample 144 to 160.
 
 Batch 34 shows in the SPE chart after 105 samples, within a couple of
 samples of the point where the cooling-water temperature, the jacket

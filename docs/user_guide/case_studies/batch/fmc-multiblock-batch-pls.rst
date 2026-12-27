@@ -145,7 +145,7 @@ space.
    batch 20, block Zchem: t1 contributions = Z1 +0.08, Z2 -0.03, Z3 +0.00, Z4 -0.04, Z5 -0.00, Z6 -0.03, Z7 +0.05, ...
    batch 20, block Zop: t1 contributions = Level1 +0.08, Temp1 -0.02, Temp2 +0.01, Time4 +0.25, Time1 +0.04, Time2 +0.38, ...
 
-Together the blocks explain 36% of the quality block, more than either alone,
+Together the blocks explain 36% of the quality block they were fitted to,
 and the per-block contributions show that batch 20 is unusual in its
 operating conditions, not in its chemistry.
 
