@@ -209,3 +209,35 @@ def test_a_summary_with_nothing_beside_it_needs_no_name() -> None:
     """Without a model of its own among the analyses, the summary is as it was."""
     arguments = {"design_matrix": _PLOTS, "response_column": "y", "model": "main_effects", "analysis_type": "anova"}
     assert "fit" not in execute_tool_call("analyze_experiment", arguments)["model_summary"]
+
+
+# ---------------------------------------------------------------------------
+# fit_pls: the units of the RMSE and the coefficients (MV2-14)
+# ---------------------------------------------------------------------------
+
+
+def test_fit_pls_gives_its_rmse_and_coefficients_in_the_units_of_the_data() -> None:
+    """The original units are those of PLS fitted to the data itself, and they give what pls_predict gives."""
+    y = np.column_stack([_Y, _X @ [0.0, 0.1, 0.0, 0.02]])
+    result = execute_tool_call("fit_pls", {"x_data": _X.tolist(), "y_data": y.tolist(), "n_components": 2})
+
+    direct = PLS(n_components=2, scale=True).fit(pd.DataFrame(_X), pd.DataFrame(y))
+    np.testing.assert_allclose(result["rmse_original_units"], direct.rmse_, rtol=1e-9)
+    np.testing.assert_allclose(result["coefficients_original_units"], direct.beta_coefficients_, rtol=1e-9)
+
+    by_hand = np.array(result["intercept_original_units"]) + _X @ np.array(result["coefficients_original_units"])
+    predicted = execute_tool_call("pls_predict", {"model_params": result["model_params"], "new_data": _X.tolist()})
+    np.testing.assert_allclose(by_hand, predicted["y_hat"], rtol=1e-9)
+    # The last column of the RMSE is the root mean square of what that equation leaves.
+    left = np.sqrt(np.mean((y - by_hand) ** 2, axis=0))
+    np.testing.assert_allclose(np.array(result["rmse_original_units"])[:, -1], left, rtol=1e-9)
+
+
+def test_fit_pls_says_its_older_fields_are_of_the_scaled_data() -> None:
+    """``rmse`` and ``coefficients`` keep their values, those of the scaled data, and a field says so."""
+    result = execute_tool_call("fit_pls", {"x_data": _X.tolist(), "y_data": _Y.tolist(), "n_components": 2})
+    x, y = ((data - data.mean(axis=0)) / data.std(axis=0, ddof=1) for data in (_X, _Y[:, np.newaxis]))
+    left = y - x @ np.array(result["coefficients"])
+    assert result["rmse"][0][-1] == pytest.approx(np.sqrt(np.mean(left**2)), rel=1e-9)
+    assert result["units_of_rmse_and_coefficients"].startswith("scaled data")
+    assert "rmse_original_units" in _description("fit_pls")

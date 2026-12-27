@@ -285,9 +285,12 @@ class FitPlsInput(BaseModel):
         "a Y matrix (or vector). The data is automatically mean-centered and scaled to unit "
         "variance (MCUV) before fitting. "
         "Returns r2x_cumulative and r2y_cumulative, the fractions of the X and of the Y variation explained "
-        "after each component; r2_per_component, what each component adds to the fraction of Y; RMSE, "
-        "regression coefficients, and serialized model parameters that can be passed to pls_predict for "
-        "scoring new observations. "
+        "after each component; r2_per_component, what each component adds to the fraction of Y; and "
+        "serialized model parameters that can be passed to pls_predict for scoring new observations. "
+        "rmse (after each component) and coefficients are of the scaled data, in standard deviations: do not read "
+        "them beside predictions, nor multiply data by them. rmse_original_units, coefficients_original_units and "
+        "intercept_original_units are in the units of the data given, as the predictions of pls_predict are: "
+        "y = intercept + x times the coefficients, a row per X column and a column per Y column. "
         "Use this when you want to build a predictive model from a multivariate X to one or "
         "more Y responses."
     ),
@@ -339,6 +342,10 @@ def fit_pls(spec: FitPlsInput) -> dict[str, Any]:
             "spe_values": model.spe_.iloc[:, -1].values.tolist(),
         }
 
+        # The model is fitted to scaled X and Y, so its numbers go back to the data's units by the scalers.
+        x_sd, y_sd = scaler_x.scale_.to_numpy(), scaler_y.scale_.to_numpy()
+        coefficients = model.beta_coefficients_.to_numpy() * y_sd / x_sd[:, np.newaxis]
+
         result: dict[str, Any] = {
             "n_components": spec.n_components,
             # SPE is the length of a row's X residual, so its squares add up to the X variation left.
@@ -347,6 +354,13 @@ def fit_pls(spec: FitPlsInput) -> dict[str, Any]:
             "r2_per_component": model.r2_per_component_.values.tolist(),
             "rmse": model.rmse_.values.tolist(),
             "coefficients": model.beta_coefficients_.values.tolist(),
+            "units_of_rmse_and_coefficients": (
+                "scaled data: rmse is in standard deviations of each y, and a coefficient in standard deviations of y "
+                "per standard deviation of x"
+            ),
+            "rmse_original_units": model.rmse_.to_numpy() * y_sd[:, np.newaxis],
+            "coefficients_original_units": coefficients,
+            "intercept_original_units": scaler_y.center_.to_numpy() - scaler_x.center_.to_numpy() @ coefficients,
             "model_params": model_params,
         }
         return clean(result)
