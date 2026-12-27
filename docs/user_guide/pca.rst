@@ -270,9 +270,9 @@ Outlier Detection
 The ``detect_outliers()`` method combines two complementary approaches:
 
 1. **Statistical limits** - SPE and T² limits at a specified confidence level
-2. **Robust ESD test** - Generalized Extreme Studentized Deviate test using
-   median and MAD, which is robust to masking effects where multiple outliers
-   hide each other
+2. **Generalized ESD test** - the Extreme Studentized Deviate test on the SPE
+   and T² values, using their mean and standard deviation, for up to one fifth
+   of the observations
 
 Results are returned as a list of dicts sorted by severity (most severe
 first):
