@@ -128,6 +128,25 @@ def _t2_score_sds(model_params: dict) -> np.ndarray:
     return _t2_score_sd(score_sd)
 
 
+def _rows_not_judged(new_data: np.ndarray, t2: np.ndarray, spe: np.ndarray) -> list[dict[str, Any]]:
+    """Return each new row whose T² or SPE is not a number, by its position from 0, with the reason.
+
+    ``PCA.diagnose`` and ``PLS.diagnose`` score a row with a missing cell by trimmed score regression, which reads
+    the training residuals. ``model_params`` does not hold them, so the tools say that the row was not scored.
+    """
+    missing = (
+        "a value is missing. Estimating the row's scores from its other values takes the training rows' residuals, "
+        "which model_params does not hold"
+    )
+    return [
+        {
+            "row": int(row),
+            "reason": missing if np.isnan(new_data[row]).any() else "its T-squared or its SPE is not a number",
+        }
+        for row in np.flatnonzero(np.isnan(t2) | np.isnan(spe))
+    ]
+
+
 _MULTIVARIATE_TOOL_NAMES: list[str] = []
 
 
@@ -511,6 +530,8 @@ class PcaPredictInput(BaseModel):
         "outlier (T-squared or SPE exceeding the training-data-based limit). "
         "The SPE limit is the 95% limit of the training rows: with few of them, more than 5% of new rows "
         "that are in control exceed it. "
+        "A row with a missing value (NaN) is not scored: its scores, T-squared and SPE are null, is_outlier is null, "
+        "which does not mean that the row is in control, and not_judged lists the row (from 0) and the reason. "
         "Use this to monitor new data against a PCA model built on historical data."
     ),
     input_model=PcaPredictInput,
@@ -538,7 +559,7 @@ def pca_predict(spec: PcaPredictInput) -> dict[str, Any]:
         loadings = np.array(spec.model_params["loadings"])
         # A component with no spread carries no T², by the rule PCA.diagnose uses (#1026)
         scaling_factors = _t2_score_sds(spec.model_params)
-        n_components = spec.model_params["n_components"]
+        n_components = scaling_factors.size  # those fitted, which can be fewer than the number asked for
         n_samples = spec.model_params["n_samples"]
         train_spe_values = np.array(spec.model_params["spe_values"])
 
@@ -560,15 +581,17 @@ def pca_predict(spec: PcaPredictInput) -> dict[str, Any]:
         )
         spe_lim = spe_calculation(spe_values=train_spe_values, conf_level=0.95)
 
-        is_outlier = [
-            (bool(t2 > t2_lim) or bool(spe > spe_lim)) for t2, spe in zip(t2_values, spe_values, strict=False)
-        ]
+        not_judged = _rows_not_judged(X_new, t2_values, spe_values)
+        is_outlier: list[bool | None] = ((t2_values > t2_lim) | (spe_values > spe_lim)).tolist()
+        for entry in not_judged:
+            is_outlier[entry["row"]] = None
 
         result: dict[str, Any] = {
             "scores": scores.tolist(),
             "hotellings_t2": t2_values.tolist(),
             "spe": spe_values.tolist(),
             "is_outlier": is_outlier,
+            "not_judged": not_judged,
             "t2_limit": float(t2_lim),
             "spe_limit": float(spe_lim),
         }
@@ -610,8 +633,10 @@ class PlsPredictInput(BaseModel):
         "and SPE diagnostics. "
         "The SPE limit is the 95% limit of the training rows: with few of them, more than 5% of new rows "
         "that are in control exceed it. "
-        "Use this to make predictions on new data and check whether the new data is "
-        "within the model's applicability domain."
+        "A row with a missing value (NaN) is not predicted: its y_hat, scores, T-squared and SPE are null, and "
+        "not_judged lists the row (from 0) and the reason. "
+        "Use this to make predictions on new data and check whether the new data is within the model's applicability "
+        "domain: a row whose hotellings_t2 is above t2_limit, or whose spe is above spe_limit, is outside it."
     ),
     input_model=PlsPredictInput,
     examples="""
@@ -649,7 +674,7 @@ def pls_predict(spec: PlsPredictInput) -> dict[str, Any]:
         y_loadings = np.array(spec.model_params["y_loadings"])
         # A component with no spread carries no T², by the rule PCA.diagnose uses (#1026)
         scaling_factors = _t2_score_sds(spec.model_params)
-        n_components = spec.model_params["n_components"]
+        n_components = scaling_factors.size  # those fitted, which can be fewer than the number asked for
         n_samples = spec.model_params["n_samples"]
         train_spe_values = np.array(spec.model_params["spe_values"])
 
@@ -679,6 +704,7 @@ def pls_predict(spec: PlsPredictInput) -> dict[str, Any]:
             "scores": scores.tolist(),
             "hotellings_t2": t2_values.tolist(),
             "spe": spe_values.tolist(),
+            "not_judged": _rows_not_judged(X_new, t2_values, spe_values),
             "t2_limit": float(t2_lim),
             "spe_limit": float(spe_lim),
         }

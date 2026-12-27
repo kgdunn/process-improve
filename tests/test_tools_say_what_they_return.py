@@ -5,8 +5,11 @@ called directly, with the formula written out, or with the signature of the func
 """
 
 import numpy as np
+import pandas as pd
 import pytest
+from scipy import stats
 
+from process_improve.multivariate.methods import PCA, PLS, MCUVScaler
 from process_improve.tool_spec import execute_tool_call, get_tool_specs
 
 
@@ -51,3 +54,72 @@ def test_only_the_ewma_chart_has_limits_for_each_sample() -> None:
         assert "ewma_upper_limits" not in execute_tool_call(
             "control_chart", {"values": values, "chart_type": chart_type}
         )
+
+
+# ---------------------------------------------------------------------------
+# pca_predict and pls_predict: a row that was not scored is not called in control (MV2-15)
+# ---------------------------------------------------------------------------
+
+_RNG = np.random.default_rng(3)
+#: Twenty rows of four columns in unlike units, and a response in units of its own.
+_X = 50 + _RNG.standard_normal((20, 4)) @ np.diag([1.0, 5.0, 0.2, 3.0])
+_Y = 100 + _X @ [2.0, 0.5, 10.0, -1.0] + _RNG.standard_normal(20)
+
+
+def _new_rows() -> np.ndarray:
+    """Return a row with a missing cell, one far outside the model, and one near its center."""
+    return np.array([[50.0, np.nan, 50.0, 50.0], [60.0, 90.0, 40.0, 10.0], _X.mean(axis=0)])
+
+
+def test_pca_predict_does_not_call_an_unscored_row_in_control() -> None:
+    """Null T2 and SPE come with a null flag and a reason; the other rows are flagged as PCA.diagnose has them."""
+    model_params = execute_tool_call("fit_pca", {"data": _X.tolist(), "n_components": 2})["model_params"]
+    result = execute_tool_call("pca_predict", {"model_params": model_params, "new_data": _new_rows().tolist()})
+
+    assert result["is_outlier"] == [None, True, False]
+    assert [entry["row"] for entry in result["not_judged"]] == [0]
+    assert "a value is missing" in result["not_judged"][0]["reason"]
+    assert result["hotellings_t2"][0] is None
+    assert result["spe"][0] is None
+
+    scaler = MCUVScaler().fit(pd.DataFrame(_X))
+    model = PCA(n_components=2).fit(scaler.transform(pd.DataFrame(_X)))
+    direct = model.diagnose(scaler.transform(pd.DataFrame(_new_rows()[1:])))
+    np.testing.assert_allclose(result["hotellings_t2"][1:], direct.cumulative_hotellings_t2.iloc[:, -1], atol=1e-12)
+    np.testing.assert_allclose(result["spe"][1:], direct.spe, atol=1e-12)
+    assert "not_judged" in _description("pca_predict")
+
+
+def test_pls_predict_says_which_row_it_could_not_predict() -> None:
+    """The row with a missing cell is named; the others are predicted as PLS predicts them."""
+    fitted = execute_tool_call("fit_pls", {"x_data": _X.tolist(), "y_data": _Y.tolist(), "n_components": 2})
+    result = execute_tool_call(
+        "pls_predict", {"model_params": fitted["model_params"], "new_data": _new_rows().tolist()}
+    )
+    assert result["y_hat"][0] == [None]
+    assert [entry["row"] for entry in result["not_judged"]] == [0]
+
+    model = PLS(n_components=2, scale=True).fit(pd.DataFrame(_X), pd.DataFrame(_Y))
+    np.testing.assert_allclose(result["y_hat"][1:], model.predict(pd.DataFrame(_new_rows()[1:])), rtol=1e-9)
+    assert "not_judged" in _description("pls_predict")
+
+
+def test_a_row_judged_in_full_is_not_listed() -> None:
+    """With every value given, nothing is listed, and an infinite value is outside the model or not judged."""
+    model_params = execute_tool_call("fit_pca", {"data": _X.tolist(), "n_components": 2})["model_params"]
+    assert execute_tool_call("pca_predict", {"model_params": model_params, "new_data": _X.tolist()})["not_judged"] == []
+    infinite = [[float("inf"), float("inf"), 50.0, 50.0]]
+    result = execute_tool_call("pca_predict", {"model_params": model_params, "new_data": infinite})
+    assert result["is_outlier"] == [None]
+    assert "not a number" in result["not_judged"][0]["reason"]
+
+
+@pytest.mark.parametrize("tool", ["pca", "pls"])
+def test_the_t2_limit_counts_the_components_fitted(tool: str) -> None:
+    """Asked for six components of four columns, the fit has four, and new rows are judged against the limit of four."""
+    data = {"data": _X.tolist()} if tool == "pca" else {"x_data": _X.tolist(), "y_data": _Y.tolist()}
+    fitted = execute_tool_call(f"fit_{tool}", {**data, "n_components": 6})
+    result = execute_tool_call(f"{tool}_predict", {"model_params": fitted["model_params"], "new_data": _X[:2].tolist()})
+    # A (N^2 - 1) / (N (N - A)) F(0.95; A, N - A), for a row the model was not fitted to.
+    limit = 4 * (20**2 - 1) / (20 * 16) * stats.f.ppf(0.95, 4, 16)
+    assert result["t2_limit"] == pytest.approx(limit, rel=1e-12)
