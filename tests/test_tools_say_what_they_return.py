@@ -385,3 +385,22 @@ def test_a_large_fit_is_returned_without_the_second_analysis() -> None:
     assert "too large" in result["effects_note"]
     assert result["factor_coding"]["A"] == pytest.approx({"low": a.min(), "high": a.max()})
     assert result["coefficients"][1]["coefficient"] == pytest.approx(2)
+
+
+# ---------------------------------------------------------------------------
+# fit_linear_model: a square, by the way its description and its refusals name (INF-29)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("formula", ["y ~ A + A^2", "y ~ A + A**2"])
+def test_a_square_is_refused_with_a_way_that_works(formula: str) -> None:
+    """The refusal says to put the square in a column, and a fit with that column is the quadratic."""
+    a = np.array([-1.0, -0.5, 0.0, 0.5, 1.0, 0.0])
+    y = np.array([4.1, 2.4, 2.2, 3.0, 5.2, 1.8])
+    runs = pd.DataFrame({"A": a, "A_squared": a**2, "y": y}).to_dict("records")
+    refusal = execute_tool_call("fit_linear_model", {"formula": formula, "data": runs})["error"]
+    assert "put the power in a column of the data" in refusal
+
+    fitted = execute_tool_call("fit_linear_model", {"formula": "y ~ A + A_squared", "data": runs})
+    np.testing.assert_allclose([row["coefficient"] for row in fitted["coefficients"]], np.polyfit(a, y, 2)[::-1])
+    assert "a column of its own" in _description("fit_linear_model")

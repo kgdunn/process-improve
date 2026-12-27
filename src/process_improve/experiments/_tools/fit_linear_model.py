@@ -118,6 +118,8 @@ class FitLinearModelInput(BaseModel):
         "experimental run with column names as keys. Factor columns should contain -1/+1 "
         "coded values (or real values), and there must be a response column matching the "
         "left-hand side of the formula. "
+        "There is no formula for a square here: put it in a column of its own in data and name that column, or use "
+        "analyze_experiment, which takes 'I(A ** 2)'. "
         "Returns the fitted coefficients, the intercept among them, each under 'term' and 'coefficient', and under "
         "'name' and 'estimate' with the same values; r2; and a text summary with the standard errors. "
         "The coefficients are in the units of data: for a factor coded -1/+1, half of its effect. "
