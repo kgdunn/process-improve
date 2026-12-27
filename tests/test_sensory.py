@@ -599,6 +599,34 @@ def test_scorecard_drift_needs_sessions_with_different_means():
     assert table.loc["P2", "agreement"] == pytest.approx(1.0)
 
 
+def test_scale_shift_and_spread_are_of_all_the_scores_together():
+    """So the levels of the attributes enter: half the scale barely shows, and an attribute left out looks like a shift.
+
+    P0 separates the products half as much as the others do, on attributes that sit at 2 and 8.
+    """
+    products = {"a": -1.0, "b": 0.0, "c": 1.0}
+    panel = pd.DataFrame(
+        {"panelist_id": pid, "session": 1, "product": product, "attribute": attribute, "replicate": 1}
+        | {"score": level + slope * effect}
+        for pid, slope in (("P0", 0.5), ("P1", 1.0), ("P2", 1.0))
+        for attribute, level in (("low", 2.0), ("high", 8.0))
+        for product, effect in products.items()
+    )
+    table = panel_scorecard(panel).table
+    scores = {pid: rows["score"].to_numpy() for pid, rows in panel.groupby("panelist_id")}
+    everything = panel["score"].to_numpy()
+    for pid, own in scores.items():
+        assert table.loc[pid, "scale_shift"] == pytest.approx(own.mean() - everything.mean(), abs=1e-12)
+        assert table.loc[pid, "scale_spread"] == pytest.approx(own.std(ddof=1) / everything.std(ddof=1))
+    assert table.loc["P0", "scale_spread"] > 0.95
+    beta = mixed_assessor_model(panel).scaling.groupby("panelist_id")["beta"].mean()
+    assert beta["P0"] == pytest.approx(0.5 / (2.5 / 3))
+
+    without_high = panel[~((panel["panelist_id"] == "P1") & (panel["attribute"] == "high"))]
+    shift = panel_scorecard(without_high).table["scale_shift"]
+    assert shift["P1"] == pytest.approx(2.0 - (3 * 2 + 2 * 8) / 5)
+
+
 def test_scorecard_a_panelist_who_never_varies_has_no_agreement_or_discrimination():
     """With zero spread there is no correlation with the panel and no product effect to measure."""
     flat = panel_scorecard(_three_session_panel()).table.loc["P3"]
