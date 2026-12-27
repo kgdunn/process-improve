@@ -148,14 +148,14 @@ pca.score_plot(judged_rows="fitted")  # interactive Plotly figure, its T² ellip
 ```python
 from process_improve.multivariate import PLS
 
-# Hold out runs 41 to 50 and predict their 5 quality measurements, with 95% intervals
+# Hold out runs 41 to 50 and predict their 5 quality variables, with 95% intervals
 x_scaler, y_scaler = MCUVScaler().fit(process.loc[:40]), MCUVScaler().fit(quality.loc[:40])
 n = PLS.select_n_components(process.loc[:40], quality.loc[:40], max_components=6, random_state=0).n_components
 pls = PLS(n_components=n).fit(x_scaler.transform(process.loc[:40]), y_scaler.transform(quality.loc[:40]))
 interval = pls.prediction_interval(x_scaler.transform(process.loc[41:50]))
 low, high = y_scaler.inverse_transform(interval.lower), y_scaler.inverse_transform(interval.upper)
 
-# Cross-validation picks 6 components, the most it was allowed, and 48 of the 50 held-out measurements land inside
+# Cross-validation picks 6 components, the most it was allowed, and 48 of the 50 held-out values land inside
 inside = (quality.loc[41:50] >= low) & (quality.loc[41:50] <= high)
 print(n, int(inside.to_numpy().sum()))  # 6 48
 

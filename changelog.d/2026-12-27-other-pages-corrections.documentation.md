@@ -13,8 +13,8 @@
 - **The README's one-line answers are what the calls give.** The control-chart row makes a Shewhart chart and reads the
   points outside its limits, the batch row is about a complete batch, and the LDPE data are called simulated.
 - **The README and the architecture page no longer name a Theil-Sen estimator, peak finding or an area under a curve.**
-  The package has none of them. The control-chart notebook says how the two Holt-Winters constants are chosen: they are
-  not 0.5 by default.
-- **The API reference lists every public name.** `OPLS`, `AdaptivePCA`, `AdaptivePLS`, `spe_contributions`,
+  The regression and bivariate modules have none of them. The control-chart notebook says how the two Holt-Winters
+  constants are chosen: they are not 0.5 by default.
+- **The API reference lists the public names it left out.** `OPLS`, `AdaptivePCA`, `AdaptivePLS`, `spe_contributions`,
   `t2_contributions`, the T2, SPE and score limits, `fill_gaps`, `smooth_trajectories`, the variance-component functions
   and the univariate tools were missing, and `chemistry` and `review` had no page.
