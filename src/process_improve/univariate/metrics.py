@@ -730,8 +730,8 @@ def confidence_interval(df: pd.DataFrame, column_name: str, conflevel: float = 0
 
     The 'regular' interval is that of the mean, from Student's t. The 'robust' interval is that of
     the median, from the median absolute deviation, with corrections for a small sample. In
-    simulated normal samples a 95% interval held the true median 94.8% to 96.1% of the time, for 3
-    values and for 5 to 200; for 2 and 4 values it is wider than it needs to be, 99.7% and 97.2%.
+    simulated normal samples a 95% interval held the true median 94.7% to 96.1% of the time, for 2, 3
+    and 5 to 200 values; for 4 values it is wider than it needs to be, 97.3%.
 
     Missing values are ignored.
 
@@ -777,17 +777,20 @@ _MAD_SMALL_SAMPLE = {2: 1.196, 3: 1.495, 4: 1.363, 5: 1.206, 6: 1.200, 7: 1.140,
 def _median_margin(n: int, mad: float, conflevel: float) -> float:
     r"""Return half the width of the confidence interval of the median of ``n`` normal values, from their MAD.
 
-    The margin is :math:`t_{(n-1)/2} \, b_n \, \text{MAD} \sqrt{\pi / 2 / (n + c)}`. The MAD, scaled to the standard
+    The margin is :math:`t_{\nu} \, b_n \, \text{MAD} \sqrt{\pi / 2 / (n + c)}`. The MAD, scaled to the standard
     deviation of a large sample, is on average too small in a small one, which :math:`b_n` corrects; and it varies more
-    than the standard deviation, about as one on half the degrees of freedom, so t is taken on :math:`(n - 1) / 2`.
+    than the standard deviation, about as one on two fifths of the degrees of freedom. t is taken on
+    :math:`\nu = (n - 1) / 2`, the fraction that gives the stated level in simulated samples, and on no fewer than 1:
+    the MAD of two values is their standard deviation times a constant.
     :math:`\sigma \sqrt{\pi / 2 / n}` is the standard error of the median of a large sample; :math:`c`, 0.5 for an odd
     n and 1.3 for an even one, whose median averages two values, brings it to that of a small one.
     """
     # shortcut: half the degrees of freedom, and c, are fitted to simulated normal samples of 2 to 200 values, at 90%,
-    # 95% and 99%; take the quantiles of the pivot itself if a level must be met more closely than about 1%.
+    # 95% and 99%. The level is met to about 1%, except above it for 2, 4 and 6 values (93.6% for 90% at 4); take the
+    # quantiles of the pivot itself if it must be met more closely.
     b = _MAD_SMALL_SAMPLE.get(n, n / (n - 0.8))
     std_error = b * mad * np.sqrt(np.pi / 2 / (n + (0.5 if n % 2 else 1.3)))
-    return t_value(1 - (1 - conflevel) / 2, (n - 1) / 2) * std_error
+    return t_value(1 - (1 - conflevel) / 2, max((n - 1) / 2, 1)) * std_error
 
 
 def _mad_1d(x: np.ndarray, center: Callable, nan_policy: str) -> float:

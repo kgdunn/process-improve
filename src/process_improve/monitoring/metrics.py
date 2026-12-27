@@ -127,7 +127,8 @@ def calculate_cpk(  # noqa: C901
     metric_upper = Cpk_upper_spec - df[which_column]
 
     if trim_percentile > 0:
-        center_lower, center_upper = float(metric_lower.median()), float(metric_upper.median())
+        # dropna: pandas before 3 warns of the "Mean of empty slice" for the median of a side with no specification.
+        center_lower, center_upper = (float(metric.dropna().median()) for metric in (metric_lower, metric_upper))
         spread_lower, spread_upper = float(Sn(metric_lower)), float(Sn(metric_upper))
         data_center, data_spread = float(df[which_column].median()), float(Sn(df[which_column]))
     else:

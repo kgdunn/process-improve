@@ -241,8 +241,8 @@ def _holt_winters_recursion(
     that are read and filled in place, instead of several ``DataFrame`` lookups per row and a
     ``df.loc`` write of every row. The arithmetic is kept expression for expression, in the
     same order, on the same ``np.float64`` scalars and through the same scalar :func:`rho` and
-    :func:`psi`, so the results are bit-for-bit those of the per-row pandas implementation it
-    replaces (pinned by ``tests/test_control_chart_hw_golden.py``).
+    :func:`psi`, so the results for a series with no missing value are bit-for-bit those of the
+    per-row pandas implementation it replaces (pinned by ``tests/test_control_chart_hw_golden.py``).
 
     Parameters
     ----------

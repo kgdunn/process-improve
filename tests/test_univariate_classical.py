@@ -391,7 +391,7 @@ def test_ranks_that_all_tie_have_a_z_value_of_zero_without_the_correction() -> N
     assert rank_sum_test([1, 1], [1, 1], tie_correction=False)["z_value"] == 0
 
 
-@pytest.mark.parametrize("lags", [np.int64(2), np.array([2]), np.array(2, dtype=np.uint8), (2,), 2])
+@pytest.mark.parametrize("lags", [np.int64(2), np.array([2]), np.array(2, dtype=np.uint8), (2,), 2, {2}, {2: 0}.keys()])
 def test_a_lag_is_any_whole_number(lags: object) -> None:
     x = np.array([2.0, 5.0, 3.0, 8.0, 6.0])  # about their mean, 4.8: -2.8, 0.2, -1.8, 3.2, 1.2
     expected = (-2.8 * -1.8 + 0.2 * 3.2 + -1.8 * 1.2) / (2.8**2 + 0.2**2 + 1.8**2 + 3.2**2 + 1.2**2)

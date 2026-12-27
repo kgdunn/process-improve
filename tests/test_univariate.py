@@ -1192,7 +1192,7 @@ def test_the_corrections_of_the_robust_interval_are_those_of_normal_samples(n: i
     median = np.median(x, axis=1)
     mad = np.median(np.abs(x - median[:, None]), axis=1) / stats.norm.ppf(0.75)
     assert np.mean(mad) * univariate._MAD_SMALL_SAMPLE[n] == pytest.approx(1.0, abs=0.015)
-    assert np.mean(np.abs(median) <= univariate._median_margin(n, mad, 0.95)) > 0.945
+    assert 0.945 < np.mean(np.abs(median) <= univariate._median_margin(n, mad, 0.95)) < (0.98 if n == 4 else 0.965)
 
 
 @pytest.mark.parametrize("style", ["Robust", "REGULAR", "regular", "robust"])

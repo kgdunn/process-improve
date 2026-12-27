@@ -424,7 +424,7 @@ class ConfidenceIntervalInput(BaseModel):
         "making it resistant to outliers. "
         "The 'classical' method uses the mean and standard deviation. "
         "Both use the t-distribution, and for normal data hold the center about as often as the confidence level "
-        "says, from 3 values up."
+        "says, or somewhat more often for 4 values."
     ),
     input_model=ConfidenceIntervalInput,
     examples="""
