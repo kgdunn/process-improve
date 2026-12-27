@@ -96,7 +96,10 @@ class RobustSummaryStatsInput(BaseModel):
         "Returns both classical (mean, std) and robust (median, Sn scale estimator) measures "
         "of location and spread, along with percentiles, IQR, and relative standard deviation. "
         "Use the 'robust' method (default) when data may contain outliers. "
-        "Use 'classical' only when you are certain the data are clean and normally distributed."
+        "Use 'classical' only when you are certain the data are clean and normally distributed. "
+        "rsd is spread / center and rsd_classical is standard deviation / mean, both fractions (0.05 for 5%). "
+        "When more than half of the values are equal, Sn is zero and the robust method reports the mean and "
+        "the standard deviation as center and spread."
     ),
     input_model=RobustSummaryStatsInput,
     examples="""
@@ -232,7 +235,8 @@ class RobustScaleSnInput(BaseModel):
         "Sn is an alternative to the standard deviation that is highly resistant to outliers "
         "and does not assume symmetry around the median, unlike MAD. "
         "For normally distributed data with no outliers, Sn ~ std. "
-        "A large Sn relative to the mean suggests high variability or outliers. "
+        "Returns sn; rsd, which is Sn / mean, a fraction (0.05 for 5%), with a mean that outliers do move; and n. "
+        "A large Sn relative to the mean suggests high variability. "
         "Reference: Rousseeuw & Croux (1993)."
     ),
     input_model=RobustScaleSnInput,

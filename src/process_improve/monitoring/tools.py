@@ -189,7 +189,9 @@ class ProcessCapabilityInput(BaseModel):
         "limits, accounting for process centering. "
         "A Cpk >= 1.33 is generally considered capable; Cpk >= 1.67 is excellent. "
         "Cpk < 1.0 means the process is producing out-of-spec output. "
-        "Provide at least one of lower_spec or upper_spec."
+        "Provide at least one of lower_spec or upper_spec. "
+        "Also returns rsd, the relative standard deviation of the measurements as a percentage: 100 x Sn / median, "
+        "or 100 x standard deviation / mean when robust is false."
     ),
     input_model=ProcessCapabilityInput,
     examples="""

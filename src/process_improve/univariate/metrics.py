@@ -1129,7 +1129,11 @@ def summary_stats(x: np.ndarray | pd.Series, method: str = "robust") -> dict:
     method : str, optional
         If ``"robust"`` (the default), the reported center is the median and
         the spread is the Sn robust estimate; otherwise the mean and the
-        sample standard deviation are used.
+        sample standard deviation are used. The robust method also reports the
+        mean and the sample standard deviation when Sn is zero and the values are not
+        all the same, which happens when more than half of them are equal, as in
+        data recorded to few digits. ``center`` and ``spread`` then do not resist
+        outliers; ``center`` equal to ``mean`` and ``spread`` equal to ``std_ddof1`` show it.
 
     Returns
     -------
@@ -1138,6 +1142,12 @@ def summary_stats(x: np.ndarray | pd.Series, method: str = "robust") -> dict:
         ``"center"`` (a measure of the center, e.g. the median for the robust
         method) and ``"spread"`` (a measure of the spread, e.g. the Sn robust
         estimate for the robust method).
+
+        Two relative standard deviations are given, each a fraction (0.05 for 5%),
+        not a percentage: ``"rsd"`` is ``spread / center``, so Sn over the median for the
+        robust method, and ``"rsd_classical"`` is the sample standard deviation over the
+        mean. Each is NaN when its center is zero to rounding error. The ``rsd`` of
+        :func:`~process_improve.monitoring.metrics.calculate_cpk` is a percentage.
     """
     if isinstance(x, pd.Series):
         values = x.copy(deep=True).to_numpy()

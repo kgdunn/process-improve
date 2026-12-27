@@ -52,13 +52,17 @@ def calculate_cpk(  # noqa: C901
         * a numeric value, when the specification is constant over time;
         * a string, interpreted as a column name in ``df`` whose values give the
           per-row specification (use this when the specification changes over time);
-        * ``None``, in which case the corresponding spec is estimated from the data
-          using ``trim_percentile`` (a percentile-based robust limit).
+        * NaN, when that side has no specification: the Cpk is then that of the other side;
+        * ``None``, which takes the limit from a percentile of the data being judged (see
+          ``trim_percentile``). It states no requirement on the process, so the result is not a
+          capability: the distance to the 2.5th or 97.5th percentile of normal data is 1.96
+          standard deviations whatever their mean and spread, which makes the Cpk about
+          1.96 / 3 = 0.65 for every normal process, and ``defects_per_million`` about 50 000
+          with both limits taken so. For a side with no specification pass NaN.
 
-        Default is ``(np.nan, np.nan)``, which treats both specs as numeric NaN
-        and yields NaN for the corresponding side of the Cpk calculation.
+        Default is ``(np.nan, np.nan)``, no specification on either side: the Cpk is NaN.
     trim_percentile : float, optional
-        Controls two things. (1) When a specification limit is missing, ``trim_percentile`` is
+        Controls two things. (1) When a specification limit is ``None``, ``trim_percentile`` is
         used as a percentile on the data (in percent) to estimate that limit: the lower spec is
         set to ``np.nanpercentile(data, trim_percentile)`` and the upper spec to
         ``np.nanpercentile(data, 100 - trim_percentile)``. Default ``2.5`` therefore yields the
@@ -77,7 +81,10 @@ def calculate_cpk(  # noqa: C901
           sides tie.
         * ``spread``: the spread (standard deviation or Sn) of the limiting side.
         * ``rsd``: the relative standard deviation OF THE DATA COLUMN, as a
-          percentage: ``spread / center-of-the-data * 100``. (Earlier versions
+          percentage: ``spread / center-of-the-data * 100``, with Sn and the median
+          when ``trim_percentile > 0`` and with the standard deviation and the mean
+          when it is 0. The ``rsd`` of ``summary_stats`` is a fraction, not a
+          percentage. (Earlier versions
           divided by the distance-to-spec center, which is not an RSD of
           anything and changed value when the spec limit moved.)
         * ``defects_per_million``: the parts per million outside the specifications
