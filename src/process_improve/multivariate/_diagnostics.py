@@ -979,7 +979,7 @@ score_contributions() takes the data X, as transform does, not a score vector.
 
 A contribution is x_ik * R_ka, so the per-variable terms sum to the score being
 decomposed. That needs the observation's data, which a score vector does not
-carry. See Miller, Swanson and Heckler (1994).
+carry. See Miller, Swanson and Heckler (1998).
 
     model.score_contributions(X)              # all observations, component 1
     model.score_contributions(X).iloc[i]      # just observation i
@@ -1032,7 +1032,7 @@ def score_contributions(
 
     where :math:`R` is the score-generating matrix (``loadings_`` for PCA,
     ``direct_weights_`` for PLS, so that :math:`T = XR`). This is the
-    contribution of Miller, Swanson and Heckler (1994); the generalization from
+    contribution of Miller, Swanson and Heckler (1998); the generalization from
     PCA loadings to any latent-variable model's score-generating weights follows
     Westerhuis, Gurden and Smilde (2000).
 
@@ -1077,7 +1077,7 @@ def score_contributions(
         **1-based** component index whose score is decomposed, matching the
         model's column convention.
     scaling : {"none", "maximum", "within"}, default="none"
-        Presentation scaling from Miller, Swanson and Heckler (1994). ``"none"``
+        Presentation scaling from Miller, Swanson and Heckler (1998). ``"none"``
         returns the raw contributions, which sum to the score. ``"maximum"``
         divides by the largest absolute contribution anywhere in ``X``, so a bar
         of :math:`\pm 1` marks the most extreme variable-observation pair in the
@@ -1114,7 +1114,7 @@ def score_contributions(
 
     References
     ----------
-    Miller, P., Swanson, R.E. and Heckler, C.E. (1994). "Contribution plots: a
+    Miller, P., Swanson, R.E. and Heckler, C.E. (1998). "Contribution plots: a
     missing link in multivariate quality control." Applied Mathematics and
     Computer Science, 8(4), 775-792.
 
@@ -1160,7 +1160,7 @@ def group_contributions(
     part-way through a data set, actually poses.
 
     In general any linear combination of the rows may be used
-    (Miller, Swanson and Heckler, 1994):
+    (Miller, Swanson and Heckler, 1998):
 
     .. math::
 

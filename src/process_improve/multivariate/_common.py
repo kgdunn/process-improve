@@ -1234,7 +1234,7 @@ def _model_method(fn: Callable[..., Any]) -> Callable[..., Any]:
 def _scale_block_contributions(blocks: dict[str, np.ndarray], scaling: str) -> dict[str, np.ndarray]:
     """Apply a contribution-plot scaling jointly across every block.
 
-    The scalings are those of Miller, Swanson and Heckler (1994). Both are taken
+    The scalings are those of Miller, Swanson and Heckler (1998). Both are taken
     over the blocks together, not one block at a time: a super score pools all
     the blocks, so scaling each block separately would make bars from different
     blocks incomparable, which is the one thing a multi-block contribution plot
