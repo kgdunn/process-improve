@@ -10,6 +10,8 @@ layer, and ``detected_only`` defaults to ``False``.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -24,6 +26,7 @@ from process_improve.chemistry import (
     normalization_check,
     trim_by_prevalence,
 )
+from process_improve.multivariate import SpecificationWarning
 
 
 @pytest.fixture
@@ -235,6 +238,30 @@ class TestApplyTransform:
     def test_a_bad_ambiguous_value_raises(self, chem: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match="ambiguous must be"):
             apply_transform(chem, ambiguous="whatever")
+
+    def test_a_limit_in_another_unit_than_the_data_warns(self) -> None:
+        """A limit of 0.05 mg/kg given as 50 ug/kg, for data in mg/kg, puts the non-detect above every value."""
+        block = pd.DataFrame({"compound": [0.0, 0.2, 0.5, 1.0, 2.0, 4.0]})
+        message = r"'compound' \(limit 50, 5 of 5 detected values below it, the smallest 0\.2\)"
+        with pytest.warns(SpecificationWarning, match=message):
+            transformed, _ = apply_transform(block, lod={"compound": 50.0})
+        assert transformed["compound"].idxmax() == 0  # what the warning is about
+        with pytest.warns(SpecificationWarning, match=message):
+            classify_zero_states(block, lod={"compound": 50.0})
+
+    @pytest.mark.parametrize("limit", [0.05, 0.2, 0.0, np.nan])
+    def test_a_limit_at_or_below_every_detected_value_is_quiet(self, limit: float) -> None:
+        block = pd.DataFrame({"compound": [0.0, 0.2, 0.5, 1.0, 2.0, 4.0]})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            apply_transform(block, lod={"compound": limit})
+            classify_zero_states(block, lod={"compound": limit})
+
+    def test_a_limit_that_a_linear_compound_does_not_use_is_not_checked(self) -> None:
+        block = pd.DataFrame({"compound": [0.0, 1.0, 1.5, 2.0]})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            apply_transform(block, lod={"compound": 50.0})
 
     def test_a_typo_in_lod_raises(self, chem: pd.DataFrame) -> None:
         with pytest.raises(ValueError, match="not columns of the block"):

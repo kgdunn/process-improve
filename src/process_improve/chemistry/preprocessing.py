@@ -54,6 +54,7 @@ import numpy as np
 import pandas as pd
 
 from process_improve._warnings import user_stacklevel
+from process_improve.multivariate._common import SpecificationWarning
 
 #: The three zero states. ``unknown`` is the default and is not a failure: it
 #: records that nobody has yet said which of the other two applies.
@@ -88,6 +89,27 @@ def _require_numeric_block(chem: pd.DataFrame, caller: str) -> pd.DataFrame:
     return numeric
 
 
+def _warn_of_values_below_their_limit(numeric: pd.DataFrame, lod: dict, caller: str) -> None:
+    """Warn when a compound was detected below its limit of detection: the two are then rarely in one unit."""
+    found = []
+    for compound, limit in lod.items():
+        detected = numeric[compound][numeric[compound] > 0]
+        n_below = int((detected < float(limit)).sum())
+        if n_below:
+            found.append(
+                f"{str(compound)!r} (limit {float(limit):g}, {n_below} of {len(detected)} detected values below it, "
+                f"the smallest {detected.min():g})"
+            )
+    if found:
+        warnings.warn(
+            f"{caller}: the limit of detection is above detected values of {'; '.join(found)}. Check that the limits "
+            "are in the unit of the data. A non-detect takes half the limit before a log, so a limit in a smaller "
+            "unit can place the non-detects above the detected values.",
+            category=SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def classify_zero_states(
     chem: pd.DataFrame,
     declared: dict | None = None,
@@ -116,8 +138,8 @@ def classify_zero_states(
         block are an error, since a typo would otherwise silently leave the
         compound unknown.
     lod : dict or None
-        Per-compound limits of detection, ``{compound: float}``. A compound with
-        a finite, positive limit and no entry in ``declared`` is classified
+        Per-compound limits of detection, ``{compound: float}``, in the unit of
+        ``chem``. A compound with a finite, positive limit and no entry in ``declared`` is classified
         ``"rounded"``.
 
     Returns
@@ -145,6 +167,12 @@ def classify_zero_states(
         :data:`ZERO_STATES`, or ``declared`` / ``lod`` names a compound the
         block does not have.
 
+    Warns
+    -----
+    SpecificationWarning
+        If a compound was detected below its limit in ``lod``, which usually
+        means that the limit is in another unit than the data.
+
     Examples
     --------
     >>> states = classify_zero_states(chem, lod={"linalool": 0.02})
@@ -165,6 +193,7 @@ def classify_zero_states(
     bad_states = {key: value for key, value in declared.items() if value not in ZERO_STATES}
     if bad_states:
         raise ValueError(f"declared states must be one of {list(ZERO_STATES)}; got {bad_states}.")
+    _warn_of_values_below_their_limit(numeric, lod, "classify_zero_states")
 
     rows: list[dict[str, object]] = []
     for compound in numeric.columns:
@@ -423,8 +452,8 @@ def apply_transform(
         Products (rows) by compounds (columns). Trim first: see
         :func:`trim_by_prevalence`.
     lod : dict or None
-        Per-compound limits of detection, ``{compound: float}``. Used to set the
-        substitution value for a log-transformed compound.
+        Per-compound limits of detection, ``{compound: float}``, in the unit of
+        ``chem``. Used to set the substitution value for a log-transformed compound.
     ambiguous : {"linear", "log"}, default "linear"
         What to do with a compound whose range ratio decides nothing. The
         default keeps the values as they are, which is the smaller claim.
@@ -447,6 +476,12 @@ def apply_transform(
         If the block is empty, ``ambiguous`` is not ``"linear"`` or ``"log"``,
         ``lod`` names a compound the block does not have, or the two ratio
         thresholds overlap.
+
+    Warns
+    -----
+    SpecificationWarning
+        If a log-transformed compound was detected below its limit in ``lod``,
+        which usually means that the limit is in another unit than the data.
 
     Examples
     --------
@@ -491,6 +526,9 @@ def apply_transform(
         )
 
     transformed = pd.DataFrame(out, index=numeric.index, columns=numeric.columns)
+    logged = [compound for compound, row in zip(numeric.columns, rows, strict=True) if row["rule"] == "log"]
+    used = {compound: lod[compound] for compound in logged if compound in lod}
+    _warn_of_values_below_their_limit(numeric, used, "apply_transform")
     applied = pd.DataFrame(rows, columns=["compound", "rule", "offset", "range_ratio", "chosen_by"])
     return transformed, applied
 
