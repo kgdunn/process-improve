@@ -9736,8 +9736,8 @@ def _powers(request: dict) -> dict[str, Any]:
     design is scored on the model the reader aims to learn, over the columns it is fitted on: its spare
     runs, and, for each kind of term, the power of the F test of the term the hardest to find. A term of a
     factor of several levels is tested over its contrasts together; the change it is to find is the
-    reader's, between two of its levels, the others on the average (see :func:`_least_favorable`). The reply
-    has the comparison's shape, so Design lists the designs as it lists any.
+    reader's, between the two of its levels where it is the hardest to find, the others on the average (see
+    :func:`_least_favorable`). The reply has the comparison's shape, so Design lists the designs as it lists any.
     """
     effect = _effect_size(request)
     model = request.get("model") or "main_quadratic"
@@ -9762,8 +9762,7 @@ def _powers(request: dict) -> dict[str, Any]:
                 kind = "quadratic" if term.startswith("I(") else "interaction" if ":" in term else "main"
                 members = _expanded_terms([term], spec, aimed)
                 index = [expanded.index(m) + 1 for m in members]  # after the intercept
-                b = _least_favorable(members, spec, effect)
-                found = _group_power(b, inverse[np.ix_(index, index)], df)
+                found = _group_power(_least_favorable(members, spec, effect), inverse[np.ix_(index, index)], df)
                 power[kind] = found if power[kind] is None else min(power[kind], found)  # type: ignore[type-var]
         sized = f"{item['label']} [n={n}]"
         designs.append(sized)
@@ -9790,33 +9789,41 @@ def _powers(request: dict) -> dict[str, Any]:
 
 
 def _least_favorable(members: list[str], spec: dict, effect: float) -> np.ndarray:
-    """Return the coefficients of a term's columns at the change worth finding, where it is hardest to find.
+    """Return the coefficients of a term's columns at each way the change worth finding can lie, a row each.
 
     A numeric or two-level factor's coefficient of ``effect`` noise standard deviations is the change, as
-    the comparison scores power. A factor of several levels has that change between its first two
-    levels, the others on the average: its first contrast's coefficient is -``effect``, its second's
-    +``effect``, the rest 0; an interaction's columns take the product.
+    the comparison scores power, and there is one way. A factor of several levels has that change between two of
+    its levels, one at -``effect`` and the other at +``effect``, the others on the average: a way for each pair,
+    since the pair with the fewest runs is the hardest to find. Its contrast j has the coefficient of its level j,
+    and the last level, which has no column, is minus their sum. An interaction's columns take the product.
     """
-    several = {f["name"] for f in spec["factors"] if _several(f)}
+    several = {f["name"]: len(_levels_of(f)) for f in spec["factors"] if _several(f)}
+    parts = [[part.rpartition(LEVEL_JOIN) for part in member.split(":")] for member in members]
+    held = [name for name in several if any(stem == name for member in parts for stem, _, _ in member)]
+    ways = []
+    for pairs in itertools.product(*(itertools.combinations(range(1, several[name] + 1), 2) for name in held)):
+        at = {
+            (name, str(level)): sign
+            for name, pair in zip(held, pairs, strict=True)
+            for level, sign in zip(pair, (-1, 1), strict=True)
+        }
+        ways.append(
+            [effect * math.prod(at.get((stem, j), 0) for stem, _, j in member if stem in several) for member in parts]
+        )
+    return np.array(ways, dtype=float)
 
-    def size(member: str) -> float:
-        value = effect
-        for part in member.split(":"):
-            stem, _, j = part.rpartition(LEVEL_JOIN)
-            if stem in several:
-                value *= {"1": -1.0, "2": 1.0}.get(j, 0.0)
-        return value
 
-    return np.array([size(m) for m in members])
+def _group_power(ways: np.ndarray, block: np.ndarray, df: int) -> float:
+    """Return the power of the F test of a term's columns together, at the study's level, for the hardest way to find.
 
-
-def _group_power(b: np.ndarray, block: np.ndarray, df: int) -> float:
-    """Return the power of the F test of a term's columns together at the 5% level: noncentrality b' V^-1 b."""
+    ``ways`` holds the coefficients of the columns, a row for each way the change can lie, and ``block`` their
+    variances and covariances V in units of the noise variance: the noncentrality is the least b' V^-1 b.
+    """
     from scipy import stats  # noqa: PLC0415 - scipy is loaded with the library
 
-    noncentrality = float(b @ np.linalg.solve(block, b))
-    critical = stats.f.ppf(confidence_level(), len(b), df)
-    return float(stats.ncf.sf(critical, len(b), df, noncentrality))
+    noncentrality = float(np.einsum("ij,ji->i", ways, np.linalg.solve(block, ways.T)).min())
+    critical = stats.f.ppf(confidence_level(), len(block), df)
+    return float(stats.ncf.sf(critical, len(block), df, noncentrality))
 
 
 def _compared_sentence(k: int) -> str:

@@ -231,7 +231,8 @@ Also:
     predictions, correlation between terms, power), fraction-of-design-space curves on one
     chart, and a correlation map of each design. A categorical factor of two levels has no
     square, and the predictions are made at its two levels only. With a categorical factor of
-    three levels or more, the designs are listed with their runs, spare runs and power only.
+    three levels or more, the designs are listed with their runs, spare runs and power only; the
+    power is for the change worth finding between the two levels where it is the hardest to find.
 - **What each factor can be set to.** A pressure cannot go below zero, nor a fraction past 1.
   Type a factor's lowest or highest possible setting under the factors, and the path of
   steepest ascent stops before it, and the next study's ranges stay inside it: a range

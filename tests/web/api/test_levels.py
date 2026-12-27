@@ -8,9 +8,12 @@ and tests the factor as one source with a degree of freedom per level but one.
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
@@ -448,6 +451,31 @@ def test_designs_with_a_factor_of_several_levels_are_scored_on_its_terms_togethe
     assert full["fits"] is True
     assert 0 < full["power_interaction"] <= full["power_main"] < 1
     assert found["result"]["terms"][:3] == ["Intercept", "Catalyst_L1", "Catalyst_L2"]
+
+
+def test_power_is_for_the_two_levels_the_runs_part_least(api):
+    """The center runs of a full factorial leave one level fewer runs, and the change is the hardest to find there.
+
+    With the means of the levels m, -1 and +1 noise standard deviations at two of them and 0 at the others, the F
+    test's noncentrality is the sum of squares of m over the runs that the intercept and the other factors leave.
+    """
+    catalyst = {**CATALYST, "levels": ["A", "B", "C", "D"]}
+    found = candidates(api, [catalyst, T, FACTORS[1]])
+    assert found["result"]["effect_size"] == 1
+    hardest_is_not_the_first = 0
+    for made_one, values in zip(found["made"], found["result"]["values"].values(), strict=True):
+        runs = run_sheet(made_one["design"])
+        n = len(runs)
+        others = np.column_stack([np.ones(n), (runs["T"] - 175) / 25, runs["P"] - 2])
+        level = pd.get_dummies(runs["Catalyst"], dtype=float)[["A", "B", "C", "D"]].to_numpy()
+        left = np.eye(n) - others @ np.linalg.pinv(others)
+        ways = {pair: level[:, pair[1]] - level[:, pair[0]] for pair in itertools.combinations(range(4), 2)}
+        sizes = {pair: float(m @ left @ m) for pair, m in ways.items()}
+        df = n - 6
+        power = float(stats.ncf.sf(stats.f.ppf(0.95, 3, df), 3, df, min(sizes.values())))
+        assert values["power_main"] == pytest.approx(power, rel=1e-6), made_one["label"]
+        hardest_is_not_the_first += sizes[0, 1] > 1.1 * min(sizes.values())
+    assert hardest_is_not_the_first >= 2, "or the first two levels would have done"
 
 
 # --------------------------------------------------------------------------- an optimal design, with levels
