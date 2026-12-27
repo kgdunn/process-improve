@@ -84,7 +84,7 @@ from process_improve.experiments._analyses.lack_of_fit import _run_lack_of_fit
 from process_improve.experiments._analyses.lenth import beyond as _beyond
 from process_improve.experiments._analyses.lenth import independent_null
 from process_improve.experiments._analyses.model_selection import _proposed_terms
-from process_improve.experiments._analyses.prediction import _mean_tests
+from process_improve.experiments._analyses.prediction import _mean_tests, mean_half_width
 from process_improve.experiments.augment import augment_design
 from process_improve.experiments.expected_improvement import SuggestedRuns, suggest_next_runs
 from process_improve.experiments.factor import Factor, FactorType
@@ -311,9 +311,13 @@ class _Model:
     ``judged`` holds every term the runs could test, with its p-value; Lenth's method gives
     none, and records 0 for an effect beyond its margin of error and 1 for one within it.
     ``signal`` says whether anything stands out from the noise once the number of terms
-    judged is allowed for. ``terms`` is the model for prediction: the active terms and the
-    main effects their interactions and squares are built on. ``fit`` is that model's fit,
-    with the curvature column when the design has center runs among two-level runs.
+    judged is allowed for. ``noise_sd`` is the standard deviation of one run, whichever
+    method judged the terms, on ``noise_df`` degrees of freedom. It is an estimate: Lenth's
+    method takes most contrasts for noise, and reads several times too large where about
+    half of them are real effects. ``terms`` is the model for
+    prediction: the active terms and the main effects their interactions and squares are
+    built on. ``fit`` is that model's fit, with the curvature column when the design has
+    center runs among two-level runs.
     ``misses`` is the lack-of-fit test of the model the terms were judged in, when that model
     did not fit the repeated runs; empty otherwise.
     """
@@ -597,7 +601,7 @@ def _lenth(data: pd.DataFrame, terms: list[str], alpha: float) -> dict[str, Any]
         "judged": dict(zip(names, (float(p) for p in p_values), strict=True)),
         "signal": signal,
         "considered": set(terms),
-        "noise_sd": pse,
+        "noise_sd": pse * math.sqrt(n),  # of one run: each contrast is a mean over the n runs, with sigma / sqrt(n)
         "noise_df": max(1, round(m / 3)),
         "contrasts": m,
     }
@@ -1239,12 +1243,15 @@ class _Context:
         return float(self.model.value(self.optimum)[0])
 
     def mean_interval(self, n: int) -> tuple[float, float]:
-        """Return the prediction interval at the optimum for the mean of ``n`` new runs."""
+        """Return the prediction interval at the optimum for the mean of ``n`` new runs.
+
+        It is the interval :func:`_judge` judges those runs against, on the degrees of freedom for error of
+        the model for prediction, not of the method that judged the terms. The terms of that model were chosen
+        on the runs that fit it, which the interval does not allow for: at a stated 95% it held the mean of three
+        new runs in 81% to 93% of simulated two-level studies of 8 to 32 runs (see the user guide).
+        """
         frame = self.model.fit.get_prediction(_points(self.study, self.optimum)).summary_frame(alpha=self.alpha).iloc[0]
-        if self.model.error_df <= 0:
-            return math.nan, math.nan
-        t = float(stats.t.ppf(1 - self.alpha / 2, self.model.error_df))
-        half = t * float(np.sqrt(frame["mean_se"] ** 2 + self.model.fit.scale / n))
+        half = mean_half_width(self.model.fit, float(frame["mean_se"]), n, self.alpha)
         return float(frame["mean"]) - half, float(frame["mean"]) + half
 
 
@@ -1282,6 +1289,20 @@ def _g(value: float) -> str:
     return f"{value:.4g}"
 
 
+def _beside(low: float, high: float, *others: float) -> list[str]:
+    """Write an interval's ends, and other values read against them, with the digits that keep them apart.
+
+    They are four significant figures, and more where those would move an end by over 1% of the interval's width:
+    20016.2 to 20024.3, and not 2.002e+04 twice.
+    """
+    values = [low, high, *others]
+    for digits in range(4, 17):
+        texts = [f"{v:.{digits}g}" for v in values]
+        if all(abs(float(text) - v) <= 0.01 * (high - low) for text, v in zip(texts, values, strict=True)):
+            return texts
+    return [_g(v) for v in values]  # no width to keep apart: no interval, or no noise
+
+
 def _names(ctx: _Context, indices: list[int]) -> str:
     return ", ".join(ctx.name(j) for j in indices)
 
@@ -1289,12 +1310,14 @@ def _names(ctx: _Context, indices: list[int]) -> str:
 def _confirm(ctx: _Context) -> _Step:
     n = ctx.n_confirmation_runs
     low, high = ctx.mean_interval(n)
+    ends = _beside(low, high, ctx.predicted())
     left_out = [j for j in range(ctx.k) if j not in _model_factor_indices(ctx)]
-    reasons = [f"The model predicts {_g(ctx.predicted())} at these settings."]
+    reasons = [f"The model predicts {ends[2]} at these settings."]
     if np.isfinite(low):
         reasons.append(
-            f"The mean of {n} runs there should fall between {_g(low)} and {_g(high)} "
-            f"({100 * (1 - ctx.alpha):.0f}% prediction interval for a mean of {n} runs)."
+            f"The mean of {n} runs there should fall between {ends[0]} and {ends[1]} "
+            f"({100 * (1 - ctx.alpha):.0f}% prediction interval for a mean of {n} runs). The model's terms were "
+            "chosen on these same runs, so the interval holds such a mean somewhat less often than that."
         )
     if left_out:
         reasons.append(
@@ -1303,7 +1326,7 @@ def _confirm(ctx: _Context) -> _Step:
         )
     reasons.extend(_held_at_limits(ctx))
     after = (
-        f"If the mean of the {n} runs lies between {_g(low)} and {_g(high)}, accept these settings. If not, the "
+        f"If the mean of the {n} runs lies between {ends[0]} and {ends[1]}, accept these settings. If not, the "
         "model has missed something: call recommend_next_step again with these runs as the confirmation runs."
     )
     return _Step(
@@ -1735,13 +1758,14 @@ def _repeat_confirmation(ctx: _Context, why: str) -> _Step:
 
 
 def _stop(ctx: _Context, judged: dict[str, Any]) -> _Step:
+    low, high, mean = _beside(judged["pi_low"], judged["pi_high"], judged["observed_mean"])
     return _Step(
         "stop",
         "Stop: the confirmation runs agree with the model at its optimum.",
         [
             (
-                f"Their mean, {_g(judged['observed_mean'])}, lies inside the {100 * (1 - ctx.alpha):.0f}% prediction "
-                f"interval for a mean of {judged['n_runs']} runs, {_g(judged['pi_low'])} to {_g(judged['pi_high'])}."
+                f"Their mean, {mean}, lies inside the {100 * (1 - ctx.alpha):.0f}% prediction interval for a mean of "
+                f"{judged['n_runs']} runs, {low} to {high}."
             ),
         ],
         np.zeros((0, ctx.k)),
@@ -2194,9 +2218,10 @@ def recommend_next_step(  # noqa: PLR0913 - each setting is a separate input to 
         numbers), ``runs`` (the next round, in the factors' own units, one dict per run),
         ``n_runs``, ``after`` (how to judge those runs), ``model`` (the terms, coefficients and
         p-values of the model the decision read, in the factors' names), ``evidence`` (active
-        factors, curvature, lack of fit, aliasing, the optimum with its prediction and the edges
-        it sits on, the confirmation runs' verdict), ``alternatives`` (other actions that apply,
-        with their run counts) and, for some actions, ``new_ranges`` (``widen_ranges``), or
+        factors, ``noise_sd``, which is the standard deviation of one run, in the response's units,
+        whichever method judged the terms, curvature, lack of fit, aliasing, the optimum with its
+        prediction and the edges it sits on, the confirmation runs' verdict), ``alternatives`` (other
+        actions that apply, with their run counts) and, for some actions, ``new_ranges`` (``widen_ranges``), or
         ``path_predictions`` and ``direction``, each moving factor's step in coded units per unit
         of the factor that moves most (``move_region``).
 
@@ -2307,10 +2332,10 @@ def _after_a_miss(ctx: _Context, judged_ctx: _Context, verdict: dict[str, Any]) 
     quadratic model misses the runs too, rule 8's runs are offered beside the step
     (:func:`_offer_expected_improvement`). A first miss keeps its repeat, as it may be chance.
     """
+    low, high, mean = _beside(verdict["pi_low"], verdict["pi_high"], verdict["observed_mean"])
     why = (
-        f"The confirmation runs' mean, {_g(verdict['observed_mean'])}, lies outside the prediction interval "
-        f"{_g(verdict['pi_low'])} to {_g(verdict['pi_high'])} for a mean of {verdict['n_runs']} runs: the model "
-        "missed something, or the miss is chance."
+        f"The confirmation runs' mean, {mean}, lies outside the prediction interval {low} to {high} for a mean of "
+        f"{verdict['n_runs']} runs: the model missed something, or the miss is chance."
     )
     step = _learn_more(judged_ctx, why)  # what the design the prediction came from could not show
     if step is not None:
