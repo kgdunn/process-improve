@@ -1,4 +1,4 @@
-"""Run the Python examples of the design-of-experiments user-guide pages, in page order.
+"""Run the Python examples of the designed-experiments and model-inversion user-guide pages, in page order.
 
 Each page is one script: its ``.. code-block:: python`` blocks run in order in a shared
 namespace, as a reader would paste them. A block that raises, or that triggers one of the
@@ -15,6 +15,9 @@ Runs of white space count as one space, and ``...`` stands for any text. A page 
 compared fails. A comment on a statement that prints nothing is a remark, and is not compared. Nor is a
 literal block that an RST comment parts from its Python block: the comment says why (two blocks of
 ``split_plot_analysis.rst``, whose design follows from a tie that the last digit of a sum decides).
+
+A Python block directly after a one-line comment that starts with ``_NOT_RUN`` is not run: it uses names the
+reader supplies. A page that reads a data set from openmv.net gets the copy bundled with the package.
 """
 
 from __future__ import annotations
@@ -29,22 +32,26 @@ import warnings
 from pathlib import Path
 
 import matplotlib as mpl
+import pandas as pd
 import pytest
+
+from tests.test_readme import BUNDLED
 
 mpl.use("Agg")
 
 _PAGES = Path(__file__).resolve().parent.parent / "docs" / "user_guide"
 _DIRECTIVE = re.compile(r"^(?P<indent>\s*)\.\. code-block:: python\s*$")
+_NOT_RUN = ".. shortcut: tests/test_docs_doe_pages.py does not run this block"
 
 
 def python_blocks(path: Path) -> list[tuple[int, str]]:
-    """Return ``(line number, code)`` for every Python code block in an RST file."""
+    """Return ``(line number, code)`` for every Python code block in an RST file that is to run."""
     lines = path.read_text(encoding="utf-8").splitlines()
     found, i = [], 0
     while i < len(lines):
         match = _DIRECTIVE.match(lines[i])
         i += 1
-        if not match:
+        if not match or "".join(lines[max(i - 3, 0) : i - 1]).startswith(_NOT_RUN):
             continue
         indent = len(match["indent"])
         while i < len(lines) and lines[i].lstrip().startswith(":"):  # directive options
@@ -115,6 +122,7 @@ def same(shown: str, printed: str) -> bool:
         pytest.param("design_catalog.rst", marks=pytest.mark.slow),
         "run_sheets.rst",
         "glm_analysis.rst",
+        pytest.param("model_inversion.rst", marks=[pytest.mark.slow, pytest.mark.dataset]),
     ],
 )
 def test_page_examples_run(page: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,6 +131,8 @@ def test_page_examples_run(page: str, tmp_path: Path, monkeypatch: pytest.Monkey
     blocks = python_blocks(path)
     assert blocks, f"no Python blocks found in {page}"
     monkeypatch.chdir(tmp_path)  # a page may write a file
+    read_csv = pd.read_csv
+    monkeypatch.setattr(pd, "read_csv", lambda source, **options: read_csv(BUNDLED.get(source, source), **options))
     namespace: dict[str, object] = {}
     compared, wrong = 0, []
     for start, code in blocks:

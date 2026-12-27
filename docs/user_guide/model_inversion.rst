@@ -278,6 +278,8 @@ inputs protect against an input that becomes unavailable or restricted, and
 they make a more informative next round of experiments than several points near
 one optimum. With counting rules, ``alternatives`` asks for them:
 
+.. shortcut: tests/test_docs_doe_pages.py does not run this block: its mixture is the reader's own.
+
 .. code-block:: python
 
     rules = InversionRules(
