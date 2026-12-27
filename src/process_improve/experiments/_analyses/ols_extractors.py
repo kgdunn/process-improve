@@ -22,7 +22,7 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 from process_improve.experiments.designs_utils import BLOCK_COL
 
-from ._shared import critical_value, has_error_variance, is_block_term, with_percent_of_total
+from ._shared import EXACT_FIT_NOTE, critical_value, has_error_variance, is_block_term, with_percent_of_total
 from .aliasing import ALIASED_SINE, _chain_label, estimable_effects
 from .diagnostics import _orthonormal
 from .split_plot import sum_coded_matrix
@@ -361,7 +361,7 @@ def _joint_inference(
     prior = getattr(ols_result, "prior_sigma", None)
     if prior is not None:
         bound = ssr + prior**2 * float(stats.chi2.ppf(1 - alpha, p))
-    elif df > 0:
+    elif has_error_variance(ols_result):
         bound = ssr + p * float(ols_result.scale) * float(stats.f.ppf(1 - alpha, p, df))
     else:  # no error to scale the region by
         bound = float("nan")
@@ -542,7 +542,7 @@ def _significance_lists(
         "significance_level": alpha,
     }
     if not has_error_variance(ols_result):
-        result["significance_note"] = _SATURATED_NOTE
+        result["significance_note"] = _SATURATED_NOTE if ols_result.df_resid <= 0 else EXACT_FIT_NOTE
     return result
 
 

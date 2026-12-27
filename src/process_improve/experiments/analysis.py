@@ -36,6 +36,7 @@ from process_improve._warnings import user_stacklevel
 # importers such as ``tests/test_sec09`` reaching for ``_run_residual_diagnostics``)
 # keep working unchanged.
 from process_improve.experiments._analyses._shared import (
+    EXACT_FIT_NOTE,
     _compute_adequate_precision,
     _no_intercept_note,
     _press_and_deviation,
@@ -47,6 +48,7 @@ from process_improve.experiments._analyses._shared import (
     is_block_term,
     least_squares,
     precision_note,
+    residual_is_rounding,
     with_block_contrasts,
     with_error,
 )
@@ -2039,7 +2041,8 @@ def analyze_experiment(  # noqa: PLR0913
           intercept alone (against zero, on uncorrected sums of squares, with no intercept).
         - ``log_likelihood``, ``aic`` and ``bic`` - the Gaussian log-likelihood and the criteria
           that count the error variance as a parameter, as R's ``AIC`` does; ``aic_step``,
-          n ln(RSS/n) + 2p, as R's ``step`` prints it.
+          n ln(RSS/n) + 2p, as R's ``step`` prints it. ``None``, as ``aicc`` is, for a model that fits
+          every run exactly, saturated or not: its likelihood has no bound.
         - ``ss_total``, ``ss_mean`` and ``ss_total_uncorrected`` - the total sum of squares
           about the mean, the correction for the mean (n times the mean squared), and the
           crude total, the sum of the squared responses, which is the other two added. With
@@ -2203,6 +2206,7 @@ def analyze_experiment(  # noqa: PLR0913
             | _fitted_noise(ols_result, sigma, fit.error)
             | ({"weights": weights} if weights_col else {}),
             model_note,
+            exact=sigma is None and error is None and residual_is_rounding(ols_result),
         ),
     }
 
@@ -2213,7 +2217,7 @@ def analyze_experiment(  # noqa: PLR0913
         chosen = results["model_selection"]
         for key in ("selected_formula", "candidate_model"):  # a mixture formula is searched as itself
             chosen[key] = chosen[key].replace(f"{response_col} ~", f"{reported_response} ~", 1)
-    return real_names(_noted(results, _unlike_t_tests(results, fit)), stand_ins)
+    return real_names(_untested_where_exact(_noted(results, _unlike_t_tests(results, fit)), ols_result), stand_ins)
 
 
 def _side_columns(
@@ -2260,12 +2264,14 @@ def _fitted_noise(
     }
 
 
-def _with_model_note(summary: dict[str, Any], model_note: str | None) -> dict[str, Any]:
+def _with_model_note(summary: dict[str, Any], model_note: str | None, *, exact: bool) -> dict[str, Any]:
     """Return the model summary with its ``model_note``: why the default model changed, and a fit too imprecise to read.
 
     The second is :func:`precision_note` of the summary's ``adequate_precision`` (#797 R1), read
-    against the prior sigma when one is given.
+    against the prior sigma when one is given. A model that is ``exact`` has neither: the note says so.
     """
+    if exact:
+        return summary | {"model_note": " ".join(filter(None, [model_note, EXACT_FIT_NOTE]))}
     notes = [note for note in (model_note, precision_note(summary["adequate_precision"])) if note]
     return summary | ({"model_note": " ".join(notes)} if notes else {})
 
@@ -2543,6 +2549,14 @@ def _noted(anova: dict[str, Any], note: str | None) -> dict[str, Any]:
     return anova | {"anova_note": f"{anova['anova_note']} {note}" if anova.get("anova_note") else note}
 
 
+def _untested_where_exact(results: dict[str, Any], ols_result: RegressionResultsWrapper) -> dict[str, Any]:
+    """Return the results with no F ratio in the ANOVA of a model that fits every run exactly, and a note."""
+    if not results.get("anova_table") or not residual_is_rounding(ols_result):
+        return results
+    untested = [row | {"F": None, "p_value": None} for row in results["anova_table"]]
+    return _noted(results | {"anova_table": untested}, EXACT_FIT_NOTE)
+
+
 def _unlike_t_tests(results: dict[str, Any], fit: _Fit) -> str | None:
     """Return a note naming each term of one degree of freedom whose ANOVA row and coefficient t-test differ.
 
@@ -2553,6 +2567,8 @@ def _unlike_t_tests(results: dict[str, Any], fit: _Fit) -> str | None:
     compared.
     """
     if fit.sigma is not None or fit.error is not None or fit.mixture or "coefficients" not in results:
+        return None
+    if residual_is_rounding(fit.ols):  # neither is a test
         return None
     t_tests = {row["term"]: row["p_value"] for row in results["coefficients"]}
     unlike = []
@@ -2584,7 +2600,14 @@ def _fit_criteria(ols_result: RegressionResultsWrapper) -> dict[str, float | Non
     corrects ``aic`` for a small number of runs, AIC + 2k(k + 1)/(n - k - 1) with k = p + 1, as commercial
     software and the library's model selection compute it; it is ``None`` when n <= p + 2, where the
     correction is undefined.
+
+    A model that fits every run exactly, saturated or not, has no finite likelihood: it grows without bound as the
+    error variance falls to zero. The criteria are then ``None``, not numbers made from the rounding of the
+    residuals, which always favored that model, and the F test is not a number.
     """
+    if ols_result.df_resid <= 0 or residual_is_rounding(ols_result):
+        unbounded = dict.fromkeys(("log_likelihood", "aic", "aicc", "bic", "aic_step"))
+        return {"f_statistic": float("nan"), "f_p_value": float("nan")} | unbounded
     n, p = float(ols_result.nobs), float(ols_result.df_model + ols_result.k_constant)
     rss = max(float(ols_result.ssr), 1e-300)
     # A weighted fit's likelihood adds half the logs of the weights, as R's logLik does; ordinary ones are 1.
