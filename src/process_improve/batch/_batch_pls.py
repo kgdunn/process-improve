@@ -45,7 +45,7 @@ from ..multivariate.plots import predictions_vs_observed_plot as _predictions_vs
 from ..multivariate.plots import score_plot as _score_plot
 from ..multivariate.plots import spe_plot as _spe_plot
 from ..multivariate.plots import t2_plot as _t2_plot
-from ._common import contribution_method, inner_method
+from ._common import contribution_method, inner_method, scale_constant_cells
 from ._online import (
     coerce_single_initial_conditions,
     forecast_frame,
@@ -92,9 +92,11 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         Scale each unfolded ``[Z | X]`` column to unit variance after
         centering. Centering always happens (it removes the average
         trajectory); set this to False to keep the columns in their centered,
-        unscaled units. The quality block ``Y`` is always centered and scaled
-        to unit variance internally, and every reported prediction is mapped
-        back to the original quality units.
+        unscaled units. A cell that is equal in every training batch takes the
+        scale of its tag, as in :class:`process_improve.batch.BatchPCA`. The
+        quality block ``Y`` is always centered and scaled to unit variance
+        internally, and every reported prediction is mapped back to the
+        original quality units.
     group_by_batch : bool, default=False
         Ordering of the unfolded column index, passed to
         :func:`process_improve.batch.dict_to_wide`.
@@ -263,6 +265,8 @@ class BatchPLS(RegressorMixin, BaseEstimator):
         x_scaler = MCUVScaler().fit(wide)
         if not self.scale:
             x_scaler.scale_ = pd.Series(1.0, index=x_scaler.scale_.index)
+        else:
+            scale_constant_cells(x_scaler, wide, "BatchPLS")
         y_scaler = MCUVScaler().fit(y_aligned)
         x_mcuv = pd.DataFrame(x_scaler.transform(wide).to_numpy(), index=wide.index, columns=wide.columns)
         y_mcuv = pd.DataFrame(

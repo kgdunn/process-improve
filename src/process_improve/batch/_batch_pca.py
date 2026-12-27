@@ -42,7 +42,7 @@ from ..multivariate.plots import loading_plot as _loading_plot
 from ..multivariate.plots import score_plot as _score_plot
 from ..multivariate.plots import spe_plot as _spe_plot
 from ..multivariate.plots import t2_plot as _t2_plot
-from ._common import contribution_method, inner_method
+from ._common import contribution_method, inner_method, scale_constant_cells
 from ._online import (
     coerce_single_initial_conditions,
     forecast_frame,
@@ -88,6 +88,9 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         Scale each unfolded column to unit variance after centering. Centering
         always happens (it removes the average trajectory); set this to False
         to keep the columns in their centered, unscaled units.
+        A cell that is equal in every training batch has no standard deviation: it takes the
+        scale of its tag, the root-mean-square of the standard deviations of the tag's other cells
+        (or, for a set point, the standard deviation of the tag over the batch).
     group_by_batch : bool, default=False
         Ordering of the unfolded column index, passed to
         :func:`process_improve.batch.dict_to_wide`: ``False`` groups all time
@@ -252,6 +255,8 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         check_x_varies([wide], explains_y=False)  # as PCA refuses it when the caller fits it (#1144)
         if not self.scale:
             scaler.scale_ = pd.Series(1.0, index=scaler.scale_.index)
+        else:
+            scale_constant_cells(scaler, wide, "BatchPCA")
         mcuv = pd.DataFrame(scaler.transform(wide).to_numpy(), index=wide.index, columns=wide.columns)
 
         self._scaler = scaler
