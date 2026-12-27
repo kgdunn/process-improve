@@ -1406,6 +1406,7 @@ export function targetCode(found, spec) {
   const limits = spec.constraints ?? [];
   const scale = scaleLines(spec, Object.keys(formulas));
   const levels = spec.factors.filter((f) => labelled(f) && columnsOf(f).every((name) => name in held)).map((f) => `${f.name} at ${heldLevel(f, held)}`);
+  const idle = (found.settings ?? []).filter((s) => !s.in_model && names.includes(s.name)).map((s) => s.name);
   return [
     ...(holds ? ["import math"] : []),
     "import numpy as np",
@@ -1462,9 +1463,19 @@ export function targetCode(found, spec) {
     "# From there, a least-squares step meets the targets where the models can; a small pull keeps it by that setting.",
     "one = lambda x: pd.DataFrame([x], columns=names)",
     "step = least_squares(lambda x: np.concatenate([missed(one(x)).iloc[0], 0.01 * (x - start)]), start.to_numpy(), bounds=(-1, 1))",
-    limits.length
-      ? "found = one(step.x) if region.feasible(one(step.x)[list(region.names)].to_numpy())[0] else one(start.to_numpy())  # inside the limits"
-      : "found = one(step.x)",
+    `# The step is kept where it misses by no more${limits.length ? ", inside the limits," : ""} and gives every target the setting gave.`,
+    "after = missed(one(step.x)).iloc[0]",
+    "kept = (after**2).sum() <= (miss.loc[start.name] ** 2).sum() + 1e-12 and (not giving.any() or after.abs().max() <= 1)",
+    ...(limits.length ? ["kept = kept and region.feasible(one(step.x)[list(region.names)].to_numpy())[0]"] : []),
+    "found = one(step.x if kept else start.to_numpy())",
+    ...(idle.length
+      ? [
+          `# ${listed(idle)} ${idle.length === 1 ? "is" : "are"} in no response's model, so the prediction does not depend on ${idle.length === 1 ? "it: it goes" : "them: they go"} to the center${limits.length ? ", where the limits allow it" : ""}.`,
+          `for name in ${repr(idle)}:`,
+          "    moved = found.assign(**{name: 0.0})",
+          limits.length ? "    found = moved if region.feasible(moved[list(region.names)].to_numpy())[0] else found" : "    found = moved",
+        ]
+      : []),
     `ranges = ${repr(Object.fromEntries(numeric.map((f) => [f.name, [f.low, f.high]])))}`,
     "settings = {name: low + (found[name][0] + 1) / 2 * (high - low) for name, (low, high) in ranges.items()}",
     "print(settings)  # the settings that give the targets, in the factors' own units",

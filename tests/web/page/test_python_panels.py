@@ -2674,6 +2674,60 @@ def test_the_target_settings_code_holds_a_categorical_factor_and_keeps_to_the_li
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("limit", [None, "T + 25*P + 5*F <= 320"], ids=["ranges alone", "inside a limit"])
+def test_the_target_settings_code_puts_a_factor_in_no_model_where_the_page_does(api, node, limit):
+    """F is in no model, so any setting of it gives the target: the page puts it at its center, 15 L/min."""
+    spec = {"design_type": "d_optimal" if limit else "full_factorial", "factors": FACTORS, "response": "Yield"}
+    if limit:
+        spec["constraints"] = [{"expression": limit}]
+    held = held_of(api.ok("api_make_design", spec))
+    x = coded(run_sheet(held), FACTORS)
+    y = (60 + 4 * x["T"] - 3 * x["P"]).tolist()
+    models = {"Yield": {"terms": [["T"], ["P"]]}}
+    found = api.ok("api_target_settings", {**held, "responses": y, "models": models, "targets": {"Yield": 63.0}})
+    settings = {s["name"]: s for s in found["settings"]}
+    assert (settings["F"]["value"], settings["F"]["in_model"]) == (15.0, False)
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, {"Yield": y}]),
+        ("targetCode", [found, held["spec"]]),
+    )
+    assert_same_target_settings(run(code), found, held["spec"])
+
+
+@pytest.mark.slow
+def test_the_target_settings_code_keeps_the_step_only_where_the_page_does(api, node):
+    """Three targets two factors give only nearly: the step nearer to two loses the third, and is not taken."""
+    names = ["Y1", "Y2", "Y3"]
+    responses = [{"name": n, "goal": "target", "target": 50} for n in names]
+    held = held_of(api.ok("api_make_design", {"design_type": "ccd", "factors": FACTORS[:2], "responses": responses}))
+    x = coded(run_sheet(held), FACTORS[:2]).to_numpy()
+    rng = np.random.default_rng(54)
+    models = rng.normal(0, 5, (3, 3))
+    models[:, 0] = 50
+    y = (np.column_stack([np.ones(len(x)), x]) @ models.T).round(3)
+    at = np.r_[1, rng.uniform(-0.6, 0.6, 2)]
+    targets = models @ at + rng.uniform(-0.03, 0.03, 3) * np.ptp(y, axis=0)
+    results = {n: y[:, j].tolist() for j, n in enumerate(names)}
+    first, *others = names
+    request = {**held, "responses": results[first], "more_responses": {n: results[n] for n in others}}
+    asked = {"models": dict.fromkeys(names, "main_effects"), "targets": dict(zip(names, targets.tolist(), strict=True))}
+    found = api.ok("api_target_settings", {**request, **asked})
+    assert found["reached"] is True
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, results]),
+        ("targetCode", [found, held["spec"]]),
+    )
+    namespace = run(code)
+    assert not namespace["kept"]
+    assert np.abs(namespace["step"].x - namespace["found"].to_numpy()[0]).max() > 0.01, "the step went elsewhere"
+    assert_same_target_settings(namespace, found, held["spec"])
+
+
+@pytest.mark.slow
 def test_the_target_settings_code_searches_a_transformed_response_on_its_scale(api, node):
     held, simulation = three_responses(api)
     held = {**held, "spec": {**held["spec"], "analysis_transforms": {"Yield": "log"}}}
