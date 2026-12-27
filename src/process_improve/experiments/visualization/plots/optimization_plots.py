@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
 from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
@@ -59,6 +60,16 @@ def _asked(plot: BasePlot, **alone: Any) -> tuple[list[dict[str, Any]], dict[str
 def _name(response: dict[str, Any], position: int) -> str:
     """Return a response's name, or its number in the list for one without a name."""
     return str(response.get("name", f"Response {position + 1}"))
+
+
+def _on_its_scale(plot: BasePlot, response: dict[str, Any], name: str) -> str:
+    """Name a response as the scale its model is on: ``log(y)``, or as an optimizer's ``prediction_scale`` says it.
+
+    An optimizer's response holds its coefficients and not its transform, which the result names beside them.
+    """
+    found = transform_label(response.get("model_summary") or {}, name)
+    said = (plot.analysis_results.get("prediction_scale") or {}).get(name, "response")
+    return f"{name}, {said}" if found == name and said != "response" else found
 
 
 def _slice(
@@ -344,7 +355,8 @@ class OverlayPlot(BasePlot):
             x_grid, y_grid, surface = _compute_grid(model, pair, self.hold_values, extents, best)
             grid = (x_grid, y_grid)
             low, high = _limits(response, name)
-            layers.append(self._response_layer(name, position, (x_grid, y_grid, surface), (low, high), pair))
+            shown = _on_its_scale(self, response, name)
+            layers.append(self._response_layer(shown, position, (x_grid, y_grid, surface), (low, high), pair))
             predicted[name] = model.at({}, best)
             if math.isfinite(low) or math.isfinite(high):
                 z = np.asarray(surface, dtype=float)
@@ -504,6 +516,7 @@ class RidgeTracePlot(BasePlot):
                 factor_traces[f].append(float(x_r[j]))
 
         # Panel 1: Response vs radius
+        predicted_title = f"Predicted {self._transformed_name() or 'Response'}"
         resp_data = [
             {"radius": float(r), "response": float(y)}
             for r, y in zip(radii, response_trace)  # noqa: B905
@@ -512,8 +525,8 @@ class RidgeTracePlot(BasePlot):
             mark=MarkType.line,
             data=resp_data,
             x=Encoding(field="radius", title="Radius"),
-            y=Encoding(field="response", title="Predicted Response"),
-            name="Response",
+            y=Encoding(field="response", title=predicted_title),
+            name=self._transformed_name() or "Response",
             color=DOE_PALETTE["primary"],
             style={"width": 2},
         )
@@ -522,7 +535,7 @@ class RidgeTracePlot(BasePlot):
             layers=[resp_layer],
             title="Response vs Radius",
             x_title="Radius from Center",
-            y_title="Predicted Response",
+            y_title=predicted_title,
         )
 
         # Panel 2: Factor settings vs radius
@@ -604,12 +617,13 @@ class SteepestAscentPathPlot(BasePlot):
         factors = self.factors_to_plot or self._get_factor_names()
 
         # Panel 1: Predicted response along path
+        predicted_title = f"Predicted {self._transformed_name() or 'Response'}"
         resp_data = [{"step": s["step"], "predicted": s.get("predicted_response", 0.0)} for s in steps]
         resp_layer = LayerSpec(
             mark=MarkType.line,
             data=resp_data,
             x=Encoding(field="step", title="Step"),
-            y=Encoding(field="predicted", title="Predicted Response"),
+            y=Encoding(field="predicted", title=predicted_title),
             name="Predicted",
             color=DOE_PALETTE["primary"],
             style={"width": 2, "show_points": True},
@@ -621,7 +635,7 @@ class SteepestAscentPathPlot(BasePlot):
                 mark=MarkType.line,
                 data=[{"step": s["step"], "predicted": s["predicted_responses"][name]} for s in steps],
                 x=Encoding(field="step", title="Step"),
-                y=Encoding(field="predicted", title="Predicted Response"),
+                y=Encoding(field="predicted", title=predicted_title),
                 name=name,
                 color=FACTOR_COLORS[i % len(FACTOR_COLORS)],
                 style={"width": 2, "show_points": True},
@@ -648,7 +662,7 @@ class SteepestAscentPathPlot(BasePlot):
             layers=resp_layers,
             title=f"Response Along {path_label}",
             x_title="Step Number",
-            y_title="Response",
+            y_title=self._transformed_name() or "Response",
         )
 
         # Panel 2: Factor trajectories

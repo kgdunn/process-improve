@@ -333,6 +333,12 @@ class ActualVsPredictedPlot(BasePlot):
 # ---------------------------------------------------------------------------
 
 
+def _residuals_title(plot: BasePlot) -> str:
+    """Title an axis of residuals, with the scale of the fit when its response was transformed."""
+    scale = plot._transformed_name()
+    return f"Residuals of {scale}" if scale else "Residuals"
+
+
 @register_plot("residuals_vs_fitted")
 class ResidualsVsFittedPlot(BasePlot):
     """Residuals vs fitted values plot.
@@ -367,7 +373,9 @@ class ResidualsVsFittedPlot(BasePlot):
             return ChartSpec(title="Residuals vs Fitted - no data")
 
         # Name the response on the axis when it is known: "Fitted Conversion" reads at a glance.
-        x_title = f"Fitted {self.response_column}" if self.response_column else "Fitted Values"
+        # A fit on a transform's scale is named on it: "Fitted log(Conversion)".
+        named = self._transformed_name() or self.response_column
+        x_title = f"Fitted {named}" if named else "Fitted Values"
         if self.studentized:
             return _studentized_chart(
                 self,
@@ -385,7 +393,7 @@ class ResidualsVsFittedPlot(BasePlot):
             mark=MarkType.scatter,
             data=scatter_data,
             x=Encoding(field="fitted", title=x_title),
-            y=Encoding(field="residual", title="Residuals"),
+            y=Encoding(field="residual", title=_residuals_title(self)),
             name="Residuals",
             color=DIAGNOSTIC_COLORS["residual"],
             style={"size": 8},
@@ -407,7 +415,7 @@ class ResidualsVsFittedPlot(BasePlot):
             annotations=annotations,
             title="Residuals vs Fitted Values",
             x_title=x_title,
-            y_title="Residuals",
+            y_title=_residuals_title(self),
         )
 
         return ChartSpec(
@@ -459,7 +467,7 @@ class NormalProbabilityPlot(BasePlot):
             mark=MarkType.scatter,
             data=scatter_data,
             x=Encoding(field="theoretical", title="Theoretical Quantiles"),
-            y=Encoding(field="ordered", title="Ordered Residuals"),
+            y=Encoding(field="ordered", title=f"Ordered {_residuals_title(self)}"),
             name="Residuals",
             color=DIAGNOSTIC_COLORS["residual"],
             style={"size": 8},
@@ -485,7 +493,7 @@ class NormalProbabilityPlot(BasePlot):
             layers=[scatter_layer, ref_layer],
             title="Normal Probability Plot",
             x_title="Theoretical Quantiles",
-            y_title="Ordered Residuals",
+            y_title=f"Ordered {_residuals_title(self)}",
         )
 
         return ChartSpec(
@@ -607,7 +615,7 @@ class ResidualsVsOrderPlot(BasePlot):
             mark=MarkType.scatter,
             data=scatter_data,
             x=Encoding(field="run_order", title="Run Order"),
-            y=Encoding(field="residual", title="Residuals"),
+            y=Encoding(field="residual", title=_residuals_title(self)),
             name="Residuals",
             color=DIAGNOSTIC_COLORS["residual"],
             style={"size": 8},
@@ -640,7 +648,7 @@ class ResidualsVsOrderPlot(BasePlot):
             annotations=annotations,
             title="Residuals vs Run Order",
             x_title="Run Order",
-            y_title="Residuals",
+            y_title=_residuals_title(self),
         )
 
         return ChartSpec(

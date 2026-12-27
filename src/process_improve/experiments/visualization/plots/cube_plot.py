@@ -113,13 +113,15 @@ class CubePlot(BasePlot):
                 for corner, value in zip(corners, values, strict=True)
             ]
             layers.append(layer("Vertices", vertex_data, DOE_PALETTE["primary"], {"size": 8}))
+        scale = self._transformed_name() if coefficients else None  # without a model the runs' own means are drawn
         if runs is not None:
             # A white face and a dark edge, as on the contour plot. Without a model, each has its mean response.
             style = {"size": 5, "width": 0, "hover_field": "hover", "edge_color": "#1a1a1a", "edge_width": 1.5}
-            run_data = self._runs_data(runs, dict(zip(trio, shown, strict=True)), labelled=not coefficients)
+            measured = "mean response" + (", as measured" if scale else "")
+            run_data = self._runs_data(runs, dict(zip(trio, shown, strict=True)), measured, labelled=not coefficients)
             layers.append(layer("Runs", run_data, "#ffffff", style))
 
-        title = f"Cube Plot: {trio[0]} x {trio[1]} x {trio[2]}"
+        title = f"Cube Plot{f' of {scale}' if scale else ''}: {trio[0]} x {trio[1]} x {trio[2]}"
         panel = PanelSpec(
             layers=layers,
             title=title,
@@ -161,10 +163,10 @@ class CubePlot(BasePlot):
         return points
 
     @staticmethod
-    def _runs_data(runs: pd.DataFrame, shown: dict[str, str], *, labelled: bool) -> list[dict[str, Any]]:
+    def _runs_data(runs: pd.DataFrame, shown: dict[str, str], measured: str, *, labelled: bool) -> list[dict[str, Any]]:
         """Return a point for each setting that was run; with ``labelled``, its mean response is written beside it.
 
-        ``shown`` maps each of the three factors to the name its tooltip gives it.
+        ``shown`` maps each of the three factors to the name its tooltip gives it, and ``measured`` names the mean.
         """
         data = []
         for row in runs.to_dict("records"):
@@ -172,7 +174,7 @@ class CubePlot(BasePlot):
             written = _four_figures(mean) if np.isfinite(mean) else ""  # nothing for a setting with no result yet
             lines = [f"{title}: {row[name]:g}" for name, title in shown.items()] + [f"runs: {row['n_runs']}"]
             if written:
-                lines.append(f"mean response: {written}")
+                lines.append(f"{measured}: {written}")
             point = {
                 **_at([row[name] for name in shown]),
                 "text": written if labelled else "",

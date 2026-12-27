@@ -456,7 +456,7 @@ class ContourPlot(BasePlot):
             data=[],  # Data is in style for grid-based plots
             x=Encoding(field="x", title=x_title),
             y=Encoding(field="y", title=y_title),
-            name="Response",
+            name=self._transformed_name() or "Response",
             style={
                 "x_grid": grid_shown[0],
                 "y_grid": grid_shown[1],
@@ -465,6 +465,7 @@ class ContourPlot(BasePlot):
         )
 
         layers: list[LayerSpec] = [contour_layer]
+        title = f"Contour Plot{f' of {scale}' if (scale := self._transformed_name()) else ''}: {x_title} x {y_title}"
         axes = (factor_x, factor_y)
         shading, shaded = _shading(self, axes, (x_grid, y_grid), (x_title, y_title), grid_shown)
         if shading is not None:
@@ -478,7 +479,7 @@ class ContourPlot(BasePlot):
         panel = PanelSpec(
             layers=layers,
             annotations=_zero_reference_lines(shown[0]([0.0])[0], shown[1]([0.0])[0]),
-            title=f"Contour Plot: {x_title} x {y_title}",
+            title=title,
             x_title=x_title,
             y_title=y_title,
             backend_hints={"equal_aspect": self.units == "coded"},
@@ -486,7 +487,7 @@ class ContourPlot(BasePlot):
 
         return ChartSpec(
             panels=[panel],
-            title=f"Contour Plot: {x_title} x {y_title}",
+            title=title,
             plot_type="contour",
             metadata={
                 "factors": [factor_x, factor_y],
@@ -812,12 +813,13 @@ class Surface3DPlot(BasePlot):
             ]
             shaded = _cannot_run_metadata(ruled_out)
 
+        z_title = self._transformed_name() or "Response"
         surface_layer = LayerSpec(
             mark=MarkType.surface,
             data=[],
             x=Encoding(field="x", title=factor_x),
             y=Encoding(field="y", title=factor_y),
-            z=Encoding(field="z", title="Response"),
+            z=Encoding(field="z", title=z_title),
             name="Response Surface",
             style={
                 "x_grid": x_grid,
@@ -832,7 +834,7 @@ class Surface3DPlot(BasePlot):
             title=f"Response Surface: {factor_x} x {factor_y}",
             x_title=factor_x,
             y_title=factor_y,
-            z_title="Response",
+            z_title=z_title,
         )
 
         return ChartSpec(

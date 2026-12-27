@@ -18,7 +18,11 @@ from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, _is_label, labels_of, settled
-from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
+from process_improve.experiments.visualization.plots.optimization_plots import (
+    _asked,
+    _on_its_scale,
+    _resolve_goal_bounds,
+)
 from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _extent,
@@ -337,6 +341,7 @@ class PerturbationPlot(BasePlot):
         sweep = np.linspace(-1, 1, 50)
         layers: list[LayerSpec] = []
 
+        y_title = f"Predicted {self._transformed_name() or 'Response'}"
         for i, factor in enumerate(factors):
             predicted = model.predict(self.hold_values, {factor: sweep}, len(sweep))
             data = [{"coded_level": float(x), "predicted": float(y)} for x, y in zip(sweep, predicted, strict=True)]
@@ -345,7 +350,7 @@ class PerturbationPlot(BasePlot):
                 mark=MarkType.line,
                 data=data,
                 x=Encoding(field="coded_level", title="Coded Factor Level"),
-                y=Encoding(field="predicted", title="Predicted Response"),
+                y=Encoding(field="predicted", title=y_title),
                 name=factor,
                 color=color,
                 style={"width": 2},
@@ -356,7 +361,7 @@ class PerturbationPlot(BasePlot):
             layers=layers,
             title="Perturbation Plot",
             x_title="Coded Factor Level" + ("" if self.hold_values else " (Deviation from Center)"),
-            y_title="Predicted Response",
+            y_title=y_title,
         )
 
         return ChartSpec(
@@ -511,13 +516,15 @@ class ProfilerPlot(BasePlot):
             along[factor] = {"predicted": predicted, "half": half}
         at_point, half = predict(pd.DataFrame([point]))
         interval = None if half is None else (float(at_point[0] - half[0]), float(at_point[0] + half[0]))
-        return {"name": name, "along": along, "at_point": float(at_point[0]), "interval": interval}
+        # The metadata keys a response by its name; its axis also says the scale that an optimizer's result names.
+        title = name if response.get("model_summary") else _on_its_scale(self, response, name)
+        return {"name": name, "title": title, "along": along, "at_point": float(at_point[0]), "interval": interval}
 
     def _panel(self, factor: str, trace: dict[str, Any], profile: dict[str, Any], row: int, column: int) -> PanelSpec:
         """Return one factor's panel of one response (or of the desirability): its trace, band and point."""
         label = self.factor_labels.get(factor, factor)
         x = Encoding(field="x", title=label, scale=ScaleType.category if trace["label"] else ScaleType.linear)
-        y = Encoding(field="y", title=profile["name"])
+        y = Encoding(field="y", title=profile["title"])
         along = profile["along"][factor]
         mark = MarkType.scatter if trace["label"] else MarkType.line
         line_style = {"size": 9} if trace["label"] else {"width": 2}
@@ -552,7 +559,7 @@ class ProfilerPlot(BasePlot):
             layers=layers,
             title=label if row == 0 else "",
             x_title=label,
-            y_title=f"{profile['name']} = {profile['at_point']:.4g}" if column == 0 else "",
+            y_title=f"{profile['title']} = {profile['at_point']:.4g}" if column == 0 else "",
             backend_hints={"share_y": f"row {row}"},
         )
 
@@ -608,4 +615,4 @@ def _desirability_profile(
         }
         for f in factors
     }
-    return {"name": "Desirability", "along": along, "at_point": composite([p["at_point"] for p in profiles])}
+    return {"title": "Desirability", "along": along, "at_point": composite([p["at_point"] for p in profiles])}

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
@@ -394,6 +395,15 @@ class BasePlot(ABC):
             Keys: ``PSE``, ``ME``, ``SME``, ``effects`` list.
         """
         return dict(self.analysis_results.get("lenth_method", {}))
+
+    def _transformed_name(self) -> str | None:
+        """Name the scale the model was fitted on, such as ``log(y)``, or None for a response as it was measured.
+
+        A plot of a fit draws its predictions and residuals on that scale, and says so with this name.
+        """
+        name = str(self.response_column or self.analysis_results.get("response_name") or "response")
+        label = transform_label(self.analysis_results.get("model_summary") or {}, name)
+        return None if label == name else label
 
     def _get_factor_names(self) -> list[str]:
         """Infer factor names from analysis results or design data.

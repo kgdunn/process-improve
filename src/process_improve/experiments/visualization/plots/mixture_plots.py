@@ -122,7 +122,7 @@ def _blend_model(plot: BasePlot, plot_type: str) -> tuple[list[str], list[dict[s
 
 
 def _response_name(plot: BasePlot) -> str:
-    """Return the name of the response the plot's model is of."""
+    """Return the name of the response the plot's model is of, as it was measured."""
     return plot.response_column or plot.analysis_results.get("response_name") or "response"
 
 
@@ -217,7 +217,7 @@ class CoxTracePlot(BasePlot):
         reference, spans = _cox_inputs(self, names, blends)
         traces = _cox_traces(coefficients, names, reference, spans)
         at_reference = float(blend_response(coefficients, pd.DataFrame([reference], columns=names))[0])
-        response = _response_name(self)
+        response = self._transformed_name() or _response_name(self)
 
         x, y = Encoding(field="change"), Encoding(field="response")
         layers = [
@@ -598,7 +598,7 @@ class TernaryPlot(BasePlot):
         surface = np.full((_STEPS + 1, _STEPS + 1), np.nan)
         surface[places[:, 0], places[:, 1]] = fitted
 
-        response = _response_name(self)
+        response = self._transformed_name() or _response_name(self)
         titles = [self.factor_labels.get(name, name) for name in triangle.shown]
         layers = _frame_layers(titles, triangle.low, triangle.span)
         if not can_run.all():
@@ -616,7 +616,7 @@ class TernaryPlot(BasePlot):
         contours, levels = _contour_layers(surface, response)
         layers += contours
         if blends is not None:
-            layers.append(self._runs_layer(triangle, blends, response))
+            layers.append(self._runs_layer(triangle, blends, _response_name(self)))
 
         def at_blend(index: int) -> dict[str, Any]:
             return {"blend": lattice.iloc[index].to_dict(), "response": float(fitted[index])}

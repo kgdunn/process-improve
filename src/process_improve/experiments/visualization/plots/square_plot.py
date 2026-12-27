@@ -104,16 +104,18 @@ class SquarePlot(BasePlot):
             style={"width": 1, "size": 0},
         )
 
+        scale = self._transformed_name() if model.coefficients else None  # without a model the runs' means are drawn
+        title = f"Square Plot{f' of {scale}' if scale else ''}: {f1} x {f2}"
         panel = PanelSpec(
             layers=[edge_layer, vertex_layer, value_layer],
-            title=f"Square Plot: {f1} x {f2}",
+            title=title,
             x_title=f1,
             y_title=f2,
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Square Plot: {f1} x {f2}",
+            title=title,
             plot_type="square_plot",
             metadata={
                 "factors": [f1, f2],
