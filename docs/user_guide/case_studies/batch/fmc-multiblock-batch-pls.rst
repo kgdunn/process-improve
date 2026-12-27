@@ -228,13 +228,13 @@ the two small blocks.
 
 The combined model explains 47% of the quality block, and the super VIP
 puts the operating conditions and the trajectories about level and the
-chemistry last. The 47% is a fitted value as well: no batch was held out, so it
-does not say how well the model would predict the final quality of a new batch.
-What the model offers is a description: the super-score plot places every
-batch in one space, the block scores say whether a batch is unusual in its chemistry, its
-operation or its trajectories, and the X-block contributions of a batch, drawn
-with :func:`process_improve.batch.unfolded_contribution_plot`, name the tags
-and the phase.
+chemistry last. The 47% is a fitted value as well, so it does not say how well
+the model would predict the final quality of a new batch. The super-score plot
+places every batch in one space, the block scores say whether a batch is
+unusual in its chemistry, its operation or its trajectories, and the X-block
+contributions of a batch, drawn with
+:func:`process_improve.batch.unfolded_contribution_plot`, name the tags and
+the phase.
 
 Off-specification trajectories, on-specification product
 --------------------------------------------------------
