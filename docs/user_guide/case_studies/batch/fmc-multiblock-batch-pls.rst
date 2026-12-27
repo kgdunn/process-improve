@@ -93,7 +93,7 @@ space before any process data are involved.
 .. code-block:: text
 
    PCA on Y: R2 cumulative = 0.500, 0.703
-   batch 61: t1 contributions = Y1 -0.84, Y2 missing, Y4 -1.15, Y6 -1.17, Y9 -0.11, Y10 -0.86, Y11 -1.19, SolventConc +0.02
+   batch 61: t1 contributions = Y1 -0.81, Y2 missing, Y4 -1.13, Y6 -1.14, Y9 -0.09, Y10 -0.86, Y11 -1.19, SolventConc +0.02
    batch 14: t1 contributions = Y1 +0.77, Y2 +0.28, Y4 +0.73, Y6 +0.78, Y9 -0.04, Y10 +0.84, Y11 +0.15, SolventConc -0.11
 
 Two components explain 70% of the quality block and the score plot shows two
@@ -173,7 +173,7 @@ batch plots read.
    unfolded trajectories: 46 batches x 3575 columns, 1340 missing cells
    batch PCA on X: R2 cumulative = 0.231, 0.376
    batch 20, above both limits: fraction of the SPE per tag = Agitator 3%, CTankLvl 4%, ClockTime 3%, D-Temp 9%,
-       D-Temp-SP 6%, DiffPres 4%, DryPress 49%, J-Temp 6%, J-Temp-SP 3%, Power 6%, Torque 6%
+       D-Temp-SP 6%, DiffPres 4%, DryPress 49%, J-Temp 6%, J-Temp-SP 3%, Power 7%, Torque 6%
 
 Two components describe 38% of the batch-to-batch variation in the
 trajectories, and the time-varying loading plot shows where in the batch each
@@ -198,14 +198,16 @@ Trajectories to quality
    batch 13: t1 contributions per tag = Agitator -1.7, CTankLvl -8.0, ClockTime -8.1, D-Temp -4.7, D-Temp-SP -1.7,
              DiffPres -1.4, DryPress -1.0, J-Temp -1.1, J-Temp-SP -4.2, Power -2.9, Torque -2.7
 
-The trajectories explain 41% of the quality block, more than the initial
-conditions did. Batch 13 is at one end of :math:`t_1`, and its contributions
+The trajectories explain 41% of the quality block the model was fitted to.
+That does not rank them above the initial conditions, because a fitted
+percentage also rises with the number of columns: 3575 here, against 20 in the
+two initial-condition blocks. Batch 13 is at one end of :math:`t_1`, and its contributions
 are spread over the tags with the clock time and the collector tank level
 (the pace of the batch and the solvent removal) leading; batches 5 and 7 are
 examined the same way.
-The observed-versus-predicted plot of ``SolventConc`` shows how well the
-residual solvent, the attribute the plant cares most about, follows from the
-trajectories.
+The observed-versus-predicted plot of ``SolventConc`` shows how closely the
+model fits the residual solvent, the attribute the plant cares most about, in
+the batches it was fitted to.
 
 Batch multiblock PLS
 --------------------
@@ -221,14 +223,15 @@ the two small blocks.
 
 .. code-block:: text
 
-   batch MBPLS: R2Y cumulative = 0.369, 0.470; R2X per block after 2 components = Zchem 0.234, Zop 0.304, X 0.258
+   batch MBPLS: R2Y cumulative = 0.369, 0.470; R2X per block after 2 components = Zchem 0.234, Zop 0.304, X 0.259
    super VIP per block: Zchem 0.86, Zop 1.07, X 1.06
 
 The combined model explains 47% of the quality block, and the super VIP
 puts the operating conditions and the trajectories about level and the
-chemistry last. This is the model to build the stagewise monitoring and the
-final-quality prediction on: the super-score plot places every batch in one
-space, the block scores say whether a batch is unusual in its chemistry, its
+chemistry last. The 47% is a fitted value as well: no batch was held out, so it
+does not say how well the model would predict the final quality of a new batch.
+What the model offers is a description: the super-score plot places every
+batch in one space, the block scores say whether a batch is unusual in its chemistry, its
 operation or its trajectories, and the X-block contributions of a batch, drawn
 with :func:`process_improve.batch.unfolded_contribution_plot`, name the tags
 and the phase.
@@ -259,13 +262,16 @@ operating-condition block.
    Zop contribution from the neighbors' average to the anomalous batches' average: Level1 +0.05, Temp1 -0.02,
        Temp2 -0.00, Time4 -0.05, Time1 +0.00, Time2 -0.06, Time3 -0.11, TempSlope -0.06, WgtCake +0.05
 
-The four batches share their neighbors' heavy charge and high collector
-level (``WgtCake`` and ``Level1`` pull towards the abnormal side) and differ
+The four batches have a heavier charge and a higher collector level than their
+neighbors (``WgtCake`` and ``Level1`` pull towards the abnormal side) and differ
 from them in the later phases: a longer cool-down (``Time3``, the largest
 single contribution), a shorter and steeper temperature ramp (``Time2``,
-``TempSlope``) and a shorter high-speed agitation (``Time4``). The peak
-temperature set point does not differ, so this is not a set point that was
-moved but a difference in how long each phase was run. Whether the later
+``TempSlope``) and a shorter high-speed agitation (``Time4``). A
+contribution is a weight times a deviation, so one near zero does not say that
+the batches agree: the dryer temperature at the end of the first phase
+(``Temp1``) is 1.2 standard deviations higher in the four than in their
+neighbors and the peak temperature (``Temp2``) 0.7 higher, as large as the
+differences in the lengths of the later phases (0.7 to 1.2). Whether the later
 phases were run that way to correct for the first, the record does not say,
 and the model describes how the batches co-varied, not cause and effect
 (Nomikos and MacGregor, 1995). Garcia-Munoz (2004) reads the same four
