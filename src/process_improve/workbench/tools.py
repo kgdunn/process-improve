@@ -105,6 +105,9 @@ class Model(BaseModel):
         default_factory=list, max_length=500, description="Every recipe step of its table, after the session's."
     )
     variant: dict[str, Any] = Field(..., description="Its Variant: kind, n_components, columns, excluded rows.")
+    conf_level: float = Field(
+        0.95, gt=0.5, lt=1.0, description="The confidence level of the T² and SPE limits it was judged by."
+    )
 
 
 class Session(BaseModel):
@@ -306,7 +309,9 @@ def _grown(loaded: _Loaded, spec: MvaFitInput) -> Model:
     for step in spec.add_steps:
         step_from_dict(step)
     steps = [*(parent.steps if parent else []), *spec.add_steps]
-    return Model(name=spec.name, parent=spec.parent, reason=spec.reason, steps=steps, variant=variant)
+    return Model(
+        name=spec.name, parent=spec.parent, reason=spec.reason, steps=steps, variant=variant, conf_level=spec.conf_level
+    )
 
 
 def _changes(parent: Model | None, model: Model) -> list[str]:
@@ -526,8 +531,8 @@ def _new_table(loaded: _Loaded, model: Model, text: str) -> pd.DataFrame:
     description=(
         "Project rows through a model of a multivariate session: rows of its table (the ones it left out, say) "
         "or new rows as CSV text in the source's layout. Returns each row's scores, T², SPE and, for PLS, "
-        "predicted Y in its own units, with the model's limits: T² for the rows it was fitted to, T² new rows "
-        "for the rows it left out and new rows, and SPE."
+        "predicted Y in its own units, with the model's limits at conf_level, the level mva_fit was given for it: "
+        "T² for the rows it was fitted to, T² new rows for the rows it left out and new rows, and SPE."
     ),
     input_model=MvaPredictInput,
     examples="""
@@ -540,7 +545,7 @@ def mva_predict(spec: MvaPredictInput) -> dict[str, Any]:
     """Return each row's scores, T², SPE and prediction under the model."""
     try:
         loaded = _load(spec.session)
-        fit = loaded.fit(spec.model)
+        fit, conf_level = loaded.fit(spec.model), loaded.model(spec.model).conf_level
         if spec.csv is not None and spec.rows is not None:
             raise ValueError("Give rows of the table or new rows as CSV, not both.")
         if spec.csv is not None:
@@ -556,7 +561,7 @@ def mva_predict(spec: MvaPredictInput) -> dict[str, Any]:
             y_hat = fit.scalers[1].inverse_transform(y_scaled)  # type: ignore[union-attr]  # PLS has a Y scaler
             out = out.join(y_hat.set_axis([f"predicted {c}" for c in fit.variant.y_columns], axis=1))
         rows = [{"row": row, **values} for row, values in out.to_dict(orient="index").items()]
-        return clean({"limits": fit.limits(), "rows": rows})
+        return clean({"conf_level": conf_level, "limits": fit.limits(conf_level), "rows": rows})
     except EXPECTED as exc:
         return {"error": str(exc)}
 

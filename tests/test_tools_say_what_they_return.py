@@ -123,3 +123,39 @@ def test_the_t2_limit_counts_the_components_fitted(tool: str) -> None:
     # A (N^2 - 1) / (N (N - A)) F(0.95; A, N - A), for a row the model was not fitted to.
     limit = 4 * (20**2 - 1) / (20 * 16) * stats.f.ppf(0.95, 4, 16)
     assert result["t2_limit"] == pytest.approx(limit, rel=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# mva_predict: the limits at the level mva_fit was given (INF-18)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def session() -> dict:
+    """Return a session on 20 rows, whose column ``c`` counts from 0 and whose column ``a`` has values below 0."""
+    frame = pd.DataFrame(np.random.default_rng(5).normal(size=(20, 2)).round(3), columns=["a", "b"])
+    text = frame.assign(c=range(20)).rename_axis("id").to_csv()
+    return execute_tool_call("mva_open", {"source": {"csv": text}})["session"]
+
+
+def test_mva_predict_gives_the_limits_at_the_level_of_the_fit(session: dict) -> None:
+    """A model judged at 99% is not answered with the limits at 95%, and the level is in the result."""
+    fitted = execute_tool_call(
+        "mva_fit", {"session": session, "name": "M1", "kind": "PCA", "conf_level": 0.99, "cross_validate": False}
+    )
+    result = execute_tool_call("mva_predict", {"session": fitted["session"], "model": "M1", "rows": [1]})
+    assert result["conf_level"] == 0.99
+    assert result["limits"] == fitted["model"]["limits"]
+    # The law of a new row's T2, for the two components fitted to 20 rows.
+    limit = 2 * (20**2 - 1) / (20 * 18) * stats.f.ppf(0.99, 2, 18)
+    assert result["limits"]["T2 new rows"] == pytest.approx(limit, rel=1e-12)
+    assert "conf_level" in _description("mva_predict")
+
+
+def test_a_session_saved_without_a_level_is_read_at_the_default(session: dict) -> None:
+    """A session written before the level was kept in it still opens, and says the level it is answered at."""
+    fitted = execute_tool_call("mva_fit", {"session": session, "name": "M1", "kind": "PCA", "cross_validate": False})
+    del fitted["session"]["models"][0]["conf_level"]
+    result = execute_tool_call("mva_predict", {"session": fitted["session"], "model": "M1"})
+    assert result["conf_level"] == 0.95
+    assert result["limits"] == fitted["model"]["limits"]
