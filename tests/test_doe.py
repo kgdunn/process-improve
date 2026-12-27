@@ -719,3 +719,10 @@ def test_with_a_lower_threshold_only_an_alias_of_a_column_that_is_kept_is_droppe
     assert model.get_aliases() == ["A + D", "E + D"]
     assert model.get_parameters().to_dict() == pytest.approx({"A": 2.0, "E": 3.0})
     assert lm("y ~ A + D + E", runs).get_aliases() == []
+
+
+def test_without_a_threshold_nothing_is_dropped_and_no_alias_is_shown() -> None:
+    runs = pd.DataFrame({"A": [-1.0, 1.0] * 4, "cat": ["lo", "hi"] * 4, "y": np.arange(8.0) ** 1.5})
+    model = lm("y ~ cat + A", runs, alias_threshold=None)
+    assert model.get_aliases() == []
+    assert list(model.get_parameters().index) == ["cat[T.lo]", "A"]
