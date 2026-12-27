@@ -2434,6 +2434,7 @@ def _optimize_desirability(  # noqa: PLR0913
         exact.fun = objective(exact.x)  # to be compared with the search's results
     if exact is not None and exact.found.proven and space.gaps and not n_alternatives:
         results = [exact]
+        space.constraints.extend(limits)
     else:
         # Start from the center of the searched region, then sample across it, so
         # that widening the bounds actually widens where the search looks.
@@ -2467,9 +2468,133 @@ def _optimize_desirability(  # noqa: PLR0913
         "proven_optimal": proven,
         "stopped_by_time_limit": out_of_time,
     }
+    unused = _factors_without_effect(fitted_models, factor_names)
+    result |= _Ties(evaluators, goals, space, accept, neg_composite, unused).fields(results, scored, result)
     if n_alternatives:
         result["alternatives"] = [scored.at(x) for x in _alternatives(results, neg_composite, n_alternatives)]
     return result
+
+
+#: Two settings whose composite desirabilities differ by no more than this do equally well: the search finds the best
+#: to about as much.
+_TIED = 1e-6
+#: Two settings closer together than this, in coded units, are taken as the same one. On a rounded top a search that
+#: is within _TIED of the best can be 0.01 from it.
+_SAME_SETTING = 0.05
+
+
+def _factors_without_effect(fitted_models: list[dict[str, Any]], factor_names: list[str]) -> list[int]:
+    """Return the positions of the factors that no term of any model uses, but for terms with a coefficient of 0."""
+    used = {
+        part
+        for model in fitted_models
+        for parts, coefficient in _parsed_terms(model["coefficients"], factor_names)
+        for part in parts
+        if coefficient != 0.0
+    }
+    return [j for j, name in enumerate(factor_names) if name not in used]
+
+
+@dataclass(frozen=True)
+class _Ties:
+    """Whether settings away from the best one do as well, so that the one reported is one of several, or of many."""
+
+    evaluators: list[Callable[[np.ndarray], float]]
+    goals: list[dict[str, Any]]
+    space: _SearchSpace
+    accept: Callable[[np.ndarray], bool]
+    neg_composite: Callable[[np.ndarray], float]
+    unused: list[int]
+
+    def fields(
+        self, results: list[optimize.OptimizeResult], scored: _Scored, reported: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return what the result says of other settings that do as well as the first of *results*."""
+        x, composite = results[0].x, reported["composite_desirability"]
+        as_good = any(self._as_good(res.x, x) for res in results[1:]) or self._reached_from(x)
+        said: dict[str, Any] = {"other_settings_as_good": as_good}
+        if as_good and composite > 0.0:
+            said["note"] = _note_of_ties(scored, reported, in_full=composite >= 1.0 - _TIED)
+        return said
+
+    def _reached_from(self, x: np.ndarray) -> bool:
+        """Whether moving one factor of ``x`` gives another setting that does as well.
+
+        A factor without an effect moves with nothing lost. Where every goal is met in full, each factor in turn
+        is moved as far as the goals stay met, so the answer does not depend on where the searches began.
+        """
+        bounds = self.space.bounds_at(x)
+        for j in self.unused:
+            for end in bounds[j]:
+                moved = x.copy()
+                moved[j] = end
+                if self._as_good(moved, x):
+                    return True
+        in_full = self._in_full()
+        if in_full is None or -self.neg_composite(x) < 1.0 - _TIED:
+            return False
+        constraints = [*self.space.constraints_at(x), *in_full]
+        for j, sign in itertools.product(range(len(x)), (-1.0, 1.0)):
+            moved = optimize.minimize(
+                lambda z, j=j, sign=sign: sign * z[j],
+                x,
+                method="SLSQP",
+                bounds=bounds,
+                constraints=constraints,
+                options=_SLSQP_OPTIONS,
+            ).x
+            if self._as_good(moved, x):
+                return True
+        return False
+
+    def _as_good(self, moved: np.ndarray, x: np.ndarray) -> bool:
+        """Whether *moved* is another setting than ``x``, allowed, and scores as much."""
+        apart = np.linalg.norm(moved - x) > _SAME_SETTING
+        return bool(apart and self.accept(moved) and self.neg_composite(moved) <= self.neg_composite(x) + _TIED)
+
+    def _in_full(self) -> list[dict[str, Any]] | None:
+        """Return constraints that hold each scored goal met in full, or None when one only comes near that."""
+        constraints: list[dict[str, Any]] = []
+        for f, goal in zip(self.evaluators, self.goals, strict=True):
+            low, high, kind = float(goal["low"]), float(goal["high"]), goal["goal"]
+            if kind == "in_range":  # held by the space's own constraints
+                continue
+            if kind != "target" and goal.get("shape", "linear") == "smooth":
+                return None
+            sign, limit = {"maximize": (1.0, high), "minimize": (-1.0, low)}.get(kind, (1.0, goal.get("target")))
+            constraints.append(
+                {
+                    "type": "eq" if kind == "target" else "ineq",
+                    "fun": lambda z, f=f, sign=sign, limit=limit, width=high - low: sign * (f(z) - limit) / width,
+                }
+            )
+        return constraints
+
+
+def _note_of_ties(scored: _Scored, result: dict[str, Any], *, in_full: bool) -> str:
+    """Say that other settings do as well as the one in *result*, and where every goal is met what that leaves open."""
+    if not in_full:
+        return (
+            "Other settings have the same composite desirability, as where a factor has no effect on the responses "
+            "scored: this is one of them."
+        )
+    limits = {"maximize": "high", "minimize": "low"}
+    beyond = [
+        f"{name!r} is predicted at {result['predicted_responses'][name]:.6g}, and its goal to {goal['goal']} is met "
+        f"from {limits[goal['goal']]} = {float(goal[limits[goal['goal']]]):.6g} on"
+        for name, goal in zip(scored.names, scored.goals, strict=True)
+        if goal["goal"] in limits and result["individual_desirability"][name] >= 1.0 - _TIED
+    ]
+    note = (
+        "Every goal is met in full, a composite desirability of 1, at many settings: this is one of them, and which "
+        "one is reported depends on where the search began (random_state)."
+    )
+    if not beyond:
+        return note
+    return (
+        f"{note} It need not be where a response is at its best: {'; '.join(beyond)}. For the best setting of the "
+        "model itself, give a limit that the model does not reach."
+    )
 
 
 def _warn_of_no_setting() -> None:
@@ -4304,8 +4429,8 @@ def optimize_responses(  # noqa: PLR0913
         factors.
 
         The desirability result also carries ``proven_optimal``: whether no
-        setting of the region scores higher than the one reported, to one
-        part in a million. When every model is a straight line in the factors
+        setting of the region has a higher composite desirability than the one
+        reported, to one part in a million. When every model is a straight line in the factors
         (no interaction or squared term) and every constraint is one, the
         best setting and that bound are found by mixed-integer linear
         programming. Where factors can be left out
@@ -4317,6 +4442,13 @@ def optimize_responses(  # noqa: PLR0913
         constraint, or a smooth target whose ``"exponent"`` is below 1, the
         optimum is searched for from starting points, and ``proven_optimal``
         is False unless the composite desirability reaches 1.
+
+        A setting that no other beats can still be one of many.
+        ``other_settings_as_good`` says whether another was found that scores as
+        much, to one part in a million, more than 0.05 away in coded units, and a
+        ``note`` then says why. A goal to maximize whose ``high`` the model can pass,
+        as it often can when ``high`` is left out, is met in full over a whole area.
+        The setting reported is then one of that area, not the model's maximum.
 
         The exact search may take 20 seconds of the clock, far more than an ordinary
         problem needs. ``stopped_by_time_limit`` is True when that limit cut it

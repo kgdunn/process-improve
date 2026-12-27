@@ -313,3 +313,75 @@ def test_a_search_that_the_clock_ends_between_two_programs_says_so(monkeypatch: 
     assert (found["proven_optimal"], found["stopped_by_time_limit"]) == (False, True)
     # log D = (log(1 + a) + 3 log(1 - a)) / 2 + const has its top where 1 / (1 + a) = 3 / (1 - a).
     assert math.isclose(found["optimal_coded"]["A"], -0.5, abs_tol=1e-3)
+
+
+# --- A goal met in full over an area (EX7A-11) ---
+
+
+@pytest.mark.parametrize("seed", [1, 7, 42])
+def test_a_goal_met_in_full_over_an_area_is_said_to_be(seed: int) -> None:
+    """The model passes 41 over a disc about its peak at (0.810, -0.262), so the setting found is one of many."""
+    goals = [{"goal": "maximize", "low": 30.0, "high": 41.0}]
+    found = optimize_responses([second_order(PEAK)], goals=goals, random_state=seed)["desirability"]
+    axis = np.linspace(-1.0, 1.0, 201)
+    grid = surface(PEAK, *np.meshgrid(axis, axis))
+    assert (grid >= 41.0).mean() > 0.1
+    assert found["composite_desirability"] == 1.0
+    assert found["proven_optimal"] is True  # no composite is above 1
+    assert found["other_settings_as_good"] is True
+    assert "at many settings" in found["note"]
+    assert "its goal to maximize is met from high = 41 on" in found["note"]
+
+
+def test_a_limit_the_model_does_not_reach_gives_its_peak_as_the_note_says() -> None:
+    """With high above the peak only one setting is best: 2 B x = -b."""
+    goals = [{"goal": "maximize", "low": 30.0, "high": 45.0}]
+    found = optimize_responses([second_order(PEAK)], goals=goals)["desirability"]
+    by_hand = np.linalg.solve([[-6.0, 1.5], [1.5, -3.0]], [-5.25, 2.0])
+    np.testing.assert_allclose(list(found["optimal_coded"].values()), by_hand, atol=1e-3)
+    assert found["other_settings_as_good"] is False
+    assert "note" not in found
+
+
+@pytest.mark.parametrize(
+    ("goal", "slopes", "many"),
+    [
+        ({"goal": "target", "low": 0.0, "target": 10.5, "high": 20.0}, [1.0, 0.5], True),  # met along a line
+        ({"goal": "target", "low": 0.0, "target": 10.5, "high": 20.0}, [1.0], False),  # met at A = 0.5 alone
+        ({"goal": "minimize", "low": 9.0, "high": 20.0}, [1.0, 0.5], True),
+        ({"goal": "minimize", "low": 8.5, "high": 20.0}, [1.0, 0.5], False),  # 8.5 is at the corner alone
+        ({"goal": "maximize", "low": 5.0, "high": 20.0}, [1.0, 0.5], False),
+        ({"goal": "maximize", "low": 5.0, "high": 20.0}, [1.0, 0.0], True),  # B has no effect
+        ({"goal": "maximize", "low": 5.0, "high": 11.0, "shape": "smooth"}, [1.0, 0.5], False),
+        ({"goal": "target", "low": 0.0, "target": 10.5, "high": 20.0, "shape": "smooth"}, [1.0, 0.5], True),
+    ],
+)
+@pytest.mark.parametrize("region", [None, LEFT_OUT])
+def test_other_settings_that_do_as_well_are_found(
+    goal: dict[str, Any], slopes: list[float], many: bool, region: DesignRegion | None
+) -> None:
+    """Whether the best score is met at one setting or at more follows from the straight line by hand."""
+    region = region if len(slopes) == 2 else None  # the region is over two factors
+    found = optimize_responses([straight(slopes, 10.0)], goals=[goal], region=region)["desirability"]
+    assert found["other_settings_as_good"] is many
+    assert ("note" in found) is many
+
+
+def test_a_response_held_in_range_limits_the_settings_that_do_as_well() -> None:
+    """A is held at 0.5 by its own range, and the goal is met there from B = 0 up."""
+    models = [straight([1.0, 0.5], 10.0), straight([1.0, 0.0], 0.0, "a")]
+    goals = [
+        {"response": "y", "goal": "maximize", "low": 5.0, "high": 10.5},
+        {"response": "a", "goal": "in_range", "low": 0.5 - 1e-6, "high": 0.5 + 1e-6},
+    ]
+    found = optimize_responses(models, goals=goals)["desirability"]
+    assert found["other_settings_as_good"] is True
+    goals[0]["high"] = 11.0  # reached at B = 1 alone
+    assert optimize_responses(models, goals=goals)["desirability"]["other_settings_as_good"] is False
+
+
+def test_settings_that_all_score_0_get_the_warning_and_no_note() -> None:
+    """The warning says that no setting qualifies, which is what matters there."""
+    with pytest.warns(UserWarning, match="No setting in the search region"):
+        found = optimize_responses([straight([1.0], 10.0)], goals=[{"goal": "maximize", "low": 20.0, "high": 30.0}])
+    assert "note" not in found["desirability"]
