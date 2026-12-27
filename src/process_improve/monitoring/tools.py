@@ -64,9 +64,11 @@ class ControlChartInput(BaseModel):
     description=(
         "Build a control chart for a sequence of numeric observations and identify out-of-control points. "
         "Supports Shewhart (xbar), Holt-Winters (HW), EWMA and CUSUM chart types; the Holt-Winters chart "
-        "blends Shewhart and CUSUM-like behavior through its smoothing parameters. For the EWMA chart the "
-        "limits are the steady-state limits of the EWMA statistic, and a point is out of control when "
-        "the statistic, not the observation, is outside them. The CUSUM chart has no limits on the "
+        "blends Shewhart and CUSUM-like behavior through its smoothing parameters. For the EWMA chart "
+        "a point is out of control when the EWMA statistic, not the observation, is outside the limits of its own "
+        "sample, `ewma_upper_limits` and `ewma_lower_limits`, one value per observation. They are narrower for the "
+        "first samples and widen to `upper_control_limit` and `lower_control_limit`, the steady-state limits, so an "
+        "early point can be out of control inside those two. The CUSUM chart has no limits on the "
         "observations: a point is out of control when the upper or lower cumulative sum exceeds the "
         "decision interval, and each alarm in `cusum_alarms` gives its direction, the sample where the "
         "shift is estimated to have started, and the estimated new mean. "
@@ -136,6 +138,9 @@ def control_chart(spec: ControlChartInput) -> dict[str, Any]:
         if is_ewma:
             result["ewma_weight"] = cc.ld_1
             result["out_of_control_ewma"] = cc.df["ewma"].to_numpy()[ooc_indices]
+            # The limits each point is judged against: upper_control_limit is their steady-state value.
+            result["ewma_upper_limits"] = cc.df["ewma_ucl"].to_numpy()
+            result["ewma_lower_limits"] = cc.df["ewma_lcl"].to_numpy()
         if is_cusum and s is not None:
             # The sums are compared with the decision interval, not the observations with limits.
             result["reference_value"] = cc.k * s
