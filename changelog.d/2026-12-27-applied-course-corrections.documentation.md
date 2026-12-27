@@ -12,4 +12,5 @@
   true optimum of module 7, a desirability optimum as one Pareto optimum, a saturated model's missing standard error,
   and when dropping terms raises the adjusted R squared. The case study names the pair of replicates behind its failed
   normality test. Pointers between the modules lead to the topics they name.
-- **The docs build checks the numbers that these pages quote**, and fails when one no longer matches the code beside it.
+- **The docs build checks numbers that these pages quote from the output of their code**, and fails when a checked
+  number no longer matches.
