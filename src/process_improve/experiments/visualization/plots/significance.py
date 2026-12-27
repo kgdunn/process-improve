@@ -10,12 +10,12 @@ distribution judges a factor's averages, from
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy import integrate, optimize, special, stats
 
-from process_improve.experiments._analyses.lenth import _pseudo_standard_error
+from process_improve.experiments._analyses.lenth import _pseudo_standard_error, lenth_margins
 from process_improve.experiments.visualization.plots.design_quality import _pretty_term
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.visualization.colors import DOE_PALETTE
@@ -39,15 +39,14 @@ from process_improve.visualization.types import MarkType, ScaleType
 _LENTH_ANALYSIS_ALPHA = 0.05
 
 
-def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[float | None, float | None, str, bool]:
-    """Return Lenth's ME and SME at ``alpha = 1 - confidence_level``, their label suffix, and if recomputed.
+def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[float | None, float | None, float]:
+    """Return Lenth's ME and SME at ``alpha = 1 - confidence_level``, and the level they are at.
 
     ``analyze_experiment`` reports the margins at its ``significance_level`` (0.05 unless
     asked otherwise). At another level they are recomputed from the pseudo standard error
-    and the number of effects ``m``, by the analysis's own formulas (Lenth, 1989):
-    ``ME = t(1 - alpha/2, m/3) * PSE`` and ``SME = t(gamma, m/3) * PSE`` with
-    ``gamma = (1 + (1 - alpha)**(1/m)) / 2``. Without a PSE the reported margins are
-    drawn, labeled with the level they were computed at; so are margins the analysis
+    and the number of effects, by the analysis's own function
+    (:func:`~process_improve.experiments._analyses.lenth.lenth_margins`). Without a PSE the
+    reported margins are drawn, at the level they were computed at; so are margins the analysis
     simulated (``margins="simulated"``), which no t quantile rebuilds.
     """
     alpha = round(1.0 - confidence_level, 10)
@@ -55,12 +54,32 @@ def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[floa
     pse = lenth.get("PSE")
     m = len(lenth.get("effects", []))
     if abs(alpha - analysis_alpha) < 1e-12 or not pse or m == 0 or lenth.get("margins") == "simulated":
-        return lenth.get("ME"), lenth.get("SME"), f" (α={analysis_alpha:g})", False  # noqa: RUF001
-    df = m / 3.0
-    gamma = (1.0 + (1.0 - alpha) ** (1.0 / m)) / 2.0
-    me = float(stats.t.ppf(1.0 - alpha / 2.0, df) * pse)
-    sme = float(stats.t.ppf(gamma, df) * pse)
-    return me, sme, f" (α={alpha:g})", True  # noqa: RUF001
+        return lenth.get("ME"), lenth.get("SME"), analysis_alpha
+    return *lenth_margins(pse, m, alpha), alpha
+
+
+class _Judged(NamedTuple):
+    """The effects a chart of Lenth's method judges: its margins, their level, and the terms beyond the first."""
+
+    me: float | None
+    sme: float | None
+    alpha: float
+    active: list[str]
+
+
+def _judged(lenth: dict[str, Any], effects: dict[str, float], confidence_level: float) -> _Judged | None:
+    """Judge the effects drawn by Lenth's margin of error, the one rule of every chart of them; None without Lenth.
+
+    An effect is active when its size is beyond the margin that the chart draws, so its color and its place beside
+    the line cannot disagree. A result that gives no margin is read by its own ``active_ME``.
+    """
+    if not lenth:
+        return None
+    me, sme, alpha = _lenth_margins(lenth, confidence_level)
+    if me is None:
+        said = {str(entry["term"]) for entry in lenth.get("effects", []) if entry.get("active_ME")}
+        return _Judged(me, sme, alpha, [term for term in effects if term in said])
+    return _Judged(me, sme, alpha, [term for term, effect in effects.items() if abs(effect) > me])
 
 
 # ---------------------------------------------------------------------------
@@ -260,8 +279,8 @@ class ParetoPlot(BasePlot):
         annotations: list[Annotation] = []
         lenth = self._get_lenth()
         if lenth and self.highlight_significant:
-            me, sme, suffix, _recomputed = _lenth_margins(lenth, self.confidence_level)
-            alpha = round(1.0 - self.confidence_level, 10)
+            me, sme, alpha = _lenth_margins(lenth, self.confidence_level)
+            suffix = f" (α={alpha:g})"  # noqa: RUF001
             if me is not None:
                 annotations.append(significance_threshold(me, alpha=alpha, name="ME", label=f"ME{suffix}"))
             if sme is not None:
@@ -389,12 +408,13 @@ class HalfNormalPlot(BasePlot):
     Plots ordered absolute effects against half-normal quantiles.
     The reference line leaves the origin with Lenth's pseudo standard error as
     its slope: the line that effects of noise alone fall along. Significant
-    effects lie far above it, and are named beside their markers.
+    effects lie far above it, and are named beside their markers: those beyond
+    Lenth's margin of error at the plot's ``confidence_level``.
 
     Data sources
     ------------
     Requires ``analysis_results`` with ``"effects"`` key.  Uses
-    ``"lenth_method"`` for the ME/SME threshold if available.
+    ``"lenth_method"`` for the margin of error if available.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -420,16 +440,8 @@ class HalfNormalPlot(BasePlot):
         probs = [(i + 0.5) / n for i in range(n)]
         quantiles = [float(stats.halfnorm.ppf(p)) for p in probs]
 
-        # Determine significance for coloring
-        significant_set: set[str] = set()
-        me, _sme, suffix, recomputed = (
-            _lenth_margins(lenth, self.confidence_level) if lenth else (None, None, "", False)
-        )
-        if lenth and self.highlight_significant:
-            for item in lenth.get("effects", []):
-                active = abs(item["effect"]) > me if recomputed and me is not None else item.get("active_ME", False)
-                if active:
-                    significant_set.add(item["term"])
+        judged = _judged(lenth, effects, self.confidence_level) if self.highlight_significant else None
+        significant_set = set(judged.active) if judged else set()
 
         point_colors = [DOE_PALETTE["negative"] if n in significant_set else DOE_PALETTE["primary"] for n in names]
 
@@ -482,9 +494,9 @@ class HalfNormalPlot(BasePlot):
 
         # --- Annotations ---
         annotations: list[Annotation] = []
-        if lenth and self.highlight_significant and me is not None:
-            alpha = round(1.0 - self.confidence_level, 10)
-            annotations.append(significance_threshold(me, alpha=alpha, name="ME", label=f"ME{suffix}"))
+        if judged and judged.me is not None:
+            label = f"ME (α={judged.alpha:g})"  # noqa: RUF001
+            annotations.append(significance_threshold(judged.me, alpha=judged.alpha, name="ME", label=label))
 
         panel = PanelSpec(
             layers=[scatter_layer, ref_layer, label_layer],
@@ -512,11 +524,14 @@ class DanielPlot(BasePlot):
 
     Non-zero (significant) effects deviate from the straight line
     through the origin, whose slope is Lenth's pseudo standard error.
-    This is the full-normal variant of the half-normal plot.
+    This is the full-normal variant of the half-normal plot: it colors and names the same
+    effects, those beyond Lenth's margin of error at the plot's ``confidence_level``, and draws
+    that margin on each side of zero.
 
     Data sources
     ------------
-    Requires ``analysis_results`` with ``"effects"`` key.
+    Requires ``analysis_results`` with ``"effects"`` key.  Uses
+    ``"lenth_method"`` for the margin if available.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -540,12 +555,8 @@ class DanielPlot(BasePlot):
         probs = [(i + 0.5) / n for i in range(n)]
         quantiles = [float(stats.norm.ppf(p)) for p in probs]
 
-        # Determine significance for coloring
-        significant_set: set[str] = set()
-        if lenth and self.highlight_significant:
-            for item in lenth.get("effects", []):
-                if item.get("active_ME", False):
-                    significant_set.add(item["term"])
+        judged = _judged(lenth, effects, self.confidence_level) if self.highlight_significant else None
+        significant_set = set(judged.active) if judged else set()
 
         point_colors = [
             DOE_PALETTE["negative"] if name in significant_set else DOE_PALETTE["primary"] for name in names
@@ -601,8 +612,16 @@ class DanielPlot(BasePlot):
             },
         )
 
+        annotations: list[Annotation] = []
+        if judged and judged.me is not None:  # the half-normal plot's margin, on each side of zero
+            annotations = [
+                significance_threshold(at, alpha=judged.alpha, label=f"{name} (α={judged.alpha:g})")  # noqa: RUF001
+                for name, at in (("ME", judged.me), ("-ME", -judged.me))
+            ]
+
         panel = PanelSpec(
             layers=[scatter_layer, ref_layer, label_layer],
+            annotations=annotations,
             title="Daniel Plot (Normal Q-Q of Effects)",
             x_title="Normal Quantile",
             y_title="Effect",
