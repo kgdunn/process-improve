@@ -36,7 +36,6 @@ from ._common import (
     NotEnoughVarianceError,
     SelectionRule,
     SpecificationWarning,
-    UncenteredDataWarning,
     _align_to_fit_features,
     _equal_weight_r2_total,
     _float_frame,
@@ -93,7 +92,7 @@ from ._nipals import quick_regress, scores_converged, ssq, terminate_check
 from ._optimal_inversion import Probe, finite_or
 from ._optimal_inversion import inversion_sensitivity as _inversion_sensitivity
 from ._optimal_inversion import optimal_inversion as _optimal_inversion
-from ._preprocessing import MCUVScaler, _back_to_units, _uncentred_columns, _warn_scaling_traps
+from ._preprocessing import MCUVScaler, _back_to_units, _warn_of_uncentred_blocks, _warn_scaling_traps
 from ._projection import coerce_observed_mask, operator_for_pattern, project_rows
 from ._robust import row_norms
 from .plots import (
@@ -128,57 +127,19 @@ def _check_md_method(settings: dict) -> None:
         )
 
 
-def _format_labels(labels: list, limit: int = 4) -> str:
-    """Render column labels for a warning message, truncating a long list."""
-    shown = ", ".join(repr(str(label)) for label in labels[:limit])
-    if len(labels) > limit:
-        shown += f", ... ({len(labels)} columns in total)"
-    return shown
-
-
 def _warn_if_uncentred(X: pd.DataFrame, Y: pd.DataFrame) -> None:
     """Warn when ``PLS(scale=False)`` is handed a block that was never centered.
 
-    With ``scale=False`` nothing is centered and no intercept is fitted, so a
-    block carrying a non-zero mean displaces every prediction. The response is
-    the damaging case: predictions come out offset by roughly the response mean,
-    which drives R² and Q² large and negative on data that does contain a
-    relationship. That reads as "there is nothing here", so the failure has to be
-    announced rather than left to the caller to notice.
-
-    Deliberately a warning, not an automatic centering: ``scale=False`` currently
-    means "touch nothing", and quietly centering would change the numbers for
-    every caller who already centers correctly.
-
-    The category is :class:`UncenteredDataWarning`, a :class:`SpecificationWarning`
-    subclass, so a caller who fits un-centered on purpose can permit this one
-    diagnostic without going blind to the rest. Narrower again, and touching no
-    global filter: ``PLS(..., warn_on_uncentered=False)`` skips the call to this
-    helper entirely.
+    ``PLS(..., warn_on_uncentered=False)`` skips the call to this helper: it silences one model,
+    and touches no global filter. See :func:`_warn_of_uncentred_blocks`.
     """
-    for block, name in ((Y, "Y"), (X, "X")):
-        offenders = _uncentred_columns(block)
-        if not offenders:
-            continue
-        symptom = (
-            "every prediction is offset by roughly the response mean, so R2 and Q2 "
-            "go large and negative and the fit reads as 'no relationship in this "
-            "data' even when the relationship is strong"
-            if name == "Y"
-            else "the un-centered columns act as an uncontrolled constant term, so the "
-            "loadings and R2 describe the offset rather than the variation around it"
-        )
-        warnings.warn(
-            f"PLS(scale=False) fits no intercept and centers nothing, but column(s) "
-            f"{_format_labels(offenders)} of the {name} block have a mean that is large "
-            f"relative to their own spread. The consequence is not an error: "
-            f"{symptom}. Center both blocks first (MCUVScaler().fit_transform(...), or "
-            f"X - X.mean()), or pass scale=True and let the model do it. Fitting "
-            f"un-centered on purpose? Pass warn_on_uncentered=False to silence this for "
-            f"this model alone.",
-            UncenteredDataWarning,
-            stacklevel=user_stacklevel(),
-        )
+    _warn_of_uncentred_blocks(
+        {"Y": Y, "X": X},
+        "PLS(scale=False) fits no intercept and centers nothing",
+        "Center both blocks first (MCUVScaler().fit_transform(...), or X - X.mean()), or pass scale=True and let the "
+        "model do it. Fitting un-centered on purpose? Pass warn_on_uncentered=False to silence this for this model "
+        "alone.",
+    )
 
 
 def _held_out_scores(model: PLS, x_train: np.ndarray, x_test: np.ndarray, n_components: int) -> np.ndarray:

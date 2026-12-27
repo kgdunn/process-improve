@@ -57,7 +57,7 @@ from ._common import (
 from ._diagnostics import _t2_score_sd
 from ._limits import JudgedRows, judged_rows_note
 from ._nipals import quick_regress, scores_converged, ssq, terminate_check
-from ._preprocessing import MCUVScaler, _warn_scaling_traps
+from ._preprocessing import MCUVScaler, _warn_of_uncentred_blocks, _warn_scaling_traps
 from ._projection import coerce_observed_mask, operator_for_pattern, project_rows
 
 logger = logging.getLogger(__name__)
@@ -1015,6 +1015,10 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             If a column has no observed value. It is left out of the model, as
             across the family (#1098): its loadings are 0, and a value a new row
             has in it adds nothing to that row's scores or SPE.
+        UncenteredDataWarning
+            If a column's mean is large for its spread. PCA neither centers nor scales:
+            on such a block the first component is the mean, with an R² near 1 whatever
+            the variation, and T² is measured from the origin.
         """
         # Capture the original DataFrame's index/columns before validate_data
         # converts X to an ndarray, then rebuild the DataFrame view downstream
@@ -1058,6 +1062,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         # that routine reads its zero scores as the answer.
         if _fit_asked_for_by_the_caller(self):
             check_x_varies([X], explains_y=False)
+            # The same block PLS(scale=False) warns of. A routine of this package centers what it fits.
+            _warn_of_uncentred_blocks(
+                {"X": X},
+                "PCA centers nothing",
+                "Center the block first (MCUVScaler().fit_transform(X), or X - X.mean()). Fitting un-centered on "
+                "purpose? Filter the category UncenteredDataWarning.",
+            )
         constant_columns(X, "X", self)
 
         A = components_to_fit(self.n_components, N, K)

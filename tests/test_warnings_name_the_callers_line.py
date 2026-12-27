@@ -377,6 +377,14 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: PCA(n_components=2, algorithm="tsr", max_iter=1).fit(STANDARDISED.mask(_RNG.random((30, 4)) < 0.2)),
         "PCA TSR: the imputed cells were still changing",
     ),
+    "PCA: a block that was not centered": (
+        lambda: PCA(n_components=1).fit(X + 5.0),
+        "PCA centers nothing",
+    ),
+    "OPLS: a block that was not centered, without scaling": (
+        lambda: OPLS(n_orthogonal_components=1, scale=False).fit(X + 5.0, Y - Y.mean()),
+        r"OPLS\(scale=False\) fits no intercept",
+    ),
     "PCA: a column with nothing observed": (
         lambda: PCA(n_components=1, algorithm="nipals").fit(_with_an_empty_column(STANDARDISED)),
         r"Block X has columns with no observed values",
