@@ -82,15 +82,9 @@ def _tvbo_panel(case: str) -> pd.DataFrame:
 
 @cache
 def _fit(case: str) -> MAMRemlResult:
-    """Fit a case once per test session.
-
-    SensMixed's default level is 0.1, for p-values on 1 df. Those are twice this package's, so the
-    same selection takes ``alpha_random=0.05`` here.
-    """
+    """Fit a case once per test session."""
     factors, replication = _CASES[case]
-    return mixed_assessor_model_reml(
-        _tvbo_panel(case), product_factors=factors, replication=replication, alpha_random=0.05
-    )
+    return mixed_assessor_model_reml(_tvbo_panel(case), product_factors=factors, replication=replication)
 
 
 @pytest.fixture(scope="module")
@@ -156,9 +150,7 @@ class TestAgainstSensMixed:
                 assert (0 if pd.isna(mine["step"]) else mine["step"]) == row["step"]
                 assert mine["status"] == ("kept" if row["step"] == 0 else "eliminated")
                 assert mine["chi_sq"] == pytest.approx(row["chi_sq"], abs=1e-6)
-                # SensMixed's p-value is the whole chi-square tail; a variance on its boundary takes half.
-                p_value = row["p_value"] / 2 if row["chi_sq"] > 1e-6 else 1.0
-                assert mine["p_value"] == pytest.approx(p_value, rel=1e-4, abs=1e-9)
+                assert mine["p_value"] == pytest.approx(row["p_value"], rel=1e-4, abs=1e-9)
                 compared += 1
         assert compared >= len(reference["cases"][case]) - len(_BOUNDARY[case])  # not vacuous
 
@@ -445,7 +437,7 @@ def test_product_test_is_the_closed_forms_unless_the_disagreement_is_estimated_a
     assert (closed["f_product_mam"] == pytest.approx(f_value, rel=1e-6)) != pooled
 
 
-def test_random_term_p_value_is_half_the_chi_square_tail() -> None:
+def test_random_term_p_value_is_the_chi_square_tail_of_the_likelihood_ratio() -> None:
     """The restricted likelihood ratio of a balanced panel, by hand: the logs of its mean squares, apart and pooled."""
     panel = _null_panel(np.random.default_rng(3), disagreement=0.4)
     squares = _mean_squares(panel)
@@ -454,7 +446,7 @@ def test_random_term_p_value_is_half_the_chi_square_tail() -> None:
     ratio = (df_dis + df_rep) * np.log(pooled) - df_dis * np.log(ss_dis / df_dis) - df_rep * np.log(ss_rep / df_rep)
     row = mixed_assessor_model_reml(panel, replication=None).random_effects.set_index("term").loc["product:panelist"]
     assert row["chi_sq"] == pytest.approx(ratio, rel=1e-6)
-    assert row["p_value"] == pytest.approx(chi2.sf(ratio, 1) / 2, rel=1e-6)
+    assert row["p_value"] == pytest.approx(chi2.sf(ratio, 1), rel=1e-6)
 
 
 def test_a_variance_estimated_as_zero_has_a_p_value_of_one() -> None:
@@ -463,21 +455,25 @@ def test_a_variance_estimated_as_zero_has_a_p_value_of_one() -> None:
     squares = _mean_squares(panel)
     assert squares["disagreement"][0] / squares["disagreement"][1] < squares["replicates"][0] / squares["replicates"][1]
     row = mixed_assessor_model_reml(panel, replication=None).random_effects.set_index("term").loc["product:panelist"]
-    assert row["p_value"] == 1.0
+    assert row["p_value"] == pytest.approx(1.0, abs=1e-4)
 
 
 @pytest.mark.slow
-def test_a_random_term_that_is_not_there_is_found_at_the_stated_rate() -> None:
-    """Panelists who agree are said to disagree, at the 10% level, in 10% of panels; it was 5% with the whole tail.
+def test_half_the_random_term_p_value_holds_the_stated_rate() -> None:
+    """Panelists who agree are said to disagree at the 10% level in 5% of panels; with half the p-value, in 10%.
 
-    The rate is 0.10 with a binomial standard error of 0.0067 over 2,000 panels (seed 0).
+    The docstring of ``mixed_assessor_model_reml`` says both. Each rate has a binomial standard error of
+    0.0067 or less over 2,000 panels (seed 0).
     """
+    p_values = []
 
-    def rejects(rng: np.random.Generator) -> bool:
+    def half_rejects(rng: np.random.Generator) -> bool:
         table = mixed_assessor_model_reml(_null_panel(rng), replication=None).random_effects.set_index("term")
-        return bool(table.loc["product:panelist", "p_value"] <= 0.10)
+        p_values.append(table.loc["product:panelist", "p_value"])
+        return bool(p_values[-1] / 2 <= 0.10)
 
-    assert_rate(rejects, 0.10, draws=2000, seed=0)
+    assert_rate(half_rejects, 0.10, draws=2000, seed=0)
+    assert 0.035 < np.mean(np.array(p_values) <= 0.10) < 0.065
 
 
 def _scaling_f(row: pd.Series) -> float:
