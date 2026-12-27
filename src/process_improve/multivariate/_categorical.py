@@ -110,8 +110,9 @@ def _axes_with_inertia(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.n
 def _in_fitted_order(table: pd.DataFrame, fitted: pd.Index, *, axis: int, what: str) -> pd.DataFrame:
     """Return ``table`` with its labels along ``axis`` in the order of the fit, matched by name (#1986).
 
-    Labels numbered from 0, in ``table`` or in the fit, are positions and name nothing: the order is
-    then the table's own. ``table`` has as many labels as the fit, which the caller has checked.
+    Labels that are the fitted ones are names, integers included. Others numbered from 0, in ``table``
+    or in the fit, are positions and name nothing: the order is then the table's own. ``table`` has as
+    many labels as the fit, which the caller has checked.
     """
     labels = table.axes[axis]
     if labels.equals(fitted):
@@ -297,7 +298,8 @@ class CA(TransformerMixin, BaseEstimator):
         ----------
         X : array-like of shape (n_rows, n_columns)
             Counts with the columns of the fitted table. A DataFrame's columns are matched by
-            name, in any order; an array's, and those of a frame numbered from 0, by position.
+            name, in any order; an array's by position, as are those of a frame numbered from
+            0 where the fitted ones are not those numbers.
 
         Returns
         -------
@@ -325,7 +327,8 @@ class CA(TransformerMixin, BaseEstimator):
         ----------
         X : array-like of shape (n_rows, n_new_columns)
             Counts with the rows of the fitted table. A DataFrame's rows are matched by
-            label, in any order; an array's, and those of a frame numbered from 0, by position.
+            label, in any order; an array's by position, as are those of a frame numbered from
+            0 where the fitted ones are not those numbers.
 
         Returns
         -------
@@ -353,7 +356,8 @@ class CA(TransformerMixin, BaseEstimator):
                 f"Supplementary {what} must match the fitted table along the shared dimension: "
                 f"expected {len(fitted)}, got shape {table.shape}."
             )
-        table = _in_fitted_order(table, fitted, axis=axis, what=f"Supplementary {what}")
+        if isinstance(X, pd.DataFrame):  # an array has no labels, only positions
+            table = _in_fitted_order(table, fitted, axis=axis, what=f"Supplementary {what}")
         values = table.to_numpy(dtype=float)
         if not np.all(np.isfinite(values)) or np.any(values < 0):
             raise ValueError(f"Supplementary {what} must be finite, non-negative counts.")
@@ -643,8 +647,8 @@ class MCA(CA):
         ----------
         X : pd.DataFrame of shape (n_observations, n_supplementary)
             One row per fitted observation, matched by its label in any order (by
-            position when the rows are numbered from 0); one column per supplementary
-            categorical variable.
+            position when the rows are numbered from 0 and the fitted ones were not);
+            one column per supplementary categorical variable.
 
         Returns
         -------
@@ -654,6 +658,8 @@ class MCA(CA):
         """
         check_is_fitted(self)
         frame = X if isinstance(X, pd.DataFrame) else pd.DataFrame(np.asarray(X))
+        if frame is not X and len(frame) == len(self._rows):  # an array's rows are the fitted ones, by position
+            frame.index = self._rows
         return super().transform_columns(_indicator(frame))
 
 

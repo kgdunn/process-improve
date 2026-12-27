@@ -121,6 +121,18 @@ def test_transform_matches_the_names_of_a_frame_fitted_with_its_grid_given():
     assert unnamed.transform(named).to_numpy() == pytest.approx(scores, abs=1e-8)
 
 
+def test_dates_as_the_names_of_new_curves_are_names_and_no_grid():
+    """A fit to an array has positions only, and a date is no point of its grid: the frame is read by position."""
+    curves = _smooth_curves(n_points=41)
+    model = FPCA(n_components=2).fit(curves.to_numpy(), grid=curves.columns.to_numpy())
+    for names in (pd.date_range("2026-01-01", periods=41, freq="h"), pd.timedelta_range(0, periods=41, freq="s")):
+        dated = curves.set_axis(names, axis=1)
+        assert model.transform(dated).to_numpy() == pytest.approx(model.scores_.to_numpy(), abs=1e-8)
+    by_name = FPCA(n_components=2).fit(curves)
+    with pytest.raises(ValueError, match="are not the fitted grid"):
+        by_name.transform(curves.set_axis(pd.date_range("2026-01-01", periods=41, freq="h"), axis=1))
+
+
 def test_transform_gives_the_fitted_scores_and_inverse_transform_rebuilds_the_curves():
     curves = _smooth_curves()
     model = FPCA(n_components=3, smoothing=1e-9).fit(curves)

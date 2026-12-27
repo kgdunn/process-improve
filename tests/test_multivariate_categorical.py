@@ -138,6 +138,13 @@ class TestSupplementaryPoints:
         np.testing.assert_allclose(ca.transform(unnamed), ca.row_coordinates_, atol=1e-12)
         np.testing.assert_allclose(CA(3).fit(unnamed).transform(smoke), ca.row_coordinates_, atol=1e-12)
 
+    def test_an_array_is_read_by_position_whatever_the_labels_of_the_fit(self, smoke: pd.DataFrame) -> None:
+        """Fitted labels that are 0 to n - 1 in another order, as after a sort, name no row of an array (#1986)."""
+        table = smoke.reset_index(drop=True).set_axis(range(smoke.shape[1]), axis=1).iloc[::-1, ::-1]
+        ca = CA(n_components=3).fit(table)
+        np.testing.assert_allclose(ca.transform(table.to_numpy()), ca.row_coordinates_, atol=1e-12)
+        np.testing.assert_allclose(ca.transform_columns(table.to_numpy()), ca.column_coordinates_, atol=1e-12)
+
     def test_a_table_with_other_labels_is_refused_by_name(self, smoke: pd.DataFrame) -> None:
         ca = CA().fit(smoke)
         first, row = smoke.columns[0], smoke.index[0]
@@ -662,6 +669,9 @@ class TestMCASupplementary:
         outcome = pd.DataFrame({"outcome": np.where(batches["grade"] == "A", "good", "bad")})
         placed = mca.transform_columns(outcome)
         pd.testing.assert_frame_equal(mca.transform_columns(outcome.iloc[::-1]), placed)  # matched by the rows' labels
+        turned = batches.iloc[::-1]  # an array has the rows of the fit by position, whatever their labels
+        by_array = MCA(mca.n_components).fit(turned).transform_columns(turned[["grade"]].to_numpy())
+        np.testing.assert_allclose(by_array, mca.column_coordinates_.filter(like="grade=", axis=0), atol=1e-10)
         np.testing.assert_allclose(placed.loc["outcome=good"], mca.column_coordinates_.loc["grade=A"], atol=1e-10)
         pd.testing.assert_frame_equal(mca.row_coordinates_, before)
 

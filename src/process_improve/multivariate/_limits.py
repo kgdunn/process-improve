@@ -343,6 +343,8 @@ def spe_calculation(spe_values: np.ndarray, conf_level: float = 0.95, weights: n
     values = np.asarray(spe_values, dtype=float) ** 2
     if weights is None:
         values = values[~np.isnan(values)]
+        if values.size < 2:  # one row, or none, has no variance to set a limit from
+            return np.nan
         center_spe = float(values.mean())
         variance_spe = float(values.var(ddof=1))
     else:

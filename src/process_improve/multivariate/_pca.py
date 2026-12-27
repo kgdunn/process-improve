@@ -841,7 +841,9 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         Relative convergence tolerance for the iterative algorithms: the loop
         stops once the norm of the difference between two successive score
         vectors, relative to the norm of the score vector, falls below this.
-        See :func:`terminate_check`. Ignored by ``algorithm="svd"``, which is
+        See :func:`terminate_check`. ``algorithm="tsr"`` stops once the mean
+        squared change of the imputed cells is at most ``tol`` times the pooled
+        variance of the observed cells. Ignored by ``algorithm="svd"``, which is
         direct rather than iterative, but checked by every ``fit``: it must lie
         between machine precision and 10.
 
@@ -1680,7 +1682,9 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         Examples
         --------
         >>> from sklearn.model_selection import cross_val_score
-        >>> scores = cross_val_score(PCA(n_components=2), X_scaled, cv=5)
+        >>> from sklearn.pipeline import make_pipeline
+        >>> model = make_pipeline(MCUVScaler(), PCA(n_components=2))  # each fold is scaled by its own rows
+        >>> scores = cross_val_score(model, X, cv=5)
         >>> print(f"Mean CV score: {scores.mean():.4f}")
         """
         # The rows as transform() reads them: a DataFrame's columns by name, not by position.

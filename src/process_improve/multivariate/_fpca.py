@@ -292,7 +292,13 @@ class FPCA(TransformerMixin, BaseEstimator):
         fitted = getattr(self, "_point_labels", None)  # a model pickled before they were kept has none
         if fitted is not None and labels.is_unique and fitted.is_unique and fitted.isin(labels).all():
             return X[fitted]
-        at = pd.to_numeric(labels.to_series(), errors="coerce").to_numpy(dtype=float)
+        # As numbers only where fit() would read them so: a date is a name, whatever integer it is kept as.
+        named = pd.api.types.is_datetime64_any_dtype(labels) or pd.api.types.is_timedelta64_dtype(labels)
+        at = (
+            np.full(labels.size, np.nan)
+            if named
+            else pd.to_numeric(labels.to_series(), errors="coerce").to_numpy(float)
+        )
         order = np.argsort(at)
         # Within a thousandth of the closest two points: a grid written to a file as text is still the grid.
         if np.allclose(at[order], self.grid_, rtol=0.0, atol=1e-3 * np.diff(self.grid_).min()):
