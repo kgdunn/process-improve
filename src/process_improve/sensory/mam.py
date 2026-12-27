@@ -35,6 +35,13 @@ and Preference, 39, 156-166, 2015.
 
 Kuznetsova, Brockhoff and Christensen, "lmerTest package: tests in linear mixed
 effects models", Journal of Statistical Software, 82(13), 2017.
+
+Self and Liang, "Asymptotic properties of maximum likelihood estimators and
+likelihood ratio tests under nonstandard conditions", Journal of the American
+Statistical Association, 82(398), 605-610, 1987.
+
+Stram and Lee, "Variance components testing in the longitudinal mixed effects
+model", Biometrics, 50(4), 1171-1177, 1994.
 """
 
 from __future__ import annotations
@@ -371,7 +378,8 @@ class MAMRemlResult:
         ``scaling`` tests whether the panelists' scaling coefficients differ.
     random_effects : pandas.DataFrame
         One row per attribute and candidate random term: ``chi_sq``, ``chi_df`` and
-        ``p_value`` of its likelihood-ratio test, ``status`` (``"kept"``,
+        ``p_value`` of its likelihood-ratio test (half the chi-square tail on ``chi_df``,
+        and 1 for a variance estimated as zero), ``status`` (``"kept"``,
         ``"eliminated"`` or ``"zero_variance"``) and ``step``, the order of elimination
         (``<NA>`` unless eliminated). An eliminated term shows the test that removed it;
         a kept term, its test in the final model; a zero-variance term was dropped
@@ -481,13 +489,19 @@ def _ratios(terms: list[tuple[str, ...]], fit: VarianceComponentFit) -> dict[tup
 def _likelihood_ratio(
     model: _AttributeModel, terms: list[tuple[str, ...]], current: VarianceComponentFit
 ) -> dict[tuple[str, ...], tuple[float, float, VarianceComponentFit]]:
-    """Test each term by refitting without it: the REML criterion's rise, on 1 df."""
+    """Test each term by refitting without it: the REML criterion's rise.
+
+    A variance cannot fall below zero, so the null value is at the end of its range: under the null
+    the rise is zero half of the time and chi-square on 1 df otherwise (Self and Liang 1987; Stram
+    and Lee 1994). The p-value is therefore half the chi-square tail, and 1 for a variance estimated as zero.
+    """
     tests = {}
     start = _ratios(terms, current)
-    for term in terms:
+    for term, variance in zip(terms, current.variances, strict=True):
         reduced = model.fit([other for other in terms if other != term], start=start)
         chi_sq = max(reduced.reml_criterion - current.reml_criterion, 0.0)
-        tests[term] = (chi_sq, float(chi2.sf(chi_sq, 1)), reduced)
+        p_value = 1.0 if math.sqrt(variance) < _ZERO_SD else float(chi2.sf(chi_sq, 1)) / 2
+        tests[term] = (chi_sq, p_value, reduced)
     return tests
 
 
@@ -508,9 +522,9 @@ def _select_random(
 ) -> tuple[list[tuple[str, ...]], VarianceComponentFit, list[dict]]:
     """Drop zero-variance terms, then eliminate the least significant term while its p exceeds ``alpha``.
 
-    This is SensMixed's selection (lmerTest's ``step``): terms in ``keep`` are tested
-    but never eliminated, and the procedure stops when every remaining candidate is
-    significant. Returns the final terms, their fit, and one record per candidate.
+    This is SensMixed's selection (lmerTest's ``step``), with p-values that are half of its:
+    terms in ``keep`` are tested but never eliminated, and the procedure stops when every
+    remaining candidate is significant. Returns the final terms, their fit, and one record per candidate.
 
     The terms in ``keep`` are not dropped for a zero variance either. SensMixed does
     drop them, but only when lme4's search ends within 1e-7 of the boundary, which it
@@ -624,13 +638,13 @@ def mixed_assessor_model_reml(
     as disagreement. The random terms are each product term crossed with the
     panelist, the replicate and both, and those three on their own.
 
-    The random part is then reduced as SensMixed reduces it:
+    The random part is then reduced in SensMixed's steps:
 
     1. terms whose standard deviation is estimated as zero are dropped;
-    2. each remaining term is tested by a likelihood-ratio test (REML, 1 df), and
-       the least significant is eliminated while its p-value exceeds
-       ``alpha_random``. The panelist and the product-by-panelist terms are tested
-       but always kept.
+    2. each remaining term is tested by a likelihood-ratio test (REML), and the
+       least significant is eliminated while its p-value exceeds ``alpha_random``.
+       The panelist and the product-by-panelist terms are tested but always kept.
+       The p-value is half of SensMixed's: see the Notes.
 
     The fixed terms of the final model are tested in sequence (Type I), with
     Satterthwaite's denominator degrees of freedom. For a balanced panel and a
@@ -653,7 +667,8 @@ def mixed_assessor_model_reml(
         ``None`` (or a column with one level) fits the panelist terms only.
     alpha_random : float
         A random term is eliminated while its likelihood-ratio p-value exceeds this.
-        ``1.0`` keeps every term.
+        ``1.0`` keeps every term with a variance above zero. SensMixed's own default
+        of 0.1 is 0.05 here: see the Notes.
 
     Returns
     -------
@@ -669,11 +684,20 @@ def mixed_assessor_model_reml(
 
     Notes
     -----
-    This reproduces ``sensmixed(..., MAM = TRUE)`` of the R package SensMixed 2.1
-    with its defaults (all product interactions; replicate error structure; no
-    separate scaling per product factor), which runs lme4 and lmerTest. The test
-    suite checks it against SensMixed on the TVbo panel. The estimates are exact
+    With ``alpha_random=0.05`` this reproduces ``sensmixed(..., MAM = TRUE)`` of the R
+    package SensMixed 2.1 with its defaults (all product interactions; replicate error
+    structure; no separate scaling per product factor), which runs lme4 and lmerTest.
+    The test suite checks it against SensMixed on the TVbo panel. The estimates are exact
     REML optima, where lme4's are numerical; they agree to about 1e-6.
+
+    The p-values of the random terms are half of SensMixed's. SensMixed refers the
+    likelihood ratio to a chi-square on 1 df, but a variance of zero is at the end of its
+    range, where the ratio is zero half of the time and chi-square on 1 df otherwise (Self
+    and Liang 1987; Stram and Lee 1994). On 2,000 simulated panels without disagreement
+    (8 panelists, 6 products, 2 replicates, ``replication=None``) the product-by-panelist
+    term has a p-value of 0.10 or less in 9.1%, against 4.9% with SensMixed's. The
+    mixture is the large-sample one for a single variance at zero, so the p-values are
+    approximate when several variances are near zero, or a term has few levels.
 
     Examples
     --------

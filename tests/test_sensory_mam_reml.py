@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import chi2
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
@@ -27,6 +28,7 @@ from process_improve.regression._variance_components import (
     type1_hypotheses,
 )
 from process_improve.sensory import MAMRemlResult, mixed_assessor_model, mixed_assessor_model_reml
+from tests._rates import assert_rate
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "sensmixed_mam"
 _FACTORS = ["Assessor", "TVset", "Repeat", "Picture"]
@@ -79,9 +81,15 @@ def _tvbo_panel(case: str) -> pd.DataFrame:
 
 @cache
 def _fit(case: str) -> MAMRemlResult:
-    """Fit a case once per test session."""
+    """Fit a case once per test session.
+
+    SensMixed's default level is 0.1, for p-values on 1 df. Those are twice this package's, so the
+    same selection takes ``alpha_random=0.05`` here.
+    """
     factors, replication = _CASES[case]
-    return mixed_assessor_model_reml(_tvbo_panel(case), product_factors=factors, replication=replication)
+    return mixed_assessor_model_reml(
+        _tvbo_panel(case), product_factors=factors, replication=replication, alpha_random=0.05
+    )
 
 
 @pytest.fixture(scope="module")
@@ -147,7 +155,9 @@ class TestAgainstSensMixed:
                 assert (0 if pd.isna(mine["step"]) else mine["step"]) == row["step"]
                 assert mine["status"] == ("kept" if row["step"] == 0 else "eliminated")
                 assert mine["chi_sq"] == pytest.approx(row["chi_sq"], abs=1e-6)
-                assert mine["p_value"] == pytest.approx(row["p_value"], rel=1e-4, abs=1e-9)
+                # SensMixed's p-value is the whole chi-square tail; a variance on its boundary takes half.
+                p_value = row["p_value"] / 2 if row["chi_sq"] > 1e-6 else 1.0
+                assert mine["p_value"] == pytest.approx(p_value, rel=1e-4, abs=1e-9)
                 compared += 1
         assert compared >= len(reference["cases"][case]) - len(_BOUNDARY[case])  # not vacuous
 
@@ -374,6 +384,76 @@ def test_without_replicates_the_product_test_is_the_closed_forms() -> None:
     np.testing.assert_allclose(
         reml.scaling.set_index("panelist_id")["beta"], closed.scaling.set_index("panelist_id")["beta"], atol=1e-9
     )
+
+
+def _null_panel(rng: np.random.Generator, *, disagreement: float = 0.0) -> pd.DataFrame:
+    """Return 8 panelists by 6 products by 2 replicates, all with one scaling, who disagree by ``disagreement``."""
+    shape = (8, 6, 2)
+    scores = (
+        5
+        + rng.normal(0, 1.0, 8)[:, None, None]
+        + rng.normal(0, 1.0, 6)[None, :, None]
+        + rng.normal(0, disagreement, shape[:2])[:, :, None]
+        + rng.normal(0, 0.5, shape)
+    )
+    panelist, product, replicate = np.indices(shape).reshape(3, -1)
+    return pd.DataFrame(
+        {
+            "panelist_id": [f"J{i}" for i in panelist],
+            "product": [f"p{j}" for j in product],
+            "attribute": "sweet",
+            "replicate": replicate + 1,
+            "score": scores.ravel(),
+        }
+    )
+
+
+def _mean_squares(panel: pd.DataFrame) -> dict[str, tuple[float, int]]:
+    """Return the sum of squares and df of each stratum of a ``_null_panel``, from the balanced-table formulas."""
+    table = panel["score"].to_numpy().reshape(8, 6, 2)
+    cells, products = table.mean(axis=2), table.mean(axis=(0, 2)) - table.mean()
+    centred = cells - cells.mean(axis=1, keepdims=True)
+    slopes = centred @ products / (products @ products)
+    return {
+        "product": (2 * 8 * products @ products, 5),
+        "disagreement": (2 * np.sum((centred - np.outer(slopes, products)) ** 2), 7 * 4),
+        "replicates": (np.sum((table - cells[:, :, None]) ** 2), 8 * 6),
+    }
+
+
+def test_random_term_p_value_is_half_the_chi_square_tail() -> None:
+    """The restricted likelihood ratio of a balanced panel, by hand: the logs of its mean squares, apart and pooled."""
+    panel = _null_panel(np.random.default_rng(3), disagreement=0.4)
+    squares = _mean_squares(panel)
+    (ss_dis, df_dis), (ss_rep, df_rep) = squares["disagreement"], squares["replicates"]
+    pooled = (ss_dis + ss_rep) / (df_dis + df_rep)
+    ratio = (df_dis + df_rep) * np.log(pooled) - df_dis * np.log(ss_dis / df_dis) - df_rep * np.log(ss_rep / df_rep)
+    row = mixed_assessor_model_reml(panel, replication=None).random_effects.set_index("term").loc["product:panelist"]
+    assert row["chi_sq"] == pytest.approx(ratio, rel=1e-6)
+    assert row["p_value"] == pytest.approx(chi2.sf(ratio, 1) / 2, rel=1e-6)
+
+
+def test_a_variance_estimated_as_zero_has_a_p_value_of_one() -> None:
+    """Replicates that vary more than the panelists disagree give a variance of zero, and no evidence for the term."""
+    panel = _null_panel(np.random.default_rng(0))
+    squares = _mean_squares(panel)
+    assert squares["disagreement"][0] / squares["disagreement"][1] < squares["replicates"][0] / squares["replicates"][1]
+    row = mixed_assessor_model_reml(panel, replication=None).random_effects.set_index("term").loc["product:panelist"]
+    assert row["p_value"] == 1.0
+
+
+@pytest.mark.slow
+def test_a_random_term_that_is_not_there_is_found_at_the_stated_rate() -> None:
+    """Panelists who agree are said to disagree, at the 10% level, in 10% of panels; it was 5% with the whole tail.
+
+    The rate is 0.10 with a binomial standard error of 0.0067 over 2,000 panels (seed 0).
+    """
+
+    def rejects(rng: np.random.Generator) -> bool:
+        table = mixed_assessor_model_reml(_null_panel(rng), replication=None).random_effects.set_index("term")
+        return bool(table.loc["product:panelist", "p_value"] <= 0.10)
+
+    assert_rate(rejects, 0.10, draws=2000, seed=0)
 
 
 def test_result_tables() -> None:
