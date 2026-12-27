@@ -128,6 +128,26 @@ class TestSupplementaryPoints:
         assert list(placed.index) == ["new"]
         pd.testing.assert_frame_equal(ca.row_coordinates_, before)
 
+    def test_a_table_in_another_order_is_matched_by_its_labels(self, smoke: pd.DataFrame) -> None:
+        """Read by position, the fitted table with its columns reversed was placed up to 1.0 away (#1986)."""
+        ca = CA(n_components=3).fit(smoke)
+        np.testing.assert_allclose(ca.transform(smoke.iloc[:, ::-1]), ca.row_coordinates_, atol=1e-12)
+        np.testing.assert_allclose(ca.transform_columns(smoke.iloc[::-1]), ca.column_coordinates_, atol=1e-12)
+        # Without names there are only positions: in the new table, and in the fit.
+        unnamed = pd.DataFrame(smoke.to_numpy())
+        np.testing.assert_allclose(ca.transform(unnamed), ca.row_coordinates_, atol=1e-12)
+        np.testing.assert_allclose(CA(3).fit(unnamed).transform(smoke), ca.row_coordinates_, atol=1e-12)
+
+    def test_a_table_with_other_labels_is_refused_by_name(self, smoke: pd.DataFrame) -> None:
+        ca = CA().fit(smoke)
+        first, row = smoke.columns[0], smoke.index[0]
+        with pytest.raises(
+            ValueError, match=rf"^Supplementary rows must .*Missing: \['{first}'\]; unexpected: \['x'\]"
+        ):
+            ca.transform(smoke.rename(columns={first: "x"}))
+        with pytest.raises(ValueError, match=rf"^Supplementary columns .*Missing: \['{row}'\]; unexpected: \['x'\]"):
+            ca.transform_columns(smoke.rename(index={row: "x"}))
+
     def test_supplementary_shape_is_checked(self, smoke: pd.DataFrame) -> None:
         ca = CA().fit(smoke)
         with pytest.raises(ValueError, match="expected 4"):
@@ -641,6 +661,7 @@ class TestMCASupplementary:
         before = mca.row_coordinates_.copy()
         outcome = pd.DataFrame({"outcome": np.where(batches["grade"] == "A", "good", "bad")})
         placed = mca.transform_columns(outcome)
+        pd.testing.assert_frame_equal(mca.transform_columns(outcome.iloc[::-1]), placed)  # matched by the rows' labels
         np.testing.assert_allclose(placed.loc["outcome=good"], mca.column_coordinates_.loc["grade=A"], atol=1e-10)
         pd.testing.assert_frame_equal(mca.row_coordinates_, before)
 
