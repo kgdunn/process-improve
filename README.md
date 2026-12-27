@@ -214,7 +214,7 @@ when the process drifts, and they report how far it has moved from where it was 
   response-surface (CCD, Box-Behnken, OMARS), mixture, space-filling and optimal (D, I, A, E,
   G, K) designs, in constrained regions too; design evaluation, analysis (including split
   plots), augmentation, multi-response optimization and a multi-stage strategy recommender.
-- **PCA** with SVD and NIPALS, native missing-value handling by Trimmed Score Regression,
+- **PCA** with SVD and NIPALS, native missing-value handling by NIPALS or Trimmed Score Regression,
   Hotelling's T² and SPE limits, and score, T² and SPE contributions.
 - **PLS** regression with a scikit-learn API, VIP, cross-validated component selection and
   prediction intervals; **PLS-DA** classification with a Bayesian decision rule for

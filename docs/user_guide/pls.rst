@@ -352,5 +352,7 @@ intervals.
 Missing Data and Troubleshooting
 --------------------------------
 
-See the :doc:`pca` page - the same algorithms (TSR, NIPALS, SCP), settings,
-and troubleshooting advice apply to PLS models.
+``PLS`` fits incomplete data by the ``md_method`` in
+``missing_data_settings={"md_method": "tsr"}``: ``"nipals"`` (the default), ``"tsr"`` or
+``"pmp"``. The ``tol`` and ``max_iter`` settings and the troubleshooting advice of the
+:doc:`pca` page apply to PLS models too.
