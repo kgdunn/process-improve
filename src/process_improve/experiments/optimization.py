@@ -137,6 +137,26 @@ def _monomials(term: str) -> list[tuple[tuple[str, ...], int]]:
     return monomials
 
 
+#: A contrast between the levels of a factor, as patsy names it: ``supplier[S.a]``, ``C(supplier)[T.b]``.
+_CONTRAST = re.compile(r"(?:C\((\w+)[^\[]*\)|(\w+))\[[^\]]*\]")
+
+
+def _refuse_contrasts(terms: list[str]) -> None:
+    """Refuse terms that are contrasts of a categorical factor, saying what they are and what to do instead."""
+    found = [match for term in terms for match in _CONTRAST.finditer(term)]
+    if not found:
+        return
+    names = sorted({match.group(1) or match.group(2) for match in found})
+    msg = (
+        f"Cannot evaluate the model term(s) {terms}: they are contrasts between the levels of {names}, taken as "
+        "categorical, and there is no setting between two levels to search or to step through. A categorical factor "
+        "is taken with two levels only, named in the model as it is and not in C(). For one of three levels or more, "
+        f"fit the runs of each level on their own, without {names}, find the best settings of each fit, and compare "
+        "what they predict."
+    )
+    raise ValueError(msg)
+
+
 def _term_monomials(
     coefficients: list[dict[str, Any]],
     factor_names: list[str],
@@ -180,6 +200,7 @@ def _term_monomials(
         if any(not set(parts) <= known for parts, _ in term)
     ]
     if unknown:
+        _refuse_contrasts(unknown)
         msg = (
             f"Cannot evaluate the model term(s) {unknown}: a term must be the intercept, a factor, or a product of "
             "factors and their whole powers such as 'A:B', 'I(A ** 2)' or 'A:I(B ** 2)', or the full cubic "

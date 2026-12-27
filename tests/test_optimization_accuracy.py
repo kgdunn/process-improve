@@ -504,3 +504,28 @@ def test_limits_that_may_be_on_either_scale_get_a_warning(goal: dict[str, Any], 
         warnings.simplefilter("always")
         optimize_responses([model], goals=[goal])
     assert any("If it is in the response's own units" in str(w.message) for w in heard) is said
+
+
+# --- A categorical factor of three levels (EX7A-13) ---
+
+
+@pytest.mark.parametrize("model", ["main_effects", "interactions", "y ~ T * C(supplier)"])
+@pytest.mark.parametrize("method", ["desirability", "steepest_ascent", "stationary_point"])
+def test_a_categorical_factor_of_three_levels_is_refused_with_the_reason_and_a_way_on(model: str, method: str) -> None:
+    """The way on that the message gives, a fit for each level, finds the best level and setting of the runs."""
+    runs = pd.DataFrame([(t, c) for t in (-1.0, 0.0, 1.0) for c in "abc"] * 2, columns=["T", "supplier"])
+    slope, level = runs["supplier"].map({"a": 4.0, "b": -9.0, "c": 1.0}), runs["supplier"].map({"a": 0, "b": 5, "c": 1})
+    runs["y"] = 50.0 + slope * runs["T"] + level + np.random.default_rng(0).normal(0.0, 0.1, len(runs))
+    goals = [{"goal": "maximize", "low": 40.0, "high": 80.0}]
+    fit = analyze_experiment(runs, response_column="y", model=model, analysis_type="coefficients")
+    with pytest.raises(ValueError, match=r"contrasts between the levels of \['supplier'\].*fit the runs of each level"):
+        optimize_responses([fit], goals=goals, method=method)
+    best = {}
+    for name, own in runs.groupby("supplier"):
+        fit = analyze_experiment(
+            own[["T", "y"]], response_column="y", model="main_effects", analysis_type="coefficients"
+        )
+        best[name] = optimize_responses([fit], goals=goals)["desirability"]
+    winner = max(best, key=lambda name: best[name]["composite_desirability"])
+    assert winner == "b"  # 50 + 5 + 9 at T = -1
+    assert math.isclose(best[winner]["optimal_coded"]["T"], -1.0, abs_tol=1e-6)
