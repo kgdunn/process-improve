@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import chi2
+from scipy.stats import f as f_dist
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
@@ -477,6 +478,44 @@ def test_a_random_term_that_is_not_there_is_found_at_the_stated_rate() -> None:
         return bool(table.loc["product:panelist", "p_value"] <= 0.10)
 
     assert_rate(rejects, 0.10, draws=2000, seed=0)
+
+
+def _scaling_f(row: pd.Series) -> float:
+    """Work out the F of scaling from the two product tests, as the docstring and the panel recipe say to."""
+    return row["df_product"] * row["f_product_mam"] / row["f_product_classical"] - (row["df_product"] - 1)
+
+
+def test_the_test_of_scaling_follows_from_the_two_product_tests() -> None:
+    """It is the mean square of the slopes over that of the disagreement, and the REML model's scaling test."""
+    panel = _panel(replicates=1)
+    table = panel["score"].to_numpy().reshape(6, 6)
+    products = table.mean(axis=0) - table.mean()
+    centred = table - table.mean(axis=1, keepdims=True)
+    slopes = centred @ products / (products @ products)
+    ms_scaling = np.sum((slopes - 1) ** 2) * (products @ products) / 5
+    ms_disagreement = np.sum((centred - np.outer(slopes, products)) ** 2) / (5 * 4)
+    ours = _scaling_f(mixed_assessor_model(panel).ftests.iloc[0])
+    assert ours == pytest.approx(ms_scaling / ms_disagreement, rel=1e-9)
+    reml = mixed_assessor_model_reml(panel, replication=None).anova.set_index("term").loc["scaling"]
+    assert (reml["num_df"], round(reml["den_df"], 6)) == (5, 20)
+    assert ours == pytest.approx(reml["f_value"], rel=1e-6)
+
+
+@pytest.mark.slow
+def test_the_mam_f_is_often_the_larger_one_without_scaling_differences() -> None:
+    """In 45% to 47% of panels it is, so the recipe tests the scaling, which has the stated 5% rate.
+
+    2,000 panels, seed 0: the standard error of the first rate is 0.011, and of the second 0.005.
+    """
+    larger = []
+
+    def scaling_is_significant(rng: np.random.Generator) -> bool:
+        row = mixed_assessor_model(_null_panel(rng, disagreement=0.3)).ftests.iloc[0]
+        larger.append(row["f_product_mam"] > row["f_product_classical"])
+        return bool(f_dist.sf(_scaling_f(row), 7, row["df_disagreement"]) <= 0.05)
+
+    assert_rate(scaling_is_significant, 0.05, draws=2000, seed=0)
+    assert 0.40 < np.mean(larger) < 0.50
 
 
 def test_result_tables() -> None:

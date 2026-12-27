@@ -16,10 +16,11 @@ consensus product means. The slope is the panelist's scaling coefficient
 * ``beta`` > 1: expands (wide range).
 
 What is left after removing the scaling part is the disagreement. Using the
-disagreement (rather than the inflated raw interaction) as the error term gives
-a more powerful product-effect F-test, and the ``beta`` coefficients let you
-*align* the panel: rescale each panelist onto a common scale instead of
-dropping them (:func:`align_scores`).
+disagreement (rather than the raw interaction) as the error term gives a more
+powerful product-effect F-test when the panelists differ in scaling. When they do
+not, it only costs degrees of freedom, one for each panelist but one. The ``beta``
+coefficients let you *align* the panel: rescale each panelist onto a common scale
+instead of dropping them (:func:`align_scores`).
 
 :func:`mixed_assessor_model` is the closed form on replicate-averaged cell means.
 :func:`mixed_assessor_model_reml` is the random-effects version SensMixed fits:
@@ -101,7 +102,12 @@ class MAMResult:
         for an attribute where a panelist did not score every product. The
         ``note`` column says why an F-test is NaN (the panelists and products
         of the missing cells, or a panel too small to test), and is empty when
-        both F-tests are computed.
+        both F-tests are computed. The MAM F is the larger one in almost half of the
+        panels in which nobody scales differently, so that alone is no sign of
+        scaling differences. Their own test is
+        ``df_product * f_product_mam / f_product_classical - (df_product - 1)``, an F
+        with one degree of freedom less than there are panelists, and
+        ``df_disagreement``.
     """
 
     scaling: pd.DataFrame

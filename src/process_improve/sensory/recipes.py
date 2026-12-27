@@ -166,8 +166,11 @@ _PANEL_PROCESSING = AnalysisRecipe(
                 "genuine disagreement rather than a scale habit. A panelist is flagged when it is both an "
                 "outlier and genuinely poor on agreement or discrimination. An agreement at or below 0 is a "
                 "reason on its own when the panel has a consensus on the products; scorecard_notes says when it "
-                "has none. When the MAM product F-test is larger than the classical one, removing "
-                "scale-use differences makes the products separate more clearly."
+                "has none. A MAM product F larger than the classical one is not evidence of scale-use "
+                "differences: it is larger in almost half of the panels where nobody scales differently. Test the "
+                "differences themselves, per attribute, with F = df_product * f_product_mam / f_product_classical "
+                "- (df_product - 1), on (number of panelists - 1) and df_disagreement degrees of freedom. Say that "
+                "the panelists use the scale differently only where that F is significant."
             ),
         ),
         RecipeStep(
