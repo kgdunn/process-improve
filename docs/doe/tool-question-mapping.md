@@ -9,43 +9,43 @@ Use this when implementing a tool to see exactly what it must handle.
 
 ### `generate_design`
 
-46 questions as primary tool. Creates design matrices for factorial, fractional, RSM, optimal, mixture, and screening designs.
+36 questions as primary tool. Creates design matrices for factorial, fractional, RSM, optimal, mixture, and screening designs.
 
-**Primary (46):** 1–3, 5, 9, 11–12, 15–18, 91–98, 105–107, 112, 115–116, 118–120, 124–127, 131–133, 136, 140–141, 144–146, 148
+**Primary (36):** 2–3, 5, 9, 11–12, 15–18, 91–96, 98, 105–107, 112, 115–116, 118, 120, 124–126, 132–133, 136, 140–141, 144, 146, 148
 
-**Secondary (12):** 56, 59, 63–64, 66, 111, 113, 119, 135, 151, 159
+**Secondary (12):** 56, 59, 63–64, 66, 111, 113, 119, 127, 135, 151, 159
 
 ### `evaluate_design`
 
 7 questions as primary tool. Computes alias structure, confounding, resolution, power, efficiency metrics.
 
-**Primary (7):** 22–23, 25, 29–30, 20, 16
+**Primary (7):** 20, 22–23, 25, 28–30
 
-**Secondary (8):** 5, 17, 28, 72, 77, 100, 130, 142, 156
+**Secondary (9):** 5, 16–17, 72, 77, 100, 130, 142, 156
 
 ### `analyze_experiment`
 
-22 questions as primary tool. The analytical workhorse - ANOVA, effects, diagnostics, model fitting.
+17 questions as primary tool. The analytical workhorse - ANOVA, effects, diagnostics, model fitting.
 
-**Primary (22):** 31–43, 86, 101, 103, 108, 114, 121, 128–130, 147, 152–153, 157, 160–161
+**Primary (17):** 31–43, 86, 101, 147, 160
 
-**Secondary (14):** 50, 60–61, 67, 70–71, 108, 114, 147, 152–153, 157, 160–161
+**Secondary (12):** 50, 60–61, 67, 70–71, 103, 108, 114, 152–153, 161
 
 ### `optimize_responses`
 
-15 questions as primary tool. Finds optimal factor settings via desirability, steepest ascent, ridge analysis.
+13 questions as primary tool. Finds optimal factor settings via desirability, steepest ascent, ridge analysis.
 
-**Primary (15):** 45–46, 49, 53, 99, 103, 108, 119, 121, 127, 129, 139, 155, 158
+**Primary (13):** 45–46, 49, 53, 99, 103, 108, 119, 127, 129, 139, 155, 158
 
-**Secondary (5):** 47–48, 64, 66, 103
+**Secondary (4):** 47–48, 66, 121
 
 ### `augment_design`
 
-7 questions as primary tool. Extends designs with foldover, axial points, or optimal augmentation.
+8 questions as primary tool. Extends designs with foldover, axial points, or optimal augmentation.
 
-**Primary (7):** 10, 19, 73, 75, 77, 100, 143, 156
+**Primary (8):** 10, 19, 73, 75, 77, 100, 143, 156
 
-**Secondary (2):** 97, 109
+**Secondary (1):** 97
 
 ### `visualize_doe`
 
@@ -53,21 +53,21 @@ Use this when implementing a tool to see exactly what it must handle.
 
 **Primary (3):** 47, 76, 121
 
-**Secondary (7):** 32–33, 36, 38, 68, 128
+**Secondary (6):** 32–33, 36, 38, 68, 128
 
 ### `doe_knowledge`
 
-63 questions as primary tool. The most-used tool - provides conceptual grounding for 65% of all questions.
+67 questions as primary tool. The most-used tool - primary or secondary for 93 of the 162 questions (57%).
 
-**Primary (63):** 4, 6–8, 13–14, 21, 24, 26–28, 44, 48, 50–52, 54–55, 57–59, 62, 67–72, 74, 78–85, 87–90, 102, 109–111, 113–114, 122–123, 128, 130, 134–135, 137–138, 142, 145, 150–154, 157, 159, 161–162
+**Primary (67):** 4, 6–8, 13–14, 21, 24, 26–27, 44, 48, 50–52, 54–62, 67–72, 74, 78–85, 87–90, 102, 109–111, 113–114, 122–123, 128, 130, 135, 137–138, 142, 145, 150–154, 157, 159, 161–162
 
-**Secondary (42):** 1–3, 11–12, 15, 18, 20, 30, 34, 36, 38, 43, 53, 56, 59, 73, 75–77, 87–88, 97, 101, 109, 125, 131, 134, 143, 145, 147, 152–153, 156–158
+**Secondary (26):** 1–3, 11–12, 15, 18, 20, 28, 30, 34, 36, 38, 43, 53, 73, 75–76, 101, 125, 131, 134, 143, 147, 156, 158
 
 ### `recommend_strategy`
 
-10 questions as primary tool. Multi-stage experimental strategy advisor.
+11 questions as primary tool. Multi-stage experimental strategy advisor.
 
-**Primary (10):** 1, 63–66, 97, 104, 117, 131, 134, 149, 162
+**Primary (11):** 1, 63–66, 97, 104, 117, 131, 134, 149
 
 **Secondary (4):** 9, 91, 109, 145
 
