@@ -1506,7 +1506,7 @@ class TPLS(RegressorMixin, BaseEstimator):
         # work per group.
         # Default ("vip") feature importance: standard VIP computed on the raw block loadings. This matches
         # the variable importance reported by Garcia-Munoz (2014) (e.g. Table 4). The opt-in "deflated"
-        # variant, exposed through `vip(method="deflated")`, instead uses the direct (rotated) weights
+        # variant, exposed through `vip(method="deflated")`, instead uses the rotated loadings
         # S(V^T S)^-1 and P(P^T P)^-1; see `_feature_importance`.
         loadings_s = np.concatenate(list(self.s_loadings_d.values()))
         loadings_f = np.concatenate(list(self.p_loadings_f.values()))
@@ -1533,7 +1533,7 @@ class TPLS(RegressorMixin, BaseEstimator):
         Each component is weighted by the R2 of the whole block (:meth:`_block_r2`). The flat VIP
         vector for each block is split back into the original
         per-group :class:`pandas.Series`, indexed by feature name. Shared by the default VIP (raw block
-        loadings) and the opt-in deflated direct-weights variant.
+        loadings) and the opt-in deflated variant (rotated loadings).
         """
         vip_d = self._calculate_vip(loadings_d, self._block_r2("D"), self._informative_width("D"))
         vip_f = self._calculate_vip(loadings_f, self._block_r2("F"), self._informative_width("F"))
@@ -1562,18 +1562,20 @@ class TPLS(RegressorMixin, BaseEstimator):
         ----------
         method : {"vip", "deflated"}
             ``"vip"`` returns the standard VIP stored at fit time (computed from the raw block loadings,
-            matching Garcia-Munoz, 2014). ``"deflated"`` computes VIP on the direct (rotated) weights that
-            map the *original* variables onto the scores while accounting for the deflation across
-            components: ``S(V^T S)^-1`` for the D-block and ``P(P^T P)^-1`` for the F-block, where ``S`` and
+            matching Garcia-Munoz, 2014). ``"deflated"`` computes VIP on rotated loadings:
+            ``S(V^T S)^-1`` for the D-block and ``P(P^T P)^-1`` for the F-block, where ``S`` and
             ``V`` are the D-block correlation- and deflation-loadings and ``P`` is the F-block deflation
-            loading (equation 7 in the paper).
+            loading (equation 7 in the paper). ``F P(P^T P)^-1`` is the least-squares fit of each row of
+            ``F`` on ``P``, not the super scores (correlations of 0.95, 0.91 and 0.83 with them on the
+            bundled example). ``V^T S`` is summed over the groups; only a group's own ``V^T S`` would
+            give the weights that turn its ``D`` into its ``r``.
         """
         if method == "vip":
             return self.feature_importance
         s_mat = np.concatenate(list(self.s_loadings_d.values()))  # (K_D x A)
         v_mat = np.concatenate(list(self.v_loadings_d.values()))  # (K_D x A)
         p_mat = np.concatenate(list(self.p_loadings_f.values()))  # (K_F x A)
-        # Direct (rotated) weights; `pinv` keeps this well-defined if the A x A core is near-singular.
+        # Rotated loadings; `pinv` keeps this well-defined if the A x A core is near-singular.
         w_d = s_mat @ np.linalg.pinv(v_mat.T @ s_mat)
         w_f = p_mat @ np.linalg.pinv(p_mat.T @ p_mat)
         split_d, split_f = self._split_block_vip(w_d, w_f)
@@ -1600,10 +1602,11 @@ class TPLS(RegressorMixin, BaseEstimator):
 
             - ``"vip"`` (default): standard VIP on the raw block loadings, as reported by
               Garcia-Munoz (2014). These are the values stored in :attr:`feature_importance`.
-            - ``"deflated"``: VIP computed on the direct (rotated) weights that map the *original*
-              variables onto the scores while accounting for the deflation across components,
-              ``S(V^T S)^-1`` for the D-block and ``P(P^T P)^-1`` for the F-block. This is an
-              alternative importance measure; it does not change :attr:`feature_importance`.
+            - ``"deflated"``: VIP computed on rotated loadings, ``S(V^T S)^-1`` for the D-block
+              and ``P(P^T P)^-1`` for the F-block. The second gives the least-squares coordinates of
+              a blend on the loadings ``P``, which are close to the super scores but not equal to
+              them. This is an alternative importance measure; it does not change
+              :attr:`feature_importance`.
 
         Returns
         -------
@@ -1628,7 +1631,7 @@ class TPLS(RegressorMixin, BaseEstimator):
         >>> tpls = TPLS(...).fit(data)
         >>> tpls.vip()                      # all blocks, standard VIP
         >>> tpls.vip("D")                   # D-block only → {group_name: pd.Series, ...}
-        >>> tpls.vip("D", method="deflated")  # D-block deflated direct-weights importance
+        >>> tpls.vip("D", method="deflated")  # D-block importance on the rotated loadings
         """
         check_is_fitted(self)
         if method not in ("vip", "deflated"):
