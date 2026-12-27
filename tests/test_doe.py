@@ -680,3 +680,49 @@ def test_predict_casts_a_column_fitted_under_a_stand_in_name() -> None:
     model = lm("y ~ C(g, Sum) + np.reciprocal(Sum)", data)
     as_int, as_float = (np.asarray(predict(model, g=["a"], Sum=[value])) for value in (2, 2.0))
     assert as_int == pytest.approx(as_float)
+
+
+# ---- The aliases of a factor of labels, and a threshold below one (EX5-16) ----
+def test_the_alias_of_a_factor_of_labels_is_shown() -> None:
+    """The summary printed "cat[T.lo]" alone, though A is the same column with its sign turned."""
+    runs = pd.DataFrame({"A": [-1.0, 1.0] * 4, "cat": ["lo", "hi"] * 4, "B": [-1.0, -1.0, 1.0, 1.0] * 2})
+    runs["y"] = [1.0, 3.0, 2.0, 4.0, 1.0, 3.5, 2.0, 4.0]
+    model = lm("y ~ cat + A + B", runs)
+    assert model.get_aliases(drop_intercept=False) == ["Intercept", "cat[T.lo] - A", "B"]
+    assert "cat[T.lo] - A" in str(summary(model, show=False))
+
+
+def test_each_label_shows_its_own_alias_and_not_that_of_another() -> None:
+    """Three labels: X is 1 at "c" alone, so it is the column of "c" and not that of "b"."""
+    runs = pd.DataFrame({"L": list("abcabcabc")})
+    runs["X"] = (runs["L"] == "c") * 1.0
+    runs["y"] = np.arange(9.0) ** 1.5
+    model = lm("y ~ L + X", runs)
+    assert model.get_aliases() == ["L[T.b]", "L[T.c] + X"]
+    assert dict(model.aliasing) == {("L",): [["+", "X"]], ("X",): [["+", "L"]]}
+
+
+def test_a_label_with_a_colon_in_its_name_keeps_its_alias() -> None:
+    runs = pd.DataFrame({"mix": ["1:1", "2:1"] * 4, "A": [1.0, -1.0] * 4, "y": np.arange(8.0) ** 1.5})
+    assert lm("y ~ mix + A", runs).get_aliases() == ["mix[T.2:1] - A"]
+
+
+def test_with_a_lower_threshold_only_an_alias_of_a_column_that_is_kept_is_dropped() -> None:
+    """Correlations of 0.775 (A, D), 0.775 (D, E) and 0.5 (A, E): E went with D, though it is no alias of A."""
+    wanted = np.array([[1.0, 0.775, 0.5], [0.775, 1.0, 0.775], [0.5, 0.775, 1.0]])
+    noise = np.random.default_rng(0).normal(size=(12, 3))
+    white = np.linalg.qr(noise - noise.mean(axis=0))[0]
+    runs = pd.DataFrame(white @ np.linalg.cholesky(wanted).T, columns=["A", "D", "E"])
+    np.testing.assert_allclose(np.corrcoef(runs.T), wanted, atol=1e-12)
+    runs["y"] = 1 + 2 * runs["A"] + 3 * runs["E"]
+    model = lm("y ~ A + D + E", runs, alias_threshold=0.7)
+    assert model.get_aliases() == ["A + D", "E + D"]
+    assert model.get_parameters().to_dict() == pytest.approx({"A": 2.0, "E": 3.0})
+    assert lm("y ~ A + D + E", runs).get_aliases() == []
+
+
+def test_without_a_threshold_nothing_is_dropped_and_no_alias_is_shown() -> None:
+    runs = pd.DataFrame({"A": [-1.0, 1.0] * 4, "cat": ["lo", "hi"] * 4, "y": np.arange(8.0) ** 1.5})
+    model = lm("y ~ cat + A", runs, alias_threshold=None)
+    assert model.get_aliases() == []
+    assert list(model.get_parameters().index) == ["cat[T.lo]", "A"]

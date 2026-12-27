@@ -3405,7 +3405,8 @@ class TestLenthDefinition:
         )  # -1/+1 columns
         monkeypatch.setattr(lenth_module, "estimable_effects", lambda _fit: estimable)
         monkeypatch.setattr(lenth_module, "_rotation", lambda _fit, _blocks: None)  # orthogonal columns
-        out = lenth_module._run_lenth_method(None)["lenth_method"]
+        fit = SimpleNamespace(model=SimpleNamespace(endog=np.arange(8.0)), df_resid=0)  # a saturated fit of 8 runs
+        out = lenth_module._run_lenth_method(fit)["lenth_method"]
         # s0 = 1.5 * 2 = 3, and 7.5 = 2.5 s0 exactly: not strictly below, so it is trimmed.
         assert out["PSE"] == 2.25
 

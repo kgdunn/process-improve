@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from process_improve._linalg import is_negligible
 from process_improve._warnings import user_stacklevel
 
 
@@ -24,6 +25,55 @@ def _pairwise_balanced(settings: pd.DataFrame) -> bool:
         if cells.min() != cells.max():  # a combination never run counts 0
             return False
     return True
+
+
+def _aliased_interactions(settings: pd.DataFrame, interactions: Sequence[tuple[str, str]]) -> list[str]:
+    """Name each interaction that is not separate from another factor or interaction of the model, with that term.
+
+    An interaction's part of the prediction is what the means of its cells hold beyond its two factors' means.
+    It is a separate part when that is orthogonal to what every other term adds; else the prediction counts what
+    the two share twice. Every pair of factors can be balanced and the interaction of two still be a third.
+    """
+
+    def columns(names: Sequence[str]) -> np.ndarray:
+        cells = settings.groupby(list(names), sort=False).ngroup().to_numpy()
+        return np.eye(cells.max() + 1)[cells]
+
+    def beyond(term: np.ndarray, others: np.ndarray) -> np.ndarray:
+        return term - others @ np.linalg.lstsq(others, term, rcond=None)[0]
+
+    def interaction(pair: tuple[str, str]) -> np.ndarray:
+        return beyond(columns(pair), np.hstack([columns([name]) for name in pair]))
+
+    terms = {name: beyond(columns([name]), np.ones((len(settings), 1))) for name in settings.columns}
+    terms |= {":".join(pair): interaction(pair) for pair in interactions}
+    found = []
+    for pair in interactions:
+        own = ":".join(pair)
+        others = [n for n, term in terms.items() if n != own and not is_negligible(terms[own].T @ term, 1.0).all()]
+        if others:
+            found.append(f"{own} with {', '.join(others)}")
+    return found
+
+
+def _warn_of_shared_effects(settings: pd.DataFrame, interactions: Sequence[tuple[str, str]]) -> None:
+    """Warn when the runs mix the terms of the model, so that a mean carries the effect of another term."""
+    if not _pairwise_balanced(settings):
+        warnings.warn(
+            f"The runs are not balanced in the factors {list(settings.columns)}: their levels, or pairs of levels, "
+            "occur unequally often, so each marginal mean carries other factors' effects and the prediction is not "
+            "the least-squares one.",
+            category=UserWarning,
+            stacklevel=user_stacklevel(),
+        )
+    elif aliased := _aliased_interactions(settings, interactions):
+        warnings.warn(
+            f"These runs do not tell each interaction from the other terms of the model: {'; '.join(aliased)}. What "
+            "two such terms share is counted twice, so the prediction is not the least-squares one and misses the "
+            "runs themselves. Leave out the interaction, or the term it is aliased with.",
+            category=UserWarning,
+            stacklevel=user_stacklevel(),
+        )
 
 
 def marginal_means_prediction(
@@ -43,6 +93,10 @@ def marginal_means_prediction(
     (as in an orthogonal array), the main-effect terms are the least-squares estimates of a model of
     main effects. Otherwise each marginal mean also carries the effects of the other factors' levels
     it happens to meet, and the prediction is not the least-squares one; a ``UserWarning`` says so.
+
+    An interaction is a part of its own only where the runs tell it from the other terms. In an
+    orthogonal array whose third factor sits on the interaction column of two others, their interaction is
+    that factor's effect, which the prediction then counts twice; a ``UserWarning`` names the terms.
 
     Parameters
     ----------
@@ -113,12 +167,5 @@ def marginal_means_prediction(
         for first, second in interactions:
             value += mean_at({first: point[first], second: point[second]}) - main[first] - main[second] + grand
         predicted.append(value)
-    if not _pairwise_balanced(settings):
-        warnings.warn(
-            f"The runs are not balanced in the factors {factors}: their levels, or pairs of levels, occur "
-            "unequally often, so each marginal mean carries other factors' effects and the prediction is not "
-            "the least-squares one.",
-            category=UserWarning,
-            stacklevel=user_stacklevel(),
-        )
+    _warn_of_shared_effects(settings, interactions)
     return pd.Series(predicted, index=points.index, name="predicted")

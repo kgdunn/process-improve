@@ -36,6 +36,7 @@ from process_improve._warnings import user_stacklevel
 # importers such as ``tests/test_sec09`` reaching for ``_run_residual_diagnostics``)
 # keep working unchanged.
 from process_improve.experiments._analyses._shared import (
+    EXACT_FIT_NOTE,
     _compute_adequate_precision,
     _no_intercept_note,
     _press_and_deviation,
@@ -47,6 +48,7 @@ from process_improve.experiments._analyses._shared import (
     is_block_term,
     least_squares,
     precision_note,
+    residual_is_rounding,
     with_block_contrasts,
     with_error,
 )
@@ -87,7 +89,12 @@ from process_improve.experiments._analyses.ols_extractors import (
     _run_significance_of_labels,
     has_labels,
 )
-from process_improve.experiments._analyses.prediction import _run_confirmation_test, _run_prediction
+from process_improve.experiments._analyses.prediction import (
+    NewBlock,
+    _run_confirmation_test,
+    _run_prediction,
+    new_block,
+)
 from process_improve.experiments._analyses.split_plot import (
     DF_METHODS,
     SplitPlotSpec,
@@ -1333,6 +1340,18 @@ def _in_blocks(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     return points.assign(**_block_contrasts(named, levels, fit.blocks))
 
 
+def _in_a_new_block(points: pd.DataFrame, fit: _Fit) -> NewBlock | None:
+    """Return the new points, as the caller gave them, that name no block of a model that has blocks, if any do."""
+    if not fit.blocks or (BLOCK_COL not in points and set(fit.blocks) <= set(points)):
+        return None
+    unnamed = points[BLOCK_COL].isna().to_numpy() if BLOCK_COL in points else np.ones(len(points), dtype=bool)
+    if not unnamed.any():
+        return None
+    levels = block_levels(fit.df[BLOCK_COL])
+    contrasts = np.column_stack(list(_block_contrasts(pd.Series(levels), levels, fit.blocks).values()))
+    return new_block(with_error(fit.ols, fit.sigma, fit.error), unnamed, contrasts, fit.blocks)
+
+
 def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     """Return the new points with each factor of labels in the runs' own type, refusing a label that no run has.
 
@@ -1356,6 +1375,14 @@ def _at_known_labels(points: pd.DataFrame, fit: _Fit) -> pd.DataFrame:
     )
 
 
+#: What the intervals of a prediction leave out when its point names no block.
+_FOR_THE_AVERAGE_BLOCK = (
+    "A point that names no block of the study is predicted for the average block, and its prediction interval is for a "
+    "run there. A run made in a new block also differs by the shift of that block, which the interval does not hold; "
+    "analysis_type='confirmation_test' judges such runs with it."
+)
+
+
 def _handlers(
     fit: _Fit,
     new_points: pd.DataFrame | None,
@@ -1367,20 +1394,22 @@ def _handlers(
     if points is not None:  # as the runs are, for np.reciprocal (see analyze_experiment)
         points = points.astype({c: float for c in fit.factor_cols if c in points and is_integer_dtype(points[c])})
     weighted = points is not None and fit.weights in points.columns
+    unnamed = None if new_points is None else _in_a_new_block(new_points, fit)
 
     def prediction() -> dict[str, Any]:
         if points is None:
             return {"prediction": {"error": "new_points is required for prediction."}}
         known = with_error(fit.ols, fit.sigma, fit.error)
         weights = _run_weights(points, fit.weights) if weighted else None
-        return _run_prediction(known, points, fit.alpha, fit.transform_info, weights)
+        found = _run_prediction(known, points, fit.alpha, fit.transform_info, weights)
+        return found | ({"prediction_note": _FOR_THE_AVERAGE_BLOCK} if unnamed else {})
 
     def confirmation() -> dict[str, Any]:
         if points is None or observed_at_new is None:
             return {"confirmation_test": {"error": "new_points and observed_at_new are required."}}
         known = with_error(fit.ols, fit.sigma, fit.error)
         weights = _run_weights(points, fit.weights) if weighted else None
-        return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info, weights)
+        return _run_confirmation_test(known, points, observed_at_new, fit.alpha, fit.transform_info, weights, unnamed)
 
     def curvature() -> dict[str, Any]:
         # Factors in their own units have their center and two-level runs where the coefficients' coding puts
@@ -1744,7 +1773,9 @@ def analyze_experiment(  # noqa: PLR0913
         ``"glm"`` fits a generalized linear model of the ``family`` given, for a response that
         is a count of defects (``"poisson"``), a number of successes out of a number of
         ``trials`` (``"binomial"``) or a positive amount whose spread grows with its size
-        (``"gamma"``). The coefficients are found by maximum likelihood and tested by Wald's z;
+        (``"gamma"``). The coefficients are found by maximum likelihood and have Wald
+        tests, which read the normal distribution where the dispersion is known, as for a count, and the t
+        on the residual degrees of freedom where it is estimated (``reference_distribution`` says which);
         the interval for a mean is worked on the linear predictor's scale and carried through the
         inverse link, so it stays in range. The result, under ``"glm"``, has the
         ``coefficients`` on the scale ``coding`` asks for, named as ``"coefficients"`` names them
@@ -1853,7 +1884,11 @@ def analyze_experiment(  # noqa: PLR0913
         ``"split_plot"`` and ``"glm"``. In a blocked model, a point is predicted in the
         block its ``Block`` column names, one of the runs' blocks; a point that names no
         block (no ``Block`` column, or a missing value in it), and does not give the block
-        contrast columns, is predicted for the average block.
+        contrast columns, is predicted for the average block, and ``prediction_note`` says that the
+        interval leaves out the shift of a new one. ``"confirmation_test"`` takes such runs to be made in one
+        new block: their intervals hold the variation between the study's blocks too, and ``note``
+        says so. With fewer than three blocks, or with an interaction of the blocks in the model, that
+        variation is not known and ``confirmed`` is ``None``.
     observed_at_new : list[float] or None
         Observed values at *new_points* (for confirmation testing), one per row.
     response_column : str or None
@@ -2037,7 +2072,8 @@ def analyze_experiment(  # noqa: PLR0913
           intercept alone (against zero, on uncorrected sums of squares, with no intercept).
         - ``log_likelihood``, ``aic`` and ``bic`` - the Gaussian log-likelihood and the criteria
           that count the error variance as a parameter, as R's ``AIC`` does; ``aic_step``,
-          n ln(RSS/n) + 2p, as R's ``step`` prints it.
+          n ln(RSS/n) + 2p, as R's ``step`` prints it. ``None``, as ``aicc`` is, for a model that fits
+          every run exactly, saturated or not: its likelihood has no bound.
         - ``ss_total``, ``ss_mean`` and ``ss_total_uncorrected`` - the total sum of squares
           about the mean, the correction for the mean (n times the mean squared), and the
           crude total, the sum of the squared responses, which is the other two added. With
@@ -2201,6 +2237,7 @@ def analyze_experiment(  # noqa: PLR0913
             | _fitted_noise(ols_result, sigma, fit.error)
             | ({"weights": weights} if weights_col else {}),
             model_note,
+            exact=sigma is None and error is None and residual_is_rounding(ols_result),
         ),
     }
 
@@ -2211,7 +2248,7 @@ def analyze_experiment(  # noqa: PLR0913
         chosen = results["model_selection"]
         for key in ("selected_formula", "candidate_model"):  # a mixture formula is searched as itself
             chosen[key] = chosen[key].replace(f"{response_col} ~", f"{reported_response} ~", 1)
-    return real_names(_noted(results, _unlike_t_tests(results, fit)), stand_ins)
+    return real_names(_untested_where_exact(_noted(results, _unlike_t_tests(results, fit)), ols_result), stand_ins)
 
 
 def _side_columns(
@@ -2258,12 +2295,14 @@ def _fitted_noise(
     }
 
 
-def _with_model_note(summary: dict[str, Any], model_note: str | None) -> dict[str, Any]:
+def _with_model_note(summary: dict[str, Any], model_note: str | None, *, exact: bool) -> dict[str, Any]:
     """Return the model summary with its ``model_note``: why the default model changed, and a fit too imprecise to read.
 
     The second is :func:`precision_note` of the summary's ``adequate_precision`` (#797 R1), read
-    against the prior sigma when one is given.
+    against the prior sigma when one is given. A model that is ``exact`` has neither: the note says so.
     """
+    if exact:
+        return summary | {"model_note": " ".join(filter(None, [model_note, EXACT_FIT_NOTE]))}
     notes = [note for note in (model_note, precision_note(summary["adequate_precision"])) if note]
     return summary | ({"model_note": " ".join(notes)} if notes else {})
 
@@ -2541,6 +2580,14 @@ def _noted(anova: dict[str, Any], note: str | None) -> dict[str, Any]:
     return anova | {"anova_note": f"{anova['anova_note']} {note}" if anova.get("anova_note") else note}
 
 
+def _untested_where_exact(results: dict[str, Any], ols_result: RegressionResultsWrapper) -> dict[str, Any]:
+    """Return the results with no F ratio in the ANOVA of a model that fits every run exactly, and a note."""
+    if not results.get("anova_table") or not residual_is_rounding(ols_result):
+        return results
+    untested = [row | {"F": None, "p_value": None} for row in results["anova_table"]]
+    return _noted(results | {"anova_table": untested}, EXACT_FIT_NOTE)
+
+
 def _unlike_t_tests(results: dict[str, Any], fit: _Fit) -> str | None:
     """Return a note naming each term of one degree of freedom whose ANOVA row and coefficient t-test differ.
 
@@ -2551,6 +2598,8 @@ def _unlike_t_tests(results: dict[str, Any], fit: _Fit) -> str | None:
     compared.
     """
     if fit.sigma is not None or fit.error is not None or fit.mixture or "coefficients" not in results:
+        return None
+    if residual_is_rounding(fit.ols):  # neither is a test
         return None
     t_tests = {row["term"]: row["p_value"] for row in results["coefficients"]}
     unlike = []
@@ -2582,7 +2631,14 @@ def _fit_criteria(ols_result: RegressionResultsWrapper) -> dict[str, float | Non
     corrects ``aic`` for a small number of runs, AIC + 2k(k + 1)/(n - k - 1) with k = p + 1, as commercial
     software and the library's model selection compute it; it is ``None`` when n <= p + 2, where the
     correction is undefined.
+
+    A model that fits every run exactly, saturated or not, has no finite likelihood: it grows without bound as the
+    error variance falls to zero. The criteria are then ``None``, not numbers made from the rounding of the
+    residuals, which always favored that model, and the F test is not a number.
     """
+    if ols_result.df_resid <= 0 or residual_is_rounding(ols_result):
+        unbounded = dict.fromkeys(("log_likelihood", "aic", "aicc", "bic", "aic_step"))
+        return {"f_statistic": float("nan"), "f_p_value": float("nan")} | unbounded
     n, p = float(ols_result.nobs), float(ols_result.df_model + ols_result.k_constant)
     rss = max(float(ols_result.ssr), 1e-300)
     # A weighted fit's likelihood adds half the logs of the weights, as R's logLik does; ordinary ones are 1.

@@ -162,7 +162,8 @@ class AnalyzeExperimentInput(BaseModel):
         None,
         description=(
             "For analysis_type='glm': how the dispersion is found. Omitted: 1 for binomial and Poisson, Pearson's "
-            "estimate otherwise (R's glm). 'ml' is the maximum-likelihood estimate."
+            "estimate otherwise (R's glm), with tests and intervals on the t distribution. 'ml' is the "
+            "maximum-likelihood estimate, whose tests keep the normal distribution: read dispersion_note with it."
         ),
     )
     information: Literal["expected", "observed"] = Field(
@@ -248,7 +249,9 @@ class AnalyzeExperimentInput(BaseModel):
         "lambda is null, with a note, when the model leaves fewer than two residual degrees of freedom or fits every "
         "run exactly), "
         "Lenth's method (PSE for unreplicated factorials), confidence intervals, "
-        "prediction with prediction intervals, confirmation run testing, and the REML analysis of "
+        "prediction with prediction intervals, confirmation run testing (of a design in blocks: new runs with no Block "
+        "are judged as runs of a new block, and confirmed is null, with a note, when fewer than three blocks say how "
+        "much blocks differ), and the REML analysis of "
         "split-plot designs (hard-to-change factors) with Satterthwaite degrees of freedom, and "
         "generalized linear models (logistic, Poisson, gamma) with Wald tests, odds ratios, goodness of fit "
         "and intervals for the fitted means. For a logistic or Poisson model, separation is there when the "
