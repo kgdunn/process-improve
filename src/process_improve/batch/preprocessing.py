@@ -847,6 +847,18 @@ def _tags_that_vary(batches: dict[str, pd.DataFrame], columns_to_align: list) ->
     return varies
 
 
+def _warn_if_not_converged(change: float, iterations: int, tolerance: float) -> None:
+    """Warn that :func:`batch_dtw` stopped at its last allowed iteration while the weights still moved."""
+    if change > tolerance:
+        warnings.warn(
+            f"batch_dtw stopped after {iterations} iterations, its maximum_iterations, before the weights settled: "
+            f"their last change was {change:.3g}, above the tolerance of {tolerance:g}. The alignment returned is "
+            "that of the last iteration. Raise maximum_iterations, or the tolerance.",
+            RuntimeWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def batch_dtw(
     batches: dict[str, pd.DataFrame],
     columns_to_align: list,
@@ -875,7 +887,7 @@ def batch_dtw(
         Default settings are::
 
             {
-                "maximum_iterations": 25,  # stops here, even if not converged
+                "maximum_iterations": 25,  # stops here, with a warning if not converged
                 "tolerance": 0.1,          # convergence tolerance
                 "robust": True,            # use robust scaling
                 "show_progress": True,     # show a progress bar on stderr
@@ -1020,7 +1032,7 @@ def batch_dtw(
     # and everything after the loop reads its results. A tolerance at or above the norm of
     # the unit weights (the square root of the number of columns) used to skip it entirely.
     while iter_step == 0 or (
-        (np.linalg.norm(delta_weight) > settings["tolerance"]) and (iter_step <= settings["maximum_iterations"])
+        (np.linalg.norm(delta_weight) > settings["tolerance"]) and (iter_step < settings["maximum_iterations"])
     ):
         iter_step += 1
         logger.debug(
@@ -1065,6 +1077,8 @@ def batch_dtw(
         weight_vector = (next_weights / np.sum(next_weights) * np.sum(varies)).ravel()
         # If change in delta_weight is small, we terminate early; no need to fine-tune excessively.
         delta_weight = np.diag(weight_matrix) - weight_vector  # old - new
+
+    _warn_if_not_converged(float(np.linalg.norm(delta_weight)), iter_step, settings["tolerance"])
 
     # OK, the weights are found: now use the last iteration's result to get back to original
     # scaling for the trajectories

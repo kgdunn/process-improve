@@ -1814,3 +1814,24 @@ class TestBatchDtwTagWithNoVariance:
 
         with pytest.raises(ValueError, match=r"There is no variance in columns_to_align: 'c' does not vary"):
             batch_dtw(batches, ["c"], "y", {"show_progress": False})
+
+
+@pytest.mark.parametrize("cap", [3, 5])
+def test_batch_dtw_stops_at_maximum_iterations_and_says_so(cap: int, caplog: pytest.LogCaptureFixture) -> None:
+    """The iterations are counted from the log, one line each; the weights still move at tolerance 0 (BAT-02)."""
+    batches = {"x": _warped_batch(30), "y": _warped_batch(36) + 0.1, "z": _warped_batch(42)}
+    settings = {"show_progress": False, "tolerance": 0, "maximum_iterations": cap}
+    with (
+        caplog.at_level(logging.DEBUG, logger="process_improve.batch.preprocessing"),
+        pytest.warns(RuntimeWarning, match=rf"stopped after {cap} iterations.*above the tolerance of 0"),
+    ):
+        outputs = batch_dtw(batches, ["a", "b"], "y", settings)
+    assert sum(message.startswith("batch_dtw: iteration") for message in caplog.messages) == cap
+    assert len(outputs["weight_history"]) == cap
+
+
+def test_batch_dtw_that_converges_does_not_warn() -> None:
+    batches = {"x": _warped_batch(30), "y": _warped_batch(36) + 0.1, "z": _warped_batch(42)}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        batch_dtw(batches, ["a", "b"], "y", {"show_progress": False, "tolerance": 5, "maximum_iterations": 3})
