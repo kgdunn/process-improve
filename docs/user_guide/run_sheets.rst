@@ -73,6 +73,7 @@ factors:
 
    from process_improve.experiments import analyze_experiment
 
+   runs["Hardness"] = [71, 68, 77, 65, 72, 80, 70, 66, 74, 79]  # the results, once measured
    design_columns = [*runs.attrs["columns"], "RunOrder", "Block", "WholePlot", "SubPlot", "Row", "Column"]
    keep = [column for column in runs.columns if column in {*design_columns, "Hardness"}]
    result = analyze_experiment(runs[keep], response_column="Hardness")
