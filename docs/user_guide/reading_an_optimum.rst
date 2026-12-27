@@ -246,7 +246,8 @@ units). The best settings are drawn only on a slice they are on.
        plot_type="overlay", analysis_results=found, factors_to_plot=["temperature", "time"]
    )
    drawn = chart["data"]["metadata"]
-   print(drawn["factors"], drawn["hold_values"], f"{drawn['sweet_spot_fraction']:.2f}")
+   held = {name: round(value, 2) for name, value in drawn["hold_values"].items()}
+   print(drawn["factors"], held, f"{drawn['sweet_spot_fraction']:.2f}")
    # ['temperature', 'time'] {'pressure': -1.0} 0.90
 
 Limits without an optimizer
