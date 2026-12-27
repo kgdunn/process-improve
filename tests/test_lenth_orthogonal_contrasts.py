@@ -198,8 +198,8 @@ def test_margins_are_simulated_when_the_order_of_main_effects_is_chosen_from_the
     m = len(lenth["effects"])
     assert lenth["ME"] > stats.t.ppf(0.975, m / 3) * lenth["PSE"]  # wider than Lenth's own margin
     # A plot at another confidence level cannot rebuild a simulated margin from a t quantile: it keeps the analysis's.
-    me, sme, _, recomputed = _lenth_margins(lenth, confidence_level=0.99)
-    assert (me, sme, recomputed) == (lenth["ME"], lenth["SME"], False)
+    me, sme, level = _lenth_margins(lenth, confidence_level=0.99)
+    assert (me, sme, level) == (lenth["ME"], lenth["SME"], 0.05)
 
 
 def test_margins_are_lenths_own_when_the_main_effects_are_orthogonal(plackett_burman: dict) -> None:

@@ -45,9 +45,18 @@ def _as_values(values: Mapping[str, float] | Sequence[float] | pd.Series, what: 
     return series
 
 
+def _plotting_positions(n: int) -> np.ndarray:
+    """Return the probabilities the ordered values of a probability plot are drawn at: ``(i - 1/2) / n``.
+
+    The one definition behind the plots of effects, the plot of residuals and :func:`normal_plot_line`.
+    """
+    return (np.arange(1, n + 1) - 0.5) / n
+
+
 def _normal_scores(values: pd.Series) -> pd.DataFrame:
     """Return each value's plotting position, ``(i - 1/2) / m`` for the ``i``-th smallest, and its normal score."""
-    position = (stats.rankdata(values.to_numpy(), method="ordinal") - 0.5) / len(values)
+    rank = stats.rankdata(values.to_numpy(), method="ordinal").astype(int)
+    position = _plotting_positions(len(values))[rank - 1]
     return pd.DataFrame({"plotting_position": position, "normal_score": stats.norm.ppf(position)}, index=values.index)
 
 

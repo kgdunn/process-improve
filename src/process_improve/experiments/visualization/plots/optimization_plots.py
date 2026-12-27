@@ -8,14 +8,17 @@ specifications from :func:`~process_improve.experiments.optimization.optimize_re
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
+from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, labels_of, settled
 from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
-from process_improve.experiments.visualization.plots.surfaces import _compute_grid, _extent
+from process_improve.experiments.visualization.plots.surfaces import _coded_runs, _compute_grid, _extent
 from process_improve.visualization.colors import (
     DESIRABILITY_COLORSCALE,
     DOE_PALETTE,
@@ -23,12 +26,13 @@ from process_improve.visualization.colors import (
     SWEET_SPOT_FILL,
 )
 from process_improve.visualization.spec import (
+    Annotation,
     ChartSpec,
     Encoding,
     LayerSpec,
     PanelSpec,
 )
-from process_improve.visualization.types import MarkType
+from process_improve.visualization.types import AnnotationType, MarkType
 
 # ---------------------------------------------------------------------------
 # Helpers shared by the desirability and overlay plots
@@ -61,6 +65,16 @@ def _name(response: dict[str, Any], position: int) -> str:
     return str(response.get("name", f"Response {position + 1}"))
 
 
+def _on_its_scale(plot: BasePlot, response: dict[str, Any], name: str) -> str:
+    """Name a response as the scale its model is on: ``log(y)``, or as an optimizer's ``prediction_scale`` says it.
+
+    An optimizer's response holds its coefficients and not its transform, which the result names beside them.
+    """
+    found = transform_label(response.get("model_summary") or {}, name)
+    said = (plot.analysis_results.get("prediction_scale") or {}).get(name, "response")
+    return f"{name}, {said}" if found == name and said != "response" else found
+
+
 def _slice(
     plot: BasePlot, pair: tuple[str, str], best: dict[str, float]
 ) -> tuple[dict[str, Any], tuple[float, float], bool]:
@@ -83,6 +97,29 @@ def _slice(
         if name not in pair
     )
     return held, extents, on_slice
+
+
+def _furthest_run(plot: BasePlot, factors: Sequence[str]) -> float | None:
+    """Return how far from the center the furthest run is, in coded units over some factors, or None without runs.
+
+    A run whose result is missing is no run here: the fit does not rest on it.
+    """
+    runs = pd.DataFrame(_coded_runs(plot))[plot._has_a_result()]
+    if not len(runs) or not set(factors) <= set(runs.columns):
+        return None
+    settings = runs[list(factors)].apply(pd.to_numeric, errors="coerce").dropna()
+    return float(np.linalg.norm(settings.to_numpy(float), axis=1).max()) if len(settings) else None
+
+
+def _end_of_the_runs(at: float) -> Annotation:
+    """Return the line on a path past which it is further from the center than every run."""
+    return Annotation(
+        annotation_type=AnnotationType.reference_line,
+        axis="x",
+        value=at,
+        label="furthest run",
+        style={"color": DOE_PALETTE["zero_line"], "dash": "dot", "width": 1},
+    )
 
 
 def _best_layer(best: dict[str, float], pair: tuple[str, str], found: dict[str, float]) -> LayerSpec:
@@ -127,7 +164,8 @@ def _resolve_goal_bounds(goal: dict[str, Any], surface: list[list[float]]) -> di
     A response with no stated specification has nothing to ramp between. Rather
     than defaulting to an arbitrary [0, 1] or to infinities (which make the
     desirability undefined), the ramp spans the range the fitted model actually
-    covers over the plotted region.
+    covers over the plotted region, and so changes with that region. A limit that is
+    given stands, and only the other end is the model's.
 
     Parameters
     ----------
@@ -157,6 +195,12 @@ def _resolve_goal_bounds(goal: dict[str, Any], surface: list[list[float]]) -> di
     z_min, z_max = float(min(flat)), float(max(flat))
     if z_min == z_max:
         z_min, z_max = z_min - 0.5, z_max + 0.5
+    # A limit that is given stands: the other end is the model's, or one span past it where the model is not beyond it.
+    span = z_max - z_min
+    if low is not None and np.isfinite(low):
+        z_min, z_max = float(low), z_max if z_max > low else float(low) + span
+    elif high is not None and np.isfinite(high):
+        z_min, z_max = z_min if z_min < high else float(high) - span, float(high)
     resolved["low"], resolved["high"] = z_min, z_max
     return resolved
 
@@ -208,6 +252,7 @@ class DesirabilityContourPlot(BasePlot):
             return ChartSpec(title="Desirability Contour - need at least 2 factors")
 
         pair = (factors[0], factors[1])
+        titles = (self._label(pair[0]), self._label(pair[1]))
         held, extents, on_slice = _slice(self, pair, best)
         models = [FittedModel(self, response) for response in responses]
         grids = [_compute_grid(model, pair, self.hold_values, extents, best) for model in models]
@@ -228,8 +273,8 @@ class DesirabilityContourPlot(BasePlot):
             LayerSpec(
                 mark=MarkType.contour,
                 data=[],
-                x=Encoding(field="x", title=pair[0]),
-                y=Encoding(field="y", title=pair[1]),
+                x=Encoding(field="x", title=titles[0]),
+                y=Encoding(field="y", title=titles[1]),
                 name="Composite Desirability",
                 style={
                     "x_grid": x_grid,
@@ -254,20 +299,24 @@ class DesirabilityContourPlot(BasePlot):
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Desirability: {pair[0]} x {pair[1]}",
-            x_title=pair[0],
-            y_title=pair[1],
+            title=f"Desirability: {titles[0]} x {titles[1]}",
+            x_title=titles[0],
+            y_title=titles[1],
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Desirability Contour: {pair[0]} x {pair[1]}",
+            title=f"Desirability Contour: {titles[0]} x {titles[1]}",
             plot_type="desirability_contour",
             metadata={
                 "factors": list(pair),
                 "hold_values": held if best else self.hold_values,
                 "n_responses": len(responses),
                 "best_settings": found,
+                # The limits each desirability is worked between: given, or the ends of the model's range over the plot.
+                "limits": {
+                    _name(r, k): [g["low"], g["high"]] for k, (r, g) in enumerate(zip(responses, goals, strict=True))
+                },
             },
         )
 
@@ -329,6 +378,7 @@ class OverlayPlot(BasePlot):
             return ChartSpec(title="Overlay Plot - need at least 2 factors")
 
         pair = (factors[0], factors[1])
+        titles = (self._label(pair[0]), self._label(pair[1]))
         held, extents, on_slice = _slice(self, pair, best)
         layers: list[LayerSpec] = []
         margins: list[np.ndarray] = []
@@ -344,7 +394,8 @@ class OverlayPlot(BasePlot):
             x_grid, y_grid, surface = _compute_grid(model, pair, self.hold_values, extents, best)
             grid = (x_grid, y_grid)
             low, high = _limits(response, name)
-            layers.append(self._response_layer(name, position, (x_grid, y_grid, surface), (low, high), pair))
+            shown = _on_its_scale(self, response, name)
+            layers.append(self._response_layer(shown, position, (x_grid, y_grid, surface), (low, high), titles))
             predicted[name] = model.at({}, best)
             if math.isfinite(low) or math.isfinite(high):
                 z = np.asarray(surface, dtype=float)
@@ -354,20 +405,20 @@ class OverlayPlot(BasePlot):
         margin = np.min(margins, axis=0) if margins else None
         if margin is not None:
             # Drawn first so it sits behind the response contours.
-            layers.insert(0, self._sweet_spot_layer(margin, grid, pair))
+            layers.insert(0, self._sweet_spot_layer(margin, grid, titles))
         if best and on_slice:
             layers.append(_best_layer(best, pair, predicted))
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Overlay: {pair[0]} x {pair[1]}",
-            x_title=pair[0],
-            y_title=pair[1],
+            title=f"Overlay: {titles[0]} x {titles[1]}",
+            x_title=titles[0],
+            y_title=titles[1],
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Overlay Plot: {pair[0]} x {pair[1]}",
+            title=f"Overlay Plot: {titles[0]} x {titles[1]}",
             plot_type="overlay",
             metadata={
                 "factors": list(pair),
@@ -387,7 +438,7 @@ class OverlayPlot(BasePlot):
         position: int,
         grid: tuple[list[float], list[float], list[list[float]]],
         limits: tuple[float, float],
-        pair: tuple[str, str],
+        titles: tuple[str, str],
     ) -> LayerSpec:
         """Return one response's contour lines: at its limits, or at eight levels for a response with none."""
         style: dict[str, Any] = {
@@ -406,8 +457,8 @@ class OverlayPlot(BasePlot):
         return LayerSpec(
             mark=MarkType.contour,
             data=[],
-            x=Encoding(field="x", title=pair[0]),
-            y=Encoding(field="y", title=pair[1]),
+            x=Encoding(field="x", title=titles[0]),
+            y=Encoding(field="y", title=titles[1]),
             name=name,
             color=FACTOR_COLORS[position % len(FACTOR_COLORS)],
             style=style,
@@ -415,14 +466,14 @@ class OverlayPlot(BasePlot):
 
     @staticmethod
     def _sweet_spot_layer(
-        margin: np.ndarray, grid: tuple[list[float], list[float]], pair: tuple[str, str]
+        margin: np.ndarray, grid: tuple[list[float], list[float]], titles: tuple[str, str]
     ) -> LayerSpec:
         """Return the layer that shades the sweet spot: a constraint contour of the margin at zero."""
         return LayerSpec(
             mark=MarkType.contour,
             data=[],
-            x=Encoding(field="x", title=pair[0]),
-            y=Encoding(field="y", title=pair[1]),
+            x=Encoding(field="x", title=titles[0]),
+            y=Encoding(field="y", title=titles[1]),
             name="Sweet spot",
             style={
                 "x_grid": grid[0],
@@ -452,7 +503,9 @@ class RidgeTracePlot(BasePlot):
     along spheres of increasing radius from the design center.  Useful for
     understanding how the optimum shifts as we move further from the
     center of the design space. The spheres are in the factors plotted; every other
-    factor stays at its ``hold_values`` entry, or at its center without one.
+    factor stays at its ``hold_values`` entry, or at its center without one. The radius goes
+    to 1.5 coded units; with ``design_data`` a line marks the furthest run, past which the ridge
+    is an extrapolation.
 
     Data sources
     ------------
@@ -503,7 +556,12 @@ class RidgeTracePlot(BasePlot):
             for j, f in enumerate(factors):
                 factor_traces[f].append(float(x_r[j]))
 
+        # Past the furthest run the ridge is an extrapolation, which each panel marks.
+        furthest = _furthest_run(self, factors)
+        marks = [_end_of_the_runs(furthest)] if furthest is not None and furthest < radii[-1] else []
+
         # Panel 1: Response vs radius
+        predicted_title = f"Predicted {self._transformed_name() or 'Response'}"
         resp_data = [
             {"radius": float(r), "response": float(y)}
             for r, y in zip(radii, response_trace)  # noqa: B905
@@ -512,17 +570,18 @@ class RidgeTracePlot(BasePlot):
             mark=MarkType.line,
             data=resp_data,
             x=Encoding(field="radius", title="Radius"),
-            y=Encoding(field="response", title="Predicted Response"),
-            name="Response",
+            y=Encoding(field="response", title=predicted_title),
+            name=self._transformed_name() or "Response",
             color=DOE_PALETTE["primary"],
             style={"width": 2},
         )
 
         resp_panel = PanelSpec(
             layers=[resp_layer],
+            annotations=marks,
             title="Response vs Radius",
             x_title="Radius from Center",
-            y_title="Predicted Response",
+            y_title=predicted_title,
         )
 
         # Panel 2: Factor settings vs radius
@@ -538,7 +597,7 @@ class RidgeTracePlot(BasePlot):
                 data=fdata,
                 x=Encoding(field="radius", title="Radius"),
                 y=Encoding(field="coded_level", title="Coded Level"),
-                name=f,
+                name=self._label(f),
                 color=color,
                 style={"width": 2},
             )
@@ -546,6 +605,7 @@ class RidgeTracePlot(BasePlot):
 
         factor_panel = PanelSpec(
             layers=factor_layers,
+            annotations=marks,
             title="Factor Settings vs Radius",
             x_title="Radius from Center",
             y_title="Coded Factor Level",
@@ -558,7 +618,7 @@ class RidgeTracePlot(BasePlot):
             layout="column",
             columns=1,
             linked=True,
-            metadata={"factors": factors, "hold_values": self.hold_values},
+            metadata={"factors": factors, "hold_values": self.hold_values, "furthest_run_radius": furthest},
         )
 
 
@@ -574,13 +634,16 @@ class SteepestAscentPathPlot(BasePlot):
     Shows the trajectory from the design center along the steepest
     ascent direction derived from a first-order model.  Displays both
     the path in factor space and the predicted response along the path.
+    The other factors are held at their ``hold_values`` entry, or at their center:
+    an interaction with a held factor turns the direction.
 
     Data sources
     ------------
     Requires ``analysis_results`` with ``"coefficients"`` (first-order
     model) or ``"steepest_path"`` pre-computed results. A path of several
     responses (:func:`~process_improve.experiments.sequential.steepest_path`
-    given a model for each) draws one predicted line for each response.
+    given a model for each) draws one predicted line for each response. A step that
+    gives no prediction, or no setting of a factor, is a gap in its line.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -604,12 +667,13 @@ class SteepestAscentPathPlot(BasePlot):
         factors = self.factors_to_plot or self._get_factor_names()
 
         # Panel 1: Predicted response along path
-        resp_data = [{"step": s["step"], "predicted": s.get("predicted_response", 0.0)} for s in steps]
+        predicted_title = f"Predicted {self._transformed_name() or 'Response'}"
+        resp_data = [{"step": s["step"], "predicted": s.get("predicted_response")} for s in steps]
         resp_layer = LayerSpec(
             mark=MarkType.line,
             data=resp_data,
             x=Encoding(field="step", title="Step"),
-            y=Encoding(field="predicted", title="Predicted Response"),
+            y=Encoding(field="predicted", title=predicted_title),
             name="Predicted",
             color=DOE_PALETTE["primary"],
             style={"width": 2, "show_points": True},
@@ -621,7 +685,7 @@ class SteepestAscentPathPlot(BasePlot):
                 mark=MarkType.line,
                 data=[{"step": s["step"], "predicted": s["predicted_responses"][name]} for s in steps],
                 x=Encoding(field="step", title="Step"),
-                y=Encoding(field="predicted", title="Predicted Response"),
+                y=Encoding(field="predicted", title=predicted_title),
                 name=name,
                 color=FACTOR_COLORS[i % len(FACTOR_COLORS)],
                 style={"width": 2, "show_points": True},
@@ -648,7 +712,7 @@ class SteepestAscentPathPlot(BasePlot):
             layers=resp_layers,
             title=f"Response Along {path_label}",
             x_title="Step Number",
-            y_title="Response",
+            y_title=self._transformed_name() or "Response",
         )
 
         # Panel 2: Factor trajectories
@@ -660,14 +724,14 @@ class SteepestAscentPathPlot(BasePlot):
             path_factors = list(coded.keys())
 
         for i, f in enumerate(path_factors):
-            fdata = [{"step": s["step"], "coded_level": s.get("coded", {}).get(f, 0.0)} for s in steps]
+            fdata = [{"step": s["step"], "coded_level": s.get("coded", {}).get(f)} for s in steps]
             color = FACTOR_COLORS[i % len(FACTOR_COLORS)]
             flayer = LayerSpec(
                 mark=MarkType.line,
                 data=fdata,
                 x=Encoding(field="step", title="Step"),
                 y=Encoding(field="coded_level", title="Coded Level"),
-                name=f,
+                name=self._label(f),
                 color=color,
                 style={"width": 2, "show_points": True},
             )
@@ -713,7 +777,7 @@ class SteepestAscentPathPlot(BasePlot):
             return None
 
         # The slopes at the center, per coded unit: a first-order model's linear coefficients.
-        direction_vec = model.slopes_at_center(factors)
+        direction_vec = model.slopes_at_center(factors, self.hold_values)
 
         norm = sum(v**2 for v in direction_vec.values()) ** 0.5
         if norm == 0:

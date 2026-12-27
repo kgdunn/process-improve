@@ -25,7 +25,7 @@ from process_improve.visualization.types import MarkType, ScaleType
 
 @dataclass
 class BoxStats:
-    """Five-number summary plus outliers for a single box.
+    """The box of one group, the ends of its whiskers, and the values beyond them.
 
     Parameters
     ----------
@@ -35,7 +35,8 @@ class BoxStats:
         ``[lower_whisker, Q1, median, Q3, upper_whisker]`` - the order
         used by both ECharts boxplot series and Plotly's pre-computed
         :class:`plotly.graph_objects.Box` (``lowerfence``, ``q1``,
-        ``median``, ``q3``, ``upperfence``).
+        ``median``, ``q3``, ``upperfence``). A whisker's end is the group's
+        minimum or maximum only when no value lies beyond it.
     outliers : list[dict]
         Each entry has ``value`` (float) and optional ``id`` (str) - the
         stable observation id used for cross-chart brushing.

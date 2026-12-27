@@ -18,7 +18,11 @@ from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.experiments._desirability import individual_desirability, overall_desirability
 from process_improve.experiments.designs_utils import RESERVED_COLUMN_NAMES
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, _is_label, labels_of, settled
-from process_improve.experiments.visualization.plots.optimization_plots import _asked, _resolve_goal_bounds
+from process_improve.experiments.visualization.plots.optimization_plots import (
+    _asked,
+    _on_its_scale,
+    _resolve_goal_bounds,
+)
 from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _extent,
@@ -52,6 +56,14 @@ class MainEffectsPlot(BasePlot):
     interactions are in those runs. Where they differ between its levels, as in a definitive
     screening design or a central composite design, a bend in the line need not be this factor's
     own curvature: the panel's title is marked with an asterisk, and the chart's title says why.
+
+    The averages are of the runs as they are, not adjusted by a model. Where a factor's levels do
+    not hold the other factors evenly, as after a lost run or in an optimal design, part of its
+    slope is theirs, and a factor without any effect has a slope. The panel's axis then names
+    those factors, the chart's title says what it means, and ``metadata["not_balanced_with"]``
+    lists them for each factor. The coefficients of a fitted model separate the two. With
+    ``factors_to_plot`` and no fit in ``analysis_results``, only the factors named are compared: a
+    slope can still be that of a factor left out.
 
     Data sources
     ------------
@@ -96,16 +108,30 @@ class MainEffectsPlot(BasePlot):
             for i, factor in enumerate(factors)
         ]
         marked = any(panel.title.endswith(_MIDDLE_MARK) for panel in panels)
-        if len(panels) > 1:  # each panel's title names its factor: an axis title under it would say it again
-            for panel in panels:
+        # The factors a level's average may hold: those drawn, and those of a fit, which names every factor. Without
+        # a fit the other columns may be responses, so only the factors named are judged.
+        fitted = found if "model_summary" in self.analysis_results else []
+        known = [f for f in dict.fromkeys([*(self.factors_to_plot or found), *fitted]) if f in df.columns]
+        uneven = {factor: held for factor in factors if (held := _uneven_over(observed, factor, known))}
+        for factor, panel in zip(factors, panels, strict=True):
+            if len(panels) > 1:  # each panel's title names its factor: an axis title under it would say it again
                 panel.x_title = ""
+            if factor in uneven:
+                panel.x_title = f"{panel.x_title} (not balanced with {self._listed(uneven[factor])})".strip()
+        notes = [note for note, holds in ((_MIDDLE_NOTE, marked), (_UNEVEN_NOTE, uneven)) if holds]
         return ChartSpec(
             panels=panels,
-            title=f"Main Effects Plot ({_MIDDLE_NOTE})" if marked else "Main Effects Plot",
+            title=f"Main Effects Plot ({'; '.join(notes)})" if notes else "Main Effects Plot",
             plot_type="main_effects",
             layout="grid" if len(panels) > 1 else "single",
             columns=min(len(panels), 4) or 1,
+            metadata={"not_balanced_with": uneven},
         )
+
+    def _listed(self, factors: list[str]) -> str:
+        """Write the first three of some factors' labels, and how many more there are."""
+        more = f" and {len(factors) - 3} more" if len(factors) > 3 else ""
+        return ", ".join(map(self._label, factors[:3])) + more
 
     def _factor_panel(
         self, df: pd.DataFrame, factor: str, response: str, index: int, grand_mean: float, terms: list[pd.Series]
@@ -172,6 +198,31 @@ class MainEffectsPlot(BasePlot):
 #: The mark on the title of a factor whose middle average holds other factors' curvature, and what it says.
 _MIDDLE_MARK = " *"
 _MIDDLE_NOTE = "* the middle average holds other factors' squares or interactions: a bend need not be the factor's own"
+
+
+#: What an axis marked as not balanced says of its factor's averages.
+_UNEVEN_NOTE = "not balanced: an average also holds those factors' effects, so a slope need not be the factor's own"
+
+
+def _uneven_over(df: pd.DataFrame, factor: str, factors: list[str]) -> list[str]:
+    """Return the other factors that a factor's levels do not hold evenly: their main effects are in its averages.
+
+    A factor of numbers is even when its mean is the same at each level, and one of labels when each label is as
+    frequent at each.
+    """
+    uneven = []
+    for other in factors:
+        columns = df[[other]]
+        if other == factor or columns[other].nunique() < 2:
+            continue
+        if pd.api.types.is_numeric_dtype(columns[other]):
+            columns = (columns - columns.min()) / (columns.max() - columns.min())
+        else:
+            columns = pd.get_dummies(columns.astype(str), dtype=float)
+        by_level = columns.groupby(df[factor].to_numpy()).mean()
+        if not np.allclose(by_level, by_level.iloc[0], atol=1e-9):
+            uneven.append(other)
+    return uneven
 
 
 def _second_order_terms(df: pd.DataFrame, factors: list[str]) -> dict[tuple[str, ...], pd.Series]:
@@ -241,6 +292,8 @@ class InteractionPlot(BasePlot):
         if factor_a not in df.columns or factor_b not in df.columns:
             return ChartSpec(title=f"Interaction Plot - factors {factor_a}, {factor_b} not in data")
 
+        df = df[df[response].notna()]  # a run without a result has no average to give, nor a line of its own
+        label_a, label_b = self._label(factor_a), self._label(factor_b)
         levels_a = sorted(df[factor_a].unique())
         levels_b = sorted(df[factor_b].unique())
 
@@ -263,9 +316,9 @@ class InteractionPlot(BasePlot):
             layer = LayerSpec(
                 mark=MarkType.line,
                 data=data,
-                x=Encoding(field="level_b", title=factor_b, scale=ScaleType.category),
+                x=Encoding(field="level_b", title=label_b, scale=ScaleType.category),
                 y=Encoding(field="mean_response", title=f"Mean {response}"),
-                name=f"{factor_a} = {lv_a}",
+                name=f"{label_a} = {lv_a}",
                 color=color,
                 style={"show_points": True, "width": 2},
             )
@@ -273,14 +326,14 @@ class InteractionPlot(BasePlot):
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Interaction: {factor_a} x {factor_b}",
-            x_title=factor_b,
+            title=f"Interaction: {label_a} x {label_b}",
+            x_title=label_b,
             y_title=f"Mean {response}",
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Interaction Plot: {factor_a} x {factor_b}",
+            title=f"Interaction Plot: {label_a} x {label_b}",
             plot_type="interaction",
         )
 
@@ -337,6 +390,7 @@ class PerturbationPlot(BasePlot):
         sweep = np.linspace(-1, 1, 50)
         layers: list[LayerSpec] = []
 
+        y_title = f"Predicted {self._transformed_name() or 'Response'}"
         for i, factor in enumerate(factors):
             predicted = model.predict(self.hold_values, {factor: sweep}, len(sweep))
             data = [{"coded_level": float(x), "predicted": float(y)} for x, y in zip(sweep, predicted, strict=True)]
@@ -345,8 +399,8 @@ class PerturbationPlot(BasePlot):
                 mark=MarkType.line,
                 data=data,
                 x=Encoding(field="coded_level", title="Coded Factor Level"),
-                y=Encoding(field="predicted", title="Predicted Response"),
-                name=factor,
+                y=Encoding(field="predicted", title=y_title),
+                name=self._label(factor),
                 color=color,
                 style={"width": 2},
             )
@@ -356,7 +410,7 @@ class PerturbationPlot(BasePlot):
             layers=layers,
             title="Perturbation Plot",
             x_title="Coded Factor Level" + ("" if self.hold_values else " (Deviation from Center)"),
-            y_title="Predicted Response",
+            y_title=y_title,
         )
 
         return ChartSpec(
@@ -511,13 +565,15 @@ class ProfilerPlot(BasePlot):
             along[factor] = {"predicted": predicted, "half": half}
         at_point, half = predict(pd.DataFrame([point]))
         interval = None if half is None else (float(at_point[0] - half[0]), float(at_point[0] + half[0]))
-        return {"name": name, "along": along, "at_point": float(at_point[0]), "interval": interval}
+        # The metadata keys a response by its name; its axis also says the scale that an optimizer's result names.
+        title = name if response.get("model_summary") else _on_its_scale(self, response, name)
+        return {"name": name, "title": title, "along": along, "at_point": float(at_point[0]), "interval": interval}
 
     def _panel(self, factor: str, trace: dict[str, Any], profile: dict[str, Any], row: int, column: int) -> PanelSpec:
         """Return one factor's panel of one response (or of the desirability): its trace, band and point."""
         label = self.factor_labels.get(factor, factor)
         x = Encoding(field="x", title=label, scale=ScaleType.category if trace["label"] else ScaleType.linear)
-        y = Encoding(field="y", title=profile["name"])
+        y = Encoding(field="y", title=profile["title"])
         along = profile["along"][factor]
         mark = MarkType.scatter if trace["label"] else MarkType.line
         line_style = {"size": 9} if trace["label"] else {"width": 2}
@@ -552,7 +608,7 @@ class ProfilerPlot(BasePlot):
             layers=layers,
             title=label if row == 0 else "",
             x_title=label,
-            y_title=f"{profile['name']} = {profile['at_point']:.4g}" if column == 0 else "",
+            y_title=f"{profile['title']} = {profile['at_point']:.4g}" if column == 0 else "",
             backend_hints={"share_y": f"row {row}"},
         )
 
@@ -608,4 +664,4 @@ def _desirability_profile(
         }
         for f in factors
     }
-    return {"name": "Desirability", "along": along, "at_point": composite([p["at_point"] for p in profiles])}
+    return {"title": "Desirability", "along": along, "at_point": composite([p["at_point"] for p in profiles])}
