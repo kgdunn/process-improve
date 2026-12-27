@@ -95,6 +95,7 @@ import {
   goalProblem,
   goalWords,
   intervalRows,
+  intervalsOf,
   leadSentence,
   answerWords,
   learnChecks,
@@ -6893,7 +6894,7 @@ function renderAnswer() {
   const shown = Boolean(state.analysis && state.design);
   const words = shown ? wordsOf(state.shown) : null;
   const blend = blendStudy();
-  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length) }) : null;
+  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length), of: intervalsOf(state.analysis) }) : null;
   const first = !shown ? "" : best?.flat ? flatSentence(words, { blend }) : (findingWords(state.analysis.findings, words)[0] ?? "");
   box.hidden = !said && !first;
   // The checks say what Learn's findings say, in the same words: best.js stands alone, and is told them.
@@ -7008,7 +7009,7 @@ function renderBest(reply) {
   $("#best-out").replaceChildren(
     said("lead", leadSentence(best, words)),
     table(["Factor", "Best setting", "Where it lies"], rows),
-    knownTable(intervalRows(best, words)),
+    knownTable(intervalRows(best, words, intervalsOf(state.analysis))),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(whereSentences(best, factors, words, state.design.spec.possible)),
     ...blockNotes(),
@@ -7034,7 +7035,7 @@ function renderBlend(best, words) {
   $("#best-out").replaceChildren(
     said("lead", blendLead(best, words, { limits: Boolean(state.design.spec.constraints?.length) })),
     table(heads, rows),
-    knownTable(intervalRows(best, words)),
+    knownTable(intervalRows(best, words, intervalsOf(state.analysis))),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(blendSentences(best)),
     ...noteList(cautions, "warnings"),
@@ -7076,7 +7077,7 @@ function renderConfirmation(best, words) {
     ...groups.map((group) => {
       const box = el("div", "verdict", "");
       box.dataset.state = group.inside === null ? "waiting" : group.inside ? "inside" : "outside";
-      box.append(...confirmationSentences(group, factors, words, where).map((text) => said("", text)));
+      box.append(...confirmationSentences(group, factors, words, where, intervalsOf(state.analysis)).map((text) => said("", text)));
       return box;
     }),
   );

@@ -103,13 +103,27 @@ export function leadSentence(best, { label, units }) {
 const withinBounds = (limits) => (limits ? "within your bounds and limits" : "within your bounds");
 
 /**
+ * What the intervals of the analysis on the page (bootstrap.analyze_runs) are of: ``transform``, the scale its model is
+ * fitted on, or null. A prediction put back from that scale is the response's median there, and so are its interval's
+ * ends, as the library says it (``prediction_scale`` and ``predicted_in_response_units`` of optimize_responses).
+ */
+export const intervalsOf = (analysis) => ({ transform: analysis?.transform ?? null });
+
+/** What a confidence interval is for: the mean response, or its median when it is put back from a transform's scale. */
+const middleOf = ({ transform = null } = {}) => (transform ? "median" : "mean");
+
+/** How an average of results is taken for a response fitted on a transform's scale, as a sentence adds it to "average". */
+const averagedOn = (transform) =>
+  transform ? `, taken on the ${{ log: "log", sqrt: "square-root", inverse: "inverse" }[transform]} scale and put back,` : "";
+
+/**
  * The answer Learn opens with, from the best settings: what to do (``heading``), each setting on a line of its own
  * (``settings``, each a factor's {name, value}, the value with its units), and what the model expects there with
  * its interval for the mean (``expect``). Each number is written as the panel of the best settings writes it. Null
  * with no settings to state: a goal of learning, a target not yet typed, or a model no term of which changes the
- * response. ``words`` is the response's {label, units}; ``blend`` words a mixture's best blend.
+ * response. ``words`` is the response's {label, units}; ``blend`` words a mixture's best blend; ``of`` is intervalsOf.
  */
-export function answerWords(best, { label, units }, { blend = false, limits = false } = {}) {
+export function answerWords(best, { label, units }, { blend = false, limits = false, of = {} } = {}) {
   if (!best?.settings) return null;
   const these = (settings, one, several) => (settings.length === 1 ? one : several);
   // A blend with process variables is blended of its components, then run at the settings of the process: its
@@ -126,7 +140,7 @@ export function answerWords(best, { label, units }, { blend = false, limits = fa
     value: setting.kind === "categorical" ? String(setting.value) : withUnit(setting.value, setting.units),
   }));
   const level = `${Math.round(100 * (best.level ?? 0.95))}%`;
-  const mean = best.confidence ? ` (${level} confidence interval for the mean: ${rangeWords(best.confidence, units)})` : "";
+  const mean = best.confidence ? ` (${level} confidence interval for the ${middleOf(of)}: ${rangeWords(best.confidence, units)})` : "";
   const predicted = `${withUnit(best.predicted, units)}${mean}`;
   const expect =
     best.goal !== "target"
@@ -229,14 +243,14 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
 /**
  * How well the model knows the response at the best settings, a row each for a small table: its two intervals, and
  * its leverage beside the runs'. Each row is its ``label``, the ``term`` in the label the glossary entry ``key``
- * defines, and its ``value``.
+ * defines, and its ``value``. ``of`` is intervalsOf.
  */
-export function intervalRows(best, { units }) {
+export function intervalRows(best, { units }, of = {}) {
   const level = `${Math.round(100 * (best.level ?? 0.95))}%`;
   const range = (pair) => rangeWords(pair, units);
   const rows = [];
   if (best.confidence) {
-    const label = `${level} confidence interval for the mean`;
+    const label = `${level} confidence interval for the ${middleOf(of)}`;
     rows.push({ label, term: "confidence interval", key: "confidence-interval", value: range(best.confidence) });
   }
   if (best.prediction) {
@@ -423,9 +437,9 @@ const averageSays = (inside, there) =>
 /**
  * What the page says of one group of confirmation runs: where they are, and once their results are in, whether
  * their average falls inside the prediction interval for an average of that many runs, and what that means.
- * ``where`` names the place the runs test: "these settings", or "this blend" for a mixture's.
+ * ``where`` names the place the runs test: "these settings", or "this blend" for a mixture's; ``of`` is intervalsOf.
  */
-export function confirmationSentences(group, factors, { label, units }, where = "these settings") {
+export function confirmationSentences(group, factors, { label, units }, where = "these settings", of = {}) {
   const unitsOf = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
   const at = listed(
     factors.map((f) => (typeof group.at[f.name] === "string" ? `${f.name} at ${group.at[f.name]}` : `${f.name} = ${withUnit(group.at[f.name], unitsOf[f.name])}`)),
@@ -436,15 +450,16 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   if (!group.done) {
     const bounded = group.interval && group.interval.every((end) => end !== null);
     const between = group.interval ? (bounded ? `between ${rangeWords(group.interval, units, "and")}` : rangeWords(group.interval, units)) : null;
-    const expect = between ? ` When their average is ${between}, the runs agree with the model there.` : "";
+    const expect = between ? ` When their average${averagedOn(of.transform)} is ${between}, the runs agree with the model there.` : "";
     return [`${head} Enter their results in [Run].${expect}`];
   }
   const some = group.done < group.runs ? ` ${group.done} of ${group.runs} results are in.` : "";
   if (!range) {
     return [`${head}${some} These runs leave no noise to judge by, so the page cannot judge their average.`];
   }
-  const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}, ${withUnit(group.mean, units)},`;
-  const interval = `the ${confidencePercent()} prediction interval for the average of ${runs(group.done)}, ${range}`;
+  const how = group.done > 1 ? averagedOn(of.transform) : ""; // one result is its own average on any scale
+  const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}${how || ","} ${withUnit(group.mean, units)},`;
+  const interval = `the ${confidencePercent()} prediction interval for ${how ? "such an average" : "the average"} of ${runs(group.done)}, ${range}`;
   return group.inside
     ? [`${head}${some}`, `${average} is inside ${interval}: ${averageSays(true, `at ${where}`)}`]
     : [
@@ -852,7 +867,8 @@ export function balanceConfirmation(group, factors, responses) {
       said.push(`${label}: these runs leave no noise to judge by, so the page cannot judge its average.`);
       continue;
     }
-    const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}, ${withUnit(v.mean, units)}`;
+    const how = v.done > 1 ? averagedOn(v.transform) : "";
+    const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}${how || ","} ${withUnit(v.mean, units)}`;
     const range = `${num(v.interval[0])} to ${withUnit(v.interval[1], units)}`;
     said.push(
       `${label}: ${average}, is ${v.inside ? "inside" : "outside"} the ${confidencePercent()} prediction interval, ${range}: ` +

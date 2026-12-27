@@ -51,6 +51,7 @@ import {
   extrapolationSentence,
   flatSentence,
   intervalRows,
+  intervalsOf,
   leadSentence,
   answerWords,
   learnChecks as checksOf,
@@ -386,6 +387,8 @@ describe("what the panel says first", () => {
       { label: "Leverage", term: "Leverage", key: "leverage", value: "0.93, above the runs': 0.75 at most" },
     ]);
     for (const row of intervalRows(WORKED, WORDS)) assert.ok(row.label.includes(row.term), row.label);
+    const [logged] = intervalRows(WORKED, WORDS, intervalsOf({ transform: "log" }));
+    assert.equal(logged.label, "95% confidence interval for the median", "put back from the log scale, it holds the median");
     assert.equal(noIntervalSentence(WORKED), "");
   });
 
@@ -745,6 +748,17 @@ describe("what the confirmation runs show", () => {
       "The average of their 3 runs, 67.9%, is inside the 95% prediction interval for the average of 3 runs, 65.98 to 70.52%: " +
         "the runs agree with the model at these settings.",
     );
+  });
+
+  test("an average taken on a transform's scale is said so, before the results and with them", () => {
+    const words = (of, more = {}) => confirmationSentences({ ...group, ...more }, FACTORS, WORDS, "these settings", of).at(-1);
+    const of = { transform: "sqrt" };
+    assert.match(words(of), /When their average, taken on the square-root scale and put back, is between 65\.98 and 70\.52%, the runs agree/);
+    assert.match(words({ transform: "inverse" }, { done: 3, mean: 67.9, inside: true }), /^The average of their 3 runs, taken on the inverse scale and put back, 67\.9%, is inside /);
+    assert.match(words(of, { done: 1, mean: 67.9, inside: true }), /^The average of the one result, 67\.9%, is inside the 95% prediction interval for the average of 1 run,/);
+    const responses = [{ name: "y", label: "Yield", units: "%" }];
+    const judged = { ...group, responses: [{ name: "y", transform: "log", done: 3, mean: 67.9, interval: [65.98, 70.52], inside: true }] };
+    assert.match(balanceConfirmation(judged, FACTORS, responses).said[1], /^Yield: the average of 3 results, taken on the log scale and put back, 67\.9%, is inside /);
   });
 
   test("outside it: the model misses something, or the miss is chance", () => {

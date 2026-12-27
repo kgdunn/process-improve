@@ -575,6 +575,9 @@ Also:
   the response's own units.
   - *Details:* The response as measured, or its log, square root or inverse. Box-Cox's
     interval offers the transform, when the model leaves two residual degrees of freedom or more.
+    An answer put back in the response's own units is its median there, not its mean, and its
+    confidence interval is said to be for the median. An average of confirmation runs is taken
+    on the model's scale and put back, and the page says so.
 - **Effects that cannot be told apart are shown as one.** Neither is given the credit alone.
   - *Details:* Aliased terms are estimated once, as their chain (`T + P·F`).
 - **A design with no spare runs is still judged.**

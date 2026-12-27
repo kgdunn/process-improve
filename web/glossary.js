@@ -217,7 +217,8 @@ export const GLOSSARY = {
   // The best settings
   "confidence-interval":
     "The range that holds the mean response at these settings, the average of many runs there, at the study's " +
-    "confidence level: 95% of the time unless Settings change it.",
+    "confidence level: 95% of the time unless Settings change it. For a response analyzed as its log, square root or " +
+    "inverse it holds the median there: half of many runs above it, half below.",
   "prediction-interval":
     "The range that one new run at these settings falls in at the study's confidence level, 95% of the time unless " +
     "Settings change it. It is wider than the confidence " +

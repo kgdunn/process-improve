@@ -2131,7 +2131,8 @@ export function bestCode(best, spec, model, complete = true) {
     'print(prediction["predictions"][0])',
     ...(transform
       ? [
-          "# Put back in the response's units, as the page says them: the prediction is its median there.",
+          "# Put back in the response's units, as the page says them: the prediction is its median there, and the confidence",
+          "# interval is for that median.",
           `print({key: float((${SCALES[transform].back})(v)) for key, v in prediction["predictions"][0].items()})`,
         ]
       : []),
@@ -2640,6 +2641,7 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
     `at = pd.DataFrame([${repr(only(at))}])`,
     `# Each response's prediction there, from its own model fitted to the runs that have its result, with its ${confidencePercent()}`,
     "# confidence interval for the mean (ci_low to ci_high) and prediction interval for one new run (pi_low to pi_high).",
+    ...(scale.lines.length ? ["# Put back in a response's units, the prediction is its median there, and the confidence interval is for that median."] : []),
     `# The ${Math.round(1 / significance())} runs the panel draws are equally likely runs there, from the ${50 * significance()}% point of one new run to the`,
     `# ${100 - 50 * significance()}% point: pi_low is the least of them and pi_high the greatest.`,
     `for name, model in ${repr(formulas)}.items():`,
