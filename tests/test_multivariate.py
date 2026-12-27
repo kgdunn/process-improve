@@ -10016,12 +10016,15 @@ def _tsr_by_hand(X: np.ndarray, A: int, max_iter: int, tol: float) -> tuple[np.n
     current block, and the first A loadings V of its centered SVD; fill each row's missing
     cells, centered, with ``S_mo V_o (V_o' S_oo V_o)^+ V_o' x_o``, using at most as many
     loadings as the row has observed cells. Stop once the mean squared change of the filled
-    cells is at most ``tol``, or after ``max_iter`` rounds. The loadings are then the first
+    cells is at most ``tol`` times the variance of the observed cells about their columns'
+    means, pooled over the columns, or after ``max_iter`` rounds. The loadings are then the first
     A eigenvectors of the filled block's covariance, signed so the largest entry is positive,
     and the scores the filled block times them.
     """
     missing = np.isnan(X)
     filled = np.where(missing, 0.0, X)
+    observed = [column[~np.isnan(column)] for column in X.T]
+    variance = sum(np.sum((v - v.mean()) ** 2) for v in observed) / sum(v.size - 1 for v in observed)
     rounds = 0
     for rounds in range(1, max_iter + 1):  # noqa: B007 - the count is returned
         before = filled[missing]
@@ -10034,7 +10037,7 @@ def _tsr_by_hand(X: np.ndarray, A: int, max_iter: int, tol: float) -> tuple[np.n
             L = V[o, : min(A, o.sum())]
             centred[i, m] = S[np.ix_(m, o)] @ L @ np.linalg.pinv(L.T @ S[np.ix_(o, o)] @ L) @ L.T @ centred[i, o]
         filled = centred + mean
-        if np.mean((filled[missing] - before) ** 2) <= tol:
+        if np.mean((filled[missing] - before) ** 2) <= tol * variance:
             break
     values, vectors = np.linalg.eigh(np.cov(filled, rowvar=False))
     P = vectors[:, np.argsort(values)[::-1][:A]]
@@ -10071,6 +10074,29 @@ def test_pca_tsr_by_hand(shape: tuple[int, int], max_iter: int) -> None:
             pca.r2_per_variable_.iloc[:, a - 1], 1 - np.sum(residual**2, axis=0) / np.nansum(X**2, axis=0), atol=1e-8
         )
     np.testing.assert_allclose(pca.r2_per_component_, np.diff(pca.r2_cumulative_, prepend=0.0), atol=1e-12)
+
+
+def test_pca_tsr_stops_at_the_tolerance_of_the_algorithm_written_out() -> None:
+    """On either side of the tolerance at which the algorithm by hand needs one round fewer, the fit does as it does.
+
+    So the variance the change is judged against is that of the observed cells, ``n - 1`` per column of ``n``, and
+    the last column, with one observed value, adds nothing to it.
+    """
+    rng = np.random.default_rng(11)
+    X = rng.standard_normal((9, 2)) @ rng.standard_normal((2, 5)) + 0.3 * rng.standard_normal((9, 5)) + 2.0
+    X[0, 1] = X[2, 3] = X[3, 0] = np.nan
+    X[1:, 4] = np.nan
+    strict, loose = 1e-10, 1e-2
+    few = _tsr_by_hand(X, 2, 500, loose)[2]
+    for _ in range(50):
+        middle = np.sqrt(strict * loose)
+        strict, loose = (strict, middle) if _tsr_by_hand(X, 2, 500, middle)[2] == few else (middle, loose)
+    for tol in (strict * (1 - 1e-6), loose * (1 + 1e-6)):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # not centered, and a column with no variance
+            fit = PCA(n_components=2, algorithm="tsr", tol=tol).fit(X)
+        assert fit.fitting_info_["iterations"] == _tsr_by_hand(X, 2, 500, tol)[2]
+    assert _tsr_by_hand(X, 2, 500, strict * (1 - 1e-6))[2] > few
 
 
 def test_pca_tsr_on_complete_data_runs_no_imputation_and_does_not_warn() -> None:

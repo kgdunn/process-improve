@@ -1310,7 +1310,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         base_variance = ssq(Xd)
 
         mmap = np.isnan(Xd)
+        # What a change in the imputed cells is judged against: the variance of the observed cells about
+        # their column means, pooled over the columns. It is 1 for autoscaled data, and moves with the units.
+        n_observed = np.sum(~mmap, axis=0)
+        centred = Xd - np.nansum(Xd, axis=0) / np.maximum(n_observed, 1)
+        spread = ssq(centred) / max(float(np.sum(np.maximum(n_observed - 1, 0))), 1.0)
         Xd[mmap] = 0.0
+        converged = True
         # No missing cells means nothing to impute: the EM loop does not run
         # (``np.mean`` over the empty ``Xd[mmap]`` used to emit a RuntimeWarning
         # every iteration and produce a NaN delta).
@@ -1336,8 +1342,17 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
                     Xc[n, row_mis] = z2 @ Xc[n, row_obs]
             Xd = Xc + mean_X
             delta = np.mean((Xd[mmap] - missing_X) ** 2)
-            if delta <= settings["md_tol"]:  # pragma: no mutate - < and <= differ only at a change of exactly md_tol
+            # < in place of <= differs only at a change of exactly the tolerance
+            converged = bool(delta <= settings["md_tol"] * spread)  # pragma: no mutate - see the line above
+            if converged:
                 break
+        if not converged:
+            warnings.warn(
+                f"PCA TSR: the imputed cells were still changing after the maximum number of iterations "
+                f"({settings['md_max_iter']}): the fit did not converge.",
+                SpecificationWarning,
+                stacklevel=user_stacklevel(),
+            )
 
         # Final decomposition. The singular vectors of the covariance do not depend on its scale.
         S = np.cov(Xd, rowvar=False, ddof=1)  # pragma: no mutate - np.cov reads rowvar=None and ddof=None as given
