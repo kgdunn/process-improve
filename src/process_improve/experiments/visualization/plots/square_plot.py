@@ -9,8 +9,9 @@ effects and interactions by inspecting the four corner responses.
 from __future__ import annotations
 
 import itertools
+import math
 
-from process_improve.experiments.visualization.plots._fitted_model import FittedModel
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel, held_words
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _coded_runs,
@@ -32,12 +33,17 @@ class SquarePlot(BasePlot):
 
     Displays a 2D square with predicted response values at each of the
     four vertices of a 2x2 design.  The four edges are drawn as straight
-    lines; each corner is annotated with its response value.
+    lines; each corner is annotated with its response value, and a corner
+    without a run, when the runs' own means are drawn, with none.
+
+    With more factors than the two drawn, the first two of a longer list, the
+    predictions hold each other factor as :class:`CubePlot` does, and the title
+    and ``metadata["held"]`` say where.
 
     Data sources
     ------------
     Requires ``analysis_results`` with a ``"coefficients"`` key, or
-    ``design_data`` with ``response_column`` and exactly 2 factors.
+    ``design_data`` with ``response_column``, and at least 2 factors.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -64,7 +70,7 @@ class SquarePlot(BasePlot):
             {
                 "x": float(x),
                 "y": float(y),
-                "text": f"{val:.2f}",
+                "text": "" if math.isnan(val) else f"{val:.2f}",  # nothing at a corner that was not run
                 "value": val,
             }
             for (x, y), val in zip(vertices, vertex_values)  # noqa: B905
@@ -105,7 +111,8 @@ class SquarePlot(BasePlot):
         )
 
         scale = self._transformed_name() if model.coefficients else None  # without a model the runs' means are drawn
-        title = f"Square Plot{f' of {scale}' if scale else ''}: {f1} x {f2}"
+        held = model.held(self.hold_values, (f1, f2)) if model.coefficients else {}
+        title = f"Square Plot{f' of {scale}' if scale else ''}: {f1} x {f2}{held_words(held)}"
         panel = PanelSpec(
             layers=[edge_layer, vertex_layer, value_layer],
             title=title,
@@ -119,6 +126,7 @@ class SquarePlot(BasePlot):
             plot_type="square_plot",
             metadata={
                 "factors": [f1, f2],
+                "held": held,
                 "vertices": [
                     {"levels": list(v), "value": val}
                     for v, val in zip(vertices, vertex_values)  # noqa: B905

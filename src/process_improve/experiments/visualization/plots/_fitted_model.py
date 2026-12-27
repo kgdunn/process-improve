@@ -438,6 +438,23 @@ class FittedModel:
                 found[name] = [settled(self.labels, name, value)] * n_rows
         return found
 
+    def held(self, held: dict[str, Any], drawn: Sequence[str]) -> dict[str, Any]:
+        """Return where a plot of some factors holds each other one: a coded number, a label, or ``"average"``.
+
+        A factor of labels that is not held is averaged over its levels, as the blocks are; a number is at its center.
+        """
+        found: dict[str, Any] = {}
+        for name, (at,) in self.settings({k: v for k, v in held.items() if k not in drawn}).items():
+            known = self.labels.get(name)
+            if name in drawn:
+                continue
+            if at is None:
+                average = known is not None or name in self.steps or name not in self.names
+                found[name] = "average" if average else 0.0
+            else:
+                found[name] = known.ends[int(at > 0)] if known and known.ends and at in (-1.0, 1.0) else at
+        return found
+
     # ------------------------------------------------------------------
     # The model's columns and its prediction
     # ------------------------------------------------------------------
@@ -584,6 +601,14 @@ class FittedModel:
         for (i, j), value in zip(pairs, cross @ self.values, strict=True):
             b_mat[i, j] = b_mat[j, i] = value / 2
         return float(center @ self.values), linear @ self.values, b_mat
+
+
+def held_words(held: dict[str, Any]) -> str:
+    """Write where the factors not drawn are held, for the end of a plot's title: ``, C held at 0, D averaged``."""
+    return "".join(
+        f", {name} averaged" if at == "average" else f", {name} held at {at if _is_label(at) else f'{at:.4g}'}"
+        for name, at in held.items()
+    )
 
 
 def _names_column(code: str, name: str) -> bool:

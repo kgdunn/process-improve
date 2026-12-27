@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from process_improve.experiments.visualization.plots._fitted_model import FittedModel
+from process_improve.experiments.visualization.plots._fitted_model import FittedModel, held_words
 from process_improve.experiments.visualization.plots.registry import BasePlot, register_plot
 from process_improve.experiments.visualization.plots.surfaces import (
     _coded_runs,
@@ -64,10 +64,15 @@ class CubePlot(BasePlot):
       and their mean response. Without a model, the mean response is written beside
       the point.
 
+    With more factors than the three drawn, the first three of a longer list, the predictions
+    hold each other factor at its ``hold_values`` entry, else at its center, or averaged over its
+    levels for a factor of labels: the title and ``metadata["held"]`` say where. The mean response
+    of the runs at a corner is at whatever those runs had, which its tooltip says.
+
     Data sources
     ------------
     Requires ``analysis_results`` with ``"coefficients"`` key, or
-    ``design_data`` with ``response_column`` and exactly 3 factors.
+    ``design_data`` with ``response_column``, and at least 3 factors.
     """
 
     def to_spec(self) -> ChartSpec:
@@ -113,15 +118,18 @@ class CubePlot(BasePlot):
                 for corner, value in zip(corners, values, strict=True)
             ]
             layers.append(layer("Vertices", vertex_data, DOE_PALETTE["primary"], {"size": 8}))
+        held = model.held(self.hold_values, trio) if coefficients else {}
         scale = self._transformed_name() if coefficients else None  # without a model the runs' own means are drawn
         if runs is not None:
             # A white face and a dark edge, as on the contour plot. Without a model, each has its mean response.
             style = {"size": 5, "width": 0, "hover_field": "hover", "edge_color": "#1a1a1a", "edge_width": 1.5}
+            # The runs there have settings of their own of the factors the corners hold.
             measured = "mean response" + (", as measured" if scale else "")
+            measured += f", at the runs' own {', '.join(held)}" if held else ""
             run_data = self._runs_data(runs, dict(zip(trio, shown, strict=True)), measured, labelled=not coefficients)
             layers.append(layer("Runs", run_data, "#ffffff", style))
 
-        title = f"Cube Plot{f' of {scale}' if scale else ''}: {trio[0]} x {trio[1]} x {trio[2]}"
+        title = f"Cube Plot{f' of {scale}' if scale else ''}: {trio[0]} x {trio[1]} x {trio[2]}{held_words(held)}"
         panel = PanelSpec(
             layers=layers,
             title=title,
@@ -136,6 +144,7 @@ class CubePlot(BasePlot):
             plot_type="cube_plot",
             metadata={
                 "factors": list(trio),
+                "held": held,
                 "vertices": [
                     {"levels": list(corner), "value": value} for corner, value in zip(corners, values, strict=True)
                 ],
