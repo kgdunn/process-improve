@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tracemalloc
 import warnings
 from collections.abc import Callable
 
@@ -152,6 +153,43 @@ def test_univariate_robust_scale() -> None:
     # Corner cases:
     assert np.isnan(univariate.Sn([]))
     assert univariate.Sn([13]) == 0.0
+
+
+def _sn_from_every_pair(x: np.ndarray) -> float:
+    """Sn as Rousseeuw and Croux define it, from the table of all n by n distances."""
+    n = len(x)
+    inner = np.sort(np.abs(x[:, None] - x[None, :]), axis=1)[:, n // 2]
+    small = {2: 0.743, 3: 1.851, 4: 0.954, 5: 1.351, 6: 0.993, 7: 1.198, 8: 1.005, 9: 1.131}
+    return 1.1926 * np.sort(inner)[(n + 1) // 2 - 1] * small.get(n, n / (n - 0.9) if n % 2 else 1.0)
+
+
+def test_sn_is_that_of_the_table_of_every_pair() -> None:
+    """400 samples of 2 to 60 values, odd and even: smooth, heavy-tailed, mostly tied, and with an infinite value."""
+    rng = np.random.default_rng(16)
+    for case in range(400):
+        n = int(rng.integers(2, 61))
+        x = [
+            rng.normal(1e3, 1e-3, n),
+            rng.standard_cauchy(n),
+            rng.integers(0, 4, n).astype(float),
+            np.append(rng.normal(size=n), np.inf),
+        ][case % 4]
+        with np.errstate(invalid="ignore"):  # the infinite value less itself
+            expected, found = _sn_from_every_pair(x), univariate.Sn(np.append(x, np.nan))
+        assert found == pytest.approx(expected, rel=1e-13, abs=0), (case, n)
+
+
+def test_sn_of_a_long_record_takes_little_memory() -> None:
+    """The table of every pair of 50 000 values is 20 GB; Sn estimates the standard deviation of normal data."""
+    x = np.random.default_rng(1).normal(20.0, 3.0, 50_000)
+    tracemalloc.start()
+    try:
+        found = univariate.Sn(x)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert found == pytest.approx(3.0, rel=0.02)
+    assert peak < 20e6
 
 
 def test_summary_stats_corner_case_with_robust_scale() -> None:

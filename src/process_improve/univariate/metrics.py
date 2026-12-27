@@ -141,6 +141,40 @@ def test_normality(x: np.ndarray | pd.Series) -> float:
     return output[1]
 
 
+def _high_median_distances(ordered: np.ndarray) -> np.ndarray:
+    """Return each value's high median distance to all n values, itself included: the one in place n // 2 from 0.
+
+    The n // 2 + 1 values nearest to a value stand together in sorted order, in a window that holds it, and the
+    distance is the larger of the two to the window's ends. As the window moves up, the distance to its lower end
+    falls and that to its upper end rises, so a bisection finds where they cross, for every value at once: time grows
+    as n log n and memory as n, where the table of all pairs grew as n squared.
+
+    Parameters
+    ----------
+    ordered : np.ndarray
+        The values, sorted, none missing.
+
+    Returns
+    -------
+    np.ndarray
+        The distances, in the order of ``ordered``.
+    """
+    n = len(ordered)
+    reach = n // 2  # from the lower end of a window to its upper end
+    place = np.arange(n)
+    first = np.maximum(place - reach, 0)  # where the lowest window that holds the value starts
+    low, high = first, np.minimum(place, n - 1 - reach)
+    while np.any(low < high):
+        middle = (low + high) // 2
+        crossed = ordered[middle + reach] - ordered >= ordered - ordered[middle]
+        low, high = np.where(crossed, low, np.minimum(middle + 1, high)), np.where(crossed, middle, high)
+    before = np.maximum(low - 1, first)
+    return np.minimum(
+        np.maximum(ordered - ordered[low], ordered[low + reach] - ordered),
+        np.maximum(ordered - ordered[before], ordered[before + reach] - ordered),
+    )
+
+
 def Sn(x: np.ndarray | pd.Series, constant: float = 1.1926) -> np.floating:  # noqa: N802
     """
     Compute a robust scale estimator. The Sn metric is an efficient alternative to MAD.
@@ -189,10 +223,6 @@ def Sn(x: np.ndarray | pd.Series, constant: float = 1.1926) -> np.floating:  # n
     elif n == 1:
         return np.float64(0.0)
 
-    # Remove NaNs and compute all pairwise absolute differences via broadcasting
-    clean = arr[~np.isnan(arr)]
-    diffs = np.abs(clean[:, None] - clean[None, :])
-
     # Rousseeuw-Croux define Sn = c * lomed_i { himed_j |x_i - x_j| }, using the
     # HIGH median inside and the LOW median outside. These are order statistics,
     # not the averaging median numpy provides: himed is element floor(n/2) + 1
@@ -200,7 +230,7 @@ def Sn(x: np.ndarray | pd.Series, constant: float = 1.1926) -> np.floating:  # n
     # They coincide with np.median only for odd n, so using np.median for both
     # (the previous behavior) biased every even-n estimate downward: 0.443 in
     # place of 0.886 at n = 2, and still 0.5 percent low at n = 1500.
-    inner_high_median = np.sort(diffs, axis=1)[:, n // 2]
+    inner_high_median = _high_median_distances(np.sort(arr[~np.isnan(arr)]))
     outer_low_median = np.sort(inner_high_median)[(n + 1) // 2 - 1]
 
     if n <= 9:
