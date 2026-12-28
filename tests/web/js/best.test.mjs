@@ -392,6 +392,11 @@ describe("what the panel says first", () => {
     const blocked = intervalsOf({ summary: { mse_residual: 1.2 }, coefficients: [{ term: "Block1", block: true }] });
     assert.equal(intervalRows(WORKED, WORDS, blocked)[1].label, "95% prediction interval for one new run in the average block");
     assert.match(blocksLeftOut(blocked), /^Each prediction interval is for a run in the average block\. /);
+    // Under the windows the page gives a chance and no interval, and the note is of the chance.
+    assert.equal(
+      blocksLeftOut(blocked, true),
+      "The chance is for a run in the average block. A run made on another day, or with another batch, also differs by its own block, which the chance leaves out.",
+    );
     for (const of of [{ summary: { mse_residual: null }, coefficients: [{ block: true }] }, { summary: { mse_residual: 1 }, coefficients: [{ block: false }] }, null]) {
       assert.equal(blocksLeftOut(intervalsOf(of)), "", "no interval, no block, or no analysis: nothing to say of them");
     }
@@ -795,7 +800,15 @@ describe("what the confirmation runs show", () => {
     assert.deepEqual(of.hard, ["Oven", "T"]);
     assert.match(confirmationSentences(group, FACTORS, WORDS, "these settings", of)[0], /takes each run as set up afresh: runs made after one setting of Oven and T differ together /);
     assert.match(groupsLeftOut(of), /^Oven and T are set once for a group of runs\. The equation allows for that\. The predictions do not: /);
-    assert.match(groupsLeftOut(intervalsOf({}, spec)), /^Oven and T are set once for a group of runs\. The predictions take each run as set up afresh, so their intervals /);
+    const once = "Oven and T are set once for a group of runs. The predictions take each run as set up afresh";
+    const out = "out how far one group's results differ from another's.";
+    const noisy = { summary: { mse_residual: 1.2 }, coefficients: [] };
+    assert.equal(groupsLeftOut(intervalsOf(noisy, spec)), `${once}, so their intervals leave ${out}`);
+    assert.equal(groupsLeftOut(intervalsOf(noisy, spec), true), `${once}, so the chance leaves ${out}`, "under the windows");
+    // No run left for the noise: the fit gives no interval and no chance, and the note speaks of neither.
+    assert.equal(groupsLeftOut(intervalsOf({}, spec)), `${once}.`);
+    assert.match(groupsLeftOut(of), /so they can differ from what the equation gives\.$/);
+    assert.match(groupsLeftOut(intervalsOf({ ...noisy, split_plot: {} }, spec)), /what the equation gives, and their intervals leave out /);
     assert.equal(groupsLeftOut(intervalsOf({}, { options: {} })), "");
     assert.match(answerWords(WORKED, WORDS, { of }).expect, /95% confidence interval for the mean, as if each run were set up afresh: 66\.17 to 70\.33%/);
   });

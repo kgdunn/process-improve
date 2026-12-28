@@ -9267,9 +9267,9 @@ async function findWindow() {
 /** What the intervals on the page are of: the analysis shown, on the design's runs (best.js intervalsOf). */
 const intervalsNow = () => intervalsOf(state.analysis, state.design?.spec);
 
-/** What the blocks do to every prediction, and a factor set once for a group of runs, in a list, under each panel that gives one: what its interval leaves out, a block of one run, and a term left out that only the center runs tell from them. */
-const blockNotes = () =>
-  noteList([blocksLeftOut(intervalsNow()), groupsLeftOut(intervalsNow()), state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
+/** What the blocks do to every prediction, and a factor set once for a group of runs, in a list, under each panel that gives one: what its interval leaves out (its ``chance``, under the windows), a block of one run, and a term left out that only the center runs tell from them. */
+const blockNotes = (chance = false) =>
+  noteList([blocksLeftOut(intervalsNow(), chance), groupsLeftOut(intervalsNow(), chance), state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
 
 /** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {
@@ -9290,7 +9290,7 @@ function renderWindow() {
     ...more.map((text) => said("", text)),
     ...(levels ? [el("h4", "", "At each level"), table(levels.columns, levels.rows)] : []),
     ...noteList([levels?.note, blend && !found.overlay ? NO_BLEND_OVERLAY : null].filter(Boolean)),
-    ...blockNotes(),
+    ...blockNotes(true), // the windows give a chance, and no interval
   );
   if (found.surest) $("#window-confirm").hidden = confirmedAt(state.design, found.surest.confirm_at);
   $("#window-confirm").textContent = `Add 3 confirmation runs at the surest ${blend ? "blend" : "settings"}`;

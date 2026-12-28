@@ -275,7 +275,9 @@ Also:
     coefficients, their effects and verdicts, and the Python code that draws them, use this fit; the other charts,
     the best settings and the predictions come from the ordinary fit, which takes each run as set up afresh. The page
     says so beside each prediction: it can differ from what the equation gives, and its intervals leave out how far one
-    group of runs differs from another. Learn adds no runs to such a design, and practice results
+    group of runs differs from another (the chance, under the windows; nothing of either with no run left for the
+    noise). Whether any term is larger than the noise, and whether the way to a next study moves a factor by what may
+    be noise, are judged by the split-plot fit, as the findings are. Learn adds no runs to such a design, and practice results
     have no spread between whole plots. A study with such a factor is saved in study
     format 11.
 - **Know what your runs can tell apart.** Before a run is made, the app names the effects that
@@ -592,7 +594,8 @@ Also:
     a note. One that only the center runs tell from the blocks is left out too: the note says
     so, and the predictions and the best settings have it beside them. A prediction is for the
     average block, and its interval leaves out how far blocks differ: the page says so beside
-    each one, and where it judges confirmation runs, which are made on a day of their own.
+    each one, and where it judges confirmation runs, which are made on a day of their own. Under
+    the windows, which give a chance and no interval, it says the same of the chance.
 - **Categories of three levels or more.** Each level is compared, and the factor is judged
   as a whole.
   - *Details:* Fitted as a contrast for each level and tested as one source. A factor nested
@@ -1064,7 +1067,8 @@ Also:
     runs fit, or with main effects and squares when it aims at those and its runs cannot fit the
     full quadratic model. The new study's ranges move along the steepest ascent. A factor whose
     effect the runs do not tell from the noise moves with them, and the page says that its range
-    may as well stay. Center runs join the runs before in no block of their own, and the page
+    may as well stay; the noise is judged as the findings judge it, by Lenth's margin in a design
+    with no run to spare. Center runs join the runs before in no block of their own, and the page
     says that a shift of the process between the two days would look the same as curvature.
 - **The path past your ranges, as runs to make.** When better results lie past the ranges, the
   app lists four runs along the path of steepest ascent, each with its settings. You make

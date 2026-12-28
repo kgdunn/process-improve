@@ -110,34 +110,43 @@ const withinBounds = (limits) => (limits ? "within your bounds and limits" : "wi
  * prediction is then for the average block, and its interval, where the fit gives one, leaves out how far blocks differ.
  * ``hard`` names the factors of the design (its ``spec``) that are set once for a group of runs, null with none: every
  * prediction and its intervals are of the ordinary fit, which takes each run as set up afresh, and the coefficients of
- * the split-plot fit, ``split``, once the results are enough for one (bootstrap._split_plot).
+ * the split-plot fit, ``split``, once the results are enough for one (bootstrap._split_plot). ``intervals`` says that
+ * the fit has runs left for the noise: without them it gives no interval and no chance, and nothing is said of either.
  */
 export const intervalsOf = (analysis, spec = null) => ({
   transform: analysis?.transform ?? null,
   blocked: Boolean(typeof analysis?.summary?.mse_residual === "number" && analysis.coefficients.some((c) => c.block)),
   hard: spec?.options?.hard_to_change?.length ? [...(spec.options.very_hard_to_change ?? []), ...spec.options.hard_to_change] : null,
   split: Boolean(analysis?.split_plot),
+  intervals: typeof analysis?.summary?.mse_residual === "number",
 });
 
 /** What an interval of the ordinary fit takes for granted where some factors are set once for a group of runs. */
 const setUpAfresh = ({ hard = null } = {}) => (hard ? ", as if each run were set up afresh" : "");
 
-/** Where a study's predictions come from when some factors are set once for a group of runs, in a sentence; "" with none. */
-export function groupsLeftOut({ hard = null, split = false } = {}) {
+/**
+ * Where a study's predictions come from when some factors are set once for a group of runs, in a sentence; "" with none.
+ * It names what leaves the groups out only where the fit gives one: the intervals, or under the windows the ``chance``.
+ */
+export function groupsLeftOut({ hard = null, split = false, intervals = false } = {}, chance = false) {
   if (!hard) return "";
   const once = `${listed(hard)} ${hard.length === 1 ? "is" : "are"} set once for a group of runs`;
-  const leaves = "leave out how far one group's results differ from another's.";
+  const out = "out how far one group's results differ from another's";
+  const leaves = intervals ? `${chance ? "the chance leaves" : "their intervals leave"} ${out}` : "";
   return split
     ? `${once}. The equation allows for that. The predictions do not: they come from a second fit, which takes each run as set up ` +
-        `afresh, so they can differ from what the equation gives, and their intervals ${leaves}`
-    : `${once}. The predictions take each run as set up afresh, so their intervals ${leaves}`;
+        `afresh, so they can differ from what the equation gives${leaves ? `, and ${leaves}` : ""}.`
+    : `${once}. The predictions take each run as set up afresh${leaves ? `, so ${leaves}` : ""}.`;
 }
 
-/** What the prediction intervals of a study in blocks leave out, in a sentence; "" for a study with none. */
-export const blocksLeftOut = ({ blocked = false } = {}) =>
+/**
+ * What the prediction intervals of a study in blocks leave out, in a sentence; "" for a study with none. Under the
+ * windows, which give a ``chance`` and no interval, the sentence is of the chance.
+ */
+export const blocksLeftOut = ({ blocked = false } = {}, chance = false) =>
   blocked
-    ? "Each prediction interval is for a run in the average block. A run made on another day, or with another batch, " +
-      "also differs by its own block, which the interval leaves out."
+    ? `${chance ? "The chance is" : "Each prediction interval is"} for a run in the average block. A run made on another day, or ` +
+      `with another batch, also differs by its own block, which the ${chance ? "chance" : "interval"} leaves out.`
     : "";
 
 /** What a confidence interval is for: the mean response, or its median when it is put back from a transform's scale. */
