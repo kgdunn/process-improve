@@ -1929,7 +1929,7 @@ def _search_best_omars(  # noqa: C901, PLR0912, PLR0913, PLR0915
                         solver_status=_STATUS_ENUMERATED,
                     )
                 ]
-                if verify and not is_omars(coded, tol=tol):  # pragma: no cover - defensive
+                if verify and not is_omars(coded, tol=tol):  # pragma: no cover - the counts listed meet it exactly
                     msg = "Exhaustive OMARS enumeration produced a design that failed the is_omars re-check."
                     raise RuntimeError(msg)
                 exhausted = True

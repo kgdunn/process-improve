@@ -1281,7 +1281,7 @@ class BioreactorSimulator:
             result = optimize.minimize(negative_titer, start, method="SLSQP", bounds=bounds)
             if best_result is None or result.fun < best_result.fun:
                 best_result = result
-        if best_result is None:  # pragma: no cover - n_starts >= 1 guarantees a result
+        if best_result is None:  # pragma: no cover - the nominal trajectory is always one of the starts
             raise RuntimeError("internal: the optimizer produced no result; this is a bug.")
 
         ph_set, temp_set = expand(best_result.x)

@@ -260,7 +260,7 @@ def _contains_nan(a: np.ndarray, nan_policy: str = "propagate") -> tuple[bool, s
         # numbers (e.g. as in the function `mode`). Try an alternative method:
         try:
             contains_nan = any(np.isnan(v) for v in a.ravel())
-        except TypeError:  # pragma: no cover
+        except TypeError:
             # Don't know what to do. Fall back to omitting nan values and
             # issue a warning.
             contains_nan = False
@@ -957,7 +957,7 @@ def median_absolute_deviation(
         if nan_shape == ():
             # Return nan, not array(nan)
             return np.nan
-        return np.full(nan_shape, np.nan)  # pragma: no cover
+        return np.full(nan_shape, np.nan)
 
     contains_nan, nan_policy = _contains_nan(x, nan_policy)
 

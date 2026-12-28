@@ -244,9 +244,8 @@ def _even_tuple_counts(n_factors: int, max_order: int) -> list[int]:
     counts = []
     for order in range(max_order + 1):
         total = sum(b * d**order for b, d in zip(binomials, deltas, strict=True))
-        # The sum counts each tuple 2**m times and is exactly divisible.
         count, remainder = divmod(total, 2**n_factors)
-        if remainder:  # pragma: no cover - guards an arithmetic invariant
+        if remainder:  # pragma: no cover - the sum counts each tuple 2**m times, so it divides exactly
             raise ArithmeticError(f"E_{order}({n_factors}) is not integral; this is a bug.")
         counts.append(count)
     return counts

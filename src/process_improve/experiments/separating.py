@@ -283,7 +283,7 @@ def _least_distance(g: np.ndarray, h: np.ndarray) -> np.ndarray | None:
     f[-1] = 1.0
     try:
         u, _ = nnls(e, f)
-    except RuntimeError:  # pragma: no cover - an iteration limit, in versions of scipy that raise for it
+    except RuntimeError:  # pragma: no cover - scipy's own limit of steps, which no test problem meets
         return None
     denominator = 1.0 - float(h @ u)
     if denominator <= 1e-12:  # the inequalities have no common point
