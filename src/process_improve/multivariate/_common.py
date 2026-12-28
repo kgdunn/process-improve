@@ -328,6 +328,25 @@ def check_whole(name: str, value: object) -> None:
         raise ValueError(f"{name} must be a whole number; got {value}.")
 
 
+def check_fraction(name: str, value: float) -> None:
+    """Refuse a fraction outside ``[0, 1]``, NaN included; both ends pass.
+
+    Parameters
+    ----------
+    name : str
+        The parameter's name, used in the error message.
+    value : float
+        The value to check.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is not between 0 and 1.
+    """
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"{name} must lie in [0, 1]; got {value}.")
+
+
 class FoldsByClass(int):
     """A number of cross-validation folds, each class shuffled into them on its own: PLS-DA's integer ``cv`` (#1149).
 

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
@@ -47,7 +48,7 @@ import pandas as pd
 from scipy.stats import hypergeom
 
 from .._random import check_random_state
-from ._common import SpecificationWarning, user_stacklevel
+from ._common import SpecificationWarning, check_at_least_one, user_stacklevel
 from ._pls import PLS
 
 __all__ = [
@@ -275,8 +276,7 @@ def check_predictive_signal(
         raise ValueError(f"x and y must have the same number of rows; got {len(x)} and {len(y)}.")
     if len(y) < 2:
         raise ValueError(f"a permutation null needs at least 2 products; got {len(y)}.")
-    if int(n_perm) < 1:
-        raise ValueError(f"n_perm must be >= 1; got {n_perm!r}.")
+    check_at_least_one("n_perm", n_perm)
     if fit_predict is None:
         fit_predict = _loo_fit_predict(n_components)
 
@@ -406,8 +406,7 @@ def count_discoveries_under_null(
         raise TypeError("x and y must both be pandas DataFrames, one row per product.")
     if len(x) != len(y):
         raise ValueError(f"x and y must have the same number of rows; got {len(x)} and {len(y)}.")
-    if int(n_perm) < 1:
-        raise ValueError(f"n_perm must be >= 1; got {n_perm!r}.")
+    check_at_least_one("n_perm", n_perm)
 
     def _names(result: Iterable) -> list:
         return list(result)
@@ -478,6 +477,7 @@ def class_enrichment(
     ----------
     ranked : sequence of str
         Compound names, most important first. May be shorter than ``all_names``.
+        Must not contain duplicates: the draw is without replacement.
     all_names : sequence of str
         Every compound that could have been ranked: the population the draw
         comes from. Must not contain duplicates.
@@ -501,7 +501,7 @@ def class_enrichment(
     Raises
     ------
     ValueError
-        If ``all_names`` has duplicates, ``ranked`` contains a name not in
+        If ``all_names`` or ``ranked`` has duplicates, ``ranked`` contains a name not in
         ``all_names``, ``top_n`` is below 1, or ``pattern`` is not a valid
         regular expression.
 
@@ -511,18 +511,19 @@ def class_enrichment(
     {'in_top': 5, 'class_size': 9, 'n_compounds': 61, 'n_drawn': 12, ...}
     """
     names = [str(name) for name in all_names]
-    if len(set(names)) != len(names):
-        duplicates = sorted({name for name in names if names.count(name) > 1})
-        raise ValueError(f"all_names must not contain duplicates; repeated: {duplicates}.")
     order = [str(name) for name in ranked]
+    for label, given in (("all_names", names), ("ranked", order)):
+        repeated = sorted(name for name, count in Counter(given).items() if count > 1)
+        if repeated:
+            more = f" and {len(repeated) - 5} more" if len(repeated) > 5 else ""
+            raise ValueError(f"{label} must not contain duplicates; repeated: {repeated[:5]}{more}.")
     strangers = sorted(set(order) - set(names))
     if strangers:
         raise ValueError(
             f"ranked contains name(s) {strangers} that are not in all_names. The population has to "
             "contain the sample, or the hypergeometric probability is not defined."
         )
-    if int(top_n) < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n!r}.")
+    check_at_least_one("top_n", top_n)
     try:
         matcher = re.compile(pattern)
     except re.error as exc:

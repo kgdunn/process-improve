@@ -4828,10 +4828,8 @@ def test_pls_select_n_components_stability_signal() -> None:
     assert q2.selection_distribution is None
     assert q2.selection_is_stable is None
 
-    # The threshold knob: a > 1 threshold trips ``is_stable`` to False even
-    # on a fully concentrated distribution. (Exercised here because the
-    # synthetic data is clean enough that every repeat votes for the same
-    # count; ``stability_threshold > 1.0`` is the only way to force False.)
+    # The threshold knob, at both of its ends: every repeat votes for the same count on
+    # data this clean, so even unanimity is met.
     strict = PLS.select_n_components(
         X,
         Y,
@@ -4839,9 +4837,10 @@ def test_pls_select_n_components_stability_signal() -> None:
         cv=5,
         n_repeats=8,
         random_state=0,
-        stability_threshold=1.01,
+        stability_threshold=1.0,
     )
-    assert strict.selection_is_stable is False
+    assert strict.selection_distribution.max() == 1.0
+    assert strict.selection_is_stable is True
 
 
 @pytest.mark.slow
@@ -10437,7 +10436,8 @@ def test_ckf_by_hand_through_select_n_components() -> None:
     """The ckf curve, its folds, its per-variable Q2 and its standard error, worked by hand.
 
     Five columns in three groups of 2, 2 and 1: a count of three leaves at least three
-    columns in, so every group evaluates it. The SE is the per-group spread over sqrt(3).
+    columns in, so every group evaluates it. PRESS is 3 times the mean of the groups, so its
+    SE is 3 times theirs, which is the per-group spread over sqrt(3).
     """
     rng = np.random.default_rng(8)
     X = rng.standard_normal((9, 2)) @ rng.standard_normal((2, 5)) + 0.4 * rng.standard_normal((9, 5))
@@ -10448,7 +10448,8 @@ def test_ckf_by_hand_through_select_n_components() -> None:
     np.testing.assert_allclose(result.per_fold_press, per_fold, rtol=1e-10)
     np.testing.assert_allclose(result.q2, 1 - press / np.sum(Z**2), rtol=1e-10)
     np.testing.assert_allclose(result.q2_per_variable, 1 - per_column / np.sum(Z**2, axis=0), rtol=1e-10)
-    np.testing.assert_allclose(result.se_press, per_fold.std(axis=1, ddof=1) / np.sqrt(3), rtol=1e-10)
+    np.testing.assert_allclose(result.se_press, 3 * per_fold.std(axis=1, ddof=1) / np.sqrt(3), rtol=1e-10)
+    np.testing.assert_allclose(result.q2_se, result.se_press / np.sum(Z**2), rtol=1e-10)
     np.testing.assert_allclose(result.press_input_units, press, rtol=1e-10)
 
 
@@ -10480,8 +10481,36 @@ def test_ckf_reports_the_spread_of_the_groups_that_evaluate_a_count_and_no_more(
     per_fold = result.per_fold_press.to_numpy()
     counted = (~np.isnan(per_fold)).sum(axis=1)
     np.testing.assert_array_equal(counted, [2, 2, 1])
-    np.testing.assert_allclose(result.se_press.iloc[:2], per_fold[:2].std(axis=1, ddof=1) / np.sqrt(2), rtol=1e-12)
+    np.testing.assert_allclose(result.se_press.iloc[:2], 2 * per_fold[:2].std(axis=1, ddof=1) / np.sqrt(2), rtol=1e-12)
     assert np.isnan(result.se_press.iloc[2])
+
+
+def test_ckf_standard_error_counts_the_groups_that_evaluated_the_count() -> None:
+    """Seven columns in groups of 3, 2 and 2 leave 4, 5 and 5 columns in, so two groups evaluate five components.
+
+    The standard error of that count is on the scale of the total over those two groups.
+    """
+    X = np.random.default_rng(2).standard_normal((12, 7))
+    result = PCA.select_n_components(X, max_components=5, cv=3, cv_scheme="ckf", random_state=0)
+    per_fold = result.per_fold_press.to_numpy()
+    counted = (~np.isnan(per_fold)).sum(axis=1)
+    np.testing.assert_array_equal(counted, [3, 3, 3, 3, 2])
+    expected = np.sqrt(counted) * np.nanstd(per_fold, axis=1, ddof=1)
+    np.testing.assert_allclose(result.se_press, expected, rtol=1e-12)
+
+
+@pytest.mark.parametrize(("scheme", "repeats"), [("ekf", 1), ("ekf", 3), ("ckf", 1)])
+def test_the_standard_error_is_on_the_scale_of_press(scheme: str, repeats: int) -> None:
+    """``se_press / press`` is the standard error of the mean per-fold value, over that mean.
+
+    Under ckf it was that over the number of groups, a fifth of it here.
+    """
+    X = _raw_block(n=15, k=10)
+    result = PCA.select_n_components(X, max_components=4, cv_scheme=scheme, n_repeats=repeats, random_state=0)
+    per_fold = result.per_fold_press.to_numpy()
+    assert per_fold.shape == (4, 5 * repeats)
+    relative = scipy.stats.sem(per_fold, axis=1) / per_fold.mean(axis=1)
+    np.testing.assert_allclose(result.se_press / result.press, relative, rtol=1e-10)
 
 
 def _ek_fold_models(X: np.ndarray, groups: list, axis: int, reference: np.ndarray, dots: list[float]) -> list:
@@ -10579,6 +10608,81 @@ def test_ek_warns_only_when_its_folds_cannot_reach_the_counts_asked_for() -> Non
     assert np.isnan(per_column[2]).all()
 
 
+def test_ek_under_predicts_a_noise_free_block_of_rank_one() -> None:
+    """With each row and each column left out on its own, every cell is predicted too small, by a known factor.
+
+    For ``X = d u v'`` the model without column j has the singular value ``d sqrt(1 - v_j^2)`` and the one without
+    row i ``d sqrt(1 - u_i^2)``, and the prediction takes the root of their product (Owen and Perry, 2009,
+    section 3.4). Twelve groups of 5 columns leave seven groups empty, which predict nothing.
+    """
+    from process_improve.multivariate._pca import _eastment_krzanowski_press
+
+    rng = np.random.default_rng(5)
+    u, v = (vector / np.linalg.norm(vector) for vector in (rng.standard_normal(12), rng.standard_normal(5)))
+    X = 7.0 * np.outer(u, v)
+    press, per_column, null_ss, _ = _eastment_krzanowski_press(X, 1, n_folds=12, random_state=0)
+    short = 1.0 - np.outer(1.0 - u**2, 1.0 - v**2) ** 0.25
+    np.testing.assert_allclose(per_column[0], np.sum((X * short) ** 2, axis=0), rtol=1e-9)
+    assert 0.01 < press[0] / null_ss < 0.2  # so Q2 is below 1 on data without noise
+
+
+def test_ek_q2_on_noise_free_rank_two_is_what_its_docstring_says() -> None:
+    """The four schemes on two blocks without noise: two components give a Q2 of 1, but not under ``ek``."""
+    rng = np.random.default_rng(4)
+    blocks = [
+        (rng.standard_normal((40, 2)) * sizes) @ np.linalg.qr(rng.standard_normal((9, 2)))[0].T
+        for sizes in ([1.0, 1.0], [6.0, 1.0])
+    ]
+    close, apart = (MCUVScaler().fit_transform(pd.DataFrame(block)) for block in blocks)
+    np.testing.assert_allclose(np.linalg.svd(close)[1][:2], [14.0, 12.4], atol=0.1)
+    np.testing.assert_allclose(np.linalg.svd(apart)[1][:2], [18.1, 4.8], atol=0.1)
+
+    def q2(block: pd.DataFrame, scheme: str, folds: int) -> float:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SpecificationWarning)  # the curve rises at both counts
+            result = PCA.select_n_components(block, max_components=2, cv=folds, cv_scheme=scheme, random_state=0)
+        return float(result.q2.iloc[1])
+
+    np.testing.assert_allclose([q2(apart, "ek", folds) for folds in (3, 5, 9)], [0.958, 0.976, 0.989], atol=1e-3)
+    np.testing.assert_allclose([q2(close, "ek", folds) for folds in (3, 5, 9)], [0.405, 0.597, 0.727], atol=1e-3)
+    for block in (close, apart):
+        np.testing.assert_allclose([q2(block, scheme, 5) for scheme in ("ckf", "sacv", "gcv")], 1.0, atol=1e-8)
+
+
+def test_four_repeats_halve_the_one_se_band() -> None:
+    """The band is the sd of all fold values over the root of their number, so it narrows as repeats are added.
+
+    The docstrings and the user guide say so, for the three selectors that repeat their folds.
+    """
+    rng = np.random.default_rng(8)
+    latent = rng.standard_normal((60, 2))
+    X = pd.DataFrame(latent @ rng.standard_normal((2, 6)) + 0.5 * rng.standard_normal((60, 6)))
+    Y = pd.DataFrame({"y": latent[:, 0] + 0.5 * rng.standard_normal(60)})
+    blocks = {"a": X.iloc[:, :3], "b": X.iloc[:, 3:]}
+    settings = {"max_components": 2, "cv": 5, "random_state": 0}
+    selectors = {
+        "PCA": (lambda r: PCA.select_n_components(X, n_repeats=r, **settings), "per_fold_press", "se_press", 5),
+        "PLS": (lambda r: PLS.select_n_components(X, Y, n_repeats=r, **settings), "per_fold_rmsecv", "se_rmsecv", 1),
+        "MBPLS": (
+            lambda r: MBPLS.select_n_components(blocks, Y, n_repeats=r, **settings),
+            "per_fold_rmsecv",
+            "se_rmsecv",
+            1,
+        ),
+    }
+    for name, (select, folds, band, passes) in selectors.items():
+        widths = []
+        for repeats in (1, 4):
+            result = select(repeats)
+            values = result[folds].to_numpy()
+            assert values.shape == (2, 5 * repeats)
+            np.testing.assert_allclose(
+                result[band], passes * np.std(values, axis=1, ddof=1) / np.sqrt(5 * repeats), rtol=1e-10, err_msg=name
+            )
+            widths.append(float(result[band].mean()))
+        assert 0.35 < widths[1] / widths[0] < 0.65, (name, widths)
+
+
 def _leverage_block() -> np.ndarray:
     """Return a centered 4 x 4 block of rank 3 whose first row has no part in the third left singular vector.
 
@@ -10657,6 +10761,68 @@ def test_gcv_by_hand() -> None:
         assert press[a - 1] == pytest.approx(np.sum((16.0 / remaining * residual) ** 2), rel=1e-12)
 
 
+def _small_xy() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return 12 rows of four columns, and a response that follows the first."""
+    X = _raw_block()
+    return X, X[["v0"]] + np.random.default_rng(1).standard_normal((12, 1))
+
+
+#: How each selector is called with one numeric setting changed, on 12 rows.
+_SELECTORS = {
+    "PCA.parallel_analysis": lambda **setting: PCA.parallel_analysis(_raw_block(), random_state=0, **setting),
+    "PCA.select_n_components": lambda **setting: PCA.select_n_components(
+        _raw_block(), max_components=2, random_state=0, **setting
+    ),
+    "PLS.select_n_components": lambda **setting: PLS.select_n_components(
+        *_small_xy(), max_components=2, random_state=0, **setting
+    ),
+    "PLS.nested_cv": lambda **setting: PLS.nested_cv(
+        *_small_xy(), max_components=1, outer_cv=2, inner_cv=2, random_state=0, **setting
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("selector", "setting", "value", "message"),
+    [
+        ("PCA.parallel_analysis", "n_simulations", 0, "must be >= 1; got 0"),
+        ("PCA.parallel_analysis", "n_simulations", 2.5, "must be a whole number; got 2.5"),
+        ("PCA.select_n_components", "ekf_max_iter", 0, "must be >= 1; got 0"),
+        ("PCA.select_n_components", "min_q2_increase", -3, "must lie in [0, 1]; got -3"),
+        ("PLS.select_n_components", "min_q2_increase", 1.5, "must lie in [0, 1]; got 1.5"),
+        ("PLS.select_n_components", "min_q2_increase", float("nan"), "must lie in [0, 1]; got nan"),
+        ("PLS.select_n_components", "stability_threshold", 7, "must lie in [0, 1]; got 7"),
+        ("PLS.select_n_components", "stability_threshold", -0.1, "must lie in [0, 1]; got -0.1"),
+        ("PLS.select_n_components", "alpha", 1.0, "must lie in (0, 1); got 1.0"),
+        ("PLS.nested_cv", "n_inner_repeats", 0, "must be >= 1; got 0"),
+        ("PLS.nested_cv", "min_q2_increase", -3, "must lie in [0, 1]; got -3"),
+    ],
+)
+def test_a_selector_refuses_a_setting_out_of_range(selector: str, setting: str, value: float, message: str) -> None:
+    """Each was accepted, and either ended in an error inside NumPy or switched a check off without a word."""
+    with pytest.raises(ValueError, match=f"^{re.escape(f'{setting} {message}.')}$"):
+        _SELECTORS[selector](**{setting: value})
+
+
+@pytest.mark.parametrize(
+    ("selector", "settings"),
+    [
+        ("PCA.parallel_analysis", {"n_simulations": 1}),
+        ("PCA.select_n_components", {"ekf_max_iter": 1, "min_q2_increase": 0.0, "selection_rule": "q2_increment"}),
+        ("PCA.select_n_components", {"min_q2_increase": 1, "selection_rule": "q2_increment"}),
+        ("PLS.select_n_components", {"stability_threshold": 0.0, "min_q2_increase": 0}),
+        ("PLS.select_n_components", {"stability_threshold": 1, "min_q2_increase": 1.0}),
+        ("PLS.nested_cv", {"n_inner_repeats": 1}),
+    ],
+)
+def test_a_selector_takes_a_setting_at_the_end_of_its_range(selector: str, settings: dict) -> None:
+    result = _SELECTORS[selector](**settings)
+    if selector == "PLS.nested_cv":
+        assert result.selected_components_per_fold == [1, 1]
+    else:
+        assert 0 <= result.n_components <= 4
+
+
 def _raw_block(n: int = 12, k: int = 4, seed: int = 0) -> pd.DataFrame:
     """Return an uncentered block of named columns with two latent factors, in units far from 1."""
     rng = np.random.default_rng(seed)
@@ -10698,12 +10864,15 @@ def test_select_n_components_labels_every_result(scheme: str) -> None:
     np.testing.assert_allclose(result.q2_se, result.se_press / reference, rtol=1e-10)
     if scheme == "ekf":
         assert not np.allclose(result.press_input_units, result.press)
-        np.testing.assert_allclose(
-            result.se_press, result.per_fold_press.std(axis=1, ddof=1) / np.sqrt(3) * 3, rtol=1e-12
-        )
     else:
         np.testing.assert_array_equal(result.press_input_units, result.press)
-    if scheme not in ("ekf", "ckf"):
+    if scheme in ("ekf", "ckf"):
+        judged = result.per_fold_press.count(axis=1)  # one ckf group cannot evaluate three components
+        assert judged.tolist() == ([3, 3, 3] if scheme == "ekf" else [3, 3, 2])
+        np.testing.assert_allclose(
+            result.se_press, result.per_fold_press.std(axis=1, ddof=1) / np.sqrt(judged) * judged, rtol=1e-12
+        )
+    else:
         assert result.per_fold_press.isna().all().all()
         assert result.se_press.isna().all()
     assert result.cv_scheme == scheme

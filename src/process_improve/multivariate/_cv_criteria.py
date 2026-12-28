@@ -521,13 +521,17 @@ def _refitted_score_correlation_null(
 
 
 def _permutation_summary(null: np.ndarray, observed: np.ndarray, alpha: float) -> tuple[np.ndarray, np.ndarray]:
-    """One-sided permutation *p*-value and the ``1 - alpha`` null quantile, per column."""
+    """One-sided permutation *p*-value and the ``1 - alpha`` null quantile, per column.
+
+    A permutation with no held-out correlation (NaN) is no evidence either way: it is left out of the
+    count and of the total. Both numbers are NaN where no permutation has one, or the data have none.
+    """
     p_values = np.full(null.shape[1], np.nan)
     thresholds = np.full(null.shape[1], np.nan)
     for a in range(null.shape[1]):
         finite = null[np.isfinite(null[:, a]), a]
         if np.isfinite(observed[a]) and finite.size:
-            p_values[a] = (np.sum(finite >= observed[a]) + 1) / (null.shape[0] + 1)
+            p_values[a] = (np.sum(finite >= observed[a]) + 1) / (finite.size + 1)
             thresholds[a] = np.quantile(finite, 1.0 - alpha, method="higher")
     return p_values, thresholds
 
