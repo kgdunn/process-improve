@@ -1,0 +1,111 @@
+anderson-whitcomb-2007 | anderson-whitcomb-confetti | UserWarning: The design has a 'Block' column, but blocks are not added to
+anderson-whitcomb-2007 | anderson-whitcomb-dice-50-rolls | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+anderson-whitcomb-2007 | anderson-whitcomb-dice-colours | ended on: coefficients, anova, residual_diagnostics
+anderson-whitcomb-2007 | anderson-whitcomb-dice-doctored | ended on: coefficients, anova, residual_diagnostics
+anderson-whitcomb-2007 | anderson-whitcomb-dice-stacking-children | ended on: coefficients, anova, residual_diagnostics
+anderson-whitcomb-2007 | anderson-whitcomb-spring-toys-replicated | ended on: coefficients, anova, residual_diagnostics
+anderson-whitcomb-2007 | anderson-whitcomb-spring-toys-unreplicated | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-11-small-reactor-rising-ridge | RuntimeWarning: Mean of empty slice | UserWarning: The design has a 'Block' column, but blocks are not added to | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-12-exercise-12-10-abrasion-resistance | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-12-exercise-12-12-rubber-tensile-strength | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-16-first-order-table-16-1 | UserWarning: The blends sum to between # and #, not to # exactly, as prop
+box-draper-2007 | box-draper-17-kurotori-propellant | UserWarning: The blends sum to between # and #, not to # exactly, as prop
+box-draper-2007 | box-draper-18-bread-making | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-18-claringbold-hormones | UserWarning: The blends sum to between # and #, not to # exactly, as prop | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-18-exercise-18-1-tablet-dissolution | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-19-exercise-19-1-becker-models | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-19-exercise-19-7-surfactants-glass-transition | UserWarning: The blends sum to between # and #, not to # exactly, as prop
+box-draper-2007 | box-draper-3-ex-3-1-memory-devices | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-3-ex-3-4-gasoline-additives | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-3-ex-3-5-adrenaline-liver | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-3-irls-straight-line | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-3-three-observations | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-4-ex-4-10-yield | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-4-ex-4-9-drill | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-6-drug-manufacture | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-6-exercise-6-1 | ended on: coefficients, anova, residual_diagnostics
+box-draper-2007 | box-draper-7-exercise-7-12 | UserWarning: The design has a 'Block' column, but blocks are not added to
+box-draper-2007 | box-draper-7-exercise-7-24 | UserWarning: The design has a 'Block' column, but blocks are not added to
+box-draper-2007 | box-draper-7-textile | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-blood-coagulation | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-boys-shoes-paired | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-emissions-latin-square | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-ex-6-1-five-treatments | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-ex-7-1-a | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-ex-7-1-b | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-penicillin-blocks | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-pigment-paste-variance-components | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-plant-trial-two-methods | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-problem-ii-6-wire-calibration | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-production-record-210 | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-tomato-fertilizer | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-toxic-agents | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-wear-hyper-graeco-latin | RuntimeWarning: The model matrix has # terms but rank #, so # of them are no | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-wear-youden-square | ended on: coefficients, anova, residual_diagnostics
+box-hunter-hunter-1978 | bhh-yarn-latin-squares | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-abrasion-paired | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-aluminium-alloy-corrosion | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-chalk-bulk-density | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-copper-tubes-graeco-latin | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-cotton-dyestuff-3-3 | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-dyestuff-testing | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-fabric-wear-latin-square | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-fertiliser-sampling | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-insecticide-latin-square | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-organic-chemical-blends | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-organic-chemical-confounded | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-organic-chemical-sampling | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-penicillin-2-5 | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-penicillin-half-fraction-fermenters | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-penicillin-sugars | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-qualitative-quantitative-4x5 | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-rubber-youden-square | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-synthetic-yarn-graeco-latin | RuntimeWarning: The model matrix has # terms but rank #, so # of them are no | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-three-factor-yield | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-two-way-missing-values | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-tyre-road-test | ended on: coefficients, anova, residual_diagnostics
+davies-1956 | davies-vulcanised-rubber-5x3x4 | ended on: coefficients, anova, residual_diagnostics
+goos-jones-2011 | goos-jones-peel-strength | ended on: coefficients, anova, residual_diagnostics
+goos-jones-2011 | goos-jones-polypropylene | ended on: coefficients, anova, residual_diagnostics
+goos-jones-2011 | goos-jones-rolling-mill | ended on: coefficients, anova, residual_diagnostics
+goos-jones-2011 | goos-jones-stability-improvement | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-3-2-in-three-blocks | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-aluminum-smelting | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-assembly-nested-factorial | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-battery-life | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-battery-proportional | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-catalyst-bibd | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-chemical-2-2-blocks | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-chocolate-antioxidant | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-cnc-impeller-2-8-3 | RuntimeWarning: The model matrix has # terms but rank #, so # of them are no | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-end-aisle-displays | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-evop-yield | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-factorial-covariate | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-fibre-strength-ancova | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-filtration-centre-points | RuntimeWarning: The model matrix has # terms but rank #, so # of them are no | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-gauge-rr-random-factors | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-hardness-tips | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-ic-yield-2-5-1 | RuntimeWarning: Mean of empty slice | RuntimeWarning: The model matrix has # terms but rank #, so # of them are no | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-impurity-single-replicate | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-injection-molding-2-6-2 | RuntimeWarning: Mean of empty slice | RuntimeWarning: The model matrix has # terms but rank #, so # of them are no | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-looms-random | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-panel-2-4 | RuntimeWarning: Mean of empty slice | RuntimeWarning: The model matrix has # terms but rank #, so # of them are no | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-peak-discharge | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-peak-discharge-box-cox | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-plackett-burman-20-simulated | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-portland-cement | RuntimeWarning: Mean of empty slice | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-pressure-drop-mixed-model | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-purity-nested | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-radar-detection-blocks | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-radar-latin-square | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-rocket-propellant | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-soft-drink-bottling | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-syrup-loss | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-tensile-strength-split-plot | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-tool-life | ended on: coefficients, anova, residual_diagnostics
+montgomery-2013 | montgomery-vascular-graft | ended on: coefficients, anova, residual_diagnostics
+schmidt-launsby-2000 | schmidt-corrosion-one-way-anova | ended on: coefficients, anova, residual_diagnostics
+schmidt-launsby-2000 | schmidt-problem-4-3-etch-rate | ended on: coefficients, anova, residual_diagnostics
+schmidt-launsby-2000 | schmidt-problem-4-5-cellulose-hydrolysis | ended on: coefficients, anova, residual_diagnostics
+schmidt-launsby-2000 | schmidt-pwa-solderability-l18 | ended on: coefficients, anova, residual_diagnostics
+ullmann-doe-2012 | ullmann-three-level-categorical | ended on: coefficients, anova, residual_diagnostics

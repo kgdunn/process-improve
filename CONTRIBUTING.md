@@ -672,6 +672,10 @@ that breaks these rules. Run it before you push:
 uv run pytest tests/test_reference_catalogue.py --no-cov -k "cause or incorrect_option or plain_name"
 ```
 
+**What the library warns of on a case's data is recorded too.** `tests/reference_catalogue_warnings.txt` has a line for
+each case whose fits warn, or cannot do every analysis. The slow tier's `tests/test_reference_catalogue_warnings.py`
+prints the lines to add or remove; look at a new one as you would at a number that moved.
+
 **The validation pages count these numbers.** A case or a cause that changes a count changes it in
 `docs/validation.rst` and `web/validation.html` too, written by hand:
 `uv run pytest tests/test_docs_validation.py tests/web/page/test_validation.py tests/web/page/test_welcome.py --no-cov`
