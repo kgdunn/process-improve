@@ -25,7 +25,8 @@ def _ask(**context: Any) -> list[dict[str, Any]]:  # noqa: ANN401
 def _stage(k: int, goal: str, **options: Any) -> dict[str, Any]:  # noqa: ANN401
     """Return the stage of the strategy adviser's plan that answers the goal."""
     responses = [Response(name="y", goal="maximize")] if goal == "optimization" else None
-    *before, _confirmation = recommend_strategy(factors=_factors(k), responses=responses, **options)["stages"]
+    # The last stage is the confirmation runs, which answer neither goal.
+    before = recommend_strategy(factors=_factors(k), responses=responses, **options)["stages"][:-1]
     return before[-1] if goal == "optimization" else before[0]
 
 
