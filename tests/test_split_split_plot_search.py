@@ -398,7 +398,7 @@ def test_the_warning_names_the_runs_of_the_grid(caplog):
     with caplog.at_level("WARNING", logger="process_improve.experiments.designs_optimal"):
         result = nested(None, crossed=True, model_type="interactions")
     assert len(result.design) == 12
-    assert "which has 11 coefficients; raising the budget to 12." in caplog.text
+    assert "which has 11 coefficients; using 12 runs." in caplog.text
 
 
 @pytest.mark.parametrize(

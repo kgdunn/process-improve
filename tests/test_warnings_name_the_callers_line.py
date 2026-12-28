@@ -694,6 +694,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: generate_design(_coded("ABCDEF"), "dsd", n_center_points=1),
         r"leaves no degrees of freedom for error",
     ),
+    "Design: an optimal design of the default size with no degrees of freedom for error": (
+        lambda: generate_design(_coded("AB"), "d_optimal", model_type="quadratic"),
+        r"no budget was given, and the default is 6 runs for 6 coefficients",
+    ),
     "Design: axial runs beyond the factors' ranges": (
         lambda: generate_design(_coded("AB"), "ccd", alpha="rotatable"),
         r"sets factors beyond the ranges given",

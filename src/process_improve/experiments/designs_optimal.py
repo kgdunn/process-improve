@@ -144,8 +144,8 @@ def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: 
     n_parameters = _n_model_parameters(factors, model_type)
     if budget < n_parameters:
         logger.warning(
-            "A budget of %d run(s) cannot estimate a '%s' model over %d factor(s), which has %d "
-            "coefficients; raising the budget to %d. Reduce the model or the number of factors to "
+            "No budget was given, and the default of %d run(s) cannot estimate a '%s' model over %d factor(s), "
+            "which has %d coefficients; using %d runs. Reduce the model or the number of factors to "
             "run fewer experiments.",
             budget,
             model_type,
