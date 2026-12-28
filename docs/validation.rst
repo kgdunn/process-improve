@@ -54,8 +54,31 @@ run count, an alias chain, an effect, a sum of squares, a standard error.
 
 The test suite recomputes those numbers on every change
 (``tests/test_reference_catalogue.py``). A number agrees when it is within half a unit of the
-last digit the source prints. A number that does not agree must record its cause, and so must
-a number that is not recomputed; the tests fail without it.
+last digit the source prints, so 0.40 allows 0.005; a design, a list of runs, an alias chain or a
+word must be the same. A number that does not agree must record its cause and the value the library
+finds, which the tests then hold it to. A number that is not recomputed must record its cause. The
+tests fail without them.
+
+Some numbers have a rule of their own. These five groups may differ by more than that half unit, or
+by a large one:
+
+- 732 are bounds, such as p < 0.05. The value may lie anywhere on the right side, and past the bound
+  by half a unit of its last digit: 0.054 agrees with < 0.05. 43 of these stand for a number the
+  source prints, most of them a p-value of 0.000 or 0.0001, which its software prints for any
+  smaller one too.
+- 389 are worked by the source from numbers it has already rounded, such as the difference of two
+  averages. Each of those numbers, 2 to 12 of them, allows its own half unit.
+- 834 come from a fit to data that the source prints rounded. The value may differ by as much as the
+  rounding of those data can move it, which is worked out for each number.
+- 91 are held to one digit fewer than the source prints, because the source's arithmetic does not
+  carry the last one.
+- 7,667 are whole numbers, so half a unit is 0.5. The rule is the same for a count, such as a number
+  of runs, as for a sum of squares printed without decimals.
+
+Two groups are held more closely:
+
+- 446 are held to more decimals than the source prints, such as a correlation printed as 0.
+- 613 are sums that the source writes out, such as (57 + 82)/2, and are worked exactly.
 
 .. list-table:: The numbers of the catalog, in this version of the package
    :header-rows: 1

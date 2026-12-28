@@ -7,12 +7,15 @@ catalog fails here until the page says so.
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from process_improve.experiments import reference_catalogue
 from process_improve.experiments.reference_catalogue import reference_sources
 from process_improve.monitoring.control_charts import ControlChart
 from process_improve.multivariate.methods import PLS, MCUVScaler
@@ -76,6 +79,58 @@ def test_what_the_comparisons_found_repeats_the_same_counts():
         f"{differs['unexplained']:,} that differ for a cause not known yet, and {differs['library']:,} that differs "
         "for a bug or limit of the library."
     ) in TEXT
+
+
+def compared_numbers() -> Iterator[tuple[dict, dict, list[str]]]:
+    """Yield each check of the catalog that compares a number: its printed number, the check and each text compared."""
+    for _, _, expected, check in reference_catalogue._each_check():
+        if check.get("kind") not in {**reference_catalogue._VALUE_KINDS, **reference_catalogue._FIT_KINDS}:
+            continue
+        texts = np.ravel(np.asarray(check.get("printed", expected["value"]), dtype=object))
+        yield expected, check, [reference_catalogue._ROMAN.get(str(text).strip(), str(text)) for text in texts]
+
+
+def rules_of_agreement() -> Counter:
+    """Count the numbers under each rule of the catalog's checks other than the plain half unit."""
+    number, counts = reference_catalogue._number, Counter()
+    for expected, check, texts in compared_numbers():
+        if check.get("expression"):
+            counts["expression"] += 1
+            continue
+        signs, digits = zip(*map(number, texts), strict=True)
+        counts["of_rounded"] += "of_rounded" in check
+        counts["data_rounding"] += "data_rounding" in check
+        if check.get("decimals") is not None:
+            allowed = 0.5 * 10.0 ** -check["decimals"]
+            half_units = [reference_catalogue._tolerance(text) for text in digits]
+            counts["fewer decimals"] += allowed > 2 * min(half_units)
+            counts["more decimals"] += 2 * allowed < max(half_units)
+        if any(signs):
+            counts["bound"] += 1
+            alone = len(reference_catalogue._checks(expected)) == 1
+            printed = reference_catalogue._NUMBER.fullmatch(str(expected["value"]))
+            counts["number as a bound"] += alone and printed is not None and printed[1] is None
+        elif len(digits) == 1:
+            counts["whole"] += digits[0].lstrip("+-").isdigit()
+    return counts
+
+
+def test_the_page_states_every_rule_by_which_a_number_agrees_with_its_count():
+    """The plain rule is half a unit of the last printed digit; the page lists the numbers under another one."""
+    counts = rules_of_agreement()
+    lines = [
+        f"- {counts['bound']:,} are bounds, such as p < 0.05.",
+        f"{counts['number as a bound']:,} of these stand for a number the source prints",
+        f"- {counts['of_rounded']:,} are worked by the source from numbers it has already rounded",
+        f"- {counts['data_rounding']:,} come from a fit to data that the source prints rounded.",
+        f"- {counts['fewer decimals']:,} are held to one digit fewer than the source prints",
+        f"- {counts['whole']:,} are whole numbers,",
+        f"- {counts['more decimals']:,} are held to more decimals than the source prints",
+        f"- {counts['expression']:,} are sums that the source writes out",
+    ]
+    missing = [line for line in lines if line not in TEXT]
+    assert not missing, "write in docs/validation.rst:\n" + "\n".join(missing)
+    assert len(counts) == len(lines), "a rule that joins the count joins the page"
 
 
 def test_the_individuals_chart_differs_from_the_reference_r_package_as_the_page_says():
