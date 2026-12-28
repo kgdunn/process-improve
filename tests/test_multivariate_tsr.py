@@ -8,12 +8,14 @@ and was previously uncovered.
 from __future__ import annotations
 
 import pathlib
+import warnings
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from process_improve.multivariate.methods import PCA, MCUVScaler
+from process_improve.multivariate.methods import PCA, MCUVScaler, SpecificationWarning
+from tests._invariance import assert_unchanged
 
 
 @pytest.fixture
@@ -59,3 +61,48 @@ def test_pca_tsr_explained_variance_increases_with_components(
     r2_cum = list(pca.r2_cumulative_)
     assert all(r2_cum[i] <= r2_cum[i + 1] + 1e-9 for i in range(len(r2_cum) - 1))
     assert r2_cum[-1] <= 1.0 + 1e-6
+
+
+def _blocks_with_gaps(units: float = 1.0) -> pd.DataFrame:
+    """Fifty centered rows of eight columns on two directions, a quarter of the cells missing, in *units*."""
+    rng = np.random.default_rng(1)
+    full = rng.normal(size=(50, 2)) @ rng.normal(size=(2, 8)) + 0.2 * rng.normal(size=(50, 8))
+    return MCUVScaler().fit_transform(pd.DataFrame(full).mask(rng.random(full.shape) < 0.25)) * units
+
+
+@pytest.mark.parametrize("units", [1e-6, 1e-4, 7.0, 1e6])
+def test_a_tsr_fit_does_not_depend_on_the_units_of_x(units: float) -> None:
+    """The imputed cells' change is judged against the spread of the data, so other units take the same passes (#1986).
+
+    It was judged in the units of X squared: in units of 1e-4 one pass met the tolerance, and the first two
+    loadings were those of that pass, 3.9 degrees from the converged plane.
+    """
+    fits = {factor: PCA(n_components=2, algorithm="tsr").fit(_blocks_with_gaps(factor)) for factor in (1.0, units)}
+    assert fits[units].fitting_info_["iterations"] == fits[1.0].fitting_info_["iterations"] > 1
+    assert_unchanged(lambda u: fits[u].loadings_, 1.0, units, rtol=1e-7)
+    assert_unchanged(lambda u: fits[u].scores_ / u, 1.0, units, rtol=1e-7, atol=1e-9)
+
+
+def test_a_tsr_fit_takes_a_column_with_one_value_in_any_units() -> None:
+    """A column with one observed value has no spread of its own, and adds none to what the change is judged against."""
+    lone = np.where(np.arange(50) == 7, 1.0, np.nan)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # that column has no variance
+        fits = [
+            PCA(n_components=2, algorithm="tsr").fit(_blocks_with_gaps(units).assign(lone=lone * units).to_numpy())
+            for units in (1.0, 1e-5)
+        ]
+    assert fits[0].fitting_info_["iterations"] == fits[1].fitting_info_["iterations"] > 1
+    np.testing.assert_allclose(fits[1].loadings_, fits[0].loadings_, atol=1e-7)
+
+
+def test_a_tsr_fit_that_runs_out_of_passes_says_so() -> None:
+    """Two passes are too few for these gaps: the fit warned nothing, where NIPALS does (#1986)."""
+    block = _blocks_with_gaps()
+    with pytest.warns(SpecificationWarning, match=r"^PCA TSR: .* maximum number of iterations \(2\).*not converge"):
+        PCA(n_components=2, algorithm="tsr", max_iter=2).fit(block)
+    needed = PCA(n_components=2, algorithm="tsr").fit(block).fitting_info_["iterations"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        PCA(n_components=2, algorithm="tsr", max_iter=needed).fit(block)  # it converges on the last pass allowed
+        PCA(n_components=2, algorithm="tsr", max_iter=1).fit(block.fillna(0.0) - block.fillna(0.0).mean())

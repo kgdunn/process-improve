@@ -107,6 +107,27 @@ def _axes_with_inertia(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.n
     return singular[:rank], left, right
 
 
+def _in_fitted_order(table: pd.DataFrame, fitted: pd.Index, *, axis: int, what: str) -> pd.DataFrame:
+    """Return ``table`` with its labels along ``axis`` in the order of the fit, matched by name (#1986).
+
+    Labels that are the fitted ones are names, integers included. Others numbered from 0, in ``table``
+    or in the fit, are positions and name nothing: the order is then the table's own. ``table`` has as
+    many labels as the fit, which the caller has checked.
+    """
+    labels = table.axes[axis]
+    if labels.equals(fitted):
+        return table
+    if labels.is_unique and fitted.is_unique and fitted.isin(labels).all():
+        return table.reindex(index=fitted) if axis == 0 else table.reindex(columns=fitted)
+    positions = pd.RangeIndex(len(fitted))
+    if labels.equals(positions) or fitted.equals(positions):
+        return table
+    raise ValueError(
+        f"{what} must have the labels of the fitted table along the shared dimension. "
+        f"Missing: {fitted[~fitted.isin(labels)].tolist()}; unexpected: {labels[~labels.isin(fitted)].tolist()}."
+    )
+
+
 class CA(TransformerMixin, BaseEstimator):
     r"""Correspondence analysis of a two-way contingency table.
 
@@ -276,7 +297,9 @@ class CA(TransformerMixin, BaseEstimator):
         Parameters
         ----------
         X : array-like of shape (n_rows, n_columns)
-            Counts with the same columns, in the same order, as the fitted table.
+            Counts with the columns of the fitted table. A DataFrame's columns are matched by
+            name, in any order; an array's by position, as are those of a frame numbered from
+            0 where the fitted ones are not those numbers.
 
         Returns
         -------
@@ -286,11 +309,10 @@ class CA(TransformerMixin, BaseEstimator):
         Raises
         ------
         ValueError
-            If the column count differs from the fitted table's, or the rows are not
-            valid counts.
+            If the columns are not the fitted table's, or the rows are not valid counts.
         """
         check_is_fitted(self)
-        rows = self._supplementary(X, expected=len(self._columns), axis=1, what="rows")
+        rows = self._supplementary(X, fitted=self._columns, axis=1, what="rows")
         profiles = rows.to_numpy() / rows.to_numpy().sum(axis=1, keepdims=True)
         return pd.DataFrame(profiles @ self._column_standard, index=rows.index, columns=self.row_coordinates_.columns)
 
@@ -304,7 +326,9 @@ class CA(TransformerMixin, BaseEstimator):
         Parameters
         ----------
         X : array-like of shape (n_rows, n_new_columns)
-            Counts with the same rows, in the same order, as the fitted table.
+            Counts with the rows of the fitted table. A DataFrame's rows are matched by
+            label, in any order; an array's by position, as are those of a frame numbered from
+            0 where the fitted ones are not those numbers.
 
         Returns
         -------
@@ -314,25 +338,26 @@ class CA(TransformerMixin, BaseEstimator):
         Raises
         ------
         ValueError
-            If the row count differs from the fitted table's, or the columns are not
-            valid counts.
+            If the rows are not the fitted table's, or the columns are not valid counts.
         """
         check_is_fitted(self)
-        columns = self._supplementary(X, expected=len(self._rows), axis=0, what="columns")
+        columns = self._supplementary(X, fitted=self._rows, axis=0, what="columns")
         profiles = columns.to_numpy() / columns.to_numpy().sum(axis=0)
         return pd.DataFrame(
             profiles.T @ self._row_standard, index=columns.columns, columns=self.column_coordinates_.columns
         )
 
     @staticmethod
-    def _supplementary(X: DataMatrix, *, expected: int, axis: int, what: str) -> pd.DataFrame:
-        """Validate supplementary counts; ``axis`` is the dimension that must match the fit."""
+    def _supplementary(X: DataMatrix, *, fitted: pd.Index, axis: int, what: str) -> pd.DataFrame:
+        """Validate supplementary counts, in the fitted order along ``axis``, the dimension that must match the fit."""
         table = X.copy() if isinstance(X, pd.DataFrame) else pd.DataFrame(np.asarray(X))
-        if table.shape[axis] != expected:
+        if table.shape[axis] != len(fitted):
             raise ValueError(
                 f"Supplementary {what} must match the fitted table along the shared dimension: "
-                f"expected {expected}, got shape {table.shape}."
+                f"expected {len(fitted)}, got shape {table.shape}."
             )
+        if isinstance(X, pd.DataFrame):  # an array has no labels, only positions
+            table = _in_fitted_order(table, fitted, axis=axis, what=f"Supplementary {what}")
         values = table.to_numpy(dtype=float)
         if not np.all(np.isfinite(values)) or np.any(values < 0):
             raise ValueError(f"Supplementary {what} must be finite, non-negative counts.")
@@ -621,8 +646,9 @@ class MCA(CA):
         Parameters
         ----------
         X : pd.DataFrame of shape (n_observations, n_supplementary)
-            One row per fitted observation, in the same order; one column per
-            supplementary categorical variable.
+            One row per fitted observation, matched by its label in any order (by
+            position when the rows are numbered from 0 and the fitted ones were not);
+            one column per supplementary categorical variable.
 
         Returns
         -------
@@ -632,6 +658,8 @@ class MCA(CA):
         """
         check_is_fitted(self)
         frame = X if isinstance(X, pd.DataFrame) else pd.DataFrame(np.asarray(X))
+        if frame is not X and len(frame) == len(self._rows):  # an array's rows are the fitted ones, by position
+            frame.index = self._rows
         return super().transform_columns(_indicator(frame))
 
 

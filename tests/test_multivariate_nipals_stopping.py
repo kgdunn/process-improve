@@ -193,6 +193,49 @@ def test_the_imputation_warning_of_pls_names_the_callers_line() -> None:
     assert moving[0].filename == __file__
 
 
+def test_pls_says_why_gaps_in_y_can_keep_a_component_from_settling() -> None:
+    """A row's Y-score is a ratio over the responses it has, with no bound as its one loading nears 0 (#1986).
+
+    On this data set the third component moves about for ever. The passes written out show the cause: the Y-loading
+    of the response that every row has changes sign again and again, and the largest Y-score follows its reciprocal.
+    """
+    rng = np.random.default_rng(1)
+    X = rng.standard_normal((60, 6))
+    Y = np.column_stack([X @ rng.standard_normal(6) + rng.standard_normal(60) for _ in range(2)])
+    Y[rng.permutation(60)[:30], 1] = np.nan
+    X, Y = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1), (Y - np.nanmean(Y, axis=0)) / np.nanstd(Y, axis=0, ddof=1)
+    with pytest.warns(SpecificationWarning) as caught:
+        model = PLS(n_components=3, scale=False, max_iter=200).fit(X, Y)
+    (warning,) = _non_convergence(caught)
+    assert re.search(r"component 3 .* \(200\) without converging\. Some rows of Y have only some", str(warning.message))
+    assert "'md_method': 'tsr'" in str(warning.message)
+
+    t, p, c = (np.asarray(part)[:, :2] for part in (model.scores_, model.x_loadings_, model.y_loadings_))
+    x_left, y_left = X - t @ p.T, Y - t @ c.T
+    observed, filled = ~np.isnan(y_left), np.nan_to_num(y_left)
+    u, firsts, largest = filled[:, 0], [], []
+    for _ in range(200):
+        w = x_left.T @ u
+        score = x_left @ (w / np.linalg.norm(w))
+        loading = filled.T @ score / (observed.T @ score**2)
+        u = filled @ loading / (observed @ loading**2)
+        firsts.append(loading[0] / np.linalg.norm(loading))
+        largest.append(np.max(np.abs(u)) * np.linalg.norm(loading))
+    assert np.sum(np.diff(np.sign(firsts)) != 0) > 20
+    assert np.corrcoef(np.log(largest), np.log(np.abs(firsts)))[0, 1] < -0.9
+
+
+def test_pls_with_whole_rows_of_y_missing_or_none_blames_no_gap() -> None:
+    whole = Y.copy()
+    whole.iloc[:3] = np.nan
+    for response in (Y, whole):
+        with pytest.warns(SpecificationWarning) as caught:
+            PLS(n_components=1, max_iter=1).fit(X, response)
+        assert [str(w.message) for w in _non_convergence(caught)] == [
+            "PLS NIPALS: component 1 reached the maximum number of iterations (1) without converging."
+        ]
+
+
 @pytest.mark.parametrize("units", [1e-9, 1e-5, 1e5])
 def test_pca_fits_the_same_components_in_any_units(units: float) -> None:
     """Scores scale with the data, loadings do not: the block is judged against its own size (#1070)."""

@@ -57,7 +57,7 @@ from ._common import (
 from ._diagnostics import _t2_score_sd
 from ._limits import JudgedRows, judged_rows_note
 from ._nipals import quick_regress, scores_converged, ssq, terminate_check
-from ._preprocessing import MCUVScaler, _warn_scaling_traps
+from ._preprocessing import MCUVScaler, _warn_of_uncentred_blocks, _warn_scaling_traps
 from ._projection import coerce_observed_mask, operator_for_pattern, project_rows
 
 logger = logging.getLogger(__name__)
@@ -841,7 +841,9 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         Relative convergence tolerance for the iterative algorithms: the loop
         stops once the norm of the difference between two successive score
         vectors, relative to the norm of the score vector, falls below this.
-        See :func:`terminate_check`. Ignored by ``algorithm="svd"``, which is
+        See :func:`terminate_check`. ``algorithm="tsr"`` stops once the mean
+        squared change of the imputed cells is at most ``tol`` times the pooled
+        variance of the observed cells. Ignored by ``algorithm="svd"``, which is
         direct rather than iterative, but checked by every ``fit``: it must lie
         between machine precision and 10.
 
@@ -1015,6 +1017,10 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             If a column has no observed value. It is left out of the model, as
             across the family (#1098): its loadings are 0, and a value a new row
             has in it adds nothing to that row's scores or SPE.
+        UncenteredDataWarning
+            If a column's mean is large for its spread. PCA neither centers nor scales:
+            on such a block the first component is the mean, with an R² near 1 whatever
+            the variation, and T² is measured from the origin.
         """
         # Capture the original DataFrame's index/columns before validate_data
         # converts X to an ndarray, then rebuild the DataFrame view downstream
@@ -1058,6 +1064,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         # that routine reads its zero scores as the answer.
         if _fit_asked_for_by_the_caller(self):
             check_x_varies([X], explains_y=False)
+            # The same block PLS(scale=False) warns of. A routine of this package centers what it fits.
+            _warn_of_uncentred_blocks(
+                {"X": X},
+                "PCA centers nothing",
+                "Center the block first (MCUVScaler().fit_transform(X), or X - X.mean()). Fitting un-centered on "
+                "purpose? Filter the category UncenteredDataWarning.",
+            )
         constant_columns(X, "X", self)
 
         A = components_to_fit(self.n_components, N, K)
@@ -1310,7 +1323,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         base_variance = ssq(Xd)
 
         mmap = np.isnan(Xd)
+        # What a change in the imputed cells is judged against: the variance of the observed cells about
+        # their column means, pooled over the columns. It is 1 for autoscaled data, and moves with the units.
+        n_observed = np.sum(~mmap, axis=0)
+        centred = Xd - np.nansum(Xd, axis=0) / np.maximum(n_observed, 1)
+        spread = ssq(centred) / max(float(np.sum(np.maximum(n_observed - 1, 0))), 1.0)
         Xd[mmap] = 0.0
+        converged = True
         # No missing cells means nothing to impute: the EM loop does not run
         # (``np.mean`` over the empty ``Xd[mmap]`` used to emit a RuntimeWarning
         # every iteration and produce a NaN delta).
@@ -1336,8 +1355,17 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
                     Xc[n, row_mis] = z2 @ Xc[n, row_obs]
             Xd = Xc + mean_X
             delta = np.mean((Xd[mmap] - missing_X) ** 2)
-            if delta <= settings["md_tol"]:  # pragma: no mutate - < and <= differ only at a change of exactly md_tol
+            # < in place of <= differs only at a change of exactly the tolerance
+            converged = bool(delta <= settings["md_tol"] * spread)  # pragma: no mutate - see the line above
+            if converged:
                 break
+        if not converged:
+            warnings.warn(
+                f"PCA TSR: the imputed cells were still changing after the maximum number of iterations "
+                f"({settings['md_max_iter']}): the fit did not converge.",
+                SpecificationWarning,
+                stacklevel=user_stacklevel(),
+            )
 
         # Final decomposition. The singular vectors of the covariance do not depend on its scale.
         S = np.cov(Xd, rowvar=False, ddof=1)  # pragma: no mutate - np.cov reads rowvar=None and ddof=None as given
@@ -1654,7 +1682,9 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         Examples
         --------
         >>> from sklearn.model_selection import cross_val_score
-        >>> scores = cross_val_score(PCA(n_components=2), X_scaled, cv=5)
+        >>> from sklearn.pipeline import make_pipeline
+        >>> model = make_pipeline(MCUVScaler(), PCA(n_components=2))  # each fold is scaled by its own rows
+        >>> scores = cross_val_score(model, X, cv=5)
         >>> print(f"Mean CV score: {scores.mean():.4f}")
         """
         # The rows as transform() reads them: a DataFrame's columns by name, not by position.

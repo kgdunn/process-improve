@@ -36,7 +36,6 @@ from ._common import (
     NotEnoughVarianceError,
     SelectionRule,
     SpecificationWarning,
-    UncenteredDataWarning,
     _align_to_fit_features,
     _equal_weight_r2_total,
     _float_frame,
@@ -93,7 +92,7 @@ from ._nipals import quick_regress, scores_converged, ssq, terminate_check
 from ._optimal_inversion import Probe, finite_or
 from ._optimal_inversion import inversion_sensitivity as _inversion_sensitivity
 from ._optimal_inversion import optimal_inversion as _optimal_inversion
-from ._preprocessing import MCUVScaler, _back_to_units, _uncentred_columns, _warn_scaling_traps
+from ._preprocessing import MCUVScaler, _back_to_units, _warn_of_uncentred_blocks, _warn_scaling_traps
 from ._projection import coerce_observed_mask, operator_for_pattern, project_rows
 from ._robust import row_norms
 from .plots import (
@@ -128,57 +127,19 @@ def _check_md_method(settings: dict) -> None:
         )
 
 
-def _format_labels(labels: list, limit: int = 4) -> str:
-    """Render column labels for a warning message, truncating a long list."""
-    shown = ", ".join(repr(str(label)) for label in labels[:limit])
-    if len(labels) > limit:
-        shown += f", ... ({len(labels)} columns in total)"
-    return shown
-
-
 def _warn_if_uncentred(X: pd.DataFrame, Y: pd.DataFrame) -> None:
     """Warn when ``PLS(scale=False)`` is handed a block that was never centered.
 
-    With ``scale=False`` nothing is centered and no intercept is fitted, so a
-    block carrying a non-zero mean displaces every prediction. The response is
-    the damaging case: predictions come out offset by roughly the response mean,
-    which drives R² and Q² large and negative on data that does contain a
-    relationship. That reads as "there is nothing here", so the failure has to be
-    announced rather than left to the caller to notice.
-
-    Deliberately a warning, not an automatic centering: ``scale=False`` currently
-    means "touch nothing", and quietly centering would change the numbers for
-    every caller who already centers correctly.
-
-    The category is :class:`UncenteredDataWarning`, a :class:`SpecificationWarning`
-    subclass, so a caller who fits un-centered on purpose can permit this one
-    diagnostic without going blind to the rest. Narrower again, and touching no
-    global filter: ``PLS(..., warn_on_uncentered=False)`` skips the call to this
-    helper entirely.
+    ``PLS(..., warn_on_uncentered=False)`` skips the call to this helper: it silences one model,
+    and touches no global filter. See :func:`_warn_of_uncentred_blocks`.
     """
-    for block, name in ((Y, "Y"), (X, "X")):
-        offenders = _uncentred_columns(block)
-        if not offenders:
-            continue
-        symptom = (
-            "every prediction is offset by roughly the response mean, so R2 and Q2 "
-            "go large and negative and the fit reads as 'no relationship in this "
-            "data' even when the relationship is strong"
-            if name == "Y"
-            else "the un-centered columns act as an uncontrolled constant term, so the "
-            "loadings and R2 describe the offset rather than the variation around it"
-        )
-        warnings.warn(
-            f"PLS(scale=False) fits no intercept and centers nothing, but column(s) "
-            f"{_format_labels(offenders)} of the {name} block have a mean that is large "
-            f"relative to their own spread. The consequence is not an error: "
-            f"{symptom}. Center both blocks first (MCUVScaler().fit_transform(...), or "
-            f"X - X.mean()), or pass scale=True and let the model do it. Fitting "
-            f"un-centered on purpose? Pass warn_on_uncentered=False to silence this for "
-            f"this model alone.",
-            UncenteredDataWarning,
-            stacklevel=user_stacklevel(),
-        )
+    _warn_of_uncentred_blocks(
+        {"Y": Y, "X": X},
+        "PLS(scale=False) fits no intercept and centers nothing",
+        "Center both blocks first (MCUVScaler().fit_transform(...), or X - X.mean()), or pass scale=True and let the "
+        "model do it. Fitting un-centered on purpose? Pass warn_on_uncentered=False to silence this for this model "
+        "alone.",
+    )
 
 
 def _held_out_scores(model: PLS, x_train: np.ndarray, x_test: np.ndarray, n_components: int) -> np.ndarray:
@@ -330,6 +291,13 @@ def _former_keyword(estimator: str, former: dict[str, bool], warn_on_uncentered:
     return former["warn_on_uncentred"]
 
 
+#: Why a component may never settle when some rows have some of the responses (#1986), added to its warning.
+_GAPS_IN_Y = (
+    " Some rows of Y have only some of their responses: a row whose one response has a loading near 0 on this "
+    "component can keep NIPALS from settling, however many iterations it is given. "
+    "One model per response has no such ratio; missing_data_settings={'md_method': 'tsr'} fills the cells instead."
+)
+
 #: The arrays _fit_nipals fills in, a column per component.
 _COMPONENT_ARRAYS = ("_scores", "y_scores_", "_x_weights", "y_weights_", "_x_loadings", "y_loadings_")
 
@@ -432,7 +400,16 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
           - ``"nipals"`` (the default): NIPALS skips each missing cell in its
             sums, so an incomplete row simply contributes less. Cheapest, and
-            no imputation happens.
+            no imputation happens. With several responses, some of them missing
+            in some rows, a component can fail to converge whatever ``max_iter``
+            is: the Y-score of a row is ``sum(y c) / sum(c^2)`` over the responses
+            it has, which has no bound as the loading ``c`` of its only response
+            nears 0, so the passes can move about without end. The fit then warns,
+            and the component is where the last pass left it, a place that depends
+            on rounding. One model per response has no such ratio, and ``"tsr"``
+            fills the cells instead. In 200 simulated sets of 60 rows with half of
+            one of two responses missing, 57 had such a component among their
+            first four; one model per response predicted new rows best.
           - ``"tsr"``: trimmed score regression. The missing cells are filled
             by EM on a principal-component model of X and Y *together*,
             refitted every round from the completed data, and PLS is then
@@ -788,6 +765,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # No variance left is judged against each block's size before the first component, as OPLS
         # judges it, so the same data in smaller units are not taken for none (#1070).
         x_size, y_size = float(np.sqrt(ssq(Xd))), float(np.sqrt(ssq(Yd)))
+        missing_y = np.isnan(Yd)
+        gaps_in_y = bool(np.any(missing_y.any(axis=1) & ~missing_y.all(axis=1)))
         exhausted = False  # pragma: no mutate - None reads as False in the or below
         for a in range(A):
             start_time = time.time()
@@ -860,7 +839,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             if not converged:
                 warnings.warn(
                     f"PLS NIPALS: component {a + 1} reached the maximum number of "
-                    f"iterations ({settings['md_max_iter']}) without converging.",
+                    f"iterations ({settings['md_max_iter']}) without converging." + (_GAPS_IN_Y if gaps_in_y else ""),
                     SpecificationWarning,
                     stacklevel=user_stacklevel(),
                 )
