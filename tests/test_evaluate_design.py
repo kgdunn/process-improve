@@ -109,15 +109,14 @@ class TestDEfficiency:
         """Orthogonal 2^2 factorial with main-effects model has D-eff = 100%."""
         df = _full_factorial_df(2)
         result = evaluate_design(df, model="main_effects", metric="d_efficiency")
-        assert result["d_efficiency"] == pytest.approx(100.0, abs=0.5)
+        assert result["d_efficiency"] == pytest.approx(100.0, rel=1e-9)
 
     def test_full_factorial_interactions(self) -> None:
         """2^3 full factorial with full interaction model has D-eff = 100%."""
         df = _full_factorial_df(3)
         result = evaluate_design(df, model="interactions", metric="d_efficiency")
-        # 2^3 design evaluating main + 2FI is 7 terms for 8 runs; D-eff should be high
-        assert result["d_efficiency"] is not None
-        assert result["d_efficiency"] > 50.0
+        # Seven orthogonal columns of -1 and +1 in 8 runs: X'X = 8 I, and |X'X|^(1/7) / 8 = 1.
+        assert result["d_efficiency"] == pytest.approx(100.0, rel=1e-9)
 
     def test_singular_returns_none(self) -> None:
         """Rank-deficient design returns None for D-efficiency."""

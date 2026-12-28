@@ -296,8 +296,11 @@ def test_pca_spe_limits() -> None:
         outliers_95.append((pca.spe_.iloc[:, A - 1] > spe_limit_95).sum())
         outliers_99.append((pca.spe_.iloc[:, A - 1] > spe_limit_99).sum())
 
-    assert np.mean(outliers_95) == pytest.approx(0.05 * N, rel=0.1)
-    assert np.mean(outliers_99) == pytest.approx(0.01 * N, rel=0.1)
+    # The mean count over the repeats has a binomial standard error of sqrt(N p (1 - p) / repeats): 0.97 rows
+    # of 50 at 95% and 0.44 of 10 at 99%. Three of them at 95%. At 99% the tolerance of one row is tighter than
+    # three, and holds: the limit is fitted to the rows it is counted on, so the count varies less (sd 0.28).
+    assert np.mean(outliers_95) == pytest.approx(0.05 * N, abs=3 * np.sqrt(N * 0.05 * 0.95 / repeats))
+    assert np.mean(outliers_99) == pytest.approx(0.01 * N, abs=1.0)
 
 
 @pytest.mark.dataset
@@ -4154,7 +4157,9 @@ def test_selectivity_ratio_ranks_driver_and_proxy_above_noise() -> None:
     assert sr_standalone["noise2"] < 0.5
 
     # The selectivity ratio does NOT separate two collinear features (the key
-    # limitation that the discriminator narrative rests on).
+    # limitation that the discriminator narrative rests on): 525 and 593 here, against 0.01 and 0.04 for the
+    # noise. Each is a ratio of variances with a residual variance from 40 rows below the line, so two of them
+    # differ by about sqrt(2 * 2 / 38) = 32% (one standard error) by chance: "the same size", not "equal".
     assert sr_standalone["driver"] == pytest.approx(sr_standalone["proxy"], rel=0.5)
 
     # The advisory F-based critical value is attached, one per feature, and exceeded by the signal.
@@ -8197,8 +8202,13 @@ def test_eigenvalue_summary_pca(fixture_tablet_spectra_data: tuple[pd.DataFrame,
     cumulative = summary["cumulative_percent"].to_numpy()
     assert np.all(np.diff(cumulative) >= -1e-9)
     assert cumulative == pytest.approx(model.r2_cumulative_.to_numpy() * 100.0)
-    # The R reference (prcomp) reports ~95.85% cumulative variance for 4 components.
-    assert cumulative[-1] == pytest.approx(95.846, abs=0.5)
+    # What R's prcomp prints (see the fixture), each number to one unit in its last printed digit: half a unit is
+    # too tight, for R rounds twice (0.7367496 to five figures, 0.73675, and that to 0.7368).
+    sd = np.sqrt(summary["eigenvalue"].to_numpy())
+    np.testing.assert_array_less(np.abs(sd - [21.8835, 10.9748, 3.60075, 3.27081]), [1e-4, 1e-4, 1e-5, 1e-5])
+    percent = summary["percent_variance"].to_numpy()
+    np.testing.assert_array_less(np.abs(percent - [73.68, 18.53, 1.995, 1.646]), [1e-2, 1e-2, 1e-3, 1e-3])
+    np.testing.assert_array_less(np.abs(cumulative - [73.68, 92.21, 94.200, 95.846]), [1e-2, 1e-2, 1e-3, 1e-3])
 
 
 def test_eigenvalue_summary_pls() -> None:

@@ -232,7 +232,7 @@ class TestSBR:
     def test_reference_monitor_flags_batch_37_in_the_scores_early(
         self, sbr_reference, sbr_monitor_instantaneous, sbr_data
     ) -> None:
-        """Batch 37 is off from the start: its T2 stays above the limit from about sample 23 onwards."""
+        """Batch 37 is off from the start: its T2 stays above the limit from sample 23 onwards, as the page prints."""
         normal, reference = sbr_reference
         trajectories, _quality = sbr_data
         n_reference = len(normal)
@@ -244,9 +244,7 @@ class TestSBR:
         np.testing.assert_allclose(monitor.t2_mean_over_time_, expected_mean, rtol=1e-9)
         assert monitor.t2_limit_over_time_[0] == pytest.approx(10.54, abs=0.05)
         first_t2 = first_sustained_alarm(monitor.monitor(trajectories[37]).t2_alarm)
-        assert first_t2 is not None
-        assert 15 < first_t2 <= 30
-        assert first_t2 == pytest.approx(23, abs=2)
+        assert first_t2 == 23  # 0.97 of the limit at sample 22 and 1.02 of it at sample 23
 
     def test_batch_37_alarms_in_the_spe_chart_before_the_t2_chart(
         self, sbr_reference, sbr_monitor_instantaneous, sbr_data

@@ -635,10 +635,9 @@ class TestMBPCAMissingData:
         # working space slightly. Score correlation isolates that shift.
         assert not with_nan.super_scores_.isna().any().any()
         assert not with_nan.super_loadings_.isna().any().any()
-        np.testing.assert_array_almost_equal(
-            np.abs(complete.super_loadings_.values),
-            np.abs(with_nan.super_loadings_.values),
-            decimal=1,
+        # The super-loadings move by 0.019 with these gaps, and by 0.057 at the most over 20 other draws of them.
+        np.testing.assert_allclose(
+            np.abs(with_nan.super_loadings_.to_numpy()), np.abs(complete.super_loadings_.to_numpy()), rtol=0, atol=0.06
         )
         for a in range(complete.super_scores_.shape[1]):
             corr = abs(np.corrcoef(complete.super_scores_.iloc[:, a], with_nan.super_scores_.iloc[:, a])[0, 1])
