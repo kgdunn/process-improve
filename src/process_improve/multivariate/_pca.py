@@ -42,6 +42,7 @@ from ._common import (
     _rows_with_data,
     _select_n_components,
     check_at_least_one,
+    check_fraction,
     check_x_varies,
     components_to_fit,
     constant_columns,
@@ -427,9 +428,7 @@ def _preprocess_for_cell_schemes(X: np.ndarray, scheme: str) -> np.ndarray:
     The schemes below are the classical ones, and all of them are defined on a
     single preprocessed matrix rather than on per-fold constants: there are no
     folds to fit constants on in ``"sacv"`` and ``"gcv"``, and the two SVD
-    families of ``"ek"`` are both taken from the same preprocessed matrix. That
-    is what ``FactoMineR`` and ``pcaMethods`` do, so a number computed here is
-    comparable with theirs.
+    families of ``"ek"`` are both taken from the same preprocessed matrix.
 
     Parameters
     ----------
@@ -710,9 +709,24 @@ def _eastment_krzanowski_press(
         \hat{x}_{ij} = \sum_{k=1}^{a} u^{(-j)}_{ik}\sqrt{d^{(-j)}_k}\,
                        \sqrt{d^{(-i)}_k}\, v^{(-i)}_{jk}
 
-    This is the PCA :math:`Q^2` that commercial chemometrics software reports, and what
-    ``pcaMethods::Q2(type = "krzanowski")`` computes in R, so it is the scheme
-    to use when a number has to line up with either of those.
+    **It under-predicts, by construction.** Each fold model has seen fewer cells than the
+    whole matrix, so its singular values are smaller, and so is every prediction. On a
+    matrix of rank one, with each row and each column left out on its own,
+    :math:`\hat{x}_{ij} = x_{ij}\,[(1 - u_i^2)(1 - v_j^2)]^{1/4}`: a :math:`Q^2` below 1 with no
+    noise in the data at all. Owen and Perry (2009, section 3.4) make the same point.
+    Groups of rows and columns make it worse, and so do two singular values close to each
+    other: the vectors of two fold models are then rotated within their plane, which
+    matching them by rank and sign does not undo. On noise-free autoscaled data of rank 2,
+    40 rows by 9 columns, the :math:`Q^2` of two components is 0.96, 0.98 and 0.99 with 3, 5
+    and 9 groups when the singular values are 18 and 4.8, and 0.41, 0.60 and 0.73 when they
+    are 14 and 12. ``"ckf"``, ``"sacv"`` and ``"gcv"`` give 1.00 on both. Read the turn of the
+    curve, not its height.
+
+    ``pcaMethods::Q2(type = "krzanowski")`` in R splits rows and columns in the same way,
+    but takes the singular values of the model without the columns alone, in place of the
+    geometric mean of the two models' used here, and centers and scales each fold model
+    again. Its number is therefore another one: a Python port of its
+    code, not a run of R, gives 0.70 where this gives 0.60 above.
 
     Rows and columns are each split into ``n_folds`` groups rather than deleted
     one at a time, which costs ``2 * n_folds`` decompositions instead of
@@ -720,7 +734,7 @@ def _eastment_krzanowski_press(
     full-data fit, because an SVD fixes each vector only up to sign and two fold
     models must agree before their product means anything.
 
-    One caveat, which the classical scheme and the reference implementations
+    A second caveat, which the classical scheme and the reference implementations
     share: centering and scaling are fitted once on the whole matrix, so a cell
     reaches the fold models through its own column's center and spread even
     though it is absent from both decompositions. That path is of order
@@ -755,6 +769,9 @@ def _eastment_krzanowski_press(
     Eastment, H. T., & Krzanowski, W. J. (1982). Cross-validatory choice of the
     number of components from a principal component analysis. *Technometrics*,
     24(1), 73-77.
+
+    Owen, A. B., & Perry, P. O. (2009). Bi-cross-validation of the SVD and the
+    nonnegative matrix factorization. *Annals of Applied Statistics*, 3(2), 564-594.
     """
     n, p = X.shape
     rng = np.random.default_rng(random_state)
@@ -1834,6 +1851,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         select_n_components : ekf cross-validation; pass
             ``return_consensus=True`` to report all three side by side.
         """
+        check_at_least_one("n_simulations", n_simulations)
         if not isinstance(X, pd.DataFrame):
             X = pd.DataFrame(X)  # a 1-D X is one column
         if scale:
@@ -1954,10 +1972,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
               not recommended.
             - ``"ek"``: the two-model scheme of Eastment and Krzanowski
               (1982). An element is predicted by a score from a model without
-              its column and a loading from a model without its row. This is
-              what commercial chemometrics software reports and what ``pcaMethods::Q2`` computes by
-              default, so use it when a number has to line up with either.
-              Cost: ``2 * n_folds`` decompositions.
+              its column and a loading from a model without its row. Its Q2
+              is too low, even on data without noise, and more so with fewer
+              folds or with components of nearly equal size: 0.60 where it
+              should be 1 on a noise-free block of rank 2, 40 rows by 9
+              columns. Read where the curve turns, not how high it is. In R,
+              ``pcaMethods::Q2`` weights the two models in another way, so
+              its numbers differ. Cost: ``2 * n_folds`` decompositions.
             - ``"sacv"``: leave-one-cell-out, approximated by inflating each
               residual by the leverage of the cell that produced it, after
               Josse and Husson (2012). The cheap version of holding cells out
@@ -1976,20 +1997,25 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             which can return a smaller count on the same data.
         n_repeats : int, default 1
             Repeat the ekf pass with a fresh random fold permutation this
-            many times. Each repeat covers every cell exactly once;
-            ``n_repeats > 1`` narrows the per-component PRESS standard
-            error (helpful when the 1-SE rule sits on a borderline) at
-            roughly linear extra runtime.
+            many times. Each repeat covers every cell exactly once, and
+            adds as much runtime. ``se_press`` is ``cv`` times the standard
+            deviation of all ``cv * n_repeats`` fold values divided by
+            ``sqrt(cv * n_repeats)``. This treats the repeats as
+            independent, which they are not, as they share their rows: the
+            band narrows as ``n_repeats`` grows, and the ``"1se"`` pick
+            moves towards the one of ``"min"``.
         selection_rule : {"min", "1se", "q2_increment"}, default "min"
             How the recommended component count is chosen. ``"min"`` is the
             GlobalMin criterion Bro 2008 pairs with ekf - the component
             count with the lowest pooled PRESS. ``"1se"`` is the one-
             standard-error rule (needs the per-fold spread that ``"ekf"`` and
-            ``"ckf"`` report). ``"q2_increment"`` is the threshold
+            ``"ckf"`` report). On a noisy table it keeps fewer components
+            than are there more often than ``"min"`` does, with either
+            scheme. ``"q2_increment"`` is the threshold
             on the gain in cumulative :math:`Q^2` from PR #371;
             ``min_q2_increase`` sets it.
         min_q2_increase : float, default 0.01
-            Threshold used only when ``selection_rule="q2_increment"``.
+            Threshold used only when ``selection_rule="q2_increment"``, from 0 to 1.
         scale_inside_folds : bool, default True
             With the default, mean-centering and unit-variance scaling
             constants are fit on each fold's in-fold cells and applied to
@@ -2051,8 +2077,10 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             - ``per_fold_press`` - per-fold PRESS contributions
               (pd.DataFrame, ``A_max`` rows x ``n_folds * n_repeats`` columns
               under ekf).
-            - ``se_press`` - standard error of the per-fold PRESS curve
-              (pd.Series, indexed ``1..A_max``). Drives the 1-SE rule.
+            - ``se_press`` - standard error of ``press``, on its scale
+              (pd.Series, indexed ``1..A_max``): the standard error of the mean
+              of the per-fold values, times the folds that ``press`` sums over.
+              Drives the 1-SE rule. NaN under ``"ek"``, ``"sacv"`` and ``"gcv"``.
             - ``q2_se`` - the same standard error rescaled onto the Q2 scale
               (``se_press / null_model_ss``, pd.Series indexed ``1..A_max``),
               i.e. the half-width of a +/-1 SE band around ``q2``.
@@ -2103,6 +2131,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         """
         X = _float_frame(X)  # an array is numbered from 0; a nullable column's pd.NA is a missing cell, as in fit
         check_at_least_one("max_components", max_components)
+        check_fraction("min_q2_increase", min_q2_increase)
 
         N, K = X.shape
         max_components = min(N - 1, K) if max_components is None else min(int(max_components), N - 1, K)
@@ -2120,13 +2149,14 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         if n_folds < 2 and cv_scheme in ("ekf", "ckf", "ek"):  # one fold holds out all, or groups every column
             raise ValueError(f"cv must be >= 2 when given as an int; got {cv}.")
 
-        # ``press`` under ekf is the TOTAL PRESS per repeat (n_folds times the
-        # mean per-fold PRESS); the per-fold SE computed further below must be
-        # rescaled by this factor so the 1-SE rule compares like with like.
-        press_scale_multiplier = 1
+        # ``press`` under ekf and ckf is the TOTAL PRESS over the folds of one pass (their
+        # number times the mean per-fold PRESS); the per-fold SE computed further below must
+        # be rescaled by that number so the 1-SE rule compares like with like.
+        press_scale_multiplier: int | np.ndarray = 1  # pragma: no mutate - read where the SE is NaN: ek, sacv, gcv
         if cv_scheme == "ekf":
             press_scale_multiplier = n_folds
             check_at_least_one("n_repeats", n_repeats)
+            check_at_least_one("ekf_max_iter", ekf_max_iter)
             # Same two traps as PLS.select_n_components, checked only here
             # because the other schemes ignore the flag.
             _warn_scaling_traps(X, scale_inside_folds=scale_inside_folds, fold="element-fold", metric="PRESS")
@@ -2149,6 +2179,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
                 n_folds=n_folds,
                 random_state=random_state,
             )
+            press_scale_multiplier = np.sum(~np.isnan(raw_per_fold), axis=1)  # the groups that evaluated each count
             # ckf scales the whole block once, like its cell-scheme siblings, so the PRESS
             # it reports is already in the scaled space and there is no separate one to
             # report in the caller's units.
@@ -2219,9 +2250,8 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         spread = n_folds_per_a > 1
         se_values[spread] = np.nanstd(per_fold_arr[spread], axis=1, ddof=1) / np.sqrt(n_folds_per_a[spread])
         # Rescale the per-fold-mean SE onto the same scale as ``press`` (see
-        # press_scale_multiplier above). Previously the ekf band was ~n_folds
-        # times too narrow, silently degenerating selection_rule="1se" to
-        # "min".
+        # press_scale_multiplier above). Without it the band is as many times too
+        # narrow as there are folds, and selection_rule="1se" is "min" in all but name.
         se_values = se_values * press_scale_multiplier
         se_press = pd.Series(se_values, index=component_index, name="SE(PRESS)")
 

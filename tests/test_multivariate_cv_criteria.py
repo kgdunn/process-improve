@@ -1597,14 +1597,38 @@ def test_autoscale_parameters_by_hand() -> None:
     assert scale[0] == 2.0**-600  # 2.4e-181: a floor of 1.5e-154 left the column unscaled, as MCUVScaler's did
 
 
-def test_permutation_summary_counts_every_permutation() -> None:
-    """The p-value's denominator counts every permutation, a NaN draw too; the threshold is a finite draw."""
+def test_permutation_summary_counts_the_permutations_with_a_correlation() -> None:
+    """A NaN draw is in neither the count nor the total of the p-value; the threshold is a finite draw."""
     null = np.array([[0.1, 0.3], [np.nan, 0.1], [0.4, 0.4]])
     p_values, thresholds = _permutation_summary(null, np.array([0.3, 0.3]), alpha=0.05)
-    np.testing.assert_array_equal(p_values, [(1 + 1) / (3 + 1), (2 + 1) / (3 + 1)])  # a tie counts against it
+    np.testing.assert_array_equal(p_values, [(1 + 1) / (2 + 1), (2 + 1) / (3 + 1)])  # a tie counts against it
     np.testing.assert_array_equal(thresholds, [0.4, 0.4])
     _, thresholds = _permutation_summary(np.array([[0.1], [0.2], [0.3], [0.4]]), np.array([0.0]), alpha=0.5)
     assert thresholds[0] == 0.3  # the quantile at 0.5 of four draws, rounded up to a draw
+
+
+def test_the_correlation_p_value_of_a_two_level_design(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A yes/no response over a replicated 2x2 design, every argument at its default.
+
+    A permuted response that one component explains exactly in every fold leaves the second component
+    no direction, so that permutation has no correlation for it. Those permutations were counted in the total
+    of the p-value, which came out too small.
+    """
+    X = pd.DataFrame(np.tile([[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]], (3, 1)), columns=["a", "b"])
+    y = pd.DataFrame({"pass": [1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1]}, dtype=float)
+    seen = []
+
+    def spy(null: np.ndarray, observed: np.ndarray, alpha: float) -> tuple[np.ndarray, np.ndarray]:
+        seen.append((null, observed))
+        return _permutation_summary(null, observed, alpha)
+
+    monkeypatch.setattr("process_improve.multivariate._cv_criteria._permutation_summary", spy)
+    result = compare_cv_criteria(X, y, random_state=0)
+    ((null, observed),) = seen
+    second = null[~np.isnan(null[:, 1]), 1]
+    assert 0 < second.size < len(null) == 199
+    expected = (np.sum(second >= observed[1]) + 1) / (second.size + 1)
+    assert result.table["r_cv_p"].iloc[1] == pytest.approx(expected, rel=1e-12)
 
 
 def test_jackknife_angle_at_its_bounds() -> None:

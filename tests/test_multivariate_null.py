@@ -153,7 +153,7 @@ class TestPermutationQ2:
 
     def test_n_perm_below_one_raises(self) -> None:
         x, y = _blocks(n_products=8, n_features=2)
-        with pytest.raises(ValueError, match="n_perm"):
+        with pytest.raises(ValueError, match=r"^n_perm must be >= 1; got 0\.$"):
             check_predictive_signal(x, y, _cv_predict(), n_perm=0)
 
 
@@ -350,7 +350,7 @@ class TestDegenerateInputs:
 
     def test_count_discoveries_under_null_rejects_n_perm_below_one(self) -> None:
         x, y = _blocks(n_products=10, n_features=2)
-        with pytest.raises(ValueError, match="n_perm"):
+        with pytest.raises(ValueError, match=r"^n_perm must be >= 1; got 0\.$"):
             count_discoveries_under_null(lambda _x, _y: [], x, y, n_perm=0)
 
 
@@ -723,6 +723,24 @@ class TestClassEnrichmentByHand:
     def test_the_duplicates_are_named(self) -> None:
         with pytest.raises(ValueError, match=r"^all_names must not contain duplicates; repeated: \['a', 'c'\]\.$"):
             class_enrichment(["a"], ["a", "c", "a", "b", "c", "c"], "a")
+
+    def test_a_fraction_of_a_name_is_not_drawn(self) -> None:
+        """A ``top_n`` of 2.5 was read as 2."""
+        with pytest.raises(ValueError, match=r"^top_n must be a whole number; got 2\.5\.$"):
+            class_enrichment(["a", "b"], ["a", "b", "c"], "a", top_n=2.5)
+
+    def test_a_name_ranked_twice_is_refused(self) -> None:
+        """The draw is without replacement: one class member ranked three times counted as three (p = 0.018)."""
+        with pytest.raises(ValueError, match=r"^ranked must not contain duplicates; repeated: \['a'\]\.$"):
+            class_enrichment(["a", "b", "a", "a"], list("abcdefgh"), "a")
+
+    @pytest.mark.parametrize(
+        ("names", "said"),
+        [("abcde", r"\['a', 'b', 'c', 'd', 'e'\]"), ("fedcba", r"\['a', 'b', 'c', 'd', 'e'\] and 1 more")],
+    )
+    def test_at_most_five_repeated_names_are_listed(self, names: str, said: str) -> None:
+        with pytest.raises(ValueError, match=rf"^ranked must not contain duplicates; repeated: {said}\.$"):
+            class_enrichment(list(names * 2), list("abcdefgh"), "a")
 
     def test_the_names_outside_the_population_are_named(self) -> None:
         with pytest.raises(
