@@ -5,6 +5,7 @@ import functools
 import inspect
 import io
 import itertools
+import json
 import logging
 import pathlib
 import re
@@ -5770,6 +5771,51 @@ def test_tpls_model_fitting(fixture_tpls_example: dict) -> None:
     assert pytest.approx(tpls_test.r2_frac[-1]["Y"]["Quality"].round(3)) == np.array(
         [0.017, 0.074, 0.018, 0.0, 0.005, 0.0]
     ).astype(np.float64)
+
+
+@pytest.mark.dataset
+def test_tpls_agrees_with_pyphi(fixture_tpls_example: dict) -> None:
+    """The model of the bundled data is the one the open-source package pyphi 6.0.9 fits (MV3-15).
+
+    ``tests/fixtures/pyphi_tpls`` holds pyphi's values and the script that made them. pyphi's code shares
+    nothing with the package or with ``_tpls_written_out`` below. The two differ in one step: pyphi divides an
+    autoscaled property block by the square root of its number of properties, the package by that of lots
+    times properties. With that one step made the same, every value agrees to about 3e-8.
+    """
+    d_matrix = fixture_tpls_example.pop("D")
+    model = TPLS(n_components=3, d_matrix=d_matrix).fit(DataFrameDict(fixture_tpls_example))
+    folder = pathlib.Path(__file__).parent / "fixtures" / "pyphi_tpls"
+    reference = json.loads((folder / "reference.json").read_text(encoding="utf-8"))
+    same_scaling = {name: np.array(rows) for name, rows in reference["property_blocks_also_by_lots"].items()}
+
+    def r2_of(block: str, group: str) -> np.ndarray:
+        left = np.array([sums[block][group].sum() for sums in model.sums_of_squares_])
+        return -np.diff(left) / left[0]
+
+    turn = np.sign(np.sum(model.t_scores_super.to_numpy() * same_scaling["scores"], axis=0))
+    fitted = {
+        "scores": model.t_scores_super.to_numpy() * turn,
+        "y_loadings": model.q_loadings_y["Quality"].to_numpy() * turn,
+        "super_weights": model.w_loadings_super.loc[["F", "Z"]].to_numpy() * turn,  # pyphi's order
+        "property_loadings": np.vstack([model.s_loadings_d[group] for group in d_matrix]) * turn,
+        "r2_y": [r2_of("Y", "Quality")],
+        "r2_z": [r2_of("Z", "Conditions")],
+        "r2_d_per_group": [r2_of("D", group) for group in d_matrix],
+        "r2_f_per_group": [r2_of("F", group) for group in d_matrix],
+        "vip_d": [np.concatenate([model.vip("D")[group] for group in d_matrix])],
+        # The formulas' loadings P are not of length 1 (1.46, 1.75 and 1.89 here), so the mean square of the VIP
+        # of the F block is 2.76, not the 1 behind the rule "above 1". Held as it is, on pyphi's own P.
+        "vip_f_group_2": [model.vip("F")["Group 2"]],
+    }
+    assert fitted.keys() == same_scaling.keys()
+    for name, values in fitted.items():
+        np.testing.assert_allclose(values, same_scaling[name], rtol=0, atol=1e-6, err_msg=name)
+
+    # As pyphi ships, the scaling of the property blocks moves the model a little: R2Y by 0.0018 at the most.
+    as_shipped = {name: np.array(rows) for name, rows in reference["as_shipped"].items()}
+    np.testing.assert_allclose(fitted["r2_y"], as_shipped["r2_y"], rtol=0, atol=2e-3)
+    for a in range(3):
+        assert abs(np.corrcoef(fitted["scores"][:, a], as_shipped["scores"][:, a])[0, 1]) > 0.9995
 
 
 def test_tpls_model_plots(fixture_tpls_example: dict) -> None:
