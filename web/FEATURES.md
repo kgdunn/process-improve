@@ -949,7 +949,8 @@ Also:
     for the six the page draws itself. The other figures with code are the Pareto plot of the
     coefficients and their effects, how tightly to hold each factor or component, the overlay of the
     acceptable ranges (over a mixture's triangle too), the what-if curve, the FDS plot and the
-    correlation maps.
+    correlation maps. Where the library has the same chart as one the page draws, the tests
+    compare the two.
 - **One run, marked everywhere.** Rest on a run on a chart or in a table and it is ringed on
   every chart that draws the runs and shaded in the run sheet. A press or a tap keeps it;
   Escape lets it go.

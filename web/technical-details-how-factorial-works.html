@@ -166,7 +166,10 @@
         <code>randomization_test</code> and <code>rank_sum_test</code> compare two levels; and
         <code>studentized_range_value</code> (Tukey's intervals), <code>dunnett_value</code>,
         <code>bartlett_test</code> and <code>kruskal_wallis_test</code> compare three or more.</li>
-      <li><strong>The charts are process-improve's own.</strong> They are its Plotly figures, drawn in the page with
+      <li><strong>Most of the charts are process-improve's own figures.</strong> The page builds the others itself,
+          from numbers Python sends: the coefficients with their effects and Pareto plot, a mixture's triangles and
+          Cox traces, the runs at each level of one factor, the what-if map and curve, how tightly to hold each factor,
+          and the charts that compare designs, balance responses or follow a campaign. Each is drawn with
           <a href="https://plotly.com/javascript/" target="_blank" rel="noopener">Plotly.js</a>.</li>
         <li><strong>What comes from where.</strong> factori.al sends the app's files and the process-improve wheel;
           jsDelivr sends Pyodide, its Python packages and Plotly.js; PyPI sends openpyxl and plotly.</li>
