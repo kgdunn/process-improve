@@ -143,7 +143,7 @@
     - "The budget is tight: little more than one run for each factor"
     - "It is a first experiment, run to find which factors to study further"
   properties:
-    resolution: "III"
+    resolution: "III: as a regular fraction where the run count is a power of 2, and with partial aliasing otherwise"
     orthogonal: true
     rotatable: false
     supports_quadratic: false
@@ -188,20 +188,22 @@
       three factors these are the midpoints of the cube's edges. This makes
       them useful when factor extremes are operationally difficult.
     expert: >
-      BBD designs are formed by combining 2^2 factorials in pairs of factors
-      with the remaining factors at center. They are nearly rotatable and
-      need as few runs as a CCD built on a full factorial, or fewer, for 3–7
-      factors: the same number at 4. They do not include axial
-      points, so prediction variance is slightly higher at the corners. BBDs
+      BBD designs are formed by running 2^2 factorials in pairs of factors
+      (2^3 in sets of three, for six and seven factors) with the remaining
+      factors at center. They are rotatable for four and seven factors, and
+      nearly so for three, five and six. They need as few runs as a CCD built
+      on a full factorial, or fewer, for 3–7 factors: the same number at 4. A
+      CCD on a half-fraction cube has fewer runs at six factors. No run is at a
+      corner of the cube, so the prediction variance is higher there. BBDs
       exist for k = 3, 4, 5, 6, 7 and selected higher k.
   suitable_for:
     - "A quadratic model is to be fitted in three to seven factors"
     - "A run with every factor at an extreme is unsafe, costly or impossible"
-    - "The budget is tighter than a central composite design allows, most of all with six or seven factors"
+    - "The budget is tighter than a central composite design allows, with three, five or seven factors"
   properties:
     resolution: "Full for quadratic model"
     orthogonal: false
-    rotatable: "Nearly"
+    rotatable: "For four and seven factors; nearly for three, five and six"
     supports_quadratic: true
     supports_interaction: true
   min_runs:
@@ -215,7 +217,7 @@
   advantages:
     - "As few runs as a central composite design built on a full factorial, or fewer: far fewer from six factors"
     - "Avoids extreme corner points"
-    - "Nearly rotatable"
+    - "Rotatable for four and seven factors, and nearly so for three, five and six"
     - "Three levels per factor (simpler to run)"
   disadvantages:
     - "It needs three factors or more: there is no design for two"
@@ -314,13 +316,13 @@
     - "Predictions equally precise in every direction (rotatable) are wanted, or the runs are made in blocks"
   properties:
     resolution: "Full for quadratic model"
-    orthogonal: "With proper blocking"
-    rotatable: "When alpha = (2^k)^(1/4)"
+    orthogonal: "At the axial distance that makes the squared terms orthogonal (alpha='orthogonal'), with or without blocks"
+    rotatable: "When alpha = n_F^(1/4), with n_F the number of cube runs"
     supports_quadratic: true
     supports_interaction: true
   min_runs:
-    formula: "2^k + 2k + 3: the full factorial, two axial runs a factor, and generate_design's 3 center points"
-    examples: {"2": 11, "3": 17, "4": 27, "5": 45, "6": 79, "7": 145}
+    formula: "2^k + 2k + 3 up to five factors, and 2^(k-1) + 2k + 3 from six, on a half fraction of the cube (cube='fractional'): the cube, two axial runs a factor, and generate_design's 3 center points"
+    examples: {"2": 11, "3": 17, "4": 27, "5": 45, "6": 47, "7": 81}
   supports_models:
     - main_effects
     - two_factor_interactions
@@ -353,8 +355,8 @@
     intermediate: >
       Jones & Nachtsheim (2011) DSDs use 2k+1 runs for an even number k of
       continuous factors and 2k+3 for an odd number
-      (three levels each). They are resolution III+ because main effects are not
-      aliased with two-factor interactions or quadratic effects. If at most 3
+      (three levels each). Main effects are not aliased with two-factor
+      interactions or quadratic effects. If at most 3
       factors are active, DSDs can estimate the full quadratic model for those
       factors. The 9-run design for 3 or 4 factors cannot, so the library makes
       the 13-run design for them, with fake factors; budget=9 gives the 9-run one.
@@ -372,7 +374,7 @@
     - "Curvature must be detected in the screening experiment itself"
     - "The budget allows about two runs for each factor, but not a response surface design"
   properties:
-    resolution: "III+"
+    resolution: "None, as it is not a regular fraction: main effects are clear of all second-order terms"
     orthogonal: "Main effects orthogonal to 2FI and quadratic"
     rotatable: false
     supports_quadratic: "Partial (if <= 3 active factors)"

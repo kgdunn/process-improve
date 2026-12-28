@@ -514,7 +514,9 @@ def test_min_run_examples_are_the_designs_the_library_builds() -> None:
         assert built.n_runs - 3 == runs, key  # generate_design adds 3 center points by default
     for design_id in ("omars", "dsd", "ccd", "box_behnken"):
         for k, runs in _design_type(design_id).min_runs["examples"].items():
-            assert generate_design(factors(int(k)), design_type=design_id).n_runs == runs, (design_id, k)
+            # From six factors the entry counts the CCD recommend_strategy plans, on a half fraction of the cube.
+            cube = {"cube": "fractional"} if design_id == "ccd" and int(k) >= 6 else {}
+            assert generate_design(factors(int(k)), design_type=design_id, **cube).n_runs == runs, (design_id, k)
 
 
 def test_the_box_behnken_rule_compares_the_runs_the_knowledge_base_gives() -> None:
@@ -525,7 +527,7 @@ def test_the_box_behnken_rule_compares_the_runs_the_knowledge_base_gives() -> No
     assert f"BBD needs {bbd['3']} runs against {ccd['3']} for a CCD at k=3" in text
     assert bbd["4"] == ccd["4"]
     assert f"the same {bbd['4']} at k=4" in text
-    assert f"({bbd['6']} against {ccd['6']})" in text
+    assert f"{ccd['6']} runs at k=6, against {bbd['6']} for the BBD" in text
 
 
 def test_foldover_raises_the_resolution_of_a_resolution_iii_fraction_only() -> None:

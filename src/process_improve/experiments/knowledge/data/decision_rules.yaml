@@ -99,7 +99,7 @@
     rationale: "CCD augments an existing factorial with axial + center points"
     alternatives:
       - design: box_behnken
-        rationale: "Fewer runs if starting fresh and corners are problematic"
+        rationale: "No more runs if starting fresh, and no run at a corner of the cube"
   explanation:
     novice: >
       If you already ran a factorial and want to fit a curved model, add star
@@ -126,22 +126,23 @@
     - {key: sequential, op: "==", value: false}
   recommend:
     primary: box_behnken
-    rationale: "No more runs than a CCD, avoids extreme corners"
+    rationale: "Avoids the extreme corners and, for up to five factors, needs no more runs than a CCD"
     alternatives:
       - design: ccd
         rationale: "Better if rotatability or sequential buildup might be needed later"
   explanation:
     novice: >
       Starting a new experiment to find optimal conditions? A Box-Behnken
-      design needs no more runs than a CCD and avoids extreme factor combinations.
+      design avoids extreme factor combinations and, for up to five factors,
+      needs no more runs than a CCD.
     intermediate: >
       BBD is efficient for 3–7 factors when the experimental region corners are
-      not meaningful or are hard to achieve. It provides near-rotatability and
-      estimates all quadratic terms.
+      not meaningful or are hard to achieve. It is rotatable for four and seven
+      factors, nearly so for the others, and estimates all quadratic terms.
     expert: >
       With three center points each, BBD needs 15 runs against 17 for a CCD at
-      k=3, the same 27 at k=4, and far fewer from k=6 (51 against 79), where the
-      CCD's full factorial grows. The trade-off is that BBD cannot be
+      k=3 and the same 27 at k=4. From k=6 the CCD takes a half fraction as its
+      cube: 47 runs at k=6, against 51 for the BBD. The trade-off is that BBD cannot be
       sequentially augmented from a factorial base, and prediction variance at
       the vertices is higher.
 
@@ -179,7 +180,7 @@
     - {key: curvature_important, op: "==", value: true}
   recommend:
     primary: dsd
-    rationale: "DSDs detect curvature during screening at 2k+1 runs"
+    rationale: "DSDs detect curvature during screening, in 2k+1 runs (2k+3 for an odd number of factors)"
     alternatives:
       - design: plackett_burman
         rationale: "Cheaper but no curvature information"
@@ -189,7 +190,7 @@
       a Definitive Screening Design detects curvature during the screening
       phase.
     intermediate: >
-      DSDs use 2k+1 runs and provide main effects orthogonal to 2FI and
+      DSDs use 2k+1 runs (2k+3 for an odd number of factors) and provide main effects orthogonal to 2FI and
       quadratic terms. If at most ~3 factors are active, the full quadratic
       model for those factors can be estimated from the screening data.
     expert: >
