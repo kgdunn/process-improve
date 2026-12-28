@@ -151,7 +151,7 @@ def _make_tool_handler(tool_name: str) -> Callable[..., Awaitable[str]]:
         except ToolSafetyError as exc:
             # Structured safety errors carry a curated, non-sensitive payload.
             return json.dumps(exc.to_dict())
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - the outer boundary: any error becomes a reply
             return _serialise_tool_error(exc, tool_name)
 
     return handler

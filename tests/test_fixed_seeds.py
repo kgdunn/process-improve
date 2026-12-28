@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 
 import process_improve
+from process_improve.experiments._analyses import lenth
 from process_improve.experiments.optimal import point_exchange
 from process_improve.multivariate.methods import PCA
 from process_improve.univariate.metrics import tietjen_moore_test
@@ -198,3 +199,18 @@ def test_a_seed_the_contract_does_not_name_is_refused(refused: object) -> None:
     for call in calls:
         with pytest.raises(TypeError, match="random_state must be"):
             call()
+
+
+def test_a_fixed_draw_carries_the_monte_carlo_error_that_the_contract_states() -> None:
+    """Lenth's simultaneous margin for 15 contrasts, drawn with 20 other seeds, varies by about 1% of its value."""
+    contrasts, level = 15, 0.95
+
+    def margin(seed: int) -> float:
+        sizes = np.abs(np.random.default_rng([contrasts, seed]).standard_normal((lenth._NULL_DRAWS, contrasts)))
+        return float(np.quantile((sizes / lenth._pseudo_standard_error(sizes)[:, None]).max(axis=1), level))
+
+    redrawn = np.array([margin(seed) for seed in range(20)])
+    reported = float(np.quantile(lenth._independent_samples(contrasts)[1], level))
+    spread = redrawn.std(ddof=1)
+    assert 0.005 < spread / np.median(redrawn) < 0.02  # 0.0095: "about 1%" in reproducibility.rst
+    assert abs(reported - np.median(redrawn)) < 3 * spread  # the library's own draw is one of them

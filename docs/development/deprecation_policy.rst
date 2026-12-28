@@ -154,8 +154,9 @@ Edge case: ``Bunch`` return types. The fitted-model ``diagnose``
 methods, and functions such as ``tietjen_moore_test``, return
 ``sklearn.utils.Bunch`` with named fields. Adding
 a field is **not** a breaking change. Renaming or removing one
-**is**. (``predict`` returns a DataFrame, or an array of class
-labels for ``PLSDA``, as scikit-learn's does.)
+**is**. (``predict`` of a ``multivariate`` estimator returns a
+DataFrame, or an array of class labels for ``PLSDA``;
+``BatchPLS.predict`` returns a ``Bunch``.)
 
 Tracking and rollout
 --------------------

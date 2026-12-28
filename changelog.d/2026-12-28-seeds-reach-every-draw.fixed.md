@@ -4,6 +4,9 @@
 - **The blocks of a replicated split-plot design follow `random_state`.** `generate_design` with `hard_to_change`,
   `n_replicates` and `n_blocks` drew the blocks from an unseeded generator, so the same `random_state` gave other
   blocks in each call. The same seed now gives the same blocks (#1977).
-- **A `random_state` that is not an int, a `numpy.random.Generator` or `None` is refused everywhere.** Several
-  functions, `PCA.parallel_analysis` and `tietjen_moore_test` among them, took `True` or a list without a word.
-  They now raise the `TypeError` of the others. The results of a valid seed do not change (#1977).
+- **More functions refuse a `random_state` that is not an int, a `numpy.random.Generator` or `None`.** They are
+  `PCA.select_n_components`, `PCA.parallel_analysis`, `PLS.select_n_components` (the randomization rule),
+  `PLS.cross_validate` (the bootstrap), `point_exchange`, `stability_selection` (its `seed`),
+  `find_predictive_descriptors`, `permutation_column_null` and `tietjen_moore_test`. They took `True`, a list of
+  ints, a `SeedSequence`, a `BitGenerator` or a `RandomState`, and now raise a `TypeError`; pass
+  `numpy.random.default_rng(...)` of it instead. The results of a valid seed do not change (#1977).

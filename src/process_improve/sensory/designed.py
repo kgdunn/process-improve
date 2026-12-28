@@ -445,8 +445,8 @@ def dunnett_vs_control(
         usable = [(lvl, arr) for lvl, arr in zip(others, samples, strict=True) if arr.size >= 1]
         if len(control_scores) < 2 or not usable or any(arr.size < 2 for _, arr in usable):
             continue
-        control_mean = float(np.mean(control_scores))
         try:
+            control_mean = float(np.mean(control_scores))  # raises too, for a word among the control's scores
             result = _scipy_dunnett(*[arr for _, arr in usable], control=control_scores, rng=rng)
         except Exception as error:  # noqa: BLE001 - one attribute should not abort the sweep
             _warn_left_out("dunnett_vs_control", attribute, error)

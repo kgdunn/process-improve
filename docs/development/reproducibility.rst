@@ -25,8 +25,10 @@ The contract
    ``random_state`` parameter.** The accepted types are
    ``int | numpy.random.Generator | None``, read as NumPy's
    ``numpy.random.default_rng`` reads them. (`SPEC 7
-   <https://scientific-python.org/specs/spec-0007/>`_ asks for the same,
-   under the name ``rng``; this package keeps ``random_state``.) Two
+   <https://scientific-python.org/specs/spec-0007/>`_ uses the name
+   ``rng``, and takes all that ``default_rng`` takes, such as a sequence
+   of ints or a ``SeedSequence``; this package keeps ``random_state`` and
+   the three types.) Two
    older names do not follow the rule, and a new function does not copy
    them: ``interactions.stability_selection`` takes ``seed``, and
    ``DesignRegion.sample`` and ``DesignRegion.sample_frame`` take a
@@ -58,7 +60,8 @@ The contract
    legacy ``RandomState``, reads ``None`` as NumPy's global state, and
    refuses a ``Generator``; so a seed goes to a scikit-learn splitter
    through :func:`process_improve._random.sklearn_random_state`, which
-   turns a ``Generator`` into an int.
+   turns a ``Generator`` into an int. It passes ``None`` and any other
+   value on as they are, for scikit-learn to read or refuse.
 
 3. **A seed fixed by the library is forbidden, with two exceptions.**
    If a function currently does
@@ -96,7 +99,12 @@ The contract
    the problem, so the same data give the same p-value, critical value
    or error rate in every call. That value is an estimate from one draw:
    it carries a Monte Carlo error, which the caller cannot see by
-   changing a seed. The line above the call names the value::
+   changing a seed. Its size, for one of them: drawn again with 20
+   other seeds, the simultaneous margin of Lenth's t ratio for 15
+   contrasts has a standard deviation of about 1% of its value, so its
+   second decimal is not settled, and a result that close to the margin
+   is not decided by it (``tests/test_fixed_seeds.py`` holds the 1%).
+   The line above the call names the value::
 
        # Fixed draw: the reference distribution of the margins and p-values.
        rng = np.random.default_rng([n_runs, n_terms])
@@ -115,11 +123,14 @@ The contract
    default on purpose: two runs of a real process at the same settings
    do not give the same number. The global generators, ``np.random.*``
    and Python's ``random.*``, are never drawn from or seeded, since
-   that changes the draws of the user's own program. The one exception
-   is ``_global_numpy_seed`` in ``experiments/designs_optimal.py``:
+   that changes the draws of the user's own program. There are two
+   exceptions. ``_global_numpy_seed`` in ``experiments/designs_optimal.py``:
    pyoptex draws from NumPy's global generator, so it is seeded from the
    caller's ``random_state`` for the length of the call, and its state
-   is put back.
+   is put back. And the folds that a scikit-learn splitter draws, in
+   ``PLS.select_n_components``, ``cross_validate`` and ``nested_cv`` among
+   others: with ``random_state=None`` scikit-learn draws them from NumPy's
+   global generator, which moves on.
 
 5. **Every ``@tool_spec`` that touches an RNG MUST declare its
    contract via the ``rng=`` metadata**:

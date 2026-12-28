@@ -532,6 +532,21 @@ def test_an_attribute_that_cannot_be_read_is_named_and_the_others_keep_their_num
     pd.testing.assert_frame_equal(table, alone)
 
 
+@pytest.mark.parametrize("level", ["control", "treated"])
+def test_a_word_in_any_group_leaves_dunnett_the_other_attributes(level: str) -> None:
+    """A word among the control's scores stopped the whole table: the control's mean was taken outside the guard."""
+    rng = np.random.default_rng(3)
+    rows = [(a, p, score) for a in "AB" for p in ("control", "treated") for score in rng.normal(5.0, 1.0, 6)]
+    clean = pd.DataFrame(rows, columns=["attribute", "product", "score"])
+    spoiled = clean.astype({"score": object})
+    spoiled.loc[spoiled.index[(spoiled["attribute"] == "B") & (spoiled["product"] == level)][0], "score"] = "absent"
+    with pytest.warns(UserWarning, match="dunnett_vs_control leaves out the attribute 'B'"):
+        table = dunnett_vs_control(spoiled, factor="product", control="control")
+    pd.testing.assert_frame_equal(
+        table, dunnett_vs_control(clean[clean["attribute"] == "A"], factor="product", control="control")
+    )
+
+
 def test_a_mean_from_one_score_has_no_interval() -> None:
     """A single score gives a mean but no confidence interval."""
     means = compare_products(_degenerate_panel(), factors=["formulation"], control="Control").means
