@@ -25,6 +25,7 @@ from sklearn.model_selection import BaseCrossValidator
 from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted, validate_data
 
+from .._random import check_random_state
 from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
 from ._common import (
@@ -248,7 +249,7 @@ def _pca_ekf_press(  # noqa: PLR0915
     """
     n, p = X.shape
     ekf_max_iter, ekf_tol = ekf_stop
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     # A cell the caller never measured has no true value to predict, so it is
     # never held out and never scored. It still has to be filled for the SVD,
     # which cannot see a NaN, so EM imputes it alongside the held-out cells.
@@ -547,7 +548,7 @@ def _pca_ckf_press(
     n_features = Z.shape[1]
     # No more folds than columns, so np.array_split never hands back an empty fold.
     n_folds = max(1, min(int(n_folds), n_features))
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     groups = np.array_split(rng.permutation(n_features), n_folds)
 
     # One SVD serves every component count: the rank-a loadings are the first a columns of
@@ -757,7 +758,7 @@ def _eastment_krzanowski_press(
     24(1), 73-77.
     """
     n, p = X.shape
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     row_group = np.array_split(rng.permutation(n), n_folds)
     column_group = np.array_split(rng.permutation(p), n_folds)
 
@@ -1853,7 +1854,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         # A constant column adds nothing to X's trace, nor to the null's. This is read only where X was scaled, and a
         # scaled column that varies has a range of sqrt(2) or more.
         varies = np.ptp(X_arr, axis=0) > 0  # pragma: no mutate - > 1 is the same for a range of 0, or sqrt(2) or more
-        rng = np.random.default_rng(random_state)
+        rng = check_random_state(random_state)
         null_eigs = np.zeros((n_simulations, observed.size))
         for i in range(n_simulations):
             if surrogate == "normal":

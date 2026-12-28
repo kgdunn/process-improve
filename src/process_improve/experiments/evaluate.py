@@ -630,6 +630,7 @@ def _columns_the_rules_leave(req: _EvalRequest, X: np.ndarray, design_info: Desi
         return None
     if any(name not in req.design_df.columns for name in [f.name for f in region.factors]):
         return None
+    # Fixed sample: points of the region that show which columns the rules leave, so the answer does not vary.
     rng = np.random.default_rng(0)
     if region.rules is not None:
         frames = [region.sample_frame(_RULES_SAMPLE, rng)[region.names + region.rules.factors]]

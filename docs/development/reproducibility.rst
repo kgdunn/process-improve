@@ -14,18 +14,9 @@ Reproducibility of a fitted model, a bootstrap interval, or an
 optimization result is part of the package's value proposition. A
 chemometrics or DoE user comparing two runs across a software
 upgrade has to be able to distinguish "the algorithm changed" from
-"the random seed changed". Today the codebase mixes:
-
-- unseeded ``np.random.default_rng()`` calls inside production
-  algorithms,
-- hard-coded literal seeds (``np.random.default_rng(42)``,
-  ``seed=0``) inside production algorithms,
-- well-seeded paths that thread ``random_state`` through correctly,
-- ``@tool_spec(rng={...})`` metadata that *describes* the contract
-  but enforces nothing.
-
-The result is that "this run is reproducible" is currently a vibe,
-not a guarantee. This document pins the guarantee.
+"the random seed changed". So every function that draws follows the
+rules below, and the few seeds that the library fixes itself are listed
+in one place, each with its reason.
 
 The contract
 ------------
@@ -35,7 +26,11 @@ The contract
    ``int | numpy.random.Generator | None``, read as NumPy's
    ``numpy.random.default_rng`` reads them. (`SPEC 7
    <https://scientific-python.org/specs/spec-0007/>`_ asks for the same,
-   under the name ``rng``; this package keeps ``random_state``.)
+   under the name ``rng``; this package keeps ``random_state``.) Two
+   older names do not follow the rule, and a new function does not copy
+   them: ``interactions.stability_selection`` takes ``seed``, and
+   ``DesignRegion.sample`` and ``DesignRegion.sample_frame`` take a
+   ``Generator`` as ``rng``.
 
    ::
 
@@ -65,7 +60,7 @@ The contract
    through :func:`process_improve._random.sklearn_random_state`, which
    turns a ``Generator`` into an int.
 
-3. **Hard-coded literal seeds in production code are forbidden.**
+3. **A seed fixed by the library is forbidden, with two exceptions.**
    If a function currently does
 
    ::
@@ -80,17 +75,51 @@ The contract
        def find_optimum(
            ...,
            *,
-           random_state: int | np.random.Generator | None = None,
+           random_state: int | np.random.Generator | None = 42,
        ):
            rng = check_random_state(random_state)
 
-4. **Unseeded ``default_rng()`` is forbidden except where
-   "fresh noise on every call" is the documented contract.**
-   The only such case currently is
-   ``simulation.model.simulate``'s noise term, which is part of
-   the simulator's documented behavior and is gated behind an
-   explicit ``# Fresh noise: documented behavior, not an
-   accident`` comment.
+   *A fixed internal sample* is allowed: points that stand in for a
+   grid or for an exhaustive list, such as quadrature points, the starts
+   of a search, the candidates of a region or the points of a check. It
+   must not follow the caller's seed, because two designs are then
+   compared on different points, or one region has different candidates
+   from call to call. The line above the call says so, what the sample
+   is for and why it is fixed::
+
+       # Fixed sample: quadrature points for I, the same for every design, so that designs are compared alike.
+       sample = region.sample(_REGION_SAMPLES, np.random.default_rng(_REGION_SEED))
+
+   *A fixed draw of a reference distribution* exists in a few analyses,
+   such as Lenth's margins, the Breusch-Pagan p-value and the tests of
+   an OMARS design. The seed is a number, or is made from the size of
+   the problem, so the same data give the same p-value, critical value
+   or error rate in every call. That value is an estimate from one draw:
+   it carries a Monte Carlo error, which the caller cannot see by
+   changing a seed. The line above the call names the value::
+
+       # Fixed draw: the reference distribution of the margins and p-values.
+       rng = np.random.default_rng([n_runs, n_terms])
+
+   Do not add another without asking the maintainer: a new function
+   that simulates a reference distribution takes ``random_state``.
+
+   ``tests/test_fixed_seeds.py`` lists each call of both kinds with its
+   reason (``FIXED_SAMPLES`` and ``FIXED_DRAWS``). It reads the source of
+   the package, and fails on a call that is not listed or that lacks its
+   comment.
+
+4. **An unseeded ``default_rng()`` is forbidden.** Fresh noise on
+   every call comes from ``random_state=None``, resolved by
+   ``check_random_state``. ``simulation.model.simulate`` has that
+   default on purpose: two runs of a real process at the same settings
+   do not give the same number. The global generators, ``np.random.*``
+   and Python's ``random.*``, are never drawn from or seeded, since
+   that changes the draws of the user's own program. The one exception
+   is ``_global_numpy_seed`` in ``experiments/designs_optimal.py``:
+   pyoptex draws from NumPy's global generator, so it is seeded from the
+   caller's ``random_state`` for the length of the call, and its state
+   is put back.
 
 5. **Every ``@tool_spec`` that touches an RNG MUST declare its
    contract via the ``rng=`` metadata**:
@@ -154,43 +183,18 @@ After:
         rng = check_random_state(random_state)
         ...
 
-The behavior for callers that did not pass ``random_state`` is
-preserved (``None`` falls through to an unseeded ``default_rng``).
-
-For an algorithm whose documented public behavior was "always
-seeded with 42", set ``default_seed=42`` in the
-``@tool_spec(rng=...)`` metadata and accept ``random_state=None``
-as a synonym; this preserves byte-equivalence for existing
-callers.
+A function that drew without a seed keeps that behavior: ``None`` gives
+an unseeded ``default_rng``. A function whose seed was a literal keeps
+its numbers when that literal becomes the default, in the signature
+(``random_state=42``) and as ``default_seed`` in the
+``@tool_spec(rng=...)`` metadata.
 
 What is *not* covered
 ---------------------
 
-- The unseeded noise in ``simulation.model.simulate`` is
-  deliberately *not* reproducible; that is the simulator's
-  contract.
-- The hard-coded plot seeds in ``surfaces.py`` /
-  ``design_quality.py`` (seed for plot-only jitter) are
-  in-scope for the migration but are low priority -- a plot
-  with shifted-by-one jitter is not a correctness failure.
 - Numerical reproducibility across NumPy major versions is
   out of scope (NumPy ships RNG algorithm changes on a
   documented schedule).
-
-.. _rng_open_work:
-
-Open work
----------
-
-Aspects of the contract that are not yet implemented:
-
-- Migration of the existing offenders is tracked in
-  `SEC-21 sub-item 9 <https://github.com/kgdunn/process-improve/issues/270>`_
-  (Resampler), the relevant SEC-33 sub-item
-  `(#282) <https://github.com/kgdunn/process-improve/issues/282>`_
-  (``optimization.py:564``), and
-  `ENG-08 (#290) <https://github.com/kgdunn/process-improve/issues/290>`_
-  itself for the remaining call sites.
 
 Cross-references
 ----------------

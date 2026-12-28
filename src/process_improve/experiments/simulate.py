@@ -171,7 +171,7 @@ def simulate_design_performance(
         mean = truth.mean(frame)
         studies = [
             _one_study(factors, frame.assign(y=mean + truth.sigma * noise), alpha, goal, target)
-            for noise in np.random.default_rng(seed).standard_normal((n_simulations, len(x)))
+            for noise in check_random_state(seed).standard_normal((n_simulations, len(x)))
         ]
         reports[sized] = _report(studies, truth, best, len(x))
     return {
@@ -228,6 +228,7 @@ def _one_study(
     columns = {term: _column(study, term) for term in found}
     settings = None
     if goal != "learn":
+        # Fixed sample: starts of the search, the same for every simulated study.
         settings = _optimum(study, model, goal, target, seed=0)  # type: ignore[arg-type]
     return {"method": model.method, "found": columns, "signal": model.signal, "settings": settings, "study": study}
 
@@ -385,6 +386,7 @@ def _grid(k: int) -> np.ndarray:
     levels = np.linspace(-1.0, 1.0, _GRID_LEVELS)
     if _GRID_LEVELS**k <= _LARGEST_GRID:
         return np.array(list(itertools.product(levels, repeat=k)))
+    # Fixed sample: grid points from which the true optimum is searched.
     rng = np.random.default_rng(0)
     corners = rng.choice([-1.0, 1.0], size=(_LARGEST_GRID // 2, k))
     return np.vstack([corners, rng.choice(levels, size=(_LARGEST_GRID // 2, k))])

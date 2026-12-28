@@ -1437,6 +1437,7 @@ class BioreactorSimulator:
 
         for row, (batch_id, child) in enumerate(zip(batch_ids, child_rngs, strict=True)):
             if policy == "adapted":
+                # Fixed sample: starts of the search, the same for every batch.
                 requested = self.optimal_trajectory(
                     z_block.loc[batch_id], n_knots=n_knots, n_starts=n_starts, random_state=0
                 ).trajectory

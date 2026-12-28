@@ -276,6 +276,7 @@ class UsedSets:
         random state.
         """
         n = len(self.optional)
+        # Fixed sample: sets of factors to build candidates from, the same for every random_state of the caller.
         rng = np.random.default_rng(0)
         if n <= _LISTED_FACTORS:
             every = np.array(list(itertools.product((False, True), repeat=n)), dtype=bool).reshape(2**n, n)

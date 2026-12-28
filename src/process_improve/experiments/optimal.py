@@ -3,6 +3,8 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from process_improve._random import check_random_state
+
 #: Most exchange passes over the candidates; each pass that swaps raises ``det(X'X)``.
 _MAX_PASSES = 100
 #: Random starts of the point exchange; the best design found is returned.
@@ -105,7 +107,7 @@ def index_to_replace_in_design_row(
 
 
 def point_exchange(
-    x: pd.DataFrame, number_points: int = 10, random_state: int | None = None
+    x: pd.DataFrame, number_points: int = 10, random_state: int | np.random.Generator | None = None
 ) -> tuple[pd.DataFrame, float]:
     """Choose ``number_points`` distinct rows of ``x`` that make ``det(X'X)`` large, by point exchange.
 
@@ -123,7 +125,7 @@ def point_exchange(
     number_points : int
         Number of runs to choose, at least ``x.shape[1] + 1`` (the first-order model's
         coefficients) and at most the number of distinct rows of ``x``.
-    random_state : int or None
+    random_state : int, np.random.Generator or None
         Seed for the random start.
 
     Returns
@@ -159,7 +161,7 @@ def point_exchange(
     # Continually try to pick rows from x, until it is not singular.
     # A seedable Generator (rather than the global numpy RNG) makes the
     # point-exchange result reproducible; see docs/development/reproducibility.rst.
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     starts = (_exchange_passes(x, *_random_start(x, number_points, rng)) for _ in range(_N_STARTS))
     best = min(starts, key=lambda start: start[1])  # the first of equal values, as each start draws in turn
     # Every exchange swaps one row for another, onto a unique index and only ever

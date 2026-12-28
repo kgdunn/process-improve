@@ -321,7 +321,7 @@ def materialize_model(private_state: dict[str, Any]) -> dict[str, Any]:
     factor_names = [f["name"] for f in factors]
     output_names = [o["name"] for o in outputs]
 
-    rng = np.random.default_rng(seed)
+    rng = check_random_state(seed)
 
     per_output: dict[str, dict[str, Any]] = {name: _empty_output_coefs(rng, factor_names) for name in output_names}
 

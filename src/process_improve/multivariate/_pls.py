@@ -26,7 +26,7 @@ from sklearn.utils.validation import check_is_fitted, validate_data
 from tqdm import tqdm
 
 from .._linalg import is_negligible, relative_tolerance, safe_inverse
-from .._random import sklearn_random_state
+from .._random import check_random_state, sklearn_random_state
 from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
 from ._common import (
@@ -3115,7 +3115,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         resamples: list[tuple[np.ndarray, np.ndarray | None]]
         if n_bootstrap > 0:
             method = "bootstrap"
-            rng = np.random.default_rng(random_state)
+            rng = check_random_state(random_state)
             resamples = [(rows, None) for rows in _bootstrap_rows(rng, X, Y, n_bootstrap)]
             desc = "Bootstrap"
         elif cv == "loo":

@@ -277,7 +277,8 @@ def affine_model(model: BaseEstimator, conf_level: float = 0.95) -> AffineModel:
 
 def _check_affine(affine: AffineModel, probe: Probe) -> None:
     """Refuse maps that do not reproduce the model's own predictions, T² and SPE at random points."""
-    rng = np.random.default_rng(0)  # pragma: no mutate - any points do; fixed so a failure repeats
+    # Fixed sample: points that check a function is affine; any points do, and a failure repeats.
+    rng = np.random.default_rng(0)  # pragma: no mutate - any points do
     points = affine.centre + rng.normal(size=(3, len(affine.names))) * affine.spread
     _, y, _, t2, spe = probe.diagnose(points)
     mine_y = np.array([affine.predict(p) for p in points])

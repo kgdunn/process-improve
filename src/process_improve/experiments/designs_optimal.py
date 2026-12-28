@@ -573,7 +573,8 @@ def _exchange_scale_metadata(factors: list[Factor], design: pd.DataFrame, criter
     rows = _coded_rows(factors, design, model)
     continuous = [f for f in factors if f.type != FactorType.categorical]
     region = _Region(continuous, [f for f in factors if f.type == FactorType.categorical], [])
-    rng = np.random.default_rng(0)  # a fixed sample, so the reported value does not vary between calls
+    # Fixed sample: quadrature points for I, so the value reported for a design does not vary between calls.
+    rng = np.random.default_rng(0)
     chosen = make_criterion(
         criterion, rows.shape[1], lambda: _uniform_rows(region, model, rng, np.zeros((1, len(continuous))))
     )

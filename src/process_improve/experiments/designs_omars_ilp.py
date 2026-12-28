@@ -97,6 +97,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, OptimizeResult, milp
 
+from process_improve._random import check_random_state
 from process_improve.experiments.designs_omars import _second_order_terms, is_omars
 
 logger = logging.getLogger(__name__)
@@ -1179,6 +1180,7 @@ class _SwapIndex:
         self.products = np.array([half_pool[:, i] * half_pool[:, j] for i, j in pairs], dtype=np.int64).T.reshape(
             half_pool.shape[0], len(pairs)
         )
+        # Fixed sample: the weights of a hash; every match is checked on the vectors, so any weights do.
         weights = np.random.default_rng(0).integers(1, 2**63, size=len(pairs), dtype=np.uint64)
         # Unsigned arithmetic wraps modulo 2**64, which keeps the hash linear.
         self.hashes = (self.products.astype(np.uint64) * weights).sum(axis=1, dtype=np.uint64)
@@ -1940,7 +1942,7 @@ def _search_best_omars(  # noqa: C901, PLR0912, PLR0913, PLR0915
         if coded is not None:
             _record(coded, indices, status)
         if status != _STATUS_INFEASIBLE:
-            _multistart(half, np.random.default_rng(random_state))
+            _multistart(half, check_random_state(random_state))
         if polish:
             _polish()
         if candidates:

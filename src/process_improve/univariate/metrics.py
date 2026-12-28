@@ -9,6 +9,7 @@ import pandas as pd
 from scipy.stats import shapiro, t
 
 from process_improve._linalg import is_negligible
+from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 
 if TYPE_CHECKING:
@@ -1393,7 +1394,7 @@ def tietjen_moore_test(
     two_sided: bool = True,
     alpha: float = 0.05,
     n_simulations: int = 10000,
-    random_state: int | None = None,
+    random_state: int | np.random.Generator | None = None,
 ) -> Bunch:
     """Tietjen-Moore test for a *specified* number of outliers.
 
@@ -1417,7 +1418,7 @@ def tietjen_moore_test(
         Significance level, by default 0.05.
     n_simulations : int, optional
         Number of Monte-Carlo samples used to estimate the critical value.
-    random_state : int or None, optional
+    random_state : int, np.random.Generator or None, optional
         Seed for the simulation, for reproducibility.
 
     Returns
@@ -1448,7 +1449,7 @@ def tietjen_moore_test(
     observed = _statistic(a)
 
     # Simulate the null distribution: all observations i.i.d. standard normal.
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     simulated = np.array([_statistic(rng.standard_normal(n)) for _ in range(n_simulations)])
     critical_value = float(np.quantile(simulated, alpha))
 

@@ -214,6 +214,7 @@ def _monomial_form(
     """
     for degree in range(1, MAX_DEGREE + 1):
         exponents = _exponents(len(names), degree)
+        # Fixed sample: points for an exact polynomial fit, checked by its residuals, so any points do.
         points = np.random.default_rng(degree).uniform(-2.0, 2.0, size=(2 * len(exponents) + 10, len(names)))
         terms = np.asarray(build_design_matrices([design_info], pd.DataFrame(points, columns=names))[0])
         basis = _monomials(points, exponents)

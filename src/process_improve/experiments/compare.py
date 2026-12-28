@@ -562,6 +562,7 @@ def _g_points(k: int, categorical: np.ndarray | None = None) -> tuple[np.ndarray
             grid = np.array(list(itertools.product(*axes)))
             return grid, f"a {levels}-level grid of {len(grid)} points"
     corners = np.array(list(itertools.product([-1.0, 1.0], repeat=k)))
+    # Fixed sample: points G is searched over, the same for every design, so that designs are compared alike.
     rng = np.random.default_rng(0)
     sampled = rng.uniform(-1.0, 1.0, size=(_SAMPLED_POINTS, k))
     sampled[:, mask] = rng.choice([-1.0, 1.0], size=(_SAMPLED_POINTS, two))
@@ -605,8 +606,10 @@ def _region_points(
     :func:`_ascent`). A categorical factor, which no limit names, is drawn at -1 or +1 in the
     sample, and every other point is taken at each of its two levels.
     """
+    # Fixed sample: quadrature points for I, the same for every design, so that designs are compared alike.
     sample = region.sample(_REGION_SAMPLES, np.random.default_rng(_REGION_SEED))
     if categorical is not None and categorical.any():
+        # Fixed sample: the levels of the categorical factors at those quadrature points.
         draws = np.random.default_rng(_REGION_SEED + 2).choice([-1.0, 1.0], size=(len(sample), int(categorical.sum())))
         sample[:, categorical] = draws
     grid, described = _g_points(k, categorical)
@@ -650,6 +653,7 @@ def _curved_boundary(region: DesignRegion, sample: np.ndarray) -> np.ndarray:
     rows = region._linear()
     if not rows.nonlinear or not len(sample):
         return np.empty((0, sample.shape[1]))
+    # Fixed sample: rays to the points of the boundary G is searched over, the same for every design.
     direction = np.random.default_rng(_REGION_SEED + 1).standard_normal(sample.shape)
     with np.errstate(divide="ignore", invalid="ignore"):
         reach = np.where(direction != 0, (np.sign(direction) - sample) / direction, np.inf).min(axis=1)

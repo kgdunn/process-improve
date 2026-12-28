@@ -1,5 +1,6 @@
 import ast
 import pathlib
+import random
 from functools import partial
 
 import numpy as np
@@ -377,3 +378,23 @@ def test_the_docs_of_plot_multitags_list_every_setting_with_its_default() -> Non
     literals = set(listed) - {"color_map", "html_aspect_ratio_w_over_h"}
     assert {key: ast.literal_eval(listed[key]) for key in literals} == {key: defaults[key] for key in literals}
     assert len(plot_multitags(_two_batches(), settings={"ncols": 0}).data) == 6
+
+
+def test_a_batch_plot_leaves_the_global_random_state_as_it_was() -> None:
+    """Both functions shuffled their colors after ``random.seed(13)``, so a user's own draws repeated after a plot.
+
+    The colors are those of that shuffle: the order that Python's generator, seeded with 13, gives the palette.
+    """
+    batches = {name: pd.DataFrame({"tag": [1.0, 2.0]}) for name in "abcdefg"}
+
+    def shuffled(palette: list) -> list[str]:
+        order = list(range(len(palette)))
+        random.Random(13).shuffle(order)  # noqa: S311 - not a secret
+        return [get_rgba_from_triplet(palette[i], as_string=True) for i in order]
+
+    before = random.getstate()
+    figure = plot_all_batches_per_tag(df_dict=batches, tag="tag")
+    colors = colors_per_batch_id(list(batches), {}, 2)
+    assert random.getstate() == before
+    assert [trace.line.color for trace in figure.data] == shuffled(sns.husl_palette(7))
+    assert [style["color"] for style in colors.values()] == shuffled(sns.color_palette("hls", 7))

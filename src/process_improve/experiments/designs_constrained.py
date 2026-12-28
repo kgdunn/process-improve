@@ -694,6 +694,7 @@ def search_directions(k: int, n: int | None = None) -> Iterator[np.ndarray]:
     The generator is seeded here, as the sampled grid is fixed: the candidates of a region
     do not depend on the caller's random state.
     """
+    # Fixed sample: search directions, so the candidates are the region's own, whatever the caller's seed.
     rng = np.random.default_rng(0)
     for _ in range(_SAMPLED_VERTICES if n is None else n):
         moved = rng.random(k) < rng.uniform(_SMALLEST_FRACTION_MOVED, 1.0)
@@ -1298,7 +1299,8 @@ class _ExchangeState:
     def __init__(self, f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion: Criterion) -> None:
         self.f_cand, self.f_fixed, self.rows = f_cand, f_fixed, rows.copy()
         self.weights, self.segment = criterion.weights, criterion.segment
-        self.ties = np.random.default_rng(rows)  # breaks a tie between candidates (_first_best), as the start does
+        # Fixed sample: breaks a tie between candidates (_first_best), drawn from the start, which the caller seeds.
+        self.ties = np.random.default_rng(rows)
         self.refactor()
 
     def refactor(self) -> None:
@@ -1730,7 +1732,8 @@ def _g_polish(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, region:
     With ``A = (M - a a')^-1`` after removing design row ``a``, adding candidate ``b`` gives
     ``d(r) = r' A r - (r' A b)^2 / (1 + b' A b)`` at every region row ``r`` at once.
     """
-    rows, ties = rows.copy(), np.random.default_rng(rows)  # a tie between candidates, as the row exchange breaks it
+    # Fixed sample: breaks a tie between candidates, as the row exchange does (_ExchangeState).
+    rows, ties = rows.copy(), np.random.default_rng(rows)
     for _ in range(_G_POLISH_PASSES):
         x = np.vstack([f_fixed, f_cand[rows]])
         m_inv = np.linalg.inv(x.T @ x)
