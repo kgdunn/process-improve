@@ -45,11 +45,16 @@ def doe_knowledge(
         Experimental context for design-selection queries.  Recognized keys:
 
         * ``n_factors`` (int) - number of factors
-        * ``budget`` (int) - maximum number of runs
+        * ``budget`` (int) - maximum number of runs, as the ``budget`` of ``recommend_strategy``
         * ``goal`` (str) - ``"screening"`` | ``"optimization"``
         * ``sequential`` (bool) - whether the design will be augmented later
         * ``curvature_important`` (bool)
         * ``has_hard_to_change`` (bool)
+
+        With ``n_factors`` (47 at most) and ``goal``, the design is the one
+        :func:`~process_improve.experiments.strategy.recommend_strategy` plans
+        for that stage, and never needs more runs than ``budget``:
+        ``result["recommendation"]["primary"]`` is None when none fits.
     detail_level : str, default ``"intermediate"``
         One of ``"novice"``, ``"intermediate"``, ``"expert"``.  Controls the
         depth of the returned explanations.
