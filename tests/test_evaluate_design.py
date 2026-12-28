@@ -1322,7 +1322,8 @@ class TestGoldenMetrics:
     """Regression pins to two decimals, and the same quantities worked out from the design matrix.
 
     The pins were recorded from a numpy/scipy implementation that is not in the repository.
-    ``test_the_row_follows_from_the_design_matrix`` works every one of them out again, to more digits.
+    ``test_the_row_follows_from_the_design_matrix`` works each of them out again, to more digits; the largest
+    prediction variance it holds to a window of 5% only, since the package finds it in a sample of the region.
 
     Five factors on the 11-term main-effects-plus-pure-quadratics model, all
     designs confined to [-1, 1]^5, region cuboidal with uniform sampling plus

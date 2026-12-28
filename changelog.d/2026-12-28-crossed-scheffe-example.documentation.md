@@ -1,1 +1,1 @@
-- The example of `crossed_scheffe_model` imports what it uses, so it runs as it is typed. It stopped at `Factor` (#1985).
+- The example of `crossed_scheffe_model` imports what it uses, so it runs as typed. It stopped at `Factor` (#1985).

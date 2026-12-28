@@ -3895,6 +3895,9 @@ def test_pls_simca_ldpe_missing_data(
     x_scaled = (data["X"] - np.nanmean(data["X"], axis=0)) / np.nanstd(data["X"], axis=0, ddof=1)
     written_out = _pls_nipals_as_fitted(x_scaled, _autoscaled(data["Y"]), 6, tol=1e-12, max_iter=10_000)
     _check_ldpe_columns(plsmodel, written_out, dict.fromkeys("TPWCU", 1e-6))
+    score_variance = (written_out["T"] ** 2).sum(axis=0) / (54 - 1)
+    t2 = np.cumsum(written_out["T"] ** 2 / score_variance, axis=1)
+    np.testing.assert_allclose(plsmodel.hotellings_t2_, t2, rtol=0, atol=1e-5)
 
     # How near it is to the reference, which was fitted to the COMPLETE data. The package meets that to 1e-4
     # without the gap (the test above), so all of the distance here is what one missing cell does to this

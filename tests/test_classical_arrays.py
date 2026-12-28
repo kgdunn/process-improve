@@ -136,7 +136,10 @@ def test_a_composite_design_is_rotatable_or_in_orthogonal_blocks_as_asked(k: int
 
     For that, each block with its center runs holds a part of ``sum x_i^2`` equal to its part of the runs.
     """
-    squares = _classical.ccdesign(k, center=(4, 4), alpha="rotatable", face="circumscribed") ** 2
+    design = _classical.ccdesign(k, center=(4, 4), alpha="rotatable", face="circumscribed")
+    products = design.T @ design  # a cube run with one sign wrong leaves the squares as they are, and not these
+    np.testing.assert_allclose(products, np.diag(np.diag(products)), atol=1e-12)
+    squares = design**2
     assert np.sum(squares[:, 0] ** 2) == pytest.approx(3 * np.sum(squares[:, 0] * squares[:, 1]), rel=1e-12)
     squares = _classical.ccdesign(k, center=(4, 2), alpha="orthogonal", face="circumscribed") ** 2
     cube = squares[: 2**k + 4]

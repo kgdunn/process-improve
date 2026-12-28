@@ -3311,7 +3311,9 @@ def _chance_by_hand(
     for a in range(model.n_components_):
         for k, order in enumerate(orders):
             permuted = y_left[order]
-            u = permuted[:, np.argmax((permuted**2).sum(axis=0))]
+            size = (permuted**2).sum(axis=0)
+            # The first of the columns that tie, as autoscaled ones do: the largest among them is round-off.
+            u = permuted[:, np.flatnonzero(size >= size.max() * (1 - 1e-9))[0]]
             for _ in range(passes):
                 scores = []
                 for block in scaled.values():

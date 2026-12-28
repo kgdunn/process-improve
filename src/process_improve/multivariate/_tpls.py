@@ -1506,7 +1506,8 @@ class TPLS(RegressorMixin, BaseEstimator):
         # work per group.
         # Default ("vip") feature importance: the VIP formula on the raw block loadings, S for D and P for F.
         # The tests hold both to the same formula on the loadings and R2 of another implementation, the
-        # open-source package pyphi, and hold nothing to the tables of Garcia-Munoz (2014). The opt-in
+        # open-source package pyphi with its property blocks scaled as here (nine values of the F block), and
+        # hold nothing to the tables of Garcia-Munoz (2014). The opt-in
         # "deflated" variant, exposed through `vip(method="deflated")`, instead uses the rotated loadings
         # S(V^T S)^-1 and P(P^T P)^-1; see `_feature_importance`.
         loadings_s = np.concatenate(list(self.s_loadings_d.values()))
