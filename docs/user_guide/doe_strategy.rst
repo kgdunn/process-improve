@@ -5,7 +5,7 @@ Before running any experiments, the most important question is: *"How should
 I plan my experimental program?"*  The ``recommend_strategy`` function answers
 this by generating a complete multi-stage experimental plan - screening,
 optimization, and confirmation - using deterministic decision rules collected
-from textbooks, the NIST e-Handbook and commercial software.
+from textbooks and the NIST e-Handbook.
 
 The recommender is fully deterministic: identical inputs always produce
 identical outputs.  There is no randomness and no LLM - just ~50 codified
@@ -81,15 +81,15 @@ Budget allocation
 ~~~~~~~~~~~~~~~~~
 
 When a budget is specified, runs are allocated across stages by this
-library's own rule of thumb:
+library's own rule of thumb. The first number holds without a domain, and the
+range covers the domain templates:
 
-- **Screening**: 25–40% of the budget
-- **Optimization**: 40–55% of the budget
-- **Confirmation**: 5–15% of the budget
+- **Screening**: 34% of the budget (30 to 39%)
+- **Optimization**: 56% of the budget (51 to 56%)
+- **Confirmation**: 10% of the budget (10 to 15%), and at least 3 runs
 
-Domain templates can shift these weights.  For example, fermentation
-allocates more to optimization (50%) because biological variability demands
-extra center points for reliable error estimation.
+The allocation does not size a stage by itself: when a plan has to shrink, the
+stage furthest over its fraction takes a smaller design first.
 
 When the plan does not fit the budget, its stages take smaller designs until
 it does. Runs that this leaves over go back to the stages, the stage that lost
@@ -312,7 +312,7 @@ weights.  Eight domains are available:
      - Minimizes runs for expensive, slow experiments (14–21 days).
    * - ``"pharma_formulation"``
      - DSD / Face-centered CCD
-     - ICH QbD framework; design space definition for regulatory submissions.
+     - ICH QbD guidelines; the models can support a design space, which may be proposed.
    * - ``"food_science"``
      - Fractional factorial / BBD
      - Mixture handling; avoids extreme factor combinations.
@@ -321,7 +321,7 @@ weights.  Eight domains are available:
      - Strongly quadratic responses; a rotatable CCD where the ranges are not hard limits.
    * - ``"analytical_method"``
      - Fractional factorial / CCD
-     - AQbD / ICH Q2/Q14; includes robustness study stage.
+     - AQbD / ICH Q2/Q14; names a robustness study, which it does not schedule.
    * - ``"bioprocess"``
      - Plackett-Burman / CCD
      - Scale-up considerations for bench-to-production transfer.

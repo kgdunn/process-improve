@@ -440,10 +440,13 @@ def _augment_semifold(ctx: _AugmentContext) -> dict[str, Any]:
     fold_factor = ctx.fold_on[0] if ctx.fold_on else _auto_select_fold_factor(ctx)
     fold_idx = ctx.factor_names.index(fold_factor)
 
-    # Repeat the runs at the fold factor's low level, at its high level: -1, or a categorical factor's low level
+    # Repeat the runs at the fold factor's low level, at its high level: -1, every level below 0 of a factor with no
+    # run at -1 (a design at -2 and +2), or a categorical factor's low level
     column = df[fold_factor]
-    low = -1 if pd.api.types.is_numeric_dtype(column) else _levels(column)[0]
-    fold_half = _switched(df, [fold_factor])[column == low]  # the levels are read from every run
+    low = column == (-1 if pd.api.types.is_numeric_dtype(column) else _levels(column)[0])
+    if not low.any():
+        low = column < 0
+    fold_half = _switched(df, [fold_factor])[low]  # the levels are read from every run
     augmented = pd.concat([df, fold_half], ignore_index=True)
 
     # Compute new defining relation after semifold
@@ -1623,6 +1626,9 @@ def _resolve_factor_names(design: pd.DataFrame, factor_names: list[str] | None) 
 #: The augmentations that take 0 as the middle of every numeric factor: they place runs there, or about it.
 _ABOUT_ZERO = frozenset({"add_axial_points", "add_center_points", "foldover", "semifold", "upgrade_to_rsm"})
 
+#: The augmentations that choose runs between -1 and +1. The runs they are given need not reach both ends.
+_WITHIN_ONE = frozenset({"add_runs_optimal", "add_runs_space_filling"})
+
 #: A two-level column whose middle is within this fraction of its range from 0 is centered: settings read off a
 #: plant's instruments miss the planned ones by a little.
 _OFF_CENTER = 0.1
@@ -1633,30 +1639,38 @@ def _refuse_off_center(design: pd.DataFrame, augmentation_type: str, folded: tup
 
     Levels of 0 and 1, say, put the middle of the factor at 0.5: a run at 0 repeats its low level, axial runs
     around 0 are not around the design, and a change of sign is not a change of level. A fold on named factors
-    (``folded``) changes the sign of those alone, so only they are judged.
+    (``folded``) changes the sign of those alone, so only they are judged. The augmentations that choose runs from -1
+    to +1 (:data:`_WITHIN_ONE`) can be given runs that fill one side of a factor, so they are refused only when every
+    factor has all its levels at 0 or above.
 
     Raises
     ------
     ValueError
-        If a numeric column has two levels whose middle is not 0, or more levels all on one side of 0. Mixture
-        blends are proportions, and are placed on their simplex instead.
+        If a numeric column has two levels whose middle is not 0, or more levels all on one side of 0. For an
+        augmentation of :data:`_WITHIN_ONE`, if no numeric column that varies has a level below 0. Mixture blends
+        are proportions, and are placed on their simplex instead.
     """
-    if augmentation_type not in _ABOUT_ZERO or _are_blends(design):
+    within_one = augmentation_type in _WITHIN_ONE
+    if not (within_one or augmentation_type in _ABOUT_ZERO) or _are_blends(design):
         return
     found = []
+    n_varying = 0
     for name in folded or design.columns:  # the factors that are not folded on keep their levels, whatever they are
         if not pd.api.types.is_numeric_dtype(design[name]):
             continue
         levels = np.unique(design[name].dropna().to_numpy(dtype=float).round(9)).tolist()
         if len(levels) < 2:
             continue
+        n_varying += 1
         low, high = levels[0], levels[-1]
         uneven = len(levels) == 2 and abs(low + high) / 2 > _OFF_CENTER * (high - low)
-        if uneven or low >= 0 or high <= 0:
+        off_center = low >= 0 if within_one else (uneven or low >= 0 or high <= 0)
+        if off_center:
             found.append(f"{name} ({', '.join(f'{v:g}' for v in levels[:5])}{', ...' if len(levels) > 5 else ''})")
-    if found:
+    if found and not (within_one and len(found) < n_varying):
+        places = "chooses runs from -1 to +1" if within_one else "places runs about 0"
         msg = (
-            f"{augmentation_type!r} places runs about 0, the middle of a factor in coded units (-1 to +1), and the "
+            f"{augmentation_type!r} {places}, with 0 the middle of a factor in coded units (-1 to +1), and the "
             f"levels of these columns are not centered on 0: {few_names(found)}. Pass each factor coded as "
             "(value - middle of its range) / (half its range), so that a low of 0 and a high of 1 become -1 and +1. "
             "If the columns are coded so already, and the runs do not reach both ends, pass region= with the "
@@ -1755,7 +1769,9 @@ def augment_design(  # noqa: PLR0913
         Levels not centered on 0, such as 0 and 1, are refused by the augmentations that
         place runs about 0 (``"foldover"``, ``"semifold"``, ``"add_center_points"``,
         ``"add_axial_points"`` and ``"upgrade_to_rsm"``), unless *region* gives the ranges.
-        A fold with *fold_on* judges the factors it names, and no other.
+        A fold with *fold_on* judges the factors it names, and no other. ``"add_runs_optimal"``
+        and ``"add_runs_space_filling"``, which choose runs from -1 to +1, refuse a design in
+        which no factor has a level below 0.
         Only the factor columns are augmented and returned; see *factor_names*.
         A categorical factor, whose levels are labels, is taken by
         ``"replicate"``, ``"add_center_points"`` (the center runs are spread

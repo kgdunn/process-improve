@@ -1,15 +1,25 @@
 """Tests for the multi-stage DOE budget allocation logic."""
 
+from __future__ import annotations
+
+import itertools
+import re
+from pathlib import Path
+
 import pytest
 
 from process_improve.experiments.designs import generate_design
 from process_improve.experiments.factor import Factor
+from process_improve.experiments.strategy import budget as budget_module
 from process_improve.experiments.strategy.budget import (
+    _stage_fractions,
     allocate_budget,
     estimate_confirmation_runs,
     estimate_rsm_runs,
     estimate_screening_runs,
 )
+from process_improve.experiments.strategy.domain_templates import DOMAIN_TEMPLATES
+from process_improve.experiments.strategy.engine import _n_parameters
 
 
 def _factors(k: int) -> list[Factor]:
@@ -141,9 +151,9 @@ class TestAllocateBudget:
         assert result["confirmation"] >= 0
 
     def test_tight_but_feasible_budget_emits_tight_warning(self) -> None:
-        # ideal_total is 26 here; minimum feasible is 17, so 20 is tight-but-feasible
+        # ideal_total is 26 here (8 + 15 + 3); the smallest plan is 22 (8 + 11 + 3), so 24 is tight but feasible
         result = allocate_budget(
-            total_budget=20,
+            total_budget=24,
             n_factors=4,
             needs_screening=True,
             needs_rsm=True,
@@ -183,3 +193,105 @@ class TestAllocateBudget:
         assert result["screening"] == 0
         assert result["optimization"] == 0
         assert result["confirmation"] == 12
+
+
+GRID = list(itertools.product(range(2, 13), range(1, 121), DOMAIN_TEMPLATES))
+STAGES = ("screening", "optimization", "confirmation")
+
+
+def _allocate(k: int, runs: int, domain: str, screening: bool, optimization: bool) -> dict:
+    template = DOMAIN_TEMPLATES[domain]
+    return allocate_budget(
+        runs,
+        k,
+        needs_screening=screening,
+        needs_rsm=optimization,
+        screening_design=template["screening_preference"] or "plackett_burman",
+        rsm_design=template["rsm_preference"] or "box_behnken",
+        domain_weights=template["budget_weights"],
+        min_confirmation=template["min_confirmation"],
+        n_center_points=template["min_center_points"],
+    )
+
+
+class TestTheSmallestPlanHoldsItsModels:
+    """EX7B-08: nine runs were the "minimum" for the ten coefficients of a quadratic model in three factors."""
+
+    @pytest.mark.parametrize(("screening", "optimization"), [(True, True), (True, False), (False, True)])
+    def test_every_stage_has_a_run_for_each_coefficient_and_the_total_is_kept_or_flagged(
+        self, screening: bool, optimization: bool
+    ) -> None:
+        for k, runs, domain in GRID:
+            result = _allocate(k, runs, domain, screening, optimization)
+            where = (k, runs, domain, result)
+            kept = _factors(min(k, 3) if screening else k)
+            if optimization:
+                assert result["optimization"] >= _n_parameters(kept, "quadratic") + 1, where
+            if screening:
+                assert result["screening"] >= _n_parameters(_factors(k), "main_effects"), where
+            assert result["confirmation"] >= 3, where
+            assert result["total"] == sum(result[stage] for stage in STAGES), where
+            assert result["over_budget"] == (result["total"] > runs), where
+            assert result["over_budget"] or result["total"] == runs, where
+            if result["over_budget"]:
+                assert result["is_tight"], where
+                (warning,) = result["warnings"]
+                assert f"needs {result['total']} runs" in warning, where
+                assert f"{result['total'] - runs} more than the budget" in warning, where
+
+    @pytest.mark.parametrize("k", [3, 7, 8, 11, 12])
+    def test_the_smallest_screening_is_the_smallest_design_generate_design_builds_for_main_effects(
+        self, k: int
+    ) -> None:
+        built = generate_design(_factors(k), design_type="plackett_burman", n_center_points=0)
+        assert _allocate(k, 1, "general", True, False)["screening"] == built.n_runs
+
+    def test_the_smallest_optimization_can_be_built(self) -> None:
+        runs = _allocate(3, 1, "general", False, True)["optimization"]
+        built = generate_design(_factors(3), design_type="d_optimal", model_type="quadratic", budget=runs)
+        assert (runs, built.n_runs) == (11, 11)  # ten coefficients and one run more
+
+    def test_a_supersaturated_screening_keeps_its_own_size(self) -> None:
+        result = allocate_budget(9, 10, needs_screening=True, needs_rsm=False, screening_design="supersaturated")
+        assert (result["screening"], result["confirmation"], result["over_budget"]) == (6, 3, False)
+
+    def test_a_tight_budget_cuts_the_confirmation_before_a_stage_loses_its_model(self) -> None:
+        # Pharma asks for 5 confirmation runs: 4 + 11 + 5 = 20 runs, and 18 hold the two models and 3.
+        result = _allocate(3, 18, "pharma_formulation", True, True)
+        assert [result[stage] for stage in STAGES] == [4, 11, 3]
+
+    def test_no_budget_is_never_over_budget(self) -> None:
+        assert allocate_budget(None, 5, needs_screening=True, needs_rsm=True)["over_budget"] is False
+
+
+def _documented_fractions(text: str) -> dict[str, tuple[int, int, int]]:
+    """Return ``(default, lowest, highest)`` in percent for each stage a text lists."""
+    pattern = r"- \**(Screening|Optimization|Confirmation)\**:\s+(\d+) ?%[^(]*\((\d+) to (\d+) ?%"
+    return {m[1].lower(): (int(m[2]), int(m[3]), int(m[4])) for m in re.finditer(pattern, text)}
+
+
+@pytest.mark.parametrize("source", ["module docstring", "user guide"])
+def test_the_documented_fractions_are_the_ones_the_code_gives(source: str) -> None:
+    """The docstring gave 25 to 40, 40 to 55 and 5 to 15 percent, and the default split gave 33, 57 and 10."""
+    page = Path(__file__).parents[1] / "docs" / "user_guide" / "doe_strategy.rst"
+    text = budget_module.__doc__ if source == "module docstring" else page.read_text(encoding="utf-8")
+    documented = _documented_fractions(text or "")
+    default = _stage_fractions()
+    domains = [_stage_fractions(template["budget_weights"]) for template in DOMAIN_TEMPLATES.values()]
+    assert documented == {
+        stage: (
+            round(100 * default[stage]),
+            round(100 * min(d[stage] for d in domains)),
+            round(100 * max(d[stage] for d in domains)),
+        )
+        for stage in STAGES
+    }
+
+
+@pytest.mark.parametrize("domain", DOMAIN_TEMPLATES)
+def test_a_large_budget_is_split_in_those_fractions(domain: str) -> None:
+    result = _allocate(5, 10_000, domain, True, True)
+    fractions = _stage_fractions(DOMAIN_TEMPLATES[domain]["budget_weights"])
+    assert sum(fractions.values()) == pytest.approx(1)
+    for stage in STAGES:
+        assert result[stage] / 10_000 == pytest.approx(fractions[stage], abs=2e-4)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import itertools
 import json
+import re
 from typing import Any
 
 import numpy as np
@@ -12,6 +13,7 @@ import pytest
 
 from process_improve.experiments import generate_design
 from process_improve.experiments.factor import Factor, Response
+from process_improve.experiments.strategy.domain_templates import DOMAIN_TEMPLATES
 from process_improve.experiments.strategy.engine import recommend_strategy
 
 #: One text for each level of confidence the engine reads, and one that names a factor.
@@ -142,3 +144,126 @@ class TestTheOptimizationAfterAScreeningIsANewDesign:
         reasoning = " ".join(_plan(7, domain="fermentation")["reasoning"])
         assert "reuses screening runs" not in reasoning
         assert "a plan counts every CCD as a new design" in reasoning
+
+
+#: What a plan's texts call a design, by the design type of the stage they speak of.
+DESIGN_WORDS = {
+    "ccd": r"CCD",
+    "box_behnken": r"Box-Behnken",
+    "d_optimal": r"D-optimal",
+    "dsd": r"[Dd]efinitive [Ss]creening",
+    "plackett_burman": r"Plackett-Burman",
+    "fractional_factorial": r"fractional factorial",
+    "supersaturated": r"supersaturated",
+}
+
+
+def _significant_factors(plan: dict[str, Any]) -> dict[str, set[tuple[int, int]]]:
+    """Read, from each place a plan states it, how many significant factors its screening is to find."""
+    screening = plan["stages"][0]
+    found: dict[str, set[tuple[int, int]]] = {}
+    criteria = screening["success_criteria"]
+    found["criteria"] = {(criteria["min_significant_factors"], criteria["max_significant_factors"])}
+    conditions = [rule["condition"] for rule in screening["transition_rules"]]
+    ranges = [re.fullmatch(r"(\d+)-(\d+) significant factors identified", c) for c in conditions]
+    (none_low, none_high), proceed = [(int(m[1]), int(m[2])) for m in ranges if m]
+    found["rules"] = {proceed}
+    found["rule before"] = {(none_high + 1, proceed[1])} if none_low == 0 else set()
+    above = [re.fullmatch(r"(\d+)\+ significant factors identified", c) for c in conditions]
+    found["rule after"] = {(proceed[0], int(m[1]) - 1) for m in above if m}
+    text = " ".join(plan["assumptions"])
+    found["assumption"] = {
+        (int(low), int(high)) for low, high in re.findall(r"identify (\d+)-(\d+) significant factors", text)
+    }
+    return found
+
+
+def _contradictions(plan: dict[str, Any], k: int) -> list[str]:
+    """Every fact that two texts of a plan give two ways."""
+    found = []
+    stages = plan["stages"]
+    screens = stages[0]["stage_name"].startswith("Screening")
+    if screens:
+        counts = _significant_factors(plan)
+        if len(set().union(*counts.values())) > 1 or not counts["assumption"]:
+            found.append(f"significant factors: {counts}")
+    for stage in stages:
+        # The first design a reason names is the stage's own; a Box-Behnken design is then compared with a CCD.
+        named = {t: m.start() for t, words in DESIGN_WORDS.items() if (m := re.search(words, stage["purpose"]))}
+        if named and min(named, key=named.__getitem__) != stage["design_type"]:
+            found.append(f"{stage['design_type']} is described as {named}")
+        sizes = re.findall(r": (\d+) runs for the (\d+) coefficients", stage["purpose"])
+        n_terms = (len(stage["factors"]) + 1) * (len(stage["factors"]) + 2) // 2
+        if any((int(runs), int(terms)) != (stage["estimated_runs"], n_terms) for runs, terms in sizes):
+            found.append(f"{stage['estimated_runs']} runs, {n_terms} coefficients: {sizes}")
+    risks = [risk for risk in plan["risks"] if "may miss important interactions" in risk]
+    expected = k >= 8 and screens
+    if len(risks) != expected or any(not re.search(DESIGN_WORDS[stages[0]["design_type"]], r) for r in risks):
+        found.append(f"risks {risks} of a plan whose first stage is {stages[0]['design_type']}")
+    planned = {stage["design_type"] for stage in stages}
+    for alternative in plan["alternative_strategies"]:
+        same = alternative.startswith(("Definitive", "Full")) and (
+            "dsd" if alternative.startswith("Definitive") else "full_factorial"
+        )
+        if same in planned:
+            found.append(f"{same} is planned, and is an alternative: {alternative}")
+    return found
+
+
+class TestAPlanGivesOneNumberForOneFact:
+    """EX7B-14: one plan asked for 1 significant factor, called 0-1 a failure and expected 2-4."""
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("domain", DOMAIN_TEMPLATES)
+    @pytest.mark.parametrize("goal", ["no response", "maximize"])
+    def test_no_plan_contradicts_itself(self, domain: str, goal: str) -> None:
+        wrong = {
+            (k, budget): faults
+            for k in range(2, 13)
+            for budget in (None, *range(8, 121, 4))
+            if (faults := _contradictions(_plan(k, goal=goal, budget=budget, domain=domain), k))
+        }
+        assert not wrong
+
+    @pytest.mark.parametrize("prior", ["none", "validated"])
+    @pytest.mark.parametrize("budget", [16, 24, 40])
+    def test_nor_does_one_with_a_hard_to_change_factor(self, prior: str, budget: int) -> None:
+        for k in (3, 5, 8):
+            plan = _plan(k, prior, budget=budget, hard_to_change_factors=["A"])
+            assert _contradictions(plan, k) == []
+
+    def test_a_stage_a_budget_makes_d_optimal_gives_its_own_reason(self) -> None:
+        """The stage kept the run comparison of the Box-Behnken design it no longer was."""
+        before, stage = (_plan(3, "validated", budget=budget)["stages"][0] for budget in (None, 16))
+        assert (before["design_type"], stage["design_type"], stage["estimated_runs"]) == (
+            "box_behnken",
+            "d_optimal",
+            13,
+        )
+        assert "Box-Behnken" in before["purpose"]
+        assert "A D-optimal design takes the size the plan has room for: 13 runs for the 10 coef" in stage["purpose"]
+        assert "all 3 factors" in stage["purpose"]
+
+    @pytest.mark.parametrize("k", [6, 8, 9, 12])
+    def test_the_screening_alternative_has_the_runs_of_the_stage_it_would_be(self, k: int) -> None:
+        """Eight factors were offered a 17-run definitive screening design, and the stage the engine plans has 21."""
+        (alternative,) = [
+            text
+            for text in _plan(k, domain="fermentation")["alternative_strategies"]
+            if text.startswith("Definitive Screening Design")
+        ]
+        stage = _plan(k)["stages"][0]
+        assert stage["design_type"] == "dsd"
+        assert f"({stage['estimated_runs']} runs)" in alternative
+
+    def test_a_factor_of_three_labels_is_offered_no_design_that_cannot_take_it(self) -> None:
+        label = Factor(name="Supplier", type="categorical", levels=["a", "b", "c"])
+        for k in (4, 7):
+            plan = recommend_strategy(factors=[label, *_factors(k)], responses=GOALS["maximize"])
+            assert not [t for t in plan["alternative_strategies"] if t.startswith(("Definitive", "Full factorial"))]
+            two = recommend_strategy(
+                factors=[Factor(name="Supplier", type="categorical", levels=["a", "b"]), *_factors(k)],
+                responses=GOALS["maximize"],
+                domain="fermentation",
+            )
+            assert [t for t in two["alternative_strategies"] if t.startswith(("Definitive", "Full factorial"))]

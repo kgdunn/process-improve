@@ -7,8 +7,8 @@ adjustments, and domain-specific advice.  Templates are Python dicts
 (not YAML) because they encode algorithmic adjustments, not reference data.
 
 Sources:
-    - ICH Q8/Q9/Q10 for pharma QbD
-    - Stat-Ease SCOR framework
+    - ICH Q8(R2), Q9, Q10 and Q14 for pharmaceutical development and analytical methods
+    - Vander Heyden and others (2001), J. Pharm. Biomed. Anal. 24, 723, for robustness tests
     - NIST Engineering Statistics Handbook section 5.3.3
     - Montgomery, *Design and Analysis of Experiments*, 10th ed.
 """
@@ -16,6 +16,8 @@ Sources:
 from __future__ import annotations
 
 from typing import Any
+
+from process_improve.experiments.strategy.budget import _stage_fractions
 
 # ---------------------------------------------------------------------------
 # Template structure
@@ -36,6 +38,9 @@ from typing import Any
 #   soft_range_considerations : list[str] - warnings that hold only when no factor's range is a
 #       hard limit (Factor.hard_limits), appended to the risks after the special considerations
 
+#: What the split of a budget is without a domain, in percent.
+_DEFAULT_SPLIT = ", ".join(f"{100 * fraction:.0f}% {stage}" for stage, fraction in _stage_fractions().items())
+
 DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
     "pharma_formulation": {
         "screening_preference": "dsd",
@@ -47,22 +52,23 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
         "notes": {
             "novice": (
                 "Pharmaceutical formulation studies follow Quality by Design (QbD) principles. "
-                "Regulatory submissions also need the design space defined, from the models these stages fit. "
+                "The models these stages fit can support a design space, which the applicant may propose to the "
+                "regulator (ICH Q8(R2)). "
                 "Factors are called Critical Process Parameters (CPPs) or Critical Material "
                 "Attributes (CMAs), and responses are Critical Quality Attributes (CQAs)."
             ),
             "intermediate": (
-                "Per ICH Q8, the experimental strategy should map the design space - the "
-                "multidimensional region of factor settings that provides acceptable quality. "
-                "Face-centered CCD is preferred for RSM because it stays within physical bounds, "
-                "which is important for regulatory acceptance. DSD screening efficiently detects "
-                "curvature in drug release or dissolution profiles."
+                "ICH Q8(R2) defines a design space as the combination of input variables and process parameters "
+                "demonstrated to provide assurance of quality; the applicant may propose one, and the regulator "
+                "assesses it. Face-centered CCD is preferred for RSM because every run stays within the factor "
+                "ranges. DSD screening runs each factor at three levels, so it can detect curvature in drug "
+                "release or dissolution profiles."
             ),
         },
         "extra_stages": ["risk_assessment", "design_space", "robustness"],
         "special_considerations": [
-            "Regulatory requirements (ICH Q8/Q9/Q10) may require additional documentation.",
-            "Design space definition is needed for process validation.",
+            "A regulatory submission may need additional documentation (see ICH Q8(R2), Q9 and Q10).",
+            "A design space may be proposed (ICH Q8(R2)): it then holds only over the ranges these stages study.",
             "Consider mixture constraints if formulation components must sum to 100%.",
         ],
     },
@@ -82,8 +88,8 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
             "intermediate": (
                 "Fermentation has high biological variability, so extra center points (5+) are "
                 "recommended for reliable error estimation. A CCD is preferred over BBD: its "
-                "two-level part can be the runs of a two-level screening design in the same factors, "
-                "though a plan counts every CCD as a new design. "
+                "two-level part can be the runs of the screening, but only when the screening was a two-level "
+                "factorial in the same factors and ranges, and a plan counts every CCD as a new design. "
                 "Long experiment times (days to weeks) make run efficiency critical."
             ),
         },
@@ -135,9 +141,10 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
                 "co-solvent percentage, and particle size."
             ),
             "intermediate": (
-                "The plan's CCD is face-centered, so every run stays inside the factor ranges. Where the "
-                "ranges are not hard limits, a rotatable CCD (alpha='rotatable') gives uniform prediction "
-                "variance across the region, which matters when the optimum may be near its boundary. "
+                "A CCD in a plan is face-centered, so every run stays inside the factor ranges. Where the "
+                "ranges are not hard limits, a rotatable CCD (alpha='rotatable') is an alternative: its "
+                "prediction variance is the same at every point at the same distance from the center, and "
+                "still changes with that distance. "
                 "Extraction yield curves are often strongly quadratic."
             ),
         },
@@ -145,8 +152,8 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
         "special_considerations": ["Extraction processes often have strongly quadratic responses."],
         "soft_range_considerations": [
             (
-                "A rotatable CCD predicts better at the region boundaries than the face-centered one the plan uses; "
-                "its axial runs go beyond the ranges."
+                "A rotatable CCD predicts better on average at the region boundaries than a face-centered one, the "
+                "kind a plan uses; its axial runs go beyond the ranges."
             ),
         ],
     },
@@ -164,15 +171,19 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
                 "column temperature, pH, and injection volume."
             ),
             "intermediate": (
-                "A robustness study is typically the final stage, verifying that the method "
-                "performs within specification when factors vary within normal operating ranges. "
-                "Fractional factorials at resolution IV are standard for robustness screening."
+                "A robustness study varies the method's parameters deliberately, and is usually made during "
+                "development (ICH Q14). Its design is a two-level Plackett-Burman or fractional factorial "
+                "design, read for its main effects, with two-factor interactions taken as negligible (Vander "
+                "Heyden and others, 2001, J. Pharm. Biomed. Anal. 24, 723)."
             ),
         },
         "extra_stages": ["scouting", "robustness"],
         "special_considerations": [
-            "AQbD / ICH Q2/Q14 framework requires method robustness verification.",
-            "Robustness study is typically a fractional factorial at resolution IV.",
+            "Evaluating the robustness of the method is part of its development (ICH Q14).",
+            (
+                "A robustness test usually takes a two-level Plackett-Burman or fractional factorial design (Vander "
+                "Heyden and others, 2001): at resolution III an interaction that is not negligible biases main effects."
+            ),
             "System suitability criteria should be defined before starting.",
         ],
     },
@@ -245,9 +256,9 @@ DOMAIN_TEMPLATES: dict[str, dict[str, Any]] = {
                 "budget, and whether you have prior knowledge about which factors matter."
             ),
             "intermediate": (
-                "The strategy follows the Stat-Ease SCOR framework: Screening, "
-                "Characterization, Optimization, Ruggedness/Robustness. Budget is allocated "
-                "roughly 25-40% screening, 40-55% optimization, 5-15% confirmation."
+                "A plan has up to three stages: screening, optimization and confirmation. It has no separate "
+                "stage to study interactions after the screening, and no robustness study. A budget is "
+                f"allocated {_DEFAULT_SPLIT}, before each stage takes the size of a design."
             ),
         },
         "extra_stages": [],

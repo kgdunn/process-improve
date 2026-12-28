@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import operator as _op
 import re
+from numbers import Integral
 from pathlib import Path
 from typing import Any
 
@@ -327,27 +328,184 @@ def _keyword_search(graph: KnowledgeGraph, query: str) -> list[tuple[str, str, i
 # ---------------------------------------------------------------------------
 
 
+#: Most factors a context may have for a design to be planned: as many as the Plackett-Burman entry gives.
+#: Planning builds the designs, which takes seconds beyond this.
+_MOST_FACTORS = 47
+
+#: A context key that recommend_strategy has no input for, so a rule that asks for it answers in its place.
+_CURVATURE = "curvature_important"
+
+
+def _whole(context: dict[str, Any], key: str) -> int | None:
+    """Return ``context[key]`` as a count, or None when it is not given.
+
+    Raises
+    ------
+    ValueError
+        If it is anything but a positive whole number.
+    """
+    value = context.get(key)
+    if value is None:
+        return None
+    if isinstance(value, float) and value.is_integer():  # 7.0, as JSON can give a count
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+        raise ValueError(f"context[{key!r}] must be a positive whole number; got {value!r}.")
+    return int(value)
+
+
+def _strategy_for(context: dict[str, Any], n_factors: int, budget: int | None) -> dict[str, Any]:
+    """Return the plan of ``recommend_strategy`` for a context: continuous factors, and one response to optimize.
+
+    ``sequential`` False says that the study is one design with no screening before it, which the planner does for
+    factors that prior knowledge has confirmed. From eight factors on it is left to screen them first.
+    """
+    from process_improve.experiments.factor import Factor, Response, ResponseGoal  # noqa: PLC0415
+    from process_improve.experiments.strategy.engine import recommend_strategy  # noqa: PLC0415
+
+    optimize = context["goal"] == "optimization"
+    one_design = optimize and context.get("sequential") is False and n_factors <= 7
+    factors = [Factor(name=f"X{i + 1}", low=-1, high=1) for i in range(n_factors)]
+    return recommend_strategy(
+        factors=factors,
+        responses=[Response(name="y", goal=ResponseGoal.maximize)] if optimize else None,
+        budget=budget,
+        hard_to_change_factors=["X1"] if context.get("has_hard_to_change") else None,
+        prior_knowledge="The effects of the factors are confirmed." if one_design else None,
+    )
+
+
+def _runs_needed(design: str, n_factors: int) -> float:
+    """Return the runs a design that a rule names needs for the factors; infinite when there is none for them."""
+    from process_improve.experiments.strategy.budget import (  # noqa: PLC0415
+        estimate_rsm_runs,
+        estimate_screening_runs,
+    )
+
+    if design == "box_behnken" and not 3 <= n_factors <= 7:
+        return float("inf")
+    estimate = estimate_rsm_runs if design in ("ccd", "box_behnken", "d_optimal") else estimate_screening_runs
+    return estimate(n_factors, design)
+
+
+def _rule_result(rule: DecisionRuleNode, detail_level: str, n_factors: int = 0, budget: int | None = None) -> dict:
+    """Return a rule as a result, without the alternatives that need more runs than ``budget``."""
+    recommend = dict(rule.recommend)
+    if budget is not None:
+        recommend["alternatives"] = [
+            option
+            for option in recommend.get("alternatives", [])
+            if _runs_needed(option["design"], n_factors) <= budget
+        ]
+    return {
+        "type": "decision_rule",
+        "id": rule.id,
+        "description": rule.description,
+        "recommendation": recommend,
+        "explanation": _extract_detail(rule.explanation, detail_level),
+    }
+
+
+def _stage_for(plan: dict[str, Any], goal: str) -> dict[str, Any]:
+    """Return the stage of a plan that answers the goal."""
+    stages = [s for s in plan["stages"] if s["stage_name"] != "Confirmation"]
+    return stages[-1] if goal == "optimization" else stages[0]
+
+
+def _budget_that_holds(context: dict[str, Any], n_factors: int, runs: int) -> int:
+    """Return a budget, from ``runs`` on, that holds the design planned for that budget."""
+    while (needed := _stage_for(_strategy_for(context, n_factors, runs), context["goal"])["estimated_runs"]) > runs:
+        runs = needed  # a larger budget can bring a larger design: 13 runs, and then 21, for nine factors
+    return runs
+
+
+def _planned_result(
+    plan: dict[str, Any], context: dict[str, Any], n_factors: int, budget: int | None
+) -> dict[str, Any]:
+    """Return the design a plan has for the goal as a result, or no design when it needs more runs than ``budget``."""
+    stage = _stage_for(plan, context["goal"])
+    runs, total = stage["estimated_runs"], plan["total_estimated_runs"]
+    whole = ", ".join(
+        f"{s['stage_name'].lower()} {s['design_type']} ({s['estimated_runs']} runs)" for s in plan["stages"]
+    )
+    recommendation: dict[str, Any] = {"primary": stage["design_type"], "alternatives": []}
+    if budget is not None and runs > budget:
+        recommendation["primary"] = None
+        recommendation["rationale"] = (
+            f"The plan for this study has no design that fits {budget} runs: a budget of "
+            f"{_budget_that_holds(context, n_factors, runs)} runs holds one. Raise the budget or study fewer factors."
+        )
+    else:
+        kept = len(stage["factors"])
+        of_these = f", for the {kept} factors it assumes the screening finds" if kept < n_factors else ""
+        over = f", more than the budget of {budget}" if budget is not None and total > budget else ""
+        recommendation["rationale"] = (
+            f"The {stage['stage_name'].lower()} stage of the plan recommend_strategy gives{of_these}. The plan is "
+            f"{total} runs in all{over}: {whole}."
+        )
+        recommendation["runs"] = runs
+        recommendation["design_params"] = stage["design_params"]
+    return {
+        "type": "decision_rule",
+        "id": "recommend_strategy",
+        "description": "What recommend_strategy plans for this number of factors, goal and budget",
+        "recommendation": recommendation,
+        "explanation": stage["purpose"],
+    }
+
+
+def _select_for_context(graph: KnowledgeGraph, context: dict[str, Any], detail_level: str) -> list[dict[str, Any]]:
+    """Return the rules a context meets whose design fits the budget, and the design ``recommend_strategy`` plans.
+
+    Without a number of factors and a goal there is nothing to plan, and every rule the context meets is returned.
+    The plan is left out where a rule that fits names another design: that rule answers. It answers alone when no
+    rule fits, and for a hard-to-change factor, which no rule but its own allows for.
+    """
+    context = {key: value for key, value in context.items() if value is not None}
+    n_factors = _whole(context, "n_factors")
+    budget = _whole(context, "budget")
+    goal = context.get("goal")
+    rules = [rule for rule in graph.decision_rules if _match_all_conditions(rule.conditions, context)]
+    if n_factors is None or goal not in ("screening", "optimization"):
+        return [_rule_result(rule, detail_level) for rule in rules]
+    limit = float("inf") if budget is None else budget
+    if n_factors > _MOST_FACTORS:  # no plan: planning builds the designs
+        rules = [rule for rule in rules if _runs_needed(rule.recommend["primary"], n_factors) <= limit]
+        return [_rule_result(rule, detail_level, n_factors, budget) for rule in rules]
+
+    split_plot = bool(context.get("has_hard_to_change"))
+    fitting = [rule for rule in rules if not split_plot and _runs_needed(rule.recommend["primary"], n_factors) <= limit]
+    # The planner has no input for a wish to see curvature, so a rule that asks for it goes before the others.
+    fitting = [rule for rule in fitting if any(c["key"] == _CURVATURE for c in rule.conditions)] or fitting
+    planned = _planned_result(_strategy_for(context, n_factors, budget), context, n_factors, budget)
+    primary = planned["recommendation"]["primary"]
+    if fitting:
+        same = all(rule.recommend["primary"] == primary for rule in fitting)
+        return [
+            *(_rule_result(rule, detail_level, n_factors, budget) for rule in fitting),
+            *([planned] if same else []),
+        ]
+    if primary is None:
+        named = [option for rule in rules for option in rule.recommend.get("alternatives", [])]
+        planned["recommendation"]["alternatives"] = [
+            option for option in named if _runs_needed(option["design"], n_factors) <= limit
+        ]
+    agreeing = [rule for rule in rules if rule.recommend["primary"] == primary]
+    return [*(_rule_result(rule, detail_level, n_factors, budget) for rule in agreeing), planned]
+
+
 def query_design_selection(
     graph: KnowledgeGraph,
     query: str,
     context: dict[str, Any] | None,
     detail_level: str,
 ) -> list[dict[str, Any]]:
-    """Find matching decision rules based on context and/or keyword search."""
-    results: list[dict[str, Any]] = []
+    """Return the design for a context, as ``recommend_strategy`` plans it, or else the design types a query finds.
 
-    if context:
-        results.extend(
-            {
-                "type": "decision_rule",
-                "id": rule.id,
-                "description": rule.description,
-                "recommendation": rule.recommend,
-                "explanation": _extract_detail(rule.explanation, detail_level),
-            }
-            for rule in graph.decision_rules
-            if _match_all_conditions(rule.conditions, context)
-        )
+    With ``n_factors`` and a ``goal`` in *context*, no result has a design that needs more runs than the ``budget``:
+    the rules that fit answer, and the plan where there is none. ``recommendation["primary"]`` is None when none fits.
+    """
+    results = _select_for_context(graph, context, detail_level) if context else []
 
     # If no context matches or no context provided, fall back to keyword search
     if not results and query:
