@@ -62,10 +62,11 @@ maximize over points drawn uniformly from the mixture-process
 from __future__ import annotations
 
 import ast
+import functools
 import itertools
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -76,17 +77,19 @@ from patsy import categorical as patsy_categorical
 
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import count_rules, without_count_rules
+from process_improve.experiments._criterion_report import ReportedModel
 from process_improve.experiments._rules import names_categorical
 from process_improve.experiments.designs_constrained import (
+    _N_G_REGION_SAMPLES,
     ConstrainedOptions,
     _factor_names,
     _Region,
     build_candidates,
-    criterion_metadata,
     fedorov_exchange,
     make_criterion,
     nfkc,
     parse_constraint,
+    region_criterion_metadata,
 )
 from process_improve.experiments.designs_mixture_constrained import (
     SCHEFFE_DEGREE,
@@ -172,6 +175,9 @@ class Atom:
             values = np.asarray(data[self.names[0]], dtype=float)
         return values[:, None]
 
+
+#: The degree of each kind of atom as a polynomial in the factors.
+_ATOM_DEGREE = {"plain": 1, "square": 2, "cubic": 3, "categorical": 0}
 
 #: A model term: the product of its atoms. The empty term is the intercept.
 Term = tuple[Atom, ...]
@@ -310,6 +316,10 @@ class MixtureProcessModel:
     def has_squares(self) -> bool:
         """True when a term holds a squared process factor, which then needs three levels."""
         return any(atom.power == "square" for term in self.terms for atom in term)
+
+    def degree(self, names: Collection[str]) -> int:
+        """Return the model's degree in the factors ``names`` together: a square counts 2, a cubic difference 3."""
+        return max(sum(_ATOM_DEGREE[a.power] for a in term if set(a.names) <= set(names)) for term in self.terms)
 
     def formula_rhs(self) -> str:
         """Return the right-hand side of the model's formula, without an intercept: ``"-1 + x1 + x2 + ..."``."""
@@ -618,6 +628,8 @@ def mixture_process_design(
         If a constraint names both kinds of factor or a categorical factor, the region is
         empty, or the candidates cannot support the model.
     """
+    from process_improve.experiments.region import DesignRegion  # noqa: PLC0415  region imports this module
+
     opts = options if options is not None else ConstrainedOptions(model_type="interactions")
     mixture = [f for f in factors if f.type == FactorType.mixture]
     process = [f for f in factors if f.type != FactorType.mixture]
@@ -642,10 +654,11 @@ def mixture_process_design(
         refuse_budget_below_model(budget, p, repr(model.name))
     budget = p + _EXTRA_RUNS if budget is None else budget
 
-    def region_rows() -> np.ndarray:
-        return model.matrix(_region_sample(factors, constraints, _N_REGION_SAMPLES, rng))
+    @functools.cache  # one draw, for the search and for the report of its design
+    def sample() -> dict[str, np.ndarray]:
+        return _region_sample(factors, constraints, _N_REGION_SAMPLES, rng)
 
-    criterion = make_criterion(opts.criterion, p, region_rows, f_pool)
+    criterion = make_criterion(opts.criterion, p, lambda: model.matrix(sample()), f_pool)
     rows, value = fedorov_exchange(f_pool, budget, np.empty((0, p)), rng, criterion)
     meta = {
         "backend": "candidate_exchange",
@@ -662,6 +675,20 @@ def mixture_process_design(
         "n_candidates": len(points),
         "constraints": [c.expression for c in constraints],
         "constraints_enforced": True,
-        **criterion_metadata(criterion, value),
+        **region_criterion_metadata(
+            criterion,
+            value,
+            f_pool[rows],
+            lambda: ReportedModel(
+                DesignRegion(factors, constraints),
+                {name: np.array(values, dtype=object) for name, values in levels.items()},
+                model.matrix,
+                max(model.degree(names) for names in ([f.name for f in mixture], [f.name for f in process])),
+            ),
+            lambda: [
+                _columns(factors, points),
+                {name: column[:_N_G_REGION_SAMPLES] for name, column in sample().items()},
+            ],
+        ),
     }
     return points[rows], meta

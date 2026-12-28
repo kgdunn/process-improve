@@ -90,6 +90,10 @@ _START_DRAWS = 50
 class SplitPlotOptions:
     r"""How a split-plot design is searched for.
 
+    The defaults are an interactions model and a variance ratio of 0.5, as ``generate_design`` uses;
+    :class:`StripPlotOptions` and :class:`SplitSplitPlotOptions` default to main effects and ratios of 1.0, and
+    the cost-aware functions to a quadratic model and 1.0.
+
     Attributes
     ----------
     criterion : str
@@ -194,7 +198,9 @@ def split_plot_design(
     -------
     tuple[numpy.ndarray, dict]
         The design, one run per row in whole-plot order (continuous factors coded, categorical
-        factors as their labels), and metadata: ``optimality_criterion``, ``model_type``,
+        factors as their labels). The order is the search's and is not randomized: before running, put
+        the whole plots in random order, and the runs in random order within each whole plot. Then
+        metadata: ``optimality_criterion``, ``model_type``,
         ``backend`` (``"split_plot_exchange"``), ``hard_to_change``, ``whole_plot`` (each run's
         whole plot, from 0), ``n_whole_plots``, ``whole_plot_variance_ratio``, ``n_starts``, and
         the criterion of the design on :math:`M = X^T V^{-1} X`: ``log_det_information`` for D,
@@ -581,6 +587,9 @@ class StripPlotLayout:
 class StripPlotOptions:
     r"""How a two-way split-plot design is searched for.
 
+    The defaults are a main-effects model and variance ratios of 1.0; ``generate_design(crossed=True)`` gives this
+    search an interactions model and ratios of 0.5, which are also the defaults of :class:`SplitPlotOptions`.
+
     Attributes
     ----------
     criterion : str
@@ -664,7 +673,8 @@ def strip_plot_design(
     -------
     tuple[numpy.ndarray, dict]
         The design, one run per row in the order of ``layout.cells`` (continuous factors coded,
-        categorical factors as their labels), and metadata: ``optimality_criterion``,
+        categorical factors as their labels). The order is not randomized: before running, put
+        the rows and the columns in random order. Then metadata: ``optimality_criterion``,
         ``model_type``, ``backend`` (``"strip_plot_exchange"``), ``row_factors``,
         ``column_factors``, ``row`` and ``column`` (each run's), ``row_variance_ratio``,
         ``column_variance_ratio``, ``n_starts``, ``constraints_enforced`` with limits,
@@ -745,6 +755,10 @@ class SplitSplitPlotLayout:
 class SplitSplitPlotOptions:
     r"""How a split-split-plot design is searched for.
 
+    The defaults are a main-effects model and variance ratios of 1.0; ``generate_design`` with
+    ``very_hard_to_change`` gives this search an interactions model and ratios of 0.5, which are also the defaults
+    of :class:`SplitPlotOptions`.
+
     Attributes
     ----------
     criterion : str
@@ -808,7 +822,9 @@ def split_split_plot_design(
     -------
     tuple[numpy.ndarray, dict]
         The design, one run per row in the order of ``layout.plots`` (continuous factors coded,
-        categorical factors as their labels), and metadata: ``optimality_criterion``,
+        categorical factors as their labels). The order is not randomized: before running, put
+        the whole plots in random order, the subplots within
+        each whole plot, and the runs within each subplot. Then metadata: ``optimality_criterion``,
         ``model_type``, ``backend`` (``"split_split_plot_exchange"``), ``whole_plot_factors``,
         ``subplot_factors``, ``whole_plot`` and ``subplot`` (each run's, the subplots numbered
         from 0 over the whole design), ``whole_plot_variance_ratio``,

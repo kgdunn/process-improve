@@ -53,6 +53,7 @@ from scipy import stats
 from process_improve._linalg import DEFAULT_RTOL, is_singular, relative_tolerance, safe_inverse
 from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._criterion_report import QUADRATURE_MOST_POINTS, crossed_rule
 from process_improve.experiments._expression_text import refuse_unreadable
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
@@ -764,7 +765,7 @@ def _check_options(max_alias_order: object, **options: str) -> None:
 #: four in each factor, whose prediction variance is then a polynomial of degree up to eight.
 _QUADRATURE_NODES = 5
 #: The largest quadrature grid worked: five points per quantitative factor, times the categorical levels.
-_QUADRATURE_MOST_POINTS = 250_000
+_QUADRATURE_MOST_POINTS = QUADRATURE_MOST_POINTS
 #: The highest degree of a model whose average over a mixture or constrained region is exact: the
 #: degree that five Gauss-Legendre points for each factor are exact for on the cube.
 _MOST_DEGREE = 4
@@ -790,14 +791,12 @@ def _moments_of_rule(
     ``points`` hold the factors ``names`` and ``weights`` add up to 1. Each factor of ``levels``
     takes each of its values, every combination weighted equally.
     """
-    combinations = list(itertools.product(*levels.values()))
-    frame = pd.DataFrame(np.repeat(points, len(combinations), axis=0), columns=names)
-    for j, name in enumerate(levels):
-        numeric = pd.api.types.is_numeric_dtype(ctx.design_df[name])
-        values = np.array([combination[j] for combination in combinations], dtype=float if numeric else object)
-        frame[name] = np.tile(values, len(points))
+    values = {
+        name: np.array(taken, dtype=float if pd.api.types.is_numeric_dtype(ctx.design_df[name]) else object)
+        for name, taken in levels.items()
+    }
+    frame, weight = crossed_rule(names, points, weights, values)
     expanded = ctx.model_rows(frame)
-    weight = np.repeat(weights, len(combinations)) / len(combinations)
     return (expanded * weight[:, None]).T @ expanded
 
 
