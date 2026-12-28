@@ -247,7 +247,8 @@ def test_a_designed_table_becomes_a_study_learn_analyses(api):
 def test_records_say_what_they_cannot_show(api):
     made = study(api, api.ok("api_read_table", {"text": records()}))
     assert made["notes"][0] == (
-        "T and P moved together in these runs (correlation above 0.99): their effects cannot be told apart."
+        "T and P moved together in these runs (correlation above 0.99): their effects can hardly be told apart, "
+        "each known much less precisely than alone."
     )
     assert made["notes"][1].startswith("These runs were not set out as an experiment: ")
     assert made["campaign"]["design"]["facts"]["notes"][-2:] == made["notes"], (

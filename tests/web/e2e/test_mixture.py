@@ -575,6 +575,22 @@ def test_a_mixture_s_balance_has_a_trade_off_chart_over_its_blends(fresh_page):
     assert said.startswith("Settings chosen: Water = ")
 
 
+def test_a_bounded_mixture_says_why_it_lists_no_other_blend_nearly_as_good(fresh_page):
+    """Each component from 0.2 to 0.5 leaves no two blends as far apart as the search asks of another best."""
+    page = fresh_page
+    set_factors(page, [{**f, "low": 0.2, "high": 0.5} for f in BLEND])
+    name_response(page, "Hardness", "", goal="maximize")
+    add_response(page, "Cost", "", "minimize", None)
+    choose(page, design_type="extreme_vertices")
+    generate(page)
+    practise(page)
+    reveal(page, "#balance")
+    page.wait_for_selector("#trade-chart .js-plotly-plot")
+    settled(page)
+    assert page.text_content("#trade-nearly").startswith("The search lists another blend nearly as good only when it")
+    assert page.locator("#trade-nearly table").count() == 0
+
+
 # --------------------------------------------------------------------------- what if: a blend
 WHAT_IF_BOXES = """() => Object.fromEntries([...document.querySelectorAll('#what-if-settings td.what-if-factor')]
   .map((cell) => [cell.dataset.factor, Number(cell.querySelector('input[name=number]').value)]))"""

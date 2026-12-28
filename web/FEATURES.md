@@ -117,8 +117,8 @@ four mixture designs under a heading of their own.
 - **Space-filling (Latin hypercube).** For 2 to 8 factors. Runs spread evenly through the
   ranges, for a response whose shape is unknown, or for a machine-learning model.
   - *Details:* Maximin; up to 200 runs.
-- **Space-filling (Sobol sequence).** For 2 to 8 factors. Runs spread through the ranges so
-  that runs added later fall between the first.
+- **Space-filling (Sobol sequence).** For 2 to 8 factors. Runs spread through the ranges
+  evenly, quick at any size.
   - *Details:* Up to 200 runs.
 - **Simplex lattice (mixture).** For 3 to 6 factors. For a recipe whose parts add up to a
   whole: each part alone and the even blends of them.
@@ -231,7 +231,8 @@ Also:
     predictions, correlation between terms, power), fraction-of-design-space curves on one
     chart, and a correlation map of each design. A categorical factor of two levels has no
     square, and the predictions are made at its two levels only. With a categorical factor of
-    three levels or more, the designs are listed with their runs, spare runs and power only.
+    three levels or more, the designs are listed with their runs, spare runs and power only; the
+    power is for the change worth finding between the two levels where it is the hardest to find.
 - **What each factor can be set to.** A pressure cannot go below zero, nor a fraction past 1.
   Type a factor's lowest or highest possible setting under the factors, and the path of
   steepest ascent stops before it, and the next study's ranges stay inside it: a range
@@ -272,7 +273,11 @@ Also:
     the lack-of-fit test, which have one error, a table tests each term against its own
     spread, a factor of several levels as one term (Satterthwaite's degrees of freedom). The charts of the
     coefficients, their effects and verdicts, and the Python code that draws them, use this fit; the other charts,
-    the best settings and the predictions come from the ordinary fit. Learn adds no runs to such a design, and practice results
+    the best settings and the predictions come from the ordinary fit, which takes each run as set up afresh. The page
+    says so beside each prediction: it can differ from what the equation gives, and its intervals leave out how far one
+    group of runs differs from another (the chance, under the windows; nothing of either with no run left for the
+    noise). Whether any term is larger than the noise, and whether the way to a next study moves a factor by what may
+    be noise, are judged by the split-plot fit, as the findings are. Learn adds no runs to such a design, and practice results
     have no spread between whole plots. A study with such a factor is saved in study
     format 11.
 - **Know what your runs can tell apart.** Before a run is made, the app names the effects that
@@ -398,9 +403,9 @@ Also:
     goals it met, and how many goals the What-if row's settings meet or likely meet. A
     response's goal is the window typed for it, else its acceptable range in the balance:
     at least its low end to maximize, at most its high end to minimize. The word reads the
-    95% prediction interval for one new run against the goal shaded: "inside" or "outside"
+    prediction interval for one new run against the goal shaded: "inside" or "outside"
     when all of it is, else "likely inside" only when a new run is at least as likely to be
-    inside the goal as not, by its t distribution. Each picture has the 95%
+    inside the goal as not, by its t distribution. Each picture has the
     confidence band, and its line is dashed where the settings lie beyond the runs; a
     response's pictures share one scale, said beside its name, and it holds still while you
     drag. A factor with levels has a dot for each, the level set filled. Buttons set the
@@ -442,10 +447,10 @@ Also:
   settings, each as likely as the next. A run inside the goal is filled, and one outside it
   is a ring.
   - *Details:* The least and the greatest of the 20 are the two ends of the 95% prediction
-    interval drawn under them. A model with no run left to estimate the noise has no runs
+    interval drawn under them. A study judged at 0.10 has 10 runs there, and one at 0.01 has 100. A model with no run left to estimate the noise has no runs
     to draw, and its goal is judged by the prediction alone.
 - **Kept settings, side by side.** Settings kept under a name sit in one table: a row each,
-  with every factor's setting and every response as predicted there, over its 95%
+  with every factor's setting and every response as predicted there, over its
   prediction interval.
   - *Details:* A row puts its settings back in the What-if row, which then gives every number of
     them, adds confirmation runs there, or is deleted. Settings past a limit, or outside a
@@ -510,21 +515,21 @@ Also:
     model, What if, the balance of several responses, the charts, the next step, a transform, a
     mixture, or a design whose runs come in plots.
 - **The findings in sentences, each beside its picture.** Which factor matters most and by
-  how much in its own units, which effects are real, which terms show no sign of an effect,
-  which effects depend on another factor, where the response curves, how well the model
-  fits, and which runs to look at again. A small picture stands before the words it shows: a
+  how much in its own units, which effects are real, which terms these runs do
+  not tell from the noise at the study's significance level, which effects depend on
+  another factor, where the response curves, how well the model fits, and which runs to look at again. A small picture stands before the words it shows: a
   slope for a factor's own effect, a curve where the response curves, two lines for a pair
   of factors that act together.
   [Show me](https://factori.al/?example=worked&show=analysis)
   - *Details:* The pictures share one scale, so a steeper line is a larger effect. Each is
     drawn from the fitted coefficients over the ranges you set, and is said in words to a
-    reader who does not see it. "Show the numbers" puts each finding's coefficient, its 95%
+    reader who does not see it. "Show the numbers" puts each finding's coefficient, its
     interval and its p-value under it. The report holds the pictures too.
 - **Each effect against the change worth finding.** With the smallest change worth finding in
   the brief, each effect has a verdict: Matters, Too small to matter, or Cannot tell yet. The
   findings name the effects that have each, and the table of the coefficients has a column for
   it.
-  - *Details:* The verdict reads the effect's 95% interval in the response's units over its
+  - *Details:* The verdict reads the effect's interval in the response's units over its
     factors' ranges, not its p-value: Matters when the whole interval is past the change, Too
     small to matter when all of it is within the change, and Cannot tell yet when it holds
     changes on both sides of it, which more runs would settle. "Show the numbers" puts each
@@ -565,7 +570,7 @@ Also:
     fitted keeps its terms on show, so a term can be put back.
 - **The size of each effect, and how sure it is.** A table of the effects, the surest
   first. With simulated results each stands beside its true value.
-  - *Details:* Coefficients with 95% intervals and p-values, ordered by p-value.
+  - *Details:* Coefficients with their intervals and p-values, ordered by p-value.
 - **How well the model fits.** The app also says whether repeated runs show that it misses
   something.
   - *Details:* Analysis of variance, a lack-of-fit test when runs are repeated, R², adjusted
@@ -575,6 +580,9 @@ Also:
   the response's own units.
   - *Details:* The response as measured, or its log, square root or inverse. Box-Cox's
     interval offers the transform, when the model leaves two residual degrees of freedom or more.
+    An answer put back in the response's own units is its median there, not its mean, and its
+    confidence interval is said to be for the median. An average of confirmation runs is taken
+    on the model's scale and put back, and the page says so.
 - **Effects that cannot be told apart are shown as one.** Neither is given the credit alone.
   - *Details:* Aliased terms are estimated once, as their chain (`T + P·F`).
 - **A design with no spare runs is still judged.**
@@ -584,7 +592,10 @@ Also:
   factors are judged. [Show me](https://factori.al/?book=side-product&show=analysis)
   - *Details:* Blocks are fitted as a fixed effect. A term the blocks take is left out, with
     a note. One that only the center runs tell from the blocks is left out too: the note says
-    so, and the predictions and the best settings have it beside them.
+    so, and the predictions and the best settings have it beside them. A prediction is for the
+    average block, and its interval leaves out how far blocks differ: the page says so beside
+    each one, and where it judges confirmation runs, which are made on a day of their own. Under
+    the windows, which give a chance and no interval, it says the same of the chance.
 - **Categories of three levels or more.** Each level is compared, and the factor is judged
   as a whole.
   - *Details:* Fitted as a contrast for each level and tested as one source. A factor nested
@@ -604,7 +615,7 @@ Also:
   struck through, and a button beside each result leaves it out of the fit, or puts it back.
 - **Simplify the model.** The app proposes the terms worth keeping. Nothing is fitted until
   you accept, and the app then says the terms were picked from the same results. The offer
-  stands with the terms that show no sign of an effect, in what the results say. "Keep the
+  stands with the terms not told from the noise, in what the results say. "Keep the
   clear terms", beside the model's terms, does the same in one press.
   - *Details:* Stepwise selection by AICc that keeps an interaction only with both its main
     effects.
@@ -653,7 +664,7 @@ Also:
   expect there and how far a single run may fall from it. The app warns when the answer leans
   on the model beyond the runs, and says how tightly to hold each factor.
   [Show me](https://factori.al/?example=worked&show=best)
-  - *Details:* The prediction with its 95% confidence and prediction intervals.
+  - *Details:* The prediction with its confidence and prediction intervals.
 - **More than one goal at once.** With two or more responses, the settings that serve them
   best together. You set each response's acceptable range and its importance, and a picture
   shows where every response is acceptable.
@@ -673,7 +684,8 @@ Also:
     both responses; a paler point is further from the runs than any run lies, by its leverage.
     Settings chosen move the what-if panel there and can be tested with confirmation runs.
     Other bests of the search within 5% of the balanced settings' overall desirability are
-    listed. A mixture's chart is of 2,000 blends drawn evenly from those its bounds allow.
+    listed. A mixture's chart is of 2,000 blends drawn evenly from those its bounds allow; where
+    the bounds leave no blend far from the balanced one, the page says that it lists none for that.
     The chart shows its Python, but a mixture's. The study keeps the chart's axes, color, limits,
     levels and the settings chosen, in study format 14, and the report holds the chart and
     the settings chosen.
@@ -689,7 +701,7 @@ Also:
     app says when no setting gives the targets, and when the settings lie beyond the runs. A
     chart draws each response's line of settings over two factors of your choice, with the
     runs. The settings go to the what-if panel, or are tested with confirmation runs. One
-    factor can be solved for from the others, with the settings around it at which the 95%
+    factor can be solved for from the others, with the settings around it at which the
     confidence interval of the prediction still holds the target; a button sets the factor
     there under What if. The section and its chart show their Python. The targets typed are
     kept with the study, in this browser, in its link and in its file; the settings are found
@@ -862,7 +874,7 @@ Ten charts come with the analysis. Seven more are one press away, under More cha
 - **Half-normal plot of the effects.** For a saturated two-level design: the effects that stand
   out from the noise. [Show me](https://factori.al/?book=saturated-screening&show=charts)
   ![](chart-pictures/half_normal.webp)
-- **Each factor's effect on the prediction.** One line for each factor, with a 95% band.
+- **Each factor's effect on the prediction.** One line for each factor, with a confidence band.
   *More charts.*
   ![](chart-pictures/perturbation.webp)
 - **Average result at each setting.** A panel for each factor, its runs drawn behind the
@@ -895,7 +907,7 @@ Also:
   and a predicted curve with its uncertainty.
   - *Details:* The settings for each pair of factors; the fraction-of-design-space curves and
     correlation maps of the designs compared; the correlation map of the study's runs; and a
-    predicted curve with its 95% bands.
+    predicted curve with its bands.
 
 #### Looking closely
 
@@ -1053,7 +1065,11 @@ Also:
     for the model, runs where a model of every run expects the most to gain (when no quadratic
     fits the results), or every run again. The study is then analyzed with the largest model its
     runs fit, or with main effects and squares when it aims at those and its runs cannot fit the
-    full quadratic model. The new study's ranges move along the steepest ascent.
+    full quadratic model. The new study's ranges move along the steepest ascent. A factor whose
+    effect the runs do not tell from the noise moves with them, and the page says that its range
+    may as well stay; the noise is judged as the findings judge it, by Lenth's margin in a design
+    with no run to spare. Center runs join the runs before in no block of their own, and the page
+    says that a shift of the process between the two days would look the same as curvature.
 - **The path past your ranges, as runs to make.** When better results lie past the ranges, the
   app lists four runs along the path of steepest ascent, each with its settings. You make
   them one at a time and stop at the first that does worse than the run before it. One

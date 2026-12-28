@@ -65,6 +65,7 @@ import {
   BLEND_SENSITIVITY,
   blendUnclearSaid,
   CONFIRMATION,
+  BLENDS_TOO_CLOSE,
   NO_BLEND_OVERLAY,
   CONFIRMATION_RUNS,
   apartRows,
@@ -82,6 +83,7 @@ import {
   bestContourCaption,
   blendExtrapolation,
   blendLead,
+  blocksLeftOut,
   blendOverlayCaption,
   blendSentences,
   blendWhere,
@@ -95,6 +97,7 @@ import {
   goalProblem,
   goalWords,
   intervalRows,
+  intervalsOf,
   leadSentence,
   answerWords,
   learnChecks,
@@ -144,6 +147,7 @@ import {
   insideWindow,
   runsWords,
   goalBand,
+  groupsLeftOut,
   goalBandWords,
   goalVerdict,
   chanceInside,
@@ -2336,7 +2340,7 @@ function refreshDesign() {
   } else if (option.disabled && mixture) {
     hint.textContent = `${option.textContent} takes ${option.dataset.minFactors} to ${option.dataset.maxFactors} components on this page; you have ${k}.`;
   } else if (option.disabled && outsideLimits(option)) {
-    hint.textContent = `${option.textContent} cannot keep its runs inside your limits on the settings: choose D-optimal or I-optimal.`;
+    hint.textContent = `${option.textContent} cannot keep its runs inside your limits on the settings: choose D-, I- or A-optimal.`;
   } else if (option.disabled && twoLevels(option)) {
     const levels = several.map((f) => `${f.name} has ${levelsOf(f).length}`);
     hint.textContent =
@@ -5665,7 +5669,7 @@ function findingItem(finding, sentence, pictures, reach, coefficients) {
  * same words, and a picture is drawn from the ``coefficients`` of the terms its finding names. A model whose terms
  * were ``picked`` from these results says so last, since it bears on all that is said before it. Under the list, a
  * switch shows the numbers behind each finding; and the search for a ``simpler`` model, when it is offered, stands
- * with the terms that show no sign of an effect, or under the list when every term shows one.
+ * with the terms not told from the noise, or under the list when every term is.
  */
 function findingParts(findings, coefficients, { picked, simpler }) {
   const words = responseWords(shownSpec());
@@ -6893,7 +6897,7 @@ function renderAnswer() {
   const shown = Boolean(state.analysis && state.design);
   const words = shown ? wordsOf(state.shown) : null;
   const blend = blendStudy();
-  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length) }) : null;
+  const said = shown ? answerWords(best, words, { blend, limits: Boolean(state.design.spec.constraints?.length), of: intervalsNow() }) : null;
   const first = !shown ? "" : best?.flat ? flatSentence(words, { blend }) : (findingWords(state.analysis.findings, words)[0] ?? "");
   box.hidden = !said && !first;
   // The checks say what Learn's findings say, in the same words: best.js stands alone, and is told them.
@@ -7008,7 +7012,7 @@ function renderBest(reply) {
   $("#best-out").replaceChildren(
     said("lead", leadSentence(best, words)),
     table(["Factor", "Best setting", "Where it lies"], rows),
-    knownTable(intervalRows(best, words)),
+    knownTable(intervalRows(best, words, intervalsNow())),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(whereSentences(best, factors, words, state.design.spec.possible)),
     ...blockNotes(),
@@ -7034,7 +7038,7 @@ function renderBlend(best, words) {
   $("#best-out").replaceChildren(
     said("lead", blendLead(best, words, { limits: Boolean(state.design.spec.constraints?.length) })),
     table(heads, rows),
-    knownTable(intervalRows(best, words)),
+    knownTable(intervalRows(best, words, intervalsNow())),
     ...[noIntervalSentence(best)].filter(Boolean).map((text) => said("hint", text)),
     ...noteList(blendSentences(best)),
     ...noteList(cautions, "warnings"),
@@ -7076,7 +7080,7 @@ function renderConfirmation(best, words) {
     ...groups.map((group) => {
       const box = el("div", "verdict", "");
       box.dataset.state = group.inside === null ? "waiting" : group.inside ? "inside" : "outside";
-      box.append(...confirmationSentences(group, factors, words, where).map((text) => said("", text)));
+      box.append(...confirmationSentences(group, factors, words, where, intervalsNow()).map((text) => said("", text)));
       return box;
     }),
   );
@@ -7536,12 +7540,12 @@ function tradeChosenPressed(e) {
   }
 }
 
-/** List the settings nearly as good as the balanced ones, each with a button that chooses it; nothing without any. */
+/** List the settings nearly as good as the balanced ones, each with a button that chooses it; without any, nothing, or why bounds leave none. */
 function renderTradeNearly() {
   const box = $("#trade-nearly");
-  const { alternatives, held } = state.trade.tried;
+  const { alternatives, held, too_close: tooClose } = state.trade.tried;
   if (!alternatives.length) {
-    box.replaceChildren();
+    box.replaceChildren(...(tooClose ? [said("hint", BLENDS_TOO_CLOSE)] : []));
     return;
   }
   const factors = tradeFactors();
@@ -7653,6 +7657,7 @@ function renderBalance(reply) {
     ...[limitingSentence(b, { blend })].filter(Boolean).map((text) => said("", text)),
     said("hint", balanceLeverage(b)),
     ...noteList([...balanceWhere(b), ...(blend && !b.overlay ? [NO_BLEND_OVERLAY] : [])]),
+    ...blockNotes(),
     ...noteList(cautions, "warnings"),
   );
   renderBalanceConfirmation(b);
@@ -7764,7 +7769,7 @@ function renderBalanceConfirmation(b) {
   $("#balance-confirm-out").replaceChildren(
     ...(blend ? [said("hint", weighingSentence(b))] : []),
     ...b.confirmation.map((group) => {
-      const { said: sentences, state: verdict } = balanceConfirmation(group, factors, b.responses);
+      const { said: sentences, state: verdict } = balanceConfirmation(group, factors, b.responses, intervalsNow());
       const box = el("div", "verdict", "");
       box.dataset.state = verdict;
       box.append(...sentences.map((text) => said("", text)));
@@ -8044,7 +8049,7 @@ const profiledResponse = (w) => profiledResponses(w).find((r) => r.name === stat
 
 /**
  * Draw a row of profiles for each fitted response (best.js profileOf): its prediction as each factor alone moves,
- * with the 95% confidence band, dashed where the settings lie beyond the runs, and a mark where the factor is set.
+ * with the confidence band at the study's level, dashed where the settings lie beyond the runs, and a mark where the factor is set.
  * The profiles of a response are drawn to one scale, its own. With no response fitted (a study of curves alone)
  * there is none to draw.
  */
@@ -8432,8 +8437,8 @@ function barScale(w, name, values) {
 }
 
 /**
- * Draw each fitted response against its goal at the What-if row's settings: the prediction and its 95% prediction
- * interval as a line over the goal shaded, with the 20 runs a reader might get there (best.js runsAt) above it, those
+ * Draw each fitted response against its goal at the What-if row's settings: the prediction and its prediction
+ * interval as a line over the goal shaded, with the runs a reader might get there (best.js runsAt) above it, those
  * inside the goal filled; and a word for how it stands (best.js goalVerdict), by the interval and the chance that a new run
  * is inside the goal. Then the headlines and the presets, which follow the goals.
  */
@@ -8712,7 +8717,7 @@ function keepWhatIf(e) {
 
 /**
  * List the settings kept with the study below the panel, side by side in one table: a row each, with each factor's
- * setting, each response as predicted there over its 95% prediction interval, or why there is none, and its buttons.
+ * setting, each response as predicted there over its prediction interval, or why there is none, and its buttons.
  */
 function renderKept() {
   const w = state.whatIf;
@@ -9259,8 +9264,12 @@ async function findWindow() {
   renderWindow();
 }
 
-/** What the blocks do to every prediction, in a list, under each panel that gives one: a block of one run, and a term left out that only the center runs tell from them. */
-const blockNotes = () => noteList([state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
+/** What the intervals on the page are of: the analysis shown, on the design's runs (best.js intervalsOf). */
+const intervalsNow = () => intervalsOf(state.analysis, state.design?.spec);
+
+/** What the blocks do to every prediction, and a factor set once for a group of runs, in a list, under each panel that gives one: what its interval leaves out (its ``chance``, under the windows), a block of one run, and a term left out that only the center runs tell from them. */
+const blockNotes = (chance = false) =>
+  noteList([blocksLeftOut(intervalsNow(), chance), groupsLeftOut(intervalsNow(), chance), state.analysis?.lone_blocks, state.analysis?.left_to_centers].filter(Boolean));
 
 /** Show what the windows give: the fraction of the settings, how surely a new run meets them, where it is surest, the chart. */
 function renderWindow() {
@@ -9281,7 +9290,7 @@ function renderWindow() {
     ...more.map((text) => said("", text)),
     ...(levels ? [el("h4", "", "At each level"), table(levels.columns, levels.rows)] : []),
     ...noteList([levels?.note, blend && !found.overlay ? NO_BLEND_OVERLAY : null].filter(Boolean)),
-    ...blockNotes(),
+    ...blockNotes(true), // the windows give a chance, and no interval
   );
   if (found.surest) $("#window-confirm").hidden = confirmedAt(state.design, found.surest.confirm_at);
   $("#window-confirm").textContent = `Add 3 confirmation runs at the surest ${blend ? "blend" : "settings"}`;
@@ -11524,7 +11533,7 @@ function builtTable(columns, rows) {
  * - The most significant comes first and the intercept last (logic.bySignificance), which the line above the table
  *   says. No heading is marked as the one the rows are sorted on: the intercept, last whatever its p-value, would
  *   make that untrue. A reader sorts by any column as in every table.
- * - Each estimate stands between the ends of its 95% interval, the low end on its left and the high end on its
+ * - Each estimate stands between the ends of its interval at the study's level, the low end on its left and the high end on its
  *   right, so the three read in the order of their size. The ends are dimmed and the estimate is bold.
  * - The file is the table as it is shown, its rows in the order the reader left them in, with each number in full:
  *   the page shows four figures, and a reader who works on with the numbers wants what was computed.

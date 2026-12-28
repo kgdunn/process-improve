@@ -9,9 +9,12 @@ exactly what making it under the new names would give, for each kind of note a d
 
 from __future__ import annotations
 
+import re
+
+import numpy as np
 import pytest
 
-from tests.web._support import ALL_SCENARIOS, FACTORS, factors_named, held_of
+from tests.web._support import ALL_SCENARIOS, FACTORS, factors_named, held_of, run_sheet
 
 #: The worked example's factors under longer names, as a reader would write them.
 WORDS = {"T": "Temperature", "P": "Pressure", "F": "Feed_rate"}
@@ -142,6 +145,43 @@ def test_the_cases_carry_every_note_that_names_a_factor(api, said, case):
     request, factors, _ = CASES[case]
     notes = api.ok("api_make_design", {**request, "factors": factors})["facts"]["notes"]
     assert any(said in note for note in notes), notes
+
+
+def test_the_notes_of_an_imported_study_name_its_factors_as_they_are_called_now(api):
+    """A and B moved together, and the names of A and S are swapped: the old note would name the wrong pair."""
+    a, b, s = [1, 2, 3, 4, 5, 6, 7, 8], [2, 4, 5.5, 8, 10, 13, 14, 15], [1, 4, 2, 3, 3, 1, 4, 2]
+    lines = [f"{i},{j},{k},{10 + i}" for i, j, k in zip(a, b, s, strict=True)]
+    table = api.ok("api_read_table", {"text": "\n".join(["A,B,S,y", *lines])})
+    made = api.ok("api_import_study", {"columns": table["columns"], "rows": table["rows"]})["campaign"]["design"]
+    (before,) = [n for n in made["facts"]["notes"] if "moved together" in n]
+    assert before.startswith("A and B moved together in these runs (correlation 0.99")
+    swapped = named(made["spec"]["factors"], {"A": "S", "B": "B", "S": "A"})
+    renamed = api.ok("api_relabel", {"design": sent(made), "factors": swapped})["facts"]["notes"]
+    (after,) = [n for n in renamed if "moved together" in n]
+    assert after == before.replace("A and B", "S and B")
+    assert len(renamed) == len(made["facts"]["notes"])
+
+
+def test_the_note_on_runs_the_results_called_for_keeps_no_name_that_has_gone(api):
+    """The library's headline names the factors in its own words, so it goes when one it names is renamed."""
+    factors = factors_named("A", "B", "C")
+    design = api.ok("api_make_design", {"design_type": "full_factorial", "factors": factors, "n_center_points": 3})
+    held = held_of(design)
+    held["spec"] = {**held["spec"], "response_info": {"goal": "maximize"}}
+    x = run_sheet(design)
+    curved = 60 + 2 * x["A"] + 1.5 * x["B"] - 9 * (x["A"] == 0) + np.random.default_rng(1).normal(0, 0.2, len(x))
+    request = {**held, "responses": curved.round(2).tolist(), "kind": "recommended"}
+    grown = api.ok("api_add_runs", request)
+    said = grown["facts"]["notes"][0]
+    assert " are the runs the results called for. Add " in said
+    assert re.search(r"\bA\b", said)
+
+    def note(names: dict[str, str]) -> str:
+        after = named(grown["spec"]["factors"], names)
+        return api.ok("api_relabel", {"design": sent(grown), "factors": after})["facts"]["notes"][0]
+
+    assert note({"A": "Temp", "B": "B", "C": "C"}) == said.partition(" Add ")[0]
+    assert note({"A": "A", "B": "B", "C": "C"}) == said, "with the same names, or a name it does not hold, it stays"
 
 
 def test_the_factors_outside_their_ranges_are_renamed(api):

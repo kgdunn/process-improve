@@ -2,7 +2,7 @@
 
 A limit is typed in the factors' own units. Python reads it as the library will, says under it what
 it rules out, and gives back its canonical text when the reader leaves the box; a limit that cannot be
-read says why, and holds the brief back. With any limit, only the D-optimal and I-optimal designs are
+read says why, and holds the brief back. With any limit, only the D-, I- and A-optimal designs are
 offered, since only they keep every run inside, and the run sheet's runs all meet the limits.
 
 A limit can also be had by marking the corners of the ranges that cannot be run: Python proposes the

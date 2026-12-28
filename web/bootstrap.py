@@ -306,8 +306,8 @@ DESIGNS: dict[str, dict[str, Any]] = {
     "sobol": {
         "label": "Space-filling (Sobol sequence)",
         "hint": (
-            "Runs laid through the ranges by a Sobol sequence, made for no model: quick at any size, and more runs "
-            "added later fall between the first. Evenest at 8, 16, 32 or 64 runs."
+            "Runs laid through the ranges by a Sobol sequence, made for no model: quick at any size. Evenest at 8, "
+            "16, 32 or 64 runs."
         ),
         "model": "quadratic",
         "options": ["budget", "n_replicates", "n_blocks"],
@@ -563,6 +563,8 @@ MAX_CONSTRAINTS = 8
 
 #: The designs that keep every run inside limits on the settings: they choose their runs among candidates inside.
 REGION_DESIGNS = ("d_optimal", "i_optimal", "a_optimal")
+#: Those designs, as a sentence offers them to a reader with limits.
+KEEPS_LIMITS = "the D-, I- or A-optimal design"
 
 #: The most characters of a limit's note, which the page shows beside it and never reads.
 NOTE_LENGTH = 80
@@ -2141,11 +2143,12 @@ def _given_design(spec: dict) -> dict:
     runs.insert(0, "Std order", range(1, len(runs) + 1))
     for response in responses:
         runs[response["name"]] = np.nan
-    groups = _aliased_groups(coded, names, [f["name"] for f in stored["factors"] if _several(f)])
+    several = [f["name"] for f in stored["factors"] if _several(f)]
+    groups = _aliased_groups(coded, names, several)
     said = (
         _levels_sentence(stored["factors"][0], coded[:, 0], given=True)
         if len(names) == 1
-        else _aliasing_sentence(groups)
+        else _aliasing_sentence(coded, names, several)
     )
     relation, words = _relation_of_runs(coded, names) if len(names) > 1 else ([], 0)
     notes = [
@@ -2740,10 +2743,7 @@ def _outside_limits_sentence(outside: list[int]) -> str:
     """Say which given runs the limits on the settings rule out, by their place in the run sheet."""
     shown = [str(i + 1) for i in outside]
     which = f"Run {shown[0]} is" if len(shown) == 1 else f"Runs {_listed(shown)} are"
-    return (
-        f"{which} outside your limits on the settings: choose the D-optimal or I-optimal design to make runs "
-        "inside them."
-    )
+    return f"{which} outside your limits on the settings: choose {KEEPS_LIMITS} to make runs inside them."
 
 
 def _region_refusal(factors: list[Factor], region: DesignRegion, design_type: str | None = None) -> DesignRegion:
@@ -2761,7 +2761,7 @@ def _region_refusal(factors: list[Factor], region: DesignRegion, design_type: st
     if design_type is not None and design_type not in REGION_DESIGNS:
         raise ValueError(
             f"The {DESIGNS[design_type]['label']} design cannot keep its runs inside limits on the settings: choose "
-            "the D-optimal or I-optimal design, or remove the limits."
+            f"{KEEPS_LIMITS}, or remove the limits."
         )
     if region.rules is None and region.is_empty():
         raise ValueError("No setting in your ranges meets every limit: loosen a limit, or widen a range.")
@@ -3331,7 +3331,7 @@ def _spread_sentence(design_type: str, runs: int) -> str:
     if design_type == "sobol":
         return (
             f"The {runs} runs follow a Sobol sequence, which fills the ranges evenly however many factors are "
-            "read together; runs added later from the same sequence fall between these."
+            "read together."
         )
     return (
         f"Each factor takes {runs} different settings, evenly spaced across its range, and the runs are placed so "
@@ -3439,12 +3439,15 @@ def _design_facts(result: Any, coded: np.ndarray, factors: list[dict], kwargs: d
     the page shows.
     """
     names = [f["name"] for f in factors]
-    groups = _aliased_groups(coded, names, [f["name"] for f in factors if _several(f)])
+    several = [f["name"] for f in factors if _several(f)]
+    groups = _aliased_groups(coded, names, several)
     notes = []
     if result.resolution:
         notes.append(_resolution_sentence(result.resolution, [_spaced(g, names) for g in result.generators or []]))
     replicates = kwargs.get("n_replicates", 1)
-    notes.append(_levels_sentence(factors[0], coded[:, 0]) if len(names) == 1 else _aliasing_sentence(groups))
+    notes.append(
+        _levels_sentence(factors[0], coded[:, 0]) if len(names) == 1 else _aliasing_sentence(coded, names, several)
+    )
     if replicates > 1 and len(names) > 1:
         notes.append(
             f"Each run other than the center runs appears {replicates} times, so the repeats estimate the pure error."
@@ -3515,8 +3518,29 @@ def _aliased_groups(coded: np.ndarray, names: list[str], several: Collection[str
     determine only their sum (or difference). A partial correlation, such as the 1/3
     between a main effect and an interaction in a 12-run Plackett-Burman design, is not
     aliasing in this sense. Each group lists its main effect first. A categorical factor of
-    three levels or more (``several``) is no one column, and is left out; the designs that
-    hold one, the full factorial and the Taguchi arrays, keep its main effect clear.
+    three levels or more (``several``) is no one column, and is left out here: a full factorial
+    keeps its main effect clear, a Taguchi array need not, and :func:`_level_correlations`
+    judges it by its levels together.
+    """
+    labels, r = _effect_correlations(coded, names, several)
+    parallel = r > 1 - ALIAS_TOLERANCE
+    groups, placed = [], set()
+    for i in range(len(labels)):
+        if i in placed:
+            continue
+        members = np.flatnonzero(parallel[i]).tolist()
+        placed.update(members)
+        if len(members) > 1:
+            groups.append([labels[m] for m in members])
+    return groups
+
+
+def _effect_correlations(
+    coded: np.ndarray, names: list[str], several: Collection[str] = ()
+) -> tuple[list[str], np.ndarray]:
+    """Return the main effects and two-factor interactions that vary over the coded runs, and each pair's |r|.
+
+    The main effects come first, then the interactions (``A·B``); a factor of ``several`` levels is left out.
     """
     keep = [j for j, n in enumerate(names) if n not in several]
     coded, names = coded[:, keep], [names[j] for j in keep]
@@ -3527,16 +3551,27 @@ def _aliased_groups(coded: np.ndarray, names: list[str], several: Collection[str
     norms = np.linalg.norm(centred, axis=0)
     varying = np.flatnonzero(norms > ALIAS_TOLERANCE)
     unit = centred[:, varying] / norms[varying]
-    parallel = np.abs(unit.T @ unit) > 1 - ALIAS_TOLERANCE
-    groups, placed = [], set()
-    for i in range(len(varying)):
-        if i in placed:
-            continue
-        members = np.flatnonzero(parallel[i]).tolist()
-        placed.update(members)
-        if len(members) > 1:
-            groups.append([labels[varying[m]] for m in members])
-    return groups
+    return [labels[v] for v in varying], np.abs(unit.T @ unit)
+
+
+def _level_correlations(coded: np.ndarray, names: list[str], several: Collection[str]) -> list[tuple[str, np.ndarray]]:
+    """Return each factor of ``several`` levels with its correlation to each interaction, its levels taken together.
+
+    The interactions are those of :func:`_effect_correlations`, in its order. The multiple correlation is 1 where the
+    interaction is the same in every run of a level, so that its effect is a difference between the levels.
+    """
+    labels, _ = _effect_correlations(coded, names, several)
+    crossed = [[names.index(name) for name in label.split("·")] for label in labels if "·" in label]
+    found = []
+    for name in (n for n in names if n in several):
+        levels = np.unique(coded[:, names.index(name)], return_inverse=True)[1]
+        row = []
+        for i, j in crossed:
+            product = pd.Series(coded[:, i] * coded[:, j])
+            between = product.groupby(levels).transform("mean") - product.mean()
+            row.append(np.linalg.norm(between) / np.linalg.norm(product - product.mean()))
+        found.append((name, np.array(row, dtype=float)))
+    return found
 
 
 def _levels_sentence(factor: dict, coded: np.ndarray, *, given: bool = False) -> str:
@@ -3563,14 +3598,14 @@ def _levels_sentence(factor: dict, coded: np.ndarray, *, given: bool = False) ->
     categorical = _categorical(factor)
     units = "" if categorical or not factor.get("units") else f" {factor['units']}"
     at = {level: int(np.isclose(coded, level, atol=ALIAS_TOLERANCE).sum()) for level in (-1, 0, 1)}
-    shown = (low, high) if categorical else (f"{low:.4g}", f"{high:.4g}")
+    shown = (low, high) if categorical else (_in_figures(factor, low), _in_figures(factor, high))
     if at[-1] + at[0] + at[1] < len(coded):  # runs as given at other settings: a curve, not a comparison
         levels = len(np.unique(np.round(coded, 6)))
         return f"The runs set {factor['name']} at {levels} levels, from {shown[0]} to {shown[1]}{units}."
     each = f"{at[-1]} runs at each" if at[-1] == at[1] else f"{at[-1]} runs at {shown[0]} and {at[1]} at {shown[1]}"
     centre = ""
     if at[0]:
-        middle = f"{(low + high) / 2:.4g}{units}"
+        middle = f"{_in_figures(factor, (low + high) / 2)}{units}"
         centre = f", and {at[0]} run{'s' if at[0] != 1 else ''} at its center, {middle}"
     return f"The runs compare {factor['name']} at {shown[0]} and at {shown[1]}{units}: {each}{centre}{order}."
 
@@ -3672,8 +3707,22 @@ def _resolution_sentence(resolution: int, generators: list[str]) -> str:
     return f"Resolution {ROMAN.get(resolution, resolution)}, {label} {', '.join(generators)}."
 
 
-def _aliasing_sentence(groups: list[list[str]]) -> str:
-    """Say in one sentence what the alias groups mean for the analysis."""
+def _aliasing_sentence(coded: np.ndarray, names: list[str], several: Collection[str] = ()) -> str:
+    """Say what the alias groups of the coded runs mean for the analysis (see :func:`_aliased_groups`).
+
+    With interactions aliased with each other alone, the main effects are clear of them only when no main effect
+    moves with an interaction at all, as in a regular fraction of resolution IV. Runs that are no such fraction, as
+    an optimal design's, can leave one partly aliased: the pair that moves together most is then named. A factor of
+    ``several`` levels is judged by its levels together, as the analysis tests it.
+    """
+    labels, r = _effect_correlations(coded, names, several)
+    mains = sum("·" not in label for label in labels)
+    in_levels = _level_correlations(coded, names, several)
+    groups = [
+        *([name, *(labels[mains + i] for i in np.flatnonzero(row > 1 - ALIAS_TOLERANCE))] for name, row in in_levels),
+        *_aliased_groups(coded, names, several),
+    ]
+    groups = [group for group in groups if len(group) > 1]
     if not groups:
         return "No main effect or two-factor interaction is fully aliased with another."
     mixed = [g for g in groups if any("·" not in term for term in g)]
@@ -3682,7 +3731,17 @@ def _aliasing_sentence(groups: list[list[str]]) -> str:
     more = f"; and {len(shown) - ALIASES_SHOWN} more" if len(shown) > ALIASES_SHOWN else ""
     if mixed:
         return f"Main effects are aliased with two-factor interactions: {listed}{more}."
-    return f"Main effects are clear of two-factor interactions, which are aliased with each other: {listed}{more}."
+    judged = [*labels[:mains], *(name for name, _ in in_levels)]
+    between = np.vstack([r[:mains, mains:], *(row for _, row in in_levels)])
+    main, other = np.unravel_index(np.round(between, 9).argmax(), between.shape)  # of equals, the first
+    if between[main, other] <= ALIAS_TOLERANCE:
+        return f"Main effects are clear of two-factor interactions, which are aliased with each other: {listed}{more}."
+    first, second = judged[main], labels[mains + other]
+    return (
+        f"No main effect is fully aliased with a two-factor interaction, but {first} is partly aliased with {second} "
+        f"(correlation {_correlation_words(float(between[main, other]))}), so an effect of {second} shifts the "
+        f"estimate of {first}. Two-factor interactions are aliased with each other: {listed}{more}."
+    )
 
 
 def _spaced(word: str, names: list[str]) -> str:
@@ -4340,7 +4399,8 @@ def _split_plot(data: pd.DataFrame, fit: dict, groups: dict[str, np.ndarray], sp
     says it in a sentence. While the results are too few for the spreads, the ordinary fit stands, ``told`` is
     None and the note says what that means.
 
-    shortcut: the residuals, the predictions and the settings Learn finds still come from the ordinary fit;
+    shortcut: the residuals, the predictions and the settings Learn finds still come from the ordinary fit, which
+    the page says beside each (best.js groupsLeftOut);
     use the split-plot fit there when its estimates differ from the ordinary ones by more than their errors.
     """
     options, columns = spec["options"], _plot_columns(spec)
@@ -4696,7 +4756,7 @@ def _stands_on(upper: str, lower: str) -> bool:
 
 
 def _no_sign_finding(judged: dict, by_term: dict, simple: dict) -> list[dict[str, Any]]:
-    """Find the fitted terms that show no sign of an effect, named as the table of coefficients names them.
+    """Find the fitted terms the test does not tell from the noise, named as the table of coefficients names them.
 
     A term a real one holds is not listed: a factor that acts through its square or an interaction does act. Nor
     is one that moved with other terms in these runs, which the runs cannot judge alone.
@@ -4729,9 +4789,9 @@ def _findings(
     Each finding is ``{"kind": ..., ...}``, in the order the page says them: which factor matters most and by
     how much (``leads``, or ``leads_unsteadily``; then ``worth``, against the change the reader said is worth
     finding, when no effect has an interval), which others are real (``also``) or that none is (``none``), which
-    terms show no sign of an effect (``no_sign``), which effects matter, are too small to matter or cannot be told
-    yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms cannot be told from each
-    other (``tangled``), which effects depend on another factor
+    terms are not told from the noise at the study's level (``no_sign``), which effects matter, are too small to
+    matter or cannot be told yet against that change (``verdict``, one for each, see :func:`_verdict`), which terms
+    cannot be told from each other (``tangled``), which effects depend on another factor
     (``depends``), where the response curves (``curves``), how well the model fits (``fit``, or ``saturated``, and
     ``exact`` first where it fits every result, so that nothing can be tested),
     whether its predictions change too little over the runs to read its surface (``imprecise``),
@@ -4741,7 +4801,7 @@ def _findings(
     Each finding also names the fitted ``terms`` it is about, none for one about the whole fit, and the
     ``picture`` the page draws beside its sentence from those terms' coefficients: a ``slope`` for a factor's own
     effect, a ``curve`` for a square, a ``pair`` of lines for two factors that act together, a ``flat`` line for
-    no sign of an effect, and none otherwise. A picture shows a finding; it does not make one.
+    terms not told from the noise, and none otherwise. A picture shows a finding; it does not make one.
 
     A factor matters through any term that holds it, so one whose square or interaction is real is never
     lost in the noise, and the factor that matters most is the one whose largest real term moves the response
@@ -4805,8 +4865,8 @@ def _scale_words(name: str, transform: str | None) -> str:
 def _box_cox_hint(coded: pd.DataFrame, raw: pd.Series, fit: dict, transform: str | None) -> dict[str, Any] | None:
     """Say what Box-Cox's lambda, for this model fitted to the results as measured, makes of a transform.
 
-    ``lambda`` and its 95% interval ``ci``; ``suggests``, the transform of :data:`TRANSFORMS` the interval
-    holds nearest lambda (``log`` at 0, ``sqrt`` at 0.5, ``inverse`` at -1), or None when it holds 1, the
+    ``lambda`` and its interval ``ci`` at the study's level; ``suggests``, the transform of :data:`TRANSFORMS` the
+    interval holds nearest lambda (``log`` at 0, ``sqrt`` at 0.5, ``inverse`` at -1), or None when it holds 1, the
     results as they are, or none of them; and ``current``, the transform fitted. None when the method
     cannot be used: a result at 0 or below, or too few residual degrees of freedom to choose a power by,
     as the library judges.
@@ -5029,7 +5089,7 @@ def _paired_difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: in
     found = randomization_test(differences, max_arrangements=ARRANGEMENTS, random_state=seed)
     interval: dict[str, Any] = {"ci_low": None, "ci_high": None, "confidence": None}
     if found["exact"]:
-        with contextlib.suppress(ValueError):  # too few patterns of signs for a 95% interval: 5 pairs make 32
+        with contextlib.suppress(ValueError):  # too few patterns of signs for the level: 5 pairs make 32
             made = randomization_interval(differences, confidence=confidence_level())
             interval = {k: made[k] for k in interval}
     tests.append(
@@ -5068,8 +5128,8 @@ def _several_levels(levels: list[dict], control: object = None, *, exact: bool) 
 
     Every test rests on the pooled standard deviation of the runs about their level's average. The
     F test asks whether the levels' averages differ at all. Tukey's intervals (``pairs``), one for
-    each pair of levels, hold every difference between pairs together 95% of the time, from the
-    studentized range of the k averages (Tukey and Kramer's, for levels of unequal runs). Dunnett's
+    each pair of levels, hold every difference between pairs together at the study's confidence
+    level, from the studentized range of the k averages (Tukey and Kramer's, for levels of unequal runs). Dunnett's
     intervals (``versus``) compare each level with the control alone, so there are fewer of them and
     each is narrower; the control is the level named, the first unless another is. ``checks`` test what
     they assume (:func:`_level_checks`). None when the runs leave no degree of freedom for the error. Where the runs
@@ -5212,7 +5272,7 @@ def _difference(low: np.ndarray, high: np.ndarray, factor: dict, seed: int, *, e
     found = randomization_test(low, high, max_arrangements=ARRANGEMENTS, random_state=seed)
     interval: dict[str, Any] = {"ci_low": None, "ci_high": None, "confidence": None}
     if found["exact"]:
-        with contextlib.suppress(ValueError):  # too few arrangements for a 95% interval: 3 runs at each make 20
+        with contextlib.suppress(ValueError):  # too few arrangements for the level: 3 runs each make 20
             made = randomization_interval(low, high, confidence=confidence_level())
             interval = {k: made[k] for k in interval}
     tests.append(
@@ -6899,9 +6959,12 @@ _DESIGN_EXPERT_ABOVE = re.compile(r"(?i)^(factor|response) \d+$")
 #: A heading that ends in its units: "Temp (degC)" or "Yield [%]".
 _WITH_UNITS = re.compile(r"^(.*?)\s*[\(\[]\s*([^\)\]]{1,32})\s*[\)\]]\s*$")
 
-#: How strongly two factors must move together before the page says so, and before it says they cannot be separated.
+#: How strongly two factors must move together before the page says so, and before it says they can hardly be separated.
 MOVED_TOGETHER = 0.7
 NOT_SEPARABLE = 0.95
+#: Past this correlation two terms are one column to the runs, and no number of runs like them tells the two apart;
+#: short of it, enough runs do. Mirrors logic.js's ONE_COLUMN, for the words of the correlation map.
+ONE_COLUMN = 0.999
 
 
 class _Typed(float):
@@ -7428,6 +7491,10 @@ def _heading(column: dict) -> str:
     return str(column.get("heading") or "its column")[:120]
 
 
+#: How :func:`_moved_together` says it, in each of its notes.
+MOVED_SAID = re.compile(r" moved together( in these runs \(correlation |\.$)")
+
+
 def _moved_together(coded: pd.DataFrame) -> list[str]:
     """Say which factors moved together in the runs, strongest first: their effects are then hard to tell apart."""
     names = [name for name in coded.columns if coded[name].std() > 0]
@@ -7442,6 +7509,8 @@ def _moved_together(coded: pd.DataFrame) -> list[str]:
         f"{a} and {b} moved together in these runs (correlation {_correlation_words(size)}): "
         + (
             "their effects cannot be told apart."
+            if size > ONE_COLUMN
+            else "their effects can hardly be told apart, each known much less precisely than alone."
             if size >= NOT_SEPARABLE
             else "their effects are known less precisely than either alone would be."
         )
@@ -7453,7 +7522,9 @@ def _moved_together(coded: pd.DataFrame) -> list[str]:
 
 
 def _correlation_words(size: float) -> str:
-    """Write the size of a correlation to two decimals, and one that would round to 1 as above 0.99."""
+    """Write the size of a correlation to two decimals: one that would round to 1 as above 0.99, to 0 as below 0.01."""
+    if size < 0.005:
+        return "below 0.01"
     return f"{size:.2f}" if size < 0.995 else "above 0.99"
 
 
@@ -7972,7 +8043,7 @@ def _seen_through(colour: str, alpha: float = 0.16) -> str:
 
 
 def _interval_bands(figure: dict, fitted: _FittedModel, transform: str | None) -> None:
-    """Draw the 95% confidence interval of each line of the chart of each factor's effect, as a band around it.
+    """Draw the confidence interval, at the study's level, of each line of the chart of each factor's effect, as a band.
 
     A line alone says where the model puts the response and not how well it knows it there. The band is the
     interval of the prediction, from the fit's own covariance, put back in the response's units with the line;
@@ -8391,7 +8462,19 @@ def _ticks(factor: dict) -> dict[str, Any]:
     if _categorical(factor):
         return {"tickvals": [-1, 1], "ticktext": [factor["low"], factor["high"]]}
     low, high = factor["low"], factor["high"]
-    return {"tickvals": [-1, 0, 1], "ticktext": [f"{v:.4g}" for v in (low, (low + high) / 2, high)]}
+    return {"tickvals": [-1, 0, 1], "ticktext": [_in_figures(factor, v) for v in (low, (low + high) / 2, high)]}
+
+
+def _in_figures(factor: dict, value: float) -> str:
+    """Write a setting of a factor with a range to four significant figures, or to a hundredth of the range if finer.
+
+    Four are too few for a narrow range far from zero: the middle of 1000 to 1005 is 1002.5, not 1002.
+    """
+    digits = 4
+    if value and factor["high"] != factor["low"]:
+        finest = math.floor(math.log10(abs(factor["high"] - factor["low"]))) - 2
+        digits = max(digits, math.floor(math.log10(abs(value))) - finest + 1)
+    return f"{float(f'{value:.{digits}g}'):.15g}"
 
 
 def _dressed(figure: dict, kind: str, spec: dict, pair: list[str], transform: str | None = None) -> dict:
@@ -8439,7 +8522,7 @@ def _setting_words(factor: dict, coded: float) -> str:
     """Write a coded setting in the factor's own units, or as its level."""
     if _categorical(factor):
         return _level_at(factor, coded)
-    return f"{(factor['low'] + factor['high']) / 2 + coded * (factor['high'] - factor['low']) / 2:.4g}"
+    return _in_figures(factor, (factor["low"] + factor["high"]) / 2 + coded * (factor["high"] - factor["low"]) / 2)
 
 
 #: What a figure asks of the library beyond the runs and their analysis, and a reader's own code can state: the
@@ -9230,10 +9313,10 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
     """Write a design's facts again under new factor names and units, from the same runs.
 
     The alias groups are found again in the renamed runs, so they come out as the design would
-    have found them; the generators and the defining relation, written with their factors
-    apart, are renamed word by word. Each note that names factors is written again from its
-    parts, and a one-factor design's, which gives its settings in their units, from ``spec``'s
-    factor; the others name none, and stay as they are.
+    have found them, and so do the factors of an imported table that moved together; the generators
+    and the defining relation, written with their factors apart, are renamed word by word. Each note
+    that names factors is written again from its parts, and a one-factor design's, which gives its
+    settings in their units, from ``spec``'s factor; the others name none, and stay as they are.
     """
 
     def spaced(word: str, *, identity: bool = False) -> str:
@@ -9242,13 +9325,15 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
         return f"{left if identity else _renamed_word(left, names)} = {_renamed_word(right, names)}"
 
     generators = [spaced(g) for g in facts.get("generators") or []]
-    groups = _aliased_groups(coded, list(names.values()))
+    several = [f["name"] for f in spec["factors"] if _several(f)]
+    groups = _aliased_groups(coded, list(names.values()), several)
+    together = _moved_together(pd.DataFrame(coded, columns=list(names.values())).drop(columns=several))
     notes = []
-    for note in facts.get("notes") or []:
+    for note in _relabelled_together(facts.get("notes") or [], together):
         if note.startswith("Resolution ") and facts.get("resolution"):
             notes.append(_resolution_sentence(facts["resolution"], generators))
         elif note.startswith(("No main effect", "Main effects are")):
-            notes.append(_aliasing_sentence(groups))
+            notes.append(_aliasing_sentence(coded, list(names.values()), several))
         elif note.startswith("The runs are made in "):
             notes.append(_relabelled_blocking(note, names))
         elif (plots := re.search(r" hard to change, so the runs are made in (\d+) groups", note)) is not None:
@@ -9261,7 +9346,7 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
         elif note.startswith(("The runs compare ", "The runs set ")) and len(spec["factors"]) == 1:
             notes.append(_levels_sentence(spec["factors"][0], coded[:, 0], given=spec["design_type"] == GIVEN))
         else:
-            notes.append(note)
+            notes.append(_relabelled_recommended(note, names))
     return {
         **facts,
         "generators": generators,
@@ -9269,6 +9354,26 @@ def _relabelled_facts(facts: dict, coded: np.ndarray, names: dict[str, str], spe
         "aliases": groups,
         "notes": notes,
     }
+
+
+def _relabelled_together(notes: list[str], together: list[str]) -> list[str]:
+    """Return a design's notes with those on the factors that moved together, if any, as ``together`` has them."""
+    before = [i for i, note in enumerate(notes) if MOVED_SAID.search(note)]
+    if not before:
+        return notes
+    kept = [note for i, note in enumerate(notes) if i not in before]
+    return [*kept[: before[0]], *together, *kept[before[0] :]]
+
+
+def _relabelled_recommended(note: str, names: dict[str, str]) -> str:
+    """Return the note on the runs the results called for without its headline, when that names a factor renamed.
+
+    The headline is the library's own sentence, whose words are not told from the names in it. Any other note is
+    returned as it is.
+    """
+    head, said, headline = note.partition(RECOMMENDED_SAID)
+    renamed = [old for old, new in names.items() if old != new]
+    return head + said.rstrip() if any(re.search(rf"\b{re.escape(n)}\b", headline) for n in renamed) else note
 
 
 def _relabelled_blocking(note: str, names: dict[str, str]) -> str:
@@ -9325,7 +9430,10 @@ COMPARE_LABELS = {
 }
 
 #: What a comparison with limits on the settings says of the designs it lists.
-LIMITED_DESIGNS = "With limits on the settings, only the D-optimal and I-optimal designs keep every run inside them."
+LIMITED_DESIGNS = (
+    "With limits on the settings, only the optimal designs keep every run inside them: the D- and I-optimal, compared "
+    "here, and the A-optimal, which Design makes when you choose it."
+)
 
 #: Points the FDS curves are computed from, and points along each curve.
 FDS_SAMPLES = 4096
@@ -9668,8 +9776,8 @@ def _powers(request: dict) -> dict[str, Any]:
     design is scored on the model the reader aims to learn, over the columns it is fitted on: its spare
     runs, and, for each kind of term, the power of the F test of the term the hardest to find. A term of a
     factor of several levels is tested over its contrasts together; the change it is to find is the
-    reader's, between two of its levels, the others on the average (see :func:`_least_favorable`). The reply
-    has the comparison's shape, so Design lists the designs as it lists any.
+    reader's, between the two of its levels where it is the hardest to find, the others on the average (see
+    :func:`_least_favorable`). The reply has the comparison's shape, so Design lists the designs as it lists any.
     """
     effect = _effect_size(request)
     model = request.get("model") or "main_quadratic"
@@ -9694,8 +9802,7 @@ def _powers(request: dict) -> dict[str, Any]:
                 kind = "quadratic" if term.startswith("I(") else "interaction" if ":" in term else "main"
                 members = _expanded_terms([term], spec, aimed)
                 index = [expanded.index(m) + 1 for m in members]  # after the intercept
-                b = _least_favorable(members, spec, effect)
-                found = _group_power(b, inverse[np.ix_(index, index)], df)
+                found = _group_power(_least_favorable(members, spec, effect), inverse[np.ix_(index, index)], df)
                 power[kind] = found if power[kind] is None else min(power[kind], found)  # type: ignore[type-var]
         sized = f"{item['label']} [n={n}]"
         designs.append(sized)
@@ -9722,33 +9829,41 @@ def _powers(request: dict) -> dict[str, Any]:
 
 
 def _least_favorable(members: list[str], spec: dict, effect: float) -> np.ndarray:
-    """Return the coefficients of a term's columns at the change worth finding, where it is hardest to find.
+    """Return the coefficients of a term's columns at each way the change worth finding can lie, a row each.
 
     A numeric or two-level factor's coefficient of ``effect`` noise standard deviations is the change, as
-    the comparison scores power. A factor of several levels has that change between its first two
-    levels, the others on the average: its first contrast's coefficient is -``effect``, its second's
-    +``effect``, the rest 0; an interaction's columns take the product.
+    the comparison scores power, and there is one way. A factor of several levels has that change between two of
+    its levels, one at -``effect`` and the other at +``effect``, the others on the average: a way for each pair,
+    since the pair with the fewest runs is the hardest to find. Its contrast j has the coefficient of its level j,
+    and the last level, which has no column, is minus their sum. An interaction's columns take the product.
     """
-    several = {f["name"] for f in spec["factors"] if _several(f)}
+    several = {f["name"]: len(_levels_of(f)) for f in spec["factors"] if _several(f)}
+    parts = [[part.rpartition(LEVEL_JOIN) for part in member.split(":")] for member in members]
+    held = [name for name in several if any(stem == name for member in parts for stem, _, _ in member)]
+    ways = []
+    for pairs in itertools.product(*(itertools.combinations(range(1, several[name] + 1), 2) for name in held)):
+        at = {
+            (name, str(level)): sign
+            for name, pair in zip(held, pairs, strict=True)
+            for level, sign in zip(pair, (-1, 1), strict=True)
+        }
+        ways.append(
+            [effect * math.prod(at.get((stem, j), 0) for stem, _, j in member if stem in several) for member in parts]
+        )
+    return np.array(ways, dtype=float)
 
-    def size(member: str) -> float:
-        value = effect
-        for part in member.split(":"):
-            stem, _, j = part.rpartition(LEVEL_JOIN)
-            if stem in several:
-                value *= {"1": -1.0, "2": 1.0}.get(j, 0.0)
-        return value
 
-    return np.array([size(m) for m in members])
+def _group_power(ways: np.ndarray, block: np.ndarray, df: int) -> float:
+    """Return the power of the F test of a term's columns together, at the study's level, for the hardest way to find.
 
-
-def _group_power(b: np.ndarray, block: np.ndarray, df: int) -> float:
-    """Return the power of the F test of a term's columns together at the 5% level: noncentrality b' V^-1 b."""
+    ``ways`` holds the coefficients of the columns, a row for each way the change can lie, and ``block`` their
+    variances and covariances V in units of the noise variance: the noncentrality is the least b' V^-1 b.
+    """
     from scipy import stats  # noqa: PLC0415 - scipy is loaded with the library
 
-    noncentrality = float(b @ np.linalg.solve(block, b))
-    critical = stats.f.ppf(confidence_level(), len(b), df)
-    return float(stats.ncf.sf(critical, len(b), df, noncentrality))
+    noncentrality = float(np.einsum("ij,ji->i", ways, np.linalg.solve(block, ways.T)).min())
+    critical = stats.f.ppf(confidence_level(), len(block), df)
+    return float(stats.ncf.sf(critical, len(block), df, noncentrality))
 
 
 def _compared_sentence(k: int) -> str:
@@ -10604,8 +10719,9 @@ def best_settings(request: dict) -> dict:
     :func:`_held_at`): every combination of levels is judged at a sample of settings, and the
     :data:`SEARCHED_LEVELS` best are searched in full.
 
-    At the best settings the reply gives the prediction with its 95% confidence interval for the
-    mean and prediction interval for one new run, from the fit's covariance and residual variance;
+    At the best settings the reply gives the prediction with its confidence interval for the
+    mean and prediction interval for one new run, at the study's level (``level``),
+    from the fit's covariance and residual variance;
     the leverage there against the largest leverage of the runs fitted; each factor at an end of its
     range and each limit the settings are on, with whether the goal improves beyond it, or the kind
     of stationary point when the settings are inside; and the change in the prediction when each
@@ -10655,6 +10771,8 @@ def best_settings(request: dict) -> dict:
     gradient = _gradient(reduced, [f["name"] for f in numeric], x)
     tiny = 1e-9 * max(found["spread"], 1.0)
     in_model = _factors_in(coefficients, spec)
+    ascent = _ascent(numeric, sense * gradient, tiny) if sense else None
+    judged = _judged_coefficients(design, spec, fitted)  # the tests the findings show
     reply |= {
         "predicted": predicted,
         "reached": reached,
@@ -10670,8 +10788,9 @@ def best_settings(request: dict) -> dict:
         "stationary": _stationary(reduced, numeric, x, sense * gradient, region, in_model, found["spread"])
         if sense
         else None,
-        "ascent": _ascent(numeric, sense * gradient, tiny) if sense else None,
-        "unclear": _unclear(fitted.out["coefficients"], names),
+        "ascent": ascent,
+        "ascent_unclear": _in_the_noise(judged, ascent, fitted.lenth) if ascent else [],
+        "unclear": _unclear(judged, names),
         "sensitivity": _sensitivity(reduced, numeric, x, region, in_model),
         "confirm_at": _practical(spec, point, region),
         "confirmation": _confirmation(every_run, spec, fitted),
@@ -10723,6 +10842,7 @@ class _FittedModel:
 
         self.out = fit["out"]
         self.formula = fit["formula"]
+        self.lenth = fit.get("lenth")  # with no run to spare, the margins its effects are judged by
         self.names = names
         self.spec = spec  # with a factor of several levels, whose point's level is written over its contrasts
         self.terms = [c["term"] for c in self.out["coefficients"]]
@@ -11283,6 +11403,29 @@ def _unclear(coefficients: list[dict], names: list[str]) -> bool:
     return bool(known) and all(p >= significance() for p in known)
 
 
+def _judged_coefficients(runs: pd.DataFrame, spec: dict, fitted: _FittedModel) -> list[dict]:
+    """Return a fit's coefficients with the tests the findings show: with runs in plots, the split-plot fit's."""
+    if not _plot_columns(spec) or fitted.out["no_noise"]:
+        return fitted.out["coefficients"]
+    y = pd.to_numeric(runs[spec["response"]], errors="coerce")
+    done = y.notna().to_numpy()
+    data = _design_frame(runs, spec, fitted.names)[done].assign(**{spec["response"]: y[done]}).reset_index(drop=True)
+    fit = {"formula": fitted.formula, "out": fitted.out}
+    split = _split_plot(data, fit, _plot_groups(runs[done], spec), spec)
+    return split["out"].get("coefficients", fitted.out["coefficients"])
+
+
+def _in_the_noise(coefficients: list[dict], names: Iterable[str], lenth: dict | None = None) -> list[str]:
+    """Return the factors among ``names`` that no real term holds: the fit moves them by what may be noise alone.
+
+    A term is real as the findings judge it (:func:`_real`). A fit that tests nothing judges no factor.
+    """
+    beyond = {e["term"]: bool(e["active_ME"]) for e in (lenth or {}).get("effects", [])}
+    real = {c["term"]: _real(c, beyond) for c in coefficients if c["term"] != "Intercept"}
+    judged = [n for n in names if any(is_real is not None and n in _factors_of(t) for t, is_real in real.items())]
+    return [n for n in judged if not any(is_real and n in _factors_of(t) for t, is_real in real.items())]
+
+
 def _sensitivity(
     model: list[dict], numeric: list[dict], x: np.ndarray, region: DesignRegion | None, in_model: set[str]
 ) -> list[dict[str, Any]]:
@@ -11754,9 +11897,9 @@ def balance(request: dict) -> dict:
 
     The reply lists each response's goal, as used and as the defaults would have it; the settings,
     coded and in their own units, with ``confirm_at`` rounded for the plant; at them, each response's
-    prediction with its 95% confidence and prediction intervals, its d, and D; the response that holds D
-    down most (``limiting``); the leverage there against the runs' for the model that leans furthest;
-    the limits the settings are on; the confirmation runs judged response by response; the
+    prediction with its confidence and prediction intervals at the study's level, its d, and D; the
+    response that holds D down most (``limiting``); the leverage there against the runs' for the model that
+    leans furthest; the limits the settings are on; the confirmation runs judged response by response; the
     ``overlay`` of the acceptable ranges over two factors (see :func:`_overlay`); and ``search``, what
     the code the page shows needs. With fewer than two responses with a goal it says so and holds no
     more. A mixture's responses are balanced over its blends, each fitted with its Scheffé model (see
@@ -11941,6 +12084,12 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
     The candidates are :data:`TRADE_OFF_DRAWN` blends drawn evenly from those the components' bounds allow, as a
     specification of a mixture draws them, each with every component's proportion (``settings``). ``at`` is the
     balanced blend, as the balance's reply has it in ``coded``. Nothing is held: a mixture has no level or block.
+    ``too_close`` says that the bounds leave no blend as far from the balanced one as another best must lie, so that
+    the page says why it lists none.
+
+    shortcut: that distance is one for factors coded from -1 to +1, and proportions between narrow bounds never lie
+    so far apart; the library's search asks the same one (``n_alternatives``), so scale both by the region's extent
+    once it can.
     """
     from process_improve.experiments import optimize_responses  # noqa: PLC0415 - loaded when a balance is asked for
 
@@ -11950,6 +12099,9 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
         raise ValueError("The page sent balanced settings this page did not write.")
     region = _blend_region(spec)
     tried = region.sample(TRADE_OFF_DRAWN, np.random.default_rng(TRADE_OFF_SEED))
+    corners = tried  # with process variables, whose ranges are longer than the distance asked for
+    if not _process_factors(spec):  # the blend the furthest from another is a corner, which a draw comes short of
+        corners = _blend_vertices(_components(spec), [limit["expression"] for limit in spec.get("constraints") or []])
     models = {
         name: [{"term": c["term"], "coefficient": c["coefficient"]} for c in fit.out["coefficients"]]
         for name, fit in fits.items()
@@ -11982,6 +12134,7 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
         },
         "held": [],
         "held_columns": {},
+        "too_close": bool(np.linalg.norm(corners - at, axis=1).max() < TRADE_OFF_APART),
         "alternatives": [
             {
                 "settings": dict(zip(names, (round(float(v), 9) for v in o["x"]), strict=True)),
@@ -12051,7 +12204,7 @@ def target_settings(request: dict) -> dict:
     by that setting and inside the ranges. It is kept when the limits allow where it ends and no response
     within reach of its target is moved out of it. A numeric factor in no response's model is at its center.
 
-    The reply lists each response's target, its prediction at the answer with its 95% intervals and
+    The reply lists each response's target, its prediction at the answer with its intervals at the study's level and
     whether it is within reach of its target (``given``); whether every one is (``reached``); the settings,
     coded and in their own units, with ``confirm_at`` rounded for the plant; the leverage there against the
     runs' for the model that leans furthest; ``fraction``, the part of the settings tried that give the targets;
@@ -12499,14 +12652,14 @@ def solve_for(request: dict) -> dict:
     """Find the setting of one factor at which a response is predicted at a target, the other factors held.
 
     ``response`` and ``target`` name the response and what it should be; ``factor`` is the numeric factor to
-    solve for; ``settings`` holds every other factor: a numeric one's setting in its own units, a
-    categorical one's level. The response's model is followed over :data:`SOLVE_POINTS` settings of the factor
-    across its range, and each place it crosses the target is a solution. With residual degrees of freedom a
-    solution has an interval: the settings around it at which the 95% confidence interval of the prediction
-    still holds the target, so the factor is known no better than that; an end of ``interval`` is None where
-    it runs to the end of the range. Without a solution, ``nearest`` is the setting at which the prediction
-    comes closest. A factor that does not change the prediction at these settings is refused: it is not in the
-    model, or its effect cancels there.
+    solve for; ``settings`` holds every other factor: a numeric one's setting in its own units, a categorical
+    one's level. The response's model is followed over :data:`SOLVE_POINTS` settings of the factor across its
+    range, and each place it crosses the target is a solution. With residual degrees of freedom a solution has
+    an interval: the settings around it at which the confidence interval of the prediction, at the study's
+    level, still holds the target, so the factor is known no better than that; an end of ``interval`` is None
+    where it runs to the end of the range. Without a solution, ``nearest`` is the setting at which the
+    prediction comes closest. A factor that does not change the prediction at these settings is refused: it is
+    not in the model, or its effect cancels there.
     """
     whole = _checked_spec(request.get("spec") or {})
     if _mixture(whole):
@@ -13578,8 +13731,8 @@ def predictors(request: dict) -> dict:
     without one) as Learn fits it (:func:`_fitted`). Its reply holds the formula fitted, for the code
     the page shows, and what :meth:`_FittedModel.at` needs: each term as the columns it multiplies
     (``I(T ** 2)`` as ``T`` twice), the coefficients, ``(X'X)^-1``, the residual mean square, the
-    t value of 95% intervals and the t values of :func:`predicted_runs` equally likely runs (all None
-    without residual degrees of freedom), and the largest leverage of the runs fitted. The page
+    t value of the intervals at the study's level and the t values of :func:`predicted_runs` equally likely runs
+    (all None without residual degrees of freedom), and the largest leverage of the runs fitted. The page
     (``predictAt`` and ``runsAt`` in ``web/best.js``) then gives the prediction, its intervals, its
     leverage and the runs a reader might get as the reader moves a setting, at once. A block
     contrast is 0 in the average block, where the page predicts, so its term, its coefficient and
@@ -13920,6 +14073,13 @@ def _run_reasons(kind: str, new: np.ndarray, factors: list[dict]) -> list[str]:
 #: How many center runs Learn adds to a design that has none: the library's own number.
 EXTRA_CENTER_RUNS = 3
 
+#: What center runs made after the first runs cannot tell: they are no block of their own (:data:`EXTENSIONS`), so the
+#: fit takes a shift of the process since then for curvature.
+CENTER_SHIFT = (
+    "If they are made on another day than the runs before, a shift of the process since then looks the same as "
+    "curvature: make one or two of the runs before again beside them, and see whether their results have moved too."
+)
+
 #: The option that marks a study Learn added runs to: runs as given, made by the page in random order within each set,
 #: rather than handed over in an order of their own.
 GROWN = "grown"
@@ -14057,6 +14217,8 @@ ADDED_STEPS = (
 #: The kind ``add_runs`` takes for the runs the results call for: :func:`_recommended`'s step, made again from the
 #: same request, which gives the same runs.
 RECOMMENDED = "recommended"
+#: What a study's note says of those runs, before the headline of the step that called for them.
+RECOMMENDED_SAID = "are the runs the results called for. "
 
 
 def _recommended_runs(request: dict, whole: dict, design: pd.DataFrame) -> dict[str, Any] | None:
@@ -14072,14 +14234,15 @@ def _recommended_runs(request: dict, whole: dict, design: pd.DataFrame) -> dict[
     new = _coded(pd.DataFrame(found["runs"]), whole["factors"]).to_numpy(dtype=float)
     before = _coded(design, whole["factors"]).to_numpy(dtype=float)
     headline = found["headline"].replace("{", "{{").replace("}", "}}")
+    centers = found["action"] == "add_center_points"
     return {
         "kind": RECOMMENDED,
         "new": new,
         "label": f"Add these {len(new)} runs",
         "why": found["headline"],
-        "said": f"Runs {{first}} to {{last}} are the runs the results called for. {headline}",
+        "said": f"Runs {{first}} to {{last}} {RECOMMENDED_SAID}{headline}" + (f" {CENTER_SHIFT}" if centers else ""),
         "model": _grown_model(whole, np.vstack([before, new]), kinds),
-        "blocked": found["action"] != "add_center_points",
+        "blocked": not centers,
     }
 
 
@@ -14253,6 +14416,8 @@ def _shown_step(spec: dict, found: dict[str, Any]) -> dict[str, Any]:
     elif action in ADDED_STEPS:
         coded = _coded(pd.DataFrame(found["runs"]), spec["factors"]).to_numpy(dtype=float)
         shown |= {"does": "runs", "label": f"Add these {found['n_runs']} runs"}
+        if action == "add_center_points":
+            shown["reasons"] = [*shown["reasons"], CENTER_SHIFT]
         shown["outside_limits"] = not _runnable(spec, coded)
     elif action in ("widen_ranges", "move_region"):
         shown |= {"does": "study", "label": "Start a new study with these ranges", "ranges": _moved(spec, found)}
@@ -15015,7 +15180,8 @@ def add_runs(request: dict) -> dict:
     extended = _design_runs(sheet)
     coded = _coded(extended, spec["factors"])
     groups = _aliased_groups(coded.to_numpy(dtype=float), names)
-    notes = [made["said"].format(first=first_run, last=first_run + len(order) - 1), _aliasing_sentence(groups)]
+    aliasing = _aliasing_sentence(coded.to_numpy(dtype=float), names)
+    notes = [made["said"].format(first=first_run, last=first_run + len(order) - 1), aliasing]
     if n_blocks > 1:
         notes.append(_blocks_sentence(coded.to_numpy(dtype=float), extended[BLOCK].tolist(), stored))
         if len(order) == 1:
@@ -15163,6 +15329,14 @@ def _model_rank(coded: np.ndarray, kinds: list[str], model: str) -> tuple[int, i
     return matrix.shape[1], int(np.linalg.matrix_rank(matrix))
 
 
+def _spare_runs(coded: np.ndarray, kinds: list[str], model: str, blocks: pd.Series | None) -> int:
+    """Return how many runs a model leaves to estimate the noise: its fit holds a shift for each block as well."""
+    matrix = _model_columns_of(coded, kinds, model)
+    if blocks is not None:
+        matrix = np.column_stack([matrix, pd.get_dummies(blocks, dtype=float)])
+    return len(coded) - int(np.linalg.matrix_rank(matrix))
+
+
 def _model_columns_of(coded: np.ndarray, kinds: list[str], model: str) -> np.ndarray:
     """Return a named model's matrix over runs, coded: a column for the intercept and one for each term."""
     base = "quadratic" if model == "quadratic" else "interactions" if model == "interactions" else "main_effects"
@@ -15289,9 +15463,9 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
             "label": f"Add {EXTRA_CENTER_RUNS} center runs",
             "why": (
                 "No run is at the center of the ranges. Runs there show whether the response curves between the low "
-                "and high settings, and their repeats estimate the noise."
+                f"and high settings, and their repeats estimate the noise. {CENTER_SHIFT}"
             ),
-            "said": "Runs {first} to {last} are at the center of the ranges, to test for curvature.",
+            "said": "Runs {first} to {last} are at the center of the ranges, to test for curvature. " + CENTER_SHIFT,
         }
     elif kind == "optimal":
         if not numeric:  # the exchange takes every factor as numeric
@@ -15319,15 +15493,16 @@ def _extension(spec: dict, design: pd.DataFrame, kind: str) -> dict[str, Any] | 
         }
     else:  # replicate
         model = spec["model"] if spec["model"] in MODEL_WORDS else MODELS[0]
-        _, rank = _model_rank(coded, kinds, model)
-        spare = len(coded) - rank
+        spare = _spare_runs(coded, kinds, model, design[BLOCK] if blocks > 1 else None)
         if spare >= SPARE_FOR_NOISE:
             return None
         result = augment_design(frame, "replicate", factor_names=names)
+        beside = ", with the blocks," if blocks > 1 else ""
         out |= {
             "label": f"Make the {len(coded)} runs again",
             "why": (
-                f"The {MODEL_WORDS[model]} model leaves {spare} run{'s' if spare != 1 else ''} to estimate the noise. "
+                f"The {MODEL_WORDS[model]} model{beside} leaves {spare} run{'s' if spare != 1 else ''} to "
+                "estimate the noise. "
                 "Every run made again estimates it from the repeats, and halves the variance of every coefficient."
             ),
             "said": "Runs {first} to {last} make every run of the design again.",

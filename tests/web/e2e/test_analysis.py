@@ -305,6 +305,8 @@ def test_box_cox_s_hint_fits_the_transform_it_points_to(page):
     sent = calls(page, "api_analyze_runs")[-1]["payload"]["spec"]
     assert sent["analysis_transforms"] == {sent["response"]: "log"}
     assert page.input_value("#transform") == "log"
+    page.wait_for_selector("#best-out .known-table", state="attached")
+    assert "95% confidence interval for the median" in page.text_content("#best-out .known-table")
 
 
 def test_a_model_the_design_cannot_fit_is_refused_in_a_sentence(page):
@@ -345,6 +347,8 @@ def test_a_blocked_design_shows_each_run_s_block_and_fits_the_blocks(blank_page)
     assert "The blocks are fitted as a fixed effect" in page.text_content("#analysis")
     code = page.text_content("#py-analyse code")
     assert '"Block": runs["Block"],' in code, "the blocks are fitted as the page fits them"
+    page.wait_for_selector("#what-if-said li", state="attached")
+    assert "Each prediction interval is for a run in the average block." in page.text_content("#what-if-said")
 
 
 def ticked(page) -> list[str]:

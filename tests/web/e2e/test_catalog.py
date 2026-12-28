@@ -1164,7 +1164,7 @@ def test_a_design_s_runs_outside_the_limit_are_marked_and_it_opens_with_the_limi
     assert page.locator("#limit-list .limit [name=expression]").first.input_value() == "A + B <= 1", (
         "a CCD from -1 to +1: the limit in its own units is the limit in coded units"
     )
-    assert "outside your limits on the settings: choose the D-optimal or I-optimal design" in page.text_content(
+    assert "outside your limits on the settings: choose the D-, I- or A-optimal design" in page.text_content(
         "#design-summary"
     )
 

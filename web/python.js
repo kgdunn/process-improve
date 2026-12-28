@@ -1406,6 +1406,7 @@ export function targetCode(found, spec) {
   const limits = spec.constraints ?? [];
   const scale = scaleLines(spec, Object.keys(formulas));
   const levels = spec.factors.filter((f) => labelled(f) && columnsOf(f).every((name) => name in held)).map((f) => `${f.name} at ${heldLevel(f, held)}`);
+  const idle = (found.settings ?? []).filter((s) => !s.in_model && names.includes(s.name)).map((s) => s.name);
   return [
     ...(holds ? ["import math"] : []),
     "import numpy as np",
@@ -1462,9 +1463,19 @@ export function targetCode(found, spec) {
     "# From there, a least-squares step meets the targets where the models can; a small pull keeps it by that setting.",
     "one = lambda x: pd.DataFrame([x], columns=names)",
     "step = least_squares(lambda x: np.concatenate([missed(one(x)).iloc[0], 0.01 * (x - start)]), start.to_numpy(), bounds=(-1, 1))",
-    limits.length
-      ? "found = one(step.x) if region.feasible(one(step.x)[list(region.names)].to_numpy())[0] else one(start.to_numpy())  # inside the limits"
-      : "found = one(step.x)",
+    `# The step is kept where it misses by no more${limits.length ? ", inside the limits," : ""} and gives every target the setting gave.`,
+    "after = missed(one(step.x)).iloc[0]",
+    "kept = (after**2).sum() <= (miss.loc[start.name] ** 2).sum() + 1e-12 and (not giving.any() or after.abs().max() <= 1)",
+    ...(limits.length ? ["kept = kept and region.feasible(one(step.x)[list(region.names)].to_numpy())[0]"] : []),
+    "found = one(step.x if kept else start.to_numpy())",
+    ...(idle.length
+      ? [
+          `# ${listed(idle)} ${idle.length === 1 ? "is" : "are"} in no response's model, so the prediction does not depend on ${idle.length === 1 ? "it: it goes" : "them: they go"} to the center${limits.length ? ", where the limits allow it" : ""}.`,
+          `for name in ${repr(idle)}:`,
+          "    moved = found.assign(**{name: 0.0})",
+          limits.length ? "    found = moved if region.feasible(moved[list(region.names)].to_numpy())[0] else found" : "    found = moved",
+        ]
+      : []),
     `ranges = ${repr(Object.fromEntries(numeric.map((f) => [f.name, [f.low, f.high]])))}`,
     "settings = {name: low + (found[name][0] + 1) / 2 * (high - low) for name, (low, high) in ranges.items()}",
     "print(settings)  # the settings that give the targets, in the factors' own units",
@@ -1820,7 +1831,7 @@ export function windowOverlayCode(overlay, spec, seed = null) {
  * The curve the what-if panel draws, after step 2's ``X``: each run's curve (``curves``, a list per run of the
  * design of one value per point, null where it was not read, or null for a run not measured), reduced and modeled as the
  * page models it (``fit``: bootstrap.functional's reply, for its formula and its number of replicates), and the
- * curve predicted at the panel's settings (``at``, the columns of ``X``) with its 95% bands.
+ * curve predicted at the panel's settings (``at``, the columns of ``X``) with its bands at the study's level.
  */
 export function curveCode(design, curves, fit, at) {
   const { spec } = design;
@@ -1995,8 +2006,9 @@ function comparisonCode(spec, complete, exact) {
  * A study of one categorical factor at three levels or more (``compared``): its levels tested as the page tests them,
  * with scipy, which the library is built on. The one-way analysis of variance asks whether the averages differ at all,
  * Tukey's intervals compare every pair of levels, and Dunnett's each level with the control, the level the page
- * compares them with. Dunnett's intervals are the page's when each level has the same runs; with unequal runs the
- * page takes the comparisons' average correlation, and scipy each one's own. The library's Bartlett's test and
+ * compares them with. Both are at the study's level: scipy prints Tukey's intervals as it was last asked for them, at
+ * 95% when it was not, and Dunnett's critical value is the library's, exact for unequal runs too, as the page takes it
+ * (scipy's own search for Dunnett's intervals can stop far off at 99%). The library's Bartlett's test and
  * Kruskal-Wallis test then check what the analysis of variance assumes, as the page checks it.
  */
 function severalCode(spec, complete, control, exact) {
@@ -2019,7 +2031,7 @@ function severalCode(spec, complete, control, exact) {
     "",
     `# The ${levels.length} levels of ${f.name} compared: whether their averages differ at all, every pair of levels by`,
     `# Tukey's intervals, and each level against the control, ${base}, by Dunnett's intervals.`,
-    "from process_improve.univariate import bartlett_test, kruskal_wallis_test",
+    "from process_improve.univariate import bartlett_test, dunnett_value, kruskal_wallis_test",
     "from scipy import stats",
     "",
     `levels, control = ${repr(levels)}, ${repr(base)}`,
@@ -2027,9 +2039,15 @@ function severalCode(spec, complete, control, exact) {
     ...(complete ? [] : ["groups = {level: g for level, g in groups.items() if len(g)}  # a level with no result yet is left out"]),
     "anova = stats.f_oneway(*groups.values())",
     "tukey = stats.tukey_hsd(*groups.values())",
-    "# scipy integrates Dunnett's distribution by randomized quasi-Monte Carlo: seeded, it is the same on every run.",
-    "others = (g for level, g in groups.items() if level != control)",
-    "dunnett = stats.dunnett(*others, control=groups[control], random_state=1)",
+    ...(ownLevel() ? [`tukey.confidence_interval(confidence_level=${confidence()})  # the intervals it then prints, in place of 95%`] : []),
+    `# Dunnett's intervals at ${confidencePercent()}: each level's average less the control's, give or take the critical value times its`,
+    "# standard error, from the noise pooled over the levels.",
+    "base, others = groups[control], {level: g for level, g in groups.items() if level != control}",
+    "df = sum(len(g) for g in groups.values()) - len(groups)",
+    "noise = (sum((len(g) - 1) * g.var() for g in groups.values() if len(g) > 1) / df) ** 0.5",
+    `critical = dunnett_value(${confidence()}, len(others), df, correlation=[len(g) / (len(g) + len(base)) for g in others.values()])`,
+    "half = {level: critical * noise * (1 / len(g) + 1 / len(base)) ** 0.5 for level, g in others.items()}",
+    "dunnett = {level: [float(g.mean() - base.mean() + side * half[level]) for side in (-1, 1)] for level, g in others.items()}",
     "# The checks of what the analysis of variance assumes: whether each level's runs spread alike, which needs two",
     "# different results or more at each level, and the analysis of variance of the results' ranks.",
     "spread = bartlett_test(*groups.values()) if all(g.nunique() > 1 for g in groups.values()) else None",
@@ -2131,7 +2149,8 @@ export function bestCode(best, spec, model, complete = true) {
     'print(prediction["predictions"][0])',
     ...(transform
       ? [
-          "# Put back in the response's units, as the page says them: the prediction is its median there.",
+          "# Put back in the response's units, as the page says them: the prediction is its median there, and the confidence",
+          "# interval is for that median.",
           `print({key: float((${SCALES[transform].back})(v)) for key, v in prediction["predictions"][0].items()})`,
         ]
       : []),
@@ -2579,9 +2598,16 @@ export function mapCode(spec, name, formula, at, settings, pair, points) {
   ].join("\n");
 }
 
+/** A setting in a comment: to four significant figures, or to a hundredth of its range if finer (bootstrap._in_figures). */
+function settingIn(f, value) {
+  const span = Math.abs(f.high - f.low);
+  const finer = value && span ? Math.floor(Math.log10(Math.abs(value))) - Math.floor(Math.log10(span)) + 3 : 0;
+  return Number(value.toPrecision(Math.min(15, Math.max(4, finer))));
+}
+
 /**
  * What if: each response's prediction at the reader's settings, from its own model fitted to the runs that have its
- * result, with its 95% confidence interval for the mean and prediction interval for one new run. ``formulas`` holds
+ * result, with its confidence interval for the mean and prediction interval for one new run, at the study's level. ``formulas`` holds
  * each response's model as bootstrap.predictors fitted it, by its column; ``at`` the settings as the columns of ``X``
  * (best.js columnsAt), and ``settings`` as the reader set them, for the comment. ``kept`` holds the settings kept with
  * the study that the models predict at, each its ``name`` and its columns ``at``: each response is predicted at them
@@ -2595,7 +2621,7 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
   const mixture = isMixture(spec);
   const asIs = mixture ? ', coding="actual"' : ""; // the proportions as they are, as the blend's model was fitted
   const words = spec.factors.map((f) =>
-    labelled(f) ? `${f.name} at ${settings[f.name]}` : `${f.name} = ${Number(settings[f.name].toPrecision(4))}${f.units ? ` ${f.units}` : ""}`,
+    labelled(f) ? `${f.name} at ${settings[f.name]}` : `${f.name} = ${settingIn(f, settings[f.name])}${f.units ? ` ${f.units}` : ""}`,
   );
   const models = Object.values(formulas).join(" + ");
   const used = new Set([...spec.factors.flatMap(columnsOf), ...spec.factors.flatMap((f) => indicatorsIn(models, f).map(({ name }) => name))]);
@@ -2640,6 +2666,7 @@ export function whatIfCode(spec, formulas, at, settings, kept = [], profiled = n
     `at = pd.DataFrame([${repr(only(at))}])`,
     `# Each response's prediction there, from its own model fitted to the runs that have its result, with its ${confidencePercent()}`,
     "# confidence interval for the mean (ci_low to ci_high) and prediction interval for one new run (pi_low to pi_high).",
+    ...(scale.lines.length ? ["# Put back in a response's units, the prediction is its median there, and the confidence interval is for that median."] : []),
     `# The ${Math.round(1 / significance())} runs the panel draws are equally likely runs there, from the ${50 * significance()}% point of one new run to the`,
     `# ${100 - 50 * significance()}% point: pi_low is the least of them and pi_high the greatest.`,
     `for name, model in ${repr(formulas)}.items():`,
