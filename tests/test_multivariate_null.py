@@ -724,6 +724,19 @@ class TestClassEnrichmentByHand:
         with pytest.raises(ValueError, match=r"^all_names must not contain duplicates; repeated: \['a', 'c'\]\.$"):
             class_enrichment(["a"], ["a", "c", "a", "b", "c", "c"], "a")
 
+    def test_a_name_ranked_twice_is_refused(self) -> None:
+        """The draw is without replacement: one class member ranked three times counted as three (p = 0.018)."""
+        with pytest.raises(ValueError, match=r"^ranked must not contain duplicates; repeated: \['a'\]\.$"):
+            class_enrichment(["a", "b", "a", "a"], list("abcdefgh"), "a")
+
+    @pytest.mark.parametrize(
+        ("names", "said"),
+        [("abcde", r"\['a', 'b', 'c', 'd', 'e'\]"), ("gfedcba", r"\['a', 'b', 'c', 'd', 'e'\] and 2 more")],
+    )
+    def test_at_most_five_repeated_names_are_listed(self, names: str, said: str) -> None:
+        with pytest.raises(ValueError, match=rf"^ranked must not contain duplicates; repeated: {said}\.$"):
+            class_enrichment(list(names * 2), list("abcdefgh"), "a")
+
     def test_the_names_outside_the_population_are_named(self) -> None:
         with pytest.raises(
             ValueError,

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
@@ -478,6 +479,7 @@ def class_enrichment(
     ----------
     ranked : sequence of str
         Compound names, most important first. May be shorter than ``all_names``.
+        Must not contain duplicates: the draw is without replacement.
     all_names : sequence of str
         Every compound that could have been ranked: the population the draw
         comes from. Must not contain duplicates.
@@ -501,7 +503,7 @@ def class_enrichment(
     Raises
     ------
     ValueError
-        If ``all_names`` has duplicates, ``ranked`` contains a name not in
+        If ``all_names`` or ``ranked`` has duplicates, ``ranked`` contains a name not in
         ``all_names``, ``top_n`` is below 1, or ``pattern`` is not a valid
         regular expression.
 
@@ -511,10 +513,12 @@ def class_enrichment(
     {'in_top': 5, 'class_size': 9, 'n_compounds': 61, 'n_drawn': 12, ...}
     """
     names = [str(name) for name in all_names]
-    if len(set(names)) != len(names):
-        duplicates = sorted({name for name in names if names.count(name) > 1})
-        raise ValueError(f"all_names must not contain duplicates; repeated: {duplicates}.")
     order = [str(name) for name in ranked]
+    for label, given in (("all_names", names), ("ranked", order)):
+        repeated = sorted(name for name, count in Counter(given).items() if count > 1)
+        if repeated:
+            more = f" and {len(repeated) - 5} more" if len(repeated) > 5 else ""
+            raise ValueError(f"{label} must not contain duplicates; repeated: {repeated[:5]}{more}.")
     strangers = sorted(set(order) - set(names))
     if strangers:
         raise ValueError(
