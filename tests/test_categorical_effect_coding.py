@@ -257,11 +257,12 @@ _EXCHANGE_BASELINE = {
     ("x y", "d_optimal"): 19.408121055678468,
 }
 
-#: The prediction-variance criteria do not depend on the coding (same seeds and size).
+#: The prediction-variance criteria do not depend on the coding (same seeds and size). The I values are the averages
+#: over the region itself; those recorded first, 0.345414 and 0.215326, were averages over the search's sample.
 _INVARIANT_BASELINE = {
-    ("lo mid hi", "i_optimal"): ("trace_criterion", 0.345413968034522),
+    ("lo mid hi", "i_optimal"): ("trace_criterion", 137 / 396),
     ("lo mid hi", "g_optimal"): ("max_prediction_variance", 0.8045112781954888),
-    ("x y", "i_optimal"): ("trace_criterion", 0.2153264006629351),
+    ("x y", "i_optimal"): ("trace_criterion", 31 / 144),
     ("x y", "g_optimal"): ("max_prediction_variance", 0.4375),
 }
 

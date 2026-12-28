@@ -29,6 +29,7 @@ only compute a number.
 from __future__ import annotations
 
 import ast
+import functools
 import itertools
 import keyword
 import logging
@@ -52,6 +53,12 @@ from process_improve.experiments._count_rules import (
     is_count_rule,
     used_sets,
     without_count_rules,
+)
+from process_improve.experiments._criterion_report import (
+    Points,
+    ReportedModel,
+    average_prediction_variance,
+    largest_prediction_variance,
 )
 from process_improve.experiments._expression_text import MAX_EXPRESSION_LENGTH, nfkc
 from process_improve.experiments._finite_fields import hadamard_matrix
@@ -1084,8 +1091,10 @@ class Criterion:
     ``"d_optimal"`` maximizes ``log det(M)``, with ``M = X'X``. ``"a_optimal"`` and
     ``"i_optimal"`` minimize ``trace(M^-1 W)``: with ``W = I`` that is the summed
     variance of the coefficients (A), and with ``W`` the average of ``f(x) f(x)'``
-    over the region it is the average prediction variance over the region (I), which
-    is what ``evaluate_design`` reports as I-efficiency. ``"e_optimal"`` maximizes the
+    over the region it is the average prediction variance over the region (I). The search
+    takes ``W`` from points drawn in the region, so its value is close to the average
+    ``evaluate_design`` reports and not equal to it; the design's metadata report the average
+    itself (:func:`region_criterion_metadata`). ``"e_optimal"`` maximizes the
     smallest eigenvalue of ``M``, which bounds the variance of the worst-estimated
     linear combination of the coefficients.
 
@@ -1161,7 +1170,7 @@ class Criterion:
         """Score an information matrix; higher is better.
 
         ``log det(M)`` (D), ``-trace(M^-1 W)`` (A, I), ``lambda_min`` (E), minus the largest
-        prediction variance over the region (G), and ``-log(lambda_max / lambda_min)`` (K).
+        prediction variance over ``region_rows`` (G), and ``-log(lambda_max / lambda_min)`` (K).
         """
         if self.name in ("e_optimal", "k_optimal", "g_optimal"):
             return _spectral_or_minimax_value(self, info)
@@ -1555,7 +1564,7 @@ def _best_e_swap(
 
 
 def _spectral_or_minimax_value(criterion: Criterion, info: np.ndarray) -> float:
-    """``lambda_min`` (E), ``-log(lambda_max / lambda_min)`` (K), or minus the largest prediction variance (G)."""
+    """``lambda_min`` (E), ``-log(lambda_max / lambda_min)`` (K), or minus the largest variance at the rows (G)."""
     if criterion.name == "g_optimal":
         if np.linalg.matrix_rank(info) < info.shape[0]:
             return -np.inf
@@ -1812,6 +1821,42 @@ def criterion_metadata(criterion: Criterion, value: float) -> dict[str, float]:
     # trace((X'X)^-1 W): the summed coefficient variance (A), or the average
     # prediction variance over the region in units of sigma^2 (I).
     return {"trace_criterion": -value}
+
+
+def region_criterion_metadata(
+    criterion: Criterion,
+    value: float,
+    design_rows: np.ndarray,
+    model: Callable[[], ReportedModel] | None,
+    starts: Callable[[], Sequence[Points]] = tuple,
+) -> dict[str, float | str]:
+    """Report the criterion of the design returned, the I and G ones over the region itself where that can be worked.
+
+    The search scores a design over points drawn in the region, so its ``value`` moves with the draw. The report is of
+    the design and the region, and says how it was worked:
+
+    - I: ``trace_criterion`` with ``integration``: ``"exact"`` (the region's moments), ``"sample"`` (the search's value,
+      where the region has no quadrature rule), or ``"candidates"`` (the average over the caller's candidates).
+    - G: ``max_prediction_variance`` with ``max_search``: ``"optimize"`` (a local search from the best of ``starts``,
+      never below the search's value), ``"sample"`` or ``"candidates"``.
+
+    ``model`` is called for I and G only, and is None when the candidates stand for the region; ``starts``
+    for G only. ``design_rows`` are the model rows of every run.
+    """
+    found: dict[str, float | str] = dict(criterion_metadata(criterion, value))
+    if not np.isfinite(value):  # the design cannot estimate the model, which the caller refuses or reports
+        return found
+    if criterion.name == "i_optimal":
+        average = None if model is None else average_prediction_variance(model(), design_rows)
+        if average is not None:
+            return {"trace_criterion": average, "integration": "exact"}
+        return found | {"integration": "candidates" if model is None else "sample"}
+    if criterion.name == "g_optimal":
+        largest = None if model is None else largest_prediction_variance(model(), design_rows, starts())
+        if largest is not None:
+            return {"max_prediction_variance": max(largest, -value), "max_search": "optimize"}
+        return found | {"max_search": "candidates" if model is None else "sample"}
+    return found
 
 
 #: Ratio of the least to the greatest singular value of the candidates' model rows under which the exchange runs in
@@ -2314,6 +2359,17 @@ def _adjusted_for_blocks(criterion: Criterion, value: float, labels: np.ndarray,
     return value - float(np.linalg.slogdet(z.T @ z)[1])
 
 
+def _less_the_blocks(design_rows: np.ndarray, labels: np.ndarray | None, n_blocks: int | None) -> np.ndarray:
+    """Return the runs' model rows less their fit on the blocks, whose ``X'X`` is the information :math:`S` left.
+
+    The rows as they are when the blocks did not enter the exchange (``labels`` is None).
+    """
+    if labels is None or n_blocks is None:
+        return design_rows
+    z = block_columns(labels, n_blocks)
+    return design_rows - z @ np.linalg.lstsq(z, design_rows, rcond=None)[0]
+
+
 def _coded_runs(region: _Region, runs: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     """Return runs given continuous in coded units and categorical as labels, as coded values and level indices."""
     coded = runs[[f.name for f in region.continuous]].to_numpy(dtype=float)
@@ -2566,34 +2622,34 @@ def _polish_lattice(region: _Region, opts: ConstrainedOptions, counts: dict) -> 
 
 def _candidate_pool(
     region: _Region, opts: ConstrainedOptions, rng: np.random.Generator
-) -> tuple[np.ndarray, np.ndarray, dict, list | None, Callable[[], np.ndarray]]:
-    """Return the candidates (a generated grid, or the user's), and the rows I-optimality averages over.
+) -> tuple[np.ndarray, np.ndarray, dict, list | None, Callable[[], tuple[np.ndarray, np.ndarray]]]:
+    """Return the candidates (a generated grid, or the user's), and the settings I-optimality averages over.
 
     Raises
     ------
     ValueError
         If no candidate point satisfies the constraints.
     """
-    coded, cats, counts, labels, region_rows = _candidates_and_region(region, opts, rng)
+    coded, cats, counts, labels, region_settings = _candidates_and_region(region, opts, rng)
     if counts["n_candidates"] == 0:
         raise ValueError("No candidate point satisfies all the constraints; check them for conflicts.")
-    return coded, cats, counts, labels, region_rows
+    return coded, cats, counts, labels, region_settings
 
 
 def _candidates_and_region(
     region: _Region, opts: ConstrainedOptions, rng: np.random.Generator
-) -> tuple[np.ndarray, np.ndarray, dict, list | None, Callable[[], np.ndarray]]:
+) -> tuple[np.ndarray, np.ndarray, dict, list | None, Callable[[], tuple[np.ndarray, np.ndarray]]]:
     """See :func:`_candidate_pool`, which checks that some candidate is feasible."""
     if opts.candidates is not None:
         coded, cats, counts, labels = _user_candidates(region, opts.candidates)
-        return coded, cats, counts, labels, lambda: model_matrix(region, coded, cats, opts.model_type)
+        return coded, cats, counts, labels, lambda: (coded, cats)
     n_levels = opts.n_levels
     if n_levels is None and _corners_suffice(region, opts):
         # Without squared terms each model row is affine in every single coordinate, so det(X'X) is a convex
         # quadratic in it and is largest at -1 or +1: some exact D-optimal design uses only the box's corners.
         n_levels = 2
     coded, cats, counts = build_candidates(region, n_levels, opts.model_type, opts.criterion)
-    return coded, cats, counts, None, lambda: _uniform_rows(region, opts.model_type, rng, coded, cats)
+    return coded, cats, counts, None, functools.cache(lambda: _uniform_settings(region, rng, coded, cats))
 
 
 def selection_counts(labels: list, rows: np.ndarray) -> dict[str, int]:
@@ -2641,14 +2697,10 @@ def refuse_budget_short_of_fixed_runs(f_fixed: np.ndarray, n_parameters: int, bu
 _N_MOMENT_SAMPLES = 20_000
 
 
-def _uniform_rows(
-    region: _Region,
-    model_type: str,
-    rng: np.random.Generator,
-    seeds: np.ndarray,
-    seed_cats: np.ndarray | None = None,
-) -> np.ndarray:
-    """Model rows at points drawn uniformly from the feasible region.
+def _uniform_settings(
+    region: _Region, rng: np.random.Generator, seeds: np.ndarray, seed_cats: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return points drawn uniformly from the feasible region: their coded settings and their level indices.
 
     Thin regions are handled by hit-and-run started from the feasible candidates
     (``seeds``, whose level indices are ``seed_cats``), so the moment matrix covers the
@@ -2665,7 +2717,7 @@ def _uniform_rows(
         cats = np.empty((len(coded), 0), dtype=int)
         if region.categorical:
             cats = np.column_stack([rng.integers(len(f.levels or []), size=len(coded)) for f in region.categorical])
-        return model_matrix(region, coded, cats, model_type)
+        return coded, cats
     cats = region.draw_levels(_N_MOMENT_SAMPLES, rng)
     applies = region.applies(cats)
     seed_applies = region.applies(seed_cats) if seed_cats is not None else None
@@ -2674,7 +2726,37 @@ def _uniform_rows(
         rows = np.all(applies == signature, axis=1)
         mine = seeds if seed_applies is None else seeds[np.all(seed_applies == signature, axis=1)]
         coded[rows] = _uniform_points(region.given(signature), int(rows.sum()), rng, mine)
-    return model_matrix(region, coded, cats, model_type)
+    return coded, cats
+
+
+def _reported_model(region: _Region, model_type: str, constraints: list[Constraint]) -> ReportedModel:
+    """Return the model over the region, as :func:`region_criterion_metadata` takes it: levels as their indices."""
+    from process_improve.experiments.designs_split_plot import _build_model  # noqa: PLC0415  imports this module
+    from process_improve.experiments.region import DesignRegion  # noqa: PLC0415  region imports this module
+
+    names, categorical = [f.name for f in region.continuous], [f.name for f in region.categorical]
+
+    def rows(points: Points) -> np.ndarray:
+        n = len(next(iter(points.values())))
+        coded = np.column_stack([np.empty((n, 0)), *(points[name] for name in names)]).astype(float)
+        cats = np.column_stack([np.empty((n, 0)), *(points[name] for name in categorical)]).astype(int)
+        return model_matrix(region, coded, cats, model_type)
+
+    factors = [*region.continuous, *region.categorical]  # the order of the model's columns
+    whole_box = not constraints and not region.gaps()
+    return ReportedModel(
+        DesignRegion(factors, constraints),
+        {f.name: np.arange(len(f.levels or [])) for f in region.categorical},
+        rows,
+        1 if model_type == "main_effects" else 2,
+        _build_model(factors, model_type).moments if whole_box else None,
+    )
+
+
+def _as_points(region: _Region, coded: np.ndarray, cats: np.ndarray) -> Points:
+    """Return settings as a column per factor, for :func:`region_criterion_metadata`."""
+    names = [f.name for f in [*region.continuous, *region.categorical]]
+    return dict(zip(names, [*coded.T, *cats.T], strict=True))
 
 
 def _uniform_points(region: _Region, n: int, rng: np.random.Generator, seeds: np.ndarray) -> np.ndarray:
@@ -2794,7 +2876,7 @@ def constrained_optimal_design(
 
     region = region_with_rules(factors, constraints)
 
-    coded, cats, counts, labels, region_rows = _candidate_pool(region, opts, rng)
+    coded, cats, counts, labels, region_settings = _candidate_pool(region, opts, rng)
     f_cand, inestimable = _candidate_rows(region, coded, cats, model_type)
     f_cand, potential = _potential_columns(region, f_cand, primary_type, opts)
     f_fixed = _fixed_rows(region, fixed_runs, model_type, f_cand.shape[1])
@@ -2804,7 +2886,9 @@ def constrained_optimal_design(
     p = f_cand.shape[1]
     # The runs must estimate the primary terms; the prior carries the potential ones (one imagined run each).
     refuse_budget_short_of_fixed_runs(f_fixed[:, ~potential], p - int(potential.sum()), budget)
-    criterion = make_criterion(opts.criterion, p, region_rows, f_cand)
+    criterion = make_criterion(
+        opts.criterion, p, lambda: model_matrix(region, *region_settings(), model_type=model_type), f_cand
+    )
     pool = CandidatePool(coded, cats, f_cand, _polish_lattice(region, opts, counts))
     block_labels = None
     prior = np.eye(p)[potential] / opts.tau
@@ -2838,7 +2922,18 @@ def constrained_optimal_design(
         meta["constraints_enforced"] = True
     if inestimable:
         meta["inestimable_columns"] = inestimable
-    meta.update(criterion_metadata(criterion, value))
+    meta.update(
+        region_criterion_metadata(
+            criterion,
+            value,
+            _less_the_blocks(design_rows, block_labels, opts.n_blocks),
+            None if labels is not None else lambda: _reported_model(region, model_type, constraints),
+            lambda: [
+                _as_points(region, coded, cats),
+                _as_points(region, *(part[:_N_G_REGION_SAMPLES] for part in region_settings())),
+            ],
+        )
+    )
     _potential_metadata(region, opts, potential, meta)
     if block_labels is not None:
         meta["block_labels"] = (block_labels + 1).tolist()
