@@ -81,15 +81,15 @@ Budget allocation
 ~~~~~~~~~~~~~~~~~
 
 When a budget is specified, runs are allocated across stages by this
-library's own rule of thumb:
+library's own rule of thumb. The first number holds without a domain, and the
+range covers the domain templates:
 
-- **Screening**: 25–40% of the budget
-- **Optimization**: 40–55% of the budget
-- **Confirmation**: 5–15% of the budget
+- **Screening**: 34% of the budget (30 to 39%)
+- **Optimization**: 56% of the budget (51 to 56%)
+- **Confirmation**: 10% of the budget (10 to 15%), and at least 3 runs
 
-Domain templates can shift these weights.  For example, fermentation
-allocates more to optimization (50%) because biological variability demands
-extra center points for reliable error estimation.
+The allocation does not size a stage by itself: when a plan has to shrink, the
+stage furthest over its fraction takes a smaller design first.
 
 When the plan does not fit the budget, its stages take smaller designs until
 it does. Runs that this leaves over go back to the stages, the stage that lost

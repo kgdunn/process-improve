@@ -38,6 +38,7 @@ RULES = ("C901", "PLR0912", "PLR0913", "PLR0915")
 #: never raise them. A pull request that pushes a count over its budget has made
 #: the code worse in the specific way #307 is about, and CI says so.
 BUDGET: dict[str, int] = {
+    # 25: #1981 split `allocate_budget` in three helpers, taking it under C901 and PLR0915.
     # 26: #1986 split the highlighted rows of `score_plot` in one helper, taking it under C901.
     # 27: #1149 resolved the component count of `spe_plot` and `t2_plot` in one helper, which
     # reads OPLS's named columns by their place, taking both under C901.
@@ -70,7 +71,7 @@ BUDGET: dict[str, int] = {
     # breach C901. The ratchet fails on a count *below* budget precisely so the
     # saving is banked here rather than left as headroom for the next change to
     # spend silently.
-    "C901": 26,
+    "C901": 25,
     # 16: #1149 cut the component count of every member of the family through one shared
     # helper, `components_to_fit`, taking `PLS.fit` under PLR0912.
     # 17: #1028 merged with #981 scored every Z group of `TPLS.diagnose`, none or
@@ -152,6 +153,7 @@ BUDGET: dict[str, int] = {
     # `choice_analysis` (`interactions`, `opt_out`) and its own `correlated`, so its width is
     # inherited rather than invented.
     "PLR0913": 56,
+    # 24: #1981 (see C901).
     # 25: #1105 moved batch_dtw's resampling onto the common time axis into a helper
     # DTWAligner shares, taking batch_dtw under PLR0915.
     # 26: TPLS.diagnose went under PLR0915, in #1028 (scores and deflation written over
@@ -164,7 +166,7 @@ BUDGET: dict[str, int] = {
     # PLR0915; the per-batch loop of `evaluate_control_policies` went into
     # `_run_decision_points` at the same time, which kept that function under
     # PLR0912 after it gained the no-change record.
-    "PLR0915": 25,
+    "PLR0915": 24,
 }
 
 #: Where the ratchet is headed: half of the 2026-06 baseline of 185, by v2.0.

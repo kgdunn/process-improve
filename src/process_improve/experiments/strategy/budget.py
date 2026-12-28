@@ -2,15 +2,16 @@
 
 """Budget allocation logic for multi-stage DOE strategies.
 
-Implements the **25-40-55-15 framework**:
-    - Screening:     25-40 % of total budget
-    - Optimization:  40-55 %
-    - Confirmation:  5-15 % (minimum 3 runs)
+The fractions of the budget are this library's own rule of thumb, not a textbook's. The
+confirmation stage takes its fraction first (never under its minimum number of runs), and
+the screening and optimization stages split what is left in the ratio of their weights:
 
-Sources:
-    - Montgomery, *Design and Analysis of Experiments*, 10th ed. (25% rule)
-    - Stat-Ease SCOR framework
-    - NIST Engineering Statistics Handbook section 5.3.3
+    - Screening:     34 % of the budget (30 to 39 % with the weights of a domain template)
+    - Optimization:  56 % (51 to 56 %)
+    - Confirmation:  10 % (10 to 15 %), and at least 3 runs
+
+A stage never gets less than the smallest design planned for it, which moves the split of a
+small budget.
 """
 
 from __future__ import annotations
@@ -39,10 +40,21 @@ _BBD_RUNS: dict[int, int] = {
 #: cube="fractional")``, which is what ``recommend_strategy`` asks for; fewer take the full 2^k cube.
 CCD_HALF_FRACTION_FROM = 6
 
+#: Fewest confirmation runs a plan keeps, whatever its budget.
+_FEWEST_CONFIRMATION = 3
+
+#: Weights of the stages in the budget when no domain template gives them (see :func:`_stage_fractions`).
+_DEFAULT_WEIGHTS = {"screening": 0.30, "optimization": 0.50, "confirmation": 0.10}
+
 
 def _ccd_factorial_runs(n_factors: int) -> int:
     """Return the runs in a CCD's cube: 2^k up to five factors, the 2^(k-1) half fraction from six."""
     return 2 ** (n_factors - 1) if n_factors >= CCD_HALF_FRACTION_FROM else 2**n_factors
+
+
+def _quadratic_terms(n_factors: int) -> int:
+    """Return the coefficients of the full quadratic model: ``(k + 1)(k + 2) / 2``."""
+    return (n_factors + 1) * (n_factors + 2) // 2
 
 
 # ---------------------------------------------------------------------------
@@ -137,9 +149,7 @@ def estimate_rsm_runs(n_factors: int, design_type: str, n_center_points: int = 3
 
     if design_type == "d_optimal":
         # Rough estimate: 1.5x the number of model terms for a quadratic model
-        # Quadratic model terms: 1 + k + k(k-1)/2 + k = 1 + 2k + k(k-1)/2
-        n_terms = 1 + 2 * n_factors + n_factors * (n_factors - 1) // 2
-        return math.ceil(1.5 * n_terms)
+        return math.ceil(1.5 * _quadratic_terms(n_factors))
 
     # Fallback: CCD estimate
     return _ccd_factorial_runs(n_factors) + 2 * n_factors + n_center_points
@@ -158,7 +168,7 @@ def estimate_confirmation_runs(min_runs: int = 3) -> int:
     int
         Confirmation run count (always at least 3).
     """
-    return max(3, min_runs)
+    return max(_FEWEST_CONFIRMATION, min_runs)
 
 
 # ---------------------------------------------------------------------------
@@ -166,7 +176,53 @@ def estimate_confirmation_runs(min_runs: int = 3) -> int:
 # ---------------------------------------------------------------------------
 
 
-def allocate_budget(  # noqa: C901, PLR0913, PLR0915
+def _stage_fractions(weights: dict[str, float] | None = None) -> dict[str, float]:
+    """Return the fraction of a budget each stage of a three-stage plan gets; the fractions add up to 1.
+
+    Parameters
+    ----------
+    weights : dict or None
+        Stage-to-weight mapping, as a domain template's ``budget_weights``; None takes the default weights.
+
+    Returns
+    -------
+    dict[str, float]
+        ``"confirmation"`` is its weight, and ``"screening"`` and ``"optimization"`` split the rest in the
+        ratio of theirs.
+    """
+    w = {**_DEFAULT_WEIGHTS, **(weights or {})}
+    rest = (1.0 - w["confirmation"]) / (w["screening"] + w["optimization"])
+    return {
+        "screening": w["screening"] * rest,
+        "optimization": w["optimization"] * rest,
+        "confirmation": w["confirmation"],
+    }
+
+
+def _split_budget(
+    total_budget: int, smallest: dict[str, int], fractions: dict[str, float], min_confirmation: int
+) -> dict[str, int]:
+    """Split a budget that holds the ``smallest`` runs of every stage (0 for a stage that is not planned)."""
+    screening, optimization = smallest["screening"], smallest["optimization"]
+    spare_for_confirmation = total_budget - screening - optimization
+    if not screening and not optimization:
+        return {"screening": 0, "optimization": 0, "confirmation": total_budget}
+    if not screening or not optimization:
+        confirmation = min(min_confirmation, spare_for_confirmation)
+        stage = total_budget - confirmation
+        return {
+            "screening": stage if screening else 0,
+            "optimization": stage if optimization else 0,
+            "confirmation": confirmation,
+        }
+    confirmation = min(max(min_confirmation, int(total_budget * fractions["confirmation"])), spare_for_confirmation)
+    remaining = total_budget - confirmation
+    ratio = fractions["screening"] / (fractions["screening"] + fractions["optimization"])
+    given = min(max(screening, int(remaining * ratio)), remaining - optimization)
+    return {"screening": given, "optimization": remaining - given, "confirmation": confirmation}
+
+
+def allocate_budget(  # noqa: PLR0913
     total_budget: int | None,
     n_factors: int,
     needs_screening: bool,
@@ -178,6 +234,12 @@ def allocate_budget(  # noqa: C901, PLR0913, PLR0915
     n_center_points: int = 3,
 ) -> dict[str, Any]:
     """Allocate a total run budget across experimental stages.
+
+    A budget that cannot hold the smallest plan gets that plan, with ``"over_budget"`` True and a
+    warning that says by how many runs it passes the budget. The smallest plan has, for the screening
+    stage, the smallest design that estimates every main effect, a Plackett-Burman design (a
+    supersaturated design keeps its own, smaller size); for the optimization stage, one run more than the
+    quadratic model has coefficients, as an optimal design can have; and three confirmation runs.
 
     Parameters
     ----------
@@ -194,9 +256,9 @@ def allocate_budget(  # noqa: C901, PLR0913, PLR0915
     rsm_design : str
         Preferred RSM design type.
     domain_weights : dict or None
-        Stage-to-fraction mapping from the domain template.
+        Stage-to-weight mapping from the domain template (see :func:`_stage_fractions`).
     min_confirmation : int
-        Minimum confirmation runs (domain-dependent).
+        Minimum confirmation runs (domain-dependent); a tight budget cuts them to three.
     n_center_points : int
         Center points for RSM design.
 
@@ -204,106 +266,61 @@ def allocate_budget(  # noqa: C901, PLR0913, PLR0915
     -------
     dict
         Keys: ``"screening"``, ``"optimization"``, ``"confirmation"``,
-        ``"total"``, ``"ideal_total"``, ``"is_tight"``, ``"warnings"``.
+        ``"total"``, ``"ideal_total"``, ``"is_tight"``, ``"over_budget"``, ``"warnings"``.
+        ``"total"`` is above *total_budget* only when ``"over_budget"`` is True.
     """
-    weights = domain_weights or {"screening": 0.30, "optimization": 0.50, "confirmation": 0.10}
-    warnings: list[str] = []
-
-    # Estimate ideal runs for each stage
-    ideal_screening = estimate_screening_runs(n_factors, screening_design) if needs_screening else 0
     # Assume screening reduces to ~3 significant factors for RSM
     n_rsm_factors = min(n_factors, 3) if needs_screening else n_factors
-    ideal_rsm = estimate_rsm_runs(n_rsm_factors, rsm_design, n_center_points) if needs_rsm else 0
-    ideal_confirmation = estimate_confirmation_runs(min_confirmation)
-    ideal_total = ideal_screening + ideal_rsm + ideal_confirmation
-
-    if total_budget is None:
-        # No budget constraint: use ideal allocation
+    ideal = {
+        "screening": estimate_screening_runs(n_factors, screening_design) if needs_screening else 0,
+        "optimization": estimate_rsm_runs(n_rsm_factors, rsm_design, n_center_points) if needs_rsm else 0,
+        "confirmation": estimate_confirmation_runs(min_confirmation),
+    }
+    ideal_total = sum(ideal.values())
+    if total_budget is None:  # no budget constraint: use the ideal allocation
         return {
-            "screening": ideal_screening,
-            "optimization": ideal_rsm,
-            "confirmation": ideal_confirmation,
+            **ideal,
             "total": ideal_total,
             "ideal_total": ideal_total,
             "is_tight": False,
+            "over_budget": False,
             "warnings": [],
         }
 
-    # Check if budget is feasible
-    minimum_feasible = 0
-    if needs_screening:
-        minimum_feasible += max(n_factors + 1, 4)  # Absolute minimum: k+1 runs
-    if needs_rsm:
-        minimum_feasible += n_rsm_factors * 2 + 3  # Bare minimum RSM
-    minimum_feasible += 3  # Minimum confirmation
-
+    smallest = {
+        "screening": min(_plackett_burman_runs(n_factors), ideal["screening"]),
+        "optimization": _quadratic_terms(n_rsm_factors) + 1 if needs_rsm else 0,
+        "confirmation": _FEWEST_CONFIRMATION,
+    }
+    minimum_feasible = sum(smallest.values())
+    over_budget = total_budget < minimum_feasible
     is_tight = total_budget < ideal_total
-    is_very_tight = total_budget < minimum_feasible
-
-    if is_very_tight:
-        warnings.append(
-            f"Budget of {total_budget} runs is very tight for {n_factors} factors. "
-            f"Minimum feasible is ~{minimum_feasible} runs. "
-            "Consider a single Definitive Screening Design to combine screening and curvature detection."
+    warnings: list[str] = []
+    if over_budget:
+        allocated = smallest
+        needs = ", ".join(f"{stage} {runs}" for stage, runs in smallest.items() if runs)
+        single = (
+            " Consider a single Definitive Screening Design to combine screening and curvature detection."
+            if needs_screening and needs_rsm
+            else ""
         )
-
-    # Allocate proportionally, respecting minimums
-    if needs_screening and needs_rsm:
-        # Full multi-stage allocation
-        screening_fraction = weights.get("screening", 0.30)
-        rsm_fraction = weights.get("optimization", 0.50)
-        conf_fraction = weights.get("confirmation", 0.10)
-
-        alloc_confirmation = max(min_confirmation, int(total_budget * conf_fraction))
-        remaining = total_budget - alloc_confirmation
-
-        if remaining <= 0:
-            alloc_confirmation = min_confirmation
-            remaining = total_budget - alloc_confirmation
-
-        # Split remaining between screening and RSM
-        total_fraction = screening_fraction + rsm_fraction
-        alloc_screening = max(n_factors + 1, int(remaining * screening_fraction / total_fraction))
-        alloc_rsm = remaining - alloc_screening
-
-        # Ensure RSM has minimum runs
-        if alloc_rsm < n_rsm_factors * 2 + 3:
-            alloc_rsm = min(n_rsm_factors * 2 + 3, remaining)
-            alloc_screening = remaining - alloc_rsm
-
-        if alloc_screening < n_factors + 1:
-            alloc_screening = n_factors + 1
-            alloc_rsm = remaining - alloc_screening
-    elif needs_screening:
-        alloc_screening = total_budget - min_confirmation
-        alloc_rsm = 0
-        alloc_confirmation = min_confirmation
-    elif needs_rsm:
-        alloc_screening = 0
-        alloc_rsm = total_budget - min_confirmation
-        alloc_confirmation = min_confirmation
+        warnings.append(
+            f"Budget of {total_budget} runs is very tight for {n_factors} factors: the smallest plan needs "
+            f"{minimum_feasible} runs ({needs}), {minimum_feasible - total_budget} more than the budget.{single}"
+        )
     else:
-        alloc_screening = 0
-        alloc_rsm = 0
-        alloc_confirmation = total_budget
-
-    # Clamp all values to be non-negative
-    alloc_screening = max(0, alloc_screening)
-    alloc_rsm = max(0, alloc_rsm)
-    alloc_confirmation = max(0, alloc_confirmation)
-
-    if is_tight and not is_very_tight:
-        warnings.append(
-            f"Budget of {total_budget} runs is tight (ideal is {ideal_total}). "
-            "Designs may have reduced power or fewer center points."
-        )
+        allocated = _split_budget(total_budget, smallest, _stage_fractions(domain_weights), min_confirmation)
+        if is_tight:
+            warnings.append(
+                f"Budget of {total_budget} runs is tight (ideal is {ideal_total}). "
+                "Designs may have reduced power or fewer center points."
+            )
 
     return {
-        "screening": alloc_screening,
-        "optimization": alloc_rsm,
-        "confirmation": alloc_confirmation,
-        "total": alloc_screening + alloc_rsm + alloc_confirmation,
+        **allocated,
+        "total": sum(allocated.values()),
         "ideal_total": ideal_total,
         "is_tight": is_tight,
+        "over_budget": over_budget,
         "warnings": warnings,
     }
