@@ -724,6 +724,11 @@ class TestClassEnrichmentByHand:
         with pytest.raises(ValueError, match=r"^all_names must not contain duplicates; repeated: \['a', 'c'\]\.$"):
             class_enrichment(["a"], ["a", "c", "a", "b", "c", "c"], "a")
 
+    def test_a_fraction_of_a_name_is_not_drawn(self) -> None:
+        """A ``top_n`` of 2.5 was read as 2."""
+        with pytest.raises(ValueError, match=r"^top_n must be a whole number; got 2\.5\.$"):
+            class_enrichment(["a", "b"], ["a", "b", "c"], "a", top_n=2.5)
+
     def test_a_name_ranked_twice_is_refused(self) -> None:
         """The draw is without replacement: one class member ranked three times counted as three (p = 0.018)."""
         with pytest.raises(ValueError, match=r"^ranked must not contain duplicates; repeated: \['a'\]\.$"):

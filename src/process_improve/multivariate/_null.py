@@ -48,7 +48,7 @@ import pandas as pd
 from scipy.stats import hypergeom
 
 from .._random import check_random_state
-from ._common import SpecificationWarning, user_stacklevel
+from ._common import SpecificationWarning, check_at_least_one, user_stacklevel
 from ._pls import PLS
 
 __all__ = [
@@ -276,8 +276,7 @@ def check_predictive_signal(
         raise ValueError(f"x and y must have the same number of rows; got {len(x)} and {len(y)}.")
     if len(y) < 2:
         raise ValueError(f"a permutation null needs at least 2 products; got {len(y)}.")
-    if int(n_perm) < 1:
-        raise ValueError(f"n_perm must be >= 1; got {n_perm!r}.")
+    check_at_least_one("n_perm", n_perm)
     if fit_predict is None:
         fit_predict = _loo_fit_predict(n_components)
 
@@ -407,8 +406,7 @@ def count_discoveries_under_null(
         raise TypeError("x and y must both be pandas DataFrames, one row per product.")
     if len(x) != len(y):
         raise ValueError(f"x and y must have the same number of rows; got {len(x)} and {len(y)}.")
-    if int(n_perm) < 1:
-        raise ValueError(f"n_perm must be >= 1; got {n_perm!r}.")
+    check_at_least_one("n_perm", n_perm)
 
     def _names(result: Iterable) -> list:
         return list(result)
@@ -525,8 +523,7 @@ def class_enrichment(
             f"ranked contains name(s) {strangers} that are not in all_names. The population has to "
             "contain the sample, or the hypergeometric probability is not defined."
         )
-    if int(top_n) < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n!r}.")
+    check_at_least_one("top_n", top_n)
     try:
         matcher = re.compile(pattern)
     except re.error as exc:

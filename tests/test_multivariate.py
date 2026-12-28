@@ -4828,10 +4828,8 @@ def test_pls_select_n_components_stability_signal() -> None:
     assert q2.selection_distribution is None
     assert q2.selection_is_stable is None
 
-    # The threshold knob: a > 1 threshold trips ``is_stable`` to False even
-    # on a fully concentrated distribution. (Exercised here because the
-    # synthetic data is clean enough that every repeat votes for the same
-    # count; ``stability_threshold > 1.0`` is the only way to force False.)
+    # The threshold knob, at both of its ends: every repeat votes for the same count on
+    # data this clean, so even unanimity is met.
     strict = PLS.select_n_components(
         X,
         Y,
@@ -4839,9 +4837,10 @@ def test_pls_select_n_components_stability_signal() -> None:
         cv=5,
         n_repeats=8,
         random_state=0,
-        stability_threshold=1.01,
+        stability_threshold=1.0,
     )
-    assert strict.selection_is_stable is False
+    assert strict.selection_distribution.max() == 1.0
+    assert strict.selection_is_stable is True
 
 
 @pytest.mark.slow
@@ -10760,6 +10759,68 @@ def test_gcv_by_hand() -> None:
     for a, remaining in ((1, 6), (2, 2)):
         residual = X - (U[:, :a] * S[:a]) @ Vt[:a]
         assert press[a - 1] == pytest.approx(np.sum((16.0 / remaining * residual) ** 2), rel=1e-12)
+
+
+def _small_xy() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return 12 rows of four columns, and a response that follows the first."""
+    X = _raw_block()
+    return X, X[["v0"]] + np.random.default_rng(1).standard_normal((12, 1))
+
+
+#: How each selector is called with one numeric setting changed, on 12 rows.
+_SELECTORS = {
+    "PCA.parallel_analysis": lambda **setting: PCA.parallel_analysis(_raw_block(), random_state=0, **setting),
+    "PCA.select_n_components": lambda **setting: PCA.select_n_components(
+        _raw_block(), max_components=2, random_state=0, **setting
+    ),
+    "PLS.select_n_components": lambda **setting: PLS.select_n_components(
+        *_small_xy(), max_components=2, random_state=0, **setting
+    ),
+    "PLS.nested_cv": lambda **setting: PLS.nested_cv(
+        *_small_xy(), max_components=1, outer_cv=2, inner_cv=2, random_state=0, **setting
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("selector", "setting", "value", "message"),
+    [
+        ("PCA.parallel_analysis", "n_simulations", 0, "must be >= 1; got 0"),
+        ("PCA.parallel_analysis", "n_simulations", 2.5, "must be a whole number; got 2.5"),
+        ("PCA.select_n_components", "ekf_max_iter", 0, "must be >= 1; got 0"),
+        ("PCA.select_n_components", "min_q2_increase", -3, "must lie in [0, 1]; got -3"),
+        ("PLS.select_n_components", "min_q2_increase", 1.5, "must lie in [0, 1]; got 1.5"),
+        ("PLS.select_n_components", "min_q2_increase", float("nan"), "must lie in [0, 1]; got nan"),
+        ("PLS.select_n_components", "stability_threshold", 7, "must lie in [0, 1]; got 7"),
+        ("PLS.select_n_components", "stability_threshold", -0.1, "must lie in [0, 1]; got -0.1"),
+        ("PLS.select_n_components", "alpha", 1.0, "must lie in (0, 1); got 1.0"),
+        ("PLS.nested_cv", "n_inner_repeats", 0, "must be >= 1; got 0"),
+        ("PLS.nested_cv", "min_q2_increase", -3, "must lie in [0, 1]; got -3"),
+    ],
+)
+def test_a_selector_refuses_a_setting_out_of_range(selector: str, setting: str, value: float, message: str) -> None:
+    """Each was accepted, and either ended in an error inside NumPy or switched a check off without a word."""
+    with pytest.raises(ValueError, match=f"^{re.escape(f'{setting} {message}.')}$"):
+        _SELECTORS[selector](**{setting: value})
+
+
+@pytest.mark.parametrize(
+    ("selector", "settings"),
+    [
+        ("PCA.parallel_analysis", {"n_simulations": 1}),
+        ("PCA.select_n_components", {"ekf_max_iter": 1, "min_q2_increase": 0.0, "selection_rule": "q2_increment"}),
+        ("PCA.select_n_components", {"min_q2_increase": 1, "selection_rule": "q2_increment"}),
+        ("PLS.select_n_components", {"stability_threshold": 0.0, "min_q2_increase": 0}),
+        ("PLS.select_n_components", {"stability_threshold": 1, "min_q2_increase": 1.0}),
+        ("PLS.nested_cv", {"n_inner_repeats": 1}),
+    ],
+)
+def test_a_selector_takes_a_setting_at_the_end_of_its_range(selector: str, settings: dict) -> None:
+    result = _SELECTORS[selector](**settings)
+    if selector == "PLS.nested_cv":
+        assert result.selected_components_per_fold == [1, 1]
+    else:
+        assert 0 <= result.n_components <= 4
 
 
 def _raw_block(n: int = 12, k: int = 4, seed: int = 0) -> pd.DataFrame:

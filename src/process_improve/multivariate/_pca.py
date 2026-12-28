@@ -42,6 +42,7 @@ from ._common import (
     _rows_with_data,
     _select_n_components,
     check_at_least_one,
+    check_fraction,
     check_x_varies,
     components_to_fit,
     constant_columns,
@@ -1849,6 +1850,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         select_n_components : ekf cross-validation; pass
             ``return_consensus=True`` to report all three side by side.
         """
+        check_at_least_one("n_simulations", n_simulations)
         if not isinstance(X, pd.DataFrame):
             X = pd.DataFrame(X)  # a 1-D X is one column
         if scale:
@@ -2010,7 +2012,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             on the gain in cumulative :math:`Q^2` from PR #371;
             ``min_q2_increase`` sets it.
         min_q2_increase : float, default 0.01
-            Threshold used only when ``selection_rule="q2_increment"``.
+            Threshold used only when ``selection_rule="q2_increment"``, from 0 to 1.
         scale_inside_folds : bool, default True
             With the default, mean-centering and unit-variance scaling
             constants are fit on each fold's in-fold cells and applied to
@@ -2126,6 +2128,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         """
         X = _float_frame(X)  # an array is numbered from 0; a nullable column's pd.NA is a missing cell, as in fit
         check_at_least_one("max_components", max_components)
+        check_fraction("min_q2_increase", min_q2_increase)
 
         N, K = X.shape
         max_components = min(N - 1, K) if max_components is None else min(int(max_components), N - 1, K)
@@ -2150,6 +2153,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         if cv_scheme == "ekf":
             press_scale_multiplier = n_folds
             check_at_least_one("n_repeats", n_repeats)
+            check_at_least_one("ekf_max_iter", ekf_max_iter)
             # Same two traps as PLS.select_n_components, checked only here
             # because the other schemes ignore the flag.
             _warn_scaling_traps(X, scale_inside_folds=scale_inside_folds, fold="element-fold", metric="PRESS")

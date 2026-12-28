@@ -27,7 +27,7 @@ from tqdm import tqdm
 
 from .._linalg import is_negligible, relative_tolerance, safe_inverse
 from .._random import sklearn_random_state
-from ..univariate.metrics import detect_outliers_esd
+from ..univariate.metrics import _check_probability, detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
 from ._common import (
     Q2_MIN_INCREMENT,
@@ -48,6 +48,7 @@ from ._common import (
     _shuffled_folds,
     _vandervoet_randomization,
     check_at_least_one,
+    check_fraction,
     check_response_block,
     check_variance_left,
     check_whole,
@@ -2007,7 +2008,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         min_q2_increase : float, default 0.01
             Threshold used only when ``selection_rule="q2_increment"``: the
             smallest increase in cumulative validated :math:`Q^2_Y` that
-            justifies keeping an extra component.
+            justifies keeping an extra component, from 0 to 1.
         n_permutations : int, default 999
             Used only when ``selection_rule="randomization"``: number of
             sign-flip permutations driving the Van der Voet test.
@@ -2020,7 +2021,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             For the per-repeat stability-selection diagnostic (``"1se"`` /
             ``"min"`` rules with ``n_repeats > 1`` only): the recommendation
             is judged ``selection_is_stable=True`` iff the modal fraction of votes
-            in ``selection_distribution`` is at least this fraction.
+            in ``selection_distribution`` is at least this fraction, from 0 to 1.
             Meinshausen & Bühlmann (2010, *JRSS-B*) suggest 0.6-0.9 for
             their variable-selection analog; we default to the
             permissive end.
@@ -2127,6 +2128,9 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         check_at_least_one("max_components", max_components)
         check_at_least_one("n_repeats", n_repeats)
         check_whole("n_permutations", n_permutations)  # 0 is allowed: it draws none
+        check_fraction("min_q2_increase", min_q2_increase)
+        check_fraction("stability_threshold", stability_threshold)
+        _check_probability("alpha", alpha)
 
         _warn_scaling_traps(X, scale_inside_folds=scale_inside_folds, fold="CV fold", metric="RMSECV")
 
@@ -2796,6 +2800,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         """
         # An array is numbered from 0, a Series keeps its name, and a nullable column's pd.NA is a missing cell.
         X, Y = _float_frame(X), _float_frame(Y)
+        check_at_least_one("n_inner_repeats", n_inner_repeats)
         random_state = sklearn_random_state(random_state)  # offset per outer fold below, so an int (#1128)
         N, M = X.shape[0], Y.shape[1]
 
