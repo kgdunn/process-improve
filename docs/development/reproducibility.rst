@@ -32,8 +32,10 @@ The contract
 
 1. **Every public function that touches an RNG MUST accept a
    ``random_state`` parameter.** The accepted types are
-   ``int | numpy.random.Generator | None`` (matching the
-   convention used by scikit-learn since 1.4).
+   ``int | numpy.random.Generator | None``, read as NumPy's
+   ``numpy.random.default_rng`` reads them. (`SPEC 7
+   <https://scientific-python.org/specs/spec-0007/>`_ asks for the same,
+   under the name ``rng``; this package keeps ``random_state``.)
 
    ::
 
@@ -46,16 +48,22 @@ The contract
        ) -> ...:
 
 2. **Resolve ``random_state`` once at function entry** using the
-   helper :func:`process_improve._random.check_random_state`. Its
-   resolution rules match sklearn's ``check_random_state`` but it
-   returns a modern :class:`numpy.random.Generator`:
+   helper :func:`process_improve._random.check_random_state`, which
+   returns a :class:`numpy.random.Generator`:
 
    - ``None`` -> a fresh, unseeded ``np.random.default_rng()``.
    - ``int`` -> ``np.random.default_rng(int)``.
    - ``Generator`` -> returned as-is.
+   - Anything else, a ``bool`` or a list included -> ``TypeError``.
 
    Use the resolved ``Generator`` for all draws inside the
    function; never call ``np.random.*`` directly.
+
+   scikit-learn's function of the same name takes ``None``, an int or a
+   legacy ``RandomState``, reads ``None`` as NumPy's global state, and
+   refuses a ``Generator``; so a seed goes to a scikit-learn splitter
+   through :func:`process_improve._random.sklearn_random_state`, which
+   turns a ``Generator`` into an int.
 
 3. **Hard-coded literal seeds in production code are forbidden.**
    If a function currently does
@@ -189,6 +197,5 @@ Cross-references
 
 - :doc:`error_handling` -- warnings vs. errors policy.
 - :doc:`deprecation_policy` -- migrating existing callers.
-- scikit-learn's
-  `random-state convention <https://scikit-learn.org/stable/glossary.html#term-random_state>`_
-  is the reference semantics for ``check_random_state``.
+- NumPy's `default_rng <https://numpy.org/doc/stable/reference/random/generator.html#numpy.random.default_rng>`_
+  is the reference for what ``check_random_state`` does with a seed.
