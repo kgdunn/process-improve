@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import pytest
+from scipy.stats import beta
 
 from process_improve.multivariate._limits import spe_calculation
 from process_improve.multivariate.methods import (
@@ -442,3 +443,76 @@ def test_mbpls_predictions_plot_defaults_to_the_first_y_and_refuses_an_unknown_o
 
     with pytest.raises(ValueError, match=r"^Unknown Y-variable 'nope'\. Known: \['y1', 'y2'\]\.$"):
         model.predictions_vs_observed_plot(y, variable="nope")
+
+
+def _t2_by_hand(scores: np.ndarray) -> np.ndarray:
+    """Return ``t' S^-1 t`` of each row over the first 1, 2, ... scores, ``S`` their second moments over N - 1."""
+    columns = []
+    for a in range(1, scores.shape[1] + 1):
+        t = scores[:, :a]
+        columns.append(np.sum(t @ np.linalg.inv(t.T @ t / (len(t) - 1)) * t, axis=1))
+    return np.column_stack(columns)
+
+
+@pytest.mark.parametrize("cls", [MBPCA, MBPLS])
+def test_the_joint_t2_of_a_block_counts_the_correlation_of_its_scores(cls: type[MultiblockModel]) -> None:
+    """``block_hotellings_t2_`` adds up squares of correlated scores, so it is not the T2 (MV3-02, #1971)."""
+    blocks, y = _blocks(seed=2, n=20)
+    blocks["b"].iloc[4] = np.nan
+    named = pd.Index([f"row {i}" for i in range(20)])
+    model = _fit(cls, {name: X.set_index(named) for name, X in blocks.items()}, y.set_index(named), n_components=3)
+    for name, reported in model.block_hotellings_t2_.items():
+        joint = model.block_joint_t2(name)
+        seen = model.block_scores_[name].notna().all(axis=1).to_numpy()
+        assert seen.sum() == (19 if name == "b" else 20)
+        assert joint.index.equals(reported.index)
+        assert joint.columns.equals(reported.columns)
+        assert joint[~seen].isna().all(axis=None)
+        by_hand = _t2_by_hand(model.block_scores_[name].to_numpy()[seen])
+        np.testing.assert_allclose(joint[seen], by_hand, rtol=1e-7)
+        # One score has no other to correlate with; with three the sum differs from the T2 row by row.
+        np.testing.assert_allclose(joint[seen].iloc[:, 0], reported[seen].iloc[:, 0], rtol=1e-9)
+        assert np.max(np.abs(reported[seen].iloc[:, -1] / by_hand[:, -1] - 1)) > 0.05
+
+    with pytest.raises(KeyError, match=re.escape("Unknown block 'zz'. Known blocks: ['a', 'b'].")):
+        model.block_joint_t2("zz")
+
+
+def test_a_block_score_that_adds_no_direction_adds_nothing_to_the_joint_t2() -> None:
+    """A third score that is the sum of the first two, and a fourth of zeros, leave the T2 of two; so do any units."""
+    two = np.random.default_rng(3).standard_normal((12, 2))
+    scores = np.column_stack([two, two.sum(axis=1), np.zeros(12)])
+    expected = _t2_by_hand(two)
+    for unit in (1.0, 1e-9, 7e6):
+        model = _fit(MBPCA, *_blocks())
+        model.block_scores_ = {"a": pd.DataFrame(scores * unit)}
+        joint = model.block_joint_t2("a").to_numpy()
+        np.testing.assert_allclose(joint, expected[:, [0, 1, 1, 1]], rtol=1e-9)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cls", [MBPCA, MBPLS])
+def test_the_joint_t2_of_a_block_holds_the_level_of_the_limit(cls: type[MultiblockModel]) -> None:
+    """1% of rows in control lie beyond the 99% limit of a T2; 1.5% do with ``block_hotellings_t2_``.
+
+    Seed 302, 120 models of 60 rows: 3 latent variables, blocks of 6 and 3 variables, 3 components. The limit
+    is ((N - 1)^2 / N) Beta(0.99; A/2, (N - A - 1)/2), that of a row the model was fitted to. The rows of one
+    model are not independent, so the rates are held to bands.
+    """
+    rng = np.random.default_rng(302)
+    limit = 59**2 / 60 * beta.ppf(0.99, 3 / 2, 56 / 2)
+    joint, reported = [], []
+    for _ in range(120):
+        latent = rng.standard_normal((60, 3))
+        blocks = {
+            name: pd.DataFrame(latent @ rng.standard_normal((3, width)) + rng.standard_normal((60, width)))
+            for name, width in (("a", 6), ("b", 3))
+        }
+        y = pd.DataFrame(latent @ rng.standard_normal((3, 2)) + 0.5 * rng.standard_normal((60, 2)))
+        model = _fit(cls, blocks, y, n_components=3)
+        assert model.hotellings_t2_limit(0.99, judged_rows="fitted") == pytest.approx(limit, rel=1e-9)
+        for name in blocks:
+            joint.append(np.mean(model.block_joint_t2(name).iloc[:, -1] > limit))
+            reported.append(np.mean(model.block_hotellings_t2_[name].iloc[:, -1] > limit))
+    assert 0.007 < np.mean(joint) < 0.0125
+    assert np.mean(reported) > 0.0125

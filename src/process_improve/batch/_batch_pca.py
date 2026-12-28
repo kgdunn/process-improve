@@ -410,7 +410,10 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         selects how many leading time samples are treated as observed. To
         compare the returned statistics against control limits, use
         :class:`process_improve.batch.BatchMonitor`, which builds the
-        time-varying limits from good batches with the same estimator.
+        time-varying limits from good batches with the same estimator; the
+        ``hotellings_t2`` returned here uses the end-of-batch score scaling
+        and is not a per-sample statistic, so it is not the T2 those limits
+        judge (see :meth:`process_improve.batch.BatchMonitor.monitor`).
 
         Parameters
         ----------
@@ -436,7 +439,8 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         -------
         result : sklearn.utils.Bunch
             With keys ``scores`` (Series, one entry per component),
-            ``hotellings_t2`` (float, cumulative over all components),
+            ``hotellings_t2`` (float, cumulative over all components, with the
+            end-of-batch score scaling),
             ``spe`` (float, the length of the residual over the observed
             columns), ``spe_instantaneous`` (float, the length of the residual
             over the newest observed sample only), ``condition_number`` (float,
@@ -518,7 +522,8 @@ class BatchPCA(TransformerMixin, BaseEstimator):
         result : sklearn.utils.Bunch
             With keys ``time`` (1-based sample indices), ``scores``
             (DataFrame, n_timesteps x n_components; row ``k-1`` is the score
-            estimate using samples up to ``k``), ``hotellings_t2``, ``spe``,
+            estimate using samples up to ``k``), ``hotellings_t2`` (with the
+            end-of-batch score scaling at every sample), ``spe``,
             ``spe_instantaneous`` (the residual over the newest observed sample
             only) and ``condition_number`` (np.ndarray of length n_timesteps).
         """

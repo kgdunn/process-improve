@@ -626,7 +626,8 @@ class BatchPLS(RegressorMixin, BaseEstimator):
             ``scores`` (DataFrame, n_timesteps x n_components; row ``k - 1``
             uses samples up to ``k``), ``y_hat`` (DataFrame, n_timesteps x
             n_targets, original quality units, index named ``upto_k``),
-            ``hotellings_t2``, ``spe``, ``spe_instantaneous`` and
+            ``hotellings_t2`` (with the end-of-batch score scaling at every
+            sample), ``spe``, ``spe_instantaneous`` and
             ``condition_number`` (arrays of length n_timesteps). For a
             training batch the last row of ``y_hat`` equals its entry in
             ``predictions_``.
