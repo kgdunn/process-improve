@@ -5479,6 +5479,106 @@ def test_a_bootstrap_resample_of_one_class_is_drawn_again() -> None:
     assert np.isfinite(result.beta_samples).all()
 
 
+def _eight_rows() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Eight rows of six columns on five directions, and one response: small data for a fit of four components."""
+    rng = np.random.default_rng(0)
+    latent = rng.standard_normal((8, 5))
+    X = pd.DataFrame(latent @ rng.standard_normal((5, 6)) + 0.1 * rng.standard_normal((8, 6)), columns=list("abcdef"))
+    Y = pd.DataFrame({"y": latent[:, 0] + 0.1 * rng.standard_normal(8)})
+    return MCUVScaler().fit_transform(X), MCUVScaler().fit_transform(Y)
+
+
+def _resamples_a_fit_of_four_components_takes(seed: int, n: int) -> tuple[list[np.ndarray], list[np.ndarray], int]:
+    """Return the bootstrap's ``n`` resamples of eight rows, those it fits, and the number it draws again.
+
+    What the bootstrap draws: its resamples first, then another for each one that the fit refuses, in turn. Four
+    components need five distinct rows.
+    """
+    draws = np.random.default_rng(seed)
+    resamples = [draws.choice(8, size=8) for _ in range(n)]
+    fitted, refused = [], 0
+    for first in resamples:
+        rows = first
+        while len(set(rows)) <= 4:
+            refused += 1
+            rows = draws.choice(8, size=8)
+        fitted.append(rows)
+    return resamples, fitted, refused
+
+
+def test_a_bootstrap_resample_that_cannot_be_fitted_is_drawn_again_and_counted() -> None:
+    """A resample of few distinct rows cannot hold the components asked for: it is drawn again, and the count given.
+
+    Eight rows drawn from eight hold four or fewer distinct rows about once in five resamples, and four components
+    need five. The bootstrap stopped at the first such resample with NotEnoughVarianceError: with 100 resamples, on
+    every one of 40 seeds. The norms that decide are far from the limit of sqrt(eps), 1.5e-8 of the block's: at
+    most 3e-16 for four distinct rows and at least 5e-4 for five, in 400 resamples of these rows.
+    """
+    X, Y = _eight_rows()
+    model = PLS(n_components=4).fit(X, Y)
+    resamples, fitted, refused = _resamples_a_fit_of_four_components_takes(seed=5, n=30)
+    assert refused == 6, "the seed draws resamples that cannot be fitted, and one of their replacements cannot either"
+    assert sum(len(set(rows)) <= 4 for rows in resamples) == 5
+
+    said = (
+        r"^6 bootstrap resample\(s\) could not be fitted with 4 component\(s\) and were drawn again, to give 30 "
+        r"that could: the rows such a resample repeats leave too little variance\. The intervals are those of the "
+        r"resamples that were fitted\. Fewer components, or more rows, need none drawn again\.$"
+    )
+    with pytest.warns(SpecificationWarning, match=said):
+        result = model.cross_validate(X, Y, n_bootstrap=30, random_state=5, show_progress=False)
+    assert result.n_resamples == 30
+    by_hand = [PLS(n_components=4).fit(X.iloc[rows], Y.iloc[rows]).beta_coefficients_.to_numpy() for rows in fitted]
+    np.testing.assert_allclose(result.beta_samples, np.array(by_hand), rtol=1e-9, atol=1e-12)
+
+
+def test_a_resample_drawn_again_takes_the_weights_of_its_own_rows() -> None:
+    """The weights follow the rows: a resample drawn again is fitted with the weights of the rows it drew."""
+    X, Y = _eight_rows()
+    weights = np.linspace(0.5, 2.0, 8)
+    _, fitted, _ = _resamples_a_fit_of_four_components_takes(seed=5, n=30)
+    model = PLS(n_components=4).fit(X, Y, sample_weight=weights)
+    with pytest.warns(SpecificationWarning, match="^6 bootstrap resample"):
+        result = model.cross_validate(X, Y, n_bootstrap=30, random_state=5, sample_weight=weights, show_progress=False)
+    by_hand = [
+        PLS(n_components=4).fit(X.iloc[rows], Y.iloc[rows], sample_weight=weights[rows]).beta_coefficients_.to_numpy()
+        for rows in fitted
+    ]
+    np.testing.assert_allclose(result.beta_samples, np.array(by_hand), rtol=1e-9, atol=1e-12)
+
+
+def test_a_bootstrap_whose_resamples_all_fit_says_nothing_and_gives_what_it_gave() -> None:
+    """A seed whose resamples could all be fitted draws nothing again: no warning, and the same resamples."""
+    X, Y = _eight_rows()
+    resamples, _, refused = _resamples_a_fit_of_four_components_takes(seed=7, n=3)
+    assert refused == 0
+    model = PLS(n_components=4).fit(X, Y)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SpecificationWarning)
+        result = model.cross_validate(X, Y, n_bootstrap=3, random_state=7, show_progress=False)
+    by_hand = [PLS(n_components=4).fit(X.iloc[rows], Y.iloc[rows]).beta_coefficients_.to_numpy() for rows in resamples]
+    np.testing.assert_allclose(result.beta_samples, np.array(by_hand), rtol=1e-9, atol=1e-12)
+
+
+def test_a_bootstrap_of_rows_that_no_resample_can_fit_stops_in_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rows on one direction hold one component: no resample fits two, and the draws stop and say so.
+
+    The folds and the jackknife draw nothing again: their rows are the caller's, and the fit's refusal is too.
+    """
+    X, Y = _eight_rows()
+    model = PLS(n_components=2).fit(X, Y)
+    one_direction = pd.DataFrame(np.outer(X["a"], [1.0, 2.0, -1.0]), columns=["a", "b", "c"])
+    monkeypatch.setattr("process_improve.multivariate._pls.MAX_BOOTSTRAP_DRAWS", 3)
+    said = (
+        "^No bootstrap resample of the 8 rows in 3 draws can be fitted with 2 components: the rows hold too little "
+        r"variance for them\. Ask for fewer components\.$"
+    )
+    with pytest.raises(NotEnoughVarianceError, match=said):
+        model.cross_validate(one_direction, Y, n_bootstrap=2, random_state=1, show_progress=False)
+    with pytest.raises(NotEnoughVarianceError, match=r"^There is no variance left in the data array for X"):
+        model.cross_validate(one_direction, Y, cv=2, random_state=1, show_progress=False)
+
+
 def test_a_bootstrap_with_no_rows_that_vary_is_refused_in_words() -> None:
     """Rows whose Y never varies cannot be redrawn into a fit: the draws stop, and say why.
 
