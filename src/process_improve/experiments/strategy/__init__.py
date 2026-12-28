@@ -4,7 +4,7 @@
 
 Given a DOE problem specification (factors, responses, budget, constraints,
 domain, prior knowledge), recommend a multi-stage experimental strategy
-using deterministic decision rules from Montgomery, NIST, and Stat-Ease SCOR.
+using deterministic decision rules, drawn from Montgomery and the NIST handbook among others.
 
 Quick start::
 

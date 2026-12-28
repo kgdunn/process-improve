@@ -5,7 +5,7 @@ Before running any experiments, the most important question is: *"How should
 I plan my experimental program?"*  The ``recommend_strategy`` function answers
 this by generating a complete multi-stage experimental plan - screening,
 optimization, and confirmation - using deterministic decision rules collected
-from textbooks, the NIST e-Handbook and commercial software.
+from textbooks and the NIST e-Handbook.
 
 The recommender is fully deterministic: identical inputs always produce
 identical outputs.  There is no randomness and no LLM - just ~50 codified
@@ -312,7 +312,7 @@ weights.  Eight domains are available:
      - Minimizes runs for expensive, slow experiments (14–21 days).
    * - ``"pharma_formulation"``
      - DSD / Face-centered CCD
-     - ICH QbD framework; design space definition for regulatory submissions.
+     - ICH QbD guidelines; the models can support a design space, which may be proposed.
    * - ``"food_science"``
      - Fractional factorial / BBD
      - Mixture handling; avoids extreme factor combinations.
@@ -321,7 +321,7 @@ weights.  Eight domains are available:
      - Strongly quadratic responses; a rotatable CCD where the ranges are not hard limits.
    * - ``"analytical_method"``
      - Fractional factorial / CCD
-     - AQbD / ICH Q2/Q14; includes robustness study stage.
+     - AQbD / ICH Q2/Q14; names a robustness study, which it does not schedule.
    * - ``"bioprocess"``
      - Plackett-Burman / CCD
      - Scale-up considerations for bench-to-production transfer.

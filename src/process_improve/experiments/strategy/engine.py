@@ -2,8 +2,8 @@
 
 """Deterministic rule engine for DOE strategy recommendation.
 
-Implements ~50 decision rules from Montgomery, NIST, and Stat-Ease SCOR
-to recommend multi-stage experimental strategies.  No LLM or randomness -
+Implements ~50 decision rules, drawn from Montgomery and the NIST handbook among
+others, to recommend multi-stage experimental strategies.  No LLM or randomness -
 identical inputs always produce identical outputs.
 """
 
