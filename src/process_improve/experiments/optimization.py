@@ -2456,9 +2456,17 @@ def _optimize_desirability(  # noqa: PLR0913
     # What is reported at a setting is of every response; the search is over those that have a say in it.
     fitted_models, evaluators, goals, importances = _with_a_say(fitted_models, evaluators, goals, importances)
 
-    def neg_composite(x: np.ndarray) -> float:
-        """Return the negated composite desirability at coded settings ``x``, for minimization."""
-        d_vals = [individual_desirability(f(x), goal) for f, goal in zip(evaluators, goals, strict=True)]
+    def neg_composite(x: np.ndarray, *, ranges_held: bool = False) -> float:
+        """Return the negated composite desirability at coded settings ``x``, for minimization.
+
+        With *ranges_held* a response with a range is counted as within it. That is for a setting that
+        ``accept`` has taken: ``accept`` allows a range the tolerance of the search, while the score of a range
+        is 0 from its edge on, so a setting that a search left on an edge scores in full or 0 by its last digit.
+        """
+        d_vals = [
+            1.0 if ranges_held and goal["goal"] == "in_range" else individual_desirability(f(x), goal)
+            for f, goal in zip(evaluators, goals, strict=True)
+        ]
         return -overall_desirability(d_vals, goals, importances)
 
     objective = _log_shortfall(evaluators, goals, importances) or neg_composite
@@ -2518,7 +2526,10 @@ def _optimize_desirability(  # noqa: PLR0913
         "stopped_by_time_limit": out_of_time,
     }
     unused = _factors_without_effect(fitted_models, factor_names)
-    result |= _Ties(evaluators, goals, space, accept, neg_composite, unused).fields(results, scored, result)
+    # Every setting the ties are judged at is one that `accept` has taken, the best one too.
+    result |= _Ties(
+        evaluators, goals, space, accept, functools.partial(neg_composite, ranges_held=True), unused
+    ).fields(results, scored, result)
     if n_alternatives:
         result["alternatives"] = [scored.at(x) for x in _alternatives(results, neg_composite, n_alternatives)]
     return result
