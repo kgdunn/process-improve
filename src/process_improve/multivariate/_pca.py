@@ -427,9 +427,7 @@ def _preprocess_for_cell_schemes(X: np.ndarray, scheme: str) -> np.ndarray:
     The schemes below are the classical ones, and all of them are defined on a
     single preprocessed matrix rather than on per-fold constants: there are no
     folds to fit constants on in ``"sacv"`` and ``"gcv"``, and the two SVD
-    families of ``"ek"`` are both taken from the same preprocessed matrix. That
-    is what ``FactoMineR`` and ``pcaMethods`` do, so a number computed here is
-    comparable with theirs.
+    families of ``"ek"`` are both taken from the same preprocessed matrix.
 
     Parameters
     ----------
@@ -710,9 +708,23 @@ def _eastment_krzanowski_press(
         \hat{x}_{ij} = \sum_{k=1}^{a} u^{(-j)}_{ik}\sqrt{d^{(-j)}_k}\,
                        \sqrt{d^{(-i)}_k}\, v^{(-i)}_{jk}
 
-    This is the PCA :math:`Q^2` that commercial chemometrics software reports, and what
-    ``pcaMethods::Q2(type = "krzanowski")`` computes in R, so it is the scheme
-    to use when a number has to line up with either of those.
+    **It under-predicts, by construction.** Each fold model has seen fewer cells than the
+    whole matrix, so its singular values are smaller, and so is every prediction. On a
+    matrix of rank one, with each row and each column left out on its own,
+    :math:`\hat{x}_{ij} = x_{ij}\,[(1 - u_i^2)(1 - v_j^2)]^{1/4}`: a :math:`Q^2` below 1 with no
+    noise in the data at all. Owen and Perry (2009, section 3.4) make the same point.
+    Groups of rows and columns make it worse, and so do two singular values close to each
+    other: the vectors of two fold models are then rotated within their plane, which
+    matching them by rank and sign does not undo. On noise-free autoscaled data of rank 2,
+    40 rows by 9 columns, the :math:`Q^2` of two components is 0.96, 0.98 and 0.99 with 3, 5
+    and 9 groups when the singular values are 18 and 4.8, and 0.41, 0.60 and 0.73 when they
+    are 14 and 12. ``"ckf"``, ``"sacv"`` and ``"gcv"`` give 1.00 on both. Read the turn of the
+    curve, not its height.
+
+    ``pcaMethods::Q2(type = "krzanowski")`` in R splits rows and columns in the same way,
+    but takes the singular values of the model without the columns alone, in place of the
+    geometric mean of the two models' used here, and centers and scales each fold model
+    again. Its number is therefore another one: 0.70 where this gives 0.60 above.
 
     Rows and columns are each split into ``n_folds`` groups rather than deleted
     one at a time, which costs ``2 * n_folds`` decompositions instead of
@@ -720,7 +732,7 @@ def _eastment_krzanowski_press(
     full-data fit, because an SVD fixes each vector only up to sign and two fold
     models must agree before their product means anything.
 
-    One caveat, which the classical scheme and the reference implementations
+    A second caveat, which the classical scheme and the reference implementations
     share: centering and scaling are fitted once on the whole matrix, so a cell
     reaches the fold models through its own column's center and spread even
     though it is absent from both decompositions. That path is of order
@@ -755,6 +767,9 @@ def _eastment_krzanowski_press(
     Eastment, H. T., & Krzanowski, W. J. (1982). Cross-validatory choice of the
     number of components from a principal component analysis. *Technometrics*,
     24(1), 73-77.
+
+    Owen, A. B., & Perry, P. O. (2009). Bi-cross-validation of the SVD and the
+    nonnegative matrix factorization. *Annals of Applied Statistics*, 3(2), 564-594.
     """
     n, p = X.shape
     rng = np.random.default_rng(random_state)
@@ -1954,10 +1969,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
               not recommended.
             - ``"ek"``: the two-model scheme of Eastment and Krzanowski
               (1982). An element is predicted by a score from a model without
-              its column and a loading from a model without its row. This is
-              what commercial chemometrics software reports and what ``pcaMethods::Q2`` computes by
-              default, so use it when a number has to line up with either.
-              Cost: ``2 * n_folds`` decompositions.
+              its column and a loading from a model without its row. Its Q2
+              is too low, even on data without noise, and more so with fewer
+              folds or with components of nearly equal size: 0.60 where it
+              should be 1 on a noise-free block of rank 2, 40 rows by 9
+              columns. Read where the curve turns, not how high it is. In R,
+              ``pcaMethods::Q2`` weights the two models in another way, so
+              its numbers differ. Cost: ``2 * n_folds`` decompositions.
             - ``"sacv"``: leave-one-cell-out, approximated by inflating each
               residual by the leverage of the cell that produced it, after
               Josse and Husson (2012). The cheap version of holding cells out

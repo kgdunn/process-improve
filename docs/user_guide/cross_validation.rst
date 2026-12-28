@@ -66,7 +66,8 @@ they hold out and what they cost.
      - Nothing directly: a score comes from a model without the cell's
        column, a loading from a model without its row
      - ``2 * n_folds`` decompositions
-     - A number has to line up with commercial chemometrics software or with ``pcaMethods::Q2``.
+     - You want the two-model scheme of Eastment and Krzanowski. Read where its
+       curve turns, not how high it is.
    * - ``"sacv"``
      - Nothing. Each residual is inflated by the leverage of the cell that
        produced it, approximating leave-one-cell-out
@@ -102,6 +103,15 @@ return is the largest one evaluated rather than an optimum. When a curve rises a
 every count and the last one is returned, a :class:`SpecificationWarning` says so. Treat the
 warning as the answer: the criterion failed on that data, and a scheme that
 holds values out should be used instead.
+
+The :math:`Q^2` of ``"ek"`` is too low, even on data without noise. A model without
+some of the rows or columns has smaller singular values than the whole block has,
+so every prediction is too small, and two components of nearly equal size are
+rotated differently in each model. On noise-free data of rank 2 (40 rows, 9
+columns, five groups) two components should give a :math:`Q^2` of 1: ``"ek"`` gives 0.98
+when the second singular value is about a quarter of the first, and 0.60 when it is nine
+tenths of it. In R, ``pcaMethods::Q2`` weights the two models in another way and scales
+each of them again, so its numbers differ from these.
 
 .. code-block:: python
 

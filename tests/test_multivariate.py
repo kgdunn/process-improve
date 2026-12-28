@@ -10609,6 +10609,47 @@ def test_ek_warns_only_when_its_folds_cannot_reach_the_counts_asked_for() -> Non
     assert np.isnan(per_column[2]).all()
 
 
+def test_ek_under_predicts_a_noise_free_block_of_rank_one() -> None:
+    """With each row and each column left out on its own, every cell is predicted too small, by a known factor.
+
+    For ``X = d u v'`` the model without column j has the singular value ``d sqrt(1 - v_j^2)`` and the one without
+    row i ``d sqrt(1 - u_i^2)``, and the prediction takes the root of their product (Owen and Perry, 2009,
+    section 3.4). Twelve groups of 5 columns leave seven groups empty, which predict nothing.
+    """
+    from process_improve.multivariate._pca import _eastment_krzanowski_press
+
+    rng = np.random.default_rng(5)
+    u, v = (vector / np.linalg.norm(vector) for vector in (rng.standard_normal(12), rng.standard_normal(5)))
+    X = 7.0 * np.outer(u, v)
+    press, per_column, null_ss, _ = _eastment_krzanowski_press(X, 1, n_folds=12, random_state=0)
+    short = 1.0 - np.outer(1.0 - u**2, 1.0 - v**2) ** 0.25
+    np.testing.assert_allclose(per_column[0], np.sum((X * short) ** 2, axis=0), rtol=1e-9)
+    assert 0.01 < press[0] / null_ss < 0.2  # so Q2 is below 1 on data without noise
+
+
+def test_ek_q2_on_noise_free_rank_two_is_what_its_docstring_says() -> None:
+    """The four schemes on two blocks without noise: two components give a Q2 of 1, but not under ``ek``."""
+    rng = np.random.default_rng(4)
+    blocks = [
+        (rng.standard_normal((40, 2)) * sizes) @ np.linalg.qr(rng.standard_normal((9, 2)))[0].T
+        for sizes in ([1.0, 1.0], [6.0, 1.0])
+    ]
+    close, apart = (MCUVScaler().fit_transform(pd.DataFrame(block)) for block in blocks)
+    np.testing.assert_allclose(np.linalg.svd(close)[1][:2], [14.0, 12.4], atol=0.1)
+    np.testing.assert_allclose(np.linalg.svd(apart)[1][:2], [18.1, 4.8], atol=0.1)
+
+    def q2(block: pd.DataFrame, scheme: str, folds: int) -> float:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SpecificationWarning)  # the curve rises at both counts
+            result = PCA.select_n_components(block, max_components=2, cv=folds, cv_scheme=scheme, random_state=0)
+        return float(result.q2.iloc[1])
+
+    np.testing.assert_allclose([q2(apart, "ek", folds) for folds in (3, 5, 9)], [0.958, 0.976, 0.989], atol=1e-3)
+    np.testing.assert_allclose([q2(close, "ek", folds) for folds in (3, 5, 9)], [0.405, 0.597, 0.727], atol=1e-3)
+    for block in (close, apart):
+        np.testing.assert_allclose([q2(block, scheme, 5) for scheme in ("ckf", "sacv", "gcv")], 1.0, atol=1e-8)
+
+
 def _leverage_block() -> np.ndarray:
     """Return a centered 4 x 4 block of rank 3 whose first row has no part in the third left singular vector.
 
