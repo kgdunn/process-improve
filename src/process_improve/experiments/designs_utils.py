@@ -415,7 +415,7 @@ def _assign_blocks(
     factors: list[Factor],
     design_type: str,
     n_blocks: int,
-    rng: np.random.Generator | None,
+    rng: np.random.Generator,
     half: int | None = None,
     n_replicates: int = 1,
 ) -> Blocking:
@@ -427,7 +427,7 @@ def _assign_blocks(
     if half:
         is_numeric = np.array([f.type.value != "categorical" for f in factors])
         return foldover_blocks(numeric, half, n_blocks, rng, is_numeric, n_replicates)
-    blocking = exchange_blocks(numeric, n_blocks, rng if rng is not None else np.random.default_rng())
+    blocking = exchange_blocks(numeric, n_blocks, rng)
     _warn_if_blocks_drop_the_quadratic(design_type, blocking, numeric)
     return blocking
 
@@ -481,7 +481,7 @@ def _factorial_blocks(
     n_blocks: int,
     n_center_points: int,
     generators: list[str] | None,
-    rng: np.random.Generator | None,
+    rng: np.random.Generator,
 ) -> Blocking | None:
     """Block a factorial of two-level factors (:func:`two_level_blocks`); None for one with a factor of more levels.
 
@@ -494,7 +494,6 @@ def _factorial_blocks(
     centre = np.arange(len(matrix)) >= len(matrix) - (n_center_points if centered else 0)
     if generators is None and not np.isin(numeric[~centre], (-1.0, 1.0)).all():
         return None
-    rng = rng if rng is not None else np.random.default_rng()
     return two_level_blocks(numeric, n_blocks, [f.name for f in factors], rng, centre, generators)
 
 
@@ -662,8 +661,8 @@ def build_design_result(  # noqa: PLR0913
     n_blocks : int or None
         Number of blocks (None = no blocking).
     random_state : int, numpy.random.Generator or None
-        Seed for the run-order randomization; ``None`` draws a fresh, unseeded
-        random order (see :func:`process_improve._random.check_random_state`).
+        Seed for the blocks and the run-order randomization; ``None`` draws a fresh,
+        unseeded random order (see :func:`process_improve._random.check_random_state`).
     generators : list[str] or None
         Generator strings (fractional factorials).
     defining_relation : list[str] or None
@@ -728,7 +727,9 @@ def build_design_result(  # noqa: PLR0913
     #    whose run order is part of the solution, e.g. split-plot).
     #    An optimal design whose exchange built the blocks in brings its own labels, and
     #    there the fixed runs, already made, are the first block and keep their order.
-    rng = check_random_state(random_state) if randomize else None
+    #    The blocks are drawn from the caller's random_state either way.
+    draws = check_random_state(random_state)
+    rng = draws if randomize else None
     metadata = dict(metadata or {})
     exchange_labels = metadata.pop("block_labels", None)
     axial = _final_rows(metadata.pop("axial_portion", None), own, n_replicates, len(matrix))
@@ -745,10 +746,10 @@ def build_design_result(  # noqa: PLR0913
             )
         else:
             if design_type in ("full_factorial", "fractional_factorial"):
-                blocking = _factorial_blocks(matrix, factors, n_blocks, n_center_points, block_generators, rng)
+                blocking = _factorial_blocks(matrix, factors, n_blocks, n_center_points, block_generators, draws)
             if blocking is None:
                 half = foldover_half(design_type, metadata, factors)
-                blocking = _assign_blocks(matrix, factors, design_type, n_blocks, rng, half, n_replicates)
+                blocking = _assign_blocks(matrix, factors, design_type, n_blocks, draws, half, n_replicates)
     perm = _run_order(n_runs, blocking, rng, n_leading_fixed)
     matrix_randomized = matrix[perm]
     run_order = (perm + 1).tolist()

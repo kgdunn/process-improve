@@ -726,6 +726,7 @@ def _base_blocks(layout: _Cycles, k: int, concurrences: int, n_base: int) -> _Bl
     The first pass tries the candidates in order, the others in an order shuffled by a generator
     of fixed seed, so the design found does not depend on the caller's ``random_state``.
     """
+    # Fixed sample: the orders the candidates are searched in; the caller's random_state randomizes the design found.
     order = np.random.default_rng(0)
     for attempt in range(_SEARCH_PASSES):
         found = _search(layout, k, concurrences, n_base, order if attempt else None)

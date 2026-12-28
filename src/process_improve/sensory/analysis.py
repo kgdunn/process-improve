@@ -38,6 +38,7 @@ import pandas as pd
 from scipy.stats import pearsonr
 from scipy.stats import t as t_dist
 
+from process_improve._random import check_random_state
 from process_improve.multivariate._common import NotEnoughVarianceError
 from process_improve.multivariate.methods import PCA, PLS, MCUVScaler, selectivity_ratio, vip
 from process_improve.sensory.mam import MAMResult, align_scores, mixed_assessor_model
@@ -307,7 +308,7 @@ def find_predictive_descriptors(  # noqa: PLR0913, PLR0915
     n_components: int = 2,
     alpha: float = 0.05,
     n_permutations: int = 199,
-    random_state: int = 0,
+    random_state: int | np.random.Generator | None = 0,
     cluster_threshold: float = 0.95,
     max_components_cv: int = 4,
 ) -> dict[str, Any]:
@@ -358,7 +359,7 @@ def find_predictive_descriptors(  # noqa: PLR0913, PLR0915
         intervals.
     n_permutations : int
         Number of label permutations for the selectivity-ratio null.
-    random_state : int
+    random_state : int, np.random.Generator or None
         Seed for the permutations. The cross-validation leaves out one product at a
         time, so it draws nothing.
     cluster_threshold : float
@@ -394,7 +395,7 @@ def find_predictive_descriptors(  # noqa: PLR0913, PLR0915
     x_block = x_all[descriptors].astype(float)
     clusters = _collinear_clusters(x_block, cluster_threshold)
 
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     per_attribute: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
     for attr in agg.columns:
@@ -636,7 +637,7 @@ def permutation_column_null(  # noqa: PLR0913
     max_knockoffs: int | None = None,
     n_iter: int = 200,
     quantile: float = 0.95,
-    random_state: int = 0,
+    random_state: int | np.random.Generator | None = 0,
 ) -> dict[str, Any]:
     """Empirical VIP / cross-validated-beta null for the descriptor block.
 
@@ -689,7 +690,7 @@ def permutation_column_null(  # noqa: PLR0913
         Number of permutations (refits); more gives a smoother null threshold.
     quantile : float
         Null quantile used as the significance threshold (e.g. 0.95).
-    random_state : int
+    random_state : int, np.random.Generator or None
         Seed for the permutations.
 
     Returns
@@ -756,7 +757,7 @@ def permutation_column_null(  # noqa: PLR0913
     max_comp = max(1, min(n_components, p, n_rows - 1))
     null_names = [f"__null_{j}" for j in range(k)]
 
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     real_vip_runs: list[pd.Series] = []
     real_beta_runs: list[pd.Series] = []
     null_vip: list[float] = []

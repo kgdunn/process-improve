@@ -37,14 +37,16 @@ follow the linked section.
 2. The failure is a violation of an invariant the *library*
    guarantees internally (a "this can't happen" branch).
    :ref:`assert or RuntimeError <eng11_internal_error>`.
-3. The failure is a known degeneracy of the algorithm
-   (singular design, non-convergence, missing data when not
-   allowed). :ref:`dedicated exception class <eng11_algorithm_error>`.
+3. The failure is a known degeneracy of the algorithm that leaves
+   no usable result (singular design, no variance left, a likelihood
+   search that stops away from its maximum).
+   :ref:`dedicated exception class <eng11_algorithm_error>`.
 4. The failure happens at the MCP boundary (the host's untrusted
    transport surfaced bad input or a tool died).
    :ref:`ToolSafetyError subclass <eng11_mcp_error>`.
 5. The condition is recoverable but the caller probably wants to
-   know about it. :ref:`warnings.warn <eng11_warning>`.
+   know about it, such as an iteration that stopped at ``max_iter``
+   with a usable result. :ref:`warnings.warn <eng11_warning>`.
 6. **None of the above.** Default to (1) and add a unit test
    asserting the exception text.
 
@@ -81,8 +83,22 @@ NaN or shape mismatch.
 "sentinel" value. The next caller cannot tell a successful empty
 result from a swallowed error.
 
-**Do not catch** ``Exception`` and re-raise; let the exception
-propagate.
+**Do not catch** ``Exception``; name the classes the call can raise,
+and let anything else propagate. Three uses are allowed, each with a
+comment on the line that says which it is, and none of them may lose
+the error:
+
+- *A sweep over independent items*, one model for each attribute of a
+  panel, where one failure must not cost the reader the others. The
+  item left out is named with the error, in the result where it has a
+  place (the ``note`` of ``sensory.factorial_anova``) and otherwise in
+  a warning (``sensory.tukey_hsd``, ``sensory.dunnett_vs_control``).
+- *A reader of another package* that raises unrelated classes on a bad
+  file: the error is raised again as a ``ValueError`` that says what
+  could not be read, ``from`` the original.
+- *The outer boundary* that turns any error into a reply: the MCP
+  server's handler (:ref:`eng11_mcp_error`), and the recorder of the
+  ``review`` subpackage.
 
 .. _eng11_internal_error:
 
@@ -105,8 +121,8 @@ trigger it), use ``RuntimeError`` and let it propagate:
 ::
 
     raise RuntimeError(
-        "internal: NIPALS reached max_iter without converging "
-        "after fitting passed shape validation; this is a bug."
+        "internal: the enumeration produced a design that fails "
+        "its own check; this is a bug."
     )
 
 Asserts on user input are forbidden (see SEC-08 / SEC-17 in
@@ -117,10 +133,10 @@ Asserts on user input are forbidden (see SEC-08 / SEC-17 in
 3. Algorithm-level degeneracies -> dedicated exception class
 ------------------------------------------------------------
 
-When a known algorithmic edge case fires (rank-deficient design,
-non-convergence, singular matrix), raise a *dedicated* exception
-class. This lets callers handle the specific case without catching
-``Exception``.
+When a known algorithmic edge case leaves nothing to return
+(rank-deficient design, singular matrix, a search that did not end at
+an estimate), raise a *dedicated* exception class. This lets callers
+handle the specific case without catching ``Exception``.
 
 Existing classes (do not invent more for the same condition):
 
@@ -134,20 +150,35 @@ Existing classes (do not invent more for the same condition):
   then comes with an ``IllConditionedWarning``.
   ``tests/test_linalg_guards.py`` counts the bare calls left in
   each module, and fails on a new one.
+- ``process_improve.multivariate.methods.NotEnoughVarianceError`` for
+  more components than the data's variance supports.
+- ``NotConvergedError``, one class in
+  ``experiments/_analyses/glm.py`` and one in
+  ``sensory/_conditional_logit.py``, for a likelihood search that
+  stopped before its maximum.
 - ``process_improve.tool_safety.ToolSafetyError`` and its
   subclasses for MCP-layer failures (see
   :ref:`eng11_mcp_error`).
 
-When a new algorithmic case appears (e.g. "PLS NIPALS did not
-converge"), add a class in the relevant module:
-
-::
-
-    class NotConvergedError(RuntimeError):
-        """Iterative algorithm hit max_iter without satisfying tol."""
-
-Then raise it from the algorithm. The caller decides whether to
+When a new algorithmic case appears, add a class in the relevant
+module and raise it from the algorithm. The caller decides whether to
 catch or propagate.
+
+**Non-convergence: raise, or return with a warning?** It depends on
+what the last iteration is worth.
+
+- *Raise* when it is not an estimate of anything, so that its standard
+  errors and p-values would mislead: the generalized linear models and
+  the conditional logit raise ``NotConvergedError``; ``box_tidwell``
+  and the nonlinear regression raise a ``ValueError``.
+- *Return it with a warning* when it is a usable approximation of the
+  answer. Every iterative estimator of ``multivariate`` does this, with a
+  ``SpecificationWarning`` that names the limit reached: PCA and PLS
+  (NIPALS, for each component, and the imputation of missing cells),
+  TPLS, MBPLS and MBPCA (one warning that lists the components), GPA,
+  and the reweighting of PRM. ``experiments/robust.py`` does it with
+  statsmodels' ``ConvergenceWarning``, and ``batch_dtw`` with a
+  ``RuntimeWarning``.
 
 **Never** silently substitute ``np.nan`` or ``1.0`` for an
 undefined statistic without recording the substitution in the
@@ -221,11 +252,12 @@ dropped, a degenerate fold during cross-validation), use
     import warnings
 
     from process_improve._warnings import user_stacklevel
+    from process_improve.multivariate.methods import SpecificationWarning
 
     warnings.warn(
-        "PLS NIPALS hit max_iter without converging; results may "
-        "be unstable. Pass max_iter=... to extend.",
-        category=RuntimeWarning,
+        f"PLS NIPALS: component {a + 1} reached the maximum number of "
+        f"iterations ({max_iter}) without converging.",
+        category=SpecificationWarning,
         stacklevel=user_stacklevel(),
     )
 
@@ -254,7 +286,8 @@ Category guide:
 - ``RuntimeWarning`` - the result was returned but the user
   should know it is approximate.
 - ``UserWarning`` - the caller's input was unusual but the
-  function adapted.
+  function adapted. ``SpecificationWarning``, a subclass, is the one
+  of the ``multivariate`` estimators, for non-convergence too.
 - ``DeprecationWarning`` - the caller used a deprecated path
   (see :doc:`deprecation_policy`).
 
@@ -312,8 +345,11 @@ How to verify
 Mechanical checks contributors should run locally before
 submitting a PR:
 
-- Tests pass under ``python -O -m pytest`` (catches stripped
-  ``assert``-as-validation).
+- Tests pass with ``PYTHONOPTIMIZE=1`` in the environment, as the
+  Python 3.12 rows of CI run them (catches stripped
+  ``assert``-as-validation). A plain ``python -O -m pytest`` does not
+  test this: the flag holds for that one process, and the xdist
+  workers it starts, which run the tests, start without it.
 - ``ruff check .`` is clean (the codebase's existing rules
   cover the bare-``except`` and ``print`` cases).
 - New code references one of the patterns above in its

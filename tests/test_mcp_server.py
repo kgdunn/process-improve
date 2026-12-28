@@ -32,6 +32,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from http import HTTPStatus
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -275,6 +276,16 @@ def test_the_tools_are_listed_and_called_over_http() -> None:
         status, called = _asked(url, "tools/call", {"name": "median_absolute_deviation", "arguments": arguments})
         assert status == HTTPStatus.OK
         assert json.loads(called["result"]["content"][0]["text"])["mad"] == pytest.approx(1.0)
+
+
+@pytest.mark.integration
+def test_the_answer_to_initialize_names_the_release() -> None:
+    """The first answer a client gets says which release computes its numbers; it held no version."""
+    hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}
+    with _served(None) as url:
+        status, answer = _asked(url, "initialize", hello)
+    assert status == HTTPStatus.OK
+    assert answer["result"]["serverInfo"] == {"name": "process-improve", "version": version("process-improve")}
 
 
 @pytest.mark.integration

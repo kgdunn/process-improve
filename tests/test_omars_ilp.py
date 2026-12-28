@@ -100,6 +100,13 @@ def test_incompatible_run_size_parity_raises() -> None:
         generate_omars(_factors(3), n_runs=15, center_runs=2, solver_options=_SOLVER)
 
 
+def test_an_enumerated_design_that_fails_the_re_check_raises() -> None:
+    """No design meets a tolerance below 0, so the check of the design chosen refuses it."""
+    factors = [Factor(name=name, low=-1, high=1) for name in "ABC"]
+    with pytest.raises(RuntimeError, match="failed the is_omars re-check"):
+        omars_ilp.generate_omars(factors, tol=-1.0)
+
+
 def test_too_few_factors_raises() -> None:
     from process_improve.experiments import generate_omars
 

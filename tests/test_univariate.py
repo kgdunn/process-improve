@@ -1585,3 +1585,20 @@ def test_renamed_univariate_functions_point_to_their_new_name(old: str, new: str
     """Each retired name raises an AttributeError that names its replacement and how to import it."""
     with pytest.raises(AttributeError, match=rf"'{old}' has been renamed to '{new}'\. Use: from .* import {new}"):
         getattr(univariate, old)
+
+
+@pytest.mark.parametrize(("shape", "axis"), [((0, 3), 0), ((2, 0, 4), 1)])
+def test_the_deviation_of_no_values_is_nan_in_the_shape_of_the_other_axes(shape: tuple[int, ...], axis: int) -> None:
+    empty = np.empty(shape)
+    ours = univariate.median_absolute_deviation(empty, axis=axis)
+    np.testing.assert_array_equal(ours, stats.median_abs_deviation(empty, axis=axis))
+    assert ours.shape == tuple(size for i, size in enumerate(shape) if i != axis)
+
+
+def test_values_that_are_not_numbers_are_said_to_be_unchecked_for_gaps() -> None:
+    """Neither the sum of words nor a word alone can be tested for NaN: the call warns, and the arithmetic refuses."""
+    words = np.array(["low", "high"], dtype=object)
+    with pytest.warns(RuntimeWarning, match="could not be properly checked for nan values") as caught:  # noqa: SIM117
+        with pytest.raises(TypeError):
+            univariate.median_absolute_deviation(words)
+    assert {warning.filename for warning in caught} == {__file__}

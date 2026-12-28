@@ -15,7 +15,7 @@ Scope
 
 This policy covers anything documented as public:
 
-- Top-level imports (``process_improve.PCA``, ``process_improve.lm``).
+- Top-level imports (``process_improve.PCA``, ``process_improve.calculate_cpk``).
 - Public methods and attributes on documented classes
   (``PCA.scores_``, ``PLS.predict``, ``MCUVScaler.fit``).
 - The public signatures of those methods (kwarg names, defaults,
@@ -23,8 +23,8 @@ This policy covers anything documented as public:
 - The MCP tool surface declared via ``@tool_spec``: tool names,
   schema keys, and the meaning of each field.
 
-Private API (anything prefixed with ``_``, anything under
-``process_improve._internal`` or ``process_improve._linalg``,
+Private API (anything prefixed with ``_``, a module such as
+``process_improve._linalg`` included,
 and anything not re-exported from a package ``__init__.py``) may
 change without notice.
 
@@ -150,10 +150,13 @@ What is *not* a breaking change
 - A purely internal refactor that does not affect any public
   surface.
 
-Edge case: ``Bunch`` return types. The fitted-model ``predict``
-methods return ``sklearn.utils.Bunch`` with named fields. Adding
+Edge case: ``Bunch`` return types. The fitted-model ``diagnose``
+methods, and functions such as ``tietjen_moore_test``, return
+``sklearn.utils.Bunch`` with named fields. Adding
 a field is **not** a breaking change. Renaming or removing one
-**is**.
+**is**. (``predict`` of a ``multivariate`` estimator returns a
+DataFrame, or an array of class labels for ``PLSDA``;
+``BatchPLS.predict`` returns a ``Bunch``.)
 
 Tracking and rollout
 --------------------

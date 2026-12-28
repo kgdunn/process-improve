@@ -315,6 +315,7 @@ def combination_coverage(
     # Only an allowed run shows that an allowed run can hold its combinations: one that only a disallowed
     # run holds is checked as one no run holds is, whatever number of factors the disallowed one names.
     shown = coverage.counts(runs[[coverage.allowed(run) for run in runs]]) > 0
+    # Fixed sample: the order in which a run that holds a combination is looked for.
     rng = np.random.default_rng(0)
     for index in np.flatnonzero(coverage.required & ~shown) if coverage.disallowed else ():
         if coverage.completed(coverage.combination(int(index)), rng) is None:

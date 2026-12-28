@@ -586,7 +586,8 @@ class ContourPlot(BasePlot):
 
         # Stable jitter: deterministic per-replicate offset so plots are
         # reproducible across runs.
-        rng = np.random.default_rng(seed=0)
+        # Fixed sample: how far replicates are moved apart on the plot, so that a plot looks the same each time.
+        rng = np.random.default_rng(0)
         jitter_amplitude = 0.02
 
         # Group rows by (rounded) coded location to detect replicates.

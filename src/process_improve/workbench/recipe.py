@@ -22,13 +22,13 @@ import math
 import re
 import warnings
 from dataclasses import dataclass, field
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 import pandas as pd
 
+from process_improve._version import __version__
 from process_improve._warnings import user_stacklevel
 
 from ._expressions import Expression, is_condition, python_literal
@@ -643,7 +643,7 @@ class Recipe:
         lines = [
             f'"""The recipe for {_comment(self.source.name)}, as Python: rebuilds the table as `df`.',
             "",
-            f"Written by process-improve {_release()}. Run it next to {_comment(self.source.name)}.",
+            f"Written by process-improve {__version__}. Run it next to {_comment(self.source.name)}.",
             '"""',
             "",
         ]
@@ -667,10 +667,3 @@ class Recipe:
         if not isinstance(source, dict) or not isinstance(steps, list):
             raise TypeError("A recipe needs a 'source' mapping and a 'steps' list.")
         return cls(source=SourceFile.from_dict(source), steps=tuple(step_from_dict(s) for s in steps))
-
-
-def _release() -> str:
-    try:
-        return version("process-improve")
-    except PackageNotFoundError:  # pragma: no cover - only in a checkout that was never installed
-        return "(unreleased)"

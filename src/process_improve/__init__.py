@@ -11,18 +11,30 @@ multivariate
 univariate
     Statistical metrics (t-value, confidence intervals, outlier detection).
 experiments
-    Factorial and response surface experiment designs.
+    Designed experiments: designs, their analysis, and optimization.
 monitoring
     Control charts (Shewhart, EWMA, CUSUM, and a robust Holt-Winters chart that
     blends Shewhart and CUSUM-like behavior) and process capability metrics.
 batch
     Batch process data analysis.
+sensory
+    Descriptive panel data, product comparisons, and choice experiments.
+chemistry
+    Preprocessing of a product-by-compound block.
+simulation
+    Process simulators for practice and for tests.
 regression
-    Robust regression methods.
+    Robust regression, least squares, and nonlinear least squares.
 bivariate
     Elbow detection, intersection of two lines.
 visualization
     General-purpose plotting utilities.
+workbench
+    Recipes, model variants and project files of a multivariate analysis.
+review
+    Checks and draws a review of a document about a designed experiment.
+datasets
+    Sample data sets, as files: no module to import.
 
 (c) Kevin Dunn, 2010-2026. MIT License.
 """
@@ -39,6 +51,8 @@ if TYPE_CHECKING:
     from process_improve.monitoring.control_charts import ControlChart
     from process_improve.monitoring.metrics import calculate_cpk
     from process_improve.multivariate.methods import PCA, PLS, MCUVScaler
+
+    __version__: str
 
 __all__ = [
     "PCA",
@@ -59,6 +73,7 @@ _LAZY_NAMES = {
     "PCA": "process_improve.multivariate.methods",
     "PLS": "process_improve.multivariate.methods",
     "MCUVScaler": "process_improve.multivariate.methods",
+    "__version__": "process_improve._version",
 }
 
 

@@ -59,6 +59,7 @@ def _probe_points(low: np.ndarray, high: np.ndarray) -> tuple[np.ndarray, np.nda
     span = np.where(np.isfinite(high - low), high - low, 1.0)
     base = np.where(np.isfinite(low), low, 0.0)
     steps = np.vstack([np.full((1, k), 0.5), 0.5 + 0.25 * np.eye(k), qmc.Halton(d=k, scramble=False).random(2)[1:]])
+    # Fixed sample: points that check a fitted affine form; any points do, and the check must not vary by call.
     randoms = np.random.default_rng(0).random((_AFFINE_CHECKS, k))
     corners = np.empty((0, k))
     if k <= _CORNER_DIMENSIONS:

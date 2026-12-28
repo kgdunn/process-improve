@@ -10,10 +10,9 @@ function via this helper. Callers that pass the same ``int`` twice get
 bit-identical draws; callers that pass a ``Generator`` get the
 generator they passed (so they own the state).
 
-Reference semantics: scikit-learn's
-:func:`sklearn.utils.check_random_state` since 1.4, but returning a
-modern ``numpy.random.Generator`` rather than the legacy
-``RandomState``.
+The seed is read as :func:`numpy.random.default_rng` reads it. scikit-learn's
+own ``check_random_state`` takes ``None``, an int or a legacy ``RandomState``
+and refuses a Generator, which is why :func:`sklearn_random_state` exists.
 """
 
 from __future__ import annotations

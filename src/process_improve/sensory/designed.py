@@ -57,6 +57,7 @@ Consumer Science*. Wiley.
 from __future__ import annotations
 
 import re
+import warnings
 from dataclasses import dataclass
 from itertools import combinations
 from typing import TYPE_CHECKING, Any
@@ -69,6 +70,7 @@ from statsmodels.formula.api import ols
 from statsmodels.stats.anova import anova_lm
 
 from process_improve._random import check_random_state
+from process_improve._warnings import user_stacklevel
 from process_improve.univariate.metrics import _check_probability, confidence_interval
 
 if TYPE_CHECKING:
@@ -265,6 +267,15 @@ def factorial_anova(
     return pd.DataFrame(rows)
 
 
+def _warn_left_out(table: str, attribute: object, error: Exception) -> None:
+    """Warn that ``table`` has no row for an attribute, whose fit raised ``error``."""
+    warnings.warn(
+        f"{table} leaves out the attribute {str(attribute)!r}: its fit failed ({type(error).__name__}: {error}).",
+        category=UserWarning,
+        stacklevel=user_stacklevel(),
+    )
+
+
 def _adjusted_means(
     sub: pd.DataFrame, factor: str, block: str | None
 ) -> tuple[pd.Series, np.ndarray, np.ndarray, float]:
@@ -338,7 +349,8 @@ def tukey_hsd(
         ``reject``. The numbers are NaN, and ``reject`` is False, for two levels
         that no chain of blocks connects (one group of panelists scored one, and
         another group the other): their difference cannot be told from the
-        difference between the panelists.
+        difference between the panelists. An attribute whose fit fails has no
+        row, and a ``UserWarning`` names it and the error.
     """
     rows: list[dict[str, Any]] = []
     for attribute in sorted(panel["attribute"].unique()):
@@ -347,7 +359,8 @@ def tukey_hsd(
             continue
         try:
             means, covariance, separable, df_err = _adjusted_means(sub, factor, block)
-        except Exception:  # noqa: BLE001, S112 - degenerate attribute is skipped
+        except Exception as error:  # noqa: BLE001 - one attribute should not abort the sweep
+            _warn_left_out("tukey_hsd", attribute, error)
             continue
         if not (df_err > 0 and covariance[0, 0] > 0):
             continue
@@ -417,7 +430,8 @@ def dunnett_vs_control(
     pandas.DataFrame
         One row per (attribute, level) for every non-control level, with
         ``meandiff`` (level minus control), ``statistic``, ``p_value`` and
-        ``reject``.
+        ``reject``. An attribute whose fit fails has no row, and a
+        ``UserWarning`` names it and the error.
     """
     rng = check_random_state(random_state)
     rows: list[dict[str, Any]] = []
@@ -431,10 +445,11 @@ def dunnett_vs_control(
         usable = [(lvl, arr) for lvl, arr in zip(others, samples, strict=True) if arr.size >= 1]
         if len(control_scores) < 2 or not usable or any(arr.size < 2 for _, arr in usable):
             continue
-        control_mean = float(np.mean(control_scores))
         try:
+            control_mean = float(np.mean(control_scores))  # raises too, for a word among the control's scores
             result = _scipy_dunnett(*[arr for _, arr in usable], control=control_scores, rng=rng)
-        except Exception:  # noqa: BLE001, S112 - degenerate attribute is skipped
+        except Exception as error:  # noqa: BLE001 - one attribute should not abort the sweep
+            _warn_left_out("dunnett_vs_control", attribute, error)
             continue
         stats = np.atleast_1d(result.statistic)
         pvals = np.atleast_1d(result.pvalue)

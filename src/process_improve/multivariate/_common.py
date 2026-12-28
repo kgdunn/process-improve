@@ -25,6 +25,7 @@ from sklearn.utils import Bunch
 from sklearn.utils.validation import check_array
 
 from process_improve._linalg import is_negligible
+from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 
 # Names re-exported to the rest of the package. Declared explicitly so CodeQL
@@ -1109,7 +1110,7 @@ def _vandervoet_randomization(
     """
     a_count = per_obs_sse.shape[0]
     a_ref = int(np.nanargmin(total_rmsecv))
-    rng = np.random.default_rng(random_state)
+    rng = check_random_state(random_state)
     p_values = np.zeros(a_count)
     p_values[a_ref] = 1.0
     sse_ref = per_obs_sse[a_ref]

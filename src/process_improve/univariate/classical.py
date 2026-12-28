@@ -672,6 +672,7 @@ def rank_sum_test(
         **_p_values(z, stats.norm()),
     }
     if math.comb(n, n_x) <= max_arrangements:
+        # Fixed sample: never drawn from, because every arrangement is listed here and the p-value is exact.
         sums, _ = _arrangement_sums(ranks, n_x, max_arrangements, np.random.default_rng(0))
         result["exact_p_value_less"] = float(np.mean(sums <= w_x + _TIES))
         result["exact_p_value_greater"] = float(np.mean(sums >= w_x - _TIES))
