@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 import process_improve
-from process_improve import _version
 from tests.test_lazy_imports import fresh
 
 
@@ -24,8 +23,8 @@ def test_a_source_tree_that_was_never_installed_says_so(monkeypatch: pytest.Monk
     def missing(name: str) -> str:
         raise PackageNotFoundError(name)
 
-    monkeypatch.setattr(_version, "version", missing)
-    assert _version._installed() == "(unreleased)"
+    monkeypatch.setattr("process_improve._version.version", missing)  # the target, by name, imports the module
+    assert process_improve._version._installed() == "(unreleased)"
 
 
 @pytest.mark.slow
