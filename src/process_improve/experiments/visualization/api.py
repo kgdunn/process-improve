@@ -159,15 +159,17 @@ def visualize_doe(  # noqa: PLR0913
           label the groups of runs that share a random effect (``"WholePlot"`` for a
           split-plot design), each with its variance over the run variance (a generated
           design records its ratio in ``metadata["whole_plot_variance_ratio"]``). Name every
-          column of plots, ``WholePlot`` and ``SubPlot`` or ``Row`` and ``Column``: a column
-          not named is read as a factor. The plot then uses ``X' V^-1 X`` in place of
-          ``X'X``, as ``evaluate_design(..., random_effects=...)`` does.
+          column of plots, ``WholePlot`` and ``SubPlot`` or ``Row`` and ``Column``: one that is not
+          named is no factor either, and the runs are taken as independent over it. The plot
+          then uses ``X' V^-1 X`` in place of ``X'X``, as ``evaluate_design(..., random_effects=...)`` does.
 
     Returns
     -------
     dict[str, Any]
         Keys: ``plot_type``, ``title``, ``plotly`` (Plotly figure dict),
-        ``echarts`` (ECharts option dict), ``data`` (raw computed data).
+        ``echarts`` (ECharts option dict), ``data`` (raw computed data: each panel's layers
+        with their rows, and the ``grid`` of ``x``, ``y`` and ``z`` of a layer that is a surface; see
+        :meth:`~process_improve.visualization.spec.ChartSpec.to_data_dict`).
 
     Raises
     ------
@@ -230,8 +232,10 @@ def main_effects_plot(
     For each factor, the mean response at every observed level is drawn
     as a line, in a panel of its own with the runs behind it, its levels
     as categories, and the response axis shared with the other panels.
-    A flat line indicates no main effect; a steep line indicates a strong
-    one.  The grand mean is shown as a horizontal dotted reference line.
+    In a balanced design a flat line indicates no main effect and a steep
+    line a strong one; a panel whose averages also hold other factors'
+    effects, as after a lost run, names those factors under its axis.
+    The grand mean is shown as a horizontal dotted reference line.
     A panel whose middle average holds other factors' squares or
     interactions (a definitive screening or central composite design) is
     marked with an asterisk: a bend there need not be that factor's own.

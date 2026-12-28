@@ -7,6 +7,7 @@ serialized to JSON via ``json.dumps``.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
@@ -21,7 +22,13 @@ except ImportError:  # pragma: no cover - exercised via env-without-plotly
     go = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
     make_subplots = _MissingExtra("plotly", "plotting")  # type: ignore[assignment]
 
-from process_improve.visualization.adapters.base import AbstractAdapter, axis_domain, category_order, refusal_lines
+from process_improve.visualization.adapters.base import (
+    AbstractAdapter,
+    axis_domain,
+    category_order,
+    is_log_axis,
+    refusal_lines,
+)
 from process_improve.visualization.colors import (
     DOE_PALETTE,
     SURFACE_COLORSCALE,
@@ -55,19 +62,35 @@ def _category_axis(panel: PanelSpec) -> dict[str, Any]:
     return {"type": "category", "categoryorder": "array", "categoryarray": category_order(panel)}
 
 
-def _apply_domains(fig: go.Figure, panel: PanelSpec, **cell: Any) -> None:  # noqa: ANN401
-    """Fix the range of a panel's x and first y axis where its layers give an ``Encoding.domain``.
+def _log_axes(panel: PanelSpec) -> str:
+    """Name a panel's log axes among its x and first y: ``""``, ``"x"``, ``"y"`` or ``"xy"``."""
+    return "".join(axis for axis in "xy" if is_log_axis(panel, axis))
+
+
+def _label_at(axis: str, value: float, log: str) -> dict[str, Any]:
+    """Place a line's label on a log axis: Plotly draws a line there at its value, and a label at its power of ten."""
+    return {f"annotation_{axis}": math.log10(value)} if axis in log else {}
+
+
+def _apply_scales(fig: go.Figure, panel: PanelSpec, **cell: Any) -> None:  # noqa: ANN401
+    """Make a log axis of each axis whose layers ask for one, and fix the range of the x and first y axis.
+
+    The range is fixed where the layers give an ``Encoding.domain``; that of a log axis is in powers of ten.
 
     ``cell`` is the panel's ``row`` and ``col`` in a figure of several. Without a domain, Plotly fits the axis to
     the data and to the panel's lines and bands, which are shapes on its axes.
     """
-    if (domain := axis_domain(panel, "x")) is not None:
-        fig.update_xaxes(range=list(domain), **cell)
-    if (domain := axis_domain(panel, "y")) is not None:
-        where: dict[str, Any] = dict(cell)
-        if panel.secondary_y and not cell:  # the first of a single panel's two y axes; a panel of several has one
-            where["secondary_y"] = False
-        fig.update_yaxes(range=list(domain), **where)
+    first: dict[str, Any] = dict(cell)
+    if panel.secondary_y and not cell:  # the first of a single panel's two y axes; a panel of several has one
+        first["secondary_y"] = False
+        if is_log_axis(panel, "y", second=True):
+            fig.update_yaxes(type="log", secondary_y=True)
+    log = _log_axes(panel)
+    for axis, update, where in (("x", fig.update_xaxes, cell), ("y", fig.update_yaxes, first)):
+        if axis in log:
+            update(type="log", **where)
+        if (domain := axis_domain(panel, axis)) is not None:
+            update(range=[math.log10(end) for end in domain] if axis in log else list(domain), **where)
 
 
 class PlotlyAdapter(AbstractAdapter):
@@ -149,8 +172,9 @@ class PlotlyAdapter(AbstractAdapter):
             else:
                 fig.add_trace(trace)
 
+        log = _log_axes(panel)
         for ann in panel.annotations:
-            self._add_annotation(fig, ann)
+            self._add_annotation(fig, ann, log=log)
 
         fig.update_layout(
             title=dict(text=title or panel.title),
@@ -169,7 +193,7 @@ class PlotlyAdapter(AbstractAdapter):
         self._apply_hints(fig, panel.backend_hints)
         if axis := _category_axis(panel):
             fig.update_xaxes(**axis)
-        _apply_domains(fig, panel)
+        _apply_scales(fig, panel)
 
         if any(layer.mark in _THREE_D for layer in panel.layers):
             # A 3D trace reads its axes from layout.scene: a title in layout.xaxis or layout.yaxis is never drawn.
@@ -229,15 +253,16 @@ class PlotlyAdapter(AbstractAdapter):
             fig.update_yaxes(title_text=panel.y_title, row=row, col=col)
             if axis := _category_axis(panel):
                 fig.update_xaxes(**axis, row=row, col=col)
-            _apply_domains(fig, panel, row=row, col=col)
+            _apply_scales(fig, panel, row=row, col=col)
             if group := panel.backend_hints.get("share_y"):  # one response axis: the panels' slopes compare
                 if group not in shared_with:
                     shared_with[group] = "y" if idx == 0 else f"y{idx + 1}"
                 else:
                     fig.update_yaxes(matches=shared_with[group], row=row, col=col)
 
+            log = _log_axes(panel)
             for ann in panel.annotations:
-                self._add_annotation(fig, ann, row=row, col=col)
+                self._add_annotation(fig, ann, row=row, col=col, log=log)
 
         fig.update_layout(
             title=dict(text=spec.title),
@@ -479,7 +504,7 @@ class PlotlyAdapter(AbstractAdapter):
         """Build a Plotly box trace from pre-computed quartiles.
 
         Each row in ``layer.data`` provides ``group`` (category label)
-        and ``q_stats`` as ``[min, Q1, median, Q3, max]`` - matching
+        and ``q_stats`` as ``[lower whisker end, Q1, median, Q3, upper whisker end]`` - matching
         the wire format used by the ECharts adapter.
         """
         groups = [row["group"] for row in layer.data]
@@ -546,6 +571,7 @@ class PlotlyAdapter(AbstractAdapter):
         *,
         row: int | None = None,
         col: int | None = None,
+        log: str = "",
     ) -> None:
         # A member or its plain string value: AnnotationType is a str-Enum, so both convert.
         at = AnnotationType(ann.annotation_type)
@@ -567,6 +593,7 @@ class PlotlyAdapter(AbstractAdapter):
                     annotation_position="top right",
                     row=row or "all",
                     col=col or "all",
+                    **_label_at("y", ann.value, log),
                 )
             else:
                 fig.add_vline(
@@ -578,6 +605,7 @@ class PlotlyAdapter(AbstractAdapter):
                     annotation_position="top right",
                     row=row or "all",
                     col=col or "all",
+                    **_label_at("x", ann.value, log),
                 )
 
         elif at == AnnotationType.reference_band:
@@ -618,6 +646,7 @@ class PlotlyAdapter(AbstractAdapter):
                     annotation_text=ann.label,
                     row=row or "all",
                     col=col or "all",
+                    **_label_at("x", x_max, log),
                 )
             if y_min is not None and y_max is not None:
                 fig.add_hrect(
@@ -628,6 +657,7 @@ class PlotlyAdapter(AbstractAdapter):
                     annotation_text=ann.label,
                     row=row or "all",
                     col=col or "all",
+                    **_label_at("y", y_max, log),
                 )
 
         else:  # AnnotationType.label, the one member left
