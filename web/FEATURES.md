@@ -1524,12 +1524,15 @@ What a careful reader, or an organization, asks before using a tool.
 - **[Is it accurate?](validation.html).** What Factorial is checked against, on one page: the
   books and papers that print its designs, and the other software that builds them.
   - *Details:* The footer's link has the page's name, "Is it accurate?", on every page. The
-    page counts the sources and the packages, and the differences found: the
-    misprints in the books, the differences reported to other packages, and the gaps in
-    Factorial. A grid has a row for each kind of design, with the packages it was compared
-    with: a point where a package gives the same design, and a ring where it differs in
-    places for a known reason. It links to the textbooks' answers and to the full record in
-    the library's documentation, and gives the day of the last check.
+    page counts the sources and the packages, and the printed numbers that were worked out
+    again, that agree, and that differ. It counts those that differ by their reason: an error
+    in the source, rounding in the source, another method, a quiz option that is wrong on
+    purpose, a limit of Factorial, and a reason not known yet. It then counts the differences
+    reported to other packages, and the gaps found in Factorial. A grid has a row for each
+    kind of design, with the packages it was compared with: a point where a package gives the
+    same design, and a ring where it differs in places for a known reason. It links to the textbooks' answers and to the full record in
+    the library's documentation, and gives the day of the last check against the other
+    software.
 - **[Reproduced from the books](catalog/reproduced/).** How many of the numbers its sources
   print the library gives too, and the reason for each one that differs.
   - *Details:* The page is headed "Factorial matches the major textbooks", over how many

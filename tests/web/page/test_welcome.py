@@ -2,8 +2,8 @@
 
 Under its promises the welcome says what stands behind an answer, in four counts. Each is written into the page, so
 that a first visit shows it at once, and held here to where it comes from: a design, a source or a check that joins
-the app fails here until the welcome says so. Its count of printed numbers takes minutes to work out, so the built
-app is asked for it (``tests/web/live/test_site.py``).
+the app fails here until the welcome says so. The built app is asked for its count of printed numbers too
+(``tests/web/live/test_site.py``).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import re
 from datetime import date
 
 from process_improve.experiments.design_catalog import catalog_records
-from tests.web._support import WEB, source
+from tests.web._support import WEB, catalog_counts, source
 
 #: The document the app is described from, and the same with each run of white space as one space.
 FEATURES = source("FEATURES.md")
@@ -43,6 +43,11 @@ def test_the_experiments_and_designs_it_counts_are_the_catalog_s_cut_to_a_hundre
     listed = len(designs) // 100 * 100
     assert f"Over {listed:,} experimental designs" in source("catalog/index.html"), "as the catalog's page says"
     assert OVER.format(f"{listed:,}", "experiments and designs") in WELCOME
+
+
+def test_the_printed_numbers_it_counts_are_the_catalog_s_cut_to_a_thousand():
+    reproduced = catalog_counts()["totals"]["same"] // 1000 * 1000
+    assert OVER.format(f"{reproduced:,}", "printed numbers reproduced") in WELCOME
 
 
 def test_it_counts_no_language_model_and_the_features_say_the_same():

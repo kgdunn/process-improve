@@ -36,8 +36,9 @@ Two rules hold for every comparison:
 
 - A difference is never dropped. It stays in the record with its cause: an error in the
   source, another convention, a limit of this package, or a cause not known yet.
-- A result is a record of one run: it names the versions, the date and the commit, and the
-  command that repeats it.
+- A comparison with other software is a record of one run: it names the versions and the
+  date, and the command that repeats it. The counts of the printed sources are of this version
+  of the package: the tests hold them to the catalog.
 
 .. _validation-sources:
 
@@ -56,7 +57,7 @@ The test suite recomputes those numbers on every change
 last digit the source prints. A number that does not agree must record its cause, and so must
 a number that is not recomputed; the tests fail without it.
 
-.. list-table:: The catalog on 22 November 2026 (commit ``37f81b6``)
+.. list-table:: The numbers of the catalog, in this version of the package
    :header-rows: 1
    :widths: 60 20 20
 
@@ -64,20 +65,20 @@ a number that is not recomputed; the tests fail without it.
      - Count
      - Fraction
    * - In the catalog
-     - 42,897
+     - 43,461
      -
    * - Recomputed by the library
-     - 37,341
-     - 87.0%
+     - 38,117
+     - 87.7%
    * - Recomputed, and the same as the source prints
-     - 34,761
+     - 35,483
      - 93.1% of those recomputed
    * - Recomputed, and different for a recorded cause
-     - 2,580
+     - 2,634
      - 6.9% of those recomputed
    * - Not recomputed, for a recorded cause
-     - 5,556
-     - 13.0%
+     - 5,344
+     - 12.3%
 
 The causes of the numbers that differ:
 
@@ -89,29 +90,32 @@ The causes of the numbers that differ:
      - Numbers
      - Meaning
    * - ``source_error``
-     - 909
+     - 921
      - The source misprints the number or works it out wrongly; the library's value follows
        from the source's own data.
    * - ``source_rounding``
-     - 888
+     - 914
      - The source works from values it has already rounded, or prints fewer digits than it
        carries.
    * - ``method``
-     - 415
+     - 395
      - The source uses another convention, definition, model or software.
    * - ``incorrect_option``
-     - 92
+     - 98
      - An option of a quiz that its answer key marks incorrect, as the library finds it to be.
    * - ``library``
      - 1
      - A bug or a limit of this package.
    * - ``unexplained``
-     - 275
+     - 305
      - The cause is not known yet.
 
-Of the 5,556 numbers that are not recomputed, 2,219 have nothing to recompute (a page number, a
-count the source states), 1,555 need a function the library does not have yet, 1,073 depend on
-data the source does not print, and 709 are computed but not yet read by a check.
+Of the 5,344 numbers that are not recomputed, 2,271 have nothing to recompute (a page number, a
+count the source states), 1,361 need a function the library does not have yet, 1,098 depend on
+data the source does not print, and 614 are computed but not yet read by a check.
+
+These counts have no date: ``tests/test_docs_validation.py`` holds each of them to the catalog, so
+a change to the catalog changes them too.
 
 `Reproduced from the books <https://factori.al/catalog/reproduced/>`__ shows these counts as they
 stand today, for the whole catalog and for each source, with an example of every cause.
@@ -410,7 +414,7 @@ What the comparisons found
      - Finding
      - Record
    * - The sources
-     - 909 printed numbers that a source misprints or works out wrongly, each with the value
+     - 921 printed numbers that a source misprints or works out wrongly, each with the value
        its own data give.
      - `Reproduced from the books <https://factori.al/catalog/reproduced/>`__
    * - pydoe
@@ -431,7 +435,7 @@ What the comparisons found
        design.
      - A11 and A12 in `issue 788 <https://github.com/kgdunn/process-improve/issues/788>`__
    * - process-improve
-     - 1,555 printed numbers that need a function the library does not have yet, 275 that
+     - 1,361 printed numbers that need a function the library does not have yet, 305 that
        differ for a cause not known yet, and 1 that differs for a bug or limit of the library.
      - `The catalog's tracking issue <https://github.com/kgdunn/process-improve/issues/804>`__
 
@@ -449,8 +453,8 @@ What this page does not show
   orthogonal array that another package lays out differently passes when a change of the order
   of its runs and columns and of its level labels gives the printed array.
 - **Agreement with pydoe on the basic arrays is by construction**, as said above.
-- **A result is one run.** The versions and dates are those named in each table. A later
-  release of a package can change its row.
+- **A comparison with other software is one run.** The versions and dates are those named in
+  each table. A later release of a package can change its row.
 - **The references have limits too.** The SIMCA-P values are from version 14.1, recorded in
   2020, and no later version was tried. SensMixed 2.1-0 was archived from CRAN in 2020 and runs
   only on R 3.4.4.
