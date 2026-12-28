@@ -17,6 +17,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import numpy as np
 import pandas as pd
+import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -530,3 +532,30 @@ def catalog_sample(names: tuple[str, ...] = CATALOG_SAMPLE) -> list[dict]:
         if design_catalog._spec_id(spec) in names
     ]
     return design_catalog._classified([*published, *generated])
+
+
+@cache
+def catalog_counts() -> dict[str, dict[str, int]]:
+    """Count the printed numbers of the whole reference catalog, as the build's ``catalog/reproduction.json`` has them.
+
+    ``totals`` holds those in the catalog (``printed``), those worked out again (``checked``) and, of them, those that
+    are the ``same`` as the source prints and those that ``differ``, and those ``unchecked``; ``differs`` and
+    ``unchecked`` hold a count for each cause. The build works out each number that differs, which takes minutes: only
+    how far off it is depends on that, so the counts leave it out and take seconds.
+    """
+    from process_improve.experiments import design_catalog
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(design_catalog, "_reproduce", lambda *_: ("", False))
+        cases = design_catalog.catalog_reproduction()
+    differs = Counter(number["cause"] for case in cases for number in case["differs"])
+    unchecked = sum((Counter(case["unchecked"]) for case in cases), Counter())
+    checked = sum(case["checked"] for case in cases)
+    totals = {
+        "printed": checked + unchecked.total(),
+        "checked": checked,
+        "same": checked - differs.total(),
+        "differ": differs.total(),
+        "unchecked": unchecked.total(),
+    }
+    return {"totals": totals, "differs": dict(differs), "unchecked": dict(unchecked)}

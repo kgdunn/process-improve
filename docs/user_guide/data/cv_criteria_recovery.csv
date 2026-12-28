@@ -1,0 +1,28 @@
+# scripts/cv_criteria_recovery.py, process-improve 2.9.0
+# seeds 0, 1, 2, ... in each study
+quantity,normal approximation with a noise y,S1: 2 LVs drive y,S2: y is noise,"S3: 1 LV drives y, stronger LV Y-orthogonal","S5: 2 equal LVs, M = 2 (swap)","S6: S1, 15% cells missing","S6: S1, 30% cells missing",S7: S1 with N = 30,slope band
+data sets,1000,30,30,30,30,30,30,30,
+alarm rate at a nominal 5%,0.138,,,,,,,,
+latent variables that drive Y,,2,0,1,2,2,2,2,
+oracle components (mode),,2,1,2,2,2,2,2,
+fraction with that oracle,,1,1,0.5,1,0.9,0.7333,0.9667,
+fraction recovered by q2_max,,0.9333,0,0,0.8,0.9,0.8667,0.8667,
+fraction recovered by q2_1se,,1,0,0.06667,1,1,0.9667,0.9667,
+fraction recovered by van_der_voet,,1,0,0.1667,1,1,1,1,
+fraction recovered by score_correlation,,0.9667,0.9667,0.3,0.8667,1,0.8667,0.9667,
+fraction recovered by covariance_permutation,,1,0.9333,0.3333,0.9667,1,1,1,
+fraction recovered by subspace_stability,,1,0.6333,0.4,1,1,1,1,
+fraction with 2 components from q2_max,,0.9333,0.1667,0.6667,0.8,0.9,0.8667,0.8667,
+fraction with 2 components from q2_1se,,1,0,0.9,1,1,0.9667,0.9667,
+fraction with 2 components from van_der_voet,,1,0,0.8,1,1,1,1,
+fraction with 2 components from score_correlation,,0.9667,0,0.6333,0.8667,1,0.8667,0.9667,
+fraction with 2 components from covariance_permutation,,1,0,0.6,0.9667,1,1,1,
+fraction with 2 components from subspace_stability,,1,0.03333,0.4333,1,1,1,1,
+alarm rate of the model limit,,0.1039,0.06713,0.07367,0.1113,0.1911,0.3425,0.1678,
+alarm rate of the refitted limit,,0.04748,0.03876,0.05193,0.04914,0.03478,0.02787,0.03655,
+data sets where 2 components beat 1,,30,0,25,30,30,30,30,
+median tilt of the first weight vector (deg),,6.581,38.58,8.701,48,6.888,9.069,6.846,
+components with 0 < s < 1/2,,,,,,,,,83
+"of those with 0 < s < 1/2, p < 0.05",,,,,,,,,4
+components with s >= 1/2,,,,,,,,,55
+"of those with s >= 1/2, p < 0.05",,,,,,,,,25

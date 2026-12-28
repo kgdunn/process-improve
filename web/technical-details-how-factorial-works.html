@@ -98,7 +98,7 @@
           <a href="#h-yours">Can I run a copy of my own?</a></dd></div>
       <div><dt>How do we know the numbers are right?</dt>
         <dd>They are validated against all major books and papers, and against eight open-source packages in R and
-          Python. About 5,400 automated tests pass before a version is published.
+          Python. About 6,000 automated tests of the app pass before a version is published.
           <a href="validation.html">Is Factorial accurate?</a></dd></div>
     </dl>
     <p class="asked-first__copy"><button type="button" id="organization-copy">Copy these answers</button>
@@ -166,7 +166,12 @@
         <code>randomization_test</code> and <code>rank_sum_test</code> compare two levels; and
         <code>studentized_range_value</code> (Tukey's intervals), <code>dunnett_value</code>,
         <code>bartlett_test</code> and <code>kruskal_wallis_test</code> compare three or more.</li>
-      <li><strong>The charts are process-improve's own.</strong> They are its Plotly figures, drawn in the page with
+      <li><strong>Some of the charts are process-improve's own figures.</strong> They are the response surface and
+          its prediction variance, the plots of the effects and interactions of factors, the cube, and the plots of the
+          residuals. The page builds the others itself, from numbers Python sends: the coefficients with their effects
+          and Pareto plot, a mixture's triangles and Cox traces, the runs at each level of one factor, the what-if map
+          and curve, how tightly to hold each factor, the correlation map of a design, and the charts that compare
+          designs, balance responses or follow a campaign. Each is drawn with
           <a href="https://plotly.com/javascript/" target="_blank" rel="noopener">Plotly.js</a>.</li>
         <li><strong>What comes from where.</strong> factori.al sends the app's files and the process-improve wheel;
           jsDelivr sends Pyodide, its Python packages and Plotly.js; PyPI sends openpyxl and plotly.</li>

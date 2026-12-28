@@ -36,8 +36,9 @@ Two rules hold for every comparison:
 
 - A difference is never dropped. It stays in the record with its cause: an error in the
   source, another convention, a limit of this package, or a cause not known yet.
-- A result is a record of one run: it names the versions, the date and the commit, and the
-  command that repeats it.
+- A comparison with other software is a record of one run: it names the versions and the
+  date, and the command that repeats it. The counts of the printed sources are of this version
+  of the package: the tests hold them to the catalog.
 
 .. _validation-sources:
 
@@ -56,7 +57,7 @@ The test suite recomputes those numbers on every change
 last digit the source prints. A number that does not agree must record its cause, and so must
 a number that is not recomputed; the tests fail without it.
 
-.. list-table:: The catalog on 22 November 2026 (commit ``37f81b6``)
+.. list-table:: The numbers of the catalog, in this version of the package
    :header-rows: 1
    :widths: 60 20 20
 
@@ -64,20 +65,20 @@ a number that is not recomputed; the tests fail without it.
      - Count
      - Fraction
    * - In the catalog
-     - 42,897
+     - 43,461
      -
    * - Recomputed by the library
-     - 37,341
-     - 87.0%
+     - 38,117
+     - 87.7%
    * - Recomputed, and the same as the source prints
-     - 34,761
+     - 35,483
      - 93.1% of those recomputed
    * - Recomputed, and different for a recorded cause
-     - 2,580
+     - 2,634
      - 6.9% of those recomputed
    * - Not recomputed, for a recorded cause
-     - 5,556
-     - 13.0%
+     - 5,344
+     - 12.3%
 
 The causes of the numbers that differ:
 
@@ -89,29 +90,32 @@ The causes of the numbers that differ:
      - Numbers
      - Meaning
    * - ``source_error``
-     - 909
+     - 921
      - The source misprints the number or works it out wrongly; the library's value follows
        from the source's own data.
    * - ``source_rounding``
-     - 888
+     - 914
      - The source works from values it has already rounded, or prints fewer digits than it
        carries.
    * - ``method``
-     - 415
+     - 395
      - The source uses another convention, definition, model or software.
    * - ``incorrect_option``
-     - 92
+     - 98
      - An option of a quiz that its answer key marks incorrect, as the library finds it to be.
    * - ``library``
      - 1
      - A bug or a limit of this package.
    * - ``unexplained``
-     - 275
+     - 305
      - The cause is not known yet.
 
-Of the 5,556 numbers that are not recomputed, 2,219 have nothing to recompute (a page number, a
-count the source states), 1,555 need a function the library does not have yet, 1,073 depend on
-data the source does not print, and 709 are computed but not yet read by a check.
+Of the 5,344 numbers that are not recomputed, 2,271 have nothing to recompute (a page number, a
+count the source states), 1,361 need a function the library does not have yet, 1,098 depend on
+data the source does not print, and 614 are computed but not yet read by a check.
+
+These counts have no date: ``tests/test_docs_validation.py`` holds each of them to the catalog, so
+a change to the catalog changes them too.
 
 `Reproduced from the books <https://factori.al/catalog/reproduced/>`__ shows these counts as they
 stand today, for the whole catalog and for each source, with an example of every cause.
@@ -125,9 +129,10 @@ Against other software: how a design is built
 ---------------------------------------------
 
 A printed number says what a design should be. Another package says what a second,
-independent construction gives. Of the catalog's numbers, 3,377 depend on how a design is
-built: run counts, generators, defining relations, alias chains, resolutions, word length
-patterns, axial distances and block arrangements.
+independent construction gives. When the comparison was last run, from 22 to 25 November 2026,
+3,377 of the catalog's numbers depended on how a design is built: run counts, generators,
+defining relations, alias chains, resolutions, word length patterns, axial distances and block
+arrangements.
 
 ``scripts/design_crosscheck/compare.py`` checks each of them twice with the catalog's own
 checker: on the design process-improve builds, and on the design the other package builds.
@@ -325,7 +330,8 @@ Against other software: analysis
 --------------------------------
 
 Outside design construction, the tests hold values that other software computed, on data sets
-kept with the tests. A change that moves one of them fails the test.
+kept with the tests. A change that moves one of them fails the test. Three quantities differ, each
+for a known cause: they are :ref:`below the table <validation-analysis-differs>`.
 
 .. list-table::
    :header-rows: 1
@@ -348,10 +354,14 @@ kept with the tests. A change that moves one of them fails the test.
    * - Partial robust M-regression
      - chemometrics 1.4.4
      - Coefficients, intercept and observation weights
-   * - PCA and PLS
+   * - PLS
      - SIMCA-P 14.1
-     - Scores, loadings, R2, the squared prediction error (DModX) and Hotelling's T2, on the
-       LDPE data among others
+     - On two small data sets, each score, X loading and weight, Hotelling's T2 of each row and
+       the R2 of Y, to 0.00001. On one of the two (14 rows, 2 components), also each prediction,
+       and the distance of each row to the model in X (DModX): the square root of the sum of the
+       row's squared residuals, divided by the root mean square of that distance over the rows. On
+       the LDPE data (54 rows, 6 components), each score, loading and weight to 0.0003, and T2 of
+       each row to 0.001. No test compares a PCA with this software
    * - PCA and PLS
      - scikit-learn
      - The same fit as ``PCA`` and ``PLSRegression``
@@ -360,7 +370,7 @@ kept with the tests. A change that moves one of them fails the test.
      - Scores, loadings and R2 on simulated styrene-butadiene rubber batches
    * - Control charts
      - qcc (R)
-     - Center line, standard deviation and limits of the individuals chart
+     - Center line of the individuals chart. The standard deviation and the limits differ
    * - Least squares, t-tests and analysis of variance
      - R (``lm``, ``t.test``), statsmodels, SciPy
      - Coefficients, standard errors, p-values, sums of squares, adjusted p-values
@@ -381,6 +391,21 @@ The tests, in the order of the table, are in ``tests/``:
 ``test_univariate.py``,
 ``test_analysis.py``.
 The last row is checked through the reference catalog.
+
+.. _validation-analysis-differs:
+
+What differs, and why:
+
+- **The limits of the individuals chart.** The package takes the standard deviation of all the
+  values; the reference R package takes the average moving range divided by 1.128. On the 100
+  values of the test the two are 10.84 and 10.43, so the limits at three standard deviations are
+  206.25 to 271.31 here and 207.48 to 270.08 there. The center line is 238.78 in both.
+- **The limit for Hotelling's T2 of a new row.** The package's limit is (N + 1) / N times that of
+  the commercial software, for N fitted rows: 1.9% more on the 54 rows of the LDPE data. The factor allows for the
+  center of the model, which is itself estimated from the N rows.
+- **DModX on the other small data set.** The values recorded from the commercial software weight
+  each variable's residual by the variable's modeling power, which the package's distance to the
+  model does not. With that weight put on the package's residuals, the 11 values agree to 0.0001.
 
 The R values are recomputed in a Docker image with dated snapshots of CRAN (``tools/r``), so a
 fixture can be made again with the same versions.
@@ -410,7 +435,7 @@ What the comparisons found
      - Finding
      - Record
    * - The sources
-     - 909 printed numbers that a source misprints or works out wrongly, each with the value
+     - 921 printed numbers that a source misprints or works out wrongly, each with the value
        its own data give.
      - `Reproduced from the books <https://factori.al/catalog/reproduced/>`__
    * - pydoe
@@ -431,7 +456,7 @@ What the comparisons found
        design.
      - A11 and A12 in `issue 788 <https://github.com/kgdunn/process-improve/issues/788>`__
    * - process-improve
-     - 1,555 printed numbers that need a function the library does not have yet, 275 that
+     - 1,361 printed numbers that need a function the library does not have yet, 305 that
        differ for a cause not known yet, and 1 that differs for a bug or limit of the library.
      - `The catalog's tracking issue <https://github.com/kgdunn/process-improve/issues/804>`__
 
@@ -449,8 +474,8 @@ What this page does not show
   orthogonal array that another package lays out differently passes when a change of the order
   of its runs and columns and of its level labels gives the printed array.
 - **Agreement with pydoe on the basic arrays is by construction**, as said above.
-- **A result is one run.** The versions and dates are those named in each table. A later
-  release of a package can change its row.
+- **A comparison with other software is one run.** The versions and dates are those named in
+  each table. A later release of a package can change its row.
 - **The references have limits too.** The SIMCA-P values are from version 14.1, recorded in
   2020, and no later version was tried. SensMixed 2.1-0 was archived from CRAN in 2020 and runs
   only on R 3.4.4.

@@ -949,7 +949,8 @@ Also:
     for the six the page draws itself. The other figures with code are the Pareto plot of the
     coefficients and their effects, how tightly to hold each factor or component, the overlay of the
     acceptable ranges (over a mixture's triangle too), the what-if curve, the FDS plot and the
-    correlation maps.
+    correlation maps. Where the library has the same chart as one the page draws, the tests
+    compare the two.
 - **One run, marked everywhere.** Rest on a run on a chart or in a table and it is ringed on
   every chart that draws the runs and shaded in the run sheet. A press or a tap keeps it;
   Escape lets it go.
@@ -1474,9 +1475,10 @@ What a careful reader, or an organization, asks before using a tool.
     Factorial's design measures the package's too. The packages are FrF2, DoE.base, rsm and
     daewr in R, and pydoe, dexpy, OApackage and definitive-screening-design in
     Python.
-- **Tested before you see it.** Every change is checked by about 5,400 automated tests (Dec
-  2026), and only a version that passes is published.
-  - *Details:* The tests cover the page's logic, every call into Python, the page in a real
+- **Tested before you see it.** Every change is checked by about 6,000 automated tests of
+  the app (Dec 2026), and only a version that passes is published.
+  - *Details:* The count is of the app's own tests, in Python and in JavaScript, and leaves out
+    those of the library. The tests cover the page's logic, every call into Python, the page in a real
     browser, and the app under real WebAssembly. A build is sent to factori.al after it
     passes its smoke tests, and is tested there again, and every week.
 - **A faulty version can be taken back at once.**
@@ -1524,12 +1526,15 @@ What a careful reader, or an organization, asks before using a tool.
 - **[Is it accurate?](validation.html).** What Factorial is checked against, on one page: the
   books and papers that print its designs, and the other software that builds them.
   - *Details:* The footer's link has the page's name, "Is it accurate?", on every page. The
-    page counts the sources and the packages, and the differences found: the
-    misprints in the books, the differences reported to other packages, and the gaps in
-    Factorial. A grid has a row for each kind of design, with the packages it was compared
-    with: a point where a package gives the same design, and a ring where it differs in
-    places for a known reason. It links to the textbooks' answers and to the full record in
-    the library's documentation, and gives the day of the last check.
+    page counts the sources and the packages, and the printed numbers that were worked out
+    again, that agree, and that differ. It counts those that differ by their reason: an error
+    in the source, rounding in the source, another method, a quiz option that is wrong on
+    purpose, a limit of Factorial, and a reason not known yet. It then counts the differences
+    reported to other packages, and the gaps found in Factorial. A grid has a row for each
+    kind of design, with the packages it was compared with: a point where a package gives the
+    same design, and a ring where it differs in places for a known reason. It links to the textbooks' answers and to the full record in
+    the library's documentation, and gives the day of the last check against the other
+    software.
 - **[Reproduced from the books](catalog/reproduced/).** How many of the numbers its sources
   print the library gives too, and the reason for each one that differs.
   - *Details:* The page is headed "Factorial matches the major textbooks", over how many
@@ -1870,4 +1875,6 @@ The app does not have these, so do not describe it as having them.
   the app, the design catalog, the concept map, the multivariate workbench and Second opinion
   each say so and how to turn it on, rather than wait for ever.
 - A language other than English.
-- Browsers other than Chromium in its automated tests.
+- Every automated test in every browser. The tests of the pages run in Chromium. Those of the
+  forms, the run sheet, the layout and Second opinion run in WebKit too, which is Safari's
+  engine. None run in Firefox.

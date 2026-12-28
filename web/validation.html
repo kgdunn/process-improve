@@ -35,13 +35,16 @@
   <p class="lede">Factorial rebuilds the designs that 27 textbooks and papers print, and that 8 open-source packages
     build. It compares results, and where something is different, we state it clearly.</p>
 
-  <!-- The two things Factorial is checked against, side by side; one under the other on a phone. The numbers on this
-       page are those of the day at its foot: tests/web/page/test_validation.py holds the names to the record. -->
+  <!-- The two things Factorial is checked against, side by side; one under the other on a phone. The names and the
+       numbers are written by hand: tests/web/page/test_validation.py holds each to the catalog's record, which the
+       build writes to catalog/reproduction.json, and fails with today's number when the two part. -->
   <div class="validation__pair">
     <div>
       <h2 class="feat-step">The books</h2>
       <p class="validation__count">27 books, handbooks and papers</p>
-      <p>Over 38,000 checks; over 35,000 match the books exactly.</p>
+      <p>We work out 38,117 of their printed numbers again; 35,483 agree. The books print 5,344 more that we do not
+        work out again.</p>
+      <p><a href="https://kgdunn.github.io/process-improve/validation.html#validation-sources" target="_blank" rel="noopener">The full record says why</a></p>
       <ul class="validation__list">
         <li>Box, Hunter and Hunter, <cite>Statistics for Experimenters</cite></li>
         <li>Montgomery, <cite>Design and Analysis of Experiments</cite></li>
@@ -65,8 +68,18 @@
 
   <section class="validation__found" aria-labelledby="found-title">
     <h2 id="found-title">When we get different answers, we investigate each one:</h2>
+    <p>Of the numbers from books and papers, 2,634 differ. <a href="catalog/reproduced/">See them, by reason</a>.</p>
     <ul>
-      <li><strong>909</strong> <span>were misprints in the books. We show each one in the links above.</span></li>
+      <li><strong>921</strong> <span>are errors in the source: a misprint, or a number worked out wrongly.</span></li>
+      <li><strong>914</strong> <span>come from rounding in the source, before its last step or in what it prints.</span></li>
+      <li><strong>395</strong> <span>come from another method: the source uses another convention, definition, model or
+        software.</span></li>
+      <li><strong>305</strong> <span>have no known reason yet.</span></li>
+      <li><strong>98</strong> <span>are quiz options that are wrong on purpose, and Factorial finds them wrong too.</span></li>
+      <li><strong>1</strong> <span>comes from a bug or a limit of Factorial.</span></li>
+    </ul>
+    <p>The comparison with other software found more:</p>
+    <ul>
       <li><strong>9</strong> <span>differences found in other open-source packages. We have let each one know via their
         reporting channels. Six are already fixed.</span></li>
       <li><strong>2</strong> <span>were gaps in Factorial. Both are
@@ -180,7 +193,8 @@
     <a class="button primary" href="https://kgdunn.github.io/process-improve/validation.html" target="_blank" rel="noopener">Read the full record</a>
     <a href="catalog/reproduced/">Browse the books</a>
   </p>
-  <p class="page-note">Last checked on 25 November 2026.</p>
+  <p class="page-note">The other software was last checked on 25 November 2026. The numbers from the books are checked
+    again at every change to Factorial.</p>
 </main>
 <script src="site.js" type="module"></script>
 </body>
