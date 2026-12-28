@@ -194,7 +194,9 @@ def test_every_module_of_a_package_is_listed_and_is_what_importing_it_gives(pack
     }
     assert public, "the package has modules"
     assert public <= set(dir(package))
-    assert not {name for name in dir(package) if name.startswith("_")} - set(vars(package)), "no private module"
+    unloaded = {name for name in dir(package) if name.startswith("_")} - set(vars(package))
+    # `__version__` is a lazy name, so `dir` lists it before anything in this process has read it.
+    assert unloaded <= {"__version__"}, "no private module"
     for name in sorted(public - set(getattr(package, "_SAME_NAME", ()))):
         assert getattr(package, name) is importlib.import_module(f"{package.__name__}.{name}"), name
 

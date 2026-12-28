@@ -1321,3 +1321,19 @@ def test_a_budget_too_small_for_the_extra_centre_runs_gets_the_dsd_without_them(
     screening = strategy["stages"][0]
     assert (screening["design_type"], screening["design_params"], screening["estimated_runs"]) == ("dsd", {}, 17)
     assert any("0 degree(s) of freedom for error" in risk for risk in strategy["risks"])
+
+
+def test_more_factors_than_one_ccd_can_be_built_for_are_refused() -> None:
+    """A CCD of 25 factors has 2^24 cube runs: counting it ended in a MemoryError, over MCP too."""
+    from process_improve.tool_spec import execute_tool_call
+
+    factors = [{"name": f"X{i}", "low": 0, "high": 1} for i in range(25)]
+    call = {"factors": factors, "prior_knowledge": "The effects are validated."}
+    assert (
+        "leaves 25 factors for one response surface design; at most 18"
+        in execute_tool_call("recommend_strategy", call)["error"]
+    )
+    with pytest.raises(ValueError, match="leaves 19 factors"):
+        recommend_strategy(factors=[Factor(**f) for f in factors[:19]], prior_knowledge="validated")
+    named = recommend_strategy(factors=[Factor(**f) for f in factors], prior_knowledge="Confirmed: X7 is significant.")
+    assert named["stages"][0]["factors"] == ["X7"]
